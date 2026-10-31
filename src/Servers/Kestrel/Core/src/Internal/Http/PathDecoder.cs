@@ -9,6 +9,19 @@ namespace Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Http;
 
 internal static class PathDecoder
 {
+    public static bool TryGetUnmodifiedPath(ReadOnlySpan<char> path, string rawTarget, int queryLength, out string? result)
+    {
+        if (!path.Contains("/.", StringComparison.Ordinal) &&
+            !path.ContainsAnyExceptInRange((char)0x20, (char)0x7E))
+        {
+            result = queryLength == 0 ? rawTarget : path.ToString();
+            return true;
+        }
+
+        result = null;
+        return false;
+    }
+
     public static string DecodePath(Span<byte> path, bool pathEncoded, string rawTarget, int queryLength)
     {
         int pathLength;
