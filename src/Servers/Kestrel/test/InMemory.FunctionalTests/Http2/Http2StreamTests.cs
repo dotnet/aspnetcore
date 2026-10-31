@@ -493,6 +493,11 @@ public class Http2StreamTests : Http2TestBase
     [InlineData("/a/b/c/../d", "/a/b/d")] // Navigation processed
     [InlineData("/a/b/c/../../../../d", "/d")] // Navigation escape prevented
     [InlineData("/a/b/c/.%2E/d", "/a/b/d")] // Decode before navigation processing
+    [InlineData("/a/b/c", "/a/b/c")]
+    [InlineData("/a/.b", "/a/.b")] // Not a dot segment
+    [InlineData("/a/b?q=1", "/a/b", "?q=1")]
+    [InlineData("/a/./b?q=1", "/a/b", "?q=1")] // Navigation processed with query
+    [InlineData("/a%5E?q=1", "/a^", "?q=1")] // Decoded with query
     [InlineData("/%23", "/#")]
     [InlineData("/a?q=%23", "/a", "?q=%23")]
     [InlineData("/a%3Fb%23c?q=%23", "/a?b#c", "?q=%23")]
@@ -952,6 +957,13 @@ public class Http2StreamTests : Http2TestBase
     [InlineData("/a\u0161")]
     [InlineData("/\u0161a")]
     [InlineData("/a\u0161a")]
+    [InlineData("/a\u0161?q=1")]
+    [InlineData("/a\u001F")]
+    [InlineData("/a\u007F")]
+    [InlineData("/a\u0080")]
+    [InlineData("/a\u001F?q=1")]
+    [InlineData("/a\u007F?q=1")]
+    [InlineData("/a\u0080?q=1")]
     [InlineData("/a%2F\u00C2\u0080")]
     [InlineData("/a%2F\u00C2\u00A9")]
     [InlineData("/a%2F\u00C3\u00A9")]

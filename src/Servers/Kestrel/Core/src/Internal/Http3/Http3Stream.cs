@@ -7,6 +7,7 @@ using System.IO.Pipelines;
 using System.Net.Http;
 using System.Net.Http.QPack;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Threading.Tasks.Sources;
 using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Connections.Features;
@@ -1253,6 +1254,12 @@ internal abstract partial class Http3Stream : HttpProtocol, IHttp3Stream, IHttpS
         }
 
         var pathEncoded = pathSegment.Contains('%');
+
+        if (!pathEncoded && PathDecoder.TryGetUnmodifiedPath(pathSegment, RawTarget!, QueryString!.Length, out var unmodifiedPath))
+        {
+            Path = unmodifiedPath;
+            return true;
+        }
 
         // Compare with Http1Connection.OnOriginFormTarget
 
