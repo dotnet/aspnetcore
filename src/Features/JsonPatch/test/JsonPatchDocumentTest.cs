@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the Apache License, Version 2.0. See License.txt in the project root for license information.
 
+using System.Collections.Generic;
 using Microsoft.AspNetCore.JsonPatch.Exceptions;
 using Newtonsoft.Json;
 using Xunit;
@@ -157,6 +158,44 @@ namespace Microsoft.AspNetCore.JsonPatch
 
             // Assert
             Assert.Equal("The JSON patch document was malformed and could not be parsed.", exception.Message);
+        }
+
+        [Fact]
+        public void ApplyTo_WithErrorCallback_StopsAfterFirstFailedOperation()
+        {
+            // Arrange
+            var patchDocument = new JsonPatchDocument<SimpleObject>();
+            patchDocument.Test(o => o.StringProperty, "not-equal");
+            patchDocument.Test(o => o.StringProperty, "not-equal");
+            patchDocument.Replace(o => o.StringProperty, "changed");
+            var target = new SimpleObject { StringProperty = "original" };
+            var errors = new List<JsonPatchError>();
+
+            // Act
+            patchDocument.ApplyTo(target, errors.Add);
+
+            // Assert
+            Assert.Single(errors);
+            Assert.Equal("original", target.StringProperty);
+        }
+
+        [Fact]
+        public void ApplyTo_NonGeneric_WithErrorCallback_StopsAfterFirstFailedOperation()
+        {
+            // Arrange
+            var patchDocument = new JsonPatchDocument();
+            patchDocument.Test("/StringProperty", "not-equal");
+            patchDocument.Test("/StringProperty", "not-equal");
+            patchDocument.Replace("/StringProperty", "changed");
+            var target = new SimpleObject { StringProperty = "original" };
+            var errors = new List<JsonPatchError>();
+
+            // Act
+            patchDocument.ApplyTo(target, errors.Add);
+
+            // Assert
+            Assert.Single(errors);
+            Assert.Equal("original", target.StringProperty);
         }
     }
 }
