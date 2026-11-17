@@ -11,8 +11,7 @@ namespace Microsoft.AspNetCore.Identity
     /// </summary>
     public class UpperInvariantLookupNormalizer : ILookupNormalizer
     {
-        private static readonly bool s_allowArbitraryLength = AppContext.TryGetSwitch("Microsoft.AspNetCore.Identity.InsecureAllowArbitraryLengthNormalization", out var allowArbitrary) &&
-            allowArbitrary;
+        private static readonly bool s_allowArbitraryLength = GetAllowArbitraryLength();
 
         // Overrides the cached AppContext switch for isolated tests.
         internal static readonly AsyncLocal<bool?> AllowArbitraryLengthForTesting = new AsyncLocal<bool?>();
@@ -46,6 +45,12 @@ namespace Microsoft.AspNetCore.Identity
             // Input string requires normalization, and is either short enough or the user has opted into allowing arbitrary length normalization.
             // In this case, we normalize and return the string.
             return key.Normalize().ToUpperInvariant();
+        }
+
+        private static bool GetAllowArbitraryLength()
+        {
+            return AppContext.TryGetSwitch("Microsoft.AspNetCore.Identity.InsecureAllowArbitraryLengthNormalization", out var allowArbitrary) &&
+                allowArbitrary;
         }
 
         private static bool IsAscii(string value)
