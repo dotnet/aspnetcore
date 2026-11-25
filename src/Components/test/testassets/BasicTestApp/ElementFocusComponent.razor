@@ -1,9 +1,15 @@
-﻿@if (performFocusDuringOnAfterRender)
+﻿@using Microsoft.JSInterop
+@inject IJSRuntime JS
+
+@if (performFocusDuringOnAfterRender)
 {
     <input id="focus-input-onafterrender" @ref="inputForOnAfterRenderReference" @onfocusin="@(() => { didReceiveFocusIn = true; })" />
 }
 
 <button id="focus-button" @onclick="@(() => FocusInput(false))">Click to focus!</button>
+<hr />
+<button id="focus-button-with-global-control" @onclick="FocusInputWithGlobalControl">Focus and invoke an ordinary global</button>
+<output id="focus-interop-result">@focusInteropResult</output>
 <hr />
 <button id="focus-button-prevented" @onclick="@(() => FocusInput(true))">Click to focus with preventScroll!</button>
 <hr />
@@ -20,10 +26,25 @@
     private ElementReference inputForOnAfterRenderReference;
     private bool performFocusDuringOnAfterRender;
     private bool didReceiveFocusIn;
+    private string focusInteropResult;
 
     private async Task FocusInput(bool preventScroll)
     {
         await inputReference.FocusAsync(preventScroll);
+    }
+
+    private async Task FocusInputWithGlobalControl()
+    {
+        var maximum = await JS.InvokeAsync<int>("Math.max", 1, 2);
+        try
+        {
+            await FocusInput(preventScroll: true);
+            focusInteropResult = $"Focused; Math.max returned {maximum}";
+        }
+        catch (JSException exception)
+        {
+            focusInteropResult = exception.Message;
+        }
     }
 
     private void FocusDuringOnAfterRenderViaInvoke()

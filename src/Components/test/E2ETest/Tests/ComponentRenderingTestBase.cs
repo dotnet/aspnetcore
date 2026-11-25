@@ -406,6 +406,23 @@ public abstract class ComponentRenderingTestBase : ServerTestBase<ToggleExecutio
     }
 
     [Fact]
+    public void CanUseFocusExtensionWithoutBlazorGlobal()
+    {
+        var appElement = Browser.MountTestComponent<ElementFocusComponent>();
+        var button = appElement.FindElement(By.Id("focus-button-with-global-control"));
+        var result = appElement.FindElement(By.Id("focus-interop-result"));
+        var javascript = (IJavaScriptExecutor)Browser;
+
+        Assert.Equal(true, javascript.ExecuteScript(
+            "return typeof window.Blazor?.start === 'function' && Reflect.deleteProperty(window, 'Blazor') && typeof window.Blazor === 'undefined';"));
+
+        button.Click();
+
+        Browser.Equal("Focused; Math.max returned 2", () => result.Text);
+        Browser.Equal("focus-input", () => Browser.SwitchTo().ActiveElement().GetDomAttribute("id"));
+    }
+
+    [Fact]
     public void CanUseFocusExtensionToFocusSvgElement()
     {
         Browser.SetWindowSize(100, 300);

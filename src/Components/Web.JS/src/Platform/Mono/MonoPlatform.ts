@@ -304,7 +304,7 @@ function attachInteropInvoker(): void {
         argsJson,
       ) as string;
     },
-  });
+  }, { Blazor });
 }
 
 function assertHeapIsNotLocked() {
