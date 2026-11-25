@@ -84,14 +84,6 @@
         if (OperatingSystem.IsBrowser())
         {
             ReturnValues["dispose-without-dotnet-sync"] = await VerifyReferenceReleasedAsync(sync: true);
-
-            var pair = await JSRuntime.InvokeAsync<DisposalReferencePair>("jsInteropTests.createDisposalReferencePair");
-            using var runtime = new LegacyInProcessRuntime();
-            var reference = new LegacyInProcessReference(runtime, pair.Id);
-            await pair.Alias.InvokeAsync<string>("ping");
-            reference.Dispose();
-            await reference.DisposeAsync();
-            ReturnValues["dispose-with-independent-runtime"] = await ReadAliasAsync(pair.Alias);
         }
 
         var ordinary = await JSRuntime.InvokeAsync<DisposalReferencePair>("jsInteropTests.createDisposalReferencePair");
@@ -136,6 +128,10 @@
         {
             return ex.Message;
         }
+        catch (System.Runtime.InteropServices.JavaScript.JSException ex)
+        {
+            return ex.Message;
+        }
         finally
         {
             await JSRuntime.InvokeVoidAsync("jsInteropTests.restoreDotNetAfterDisposal");
@@ -152,6 +148,17 @@
         {
             return "Reference released";
         }
+    }
+
+    private async Task<string> DisposeWithIndependentRuntimeAsync()
+    {
+        var pair = await JSRuntime.InvokeAsync<DisposalReferencePair>("jsInteropTests.createDisposalReferencePair");
+        using var runtime = new LegacyInProcessRuntime();
+        var reference = new LegacyInProcessReference(runtime, pair.Id);
+        await pair.Alias.InvokeAsync<string>("ping");
+        reference.Dispose();
+        await reference.DisposeAsync();
+        return await ReadAliasAsync(pair.Alias);
     }
 
     public sealed record DisposalReferencePair(IJSObjectReference Owner, IJSObjectReference Alias, long Id);
@@ -321,6 +328,7 @@
         if (shouldSupportSyncInterop)
         {
             InvokeInProcessJSInterop();
+            ReturnValues["dispose-with-independent-runtime"] = await DisposeWithIndependentRuntimeAsync();
         }
 
         var byteArray = new byte[] { 1, 5, 7, 15, 35, 200 };

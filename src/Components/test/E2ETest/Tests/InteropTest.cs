@@ -44,8 +44,7 @@ public class InteropTest : ServerTestBase<ToggleExecutionModeServerFixture<Progr
         if (_serverFixture.ExecutionMode == ExecutionMode.Client)
         {
             var syncDisposal = Browser.Exists(By.Id("dispose-without-dotnet-sync")).Text;
-            var independentDisposal = Browser.Exists(By.Id("dispose-with-independent-runtime")).Text;
-            Assert.Equal(("Reference released", "Reference released", "Reference released"), (asyncDisposal, syncDisposal, independentDisposal));
+            Assert.Equal(("Reference released", "Reference released"), (asyncDisposal, syncDisposal));
         }
         else
         {
@@ -144,6 +143,7 @@ public class InteropTest : ServerTestBase<ToggleExecutionModeServerFixture<Progr
 
         var expectedSyncValues = new Dictionary<string, string>
         {
+            ["dispose-with-independent-runtime"] = "Reference released",
             ["VoidParameterless"] = "[]",
             ["VoidWithOneParameter"] = @"[{""id"":1,""isValid"":false,""data"":{""source"":""Some random text with at least 1 characters"",""start"":1,""length"":1}}]",
             ["VoidWithTwoParameters"] = @"[{""id"":2,""isValid"":true,""data"":{""source"":""Some random text with at least 2 characters"",""start"":2,""length"":2}},2]",
