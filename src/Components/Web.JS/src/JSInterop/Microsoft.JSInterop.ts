@@ -70,7 +70,8 @@ export enum JSCallType {
   FunctionCall = 1,
   ConstructorCall = 2,
   GetValue = 3,
-  SetValue = 4
+  SetValue = 4,
+  DisposeObjectReference = 5,
 }
 
 const windowJSObjectId = 0;
@@ -445,6 +446,11 @@ class CallDispatcher implements ICallDispatcher {
   }
 
   processJSCall(targetInstanceId: number, identifier: string, callType: JSCallType, argsJson: string | null) {
+    if (callType === JSCallType.DisposeObjectReference) {
+      disposeJSObjectReferenceById(targetInstanceId);
+      return;
+    }
+
     const args = parseJsonWithRevivers(this, argsJson) ?? [];
     const func = findJSFunction(identifier, targetInstanceId, callType);
     return func(...args);
@@ -641,6 +647,8 @@ function wrapJSCallAsFunction(parent: any, memberName: string, callType: JSCallT
         throw new Error(`The property '${identifier}' is not writable.`);
       }
       return (...args: any[]) => parent[memberName] = args[0];
+    case JSCallType.DisposeObjectReference:
+      throw new Error('JavaScript object reference disposal does not support identifier lookup.');
   }
 }
 

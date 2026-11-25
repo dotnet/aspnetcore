@@ -27,4 +27,10 @@ public enum JSCallType : int
     /// Represents updating or defining a property value.
     /// </summary>
     SetValue = 4,
+
+    /// <summary>
+    /// Releases the JavaScript object reference identified by <see cref="JSInvocationInfo.TargetInstanceId"/>.
+    /// This operation has no identifier or arguments.
+    /// </summary>
+    DisposeObjectReference = 5,
 }

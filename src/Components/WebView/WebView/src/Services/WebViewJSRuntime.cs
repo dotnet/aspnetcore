@@ -29,6 +29,8 @@ internal sealed class WebViewJSRuntime : JSRuntime
 
     public JsonSerializerOptions ReadJsonSerializerOptions() => JsonSerializerOptions;
 
+    protected override bool UsesDedicatedJSObjectReferenceDisposal => true;
+
     protected override void BeginInvokeJS(long taskId, string identifier, string argsJson, JSCallResultType resultType, long targetInstanceId)
     {
         var invocationInfo = new JSInvocationInfo

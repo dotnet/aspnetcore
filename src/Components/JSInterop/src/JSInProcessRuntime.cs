@@ -15,6 +15,19 @@ public abstract class JSInProcessRuntime : JSRuntime, IJSInProcessRuntime
 {
     internal const long SyncCallIndicator = 0;
 
+    internal void DisposeJSObjectReference(long id)
+    {
+        InvokeJS(new JSInvocationInfo
+        {
+            AsyncHandle = SyncCallIndicator,
+            TargetInstanceId = id,
+            Identifier = string.Empty,
+            CallType = JSCallType.DisposeObjectReference,
+            ResultType = JSCallResultType.JSVoidResult,
+            ArgsJson = "[]",
+        });
+    }
+
     /// <summary>
     /// Invokes the specified JavaScript function synchronously.
     /// </summary>

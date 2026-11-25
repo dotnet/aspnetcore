@@ -110,6 +110,8 @@ internal partial class RemoteJSRuntime : JSRuntime
         _clientProxy.SendAsync("JS.ReceiveByteArray", id, data);
     }
 
+    protected override bool UsesDedicatedJSObjectReferenceDisposal => true;
+
     protected override void BeginInvokeJS(long asyncHandle, string identifier, string argsJson, JSCallResultType resultType, long targetInstanceId)
     {
         var invocationInfo = new JSInvocationInfo

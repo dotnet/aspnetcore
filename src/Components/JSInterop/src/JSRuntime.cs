@@ -68,6 +68,18 @@ public abstract partial class JSRuntime : IJSRuntime, IDisposable
     protected TimeSpan? DefaultAsyncTimeout { get; set; }
 
     /// <summary>
+    /// Gets whether the runtime supports disposing JavaScript object references with
+    /// <see cref="JSCallType.DisposeObjectReference"/>. The default is <see langword="false"/>.
+    /// </summary>
+    /// <remarks>
+    /// Runtimes that opt in must handle this call type in <see cref="BeginInvokeJS(in JSInvocationInfo)"/>
+    /// and, for synchronous disposal, in <see cref="JSInProcessRuntime.InvokeJS(in JSInvocationInfo)"/>.
+    /// </remarks>
+    protected virtual bool UsesDedicatedJSObjectReferenceDisposal => false;
+
+    internal bool HasDedicatedJSObjectReferenceDisposal => UsesDedicatedJSObjectReferenceDisposal;
+
+    /// <summary>
     /// Invokes the specified JavaScript function asynchronously.
     /// <para>
     /// <see cref="JSRuntime"/> will apply timeouts to this operation based on the value configured in <see cref="DefaultAsyncTimeout"/>. To dispatch a call with a different, or no timeout,

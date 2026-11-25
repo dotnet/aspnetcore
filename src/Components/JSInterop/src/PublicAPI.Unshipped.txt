@@ -1,1 +1,3 @@
 #nullable enable
+Microsoft.JSInterop.Infrastructure.JSCallType.DisposeObjectReference = 5 -> Microsoft.JSInterop.Infrastructure.JSCallType
+virtual Microsoft.JSInterop.JSRuntime.UsesDedicatedJSObjectReferenceDisposal.get -> bool
