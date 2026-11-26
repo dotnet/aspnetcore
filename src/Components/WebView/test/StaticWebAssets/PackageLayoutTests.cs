@@ -162,6 +162,26 @@ public class PackageLayoutTests
     }
 
     [ConditionalFact]
+    public void AssetsInternalPackage_ShipsWebEsmEntryAndChunksAtFrameworkRoutes()
+    {
+        using var package = PackageArchive.Open(AssetsInternalPackageId);
+        using var manifest = package.ReadPackageAssetsManifest();
+        var routes = manifest.RootElement.GetProperty("Endpoints")
+            .EnumerateArray()
+            .Select(endpoint => endpoint.GetProperty("Route").GetString())
+            .ToArray();
+
+        foreach (var script in new[] { "blazor.web.esm.js", "blazor.web.esm.shared.js", "blazor.web.esm.server.js", "blazor.web.esm.webassembly.js" })
+        {
+            var path = $"_framework/{script}";
+            Assert.True(package.HasEntry($"staticwebassets/{path}"));
+            Assert.True(package.HasEntry($"staticwebassets/{path}.map"));
+            Assert.Equal("Framework", GetAsset(manifest, path).GetProperty("SourceType").GetString());
+            Assert.Contains(path, routes);
+        }
+    }
+
+    [ConditionalFact]
     public void IdentityUIPackage_ShipsBootstrapAssetsForBothVersions()
     {
         using var package = PackageArchive.Open(IdentityUIPackageId);

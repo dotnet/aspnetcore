@@ -3,11 +3,10 @@
 
 /* eslint-disable array-element-newline */
 import { Blazor } from './GlobalExports';
-import { shouldAutoStart } from './BootCommon';
+import { exposeBlazorGlobals, shouldAutoStart } from './BootCommon';
 import { WebAssemblyStartOptions } from './Platform/WebAssemblyStartOptions';
 import { setWebAssemblyOptions, startWebAssembly } from './Boot.WebAssembly.Common';
 import { WebAssemblyComponentDescriptor, discoverComponents, discoverWebAssemblyOptions } from './Services/ComponentDescriptorDiscovery';
-import * as DotNet from './JSInterop/Microsoft.JSInterop';
 import { InitialRootComponentsList } from './Services/InitialRootComponentsList';
 import { JSEventRegistry } from './Services/JSEventRegistry';
 import { printErr } from './Platform/Mono/MonoPlatform';
@@ -35,7 +34,7 @@ async function boot(options?: BlazorWebAssemblyStartOptions): Promise<void> {
 }
 
 Blazor.start = boot;
-window['DotNet'] = DotNet;
+exposeBlazorGlobals();
 
 if (shouldAutoStart()) {
   boot().catch(printErr);

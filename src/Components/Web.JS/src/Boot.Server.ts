@@ -2,11 +2,10 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 import { Blazor } from './GlobalExports';
-import { shouldAutoStart } from './BootCommon';
+import { exposeBlazorGlobals, shouldAutoStart } from './BootCommon';
 import { CircuitStartOptions, resolveOptions } from './Platform/Circuits/CircuitStartOptions';
 import { setCircuitOptions, startServer } from './Boot.Server.Common';
 import { ServerComponentDescriptor, discoverComponents } from './Services/ComponentDescriptorDiscovery';
-import * as DotNet from './JSInterop/Microsoft.JSInterop';
 import { InitialRootComponentsList } from './Services/InitialRootComponentsList';
 import { JSEventRegistry } from './Services/JSEventRegistry';
 
@@ -31,7 +30,7 @@ function boot(userOptions?: BlazorServerStartOptions): Promise<void> {
 }
 
 Blazor.start = boot;
-window['DotNet'] = DotNet;
+exposeBlazorGlobals();
 
 if (shouldAutoStart()) {
   boot();

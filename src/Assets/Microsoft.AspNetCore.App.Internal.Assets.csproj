@@ -46,6 +46,14 @@
     <_BlazorJSFile Include="$(_BlazorJSContentRoot)\_framework\blazor.server.js" />
     <_BlazorJSFile Include="$(_BlazorJSContentRoot)\_framework\blazor.web.js.map" />
     <_BlazorJSFile Include="$(_BlazorJSContentRoot)\_framework\blazor.server.js.map" />
+    <_BlazorJSFile Include="$(_BlazorJSContentRoot)\_framework\blazor.web.esm.js" />
+    <_BlazorJSFile Include="$(_BlazorJSContentRoot)\_framework\blazor.web.esm.js.map" />
+    <_BlazorJSFile Include="$(_BlazorJSContentRoot)\_framework\blazor.web.esm.shared.js" />
+    <_BlazorJSFile Include="$(_BlazorJSContentRoot)\_framework\blazor.web.esm.shared.js.map" />
+    <_BlazorJSFile Include="$(_BlazorJSContentRoot)\_framework\blazor.web.esm.server.js" />
+    <_BlazorJSFile Include="$(_BlazorJSContentRoot)\_framework\blazor.web.esm.server.js.map" />
+    <_BlazorJSFile Include="$(_BlazorJSContentRoot)\_framework\blazor.web.esm.webassembly.js" />
+    <_BlazorJSFile Include="$(_BlazorJSContentRoot)\_framework\blazor.web.esm.webassembly.js.map" />
 
     <Content Include="@(_BlazorJSFile)" Condition="'$(BuildNodeJS)' != 'false'"
       Link="wwwroot\_framework\%(FileName)%(Extension)" ContentRoot="$(_BlazorJSContentRoot)\" />
