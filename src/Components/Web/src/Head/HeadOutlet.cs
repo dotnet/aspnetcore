@@ -3,6 +3,7 @@
 
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Sections;
+using Microsoft.AspNetCore.Components.Web.Infrastructure;
 using Microsoft.JSInterop;
 
 namespace Microsoft.AspNetCore.Components.Web;
@@ -13,12 +14,15 @@ namespace Microsoft.AspNetCore.Components.Web;
 [CacheBehavior(CacheBehavior.Rerender)]
 public sealed class HeadOutlet : ComponentBase
 {
-    private const string GetAndRemoveExistingTitle = "Blazor._internal.PageTitle.getAndRemoveExistingTitle";
+    private const string PageTitleModule = "PageTitle";
+    private const string GetAndRemoveExistingTitle = "getAndRemoveExistingTitle";
 
     internal static readonly object HeadSectionId = new();
     internal static readonly object TitleSectionId = new();
 
     private string? _defaultTitle;
+
+    internal FrameworkJSModuleRegistry? FrameworkModules { get; set; }
 
     [Inject]
     private IJSRuntime JSRuntime { get; set; } = default!;
@@ -28,7 +32,9 @@ public sealed class HeadOutlet : ComponentBase
     {
         if (firstRender)
         {
-            _defaultTitle = await JSRuntime.InvokeAsync<string>(GetAndRemoveExistingTitle);
+            _defaultTitle = FrameworkModules is { } modules
+                ? await modules.GetModule(PageTitleModule).InvokeAsync<string>(GetAndRemoveExistingTitle)
+                : await JSRuntime.InvokeAsync<string>($"Blazor._internal.{PageTitleModule}.{GetAndRemoveExistingTitle}");
             StateHasChanged();
         }
     }
