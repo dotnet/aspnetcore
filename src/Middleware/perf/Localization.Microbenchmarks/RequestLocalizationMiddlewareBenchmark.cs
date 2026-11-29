@@ -12,6 +12,7 @@ namespace Microsoft.AspNetCore.Localization.Microbenchmarks;
 [MemoryDiagnoser]
 public class RequestLocalizationMiddlewareBenchmark
 {
+    private readonly AcceptLanguageHeaderRequestCultureProvider _acceptLanguageProvider = new();
     private RequestLocalizationMiddleware _middleware = default!;
     private HttpContext _acceptLanguageContext = default!;
     private HttpContext _queryStringContext = default!;
@@ -41,6 +42,9 @@ public class RequestLocalizationMiddlewareBenchmark
 
     [Benchmark]
     public Task AcceptLanguageHeader() => _middleware.Invoke(_acceptLanguageContext);
+
+    [Benchmark]
+    public Task AcceptLanguageProvider() => _acceptLanguageProvider.DetermineProviderCultureResult(_acceptLanguageContext);
 
     [Benchmark]
     public Task QueryString() => _middleware.Invoke(_queryStringContext);
