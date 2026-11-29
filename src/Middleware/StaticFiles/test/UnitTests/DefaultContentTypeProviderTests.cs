@@ -117,6 +117,18 @@ public class DefaultContentTypeProviderTests
     }
 
     [Fact]
+    public void DictionaryWithoutAlternateLookupUsesStringLookup()
+    {
+        var provider = new FileExtensionContentTypeProvider(new Dictionary<string, string>(StringComparer.InvariantCultureIgnoreCase)
+        {
+            { ".txt", "text/custom" },
+        });
+
+        Assert.True(provider.TryGetContentType("file.TXT", out var contentType));
+        Assert.Equal("text/custom", contentType);
+    }
+
+    [Fact]
     public void DerivedDictionaryTryGetValueIsUsed()
     {
         var mapping = new InterceptingDictionary { { ".txt", "text/plain" } };

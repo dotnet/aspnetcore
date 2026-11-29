@@ -10,6 +10,8 @@ namespace Microsoft.AspNetCore.StaticFiles;
 /// </summary>
 public class FileExtensionContentTypeProvider : IContentTypeProvider
 {
+    private readonly Dictionary<string, string>.AlternateLookup<ReadOnlySpan<char>> _spanLookup;
+
     // Notes:
     // - This table was initially copied from IIS and has many legacy entries we will maintain for backwards compatibility.
     // - We only plan to add new entries where we expect them to be applicable to a majority of developers such as being
@@ -420,10 +422,9 @@ public class FileExtensionContentTypeProvider : IContentTypeProvider
 
         // Only use the alternate lookup for an exact Dictionary<string, string> so a derived type
         // that re-implements IDictionary<string, string>.TryGetValue keeps being called.
-        if (mapping.GetType() == typeof(Dictionary<string, string>) &&
-            ((Dictionary<string, string>)mapping).TryGetAlternateLookup(out _spanLookup))
+        if (mapping.GetType() == typeof(Dictionary<string, string>))
         {
-            _useSpanLookup = true;
+            ((Dictionary<string, string>)mapping).TryGetAlternateLookup(out _spanLookup);
         }
     }
 
@@ -431,9 +432,6 @@ public class FileExtensionContentTypeProvider : IContentTypeProvider
     /// The cross reference table of file extensions and content-types.
     /// </summary>
     public IDictionary<string, string> Mappings { get; private set; }
-
-    private readonly Dictionary<string, string>.AlternateLookup<ReadOnlySpan<char>> _spanLookup;
-    private readonly bool _useSpanLookup;
 
     /// <summary>
     /// Given a file path, determine the MIME type
@@ -451,7 +449,7 @@ public class FileExtensionContentTypeProvider : IContentTypeProvider
         }
 
         // Avoid allocating the extension substring when the mappings support span lookups.
-        if (_useSpanLookup)
+        if (_spanLookup.Dictionary is not null)
         {
             return _spanLookup.TryGetValue(subpath.AsSpan(index), out contentType);
         }
