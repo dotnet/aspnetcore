@@ -9,6 +9,7 @@ namespace Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Http;
 
 internal static class PathDecoder
 {
+    // Callers check for percent-encoding first; these are the paths DecodePath leaves unchanged.
     public static bool TryGetUnmodifiedPath(ReadOnlySpan<char> path, string rawTarget, int queryLength, out string? result)
     {
         if (!path.Contains("/.", StringComparison.Ordinal) &&
