@@ -157,19 +157,19 @@ internal sealed partial class HttpRequestHeaders : HttpHeaders
     }
 
     private const int MaxScratchNameLength = 64;
-    private char[]? _unknownNameScratch;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    [SkipLocalsInit]
     private void AppendUnknownHeader(ReadOnlySpan<byte> name, ReadOnlySpan<byte> value, bool checkForNewlineChars)
     {
         string nameStr;
         string key;
+        Span<char> scratch = stackalloc char[MaxScratchNameLength];
         if ((uint)(name.Length - 1) < MaxScratchNameLength &&
             !name.Contains((byte)0) &&
-            Ascii.ToUtf16(name, _unknownNameScratch ??= new char[MaxScratchNameLength], out var written) == OperationStatus.Done)
+            Ascii.ToUtf16(name, scratch, out var written) == OperationStatus.Done)
         {
-            // The scratch buffer is private to this instance and only used transiently within this method.
-            var nameChars = _unknownNameScratch.AsSpan(0, written);
+            var nameChars = scratch[..written];
             if (TryGetInternedHeaderName(nameChars, out var internedName))
             {
                 // Reuse the preallocated name unless a custom encoding selector could observe a different casing.

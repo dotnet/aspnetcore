@@ -55,4 +55,19 @@ public class RequestHeadersAppendBenchmark
             headers.OnHeadersComplete();
         }
     }
+
+    [Benchmark(OperationsPerInvoke = InnerLoopCount)]
+    public void AppendUnknownHeadersFreshInstance()
+    {
+        var requestHeaders = _requestHeaders;
+        for (var i = 0; i < InnerLoopCount; i++)
+        {
+            var headers = new HttpRequestHeaders();
+            foreach (var (name, value) in requestHeaders)
+            {
+                headers.Append(name, value, checkForNewlineChars: false);
+            }
+            headers.OnHeadersComplete();
+        }
+    }
 }
