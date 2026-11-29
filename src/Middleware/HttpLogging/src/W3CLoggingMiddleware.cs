@@ -20,6 +20,10 @@ internal sealed class W3CLoggingMiddleware
     private readonly W3CLogger _w3cLogger;
     private readonly IOptionsMonitor<W3CLoggerOptions> _options;
     private string? _serverName;
+    // Snapshot of the additional request headers in the same order the W3CLogger writes them.
+    private readonly string[] _additionalRequestHeaderNames;
+    private DateTimeStrings? _dateTimeStrings;
+    private PortString? _portString;
 
     // Convenience for getting the index of each element in the elements array
     internal static readonly int _dateIndex = BitOperations.Log2((int)W3CLoggingFields.Date);
@@ -39,10 +43,6 @@ internal sealed class W3CLoggingMiddleware
     internal static readonly int _userAgentIndex = BitOperations.Log2((int)W3CLoggingFields.UserAgent);
     internal static readonly int _cookieIndex = BitOperations.Log2((int)W3CLoggingFields.Cookie);
     internal static readonly int _refererIndex = BitOperations.Log2((int)W3CLoggingFields.Referer);
-    // Snapshot of the additional request headers in the same order the W3CLogger writes them.
-    private readonly string[] _additionalRequestHeaderNames;
-    private DateTimeStrings? _dateTimeStrings;
-    private PortString? _portString;
 
     // Number of fields in W3CLoggingFields - equal to the number of _*Index variables above
     internal const int _fieldsLength = 17;
