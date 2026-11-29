@@ -230,6 +230,45 @@ public class PrefixContainerTest
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(13)]
+    public void ContainsPrefix_UnicodeMatchesAcrossSearchThreshold(int fillerCount)
+    {
+        var keys = new List<string> { "a\uFF21", "a\U0001F600", "z" };
+        for (var i = 0; i < fillerCount; i++)
+        {
+            keys.Add("z" + i);
+        }
+
+        var container = new PrefixContainer(keys);
+
+        Assert.True(container.ContainsPrefix("a\uFF21"));
+        Assert.True(container.ContainsPrefix("A\uFF21"));
+        Assert.False(container.ContainsPrefix("a"));
+    }
+
+    [Theory]
+    [InlineData("a\uFF21.name", 0)]
+    [InlineData("a\uFF21.name", 6)]
+    [InlineData("a\uFF21[0]", 0)]
+    [InlineData("a\uFF21[0]", 6)]
+    public void ContainsPrefix_UnicodeDelimitedMatchAcrossSearchThreshold(string matchingKey, int fillerCount)
+    {
+        var keys = new List<string> { matchingKey, "a\U0001F600", "z" };
+        for (var i = 0; i < fillerCount; i++)
+        {
+            keys.Add("z" + i);
+        }
+
+        var container = new PrefixContainer(keys);
+
+        Assert.True(container.ContainsPrefix("a\uFF21"));
+        Assert.True(container.ContainsPrefix("A\uFF21"));
+    }
+
+    [Theory]
     [InlineData(2)]
     [InlineData(20)]
     public void ContainsPrefix_UsesSnapshotOfValues(int count)
