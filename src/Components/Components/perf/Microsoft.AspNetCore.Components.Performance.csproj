@@ -6,7 +6,6 @@
     <ServerGarbageCollection>true</ServerGarbageCollection>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>annotations</Nullable>
-    <NoWarn>$(NoWarn);CA1852</NoWarn>
     <DefineConstants>$(DefineConstants);COMPONENTS_SERVER</DefineConstants>
   </PropertyGroup>
 

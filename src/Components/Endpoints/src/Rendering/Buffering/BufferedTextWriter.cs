@@ -5,7 +5,7 @@ using System.Text;
 
 namespace Microsoft.AspNetCore.Components.Endpoints.Rendering;
 
-internal class BufferedTextWriter : TextWriter
+internal sealed class BufferedTextWriter : TextWriter
 {
     private const int PageSize = 256;
     private readonly TextWriter _underlying;
