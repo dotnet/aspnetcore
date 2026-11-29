@@ -494,6 +494,8 @@ public class Http2StreamTests : Http2TestBase
     [InlineData("/a/b/c/../../../../d", "/d")] // Navigation escape prevented
     [InlineData("/a/b/c/.%2E/d", "/a/b/d")] // Decode before navigation processing
     [InlineData("/a/b/c", "/a/b/c")]
+    [InlineData("/a~", "/a~")]
+    [InlineData("/a~?q=1", "/a~", "?q=1")]
     [InlineData("/a/.b", "/a/.b")] // Not a dot segment
     [InlineData("/a/b?q=1", "/a/b", "?q=1")]
     [InlineData("/a/./b?q=1", "/a/b", "?q=1")] // Navigation processed with query
