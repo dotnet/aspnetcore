@@ -178,51 +178,23 @@ public partial class StaticHtmlRenderer
 
     // Classifies element names that need special handling, so that each element only needs
     // a single length-based dispatch instead of several case-insensitive comparisons.
-    private static ElementKind GetElementKind(string elementName)
+    private static ElementKind GetElementKind(string elementName) => elementName?.Length switch
     {
-        switch (elementName.Length)
-        {
-            case 2:
-                return IsElement(elementName, "br") || IsElement(elementName, "hr") ? ElementKind.SelfClosing : ElementKind.Other;
-            case 3:
-                return IsElement(elementName, "col") || IsElement(elementName, "img") || IsElement(elementName, "wbr") ? ElementKind.SelfClosing : ElementKind.Other;
-            case 4:
-                if (IsElement(elementName, "form"))
-                {
-                    return ElementKind.Form;
-                }
+        2 when IsElement(elementName, "br") || IsElement(elementName, "hr") => ElementKind.SelfClosing,
+        3 when IsElement(elementName, "col") || IsElement(elementName, "img") || IsElement(elementName, "wbr") => ElementKind.SelfClosing,
+        4 when IsElement(elementName, "form") => ElementKind.Form,
+        4 when IsElement(elementName, "area") || IsElement(elementName, "base") || IsElement(elementName, "link") || IsElement(elementName, "meta") => ElementKind.SelfClosing,
+        5 when IsElement(elementName, "input") || IsElement(elementName, "embed") || IsElement(elementName, "param") || IsElement(elementName, "track") => ElementKind.SelfClosing,
+        6 when IsElement(elementName, "option") => ElementKind.Option,
+        6 when IsElement(elementName, "select") => ElementKind.Select,
+        6 when IsElement(elementName, "script") => ElementKind.Script,
+        6 when IsElement(elementName, "source") => ElementKind.SelfClosing,
+        8 when IsElement(elementName, "textarea") => ElementKind.TextArea,
+        _ => ElementKind.Other,
+    };
 
-                return IsElement(elementName, "area") || IsElement(elementName, "base") || IsElement(elementName, "link") || IsElement(elementName, "meta")
-                    ? ElementKind.SelfClosing
-                    : ElementKind.Other;
-            case 5:
-                return IsElement(elementName, "input") || IsElement(elementName, "embed") || IsElement(elementName, "param") || IsElement(elementName, "track")
-                    ? ElementKind.SelfClosing
-                    : ElementKind.Other;
-            case 6:
-                if (IsElement(elementName, "option"))
-                {
-                    return ElementKind.Option;
-                }
-                else if (IsElement(elementName, "select"))
-                {
-                    return ElementKind.Select;
-                }
-                else if (IsElement(elementName, "script"))
-                {
-                    return ElementKind.Script;
-                }
-
-                return IsElement(elementName, "source") ? ElementKind.SelfClosing : ElementKind.Other;
-            case 8:
-                return IsElement(elementName, "textarea") ? ElementKind.TextArea : ElementKind.Other;
-            default:
-                return ElementKind.Other;
-        }
-
-        static bool IsElement(string elementName, string candidate)
-            => string.Equals(elementName, candidate, StringComparison.OrdinalIgnoreCase);
-    }
+    private static bool IsElement(string elementName, string candidate)
+        => string.Equals(elementName, candidate, StringComparison.OrdinalIgnoreCase);
 
     private enum ElementKind : byte
     {
