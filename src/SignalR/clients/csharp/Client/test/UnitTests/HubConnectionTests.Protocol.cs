@@ -1005,6 +1005,7 @@ public partial class HubConnectionTests
                 await connection.DisposeAsync().DefaultTimeout();
             }
         }
+
         [Fact]
         public async Task ReceivedInvocationTargetReusesRegisteredHandlerName()
         {
@@ -1083,7 +1084,7 @@ public partial class HubConnectionTests
         }
 
         [Fact]
-        public async Task UnknownOversizedAndInvalidTargetsStillDispatchLikeBefore()
+        public async Task UnknownAndOversizedTargetsStillDispatchLikeBefore()
         {
             var connection = new TestConnection();
             var hubConnection = CreateHubConnection(connection);
@@ -1167,6 +1168,7 @@ public partial class HubConnectionTests
                     ParsedMessages.Enqueue(message);
                     return true;
                 }
+
                 return false;
             }
 

@@ -891,6 +891,30 @@ public partial class HubConnectionHandlerTests : VerifiableLoggedTest
         }
     }
 
+    [Fact]
+    public async Task EscapedTargetDispatchesToUnescapedHubMethod()
+    {
+        using (StartVerifiableLog())
+        {
+            var connectionHandler = HubConnectionHandlerTestUtils.GetHubConnectionHandler(typeof(EscapedTargetHub), loggerFactory: LoggerFactory);
+
+            using (var client = new TestClient())
+            {
+                var connectionHandlerTask = await client.ConnectAsync(connectionHandler);
+
+                await client.Connection.Application.Output.WriteAsync("{\"type\":1,\"invocationId\":\"1\",\"target\":\"Ech\\u006f\",\"arguments\":[\"hello\"]}\u001e"u8.ToArray());
+
+                var completion = Assert.IsType<CompletionMessage>(await client.ReadAsync().DefaultTimeout());
+                Assert.Equal("1", completion.InvocationId);
+                Assert.Equal("hello", completion.Result);
+
+                client.Dispose();
+
+                await connectionHandlerTask.DefaultTimeout();
+            }
+        }
+    }
+
     [Theory]
     [InlineData(nameof(MethodHub.MethodThatThrows), true)]
     [InlineData(nameof(MethodHub.MethodThatYieldsFailedTask), false)]
