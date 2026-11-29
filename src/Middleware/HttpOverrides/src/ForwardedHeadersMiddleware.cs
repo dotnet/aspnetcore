@@ -189,10 +189,10 @@ public class ForwardedHeadersMiddleware
         var connection = context.Connection;
         var originalRemoteIpAddress = connection.RemoteIpAddress;
         var originalRemotePort = connection.RemotePort;
-        if (originalRemoteIpAddress is not null && (uint)originalRemotePort > IPEndPoint.MaxPort)
+        if (originalRemoteIpAddress is not null
+            && (originalRemotePort < IPEndPoint.MinPort || originalRemotePort > IPEndPoint.MaxPort))
         {
-            // Preserve the exception previously thrown when capturing the initial remote endpoint.
-            _ = new IPEndPoint(originalRemoteIpAddress, originalRemotePort);
+            ThrowInvalidPort(originalRemotePort);
         }
 
         if (entryCount == 0)
@@ -502,6 +502,11 @@ public class ForwardedHeadersMiddleware
         }
 
         return !hostText.AsSpan(offset + 1).ContainsAnyExceptInRange('0', '9');
+    }
+
+    private static void ThrowInvalidPort(int port)
+    {
+        throw new ArgumentOutOfRangeException(nameof(port), port, "Port must be between 0 and 65535.");
     }
 
     private static string[] TruncateConsumedHeaderValues(string[] forwarded, int entriesConsumed)

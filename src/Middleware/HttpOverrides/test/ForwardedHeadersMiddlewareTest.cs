@@ -1791,6 +1791,8 @@ public class ForwardedHeadersMiddlewareTests
     [InlineData(65536, false)]
     [InlineData(-1, true)]
     [InlineData(65536, true)]
+    [InlineData(int.MinValue, false)]
+    [InlineData(int.MaxValue, true)]
     public void InvalidRemotePortThrows(int remotePort, bool withForwardedHeaders)
     {
         var middleware = CreateMiddleware(new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto });
@@ -1800,7 +1802,45 @@ public class ForwardedHeadersMiddlewareTests
             context.Request.Headers["X-Forwarded-For"] = "11.111.111.11";
         }
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => middleware.ApplyForwarders(context));
+        var exception = Assert.Throws<ArgumentOutOfRangeException>(() => middleware.ApplyForwarders(context));
+        Assert.Equal("port", exception.ParamName);
+        Assert.Equal(remotePort, exception.ActualValue);
+    }
+
+    [Theory]
+    [InlineData(IPEndPoint.MinPort, false)]
+    [InlineData(IPEndPoint.MinPort, true)]
+    [InlineData(IPEndPoint.MaxPort, false)]
+    [InlineData(IPEndPoint.MaxPort, true)]
+    public void RemotePortAtRangeBoundaryIsAccepted(int remotePort, bool withForwardedHeaders)
+    {
+        var options = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedProto };
+        options.KnownProxies.Clear();
+        options.KnownIPNetworks.Clear();
+        var middleware = CreateMiddleware(options);
+        var context = CreateContext("10.0.0.1", remotePort);
+        if (withForwardedHeaders)
+        {
+            context.Request.Headers["X-Forwarded-Proto"] = "https";
+        }
+
+        middleware.ApplyForwarders(context);
+
+        Assert.Equal(remotePort, context.Connection.RemotePort);
+        Assert.Equal(withForwardedHeaders ? "https" : "http", context.Request.Scheme);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(65536)]
+    public void InvalidRemotePortWithoutRemoteIpIsAccepted(int remotePort)
+    {
+        var middleware = CreateMiddleware(new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor });
+        var context = CreateContext(null, remotePort);
+
+        middleware.ApplyForwarders(context);
+
+        Assert.Equal(remotePort, context.Connection.RemotePort);
     }
 
     [Theory]
