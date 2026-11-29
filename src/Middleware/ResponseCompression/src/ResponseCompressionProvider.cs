@@ -270,9 +270,9 @@ public class ResponseCompressionProvider : IResponseCompressionProvider
 
         public ICompressionProvider? SelectedProvider { get; private set; }
 
-        public void Add(int index, double quality)
+        public void Add(int providerIndex, double quality)
         {
-            var slot = index == IdentityIndex ? _providers.Length : index;
+            var slot = providerIndex == IdentityIndex ? _providers.Length : providerIndex;
             var encodingName = GetEncodingName(slot);
             for (var i = 0; i <= _providers.Length; i++)
             {
@@ -284,13 +284,13 @@ public class ResponseCompressionProvider : IResponseCompressionProvider
 
             MarkSeen(slot);
 
-            var priority = index == IdentityIndex ? int.MaxValue : index;
+            var priority = providerIndex == IdentityIndex ? int.MaxValue : providerIndex;
             if (!_hasSelection || quality > _selectedQuality || (quality == _selectedQuality && priority < _selectedPriority))
             {
                 _hasSelection = true;
                 _selectedQuality = quality;
                 _selectedPriority = priority;
-                SelectedProvider = index == IdentityIndex ? null : _providers[index];
+                SelectedProvider = providerIndex == IdentityIndex ? null : _providers[providerIndex];
             }
         }
 
