@@ -206,6 +206,61 @@ public class TicketSerializerTests
         Assert.IsType<IOException>(actual);
     }
 
+    [Theory]
+    [InlineData(128)]
+    [InlineData(255)]
+    public void Deserialize_MatchesReadForIncompleteUtf8AtEndOfLongString(int prefixLength)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write(5);
+            var length = prefixLength + 1;
+            writer.Write((byte)(length | 0x80));
+            writer.Write((byte)(length >> 7));
+            writer.Write(System.Text.Encoding.ASCII.GetBytes(new string('a', prefixLength)));
+            writer.Write((byte)0xC3);
+            writer.Write(0);
+            PropertiesSerializer.Default.Write(writer, new AuthenticationProperties());
+        }
+
+        var data = stream.ToArray();
+        var expected = ReadWithBinaryReader(new TicketSerializer(), data);
+        var actual = TicketSerializer.Default.Deserialize(data);
+
+        Assert.Equal(expected.AuthenticationScheme, actual.AuthenticationScheme);
+    }
+
+    [Theory]
+    [InlineData(128)]
+    [InlineData(255)]
+    public void PropertiesSerializer_Deserialize_MatchesReadForIncompleteUtf8AtEndOfLongString(int prefixLength)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write(1);
+            writer.Write(1);
+            var length = prefixLength + 1;
+            writer.Write((byte)(length | 0x80));
+            writer.Write((byte)(length >> 7));
+            writer.Write(System.Text.Encoding.ASCII.GetBytes(new string('a', prefixLength)));
+            writer.Write((byte)0xC3);
+            writer.Write((byte)0x81);
+            writer.Write((byte)0x01);
+            writer.Write((byte)0xA9);
+            writer.Write(System.Text.Encoding.ASCII.GetBytes(new string('b', 128)));
+        }
+
+        var data = stream.ToArray();
+        using var reader = new BinaryReader(new MemoryStream(data));
+        var expected = PropertiesSerializer.Default.Read(reader);
+        var actual = PropertiesSerializer.Default.Deserialize(data);
+
+        Assert.Equal(expected.Items, actual.Items);
+        Assert.Equal("\u00e9" + new string('b', 128), Assert.Single(actual.Items).Value);
+    }
+
     [Fact]
     public void Deserialize_ThrowsForNullData()
     {

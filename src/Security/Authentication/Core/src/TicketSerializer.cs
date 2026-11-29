@@ -51,7 +51,16 @@ public class TicketSerializer : IDataSerializer<AuthenticationTicket>
             ArgumentNullException.ThrowIfNull(data);
 
             var payloadReader = new BinaryPayloadReader(data);
-            return ReadTicket(ref payloadReader);
+            try
+            {
+                return ReadTicket(ref payloadReader);
+            }
+            catch (IncompleteUtf8StringException)
+            {
+                using var memory = new MemoryStream(data);
+                using var reader = new BinaryReader(memory);
+                return Read(reader);
+            }
         }
 
         using (var memory = new MemoryStream(data))

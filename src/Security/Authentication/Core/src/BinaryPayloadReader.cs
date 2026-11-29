@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Text;
 
@@ -38,7 +39,7 @@ internal ref struct BinaryPayloadReader
     public string ReadString()
     {
         var bytes = ReadStringBytes();
-        return bytes.IsEmpty ? string.Empty : Encoding.UTF8.GetString(bytes);
+        return bytes.IsEmpty ? string.Empty : DecodeString(bytes);
     }
 
     /// <summary>
@@ -53,7 +54,7 @@ internal ref struct BinaryPayloadReader
             return defaultValue;
         }
 
-        return bytes.IsEmpty ? string.Empty : Encoding.UTF8.GetString(bytes);
+        return bytes.IsEmpty ? string.Empty : DecodeString(bytes);
     }
 
     /// <summary>
@@ -73,7 +74,19 @@ internal ref struct BinaryPayloadReader
             return string.Empty;
         }
 
-        return WellKnownClaimStrings.Find(bytes) ?? Encoding.UTF8.GetString(bytes);
+        return WellKnownClaimStrings.Find(bytes) ?? DecodeString(bytes);
+    }
+
+    private static string DecodeString(ReadOnlySpan<byte> bytes)
+    {
+        // BinaryReader does not flush its decoder for strings exceeding its 128-byte buffer.
+        // Re-read the payload with BinaryReader to preserve decoder state across later strings.
+        if (bytes.Length > 128 && Rune.DecodeLastFromUtf8(bytes, out _, out _) == OperationStatus.NeedMoreData)
+        {
+            throw new IncompleteUtf8StringException();
+        }
+
+        return Encoding.UTF8.GetString(bytes);
     }
 
     private ReadOnlySpan<byte> ReadStringBytes()
@@ -136,4 +149,8 @@ internal ref struct BinaryPayloadReader
     }
 
     private static void ThrowEndOfStream() => throw new EndOfStreamException("Unable to read beyond the end of the stream.");
+}
+
+internal sealed class IncompleteUtf8StringException : Exception
+{
 }

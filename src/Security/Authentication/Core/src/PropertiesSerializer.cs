@@ -39,7 +39,16 @@ public class PropertiesSerializer : IDataSerializer<AuthenticationProperties>
             ArgumentNullException.ThrowIfNull(data);
 
             var payloadReader = new BinaryPayloadReader(data);
-            return Read(ref payloadReader);
+            try
+            {
+                return Read(ref payloadReader);
+            }
+            catch (IncompleteUtf8StringException)
+            {
+                using var memory = new MemoryStream(data);
+                using var reader = new BinaryReader(memory);
+                return Read(reader);
+            }
         }
 
         using (var memory = new MemoryStream(data))
