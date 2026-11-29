@@ -1,7 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System.Runtime.CompilerServices;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -55,19 +54,14 @@ public class SecurityStampValidator<TUser> : ISecurityStampValidator where TUser
         Logger = CreateLogger(logger);
     }
 
-    // The validator is scoped and resolved on every cookie-authenticated request. ILoggerFactory already returns the
-    // same logger for the same category, so cache it per factory to avoid rebuilding the category name and taking
-    // the factory lock for each request. Derived types keep the original behavior.
-    private static readonly ConditionalWeakTable<ILoggerFactory, ILogger> s_loggers = new();
-
     private ILogger CreateLogger(ILoggerFactory loggerFactory)
     {
-        if (loggerFactory is null || GetType() != typeof(SecurityStampValidator<TUser>))
+        if (loggerFactory is not null && GetType() == typeof(SecurityStampValidator<TUser>))
         {
-            return loggerFactory!.CreateLogger(GetType());
+            return loggerFactory.CreateLogger("Microsoft.AspNetCore.Identity.SecurityStampValidator");
         }
 
-        return s_loggers.GetValue(loggerFactory, static factory => factory.CreateLogger(typeof(SecurityStampValidator<TUser>)));
+        return loggerFactory!.CreateLogger(GetType());
     }
 
     /// <summary>
