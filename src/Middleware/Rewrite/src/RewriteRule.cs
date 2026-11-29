@@ -11,10 +11,10 @@ namespace Microsoft.AspNetCore.Rewrite;
 internal sealed class RewriteRule : IRule
 {
     private readonly TimeSpan _regexTimeout = TimeSpan.FromSeconds(1);
+    private readonly bool _canMatchInPlace;
     public Regex InitialMatch { get; }
     public string Replacement { get; }
     public bool StopProcessing { get; }
-    private readonly bool _canMatchInPlace;
 
     public RewriteRule(string regex, string replacement, bool stopProcessing)
     {
