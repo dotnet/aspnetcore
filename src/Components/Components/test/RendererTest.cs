@@ -130,6 +130,36 @@ public class RendererTest
     }
 
     [Fact]
+    public void GetCurrentRenderTreeFrames_DuringFirstRender_SeesEmptyTree()
+    {
+        var renderer = new TestRenderer();
+        var componentId = -1;
+        var renderCount = 0;
+        var component = new TestComponent(builder =>
+        {
+            builder.AddContent(0, renderCount == 0 ? "First" : "Second");
+            var frames = renderer.GetCurrentRenderTreeFrames(componentId);
+            if (renderCount++ == 0)
+            {
+                Assert.Equal(0, frames.Count);
+            }
+            else
+            {
+                Assert.Equal(1, frames.Count);
+                AssertFrame.Text(frames.Array[0], "First");
+            }
+        });
+        componentId = renderer.AssignRootComponentId(component);
+
+        component.TriggerRender();
+        AssertFrame.Text(renderer.GetCurrentRenderTreeFrames(componentId).Array[0], "First");
+
+        component.TriggerRender();
+        AssertFrame.Text(renderer.GetCurrentRenderTreeFrames(componentId).Array[0], "Second");
+        Assert.Equal(2, renderCount);
+    }
+
+    [Fact]
     public void CanReRenderNestedComponents()
     {
         // Arrange: parent component already rendered

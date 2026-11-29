@@ -98,6 +98,9 @@ public class ComponentState : IAsyncDisposable
 
     internal RenderTreeBuilder CurrentRenderTree { get; set; }
 
+    internal ArrayRange<RenderTreeFrame> GetCurrentRenderTreeFrames()
+        => _hasRendered ? CurrentRenderTree.GetFrames() : new ArrayRange<RenderTreeFrame>(Array.Empty<RenderTreeFrame>(), 0);
+
     /// <summary>
     /// Gets the <see cref="Renderer"/> instance used to render the output.
     /// </summary>

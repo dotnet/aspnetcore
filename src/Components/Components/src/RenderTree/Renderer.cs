@@ -284,7 +284,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
     /// </summary>
     /// <param name="componentId">The id for the component.</param>
     /// <returns>The <see cref="RenderTreeBuilder"/> representing the current render tree.</returns>
-    protected ArrayRange<RenderTreeFrame> GetCurrentRenderTreeFrames(int componentId) => GetRequiredComponentState(componentId).CurrentRenderTree.GetFrames();
+    protected ArrayRange<RenderTreeFrame> GetCurrentRenderTreeFrames(int componentId) => GetRequiredComponentState(componentId).GetCurrentRenderTreeFrames();
 
     /// <summary>
     /// Performs the first render for a root component, waiting for this component and all
