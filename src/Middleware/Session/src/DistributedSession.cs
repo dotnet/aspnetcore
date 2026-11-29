@@ -317,7 +317,7 @@ public class DistributedSession : ISession
     private byte[] Serialize()
     {
         var count = _store.Count;
-        if (count < 0 || 0xFFFFFF < count)
+        if (0xFFFFFF < count)
         {
             throw new ArgumentOutOfRangeException("num", Resources.Exception_InvalidToSerializeIn3Bytes);
         }
@@ -329,10 +329,6 @@ public class DistributedSession : ISession
         foreach (var entry in _store)
         {
             var keyLength = entry.Key.KeyBytes.Length;
-            if (ushort.MaxValue < keyLength)
-            {
-                throw new ArgumentOutOfRangeException("num", Resources.Exception_InvalidToSerializeIn2Bytes);
-            }
             length = checked(length + 2 + keyLength + 4 + entry.Value.Length);
         }
 

@@ -1178,6 +1178,31 @@ public class SessionTests
     }
 
     [Fact]
+    public async Task DistributedSession_MaximumKeyLength_RoundTripsAfterLoading()
+    {
+        var cache = new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions()));
+        var key = new string('k', ushort.MaxValue);
+        var session = CreateDistributedSession(cache, isNewSessionKey: true);
+        session.Set(key, new byte[] { 42 });
+        Assert.Throws<ArgumentOutOfRangeException>(() => session.Set(key + "k", new byte[] { 42 }));
+        await session.CommitAsync();
+
+        var data = cache.Get("session-key");
+        Assert.Equal(0xFF, data[20]);
+        Assert.Equal(0xFF, data[21]);
+
+        var loaded = CreateDistributedSession(cache);
+        await loaded.LoadAsync();
+        Assert.True(loaded.TryGetValue(key, out var value));
+        Assert.Equal(new byte[] { 42 }, value);
+        loaded.Set("another", new byte[] { 1 });
+        await loaded.CommitAsync();
+
+        Assert.True(CreateDistributedSession(cache).TryGetValue(key, out value));
+        Assert.Equal(new byte[] { 42 }, value);
+    }
+
+    [Fact]
     public async Task DistributedSession_TruncatedPayload_LoadAsyncThrowsEndOfStream()
     {
         var cache = new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions()));
