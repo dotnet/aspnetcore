@@ -417,14 +417,15 @@ safe-outputs:
                     const file = (finding?.[1] ?? finding?.[2] ?? finding?.[3] ?? '').trim();
                     const claim = finding?.[4] ?? '';
                     const isDiscarded = /^(?:\*\*)?\[DISCARDED\](?:\*\*|(?=$|[\s:]))/i.test(claim);
-                    if (!/^(?!.*[<>])[^\s:]*(?:[./\\][^\s:]+)(?::\d+)?$/.test(file) ||
-                        (!isDiscarded && !/[\p{L}\p{N}]/u.test(claim))) {
-                      unreadableSummary = true;
-                    } else if (isDiscarded) {
+                    if (isDiscarded) {
                       discardedSummary++;
                       discardedIndent = columns(bullet[1]);
                       canContinueParagraph = true;
                       return false;
+                    } else if ((finding?.[1] !== undefined ? /[^\S ]/ : /\s/).test(file) ||
+                        !/^(?!.*[<>])[^:]*(?:[./\\][^:]+)(?::\d+)?$/.test(file) ||
+                        !/[\p{L}\p{N}]/u.test(claim)) {
+                      unreadableSummary = true;
                     } else {
                       hasSummary = true;
                     }
