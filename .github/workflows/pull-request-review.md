@@ -364,68 +364,52 @@ safe-outputs:
               isDiscardedInline(item.body));
             const remaining = comments - discarded.length;
             let hasSummary = false;
-            let discardedSummary = 0;
-            if (review) {
+            if (review && remaining === 0) {
               let inSummary = false;
               let details = 0;
               let fence;
-              let discardedIndent = 0;
-              let canContinueParagraph = false;
+              let inComment = false;
               let unreadableSummary = false;
-              const columns = prefix => [...prefix].reduce((width, char) =>
-                char === '\t' ? width + 4 - width % 4 : width + 1, 0);
-              const lines = review.body.split('\n').filter(rawLine => {
+              for (const rawLine of review.body.split('\n')) {
                 const line = rawLine.trimEnd();
-                if (discardedIndent > 0) {
-                  // A blank line ends lazy wrapping, but indented blocks still belong to the item.
-                  if (line === '') {
-                    canContinueParagraph = false;
-                    return true;
-                  }
-                  const indent = columns(/^[ \t]*/.exec(line)[0]);
-                  const startsBlock = /^ {0,3}(?:[-+*][ \t]+|\d{1,9}[.)][ \t]+|#{1,6}(?:[ \t]|$)|>|`{3,}|~{3,}|<|(?:[-*_][ \t]*){3,}$)/.test(line);
-                  if (indent >= discardedIndent || (canContinueParagraph && !startsBlock)) {
-                    return false;
-                  }
-                  discardedIndent = 0;
-                }
-                if (!details) {
+                if (!details && !inComment) {
                   const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
                   if (fence) {
                     if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length &&
                         marker[2].trim() === '') {
                       fence = undefined;
                     }
-                    return true;
+                    continue;
                   }
                   if (marker) {
                     fence = marker[1];
-                    return true;
+                    continue;
                   }
                 }
-                if (details || /^[ \t]*<details\b/i.test(line)) {
+                const visible = line.replace(/<!--|-->|(?:(?!<!--|-->).)+/g, part => {
+                  if (part === '<!--') inComment = true;
+                  else if (part === '-->' && inComment) inComment = false;
+                  else if (!inComment) return part;
+                  return '';
+                });
+                if (details || /^[ \t]*<details\b/i.test(visible)) {
                   inSummary = false;
-                  for (const tag of line.matchAll(/<\/?details\b[^>]*>/gi)) {
+                  for (const tag of visible.matchAll(/<\/?details\b[^>]*>/gi)) {
                     details = Math.max(0, details + (tag[0].startsWith('</') ? -1 : 1));
                   }
-                  return true;
+                  continue;
                 }
-                const heading = /^ {0,3}#{1,6}(?:[ \t]+(.*))?$/.exec(line);
+                const heading = /^ {0,3}#{1,6}(?:[ \t]+(.*))?$/.exec(visible);
                 if (heading) {
                   inSummary = heading[1]?.replace(/[ \t]+#+$/, '') === 'Findings without an inline comment';
                 } else if (inSummary) {
-                  const bullet = /^( {0,3}[-+*][ \t]{1,4})(?:\*\*\[P[0-3]\]\*\*|\[P[0-3]\])(.*)$/.exec(line);
+                  const bullet = /^ {0,3}[-+*][ \t]{1,4}(?:\*\*\[P[0-3]\]\*\*|\[P[0-3]\])(.*)$/.exec(visible);
                   if (bullet) {
-                    const finding = /^[ \t]+(?:`([^`]+)`|\*\*([^*]+)\*\*|([^\s:`*]+(?::\d+)?))(?:[ \t]*:[ \t]+|[ \t]+[-–—][ \t]+)(\S.*)$/.exec(bullet[2]);
+                    const finding = /^[ \t]+(?:`([^`]+)`|\*\*([^*]+)\*\*|([^\s:`*]+(?::\d+)?))(?:[ \t]*:[ \t]+|[ \t]+[-–—][ \t]+)(\S.*)$/.exec(bullet[1]);
                     const file = (finding?.[1] ?? finding?.[2] ?? finding?.[3] ?? '').trim();
                     const claim = finding?.[4] ?? '';
                     const isDiscarded = /^(?:\*\*)?\[DISCARDED\](?:\*\*|(?=$|[\s:]))/i.test(claim);
-                    if (isDiscarded) {
-                      discardedSummary++;
-                      discardedIndent = columns(bullet[1]);
-                      canContinueParagraph = true;
-                      return false;
-                    } else if ((finding?.[1] !== undefined ? /[^\S ]/ : /\s/).test(file) ||
+                    if (isDiscarded || (finding?.[1] !== undefined ? /[^\S ]/ : /\s/).test(file) ||
                         !/^(?!.*[<>])[^:]*(?:[./\\][^:]+)(?::\d+)?$/.test(file) ||
                         !/[\p{L}\p{N}]/u.test(claim)) {
                       unreadableSummary = true;
@@ -434,9 +418,8 @@ safe-outputs:
                     }
                   }
                 }
-                return true;
-              });
-              if (remaining === 0 && !hasSummary && unreadableSummary) {
+              }
+              if (!hasSummary && unreadableSummary) {
                 const reason = 'The review summary contains no readable finding.';
                 output.items = [
                   { type: 'report_incomplete', reason },
@@ -446,15 +429,12 @@ safe-outputs:
                 core.notice(reason);
                 return;
               }
-              if (remaining === 0 && !hasSummary && discarded.length === 0) {
+              if (!hasSummary && discarded.length === 0) {
                 core.setFailed('A review without inline comments must include findings in the summary.');
                 return;
               }
-              if (discardedSummary > 0) {
-                review.body = lines.join('\n');
-              }
             }
-            if (discarded.length > 0 || discardedSummary > 0) {
+            if (discarded.length > 0) {
               output.items = remaining > 0 || hasSummary
                 ? output.items.filter(item => !discarded.includes(item))
                 : [{
@@ -462,7 +442,7 @@ safe-outputs:
                     message: 'STATUS: NO_FINDINGS\nAll inline candidates were discarded; see the original agent output for details.',
                   }];
               fs.writeFileSync(filename, JSON.stringify(output));
-              core.notice(`Removed ${discarded.length} discarded inline candidate(s) and ${discardedSummary} discarded summary candidate(s); ` +
+              core.notice(`Removed ${discarded.length} discarded inline candidate(s); ` +
                 `${remaining} inline finding(s) remain. ` +
                 'The original agent artifact retains the discarded candidates.');
             }
@@ -761,8 +741,7 @@ not exposed, invoke `missing_data` exactly once with the same reason instead.
 Neither tool creates an issue. Do not partially publish findings.
 
 Render existing-feedback disposition and references neutrally: deduplication is not
-endorsement, a new finding, or a grade of a previous reviewer. Keep the skill's exclusions
-and unresolved candidates visible.
+endorsement, a new finding, or a grade of a previous reviewer. Keep unresolved candidates visible.
 
 The trusted `verify_live_head` gate must pass before the safe-output job begins, and a
 supported `jobs.safe_outputs.pre-steps` hook rechecks the live head and merge base inside that job before
@@ -772,7 +751,8 @@ attribution to the reviewed SHA if a push races the in-job check.
 Never publish a `discarded` candidate as an inline comment or count it in `newFindings`.
 As a publication backstop, the trusted preflight removes an erroneously emitted discarded
 inline item without withholding surviving findings or changing their review summary.
-If all inline items are discarded and the review has no summary findings, it replaces
+Only readable, visible summary findings qualify a review without surviving inline items.
+If all inline items are discarded and no summary findings were emitted, preflight replaces
 the review with a `NO_FINDINGS` noop. The original agent artifact retains the discarded payloads;
 a PR-visible no-findings audit comment is outside this adapter's current contract.
 For `FINDINGS`, emit one `create_pull_request_review_comment` per `newFindings` entry that is

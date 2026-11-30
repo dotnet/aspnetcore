@@ -285,17 +285,11 @@ const cases = [
   }),
   ['summary ignores introduction, continuation, and trailing prose', findings(0,
     summary.replace('\n', '\n\nIntroductory text.\n') + '\n  Wrapped continuation.\n\nTrailing paragraph.'), true],
-  ['mixed review removes a discarded summary bullet', findings(1,
-    `${summary}\n- [P3] \`src/old.cs\`: [DISCARDED] Old behavior.`), true, [], false, summary],
-  ['mixed review removes a discarded root dotfile finding', findings(1,
-    `${summary}\n- [P3] \`.gitignore\`: [DISCARDED] Old behavior.`), true, [], false, summary],
-  ['mixed review removes a discarded backticked path with spaces', findings(1,
-    `${summary}\n- [P3] \`src/Hosting/Hosting/test/testroot/wwwroot/Static Web Assets.txt\`: [DISCARDED] Old behavior.`), true, [], false, summary],
-  ['mixed review removes a discarded finding even when its parsed path is unreadable', findings(1,
-    `${summary}\n- [P3] \`<unknown>\`: [DISCARDED] Old behavior.`), true, [], false, summary],
-  ['wrapped discarded bullet is removed before the next valid bullet', findings(1,
+  ['mixed review leaves the summary unchanged', findings(1,
+    `${summary}\n- [P3] \`src/old.cs\`: [DISCARDED] Old behavior.`), true],
+  ['mixed review leaves a wrapped summary item unchanged', findings(1,
     summary.replace('\n- ', '\n- [P3] `src/old.cs`: [DISCARDED] Old behavior.\n  Wrapped detail.\nLazy continuation.\n\n  More detail.\n- ')),
-  true, [], false, summary.replace('\n- ', '\n\n- ')],
+  true],
   ['bounded summary bullet variation', findings(0,
     summary.replace('- [P', '*  [P')), true],
   ...['[P2] src/example.cs: Retain the removed check.',
@@ -313,13 +307,17 @@ const cases = [
   ['discarded marker in continuation evidence is retained', findings(0,
     `${summary}\n  [DISCARDED] is the value returned by the parser.`), true],
   ['bold paths with spaces remain unreadable', findings(0,
-    '## Findings without an inline comment\n\n- [P2] **src/Static Web Assets.txt**: Retain the sample asset.'), true, [], false, undefined, true],
-  ['bold-tag discarded summary bullet is dropped', findings(1,
-    `${summary}\n- **[P3]** **src/old.cs** - [DISCARDED] Old behavior.`), true, [], false, summary],
+    '## Findings without an inline comment\n\n- [P2] **src/Static Web Assets.txt**: Retain the sample asset.'), true, [], false, true],
   ['untagged bullets do not count as findings', findings(0,
     summary.replace('[P2] ', '')), false],
-  ['summary-only review retains valid findings and drops discarded bullets', findings(0,
-    `${summary}\n- [P3] \`src/old.cs\`: [DISCARDED] Old behavior.`), true, [], false, summary],
+  ['summary-only review with a readable finding leaves the summary unchanged', findings(0,
+    `${summary}\n- [P3] \`src/old.cs\`: [DISCARDED] Old behavior.`), true],
+  ['a finding hidden in an HTML comment does not qualify', findings(0,
+    summary.replace('\n- ', '\n<!--\n- ') + '\n-->'), false],
+  ['a stray backtick does not make an HTML-commented finding qualify', findings(0,
+    'Notes with a stray `\n\n' + summary.replace('\n- ', '\n<!--\n- ') + '\n-->'), false],
+  ['a visible summary finding after an HTML comment qualifies', findings(0,
+    summary.replace('\n- ', '\n<!--\n## Hidden heading\n-->\n- ')), true],
   ...bodyCases.map(([name, input, retained]) => [name, input, true, retained ? [] : [0], !retained]),
   ['mixed valid quoted findings', {
     items: [
@@ -367,7 +365,7 @@ const cases = [
       review('## Findings without an inline comment\n\n- [P3] No path.'),
     ],
     errors: [],
-  }, true, [], false, undefined, true],
+  }, true, [], false, true],
   ['discarded audit summary with real finding', {
     items: [
       { ...comment(), body: 'Real regression.\nConfidence: verified' },
@@ -420,13 +418,14 @@ const cases = [
   ['zero inline items with a blank summary section', findings(0,
     '## Findings without an inline comment\n\n<details><summary>DISCARDED</summary>\nOld behavior.\n</details>'), false],
   ['zero inline items with unreadable summary findings are incomplete', findings(0,
-    '## Findings without an inline comment\n\n- [P2] `src/example.cs`:'), true, [], false, undefined, true],
+    '## Findings without an inline comment\n\n- [P2] `src/example.cs`:'), true, [], false, true],
   ['a bare path line number is not a claim', findings(0,
-    '## Findings without an inline comment\n\n- [P2] src/example.cs:17'), true, [], false, undefined, true],
+    '## Findings without an inline comment\n\n- [P2] src/example.cs:17'), true, [], false, true],
   ['discarded details do not count as summary findings', findings(0,
     `<details><summary>DISCARDED</summary>\n\n${summary}\n\n</details>`), false],
   ['fenced example does not count as summary findings', findings(0, `\`\`\`markdown\n${summary}\n\`\`\``), false],
-  ['discarded summary claim is not a finding', findings(0, summary.replace('Retain', '[DISCARDED] Retain')), false],
+  ['discarded summary claim is not a finding', findings(0,
+    summary.replace('Retain', '[DISCARDED] Retain')), true, [], false, true],
   ['21 inline calls', findings(21, summary), false],
   ['review body at the size limit', findings(1, 'x'.repeat(65536)), true],
   ['review body over the size limit', findings(1, 'x'.repeat(65537)), false],
@@ -518,7 +517,7 @@ const cases = [
 const mismatches = [];
 for (const filename of [workflowSource, workflowLock]) {
   const script = extractScript(filename);
-  for (const [name, input, accepted, dropped = [], becomesNoop = false, cleanedSummary, becomesIncomplete] of cases) {
+  for (const [name, input, accepted, dropped = [], becomesNoop = false, becomesIncomplete] of cases) {
     const result = execute(script, input);
     if (result.error !== undefined) {
       mismatches.push(`${path.basename(filename)} ${name} threw instead of failing through core.setFailed: ${result.error}`);
@@ -536,11 +535,9 @@ for (const filename of [workflowSource, workflowLock]) {
           assert.match(result.output.items[0].message, /^STATUS: NO_FINDINGS\b/);
           assert.deepEqual(result.output, { ...input, items: result.output.items });
         } else {
-          const items = cleanedSummary === undefined ? remaining : remaining.map(item =>
-            item.type === 'submit_pull_request_review' ? { ...item, body: cleanedSummary } : item);
-          assert.deepEqual(result.output, { ...input, items });
+          assert.deepEqual(result.output, { ...input, items: remaining });
         }
-        assert.equal(result.notices.length, dropped.length > 0 || cleanedSummary !== undefined || becomesIncomplete ? 1 : 0);
+        assert.equal(result.notices.length, dropped.length > 0 || becomesIncomplete ? 1 : 0);
       } catch (error) {
         mismatches.push(`${path.basename(filename)} ${name} published the wrong items: ${error.message}`);
       }
