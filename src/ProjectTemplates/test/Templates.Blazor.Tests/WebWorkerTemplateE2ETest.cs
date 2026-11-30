@@ -87,6 +87,36 @@ public class WebWorkerTemplateE2ETest(ProjectFactoryFixture projectFactory) : Bl
 
     [Theory]
     [InlineData(BrowserKind.Chromium)]
+    public async Task WebWorkerTemplate_TimeoutOnlyAffectsTimedOutCall(BrowserKind browserKind)
+    {
+        await using var testRun = await SetupWorkerLibAndBuild(_sharedHostProject);
+
+        using var aspNetProcess = _sharedHostProject.StartBuiltProjectAsync();
+        Assert.False(
+            aspNetProcess.Process.HasExited,
+            ErrorMessages.GetFailedProcessMessageOrEmpty("Run built project", _sharedHostProject, aspNetProcess.Process));
+
+        await aspNetProcess.AssertStatusCode("/", HttpStatusCode.OK, "text/html");
+        await TestWebWorkerTimeout(browserKind, aspNetProcess.ListeningUri.AbsoluteUri + "webworker-test");
+    }
+
+    [Theory]
+    [InlineData(BrowserKind.Chromium)]
+    public async Task WebWorkerTemplate_CancellingCreateTerminatesWorker(BrowserKind browserKind)
+    {
+        await using var testRun = await SetupWorkerLibAndBuild(_sharedHostProject);
+
+        using var aspNetProcess = _sharedHostProject.StartBuiltProjectAsync();
+        Assert.False(
+            aspNetProcess.Process.HasExited,
+            ErrorMessages.GetFailedProcessMessageOrEmpty("Run built project", _sharedHostProject, aspNetProcess.Process));
+
+        await aspNetProcess.AssertStatusCode("/", HttpStatusCode.OK, "text/html");
+        await TestWebWorkerCreateCancellation(browserKind, aspNetProcess.ListeningUri.AbsoluteUri + "webworker-test");
+    }
+
+    [Theory]
+    [InlineData(BrowserKind.Chromium)]
     public async Task WebWorkerTemplate_CanInvokeMethodsAfterPublish(BrowserKind browserKind)
     {
         await using var testRun = await SetupWorkerLibAndPublish(_sharedHostProject);
@@ -393,6 +423,83 @@ public class WebWorkerTemplateE2ETest(ProjectFactoryFixture projectFactory) : Bl
 
         await page.ClickAsync("#btn-dispose");
         await WaitForElementText(page, "#dispose-status", "Disposed");
+
+        await page.CloseAsync();
+    }
+
+    private async Task TestWebWorkerTimeout(BrowserKind browserKind, string baseUri)
+    {
+        if (!BrowserManager.IsAvailable(browserKind))
+        {
+            EnsureBrowserAvailable(browserKind);
+            return;
+        }
+
+        await using var browser = await BrowserManager.GetBrowserInstance(browserKind, BrowserContextInfo);
+        var page = await browser.NewPageAsync();
+
+        await page.GotoAsync(baseUri);
+        await page.WaitForSelectorAsync("#webworker-test", new() { Timeout = 15000 });
+
+        await page.ClickAsync("#btn-init");
+        await WaitForWorkerInit(page);
+
+        await page.ClickAsync("#btn-timeout");
+        await WaitForElementText(page, "#timeout-result", "slow: timed out, fast: fast", timeout: 30000);
+
+        await page.ClickAsync("#btn-dispose");
+        await WaitForElementText(page, "#dispose-status", "Disposed");
+
+        await page.CloseAsync();
+    }
+
+    private async Task TestWebWorkerCreateCancellation(BrowserKind browserKind, string baseUri)
+    {
+        if (!BrowserManager.IsAvailable(browserKind))
+        {
+            EnsureBrowserAvailable(browserKind);
+            return;
+        }
+
+        await using var browser = await BrowserManager.GetBrowserInstance(browserKind, BrowserContextInfo);
+        var page = await browser.NewPageAsync();
+
+        // Track live workers and hold back the worker's init message,
+        // so creation is guaranteed to be cancelled after the worker starts but before it is ready.
+        await page.AddInitScriptAsync(
+            """
+            window.liveWorkerCount = 0;
+            window.Worker = class extends window.Worker {
+                #terminated = false;
+                constructor(...args) {
+                    super(...args);
+                    window.liveWorkerCount++;
+                }
+                postMessage(message, ...args) {
+                    if (message?.type !== 'init') {
+                        super.postMessage(message, ...args);
+                    }
+                }
+                terminate() {
+                    if (!this.#terminated) {
+                        this.#terminated = true;
+                        window.liveWorkerCount--;
+                    }
+                    super.terminate();
+                }
+            };
+            """);
+
+        await page.GotoAsync(baseUri);
+        await page.WaitForSelectorAsync("#webworker-test", new() { Timeout = 15000 });
+
+        await page.ClickAsync("#btn-create-cancellable");
+        await page.WaitForFunctionAsync("() => window.liveWorkerCount === 1", null, new() { Timeout = 30000 });
+
+        await page.ClickAsync("#btn-cancel-create");
+        await WaitForElementText(page, "#cancel-create-status", "Cancelled", timeout: 30000);
+
+        Assert.Equal(0, await page.EvaluateAsync<int>("window.liveWorkerCount"));
 
         await page.CloseAsync();
     }
