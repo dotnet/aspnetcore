@@ -571,6 +571,24 @@ class MessagePackHubProtocolTest {
     }
 
     @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void streamBindingFailureWhenBinaryLengthExceedsRemainingBytesPreservesNextMessage(boolean readOnly) {
+        byte[] messageBytes = {0x09, (byte) 0x94, 0x02, (byte) 0x80, (byte) 0xA2, 0x69, 0x64,
+            (byte) 0xC4, 0x02, 0x2A, 0x02, (byte) 0x91, 0x06};
+        ByteBuffer message = ByteBuffer.wrap(messageBytes);
+        TestBinder binder = new TestBinder(null, byte[].class);
+
+        List<HubMessage> messages = messagePackHubProtocol.parseMessages(readOnly ? message.asReadOnlyBuffer() : message, binder);
+
+        assertEquals(2, messages.size());
+        assertEquals(HubMessageType.STREAM_BINDING_FAILURE, messages.get(0).getMessageType());
+        StreamBindingFailureMessage failure = (StreamBindingFailureMessage) messages.get(0);
+        assertEquals("id", failure.getInvocationId());
+        assertEquals("Binary value length exceeds the remaining message length.", failure.getException().getMessage());
+        assertEquals(HubMessageType.PING, messages.get(1).getMessageType());
+    }
+
+    @ParameterizedTest
     @ValueSource(bytes = {(byte) 0xC4, (byte) 0xC5})
     public void truncatedBinaryHeaderCannotReadNextMessage(byte binaryHeader) {
         byte[] messageBytes = {0x0B, (byte) 0x95, 0x01, (byte) 0x80, (byte) 0xC0, (byte) 0xA4, 0x74, 0x65, 0x73, 0x74,

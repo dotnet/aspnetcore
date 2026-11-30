@@ -125,8 +125,9 @@ public class MessagePackHubProtocol implements HubProtocol {
                 int readBytes = (int) unpacker.getTotalReadBytes();
                 if (readBytes != length) {
                     // Check what the last message was
-                    // If it was an invocation binding failure, we have to correct the position of the buffer
-                    if (hubMessages.get(hubMessages.size() - 1).getMessageType() == HubMessageType.INVOCATION_BINDING_FAILURE) {
+                    // If it was a binding failure, we have to correct the position of the buffer
+                    if (hubMessages.get(hubMessages.size() - 1).getMessageType() == HubMessageType.INVOCATION_BINDING_FAILURE
+                            || hubMessages.get(hubMessages.size() - 1).getMessageType() == HubMessageType.STREAM_BINDING_FAILURE) {
                         // Cast to a Buffer to avoid the Java 9+ behavior where ByteBuffer.position(int) overrides Buffer.position(int),
                         // Returning a ByteBuffer rather than a Buffer. This causes issues on Android - see https://github.com/dotnet/aspnetcore/pull/26614
                         ((Buffer) payload).position(payload.position() + (length - readBytes));
