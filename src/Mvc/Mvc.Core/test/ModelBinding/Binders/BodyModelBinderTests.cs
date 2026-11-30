@@ -217,6 +217,137 @@ public class BodyModelBinderTests
     }
 
     [Fact]
+    public async Task BindModel_SetsModelIfAllowEmpty_WithContentLengthZero()
+    {
+        // Arrange
+        var mockInputFormatter = new Mock<IInputFormatter>();
+        mockInputFormatter.Setup(f => f.CanRead(It.IsAny<InputFormatterContext>()))
+            .Returns(false);
+        var inputFormatter = mockInputFormatter.Object;
+
+        var provider = new TestModelMetadataProvider();
+        provider.ForType<Person>().BindingDetails(d => d.BindingSource = BindingSource.Body);
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.ContentLength = 0;
+
+        var bindingContext = GetBindingContext(
+            typeof(Person),
+            httpContext: httpContext,
+            metadataProvider: provider);
+        bindingContext.BinderModelName = "custom";
+
+        var binder = CreateBinder(new[] { inputFormatter }, treatEmptyInputAsDefaultValueOption: true);
+
+        // Act
+        await binder.BindModelAsync(bindingContext);
+
+        // Assert
+        Assert.True(bindingContext.Result.IsModelSet);
+        Assert.Null(bindingContext.Result.Model);
+        Assert.True(bindingContext.ModelState.IsValid);
+    }
+
+    [Fact]
+    public async Task BindModel_AllowEmpty_WithEmptyBody_NoContentLength_AndJsonFormatter_BindsNull()
+    {
+        // Arrange
+        var jsonFormatter = new SystemTextJsonInputFormatter(
+            new JsonOptions(),
+            NullLogger<SystemTextJsonInputFormatter>.Instance);
+
+        var provider = new TestModelMetadataProvider();
+        provider.ForType<Person>().BindingDetails(d => d.BindingSource = BindingSource.Body);
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.ContentType = "application/json";
+        httpContext.Request.Body = new MemoryStream();
+        // ContentLength is null
+
+        var bindingContext = GetBindingContext(
+            typeof(Person),
+            httpContext: httpContext,
+            metadataProvider: provider);
+        bindingContext.BinderModelName = "custom";
+
+        var binder = CreateBinder(new[] { jsonFormatter }, treatEmptyInputAsDefaultValueOption: true);
+
+        // Act
+        await binder.BindModelAsync(bindingContext);
+
+        // Assert
+        Assert.True(bindingContext.Result.IsModelSet);
+        Assert.Null(bindingContext.Result.Model);
+        Assert.True(bindingContext.ModelState.IsValid);
+    }
+
+    [Fact]
+    public async Task BindModel_AllowEmpty_WithEmptyBody_ContentLengthZero_AndJsonFormatter_BindsNull()
+    {
+        // Arrange
+        var jsonFormatter = new SystemTextJsonInputFormatter(
+            new JsonOptions(),
+            NullLogger<SystemTextJsonInputFormatter>.Instance);
+
+        var provider = new TestModelMetadataProvider();
+        provider.ForType<Person>().BindingDetails(d => d.BindingSource = BindingSource.Body);
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.ContentType = "application/json";
+        httpContext.Request.ContentLength = 0;
+        httpContext.Request.Body = new MemoryStream();
+
+        var bindingContext = GetBindingContext(
+            typeof(Person),
+            httpContext: httpContext,
+            metadataProvider: provider);
+        bindingContext.BinderModelName = "custom";
+
+        var binder = CreateBinder(new[] { jsonFormatter }, treatEmptyInputAsDefaultValueOption: true);
+
+        // Act
+        await binder.BindModelAsync(bindingContext);
+
+        // Assert
+        Assert.True(bindingContext.Result.IsModelSet);
+        Assert.Null(bindingContext.Result.Model);
+        Assert.True(bindingContext.ModelState.IsValid);
+    }
+
+    [Fact]
+    public async Task BindModel_AllowEmptyFalse_WithEmptyBody_NoContentLength_AndJsonFormatter_AddsRequiredError()
+    {
+        // Arrange
+        var jsonFormatter = new SystemTextJsonInputFormatter(
+            new JsonOptions(),
+            NullLogger<SystemTextJsonInputFormatter>.Instance);
+
+        var provider = new TestModelMetadataProvider();
+        provider.ForType<Person>().BindingDetails(d => d.BindingSource = BindingSource.Body);
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.ContentType = "application/json";
+        httpContext.Request.Body = new MemoryStream();
+        // ContentLength is null
+
+        var bindingContext = GetBindingContext(
+            typeof(Person),
+            httpContext: httpContext,
+            metadataProvider: provider);
+        bindingContext.BinderModelName = "custom";
+
+        var binder = CreateBinder(new[] { jsonFormatter }, treatEmptyInputAsDefaultValueOption: false);
+
+        // Act
+        await binder.BindModelAsync(bindingContext);
+
+        // Assert
+        Assert.False(bindingContext.ModelState.IsValid);
+        var error = Assert.Single(bindingContext.ModelState[bindingContext.BinderModelName].Errors);
+        Assert.Equal("A non-empty request body is required.", error.ErrorMessage);
+    }
+
+    [Fact]
     public async Task BindModel_FailsIfNotAllowEmpty()
     {
         // Arrange
