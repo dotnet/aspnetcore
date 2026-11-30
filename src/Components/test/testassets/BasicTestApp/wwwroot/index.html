@@ -73,6 +73,12 @@
                     webAssembly: {
                         configureRuntime: dotnet => {
                             dotnet.withEnvironmentVariable("CONFIGURE_RUNTIME", "true");
+                            if (location.hash.indexOf('initializer') !== -1) {
+                                window.configureRuntimeCalls = (window.configureRuntimeCalls || 0) + 1;
+                                dotnet.withConfigLoaded(config => {
+                                    config.environmentVariables.CONFIGURE_RUNTIME = 'original';
+                                });
+                            }
                         }
                     }
                 });
@@ -80,6 +86,12 @@
                 Blazor.start({
                     configureRuntime: dotnet => {
                         dotnet.withEnvironmentVariable("CONFIGURE_RUNTIME", "true");
+                        if (location.hash.indexOf('initializer') !== -1) {
+                            window.configureRuntimeCalls = (window.configureRuntimeCalls || 0) + 1;
+                            dotnet.withConfigLoaded(config => {
+                                config.environmentVariables.CONFIGURE_RUNTIME = 'original';
+                            });
+                        }
                     }
                 });
             }
