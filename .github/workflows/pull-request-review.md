@@ -698,13 +698,15 @@ This workflow does not provision the .NET SDK or allowlist the repository's NuGe
 Determine the structured result before selecting the safe output below. Return it in the final message.
 First line: exactly `STATUS: FINDINGS`, `STATUS: NO_FINDINGS`, `STATUS: BLOCKED`, or `STATUS: INCOMPLETE`.
 Then emit one strict JSON object with `path` set to `"single-reviewer"` and arrays `newFindings`,
-`existingFeedbackCoverage`, `unresolved`, and `discarded`. `FINDINGS` requires at least one entry in
-`newFindings`, each with `path`, `severity`, `confidence` (`verified`, `question`, or `unresolved`),
+`existingFeedbackCoverage`, and `unresolved`. `FINDINGS` requires at least one entry in
+`newFindings`, each with `path`, `severity`, `confidence` (`verified` or `question`),
 `claim`, and `body` explaining the mechanism, effect, and suggested fix. Include a positive integer
 `line` on an added or modified RIGHT-side line for each inline finding. Set `summaryOnly: true` when
 there is no certain inline anchor or the inline limit is reached; keep `path`, and include `line`
-when it is known. There is no cap on `newFindings`. `NO_FINDINGS` requires no entries. If a necessary input is missing,
-report `BLOCKED` and name it. A safe-output call or short prose verdict does not replace this result.
+when it is known. There is no cap on `newFindings`. `NO_FINDINGS` requires an empty `newFindings` array.
+Keep candidates with insufficient evidence only in the final-message `unresolved` array, with
+the evidence each still needs. Do not put them in `newFindings`, inline comments, or summary findings.
+A safe-output call or short prose verdict does not replace this result.
 Do not write it or any other review state to a file. Do not modify tracked files.
 All GitHub-visible output must go through this final adapter's configured safe-output tools.
 Do not include model identifiers, runner-local paths, or workflow run links in published text.
@@ -723,9 +725,9 @@ Map only the exact structured status:
 
 - `FINDINGS`: require at least one `newFindings` entry, then use the review outputs below.
 - `NO_FINDINGS`: invoke `noop` exactly once, with no review or status-comment output.
-  Disclosed existing feedback and unresolved or discarded summary candidates do not change this mapping.
-  When every candidate is discarded, require `NO_FINDINGS` and this `noop` path.
+  Use this path when the review completed with no publishable findings, even if `unresolved` is nonempty.
 - `BLOCKED` or `INCOMPLETE`: use the incomplete-publication path below, with no review or `noop`.
+  Use this path if a required input is missing, and name it.
 
 A missing or unknown status, missing required result fields, contradictory status/payload,
 or `FINDINGS` with zero entries must fail closed as incomplete publication.
@@ -741,29 +743,22 @@ not exposed, invoke `missing_data` exactly once with the same reason instead.
 Neither tool creates an issue. Do not partially publish findings.
 
 Render existing-feedback disposition and references neutrally: deduplication is not
-endorsement, a new finding, or a grade of a previous reviewer. Keep unresolved candidates visible.
+endorsement, a new finding, or a grade of a previous reviewer.
 
 The trusted `verify_live_head` gate must pass before the safe-output job begins, and a
 supported `jobs.safe_outputs.pre-steps` hook rechecks the live head and merge base inside that job before
 publication. Neither read is atomic with publication; the trusted `commit-id` pins
 attribution to the reviewed SHA if a push races the in-job check.
 
-Never publish a `discarded` candidate as an inline comment or count it in `newFindings`.
-As a publication backstop, the trusted preflight removes an erroneously emitted discarded
-inline item without withholding surviving findings or changing their review summary.
-Only readable, visible summary findings qualify a review without surviving inline items.
-If all inline items are discarded and no summary findings were emitted, preflight replaces
-the review with a `NO_FINDINGS` noop. The original agent artifact retains the discarded payloads;
-a PR-visible no-findings audit comment is outside this adapter's current contract.
+Omit candidates disproved by evidence from the final JSON and all PR output.
 For `FINDINGS`, emit one `create_pull_request_review_comment` per `newFindings` entry that is
 not `summaryOnly`, in order, anchoring it at `path` and `line` and including `severity`, `claim`, and `body`.
 Keep confidence labels in the structured result only; omit them from inline comments and review text.
 Then emit exactly one `submit_pull_request_review` with event `COMMENT`. Use only
 the triggering PR and include the frozen SHA in the review text. Both handlers are pinned by
 trusted configuration to that SHA; never override their target or commit. The final review
-summarizes the validated new findings, existing-feedback coverage, unresolved
-candidates, discarded candidates in a `<details>` section headed `DISCARDED`,
-test boundary, and limitations.
+summarizes the validated new findings, existing-feedback coverage, test boundary, and limitations.
+A short limitations note may mention material uncertainty without listing unresolved candidates.
 If more than 20 findings have certain anchors, use inline comments for the 20 most severe and
 mark the rest `summaryOnly`. Never emit more than 20 inline comments. Include summary-only
 findings under the exact heading `## Findings without an inline comment`, one compact Markdown

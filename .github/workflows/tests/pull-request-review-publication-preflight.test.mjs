@@ -9,11 +9,12 @@ const workflowLock = path.join(repositoryRoot, '.github/workflows/pull-request-r
 const stepName = 'Reject incomplete or partial publication sets';
 
 const source = fs.readFileSync(workflowSource, 'utf8');
-assert.match(source, /`path` set to `"single-reviewer"` and arrays `newFindings`,\s+`existingFeedbackCoverage`, `unresolved`, and `discarded`/);
+assert.match(source, /`path` set to `"single-reviewer"` and arrays `newFindings`,\s+`existingFeedbackCoverage`, and `unresolved`\./);
 assert.match(source, /one `create_pull_request_review_comment` per `newFindings` entry that is\s+not `summaryOnly`, in order, anchoring it at `path` and `line`/);
-assert.match(source, /`confidence` \(`verified`, `question`, or `unresolved`\),\s+`claim`, and `body`/);
+assert.match(source, /`confidence` \(`verified` or `question`\),\s+`claim`, and `body`/);
 assert.match(source, /anchoring it at `path` and `line` and including `severity`, `claim`, and `body`\.\s+Keep confidence labels in the structured result only; omit them from inline comments and review text\./);
 assert.match(source, /`NO_FINDINGS`: invoke `noop` exactly once/);
+assert.match(source, /`NO_FINDINGS`: invoke `noop` exactly once, with no review or status-comment output\.\s+Use this path when the review completed with no publishable findings, even if `unresolved` is nonempty\.\s+- `BLOCKED` or `INCOMPLETE`: use the incomplete-publication path below, with no review or `noop`\.\s+Use this path if a required input is missing, and name it\./);
 assert.match(source, /`BLOCKED` or `INCOMPLETE`: use the incomplete-publication path/);
 assert.match(source, /create-pull-request-review-comment:\s+max: 20\s+side: RIGHT/);
 assert.match(source, /safe-outputs:[\s\S]*?\n  footer: false\r?\n/);
