@@ -704,8 +704,10 @@ Then emit one strict JSON object with `path` set to `"single-reviewer"` and arra
 `line` on an added or modified RIGHT-side line for each inline finding. Set `summaryOnly: true` when
 there is no certain inline anchor or the inline limit is reached; keep `path`, and include `line`
 when it is known. There is no cap on `newFindings`. `NO_FINDINGS` requires an empty `newFindings` array.
+Use `confidence: question` for a supported, material concern that the PR author can answer.
 Keep candidates with insufficient evidence only in the final-message `unresolved` array, with
 the evidence each still needs. Do not put them in `newFindings`, inline comments, or summary findings.
+Omit candidates that evidence disproves from both the final JSON and all PR output.
 A safe-output call or short prose verdict does not replace this result.
 Do not write it or any other review state to a file. Do not modify tracked files.
 All GitHub-visible output must go through this final adapter's configured safe-output tools.
@@ -727,7 +729,8 @@ Map only the exact structured status:
 - `NO_FINDINGS`: invoke `noop` exactly once, with no review or status-comment output.
   Use this path when the review completed with no publishable findings, even if `unresolved` is nonempty.
 - `BLOCKED` or `INCOMPLETE`: use the incomplete-publication path below, with no review or `noop`.
-  Use this path if a required input is missing, and name it.
+  Use `BLOCKED` when a required input is missing, and name it. Otherwise use `INCOMPLETE`
+  when the review could not finish or the result failed validation.
 
 A missing or unknown status, missing required result fields, contradictory status/payload,
 or `FINDINGS` with zero entries must fail closed as incomplete publication.
@@ -750,7 +753,6 @@ supported `jobs.safe_outputs.pre-steps` hook rechecks the live head and merge ba
 publication. Neither read is atomic with publication; the trusted `commit-id` pins
 attribution to the reviewed SHA if a push races the in-job check.
 
-Omit candidates disproved by evidence from the final JSON and all PR output.
 For `FINDINGS`, emit one `create_pull_request_review_comment` per `newFindings` entry that is
 not `summaryOnly`, in order, anchoring it at `path` and `line` and including `severity`, `claim`, and `body`.
 Keep confidence labels in the structured result only; omit them from inline comments and review text.
