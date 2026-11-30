@@ -6,7 +6,7 @@ import { WebRendererId } from '../Rendering/WebRendererId';
 let interactiveRouterRendererId: WebRendererId | undefined = undefined;
 let programmaticEnhancedNavigationHandler: typeof performProgrammaticEnhancedNavigation | undefined;
 let enhancedNavigationListener: typeof notifyEnhancedNavigationListeners | undefined;
-let lastLocationChange: { uri: string; intercepted: boolean } | undefined;
+let lastLocationChange: { uri: string; state: string | undefined; intercepted: boolean } | undefined;
 
 /**
  * Checks if a click event corresponds to an <a> tag referencing a URL within the base href, and that interception
@@ -91,7 +91,7 @@ export function notifyEnhancedNavigationListeners(internalDestinationHref: strin
 
 export function recordLocationChange(uri: string, intercepted: boolean): void {
   if (uri === location.href) {
-    lastLocationChange = { uri, intercepted };
+    lastLocationChange = { uri, state: history.state?.userState, intercepted };
   }
 }
 
@@ -99,8 +99,8 @@ export function resetLastLocationChange(): void {
   lastLocationChange = undefined;
 }
 
-export function wasLocationChangeRecordedFor(uri: string): boolean {
-  return lastLocationChange?.uri === uri;
+export function getLastLocationChange(): typeof lastLocationChange {
+  return lastLocationChange;
 }
 
 export function wasLastLocationChangeIntercepted(uri: string): boolean {

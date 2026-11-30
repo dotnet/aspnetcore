@@ -2,7 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 import { internalFunctions as navigationManagerFunctions } from '../../Services/NavigationManager';
-import { resetLastLocationChange, wasLastLocationChangeIntercepted, wasLocationChangeRecordedFor } from '../../Services/NavigationUtils';
+import { getLastLocationChange, resetLastLocationChange } from '../../Services/NavigationUtils';
 import { toLogicalRootCommentElement, LogicalElement, toLogicalElement } from '../../Rendering/LogicalElements';
 import { ServerComponentDescriptor, descriptorToMarker, discoverServerPersistedState } from '../../Services/ComponentDescriptorDiscovery';
 import { HttpTransportType, HubConnection, HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr';
@@ -550,10 +550,14 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     // URI or history state changes after 'StartCircuit' would otherwise be lost.
     const startCircuitUri = this._startCircuitUri;
     this._startCircuitUri = undefined;
-    const uri = navigationManagerFunctions.getLocationHref();
-    const state = history.state?.userState;
-    if (startCircuitUri !== undefined && (uri !== startCircuitUri || (typeof state === 'string' && wasLocationChangeRecordedFor(uri)))) {
-      this.sendLocationChanged(uri, state, wasLastLocationChangeIntercepted(uri)).catch(error => {
+    const locationChange = getLastLocationChange();
+    if (startCircuitUri === undefined || !locationChange) {
+      return;
+    }
+
+    const { uri, state, intercepted } = locationChange;
+    if (uri !== startCircuitUri || typeof state === 'string') {
+      this.sendLocationChanged(uri, state, intercepted).catch(error => {
         this.handleLocationReplayFailure(error);
       });
     }
