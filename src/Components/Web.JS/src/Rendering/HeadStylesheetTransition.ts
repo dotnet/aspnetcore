@@ -16,6 +16,10 @@ type PendingTransition = {
 };
 const pending = new Map<HTMLLinkElement, PendingTransition>();
 
+export function hasPendingHeadStylesheetTransition(): boolean {
+  return pending.size > 0;
+}
+
 export function beginHeadStylesheetTransition(): void {
   if (batchActive) {
     outerBatches.push({ removed, inserted });

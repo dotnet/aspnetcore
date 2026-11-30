@@ -615,6 +615,51 @@ public class HeadModificationTest : ServerTestBase<HeadModificationTest.HeadModi
     }
 
     [Fact]
+    public async Task NavigationResetsScrollInstantlyWhileReplacementStylesheetLoads()
+    {
+        var js = (IJavaScriptExecutor)Browser;
+        var requestId = Guid.NewGuid().ToString("N");
+        var request = _serverFixture.GetRequest(requestId);
+        Browser.Navigate(_serverFixture.RootUri, $"{ServerPathBase}/head-stylesheet-scroll/outgoing/{requestId}");
+        Browser.MountTestComponent<HeadStylesheetScrollRouter>();
+        Browser.Equal("smooth", () => Browser.FindElement(By.TagName("html")).GetCssValue("scroll-behavior"));
+        js.ExecuteScript("window.scrollTo({ top: 500, behavior: 'instant' });");
+        Browser.Equal(500L, () => (long)js.ExecuteScript("return window.scrollY;"));
+
+        // WebDriver cannot observe the synchronous reset before a smooth scroll finishes.
+        js.ExecuteScript("""
+            window.__headScrollOriginal = window.scrollTo;
+            window.__headScrollReset = null;
+            window.scrollTo = function () {
+              window.__headScrollOriginal.apply(window, arguments);
+              window.__headScrollReset = { top: window.scrollY,
+                behavior: getComputedStyle(document.documentElement).scrollBehavior };
+            };
+            """);
+        try
+        {
+            Browser.Exists(By.Id("head-scroll-navigate")).Click();
+            await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Browser.Equal("incoming", () => Browser.Exists(By.Id("head-scroll-page")).Text);
+            Browser.True(() => (bool)js.ExecuteScript("return window.__headScrollReset !== null;"));
+            Assert.Single(Browser.FindElements(By.CssSelector("head link[href='head-scroll-smooth.css']")));
+            Assert.Equal("smooth", Browser.FindElement(By.TagName("html")).GetCssValue("scroll-behavior"));
+            Assert.True((bool)js.ExecuteScript("return window.__headScrollReset.top === 0;"),
+                (string)js.ExecuteScript("return JSON.stringify(window.__headScrollReset);"));
+            Browser.Equal(0L, () => (long)js.ExecuteScript("return window.scrollY;"));
+        }
+        finally
+        {
+            request.Release.TrySetResult();
+            js.ExecuteScript("window.scrollTo = window.__headScrollOriginal; delete window.__headScrollOriginal; delete window.__headScrollReset;");
+        }
+
+        Browser.Equal(0, () => Browser.FindElements(By.CssSelector("head link[href='head-scroll-smooth.css']")).Count);
+        Browser.Equal("auto", () => Browser.FindElement(By.TagName("html")).GetCssValue("scroll-behavior"));
+        Browser.Equal(0L, () => (long)js.ExecuteScript("return window.scrollY;"));
+    }
+
+    [Fact]
     public void HeadContentsAreAppended()
     {
         Browser.MountTestComponent<HeadModification>();
