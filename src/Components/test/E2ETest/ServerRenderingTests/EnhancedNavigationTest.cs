@@ -980,17 +980,15 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
         Browser.Contains($"ReturnUrl={Uri.EscapeDataString(expectedReturnUrl)}", () => Browser.Exists(By.Id("login-nav-uri")).Text);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void FullPageLoadIsUsedWhenEnhancedNavigationRedirectsOutsideBaseUri(bool useFormPost)
+    [Fact]
+    public void FullPageLoadIsUsedWhenEnhancedNavigationRedirectsOutsideBaseUri()
     {
         Navigate($"{ServerPathBase}/authorize-home");
         Browser.Exists(By.Id("interactive-ready"));
         Browser.GetBrowserLogs(LogLevel.Warning);
 
         var htmlElement = Browser.Exists(By.TagName("html"));
-        Browser.Exists(By.Id(useFormPost ? "submit-redirect-outside-base" : "redirect-outside-base")).Click();
+        Browser.Exists(By.Id("redirect-outside-base")).Click();
 
         Browser.True(() => htmlElement.IsStale());
         Browser.Exists(By.Id("login-interactive-ready"));
@@ -1010,6 +1008,29 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
         Browser.Exists(By.Id("login-interactive-ready"));
         Browser.Equal(expectedUri, () => Browser.Url);
         Browser.Equal(expectedReturnUrl, () => Browser.Exists(By.Id("login-returnurl")).Text);
+    }
+
+    [Theory]
+    [InlineData(307)]
+    [InlineData(308)]
+    public void EnhancedPostRedirectOutsideBaseUriPreservesResponse(int statusCode)
+    {
+        Navigate($"{ServerPathBase}/authorize-home");
+        Browser.Exists(By.Id("interactive-ready"));
+        Browser.GetBrowserLogs(LogLevel.Warning);
+        var htmlElement = Browser.Exists(By.TagName("html"));
+        var submitButton = Browser.Exists(By.Id("submit-redirect-outside-base"));
+
+        // WebDriver cannot set a form's action directly.
+        Browser.ExecuteJavaScript("arguments[0].form.action = arguments[1];", submitButton,
+            $"{ServerPathBase}/redirect/outside-base-post?statusCode={statusCode}");
+        submitButton.Click();
+
+        // The destination accepts only POST, so a fallback GET would lose this response.
+        Browser.Equal("POST response preserved", () => Browser.Exists(By.Id("post-result")).Text);
+        Browser.False(() => htmlElement.IsStale());
+        Browser.Equal(new Uri(_serverFixture.RootUri, "/outside-base/redirect/post-result").AbsoluteUri, () => Browser.Url);
+        Assert.DoesNotContain(Browser.GetBrowserLogs(LogLevel.Warning), log => log.Message.Contains("Location change to") && log.Message.Contains("failed"));
     }
 
     [Theory]

@@ -289,8 +289,9 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
             history.pushState(null, '', response.url);
           }
         }
-        if (!isWithinBaseUriSpace(response.url)) {
-          // Existing interactive runtimes cannot accept a location outside their original base URI.
+        const isRedirectWithinBaseUriSpace = isWithinBaseUriSpace(response.url);
+        if (isGetRequest && !isRedirectWithinBaseUriSpace) {
+          // Only GET requests can safely be retried. A 307/308 may have preserved a POST and its response.
           abortController.abort();
           retryEnhancedNavAsFullPageLoad(response.url);
           return;
@@ -300,7 +301,10 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
           // The redirect changed the URL, so re-notify listeners with the final URL to keep the interactive
           // runtime's NavigationManager.Uri correct. This fires a second LocationChanged only when the URL
           // actually changes, preserving whether the original navigation was intercepted.
-          notifyEnhancedNavigationListeners(internalDestinationHref, interceptedLink);
+          // Existing interactive runtimes cannot accept a location outside their original base URI.
+          if (isRedirectWithinBaseUriSpace) {
+            notifyEnhancedNavigationListeners(internalDestinationHref, interceptedLink);
+          }
         }
       }
 

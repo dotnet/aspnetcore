@@ -454,6 +454,20 @@ public class RazorComponentEndpointsStartup<TRootComponent>
             return Task.CompletedTask;
         });
 
+        endpoints.MapPost("/redirect/outside-base-post", (HttpResponse response, int statusCode) =>
+        {
+            response.StatusCode = statusCode;
+            response.Headers.Location = "/outside-base/redirect/post-result";
+        });
+
+        endpoints.MapPost("/redirect/post-result", async (HttpRequest request, HttpResponse response) =>
+        {
+            var form = await request.ReadFormAsync();
+            response.Headers["blazor-enhanced-nav"] = "allow";
+            response.ContentType = "text/html";
+            await response.WriteAsync($"<html><head><base href='{request.PathBase}/' /></head><body><h1 id='post-result'>{HttpUtility.HtmlEncode(form["message"])}</h1></body></html>");
+        });
+
         endpoints.MapGet("/redirect/streaming", (HttpRequest request, HttpResponse response, bool outsideBase, string operation) =>
         {
             var pathBase = outsideBase ? "/outside-base" : request.PathBase.ToString();
