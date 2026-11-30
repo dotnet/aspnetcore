@@ -166,10 +166,10 @@ public static class IdentityCookieAuthenticationBuilderExtensions
                     options.DataProtectionProvider ??= twoFactor.DataProtectionProvider;
                     options.SessionStore ??= twoFactor.SessionStore;
                     options.CookieManager ??= twoFactor.CookieManager;
-                    // Preserve the default builder so an unset Path uses the request path base.
+                    options.Cookie = new PasskeyCookieBuilder(twoFactor.Cookie);
                     options.Cookie.Name = twoFactor.Cookie.Name == IdentityConstants.TwoFactorUserIdScheme
-                        ? IdentityConstants.PasskeyScheme
-                        : twoFactor.Cookie.Name + ".Passkey";
+                         ? IdentityConstants.PasskeyScheme
+                         : twoFactor.Cookie.Name + ".Passkey";
                     options.Cookie.Path = twoFactor.Cookie.Path;
                     options.Cookie.Domain = twoFactor.Cookie.Domain;
                     options.Cookie.HttpOnly = twoFactor.Cookie.HttpOnly;
@@ -184,5 +184,15 @@ public static class IdentityCookieAuthenticationBuilderExtensions
                         options.Cookie.Extensions.Add(extension);
                     }
                 });
+    }
+     private sealed class PasskeyCookieBuilder(CookieBuilder twoFactorCookie) : CookieBuilder
+    {
+        public override CookieOptions Build(HttpContext context, DateTimeOffset expiresFrom)
+        {
+            var options = base.Build(context, expiresFrom);
+            // Preserve request-dependent paths without mutating the two-factor builder.
+            options.Path = Path ?? twoFactorCookie.Build(context, expiresFrom).Path;
+            return options;
+        }
     }
 }

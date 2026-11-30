@@ -209,6 +209,113 @@ public class IdentityOptionsTest
         passkey.Cookie.Path = "/configured";
         Assert.Equal("/configured", passkey.Cookie.Build(context).Path);
     }
+    [Fact]
+    public async Task PasskeyCookiePreservesCustomBuilderPathsAcrossCeremonies()
+    {
+        var passkey = new UserPasskeyInfo(
+            credentialId: [1, 2, 3], publicKey: [4, 5, 6], createdAt: DateTimeOffset.UtcNow,
+            signCount: 0, transports: [], isUserVerified: true, isBackupEligible: true,
+            isBackedUp: true, attestationObject: [7, 8, 9], clientDataJson: [10, 11, 12]);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddIdentityCore<PocoUser>().AddSignInManager();
+        services.AddSingleton(Mock.Of<IUserStore<PocoUser>>());
+        var passkeyHandler = new Mock<IPasskeyHandler<PocoUser>>();
+        passkeyHandler.Setup(handler => handler.MakeRequestOptionsAsync(null, It.IsAny<HttpContext>()))
+            .Returns((PocoUser _, HttpContext context) => Task.FromResult(new PasskeyRequestOptionsResult
+            {
+                RequestOptionsJson = "{}",
+                AssertionState = context.Request.Path.StartsWithSegments("/tenant-a") ? "state-a" : "state-b",
+            }));
+        passkeyHandler.Setup(handler => handler.PerformAssertionAsync(It.IsAny<PasskeyAssertionContext>()))
+            .Returns((PasskeyAssertionContext context) =>
+            {
+                var expectedState = context.HttpContext.Request.Path.StartsWithSegments("/tenant-a") ? "state-a" : "state-b";
+                Assert.Equal(expectedState, context.AssertionState);
+                return Task.FromResult(PasskeyAssertionResult.Success(passkey, new PocoUser { UserName = expectedState }));
+            });
+        services.AddSingleton(passkeyHandler.Object);
+        services.AddAuthentication().AddTwoFactorUserIdCookie()
+            .Configure(options => options.Cookie = new TenantPathCookieBuilder
+            {
+                Name = IdentityConstants.TwoFactorUserIdScheme,
+            });
+        using var provider = services.BuildServiceProvider();
+        var jar = new CookieContainer();
+
+        foreach (var tenant in new[] { "tenant-a", "tenant-b" })
+        {
+            using var scope = provider.CreateScope();
+            var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+            context.Request.Path = $"/{tenant}/options";
+            Assert.Equal(PathString.Empty, context.Request.PathBase);
+            var signIn = scope.ServiceProvider.GetRequiredService<SignInManager<PocoUser>>();
+            signIn.Context = context;
+            Assert.Equal("{}", await signIn.MakePasskeyRequestOptionsAsync(null));
+            var setCookie = Assert.Single(context.Response.Headers.SetCookie);
+            Assert.StartsWith(IdentityConstants.PasskeyScheme + "=", setCookie);
+            jar.SetCookies(new Uri($"https://example.com/{tenant}/options"), setCookie);
+        }
+
+        foreach (var tenant in new[] { "tenant-a", "tenant-b" })
+        {
+            using var scope = provider.CreateScope();
+            var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+            var uri = new Uri($"https://example.com/{tenant}/complete");
+            context.Request.Path = uri.AbsolutePath;
+            context.Request.Headers.Cookie = jar.GetCookieHeader(uri);
+            var signIn = scope.ServiceProvider.GetRequiredService<SignInManager<PocoUser>>();
+            signIn.Context = context;
+            var result = await signIn.PerformPasskeyAssertionAsync("{}");
+            Assert.True(result.Succeeded);
+            Assert.Equal(tenant is "tenant-a" ? "state-a" : "state-b", result.User.UserName);
+            var deleteCookie = Assert.Single(context.Response.Headers.SetCookie);
+            Assert.StartsWith(IdentityConstants.PasskeyScheme + "=;", deleteCookie);
+            Assert.Contains($"path=/{tenant}", deleteCookie, StringComparison.OrdinalIgnoreCase);
+            jar.SetCookies(uri, deleteCookie);
+            Assert.Empty(jar.GetCookieHeader(uri));
+        }
+
+        var monitor = provider.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>();
+        var twoFactor = monitor.Get(IdentityConstants.TwoFactorUserIdScheme);
+        Assert.IsType<TenantPathCookieBuilder>(twoFactor.Cookie);
+        Assert.Null(twoFactor.Cookie.Path);
+        Assert.Equal(IdentityConstants.TwoFactorUserIdScheme, twoFactor.Cookie.Name);
+        passkeyHandler.Verify(handler => handler.PerformAssertionAsync(It.IsAny<PasskeyAssertionContext>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public void PasskeyCookieExplicitPathOverridesCustomBuilderPath()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAuthentication().AddTwoFactorUserIdCookie()
+            .Configure(options => options.Cookie = new TenantPathCookieBuilder
+            {
+                Name = "custom-two-factor",
+            });
+        services.Configure<CookieAuthenticationOptions>(IdentityConstants.PasskeyScheme,
+            options => options.Cookie.Path = "/configured");
+        using var provider = services.BuildServiceProvider();
+        var monitor = provider.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>();
+        var passkey = monitor.Get(IdentityConstants.PasskeyScheme);
+        var context = new DefaultHttpContext();
+        context.Request.Path = "/tenant-b/options";
+
+        Assert.Equal("custom-two-factor.Passkey", passkey.Cookie.Name);
+        Assert.Equal("/configured", passkey.Cookie.Build(context).Path);
+        Assert.Equal("/tenant-b", monitor.Get(IdentityConstants.TwoFactorUserIdScheme).Cookie.Build(context).Path);
+    }
+
+    private sealed class TenantPathCookieBuilder : CookieBuilder
+    {
+        public override CookieOptions Build(HttpContext context, DateTimeOffset expiresFrom)
+        {
+            var options = base.Build(context, expiresFrom);
+            options.Path = context.Request.Path.StartsWithSegments("/tenant-a") ? "/tenant-a" : "/tenant-b";
+            return options;
+        }
+    }
 
     [Theory]
     [InlineData(false, false)]
