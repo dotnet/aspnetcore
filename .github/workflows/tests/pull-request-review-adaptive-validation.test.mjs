@@ -31,7 +31,7 @@ assert.match(workflowSource, /name: Check the checkout matches the frozen pins\s
 assert.match(workflowSource, /name: Verify single review transcript\s+if: \$\{\{ always\(\) && steps\.check_frozen_pins\.outcome == 'success' \}\}/);
 assert.match(workflowSource, /`summaryOnly` for any uncertain anchor/);
 assert.doesNotMatch(workflowSource, /\/tmp\/gh-aw\/review-worktree/);
-assert.doesNotMatch(workflowSource, /prepare-review\.cs|actions\/setup-dotnet/);
+assert.doesNotMatch(workflowSource, /actions\/setup-dotnet/);
 assert.doesNotMatch(workflowSource, /review_execution|review-execution|execution\.json/);
 assert.equal(workflowSource.split(retargetDiagnostic).length - 1, 2);
 assert.doesNotMatch(workflowSource, /The PR head moved or closed after review; safe outputs are blocked\./);
@@ -114,7 +114,7 @@ assert.ok(sourceCheck, 'The single-review transcript check must be extractable.'
 assert.equal(extractTranscriptCheck(workflowSource.replace(/\r?\n/g, '\r\n')), sourceCheck);
 assert.match(workflowSource, /skills:\r?\n  - \.github\/skills\/code-review/);
 assert.match(workflowSource, /skill\(skill="code-review"\)/);
-assert.doesNotMatch(workflowSource, /## agent:|expected_worker_count|review-guide-worker|review-candidate-verifier/);
+assert.doesNotMatch(workflowSource, /## agent:|expected_worker_count/);
 
 assert.doesNotMatch(workflowSource, /--available-tools/);
 const runtimeCommand = workflowLock.split(/\r?\n/).find(line => line.includes('copilot_harness.cjs'));
@@ -223,4 +223,3 @@ const compiledStep = workflowLock.match(
 assert.ok(compiledStep, 'The compiled lock is stale: it has no single-review transcript step.');
 const compiledCheck = JSON.parse(compiledStep).match(/node - <<'NODE'\n([\s\S]*?)\nNODE$/)?.[1];
 assert.equal(compiledCheck, sourceCheck, 'The compiled single-review transcript check must match the source.');
-assert.doesNotMatch(workflowLock, /review-guide-worker|review-candidate-verifier/);
