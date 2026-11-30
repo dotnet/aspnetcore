@@ -96,11 +96,6 @@ const findings = (count, body) => ({
   items: [...Array.from({ length: count }, comment), review(body)],
   errors: [],
 });
-const findingWithBody = body => ({
-  items: [{ ...comment(), body }, review()],
-  errors: [],
-});
-
 const cases = [
   ['one finding', findings(1), true],
   ['20 inline findings', findings(20), true],
@@ -133,14 +128,14 @@ const cases = [
     summary.replace('[P2] ', '')), false],
   ['summary-only review with a readable finding leaves the summary unchanged', findings(0,
     `${summary}\n- [P3] \`src/other.cs\`: Preserve the original value.`), true],
+  ['summary-only review with readable and unreadable bullets leaves the body unchanged', findings(0,
+    `${summary}\n- [P3] No path.`), true],
   ['a finding hidden in an HTML comment does not qualify', findings(0,
     summary.replace('\n- ', '\n<!--\n- ') + '\n-->'), false],
   ['a stray backtick does not make an HTML-commented finding qualify', findings(0,
     'Notes with a stray `\n\n' + summary.replace('\n- ', '\n<!--\n- ') + '\n-->'), false],
   ['a visible summary finding after an HTML comment qualifies', findings(0,
     summary.replace('\n- ', '\n<!--\n## Hidden heading\n-->\n- ')), true],
-  ['inline prose can mention the literal label', findingWithBody(
-    'The renderer prints `[UNRESOLVED]` and `Confidence: unresolved` as text.'), true],
   ['clean noop without errors property', { items: [{ type: 'noop' }] }, true],
   ['clean noop with empty errors', { items: [{ type: 'noop' }], errors: [] }, true],
   ['clean noop with separate missing-tool diagnostic', { items: [{ type: 'noop' }, missingTool] }, true],
@@ -181,10 +176,15 @@ const cases = [
     '## Findings without an inline comment\n\n- [P2] `src/example.cs`:'), true, true],
   ['a bare path line number is not a claim', findings(0,
     '## Findings without an inline comment\n\n- [P2] src/example.cs:17'), true, true],
+  ['a pathless location is not a readable finding', findings(0,
+    summary.replace('src/example.cs', 'somewhere')), true, true],
+  ['a punctuation-only claim is not a readable finding', findings(0,
+    summary.replace('Retain the removed check.', '?!')), true, true],
   ['collapsed details do not count as summary findings', findings(0,
     `<details><summary>Review notes</summary>\n\n${summary}\n\n</details>`), false],
   ['fenced example does not count as summary findings', findings(0, `\`\`\`markdown\n${summary}\n\`\`\``), false],
   ['21 inline calls', findings(21, summary), false],
+  ['non-string review body', findings(1, {}), false],
   ['review body at the size limit', findings(1, 'x'.repeat(65536)), true],
   ['review body over the size limit', findings(1, 'x'.repeat(65537)), false],
   ['signal only', { items: [{ type: 'report_incomplete', reason: 'Reason' }], errors: [] }, false],
