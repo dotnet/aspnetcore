@@ -58,7 +58,7 @@ public class ValidationStateDictionary :
     public int Count => _inner?.Count ?? 0;
 
     /// <inheritdoc />
-    public bool IsReadOnly => ((IDictionary<object, ValidationStateEntry>)Inner).IsReadOnly;
+    public bool IsReadOnly => false;
 
     /// <inheritdoc />
     public ICollection<object> Keys => ((IDictionary<object, ValidationStateEntry>)Inner).Keys;
@@ -95,7 +95,14 @@ public class ValidationStateDictionary :
     /// <inheritdoc />
     public bool Contains(KeyValuePair<object, ValidationStateEntry> item)
     {
-        return ((IDictionary<object, ValidationStateEntry>)Inner).Contains(item);
+        if (_inner is null)
+        {
+            var key = item.Key;
+            ArgumentNullException.ThrowIfNull(key);
+            return false;
+        }
+
+        return ((IDictionary<object, ValidationStateEntry>)_inner).Contains(item);
     }
 
     /// <inheritdoc />
@@ -113,7 +120,18 @@ public class ValidationStateDictionary :
     /// <inheritdoc />
     public void CopyTo(KeyValuePair<object, ValidationStateEntry>[] array, int arrayIndex)
     {
-        ((IDictionary<object, ValidationStateEntry>)Inner).CopyTo(array, arrayIndex);
+        if (_inner is null)
+        {
+            ArgumentNullException.ThrowIfNull(array);
+            if ((uint)arrayIndex > (uint)array.Length)
+            {
+                throw new ArgumentOutOfRangeException(nameof(arrayIndex));
+            }
+
+            return;
+        }
+
+        ((IDictionary<object, ValidationStateEntry>)_inner).CopyTo(array, arrayIndex);
     }
 
     /// <inheritdoc />
@@ -125,13 +143,26 @@ public class ValidationStateDictionary :
     /// <inheritdoc />
     public bool Remove(KeyValuePair<object, ValidationStateEntry> item)
     {
-        return Inner.Remove(item);
+        if (_inner is null)
+        {
+            var key = item.Key;
+            ArgumentNullException.ThrowIfNull(key);
+            return false;
+        }
+
+        return _inner.Remove(item);
     }
 
     /// <inheritdoc />
     public bool Remove(object key)
     {
-        return Inner.Remove(key);
+        if (_inner is null)
+        {
+            ArgumentNullException.ThrowIfNull(key);
+            return false;
+        }
+
+        return _inner.Remove(key);
     }
 
     /// <inheritdoc />

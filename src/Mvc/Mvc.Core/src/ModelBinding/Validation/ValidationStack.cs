@@ -23,10 +23,12 @@ internal class ValidationStack
 
     internal List<object>? List { get; private set; }
 
-    internal HashSet<object>? HashSet { get; set; }
+    internal HashSet<object>? HashSet { get; private set; }
 
     public bool Push(object model)
     {
+        ArgumentNullException.ThrowIfNull(model);
+
         if (HashSet != null)
         {
             return HashSet.Add(model);

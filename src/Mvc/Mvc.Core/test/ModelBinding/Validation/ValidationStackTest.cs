@@ -108,6 +108,15 @@ public class ValidationStackTest
     }
 
     [Fact]
+    public void Push_ThrowsIfModelIsNull()
+    {
+        var validationStack = new TestValidationStack();
+
+        Assert.Throws<ArgumentNullException>("model", () => validationStack.Push(null));
+        Assert.Equal(0, validationStack.Count);
+    }
+
+    [Fact]
     public void PushingMoreThanCutOffElements_SwitchesToHashSet()
     {
         // Arrange

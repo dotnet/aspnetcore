@@ -40,6 +40,44 @@ public class ValidationStateDictionaryTest
     }
 
     [Fact]
+    public void EmptyDictionary_CollectionOperations_DoNotAllocate()
+    {
+        var dictionary = new ValidationStateDictionary();
+        var key = new object();
+        var item = new KeyValuePair<object, ValidationStateEntry>(key, new ValidationStateEntry());
+        var array = new KeyValuePair<object, ValidationStateEntry>[1];
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var isReadOnly = dictionary.IsReadOnly;
+        var contains = dictionary.Contains(item);
+        var removedItem = dictionary.Remove(item);
+        var removedKey = dictionary.Remove(key);
+        dictionary.CopyTo(array, 1);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.False(isReadOnly);
+        Assert.False(contains);
+        Assert.False(removedItem);
+        Assert.False(removedKey);
+        Assert.Equal(0, allocated);
+    }
+
+    [Fact]
+    public void EmptyDictionary_CollectionOperations_ValidateArguments()
+    {
+        var dictionary = new ValidationStateDictionary();
+        var item = new KeyValuePair<object, ValidationStateEntry>(null, new ValidationStateEntry());
+        var array = new KeyValuePair<object, ValidationStateEntry>[1];
+
+        Assert.Throws<ArgumentNullException>("key", () => dictionary.Contains(item));
+        Assert.Throws<ArgumentNullException>("key", () => dictionary.Remove(item));
+        Assert.Throws<ArgumentNullException>("key", () => dictionary.Remove(null));
+        Assert.Throws<ArgumentNullException>("array", () => dictionary.CopyTo(null, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => dictionary.CopyTo(array, -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => dictionary.CopyTo(array, 2));
+    }
+
+    [Fact]
     public void EmptyDictionary_NullKey_Throws()
     {
         var dictionary = new ValidationStateDictionary();
