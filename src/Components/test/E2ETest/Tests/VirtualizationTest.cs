@@ -550,7 +550,7 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
     }
 
     [Fact]
-    public void FractionalRowHeights_WheelScrollWhileLoading_DoesNotLeaveViewportBlank()
+    public void FractionalRowHeights_WheelScrollWhileLoading_RendersExpectedRows()
     {
         Browser.MountTestComponent<VirtualizationComponent>();
         Browser.Exists(By.Id("show-fractional-table")).Click();
@@ -558,35 +558,30 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         var js = (IJavaScriptExecutor)Browser;
         Browser.Exists(By.CssSelector("#fractional-rows-container .item[data-index='0']"));
         WaitForRenderToSettle(container, js);
-        Browser.True(() => (bool)js.ExecuteScript("""
-            const row = arguments[0].querySelector('.item');
-            return row && row.getBoundingClientRect().height !== row.offsetHeight;
-            """, container));
+
+        // Measure rows with a fractional before spacer, then amplify any scale error with a deep scroll.
+        const double rowHeight = 53.015625;
+        var initialScrollTop = (int)Math.Ceiling(38 * rowHeight);
+        ScrollContainerWithWheelTo(js, container, initialScrollTop);
+        Browser.Equal((long)initialScrollTop, () => GetScrollTop(js, container));
+        WaitForRenderToSettle(container, js);
 
         Browser.Exists(By.Id("pause-fractional-loads")).Click();
         Browser.Equal("Paused", () => Browser.Exists(By.Id("fractional-load-status")).Text);
-        for (long scrollTop = 120; scrollTop <= 720; scrollTop += 120)
-        {
-            ScrollContainerWithWheelTo(js, container, (int)scrollTop);
-            Browser.Equal(scrollTop, () => GetScrollTop(js, container));
-        }
 
-        Browser.True(() => GetElementCount(container, ".placeholder") > 0
-            && GetElementCount(container, "[data-blazor-virtualize-loading]") > 0);
-
-        for (long scrollTop = 840; scrollTop <= 3000; scrollTop += 120)
-        {
-            ScrollContainerWithWheelTo(js, container, (int)scrollTop);
-            Browser.Equal(scrollTop, () => GetScrollTop(js, container));
-        }
+        const int firstVisibleRow = 19_000;
+        var targetScrollTop = (int)Math.Ceiling((firstVisibleRow + 0.25) * rowHeight);
+        ScrollContainerWithWheelTo(js, container, targetScrollTop);
+        Browser.Equal((long)targetScrollTop, () => GetScrollTop(js, container));
 
         Browser.True(() => GetElementCount(container, ".placeholder") > 0
             && GetElementCount(container, ".item") == 0
             && GetElementCount(container, "[data-blazor-virtualize-loading]") > 0);
         Browser.Exists(By.Id("release-fractional-loads")).Click();
-        Browser.Equal("Running", () => Browser.Exists(By.Id("fractional-load-status")).Text);
-        Browser.Equal(0, () => GetElementCount(container, "[data-blazor-virtualize-loading]"));
-        WaitForRenderToSettle(container, js);
+        Browser.Equal(Enumerable.Range(firstVisibleRow, 7), () => container.FindElements(By.CssSelector(".item"))
+            .Where(row => row.Location.Y + row.Size.Height > container.Location.Y
+                && row.Location.Y < container.Location.Y + container.Size.Height)
+            .Select(row => int.Parse(row.GetDomAttribute("data-index"), CultureInfo.InvariantCulture)));
     }
 
     [Theory]
