@@ -48,6 +48,15 @@ public class JsInitializersTest : ServerTestBase<ToggleExecutionModeServerFixtur
         if (_serverFixture.ExecutionMode is ExecutionMode.Client)
         {
             Browser.Exists(By.CssSelector("#total-requests td"));
+            Browser.True(() => (bool)((IJavaScriptExecutor)Browser).ExecuteScript(
+                """
+                return performance.getEntriesByType('resource').some(entry => {
+                    const url = new URL(entry.name);
+                    return url.pathname.includes('/_framework/dotnet.native.')
+                        && url.pathname.endsWith('.wasm')
+                        && url.searchParams.get('initializer') === 'true';
+                });
+                """));
         }
         else
         {
