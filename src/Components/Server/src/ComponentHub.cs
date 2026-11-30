@@ -489,7 +489,7 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        circuitHost.EnqueueInboundCall(() => circuitHost.BeginInvokeDotNetFromJS(callId, assemblyName, methodIdentifier, dotNetObjectId, argsJson));
+        circuitHost.EnqueueInboundCall(Context.ConnectionId, () => circuitHost.BeginInvokeDotNetFromJS(callId, assemblyName, methodIdentifier, dotNetObjectId, argsJson));
     }
 
     public async ValueTask EndInvokeJSFromDotNet(long asyncHandle, bool succeeded, string arguments)
@@ -500,7 +500,7 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        circuitHost.EnqueueInboundCall(() => circuitHost.EndInvokeJSFromDotNet(asyncHandle, succeeded, arguments));
+        circuitHost.EnqueueInboundCall(Context.ConnectionId, () => circuitHost.EndInvokeJSFromDotNet(asyncHandle, succeeded, arguments));
     }
 
     public async ValueTask ReceiveByteArray(int id, byte[] data)
@@ -511,7 +511,7 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        circuitHost.EnqueueInboundCall(() => circuitHost.ReceiveByteArray(id, data));
+        circuitHost.EnqueueInboundCall(Context.ConnectionId, () => circuitHost.ReceiveByteArray(id, data));
     }
 
     public async ValueTask ReceiveJSDataChunk(long streamId, long chunkId, byte[] chunk, string error, bool acknowledge = false)
@@ -522,7 +522,7 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        circuitHost.EnqueueInboundCall(() => circuitHost.ReceiveJSDataChunk(streamId, chunkId, chunk, error, acknowledge));
+        circuitHost.EnqueueInboundCall(Context.ConnectionId, () => circuitHost.ReceiveJSDataChunk(streamId, chunkId, chunk, error, acknowledge));
     }
 
     public async IAsyncEnumerable<ArraySegment<byte>> SendDotNetStreamToJS(long streamId)
@@ -569,7 +569,7 @@ internal sealed partial class ComponentHub : Hub
         }
 
         Log.ReceivedConfirmationForBatch(_logger, renderId);
-        circuitHost.EnqueueInboundCall(() => circuitHost.OnRenderCompletedAsync(renderId, errorMessageOrNull));
+        circuitHost.EnqueueInboundCall(Context.ConnectionId, () => circuitHost.OnRenderCompletedAsync(renderId, errorMessageOrNull));
     }
 
     public async ValueTask OnLocationChanged(string uri, string? state, bool intercepted)
@@ -580,7 +580,7 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        circuitHost.EnqueueInboundCall(() => circuitHost.OnLocationChangedAsync(uri, state, intercepted));
+        circuitHost.EnqueueInboundCall(Context.ConnectionId, () => circuitHost.OnLocationChangedAsync(uri, state, intercepted));
     }
 
     public async ValueTask OnLocationChanging(int callId, string uri, string? state, bool intercepted)
@@ -591,7 +591,7 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        circuitHost.EnqueueInboundCall(() => circuitHost.OnLocationChangingAsync(callId, uri, state, intercepted));
+        circuitHost.EnqueueInboundCall(Context.ConnectionId, () => circuitHost.OnLocationChangingAsync(callId, uri, state, intercepted));
     }
 
     // We store the CircuitHost through a *handle* here because Context.Items is tied to the lifetime
@@ -619,6 +619,14 @@ internal sealed partial class ComponentHub : Hub
             // We can reject this and terminate the connection.
             Log.CircuitHostNotInitialized(_logger, callSite);
             await NotifyClientError(Clients.Caller, "Circuit not initialized.");
+            Context.Abort();
+            return null;
+        }
+
+        if (!circuitHost.Client.Connected || circuitHost.Client.ConnectionId != Context.ConnectionId)
+        {
+            // A superseded Long Polling connection can still deliver an in-flight POST.
+            // Do not send an error through the circuit's replacement connection.
             Context.Abort();
             return null;
         }

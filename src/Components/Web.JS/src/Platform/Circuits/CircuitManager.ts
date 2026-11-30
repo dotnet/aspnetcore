@@ -47,6 +47,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _startPromise?: Promise<boolean>;
 
+  private _reconnectPromise?: Promise<boolean>;
+
   private _renderingFailed = false;
 
   private _disposePromise?: Promise<void>;
@@ -157,6 +159,10 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
       messageAckMonitor.dispose();
       rejectPendingJSDataStreamAcks(connection, error ?? new Error('Connection closed.'));
+      if (this._connection !== connection) {
+        return;
+      }
+
       if (isRendererAttached(WebRendererId.Server)) {
         this._interopMethodsForReconnection = detachWebRendererInterop(WebRendererId.Server);
       }
@@ -174,14 +180,12 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
         this._options.reconnectionHandler!.onConnectionDown(this._options.reconnectionOptions, error);
       }
     };
-    this._messageAckMonitor?.dispose();
     const messageAckMonitor = new MessageAckMonitor(
       connection,
       this._options.messageAckTimeoutMilliseconds,
       this._logger,
       error => handleConnectionClose(error),
     );
-    this._messageAckMonitor = messageAckMonitor;
     connection.on('JS.AttachComponent', (componentId, selector) => attachRootComponentToLogicalElement(WebRendererId.Server, this.resolveElement(selector), componentId, false));
     connection.on('JS.BeginInvokeJS', (asyncHandle: number, ...rest: unknown[]) => {
       if (asyncHandle !== 0) {
@@ -251,8 +255,12 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
     try {
       await connection.start();
+      this._messageAckMonitor?.dispose();
+      this._connection = connection;
+      this._messageAckMonitor = messageAckMonitor;
       this.handleConnectionUp();
     } catch (ex: any) {
+      messageAckMonitor.dispose();
       this.unhandledError(ex as Error);
 
       if (this._circuitId || ex.errorType === 'FailedToNegotiateWithServerError') {
@@ -316,10 +324,23 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       throw new Error('Circuit host not initialized.');
     }
 
+    if (this._reconnectPromise) {
+      return this._reconnectPromise;
+    }
+
     if (this._connection!.state === HubConnectionState.Connected) {
       return true;
     }
 
+    this._reconnectPromise = this.reconnectCore();
+    try {
+      return await this._reconnectPromise;
+    } finally {
+      this._reconnectPromise = undefined;
+    }
+  }
+
+  private async reconnectCore(): Promise<boolean> {
     this._connection = await this.startConnection();
 
     if (this._interopMethodsForReconnection) {

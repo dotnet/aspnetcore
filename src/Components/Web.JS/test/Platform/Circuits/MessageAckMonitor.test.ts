@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globa
 import { HttpError, HubConnection, HubConnectionBuilder, HubConnectionState, LogLevel, TimeoutError } from '@microsoft/signalr';
 import { MessageAckMonitor } from '../../../src/Platform/Circuits/MessageAckMonitor';
 import { ConsoleLogger } from '../../../src/Platform/Logging/Loggers';
+import { WebSocketTransport } from '../../../../../SignalR/clients/ts/signalr/src/WebSocketTransport';
+import { DefaultHttpClient } from '../../../../../SignalR/clients/ts/signalr/src/DefaultHttpClient';
 
 describe('MessageAckMonitor', () => {
   let connection: HubConnection;
@@ -134,6 +136,19 @@ describe('MessageAckMonitor', () => {
     expect(connection.stop).toHaveBeenCalledTimes(1);
     expect(onFailure).toHaveBeenCalledTimes(1);
     expect(onFailure).toHaveBeenCalledWith(transportError);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test('a real WebSocketTransport string rejection stops the connection immediately', async () => {
+    const transport = new WebSocketTransport(new DefaultHttpClient(logger), undefined, logger, false, WebSocket, {});
+    (connection as unknown as { _sendWithProtocol: () => Promise<void> })._sendWithProtocol = () => transport.send('message');
+    const onFailure = jest.fn();
+    const monitor = new MessageAckMonitor(connection, 2000, logger, onFailure);
+
+    await expect(monitor.send('BeginInvokeDotNetFromJS')).rejects.toEqual(new Error('WebSocket is not in the OPEN state'));
+
+    expect(connection.stop).toHaveBeenCalledTimes(1);
+    expect(onFailure).toHaveBeenCalledWith(new Error('WebSocket is not in the OPEN state'));
     expect(jest.getTimerCount()).toBe(0);
   });
 

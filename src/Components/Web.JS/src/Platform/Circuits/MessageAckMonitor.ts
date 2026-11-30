@@ -30,12 +30,10 @@ export class MessageAckMonitor {
       connection._sendWithProtocol = (message: unknown): Promise<void> => {
         try {
           return originalSendWithProtocol.call(this._connection, message).catch((error: unknown) => {
-            this.recordDeliveryFailure(error);
-            throw error;
+            throw this.recordDeliveryFailure(error);
           });
         } catch (error) {
-          this.recordDeliveryFailure(error);
-          throw error;
+          throw this.recordDeliveryFailure(error);
         }
       };
     }
@@ -82,10 +80,10 @@ export class MessageAckMonitor {
     this._timers.delete(timer);
   }
 
-  private recordDeliveryFailure(error: unknown): void {
-    if (error && typeof error === 'object') {
-      this._deliveryFailures.add(error);
-    }
+  private recordDeliveryFailure(error: unknown): object {
+    const failure = error && typeof error === 'object' ? error : new Error(String(error));
+    this._deliveryFailures.add(failure);
+    return failure;
   }
 
   private isDeliveryFailure(error: unknown): boolean {

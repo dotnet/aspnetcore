@@ -503,7 +503,7 @@ internal partial class CircuitHost : IAsyncDisposable
         bool streamIsAlive;
         try
         {
-            streamIsAlive = await HandleInboundActivityAsync(() => RemoteJSDataStream.ReceiveData(JSRuntime, streamId, chunkId, chunk, error));
+            streamIsAlive = await RemoteJSDataStream.ReceiveData(JSRuntime, streamId, chunkId, chunk, error, HandleInboundActivityAsync);
         }
         catch (Exception ex)
         {
@@ -668,7 +668,7 @@ internal partial class CircuitHost : IAsyncDisposable
     }
 
     // Internal for testing.
-    internal void EnqueueInboundCall(Func<Task> work)
+    internal void EnqueueInboundCall(string connectionId, Func<Task> work)
     {
         lock (_inboundWorkLock)
         {
@@ -683,7 +683,7 @@ internal partial class CircuitHost : IAsyncDisposable
         async Task DispatchInboundCallAsync(Task antecedent, Func<Task> work)
         {
             await antecedent.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ForceYielding);
-            if (_disposed)
+            if (_disposed || !Client.Connected || Client.ConnectionId != connectionId)
             {
                 return;
             }

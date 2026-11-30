@@ -76,16 +76,16 @@ export function sendJSDataStream(connection: HubConnection, data: ArrayBufferVie
           // Most of the time just send and buffer within the network layer
           await connection.send('ReceiveJSDataChunk', streamId, chunkId, nextChunkData, null, false);
         } else {
-          // Regularly wait for server pipe-write completion via JS.EndReceiveJSDataChunk so backpressure
-          // and cancellation remain intact without holding a SignalR hub invocation open.
+          // Invocation completion confirms acceptance; the separate pipe-write acknowledgement
+          // preserves backpressure without holding the hub invocation open while the pipe is full.
           const ackPromise = waitForChunkAck(connection, streamId, chunkId);
+          let streamIsAlive: boolean;
           try {
-            await connection.send('ReceiveJSDataChunk', streamId, chunkId, nextChunkData, null, true);
-          } catch (sendError) {
+            const acceptancePromise = connection.invoke<void>('ReceiveJSDataChunk', streamId, chunkId, nextChunkData, null, true);
+            [, streamIsAlive] = await Promise.all([acceptancePromise, ackPromise]);
+          } finally {
             getPendingAcks(connection).delete(`${streamId}:${chunkId}`);
-            throw sendError;
           }
-          const streamIsAlive = await ackPromise;
 
           // Checks to see if we should continue streaming or if the stream has been cancelled/disposed.
           if (!streamIsAlive) {

@@ -112,6 +112,61 @@ describe('CircuitManager navigation acknowledgement', () => {
     expect(onConnectionDown).toHaveBeenCalledTimes(1);
   });
 
+  test('shares overlapping reconnects and keeps acknowledgements on the replacement connection', async () => {
+    jest.useFakeTimers();
+    const first = createConnectionWithMockedTransport();
+    jest.spyOn(first.connection, 'invoke').mockResolvedValue('test-circuit');
+    const onConnectionDown = jest.fn();
+    const onConnectionUp = jest.fn();
+    const circuit = createCircuit({ onConnectionDown, onConnectionUp });
+    await circuit.start();
+    first.setState(HubConnectionState.Disconnected);
+
+    const failed = createConnectionWithMockedTransport();
+    const failedStartup = Promise.withResolvers<void>();
+    jest.spyOn(failed.connection, 'start').mockReturnValue(failedStartup.promise);
+    const failedReconnect = circuit.reconnect();
+    const overlappingFailure = circuit.reconnect();
+    const startupError = new Error('Connection startup failed.');
+    const failureAssertions = Promise.all([
+      expect(failedReconnect).rejects.toBe(startupError),
+      expect(overlappingFailure).rejects.toBe(startupError),
+    ]);
+    failedStartup.reject(startupError);
+    await failureAssertions;
+    expect(failed.connection.start).toHaveBeenCalledTimes(1);
+
+    const replacement = createConnectionWithMockedTransport();
+    const startup = Promise.withResolvers<void>();
+    jest.spyOn(replacement.connection, 'start').mockReturnValue(startup.promise);
+    const invoke = jest.spyOn(replacement.connection, 'invoke').mockResolvedValue(true);
+    const firstReconnect = circuit.reconnect();
+
+    // A second caller must not build another connection while startup is pending.
+    const unused = createConnectionWithMockedTransport();
+    jest.spyOn(unused.connection, 'invoke').mockResolvedValue(true);
+    const secondReconnect = circuit.reconnect();
+    expect(unused.connection.start).not.toHaveBeenCalled();
+
+    startup.resolve();
+    await expect(firstReconnect).resolves.toBe(true);
+    await expect(secondReconnect).resolves.toBe(true);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(onConnectionUp).toHaveBeenCalledTimes(1);
+
+    // Delayed cleanup of the retired connection must not take the replacement down.
+    first.triggerClose();
+    expect(onConnectionDown).not.toHaveBeenCalled();
+
+    invoke.mockClear().mockReturnValue(new Promise<void>(() => { /* stalled acknowledgement */ }));
+    jest.spyOn(replacement.connection, 'stop').mockResolvedValue();
+    await circuit.sendLocationChanged('/replacement', undefined, true);
+    expect(invoke).toHaveBeenCalledWith('OnLocationChanged', '/replacement', undefined, true);
+    jest.advanceTimersByTime(2000);
+    expect(replacement.connection.stop).toHaveBeenCalledTimes(1);
+    expect(onConnectionDown).toHaveBeenCalledTimes(1);
+  });
+
   test('suppresses stale invocation cancellation error logs after connection replacement', async () => {
     jest.useFakeTimers();
     const first = createConnectionWithMockedTransport();

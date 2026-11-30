@@ -23,16 +23,17 @@ internal sealed class RemoteJSDataStream : Stream
     private DateTimeOffset _lastDataReceivedTime;
     private bool _disposed;
 
-    public static async Task<bool> ReceiveData(RemoteJSRuntime runtime, long streamId, long chunkId, byte[] chunk, string error)
+    internal static async Task<bool> ReceiveData(RemoteJSRuntime runtime, long streamId, long chunkId, byte[] chunk, string error,
+        Func<Func<Task<bool>>, Task<bool>> dispatch = null)
     {
         if (!runtime.RemoteJSDataStreamInstances.TryGetValue(streamId, out var instance))
         {
             // There is no data stream with the given identifier. It may have already been disposed.
             // We notify JS that the stream has been cancelled/disposed.
-            return false;
+            return dispatch is null ? false : await dispatch(static () => Task.FromResult(false));
         }
 
-        return await instance.ReceiveData(chunkId, chunk, error);
+        return await instance.ReceiveData(chunkId, chunk, error, dispatch);
     }
 
     public static async ValueTask<RemoteJSDataStream> CreateRemoteJSDataStreamAsync(
@@ -96,20 +97,29 @@ internal sealed class RemoteJSDataStream : Stream
     /// </summary>
     public PipeReader PipeReader { get; }
 
-    private Task<bool> ReceiveData(long chunkId, byte[] chunk, string error)
+    private Task<bool> ReceiveData(long chunkId, byte[] chunk, string error, Func<Func<Task<bool>>, Task<bool>> dispatch)
     {
         lock (_receiveLock)
         {
-            var task = ReceiveDataCoreAsync(_receiveQueue, chunkId, chunk, error);
+            var task = ReceiveDataQueuedAsync(_receiveQueue, chunkId, chunk, error, dispatch);
             _receiveQueue = task;
             return task;
         }
     }
 
-    private async Task<bool> ReceiveDataCoreAsync(Task antecedent, long chunkId, byte[] chunk, string error)
+    private async Task<bool> ReceiveDataQueuedAsync(Task antecedent, long chunkId, byte[] chunk, string error, Func<Func<Task<bool>>, Task<bool>> dispatch)
     {
         await antecedent.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
+        // Order the activity pipeline as well as writes: an asynchronous CircuitHandler
+        // must not let a later chunk reach validation first.
+        return dispatch is null
+            ? await ReceiveDataCoreAsync(chunkId, chunk, error)
+            : await dispatch(() => ReceiveDataCoreAsync(chunkId, chunk, error));
+    }
+
+    private async Task<bool> ReceiveDataCoreAsync(long chunkId, byte[] chunk, string error)
+    {
         try
         {
             if (!string.IsNullOrEmpty(error))

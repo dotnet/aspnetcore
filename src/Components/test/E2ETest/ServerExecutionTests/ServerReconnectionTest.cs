@@ -143,6 +143,8 @@ public class ServerReconnectionTest : ServerTestBase<BasicTestAppServerSiteFixtu
 
         app.FindElement(By.Id("internal-link-navigation")).Click();
         Browser.Equal("1", () => app.FindElement(By.Id("location-changed-count")).Text);
+        var firstInternalUri = Browser.Url;
+        var expectedAfterInternalNav = $"{_serverFixture.RootUri}subdir/some-path-1";
 
         app.FindElement(By.Id("increment-link-navigation-index")).Click();
         Browser.Equal("/some-path-1", () => app.FindElement(By.Id("internal-link-navigation")).Text);
@@ -153,20 +155,24 @@ public class ServerReconnectionTest : ServerTestBase<BasicTestAppServerSiteFixtu
             startup.PauseIncomingMessages();
             Browser.Navigate().Back();
             Browser.Equal(initialUri, () => Browser.Url);
+            Assert.Equal(firstInternalUri, app.FindElement(By.Id("test-info")).Text);
 
             app.FindElement(By.Id("internal-link-navigation")).Click();
+            // Observe the client-side navigation before allowing either OnLocationChanged acknowledgement to complete.
+            Browser.Equal(expectedAfterInternalNav, () => Browser.Url);
+            Assert.Equal(firstInternalUri, app.FindElement(By.Id("test-info")).Text);
         }
         finally
         {
             startup.ResumeIncomingMessages();
         }
 
-        var expectedAfterInternalNav = $"{_serverFixture.RootUri}subdir/some-path-1";
         Browser.Equal(expectedAfterInternalNav, () => app.FindElement(By.Id("test-info")).Text);
+        Browser.Equal("3", () => app.FindElement(By.Id("location-changed-count")).Text);
         Browser.Equal(expectedAfterInternalNav, () => Browser.Url);
 
         app.FindElement(By.Id("add-navigation-lock")).Click();
-        Browser.FindElement(By.CssSelector("#navigation-lock-0 > input.block-internal-navigation")).Click();
+        Browser.Exists(By.CssSelector("#navigation-lock-0 > input.block-internal-navigation")).Click();
         Browser.Equal("true", () => Browser.FindElement(By.CssSelector("#navigation-lock-0 > input.navigation-lock-ready")).GetDomProperty("value"));
 
         Browser.Navigate().Back();
