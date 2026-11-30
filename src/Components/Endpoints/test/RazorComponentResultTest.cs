@@ -346,18 +346,75 @@ public class RazorComponentResultTest
         httpContext.SetEndpoint(new Endpoint(_ => Task.CompletedTask, EndpointMetadataCollection.Empty, "streaming-section"));
         var responseBody = new MemoryStream();
         httpContext.Response.Body = responseBody;
+        var completion = new RazorComponentResult(typeof(StreamingSectionErrorBoundaryHost), new
+        {
+            ReleaseProvider = releaseProvider.Task,
+        }).ExecuteAsync(httpContext);
+        try
+        {
+            await WaitForContentWrittenAsync(responseBody);
+        }
+        finally
+        {
+            releaseProvider.SetResult();
+            await completion.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        Assert.Contains("Boundary fallback", GetStringContent(responseBody));
+        Assert.DoesNotContain("type=\"error\"", GetStringContent(responseBody));
+    }
+
+    [Fact]
+    public async Task StreamingBatch_UpdatedThenDisposedComponent_EmitsSurvivingUpdateWithoutStreamError()
+    {
+        Action triggerUpdate = null;
+        var releaseProvider = new TaskCompletionSource();
+        var httpContext = GetTestHttpContext();
+        httpContext.SetEndpoint(new Endpoint(_ => Task.CompletedTask, EndpointMetadataCollection.Empty, "streaming-section"));
+        var responseBody = new MemoryStream();
+        httpContext.Response.Body = responseBody;
         var result = new RazorComponentResult(
-            typeof(StreamingSectionErrorBoundaryHost),
-            PropertyHelper.ObjectToDictionary(new { ReleaseProvider = releaseProvider.Task }).AsReadOnly());
+            typeof(UpdateThenDisposeStreamingHost),
+            new { Release = releaseProvider.Task, CaptureUpdate = (Action<Action>)(update => triggerUpdate = update) });
         var completionTask = result.ExecuteAsync(httpContext);
         await WaitForContentWrittenAsync(responseBody);
 
-        releaseProvider.SetResult();
-        await completionTask;
+        try
+        {
+            var renderer = httpContext.RequestServices.GetRequiredService<EndpointHtmlRenderer>();
+            await renderer.Dispatcher.InvokeAsync(triggerUpdate);
+            var html = MaskComponentIds(GetStringContent(responseBody));
+            Assert.Contains("<template blazor-component-id=\"X\">Surviving update</template>", html);
+            Assert.DoesNotContain("type=\"error\"", html);
+        }
+        finally
+        {
+            releaseProvider.SetResult();
+            await completionTask.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
 
-        var html = MaskComponentIds(GetStringContent(responseBody));
-        Assert.Contains("Boundary fallback", html);
-        Assert.DoesNotContain("type=\"error\"", html);
+    [Fact]
+    public async Task ProjectedStreamingSection_NonStreamingHost_RecoversBeforeInitialFlush()
+    {
+        var release = new TaskCompletionSource();
+        var context = GetTestHttpContext();
+        context.SetEndpoint(new Endpoint(_ => Task.CompletedTask, EndpointMetadataCollection.Empty, "projected-section"));
+        var body = new MemoryStream();
+        context.Response.Body = body;
+        var completion = new RazorComponentResult(typeof(ProjectedSectionHost), new { Release = release.Task }).ExecuteAsync(context);
+        try
+        {
+            await WaitForContentWrittenAsync(body);
+            Assert.False(completion.IsCompleted);
+            Assert.Contains("Boundary fallback", GetStringContent(body));
+            Assert.DoesNotContain("Mismatched content", GetStringContent(body));
+        }
+        finally
+        {
+            release.SetResult();
+            await completion.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        Assert.DoesNotContain("type=\"error\"", GetStringContent(body));
     }
 
     [Fact]
@@ -417,6 +474,37 @@ public class RazorComponentResultTest
         Assert.DoesNotContain("Fallback loading", GetStringContent(responseBody));
         Assert.Contains("Compatible fallback section", GetStringContent(responseBody));
         Assert.DoesNotContain("Temporary fallback section", GetStringContent(responseBody));
+    }
+
+    [Fact]
+    public async Task SectionValidation_AsyncRecoveryDoesNotSkipIndependentOutlet()
+    {
+        var release = new TaskCompletionSource();
+        var started = new TaskCompletionSource();
+        var context = GetTestHttpContext();
+        context.SetEndpoint(new Endpoint(_ => Task.CompletedTask, EndpointMetadataCollection.Empty, "independent-sections"));
+        var body = new MemoryStream();
+        context.Response.Body = body;
+        var completion = new RazorComponentResult(typeof(IndependentSectionErrorHost), new
+        {
+            Release = release.Task,
+            Started = started,
+        }).ExecuteAsync(context);
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await WaitForContentWrittenAsync(body);
+            Assert.False(completion.IsCompleted);
+            Assert.Contains("Independent boundary fallback", GetStringContent(body));
+            Assert.DoesNotContain("Independent mismatched content", GetStringContent(body));
+        }
+        finally
+        {
+            release.TrySetResult();
+            await completion.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        Assert.Contains("Compatible fallback section", GetStringContent(body));
+        Assert.DoesNotContain("type=\"error\"", GetStringContent(body));
     }
 
     [Fact]
@@ -501,6 +589,9 @@ public class RazorComponentResultTest
     public async Task FirstFlushSectionValidation_DoesNotFaultSameScopeErrorResult()
     {
         var releaseStreaming = new TaskCompletionSource();
+        var releaseDisposal = new TaskCompletionSource();
+        var disposalStarted = new TaskCompletionSource();
+        var disposalCompleted = new TaskCompletionSource();
         var httpContext = GetTestHttpContext();
         httpContext.SetEndpoint(new Endpoint(_ => Task.CompletedTask, EndpointMetadataCollection.Empty, "first-flush-error"));
         var responseBody = new MemoryStream();
@@ -511,19 +602,26 @@ public class RazorComponentResultTest
                 new RazorComponentResult(typeof(FirstFlushSectionErrorHost), new
                 {
                     ReleaseStreaming = releaseStreaming.Task,
+                    ReleaseDisposal = releaseDisposal.Task,
+                    DisposalStarted = disposalStarted,
+                    DisposalCompleted = disposalCompleted,
                 }).ExecuteAsync(httpContext));
             Assert.Contains("section-one", exception.Message);
             Assert.Equal(0, responseBody.Length);
+            await disposalStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
             httpContext.Response.Clear();
             httpContext.Features.Set<IExceptionHandlerFeature>(new ExceptionHandlerFeature { Error = exception });
             await new RazorComponentResult(typeof(PlainErrorEndpoint)).ExecuteAsync(httpContext).WaitAsync(TimeSpan.FromSeconds(10));
             Assert.False(releaseStreaming.Task.IsCompleted);
+            Assert.False(disposalCompleted.Task.IsCompleted);
             Assert.Equal("Error endpoint rendered", GetStringContent(responseBody));
         }
         finally
         {
             releaseStreaming.TrySetResult();
+            releaseDisposal.TrySetResult();
+            await disposalCompleted.Task.WaitAsync(TimeSpan.FromSeconds(10));
         }
     }
 
@@ -837,6 +935,97 @@ public class RazorComponentResultTest
         }
     }
 
+    private sealed class ProjectedSectionHost : ComponentBase
+    {
+        [Parameter] public Task Release { get; set; }
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<SectionOutlet>(0);
+            builder.AddComponentParameter(1, nameof(SectionOutlet.SectionName), "outer");
+            builder.CloseComponent();
+            builder.OpenComponent<ProjectedSectionProvider>(2);
+            builder.AddComponentParameter(3, nameof(ProjectedSectionProvider.Release), Release);
+            builder.CloseComponent();
+            builder.OpenComponent<SectionContent>(4);
+            builder.AddComponentParameter(5, nameof(SectionContent.SectionName), "inner");
+            builder.AddComponentParameter(6, nameof(SectionContent.ChildContent), (RenderFragment)(content => content.AddContent(0, "Mismatched content")));
+            builder.CloseComponent();
+        }
+    }
+
+    [StreamRendering]
+    private sealed class ProjectedSectionProvider : ComponentBase
+    {
+        [Parameter] public Task Release { get; set; }
+        protected override Task OnInitializedAsync() => Release;
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<ErrorBoundary>(0);
+            builder.AddComponentParameter(1, nameof(ErrorBoundary.ErrorContent), (RenderFragment<Exception>)(_ => content => content.AddContent(0, "Boundary fallback")));
+            builder.AddComponentParameter(2, nameof(ErrorBoundary.ChildContent), (RenderFragment)(child =>
+            {
+                child.OpenComponent<SectionContent>(0);
+                child.AddComponentParameter(1, nameof(SectionContent.SectionName), "outer");
+                child.AddComponentParameter(2, nameof(SectionContent.ChildContent), (RenderFragment)(content =>
+                {
+                    content.OpenComponent<SectionOutlet>(0);
+                    content.AddComponentParameter(1, nameof(SectionOutlet.SectionName), "inner");
+                    content.AddComponentRenderMode(RenderMode.InteractiveWebAssembly);
+                    content.CloseComponent();
+                }));
+                child.CloseComponent();
+            }));
+            builder.CloseComponent();
+        }
+    }
+
+    [StreamRendering]
+    private sealed class UpdateThenDisposeStreamingHost : ComponentBase
+    {
+        private bool _removed;
+        [Parameter] public Task Release { get; set; }
+        [Parameter] public Action<Action> CaptureUpdate { get; set; }
+        protected override Task OnInitializedAsync() => Release;
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            if (_removed)
+            {
+                builder.AddContent(0, "Surviving update");
+                return;
+            }
+
+            builder.OpenComponent<UpdateThenDisposeChild>(1);
+            builder.AddComponentParameter(2, nameof(UpdateThenDisposeChild.CaptureUpdate), CaptureUpdate);
+            builder.AddComponentParameter(3, nameof(UpdateThenDisposeChild.Remove), (Action)(() =>
+            {
+                _removed = true;
+                StateHasChanged();
+            }));
+            builder.CloseComponent();
+        }
+    }
+
+    private sealed class UpdateThenDisposeChild : ComponentBase
+    {
+        private bool _updated;
+        [Parameter] public Action<Action> CaptureUpdate { get; set; }
+        [Parameter] public Action Remove { get; set; }
+        protected override void OnInitialized() => CaptureUpdate(() =>
+        {
+            _updated = true;
+            StateHasChanged();
+        });
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.AddContent(0, _updated ? "Updated child" : "Initial child");
+            if (_updated)
+            {
+                // The child's diff is appended before the queued parent render disposes it.
+                Remove();
+            }
+        }
+    }
+
     [StreamRendering]
     private sealed class StreamingTitleReplacement : ComponentBase
     {
@@ -867,12 +1056,68 @@ public class RazorComponentResultTest
         }
     }
 
+    private sealed class IndependentSectionErrorHost : ComponentBase
+    {
+        [Parameter] public Task Release { get; set; }
+        [Parameter] public TaskCompletionSource Started { get; set; }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<NonStreamingSectionErrorHost>(0);
+            builder.AddComponentParameter(1, nameof(NonStreamingSectionErrorHost.ReleaseFallback), Release);
+            builder.AddComponentParameter(2, nameof(NonStreamingSectionErrorHost.FallbackStarted), Started);
+            builder.AddComponentParameter(3, nameof(NonStreamingSectionErrorHost.StreamingFallback), true);
+            builder.CloseComponent();
+            builder.OpenComponent<IndependentSectionErrorRegion>(4);
+            builder.CloseComponent();
+        }
+    }
+
+    private sealed class IndependentSectionErrorRegion : ComponentBase
+    {
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<ErrorBoundary>(4);
+            builder.AddComponentParameter(5, nameof(ErrorBoundary.ErrorContent), (RenderFragment<Exception>)(_ => content =>
+                content.AddContent(0, "Independent boundary fallback")));
+            builder.AddComponentParameter(6, nameof(ErrorBoundary.ChildContent), (RenderFragment)(child =>
+            {
+                child.OpenComponent<SectionOutlet>(0);
+                child.AddComponentParameter(1, nameof(SectionOutlet.SectionName), "independent-section");
+                child.AddComponentRenderMode(RenderMode.InteractiveServer);
+                child.CloseComponent();
+            }));
+            builder.CloseComponent();
+            builder.OpenComponent<SectionContent>(7);
+            builder.AddComponentParameter(8, nameof(SectionContent.SectionName), "independent-section");
+            builder.AddComponentParameter(9, nameof(SectionContent.ChildContent), (RenderFragment)(content =>
+                content.AddContent(0, "Independent mismatched content")));
+            builder.CloseComponent();
+        }
+    }
+
+    [StreamRendering]
+    private sealed class StreamingSectionFallback : ComponentBase
+    {
+        [Parameter] public Task Release { get; set; }
+        [Parameter] public TaskCompletionSource Started { get; set; }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<AsyncSectionFallback>(0);
+            builder.AddComponentParameter(1, nameof(AsyncSectionFallback.Release), Release);
+            builder.AddComponentParameter(2, nameof(AsyncSectionFallback.Started), Started);
+            builder.CloseComponent();
+        }
+    }
+
     private class NonStreamingSectionErrorHost : ComponentBase
     {
         [Parameter] public Task ReleaseFallback { get; set; }
         [Parameter] public TaskCompletionSource FallbackStarted { get; set; }
         [Parameter] public Task ReleaseStreaming { get; set; }
         [Parameter] public bool StreamingOutlet { get; set; }
+        [Parameter] public bool StreamingFallback { get; set; }
 
         protected override void BuildRenderTree(RenderTreeBuilder builder)
         {
@@ -885,7 +1130,7 @@ public class RazorComponentResultTest
                 }
                 else
                 {
-                    content.OpenComponent<AsyncSectionFallback>(1);
+                    content.OpenComponent(1, StreamingFallback ? typeof(StreamingSectionFallback) : typeof(AsyncSectionFallback));
                     content.AddComponentParameter(2, nameof(AsyncSectionFallback.Release), ReleaseFallback);
                     content.AddComponentParameter(3, nameof(AsyncSectionFallback.Started), FallbackStarted);
                     content.CloseComponent();
@@ -935,9 +1180,26 @@ public class RazorComponentResultTest
         }
     }
 
+    private sealed class GatedAsyncDisposable : ComponentBase, IAsyncDisposable
+    {
+        [Parameter] public Task Release { get; set; }
+        [Parameter] public TaskCompletionSource Started { get; set; }
+        [Parameter] public TaskCompletionSource Completed { get; set; }
+
+        public async ValueTask DisposeAsync()
+        {
+            Started.SetResult();
+            await Release;
+            Completed.SetResult();
+        }
+    }
+
     private sealed class FirstFlushSectionErrorHost : ComponentBase
     {
         [Parameter] public Task ReleaseStreaming { get; set; }
+        [Parameter] public Task ReleaseDisposal { get; set; }
+        [Parameter] public TaskCompletionSource DisposalStarted { get; set; }
+        [Parameter] public TaskCompletionSource DisposalCompleted { get; set; }
 
         protected override void BuildRenderTree(RenderTreeBuilder builder)
         {
@@ -945,6 +1207,11 @@ public class RazorComponentResultTest
             builder.AddComponentParameter(1, nameof(UnrelatedStreamingSectionSibling.Release), ReleaseStreaming);
             builder.CloseComponent();
             builder.OpenComponent<MultiplePendingSectionValidationHost>(2);
+            builder.CloseComponent();
+            builder.OpenComponent<GatedAsyncDisposable>(3);
+            builder.AddComponentParameter(4, nameof(GatedAsyncDisposable.Release), ReleaseDisposal);
+            builder.AddComponentParameter(5, nameof(GatedAsyncDisposable.Started), DisposalStarted);
+            builder.AddComponentParameter(6, nameof(GatedAsyncDisposable.Completed), DisposalCompleted);
             builder.CloseComponent();
         }
     }

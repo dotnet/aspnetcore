@@ -15,7 +15,8 @@ internal sealed partial class SectionRegistry(
     private readonly ILogger _logger = loggerFactory.CreateLogger<SectionRegistry>();
 
     private HashSet<object>? _mismatchLoggedIdentifiers;
-    private HashSet<SectionOutlet>? _pendingValidations;
+    private Dictionary<SectionOutlet, long>? _pendingValidations;
+    internal long ValidationVersion { get; private set; }
 
     public void AddProvider(object identifier, SectionContent provider, bool isDefaultProvider)
     {
@@ -105,7 +106,21 @@ internal sealed partial class SectionRegistry(
     }
 
     internal void ScheduleValidation(SectionOutlet subscriber)
-        => (_pendingValidations ??= new()).Add(subscriber);
+        => (_pendingValidations ??= new())[subscriber] = ++ValidationVersion;
+
+    internal IEnumerable<SectionOutlet> GetPendingValidationsAfter(long version)
+    {
+        if (_pendingValidations is not null)
+        {
+            foreach (var (subscriber, scheduledVersion) in _pendingValidations)
+            {
+                if (scheduledVersion > version)
+                {
+                    yield return subscriber;
+                }
+            }
+        }
+    }
 
     internal SectionOutlet? TakePendingValidation(Func<SectionOutlet, bool>? shouldValidate = null)
     {
@@ -114,7 +129,7 @@ internal sealed partial class SectionRegistry(
             return null;
         }
 
-        foreach (var subscriber in _pendingValidations)
+        foreach (var subscriber in _pendingValidations.Keys)
         {
             if (shouldValidate is null || shouldValidate(subscriber))
             {

@@ -1105,6 +1105,15 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
                     return true;
                 }
 
+                // Recovery can remove a provider whose content is projected into a non-streaming outlet.
+                for (var candidate = state.ParentComponentState; candidate is not null; candidate = candidate.ParentComponentState)
+                {
+                    if (candidate.Component is SectionOutlet && shouldValidate(candidate))
+                    {
+                        return true;
+                    }
+                }
+
                 // Recovery replaces the boundary's output, which may have an earlier last write than the outlet.
                 for (var candidate = state.LogicalParentComponentState; candidate is not null; candidate = candidate.LogicalParentComponentState)
                 {
@@ -1142,15 +1151,17 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
 
     private void ValidatePendingSectionsCore(Func<SectionOutlet, bool>? shouldValidate)
     {
+        HashSet<SectionOutlet>? deferredValidations = null;
         while (true)
         {
-            var sectionOutlet = _sectionRegistry?.TakePendingValidation(shouldValidate);
+            var sectionOutlet = _sectionRegistry?.TakePendingValidation(deferredValidations is null ? shouldValidate : CanValidate);
             if (sectionOutlet is null)
             {
                 break;
             }
 
             var pendingTaskCount = _pendingTasks?.Count ?? 0;
+            var validationVersion = _sectionRegistry!.ValidationVersion;
             try
             {
                 sectionOutlet.ValidateContent();
@@ -1167,11 +1178,15 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
             }
 
             // Recovery can introduce temporary section providers while its fallback initializes.
+            // Defer sections changed by that recovery, but still validate independent ready outlets.
             if ((_pendingTasks?.Count ?? 0) > pendingTaskCount)
             {
-                break;
+                (deferredValidations ??= new()).UnionWith(_sectionRegistry.GetPendingValidationsAfter(validationVersion));
             }
         }
+
+        bool CanValidate(SectionOutlet outlet)
+            => !deferredValidations!.Contains(outlet) && (shouldValidate is null || shouldValidate(outlet));
     }
 
     private void RenderInExistingBatch(RenderQueueEntry renderQueueEntry)

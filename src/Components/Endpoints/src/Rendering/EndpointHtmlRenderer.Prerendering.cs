@@ -240,7 +240,17 @@ internal partial class EndpointHtmlRenderer
                 }
 
                 navigationExceptionInfo?.Throw();
-                ValidatePendingSections(state => !((EndpointComponentState)state).StreamRendering);
+                try
+                {
+                    ValidatePendingSections(state => !((EndpointComponentState)state).StreamRendering);
+                }
+                catch
+                {
+                    // Root retirement still observes asynchronous disposal, but that work must not
+                    // block the initial output of a replacement error response in this scope.
+                    _nonStreamingPendingTasks.Clear();
+                    throw;
+                }
             }
             while (_nonStreamingPendingTasks.Count > 0);
         }
