@@ -128,6 +128,7 @@ export class DefaultReconnectDisplay implements ReconnectDisplay {
 
   hide(): void {
     this.displayVersion++;
+    this.document.removeEventListener('visibilitychange', this.retryWhenDocumentBecomesVisible);
     this.host.style.display = 'none';
     this.overlay.classList.remove(DefaultReconnectDisplay.ReconnectVisibleClassName);
   }
@@ -153,6 +154,7 @@ export class DefaultReconnectDisplay implements ReconnectDisplay {
   }
 
   private async retry() {
+    const displayVersion = this.displayVersion;
     this.document.removeEventListener('visibilitychange', this.retryWhenDocumentBecomesVisible);
     this.show();
 
@@ -162,14 +164,20 @@ export class DefaultReconnectDisplay implements ReconnectDisplay {
       // - false to mean we reached the server, but it rejected the connection (e.g., unknown circuit ID)
       // - exception to mean we didn't reach the server (this can be sync or async)
       const successful = await Blazor.reconnect!();
+      if (displayVersion !== this.displayVersion) {
+        return;
+      }
       if (!successful) {
         // Try to resume the circuit if the reconnect failed
         const resumeSuccessful = await Blazor.resumeCircuit!();
-        if (!resumeSuccessful) {
+        if (!resumeSuccessful && displayVersion === this.displayVersion) {
           this.rejected();
         }
       }
     } catch (err: unknown) {
+      if (displayVersion !== this.displayVersion) {
+        return;
+      }
       // We got an exception, server is currently unavailable
       this.logger.log(LogLevel.Error, err as Error);
       this.failed();

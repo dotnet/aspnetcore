@@ -44,6 +44,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _startPromise?: Promise<boolean>;
 
+  private _reconnectPromise?: Promise<boolean>;
+
   private _renderingFailed = false;
 
   private _disposePromise?: Promise<void>;
@@ -345,10 +347,27 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       throw new Error('Circuit host not initialized.');
     }
 
+    if (this._reconnectPromise) {
+      return this._reconnectPromise;
+    }
+
+    if (this._resumingState.isInprogress()) {
+      return this._resumingState.currentProgress();
+    }
+
     if (this._connection!.state === HubConnectionState.Connected) {
       return true;
     }
 
+    this._reconnectPromise = this.reconnectCore();
+    try {
+      return await this._reconnectPromise;
+    } finally {
+      this._reconnectPromise = undefined;
+    }
+  }
+
+  private async reconnectCore(): Promise<boolean> {
     const connection = await this.startConnection();
     if (this.isDisposedOrDisposing()) {
       connection.stop().catch(error => this._logger.log(LogLevel.Debug, `Failed to stop the retired reconnect connection: ${error}`));
@@ -361,7 +380,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this._interopMethodsForReconnection = undefined;
     }
 
-    const connected = await this._connection!.invoke<boolean>('ConnectCircuit', this._circuitId);
+    const connected = await connection.invoke<boolean>('ConnectCircuit', this._circuitId);
     if (this.isDisposedOrDisposing()) {
       return false;
     }
@@ -503,6 +522,16 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       await this._disconnectingState.currentProgress();
       if (this.isDisposedOrDisposing()) {
         return false;
+      }
+    }
+
+    if (this._reconnectPromise) {
+      const reconnected = await this._reconnectPromise;
+      if (this.isDisposedOrDisposing()) {
+        return false;
+      }
+      if (reconnected) {
+        return true;
       }
     }
 

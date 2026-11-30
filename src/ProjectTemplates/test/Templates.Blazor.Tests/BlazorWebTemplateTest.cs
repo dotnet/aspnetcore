@@ -195,6 +195,81 @@ public class BlazorWebTemplateTest(ProjectFactoryFixture projectFactory) : Blazo
     }
 
     [Theory]
+    [InlineData("reconnect", false)]
+    [InlineData("reconnect", true)]
+    [InlineData("resume", false)]
+    [InlineData("resume", true)]
+    public async Task BlazorWebTemplate_GeneratedReconnectScriptIgnoresRetiredRetry(string boundary, bool throwError)
+    {
+        if (!BrowserManager.IsAvailable(BrowserKind.Chromium))
+        {
+            EnsureBrowserAvailable(BrowserKind.Chromium);
+            return;
+        }
+
+        var project = await CreateBuildPublishAsync(args: ["-int", "Server"], onlyCreate: true);
+        var script = await File.ReadAllTextAsync(Path.Combine(project.TemplateOutputDir, "Components", "Layout", "ReconnectModal.razor.js"));
+        await using var browser = await BrowserManager.GetBrowserInstance(BrowserKind.Chromium, BrowserContextInfo);
+        var page = await browser.NewPageAsync();
+        await page.SetContentAsync("""
+            <dialog id="components-reconnect-modal">
+                <button id="components-reconnect-button">Retry</button>
+                <button id="components-resume-button">Resume</button>
+            </dialog>
+            """);
+
+        var result = await page.EvaluateAsync<JsonElement>("""
+            async ({ script, boundary, throwError }) => {
+                const pending = Promise.withResolvers();
+                const entered = Promise.withResolvers();
+                let reconnectCalls = 0;
+                let resumeCalls = 0;
+                let reloadCalls = 0;
+                const waitForResult = () => {
+                    entered.resolve();
+                    return pending.promise;
+                };
+                new Function('Blazor', 'location', script)({
+                    reconnect: () => {
+                        reconnectCalls++;
+                        return boundary === 'reconnect' ? waitForResult() : Promise.resolve(false);
+                    },
+                    resumeCircuit: () => {
+                        resumeCalls++;
+                        return waitForResult();
+                    },
+                }, { reload: () => reloadCalls++ });
+                const modal = document.getElementById('components-reconnect-modal');
+                const changeState = state => modal.dispatchEvent(new CustomEvent(
+                    'components-reconnect-state-changed', { detail: { state } }));
+                changeState('show');
+                document.getElementById('components-reconnect-button').click();
+                await entered.promise;
+                changeState('hide');
+                changeState('show');
+                if (throwError) {
+                    pending.reject(new Error('Retired connection failed'));
+                } else {
+                    pending.resolve(false);
+                }
+                await pending.promise.catch(() => {});
+                document.dispatchEvent(new Event('visibilitychange'));
+                await Promise.resolve();
+                await Promise.resolve();
+                const result = { reconnectCalls, resumeCalls, reloadCalls, open: modal.open, visibility: document.visibilityState };
+                changeState('hide');
+                return result;
+            }
+            """, new { script, boundary, throwError });
+
+        Assert.Equal("visible", result.GetProperty("visibility").GetString());
+        Assert.Equal(1, result.GetProperty("reconnectCalls").GetInt32());
+        Assert.Equal(boundary == "resume" ? 1 : 0, result.GetProperty("resumeCalls").GetInt32());
+        Assert.Equal(0, result.GetProperty("reloadCalls").GetInt32());
+        Assert.True(result.GetProperty("open").GetBoolean());
+    }
+
+    [Theory]
     [InlineData(BrowserKind.Chromium)]
     [QuarantinedTest("https://github.com/dotnet/aspnetcore/issues/70568")]
     public async Task BlazorWebTemplate_RecoveryEmailsUseStoredAddressAndDoNotSendWithoutIt(BrowserKind browserKind)

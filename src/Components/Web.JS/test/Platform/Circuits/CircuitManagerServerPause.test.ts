@@ -413,6 +413,103 @@ describe('CircuitManager pause deferral', () => {
     expect(reconnectConnection.stop).toHaveBeenCalledTimes(1);
 });
 
+    test('overlapping reconnects share connection startup and circuit attachment', async () => {
+      const { onConnectionUp } = configureHandler('custom');
+      await circuit.start();
+      connectionClosed!();
+      const reconnectConnection = configureResumeConnection();
+      const starting = Promise.withResolvers<void>();
+      const attaching = Promise.withResolvers<boolean>();
+      const entered = Promise.withResolvers<void>();
+      jest.mocked(reconnectConnection.start).mockReturnValue(starting.promise);
+      jest.mocked(reconnectConnection.invoke).mockImplementation(async <T = any>() => {
+        entered.resolve();
+        return await attaching.promise as T;
+      });
+      jest.spyOn(rendererInterop, 'attachWebRendererInterop').mockImplementation(() => {});
+
+      const first = circuit.reconnect();
+      const second = circuit.reconnect();
+      expect(reconnectConnection.start).toHaveBeenCalledTimes(1);
+      starting.resolve();
+      await entered.promise;
+      let thirdSettled = false;
+      const third = circuit.reconnect().then(result => {
+        thirdSettled = true;
+        return result;
+      });
+      await Promise.resolve();
+      expect(thirdSettled).toBe(false);
+      attaching.resolve(true);
+
+      expect(await Promise.all([first, second, third])).toEqual([true, true, true]);
+      expect(HubConnectionBuilder.prototype.build).toHaveBeenCalledTimes(1);
+      expect(reconnectConnection.invoke).toHaveBeenCalledTimes(1);
+      expect(reconnectConnection.invoke).toHaveBeenCalledWith('ConnectCircuit', 'test-circuit');
+      expect(onConnectionUp).toHaveBeenCalledTimes(1);
+      await circuit.dispose();
+    });
+
+    test.each(['reconnect', 'resume'] as const)('a pending %s owns the connection until circuit attachment completes', async entry => {
+      const { onConnectionUp } = configureHandler('custom');
+      await circuit.start();
+      connectionClosed!();
+      const reconnectConnection = configureResumeConnection();
+      const entered = Promise.withResolvers<void>();
+      const attaching = Promise.withResolvers<string | boolean>();
+      jest.mocked(reconnectConnection.invoke).mockImplementation(async <T = any>() => {
+        entered.resolve();
+        return await attaching.promise as T;
+      });
+      jest.spyOn(rendererInterop, 'attachWebRendererInterop').mockImplementation(() => {});
+
+      const first = circuit[entry]();
+      await entered.promise;
+      const second = entry === 'reconnect' ? circuit.resume() : circuit.reconnect();
+      attaching.resolve(entry === 'reconnect' ? true : 'resumed-circuit');
+
+      expect(await Promise.all([first, second])).toEqual([true, true]);
+      expect(reconnectConnection.start).toHaveBeenCalledTimes(1);
+      expect(reconnectConnection.invoke).toHaveBeenCalledTimes(1);
+      expect(jest.mocked(reconnectConnection.invoke).mock.calls[0][0])
+        .toBe(entry === 'reconnect' ? 'ConnectCircuit' : 'ResumeCircuit');
+      expect(onConnectionUp).toHaveBeenCalledTimes(1);
+      await circuit.dispose();
+    });
+
+    test('a resume awaiting disconnection joins a reconnect started during the wait', async () => {
+      configureHandler('custom');
+      await circuit.start();
+      const disconnectEntered = Promise.withResolvers<void>();
+      const releaseDisconnect = Promise.withResolvers<void>();
+      jest.mocked(connection.stop).mockImplementationOnce(() => {
+        disconnectEntered.resolve();
+        return releaseDisconnect.promise;
+      });
+      const pausing = circuit.pauseCircuit();
+      await disconnectEntered.promise;
+      const resuming = circuit.resume();
+      const reconnectConnection = configureResumeConnection();
+      const connectEntered = Promise.withResolvers<void>();
+      const connected = Promise.withResolvers<boolean>();
+      jest.mocked(reconnectConnection.invoke).mockImplementation(async <T = any>() => {
+        connectEntered.resolve();
+        return await connected.promise as T;
+      });
+
+      const reconnecting = circuit.reconnect();
+      await connectEntered.promise;
+      releaseDisconnect.resolve();
+      await pausing;
+      expect(reconnectConnection.invoke).toHaveBeenCalledTimes(1);
+      connected.resolve(true);
+
+      expect(await Promise.all([resuming, reconnecting])).toEqual([true, true]);
+      expect(reconnectConnection.invoke).toHaveBeenCalledTimes(1);
+      expect(reconnectConnection.invoke).toHaveBeenCalledWith('ConnectCircuit', 'test-circuit');
+      await circuit.dispose();
+    });
+
     test('a resume awaiting disconnection does not reopen a disposing circuit', async () => {
       const { onConnectionUp } = configureHandler('custom');
       await circuit.start();
@@ -656,7 +753,7 @@ describe('CircuitManager pause deferral', () => {
       }
     });
 
-    test.each(['default', 'custom'])('ordinary connection loss does not trigger pause UI cleanup (%s)', async kind => {
+    test.each(['default', 'custom'])('disposal retires ordinary reconnect UI without reporting connection up (%s)', async kind => {
       const { display, onConnectionUp } = configureHandler(kind);
       await circuit.start();
       connectionClosed!(new Error('Connection lost'));
@@ -664,7 +761,7 @@ describe('CircuitManager pause deferral', () => {
       await circuit.dispose();
 
       expect(onConnectionUp).not.toHaveBeenCalled();
-      expect(display.hide).not.toHaveBeenCalled();
+      expect(display.hide).toHaveBeenCalledTimes(kind === 'default' ? 1 : 0);
       if (kind === 'default') {
         expect(display.show).toHaveBeenCalledWith({ type: 'reconnect', remote: false, currentAttempt: 0, secondsToNextAttempt: 0 });
       }
@@ -730,7 +827,7 @@ describe('CircuitManager pause deferral', () => {
       await circuit.dispose();
 
       expect(onConnectionUp).not.toHaveBeenCalled();
-      expect(display.hide).not.toHaveBeenCalled();
+      expect(display.hide).toHaveBeenCalledTimes(kind === 'default' ? 1 : 0);
       if (kind === 'default') {
         expect(display.show).toHaveBeenLastCalledWith({ type: 'reconnect', remote: false, currentAttempt: 0, secondsToNextAttempt: 0 });
         expect(display.failed).toHaveBeenCalledTimes(1);

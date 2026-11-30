@@ -54,10 +54,8 @@ export class DefaultReconnectionHandler implements ReconnectionHandler {
         remotePause,
       );
     }
-    if (isClientPause) {
-      // Retirement must clear the pause display without reporting a successful reconnection.
-      Blazor._internal.circuitEvents?.addEventListener('disposed', this._onCircuitDisposed);
-    }
+    // Retirement must clear the display without reporting a successful reconnection.
+    Blazor._internal.circuitEvents?.addEventListener('disposed', this._onCircuitDisposed);
   }
 
   onConnectionUp(): void {
@@ -132,7 +130,7 @@ class ReconnectionProcess {
       });
 
       if (this.isDisposed) {
-        break;
+        return;
       }
 
       try {
@@ -141,11 +139,14 @@ class ReconnectionProcess {
         // - false to mean we reached the server, but it rejected the connection (e.g., unknown circuit ID)
         // - exception to mean we didn't reach the server (this can be sync or async)
         const result = await this.reconnectCallback();
+        if (this.isDisposed) {
+          return;
+        }
         if (!result) {
           // Try to resume the circuit if the reconnect failed
           // If the server responded and refused to reconnect, stop auto-retrying.
           const resumeResult = await this.resumeCallback();
-          if (resumeResult) {
+          if (this.isDisposed || resumeResult) {
             return;
           }
 
@@ -154,12 +155,17 @@ class ReconnectionProcess {
         }
         return;
       } catch (err: unknown) {
+        if (this.isDisposed) {
+          return;
+        }
         // We got an exception so will try again momentarily
         this.logger.log(LogLevel.Error, err as Error);
       }
     }
 
-    this.reconnectDisplay.failed();
+    if (!this.isDisposed) {
+      this.reconnectDisplay.failed();
+    }
   }
 
   private async runTimer(totalTimeMs: number, intervalMs: number, callback: (remainingMs: number) => void): Promise<void> {
@@ -207,7 +213,7 @@ class ReconnectionProcess {
     const stepIfDocumentIsVisible = () => {
       // If the document becomes visible while the timeout is running, immediately
       // invoke the callback.
-      if (document.visibilityState === 'visible') {
+      if (!this.isDisposed && document.visibilityState === 'visible') {
         clearTimeout(timeoutId as number);
         callback(0);
         resolveTimerPromise();
