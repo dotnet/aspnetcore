@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 import { synchronizeDomContent } from '../Rendering/DomMerging/DomSync';
+import { synchronizeAttributes } from '../Rendering/DomMerging/AttributeSync';
 import { attachProgrammaticEnhancedNavigationHandler, handleClickForNavigationInterception, hasInteractiveRouter, isForSamePath, notifyEnhancedNavigationListeners, performScrollToElementOnTheSamePage, isSamePageWithHash } from './NavigationUtils';
 import { scheduleScrollReset, ScrollResetSchedule } from '../Rendering/Renderer';
 import { showErrorNotification } from '../BootErrors';
@@ -46,6 +47,7 @@ let currentContentUrl = location.href;
 export interface NavigationEnhancementCallbacks {
   enhancedNavigationStarted: () => void;
   beforeDomUpdate: (source: Node) => void;
+  isDomPreservationDisabled: () => boolean;
   documentUpdated: () => void;
   enhancedNavigationCompleted: () => void;
 }
@@ -64,7 +66,11 @@ export function attachProgressivelyEnhancedNavigationListener(callbacks: Navigat
   document.addEventListener('submit', onDocumentSubmit);
   window.addEventListener('popstate', onPopState);
 
-  attachProgrammaticEnhancedNavigationHandler(performProgrammaticEnhancedNavigation);
+  updateProgrammaticEnhancedNavigationHandler();
+}
+
+export function updateProgrammaticEnhancedNavigationHandler() {
+  attachProgrammaticEnhancedNavigationHandler(navigationEnhancementCallbacks.isDomPreservationDisabled() ? undefined : performProgrammaticEnhancedNavigation);
 }
 
 export function detachProgressivelyEnhancedNavigationListener() {
@@ -90,7 +96,7 @@ function performProgrammaticEnhancedNavigation(absoluteInternalHref: string, rep
 }
 
 function onDocumentClick(event: MouseEvent) {
-  if (hasInteractiveRouter()) {
+  if (hasInteractiveRouter() || navigationEnhancementCallbacks.isDomPreservationDisabled()) {
     return;
   }
 
@@ -126,12 +132,19 @@ function onPopState(state: PopStateEvent) {
     return;
   }
 
+  if (navigationEnhancementCallbacks.isDomPreservationDisabled()) {
+    if (!hasNeverStartedAnyEnhancedPageLoad()) {
+      location.reload();
+    }
+    return;
+  }
+
   // load the new page
   performEnhancedPageLoad(location.href, /* interceptedLink */ false);
 }
 
 function onDocumentSubmit(event: SubmitEvent) {
-  if (hasInteractiveRouter() || event.defaultPrevented) {
+  if (hasInteractiveRouter() || event.defaultPrevented || navigationEnhancementCallbacks.isDomPreservationDisabled()) {
     return;
   }
 
@@ -333,7 +346,18 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
         // For HTML responses, regardless of the status code, display it
         const parsedHtml = new DOMParser().parseFromString(initialContent, 'text/html');
         navigationEnhancementCallbacks.beforeDomUpdate(parsedHtml);
-        synchronizeDomContent(document, parsedHtml);
+        if (navigationEnhancementCallbacks.isDomPreservationDisabled()) {
+          if (isGetRequest) {
+            retryEnhancedNavAsFullPageLoad(internalDestinationHref, /* warn */ false);
+            return;
+          }
+
+          synchronizeAttributes(document.documentElement, parsedHtml.documentElement);
+          synchronizeDomContent(document.documentElement, parsedHtml.documentElement, /* preserveExisting */ false);
+          replaceDocumentLevelComments(parsedHtml);
+        } else {
+          synchronizeDomContent(document, parsedHtml);
+        }
         navigationEnhancementCallbacks.documentUpdated();
       } else if (responseContentType?.startsWith('text/') && initialContent) {
         // For any other text-based content, we'll just display it, because that's what
@@ -398,7 +422,7 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
 }
 
 function handleEnhancedNavigationFailure(ex: unknown, internalDestinationHref: string, isGetRequest: boolean, abortController: AbortController, isResponseReadFailure: boolean, shouldAppendHistoryEntry: boolean, changeUrl: boolean, suppressErrorIfSuperseded: boolean) {
-  if (isResponseReadFailure && ex instanceof Error && ex.name === 'AbortError' && abortController.signal.aborted) {
+  if (isResponseReadFailure && (ex as Error | null)?.name === 'AbortError' && abortController.signal.aborted) {
     return;
   }
 
@@ -409,14 +433,20 @@ function handleEnhancedNavigationFailure(ex: unknown, internalDestinationHref: s
       nativeNavigationStarted = true;
     };
     window.addEventListener('beforeunload', onBeforeUnload);
-    performingEnhancedPageLoad = false;
+    // Keep new roots inactive while the incomplete document is awaiting replacement.
     try {
       navigationEnhancementCallbacks.enhancedNavigationCompleted();
     } finally {
       // Give native navigation scheduled by an enhancednavigationend listener a chance to start.
       requestAnimationFrame(() => {
         window.removeEventListener('beforeunload', onBeforeUnload);
-        if (!nativeNavigationStarted && currentEnhancedNavigationAbortController === abortController && !abortController.signal.aborted && location.href === locationBeforeCompletion) {
+        if (!nativeNavigationStarted && currentEnhancedNavigationAbortController === abortController && !abortController.signal.aborted && location.href.split('#')[0] === locationBeforeCompletion.split('#')[0]) {
+          if (changeUrl && location.href !== locationBeforeCompletion) {
+            const destination = new URL(internalDestinationHref);
+            destination.hash = location.hash;
+            internalDestinationHref = destination.href;
+          }
+
           if (shouldAppendHistoryEntry && location.href !== internalDestinationHref) {
             history.pushState(null, '', internalDestinationHref);
           }
@@ -430,7 +460,12 @@ function handleEnhancedNavigationFailure(ex: unknown, internalDestinationHref: s
 
   if (currentEnhancedNavigationAbortController === abortController) {
     performingEnhancedPageLoad = false;
-    navigationEnhancementCallbacks.enhancedNavigationCompleted();
+    try {
+      navigationEnhancementCallbacks.enhancedNavigationCompleted();
+    } catch {
+      // A completion listener must not replace the original failure.
+      throw ex;
+    }
     if (isResponseReadFailure && suppressErrorIfSuperseded && currentEnhancedNavigationAbortController !== abortController) {
       // The completion listener replaced this navigation; do not report its stale transport failure on the new page.
       return;

@@ -446,6 +446,7 @@ public class RazorComponentEndpointsStartup<TRootComponent>
                 }
                 catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
                 {
+                    state.RecordCanceledRequest();
                     return;
                 }
 

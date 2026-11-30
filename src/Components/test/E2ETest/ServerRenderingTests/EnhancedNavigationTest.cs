@@ -130,14 +130,25 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
         try
         {
             var originalDocument = Browser.Exists(By.TagName("html"));
-            ((IJavaScriptExecutor)Browser).ExecuteScript("const button = document.getElementById('failed-get-form'); button.formAction = button.form.action + '#destination';");
+            // WebDriver cannot register a Blazor event listener directly.
+            ((IJavaScriptExecutor)Browser).ExecuteScript("""
+                const button = document.getElementById('failed-get-form');
+                button.formAction = button.form.action + '#destination';
+                const listener = () => {
+                    Blazor.removeEventListener('enhancednavigationend', listener);
+                    const url = new URL(location.href);
+                    url.hash = 'updated-destination';
+                    history.replaceState(history.state, '', url);
+                };
+                Blazor.addEventListener('enhancednavigationend', listener);
+                """);
             Browser.Exists(By.Id("failed-get-form")).Click();
             WaitForNetworkFailureRequest(state);
             state.Release();
 
             Browser.Equal(2, () => state.FullPageRequests);
             Browser.Equal("hello & world", () => Browser.Exists(By.Id("received-value")).Text);
-            Assert.EndsWith("#destination", Browser.Url);
+            Assert.EndsWith("#updated-destination", Browser.Url);
             Assert.Throws<StaleElementReferenceException>(() => originalDocument.GetDomProperty("tagName"));
         }
         finally
@@ -386,10 +397,11 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
                 const endListener = () => {
                     Blazor.removeEventListener('enhancednavigationend', endListener);
                     Blazor.navigateTo(newerUrl);
+                    throw new Error('Distinct enhancednavigationend callback failed');
                 };
                 Blazor.addEventListener('enhancedload', loadListener);
                 Blazor.addEventListener('enhancednavigationend', endListener);
-                document.getElementById('failed-get-form').setAttribute('formaction', new URL('nav/callback-error', document.baseURI).href);
+                document.getElementById('failed-get-form').setAttribute('formaction', new URL('nav/callback-error?framed=false', document.baseURI).href);
                 """);
 
             Browser.Exists(By.Id("failed-get-form")).Click();
@@ -432,6 +444,52 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
         finally
         {
             Browser.Manage().Cookies.DeleteCookieNamed("native-post-network-failure");
+            state.Release();
+            NetworkFailures.Remove(id);
+        }
+    }
+
+    [Fact]
+    public void InFlightPostCancellationIsSilentAndDoesNotReplaceNewerNavigation()
+    {
+        var (id, state) = StartNetworkFailureScenario();
+        try
+        {
+            var originalDocument = Browser.Exists(By.TagName("html"));
+            ObserveNetworkFailureNavigation();
+            // WebDriver cannot observe console errors directly without draining the shared browser log.
+            ((IJavaScriptExecutor)Browser).ExecuteScript("""
+                const originalConsoleError = console.error;
+                window.postCancellationErrors = [];
+                console.error = (...args) => {
+                    window.postCancellationErrors.push(args);
+                    originalConsoleError(...args);
+                };
+                window.restorePostCancellationConsole = () => console.error = originalConsoleError;
+                """);
+
+            Browser.Exists(By.Id("failed-post")).Click();
+            WaitForNetworkFailureRequest(state);
+            Browser.Equal(true, () => ReadNetworkFailureNavigation("loading"));
+
+            Browser.Exists(By.Id("successful-navigation")).Click();
+            Browser.Equal("Hello", () => Browser.Exists(By.TagName("h1")).Text);
+            Browser.Equal(1L, () => ReadNetworkFailureNavigation("ended"));
+            Browser.Equal(false, () => ReadNetworkFailureNavigation("loading"));
+            Browser.Equal(1, () => state.CanceledRequests);
+            state.Release();
+
+            Assert.Equal(1, state.PostRequests);
+            Assert.Equal(1, state.EnhancedRequests);
+            Assert.Equal(1, state.FullPageRequests);
+            Assert.Equal(originalDocument, Browser.FindElement(By.TagName("html")));
+            Assert.EndsWith("/nav", Browser.Url);
+            Browser.Equal(0L, () => (long)((IJavaScriptExecutor)Browser).ExecuteScript("return window.postCancellationErrors.length;"));
+            Assert.All(Browser.FindElements(By.Id("blazor-error-ui")), element => Assert.False(element.Displayed));
+        }
+        finally
+        {
+            ((IJavaScriptExecutor)Browser).ExecuteScript("window.restorePostCancellationConsole?.();");
             state.Release();
             NetworkFailures.Remove(id);
         }

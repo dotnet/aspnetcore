@@ -20,11 +20,15 @@ public sealed class EnhancedNavigationFailureState
         private int _fullPageRequests;
         private int _postRequests;
         private int _responsesStarted;
+        private int _canceledRequests;
 
         public int EnhancedRequests => Volatile.Read(ref _enhancedRequests);
         public int FullPageRequests => Volatile.Read(ref _fullPageRequests);
         public int PostRequests => Volatile.Read(ref _postRequests);
         public int ResponsesStarted => Volatile.Read(ref _responsesStarted);
+        public int CanceledRequests => Volatile.Read(ref _canceledRequests);
+
+        public void RecordCanceledRequest() => Interlocked.Increment(ref _canceledRequests);
 
         public void RecordRequest(bool enhanced, bool isPost)
         {
