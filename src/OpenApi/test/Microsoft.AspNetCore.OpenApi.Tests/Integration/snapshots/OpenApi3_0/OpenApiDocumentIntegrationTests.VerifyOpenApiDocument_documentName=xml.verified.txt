@@ -350,51 +350,37 @@
         "properties": {
           "booleanType": {
             "type": "boolean",
-            "examples": [
-              true
-            ]
+            "example": true
           },
           "integerType": {
             "type": "integer",
             "format": "int32",
-            "examples": [
-              42
-            ]
+            "example": 42
           },
           "longType": {
             "type": "integer",
             "format": "int64",
-            "examples": [
-              1234567890123456789
-            ]
+            "example": 1234567890123456789
           },
           "doubleType": {
             "type": "number",
             "format": "double",
-            "examples": [
-              3.14
-            ]
+            "example": 3.14
           },
           "floatType": {
             "type": "number",
             "format": "float",
-            "examples": [
-              3.14
-            ]
+            "example": 3.14
           },
           "dateTimeType": {
             "type": "string",
             "format": "date-time",
-            "examples": [
-              "2022-01-01T00:00:00Z"
-            ]
+            "example": "2022-01-01T00:00:00Z"
           },
           "dateOnlyType": {
             "type": "string",
             "format": "date",
-            "examples": [
-              "2022-01-01"
-            ]
+            "example": "2022-01-01"
           }
         }
       }

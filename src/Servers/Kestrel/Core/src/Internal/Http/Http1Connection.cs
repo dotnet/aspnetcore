@@ -43,6 +43,7 @@ internal partial class Http1Connection : HttpProtocol, IRequestProcessor, IHttpO
     private const byte ByteLF = (byte)'\n';
     private const byte ByteAsterisk = (byte)'*';
     private const byte ByteForwardSlash = (byte)'/';
+    private const byte ByteBackSlash = (byte)'\\';
     private const string Asterisk = "*";
     private const string ForwardSlash = "/";
 
@@ -71,6 +72,9 @@ internal partial class Http1Connection : HttpProtocol, IRequestProcessor, IHttpO
 
     // Tracks whether a bare LF line terminator was seen for the current request
     private bool _sawBareLineFeedTerminator;
+
+    // Tracks whether a chunked extension was seen for the current request
+    private bool _sawChunkedExtension;
 
     public Http1Connection(HttpConnectionContext context)
     {
@@ -191,84 +195,6 @@ internal partial class Http1Connection : HttpProtocol, IRequestProcessor, IHttpO
         SendTimeoutResponse();
     }
 
-    public bool TakeStartLine(ref SequenceReader<byte> reader)
-    {
-        // Make sure the buffer is limited
-        if (reader.Remaining >= ServerOptions.Limits.MaxRequestLineSize)
-        {
-            // Input oversize, cap amount checked
-            return TrimAndTakeStartLine(ref reader);
-        }
-
-        return _parser.ParseRequestLine(new Http1ParsingHandler(this), ref reader);
-
-        bool TrimAndTakeStartLine(ref SequenceReader<byte> reader)
-        {
-            var trimmedBuffer = reader.Sequence.Slice(reader.Position, ServerOptions.Limits.MaxRequestLineSize);
-            var trimmedReader = new SequenceReader<byte>(trimmedBuffer);
-
-            if (!_parser.ParseRequestLine(new Http1ParsingHandler(this), ref trimmedReader))
-            {
-                // We read the maximum allowed but didn't complete the start line.
-                KestrelBadHttpRequestException.Throw(RequestRejectionReason.RequestLineTooLong);
-            }
-
-            reader.Advance(trimmedReader.Consumed);
-            return true;
-        }
-    }
-
-    public bool TakeMessageHeaders(ref SequenceReader<byte> reader, bool trailers)
-    {
-        // Make sure the buffer is limited
-        if (reader.Remaining > _remainingRequestHeadersBytesAllowed)
-        {
-            // Input oversize, cap amount checked
-            return TrimAndTakeMessageHeaders(ref reader, trailers);
-        }
-
-        var alreadyConsumed = reader.Consumed;
-
-        try
-        {
-            var result = _parser.ParseHeaders(new Http1ParsingHandler(this, trailers), ref reader);
-            if (result)
-            {
-                TimeoutControl.CancelTimeout();
-            }
-
-            return result;
-        }
-        finally
-        {
-            _remainingRequestHeadersBytesAllowed -= reader.Consumed - alreadyConsumed;
-        }
-
-        bool TrimAndTakeMessageHeaders(ref SequenceReader<byte> reader, bool trailers)
-        {
-            var trimmedBuffer = reader.Sequence.Slice(reader.Position, _remainingRequestHeadersBytesAllowed);
-            var trimmedReader = new SequenceReader<byte>(trimmedBuffer);
-            try
-            {
-                if (!_parser.ParseHeaders(new Http1ParsingHandler(this, trailers), ref trimmedReader))
-                {
-                    // We read the maximum allowed but didn't complete the headers.
-                    KestrelBadHttpRequestException.Throw(RequestRejectionReason.HeadersExceedMaxTotalSize);
-                }
-
-                TimeoutControl.CancelTimeout();
-
-                reader.Advance(trimmedReader.Consumed);
-
-                return true;
-            }
-            finally
-            {
-                _remainingRequestHeadersBytesAllowed -= trimmedReader.Consumed;
-            }
-        }
-    }
-
     /// <summary>
     /// Non-throwing version of ParseRequest. Returns HttpParseResult instead of throwing.
     /// </summary>
@@ -323,7 +249,7 @@ internal partial class Http1Connection : HttpProtocol, IRequestProcessor, IHttpO
         return HttpParseResult.Incomplete;
     }
 
-    private HttpParseResult TryTakeStartLineCore(ref SequenceReader<byte> reader)
+    internal HttpParseResult TryTakeStartLineCore(ref SequenceReader<byte> reader)
     {
         if (reader.Remaining >= ServerOptions.Limits.MaxRequestLineSize)
         {
@@ -352,7 +278,7 @@ internal partial class Http1Connection : HttpProtocol, IRequestProcessor, IHttpO
         }
     }
 
-    private HttpParseResult TryTakeMessageHeadersCore(ref SequenceReader<byte> reader, bool trailers)
+    internal HttpParseResult TryTakeMessageHeadersCore(ref SequenceReader<byte> reader, bool trailers)
     {
         if (reader.Remaining > _remainingRequestHeadersBytesAllowed)
         {
@@ -391,6 +317,21 @@ internal partial class Http1Connection : HttpProtocol, IRequestProcessor, IHttpO
             reader.Advance(trimmedReader.Consumed);
             return HttpParseResult.Complete;
         }
+    }
+
+    public void OnChunkedExtension(bool rejected)
+    {
+        // Only record the log once per request, even if multiple chunk extensions are present.
+        // We intentionally didn't introduce a metric for this. We think the scenario is very
+        // unlikely to occur in practice and isn't worth adding a metric for.
+        if (_sawChunkedExtension)
+        {
+            return;
+        }
+
+        _sawChunkedExtension = true;
+
+        Log.Http1ChunkedExtension(ConnectionId, rejected);
     }
 
     public void OnBareLineFeedTerminator(bool rejected)
@@ -483,6 +424,11 @@ internal partial class Http1Connection : HttpProtocol, IRequestProcessor, IHttpO
             _parsedRawTarget = _parsedPath = _parsedQueryString = null;
             _parsedAbsoluteRequestTarget = null;
             return;
+        }
+
+        if (!ServerOptions.AllowFragmentInRequestTarget && target.Contains((byte)'#'))
+        {
+            ThrowRequestTargetRejected(target);
         }
 
         // Read raw target before mutating memory.
@@ -662,6 +608,11 @@ internal partial class Http1Connection : HttpProtocol, IRequestProcessor, IHttpO
         //    a server MUST accept the absolute-form in requests, even though
         //    HTTP/1.1 clients will only send them in requests to proxies.
 
+        if (!ServerOptions.AllowFragmentInRequestTarget && target.Contains((byte)'#'))
+        {
+            ThrowRequestTargetRejected(target);
+        }
+
         var disableStringReuse = ServerOptions.DisableStringReuse;
         var previousValue = _parsedRawTarget;
         if (disableStringReuse ||
@@ -686,6 +637,16 @@ internal partial class Http1Connection : HttpProtocol, IRequestProcessor, IHttpO
             // Validation of absolute URIs is slow, but clients
             // should not be sending this form anyways, so perf optimization
             // not high priority
+
+            // System.Uri treats '\' as a path separator (a Windows/WinINet compatibility
+            // behavior) and collapses dot-segments around it, so uri.AbsolutePath (and thus
+            // Path) would be silently normalized in a way RawTarget doesn't reflect. Per
+            // RFC 3986, '\' is not a valid URI path character, so reject the request instead.
+            // Only the target before the query string is checked (query is target[targetPath.Length..]).
+            if (target[..targetPath.Length].Contains(ByteBackSlash))
+            {
+                ThrowRequestTargetRejected(target);
+            }
 
             if (!Uri.TryCreate(RawTarget, UriKind.Absolute, out var uri))
             {
@@ -842,6 +803,7 @@ internal partial class Http1Connection : HttpProtocol, IRequestProcessor, IHttpO
         _absoluteRequestTarget = null;
         _remainingRequestHeadersBytesAllowed = (long)ServerOptions.Limits.MaxRequestHeadersTotalSize + 2;
         _sawBareLineFeedTerminator = false;
+        _sawChunkedExtension = false;
 
         MinResponseDataRate = ServerOptions.Limits.MinResponseDataRate;
 
@@ -849,10 +811,6 @@ internal partial class Http1Connection : HttpProtocol, IRequestProcessor, IHttpO
         _currentIHttpMinRequestBodyDataRateFeature = this;
         _currentIHttpMinResponseDataRateFeature = this;
         _currentIPersistentStateFeature = this;
-    }
-
-    protected override void OnRequestProcessingEnding()
-    {
     }
 
     protected override string CreateRequestId()
@@ -1032,7 +990,7 @@ internal partial class Http1Connection : HttpProtocol, IRequestProcessor, IHttpO
     /// <summary>
     /// Creates a BadHttpRequestException with error detail extracted from the buffer.
     /// </summary>
-    private BadHttpRequestException CreateBadRequestException(HttpParseResult parseResult, ReadOnlySequence<byte> buffer)
+    internal BadHttpRequestException CreateBadRequestException(HttpParseResult parseResult, ReadOnlySequence<byte> buffer)
     {
         // Some error reasons don't use detail
         if (parseResult.ErrorReason == RequestRejectionReason.InvalidRequestHeadersNoCRLF)

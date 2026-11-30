@@ -61,7 +61,6 @@ public sealed class ValidateContext
     public void AddValidationError(ValidationError validationError)
     {
         _validationErrors ??= new Dictionary<string, IReadOnlyList<ValidationError>>();
-
         if (!_validationErrors.TryGetValue(validationError.Path, out var existingErrors))
         {
             _validationErrors.Add(validationError.Path, new List<ValidationError> { validationError });
