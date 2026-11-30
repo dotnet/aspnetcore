@@ -7,6 +7,8 @@ window.elementReferenceDisposalTest = {
   appliedServerRootRemovals: 0,
   failedDisposalAcknowledgements: 0,
   successfulDisposalAcknowledgements: 0,
+  droppedDisposalCompletions: 0,
+  failedServerRemovalRequests: 0,
   serverConnections: 0,
   circuitDisposals: 0,
   captures: new Map(),
@@ -73,14 +75,43 @@ window.elementReferenceDisposalTest = {
           await callback(batchId, data);
         }
       } : callback);
+      const onWithRenderBatchObservation = connection.on;
+      connection.on = (method, callback) => {
+        if (method === 'JS.BeginInvokeJS') {
+          this.beginInvokeServerJS = callback;
+        }
+
+        return onWithRenderBatchObservation(method, method === 'JS.EndDisposeRootComponent' ? ssrComponentId => {
+          if (this.dropNextDisposalCompletion) {
+            this.dropNextDisposalCompletion = false;
+            this.droppedDisposalCompletions++;
+            return;
+          }
+
+          return callback(ssrComponentId);
+        } : callback);
+      };
       return connection;
     };
   },
   isMissing: element => element === null,
+  observeReference(element) {
+    this.observedReferenceIsMissing = element === null;
+  },
   referenceIsMissing(captureId) {
-    return JSON.parse(Blazor._internal.invokeJSJson(
-      'elementReferenceDisposalTest.isMissing', 0, 0,
-      JSON.stringify([{ __internalId: captureId }]), 0, 1));
+    const args = JSON.stringify([{ __internalId: captureId }]);
+    if (Blazor._internal.invokeJSJson) {
+      return JSON.parse(Blazor._internal.invokeJSJson('elementReferenceDisposalTest.isMissing', 0, 0, args, 0, 1));
+    }
+
+    // Use the Server dispatcher to resolve the reference when WebAssembly is not running.
+    this.observedReferenceIsMissing = undefined;
+    this.beginInvokeServerJS(0, 'elementReferenceDisposalTest.observeReference', args, 0, 0, 1);
+    if (this.observedReferenceIsMissing === undefined) {
+      throw new Error('The Server dispatcher did not resolve the element reference.');
+    }
+
+    return this.observedReferenceIsMissing;
   },
   referencesReleased() {
     return [...this.captures.values()].every(id => this.referenceIsMissing(id));
@@ -99,9 +130,15 @@ const originalFetch = window.fetch;
 window.fetch = async (...args) => {
   const test = window.elementReferenceDisposalTest;
   const options = args[1];
-  const isDisposalAcknowledgement = options?.method === 'POST'
-    && options.body instanceof ArrayBuffer
-    && new TextDecoder().decode(options.body).includes('OnRootComponentDisposalCompleted');
+  const message = options?.method === 'POST' && options.body instanceof ArrayBuffer
+    ? new TextDecoder().decode(options.body) : '';
+  if (test.failNextServerRemovalRequest && message.includes('UpdateRootComponents') && message.includes('"type":"remove"')) {
+    test.failNextServerRemovalRequest = false;
+    test.failedServerRemovalRequests++;
+    return new Response(null, { status: 503 });
+  }
+
+  const isDisposalAcknowledgement = message.includes('OnRootComponentDisposalCompleted');
   if (isDisposalAcknowledgement && test.failNextDisposalAcknowledgement) {
     test.failNextDisposalAcknowledgement = false;
     test.failedDisposalAcknowledgements++;

@@ -16,7 +16,7 @@
             Id="server"
             CaptureLateReference="CaptureLateReference"
             ThrowOnDispose="FailServerDisposal" />
-        @if (!TestLongPolling)
+        @if (!TestLongPolling && !TestServerOnly)
         {
             <TestContentPackage.ElementReferenceDisposal
                 @rendermode="@(new InteractiveWebAssemblyRenderMode(prerender: Prerender))"
@@ -69,4 +69,7 @@
 
     [SupplyParameterFromQuery]
     public bool TestLongPolling { get; set; }
+
+    [SupplyParameterFromQuery]
+    public bool TestServerOnly { get; set; }
 }

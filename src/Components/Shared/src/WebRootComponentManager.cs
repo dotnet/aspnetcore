@@ -118,8 +118,13 @@ internal partial class WebAssemblyRenderer
             return component.UpdateAsync(renderer, newComponentType, newKey, newParameters, _currentUpdateTask);
         }
 
-        public void RemoveRootComponent(int ssrComponentId)
+        public void RemoveRootComponent(int ssrComponentId, bool allowMissing = false)
         {
+            if (allowMissing && !_webRootComponents.ContainsKey(ssrComponentId))
+            {
+                return;
+            }
+
             var component = GetRequiredWebRootComponent(ssrComponentId);
             var (interactiveComponentId, _, _, _) = component;
             component.Remove(renderer);

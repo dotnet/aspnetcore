@@ -237,6 +237,25 @@ internal sealed partial class ComponentHub : Hub
         _ = circuitHost.UpdateRootComponents(operations, store, persistedState != null, Context.ConnectionAborted);
     }
 
+    public async Task RetryRootComponentRemovals(long batchId, int[] ssrComponentIds)
+    {
+        ArgumentNullException.ThrowIfNull(ssrComponentIds);
+        var circuitHost = await GetActiveCircuitAsync();
+        if (circuitHost is not null)
+        {
+            var operations = new RootComponentOperationBatch
+            {
+                BatchId = batchId,
+                Operations = Array.ConvertAll(ssrComponentIds, id => new RootComponentOperation
+                {
+                    Type = RootComponentOperationType.Remove,
+                    SsrComponentId = id,
+                }),
+            };
+            _ = circuitHost.UpdateRootComponents(operations, store: null, isRestore: false, Context.ConnectionAborted, isRemovalRetry: true);
+        }
+    }
+
     public async ValueTask<bool> ConnectCircuit(string circuitIdSecret)
     {
         // TryParseCircuitId will not throw.

@@ -17,7 +17,7 @@ import { releaseRootComponentElementReferences, retainRootComponentElementRefere
 import { JSEventRegistry } from './JSEventRegistry';
 import { SsrStartOptions } from '../Platform/SsrStartOptions';
 
-type RootComponentOperationBatch = {
+export type RootComponentOperationBatch = {
   batchId: number;
   operations: RootComponentOperation[];
 }
@@ -339,12 +339,10 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
         batchId: this._nextOperationBatchId++,
         operations,
       };
-      const batchJson = JSON.stringify(batch);
-
       if (rendererId === WebRendererId.Server) {
-        updateServerRootComponents(batchJson, serverState);
+        updateServerRootComponents(batch, serverState);
       } else {
-        this.updateWebAssemblyRootComponents(batchJson, webAssemblyState);
+        this.updateWebAssemblyRootComponents(JSON.stringify(batch), webAssemblyState);
       }
     }
 

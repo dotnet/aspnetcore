@@ -7,6 +7,7 @@ import { ServerComponentDescriptor, descriptorToMarker, discoverServerPersistedS
 import { HttpTransportType, HubConnection, HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr';
 import { getAndRemovePendingRootComponentContainer } from '../../Rendering/JSRootComponents';
 import { RootComponentManager } from '../../Services/RootComponentManager';
+import type { RootComponentOperationBatch } from '../../Services/WebRootComponentManager';
 import { CircuitStartOptions } from './CircuitStartOptions';
 import { attachRootComponentToLogicalElement } from '../../Rendering/Renderer';
 import { WebRendererId } from '../../Rendering/WebRendererId';
@@ -60,6 +61,12 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _isFirstRender = true;
 
+  private _failedRootComponentRemovals = new Map<number, number[]>();
+
+  private _rootComponentRemovalRetryConnection?: HubConnection;
+
+  private _retryingRootComponentRemovals = false;
+
   private _activeOperationCount = 0;
 
   private _connectionUp = false;
@@ -95,12 +102,60 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     return this._startPromise;
   }
 
-  public updateRootComponents(operations: string, serverState: string): Promise<void> | undefined {
+  public updateRootComponents(batch: RootComponentOperationBatch, serverState: string): void {
+    let applicationState = serverState;
     if (this._isFirstRender) {
       this._isFirstRender = false;
-      return this._connection?.send('UpdateRootComponents', operations, this._applicationState);
-    } else {
-      return this._connection?.send('UpdateRootComponents', operations, serverState);
+      applicationState = this._applicationState;
+    }
+
+    const failedRemovals = this._failedRootComponentRemovals;
+    this._connection?.send('UpdateRootComponents', JSON.stringify(batch), applicationState).catch(error => {
+      this._logger.log(LogLevel.Debug, `Failed to send root component update '${batch.batchId}': ${error}`);
+      if (failedRemovals !== this._failedRootComponentRemovals || this.isDisposedOrDisposing() || this._renderingFailed) {
+        return;
+      }
+
+      const removals = batch.operations.filter(operation => operation.type === 'remove').map(operation => operation.ssrComponentId);
+      if (removals.length > 0) {
+        failedRemovals.set(batch.batchId, removals);
+        void this.retryRootComponentRemovals();
+      }
+    });
+  }
+
+  private async retryRootComponentRemovals(): Promise<void> {
+    if (this._retryingRootComponentRemovals) {
+      return;
+    }
+
+    this._retryingRootComponentRemovals = true;
+    let retryDelayMs = 250;
+    try {
+      while (!this.isDisposedOrDisposing() && !this._renderingFailed) {
+        const connection = this._rootComponentRemovalRetryConnection;
+        const failedRemovals = this._failedRootComponentRemovals;
+        const next = failedRemovals.entries().next();
+        if (connection?.state !== HubConnectionState.Connected || next.done) {
+          break;
+        }
+
+        const [batchId, removals] = next.value;
+        try {
+          // Don't resend adds, parameter updates, or persisted state: the original POST may have reached the server.
+          await connection.send('RetryRootComponentRemovals', batchId, removals);
+          failedRemovals.delete(batchId);
+          retryDelayMs = 250;
+        } catch (error) {
+          this._logger.log(LogLevel.Debug, `Failed to retry root component removals from update '${batchId}': ${error}`);
+          await new Promise<void>(resolve => {
+            setTimeout(resolve, retryDelayMs);
+          });
+          retryDelayMs = Math.min(retryDelayMs * 2, 5000);
+        }
+      }
+    } finally {
+      this._retryingRootComponentRemovals = false;
     }
   }
 
@@ -123,6 +178,9 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     if (!this._circuitId) {
       return false;
     }
+
+    this._rootComponentRemovalRetryConnection = this._connection;
+    void this.retryRootComponentRemovals();
 
     for (const handler of this._options.circuitHandlers) {
       if (handler.onCircuitOpened) {
@@ -224,6 +282,9 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     });
     connection.on('JS.EndLocationChanging', Blazor._internal.navigationManager.endLocationChanging);
     connection.onclose(error => {
+      if (this._rootComponentRemovalRetryConnection === connection) {
+        this._rootComponentRemovalRetryConnection = undefined;
+      }
       this._interopMethodsForReconnection = detachWebRendererInterop(WebRendererId.Server);
 
       this.handleConnectionDown();
@@ -329,10 +390,13 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
         this._interopMethodsForReconnection = detachWebRendererInterop(WebRendererId.Server);
       }
       // The old circuit cannot complete these disposals, but live roots may still be resumed.
+      this._failedRootComponentRemovals = new Map();
       this._componentManager.onPendingRootComponentDisposalsAbandoned?.(WebRendererId.Server);
       return false;
     }
 
+    this._rootComponentRemovalRetryConnection = this._connection;
+    void this.retryRootComponentRemovals();
     this._options.reconnectionHandler!.onConnectionUp();
 
     return true;
@@ -495,6 +559,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
         persistedCircuitState?.applicationState ?? '',
       );
       if (!newCircuitId) {
+        this._failedRootComponentRemovals = new Map();
         this._componentManager.onPendingRootComponentDisposalsAbandoned?.(WebRendererId.Server);
         this._resumingState.complete(false);
         return resumingPromise;
@@ -504,6 +569,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this._resumingState.complete(true);
 
       this._circuitId = newCircuitId;
+      this._failedRootComponentRemovals = new Map();
+      this._rootComponentRemovalRetryConnection = this._connection;
       this._renderQueue = new RenderQueue(this._logger);
       for (const handler of this._options.circuitHandlers) {
         if (handler.onCircuitOpened) {
