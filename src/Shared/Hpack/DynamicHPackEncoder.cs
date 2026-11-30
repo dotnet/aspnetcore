@@ -12,13 +12,13 @@ internal sealed class DynamicHPackEncoder
 {
     public const int DefaultHeaderTableSize = 4096;
 
+    // Indexed by HPACK static table index (1-based). Shared across encoders; entries are immutable so reads and writes are atomic.
+    private static readonly NameHash?[] s_staticNameHashes = new NameHash?[H2StaticTable.Count + 1];
+
     // Internal for testing
     internal readonly EncoderHeaderEntry Head;
 
     private readonly bool _allowDynamicCompression;
-    // Indexed by HPACK static table index (1-based). Shared across encoders; entries are immutable so reads and writes are atomic.
-    private static readonly NameHash?[] s_staticNameHashes = new NameHash?[H2StaticTable.Count + 1];
-
     private readonly EncoderHeaderEntry[] _headerBuckets;
     private readonly byte _hashMask;
     private uint _headerTableSize;
