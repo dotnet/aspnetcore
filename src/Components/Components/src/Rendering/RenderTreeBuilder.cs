@@ -68,16 +68,15 @@ public sealed class RenderTreeBuilder : IDisposable
     {
         var indexOfEntryBeingClosed = _openElementIndices.Pop();
 
-        // We might be closing an element with only attributes, run the duplicate cleanup pass
-        // if necessary.
-        if (_hasSeenAddMultipleAttributes)
-        {
-            ProcessDuplicateAttributes(first: indexOfEntryBeingClosed + 1);
-        }
-
         if (string.Equals(_entries.Buffer[indexOfEntryBeingClosed].ElementNameField, "input", StringComparison.OrdinalIgnoreCase))
         {
             ProcessInputValueAttribute(indexOfEntryBeingClosed);
+        }
+
+        // Separate checkbox binding from the native value before duplicate cleanup.
+        if (_hasSeenAddMultipleAttributes)
+        {
+            ProcessDuplicateAttributes(first: indexOfEntryBeingClosed + 1);
         }
 
         _entries.Buffer[indexOfEntryBeingClosed].ElementSubtreeLengthField = _entries.Count - indexOfEntryBeingClosed;
@@ -441,6 +440,10 @@ public sealed class RenderTreeBuilder : IDisposable
         AssertCanAddAttribute();
         frame.SequenceField = sequence;
         _entries.Append(frame);
+        if (frame.AttributeEventUpdatesAttributeNameField is { } updatesAttributeName)
+        {
+            SetUpdatesAttributeName(updatesAttributeName);
+        }
         if (frame.AttributeValueIsBooleanField)
         {
             MarkBooleanValueAttribute();
@@ -857,7 +860,9 @@ public sealed class RenderTreeBuilder : IDisposable
         }
     }
 
-    private static bool IsBooleanBinding(object? value)
+    private static bool IsBooleanBinding(object? value) => GetBooleanBinder(value) is not null;
+
+    private static EventCallbackFactoryBinderExtensions.IBooleanBinder? GetBooleanBinder(object? value)
     {
         var callback = value switch
         {
@@ -866,7 +871,7 @@ public sealed class RenderTreeBuilder : IDisposable
             _ => null,
         };
 
-        return callback?.Target is EventCallbackFactoryBinderExtensions.IBooleanBinder;
+        return callback?.Target as EventCallbackFactoryBinderExtensions.IBooleanBinder;
     }
 
     private void ProcessInputValueAttribute(int elementIndex)
@@ -883,6 +888,8 @@ public sealed class RenderTreeBuilder : IDisposable
         var isCheckbox = false;
         var hasValueBinding = false;
         var hasBooleanBinding = false;
+        var boundValue = false;
+        var bindingSequence = 0;
         var hasCheckedAttribute = (flags & InputAttributeFlags.OmittedChecked) != 0;
 
         for (; attributesEnd < _entries.Count && buffer[attributesEnd].FrameTypeField == RenderTreeFrameType.Attribute; attributesEnd++)
@@ -905,7 +912,12 @@ public sealed class RenderTreeBuilder : IDisposable
             if (string.Equals(attribute.AttributeEventUpdatesAttributeNameField, "value", StringComparison.OrdinalIgnoreCase))
             {
                 hasValueBinding = true;
-                hasBooleanBinding |= hasBooleanBindingCandidate && IsBooleanBinding(attribute.AttributeValueField);
+                if (hasBooleanBindingCandidate && GetBooleanBinder(attribute.AttributeValueField) is { } binder)
+                {
+                    hasBooleanBinding = true;
+                    boundValue = binder.ExistingValue;
+                    bindingSequence = attribute.SequenceField;
+                }
             }
         }
 
@@ -919,9 +931,23 @@ public sealed class RenderTreeBuilder : IDisposable
 
         if (isCheckbox && hasValueBinding && !hasCheckedAttribute)
         {
+            if (_hasSeenAddMultipleAttributes && (flags & InputAttributeFlags.OmittedBooleanValue) != 0
+                && _seenAttributeNames is { } seenAttributeNames
+                && seenAttributeNames.TryGetValue("value", out var omittedIndex)
+                && omittedIndex == buffer[elementIndex].ElementLastOmittedBooleanValueIndexField)
+            {
+                seenAttributeNames.Remove("value");
+            }
+
             if (valueIndex >= 0 && isBooleanValue)
             {
                 buffer[valueIndex].AttributeNameField = "checked";
+            }
+            else if (valueIndex >= 0 && !isBooleanValue && boundValue)
+            {
+                // A splatted native form value must not replace the bound checked state.
+                _entries.InsertExpensive(attributesEnd, RenderTreeFrame.Attribute(bindingSequence, "checked", ElementBoolTrueValue));
+                buffer = _entries.Buffer;
             }
 
             for (var i = elementIndex + 1; i < attributesEnd; i++)

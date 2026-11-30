@@ -284,8 +284,15 @@
 
 <h2>Checkbox</h2>
 <p>
+    Native form value:
+    <input id="checkbox-splatted-value" type="@checkboxDynamicType" @attributes="checkboxNativeValue" @bind="checkboxSplattedValue" />
+    <span id="checkbox-splatted-value-state">@checkboxSplattedValue</span>
+    <button id="checkbox-splatted-value-invert" @onclick="() => checkboxSplattedValue = !checkboxSplattedValue">Invert</button>
+</p>
+<p>
     Dynamic type:
     <select id="checkbox-dynamic-type-select" @bind="checkboxDynamicType">
+        <option value="text">text</option>
         <option value="checkbox">checkbox</option>
         <option value="CHECKBOX">CHECKBOX</option>
     </select>
@@ -493,6 +500,8 @@
     bool? checkboxInitiallyNullValue = null;
     bool checkboxInitiallyUncheckedValue = false;
     bool checkboxInitiallyCheckedValue = true;
+    bool checkboxSplattedValue;
+    readonly Dictionary<string, object> checkboxNativeValue = new() { ["value"] = "native-value" };
     string checkboxDynamicType = "checkbox";
     bool? checkboxDynamicTypeValue = true;
     int checkboxDynamicTypeSetterCount;

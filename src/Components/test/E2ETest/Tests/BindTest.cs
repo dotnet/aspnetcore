@@ -154,6 +154,29 @@ public class BindTest : ServerTestBase<ToggleExecutionModeServerFixture<Program>
         Browser.Equal("False", () => boundValue.Text);
     }
 
+    [Fact]
+    public void CanBindCheckbox_WithSplattedNativeValue()
+    {
+        var target = Browser.Exists(By.Id("checkbox-splatted-value"));
+        var boundValue = Browser.Exists(By.Id("checkbox-splatted-value-state"));
+        var invert = Browser.Exists(By.Id("checkbox-splatted-value-invert"));
+        Assert.False(target.Selected);
+        Assert.Equal("native-value", target.GetDomProperty("value"));
+
+        target.Click();
+        Browser.Equal("True", () => boundValue.Text);
+        Browser.True(() => target.Selected);
+        Assert.Equal("native-value", target.GetDomProperty("value"));
+
+        invert.Click();
+        Browser.Equal("False", () => boundValue.Text);
+        Browser.False(() => target.Selected);
+        invert.Click();
+        Browser.Equal("True", () => boundValue.Text);
+        Browser.True(() => target.Selected);
+        Assert.Equal("native-value", target.GetDomProperty("value"));
+    }
+
     [Theory]
     [InlineData("checkbox")]
     [InlineData("CHECKBOX")]
@@ -162,7 +185,11 @@ public class BindTest : ServerTestBase<ToggleExecutionModeServerFixture<Program>
         var target = Browser.Exists(By.Id("checkbox-dynamic-type"));
         var boundValue = Browser.Exists(By.Id("checkbox-dynamic-type-value"));
         var setterCount = Browser.Exists(By.Id("checkbox-dynamic-type-setter-count"));
-        new SelectElement(Browser.Exists(By.Id("checkbox-dynamic-type-select"))).SelectByValue(type);
+        var typeSelect = new SelectElement(Browser.Exists(By.Id("checkbox-dynamic-type-select")));
+        typeSelect.SelectByValue("text");
+        Browser.Equal("text", () => target.GetDomProperty("type"));
+        Browser.Equal("True", () => boundValue.Text);
+        typeSelect.SelectByValue(type);
         Browser.Equal(type, () => target.GetDomAttribute("type"));
         Assert.True(target.Selected);
 
@@ -173,6 +200,15 @@ public class BindTest : ServerTestBase<ToggleExecutionModeServerFixture<Program>
         target.Click();
         Browser.Equal("1", () => setterCount.Text);
         Browser.False(() => target.Selected);
+        Assert.Equal(string.Empty, boundValue.Text);
+
+        typeSelect.SelectByValue("text");
+        Browser.Equal("text", () => target.GetDomProperty("type"));
+        Browser.Equal(string.Empty, () => target.GetDomProperty("value"));
+        Assert.Equal(string.Empty, boundValue.Text);
+        target.SendKeys("true\t");
+        Browser.Equal(string.Empty, () => target.GetDomProperty("value"));
+        Assert.Equal("1", setterCount.Text);
         Assert.Equal(string.Empty, boundValue.Text);
     }
 
