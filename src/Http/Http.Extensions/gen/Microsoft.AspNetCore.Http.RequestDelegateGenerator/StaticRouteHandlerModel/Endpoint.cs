@@ -50,6 +50,7 @@ internal class Endpoint
         HandlerDelegateType = operation.GetRouteHandlerDelegateType(semanticModel);
         if (HandlerDelegateType is not { DelegateInvokeMethod: { } invokeMethod } ||
             !IsTypeAvailableInGeneratedCode(HandlerDelegateType, semanticModel.Compilation) ||
+            (UsesDeclaredDelegateType && !CanEmitDeclaredDelegateType(HandlerDelegateType, semanticModel)) ||
             (HandlerDelegateType.CanBeReferencedByName && !semanticModel.Compilation.IsSymbolAccessibleWithin(HandlerDelegateType, semanticModel.Compilation.Assembly)) ||
             !AreHandlerTypesCompatible(invokeMethod.ReturnType, method.ReturnType, ignoreAllNullability: !UsesDeclaredDelegateType) ||
             invokeMethod.Parameters.Length != method.Parameters.Length ||
@@ -221,6 +222,16 @@ internal class Endpoint
                 !named.TypeArguments.Where((argument, index) => !AreHandlerTypesCompatible(argument, otherNamed.TypeArguments[index])).Any(),
             _ => true,
         };
+    }
+
+    private bool CanEmitDeclaredDelegateType(INamedTypeSymbol delegateType, SemanticModel semanticModel)
+    {
+        var displayFormat = EmitterConstants.DisplayFormat.WithMiscellaneousOptions(
+            EmitterConstants.DisplayFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
+        var typeSyntax = SyntaxFactory.ParseTypeName(delegateType.ToDisplayString(displayFormat));
+        // A global-qualified name can be ambiguous, or bind to a different assembly than an extern-alias-qualified handler.
+        var emittedType = semanticModel.GetSpeculativeTypeInfo(Operation.Syntax.SpanStart, typeSyntax, SpeculativeBindingOption.BindAsTypeOrNamespace).Type;
+        return SymbolEqualityComparer.Default.Equals(delegateType, emittedType);
     }
 
     private static bool IsTypeAvailableInGeneratedCode(ITypeSymbol type, Compilation compilation) => type switch

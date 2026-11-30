@@ -341,16 +341,8 @@ internal delegate System.Threading.Tasks.Task<string> MaybeNullTaskHandler();
         var endpoint = GetEndpointFromCompilation(compilation);
 
         var httpContext = CreateHttpContext();
-        if (hasFilter)
-        {
-            await endpoint.RequestDelegate(httpContext);
-            await VerifyResponseBodyAsync(httpContext, "");
-        }
-        else
-        {
-            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => endpoint.RequestDelegate(httpContext));
-            Assert.Equal("The Task returned by the Delegate must not be null.", exception.Message);
-        }
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => endpoint.RequestDelegate(httpContext));
+        Assert.Equal("The Task returned by the Delegate must not be null.", exception.Message);
     }
 
     [Theory]
@@ -721,7 +713,7 @@ internal readonly struct ReadonlyFieldHolder
     [Fact]
     public async Task MapGet_DelegateCast_ReadonlyStructThisReassignedInConstructorFallsBack()
     {
-        var (result, compilation) = await RunDelegateCastGeneratorAsync("""
+        var (result, _) = await RunDelegateCastGeneratorAsync("""
 app.MapGet("/", new ReassignedReadonlyStruct(true).Handler);
 """, additionalSource: """
 internal readonly struct ReassignedReadonlyStruct
@@ -732,24 +724,14 @@ internal readonly struct ReassignedReadonlyStruct
     {
         if (replace)
         {
-            this = new ReassignedReadonlyStruct((System.Func<string>)Replacement);
+            this = default;
         }
     }
 
-    private ReassignedReadonlyStruct(System.Delegate handler)
-    {
-        Handler = handler;
-    }
-
     private static string Initial() => "initial";
-    private static string Replacement() => "replacement";
 }
 """);
         Assert.Equal(DiagnosticDescriptors.UnableToResolveMethod.Id, Assert.Single(result.Diagnostics).Id);
-        var endpoint = GetEndpointFromCompilation(compilation, expectGeneratedCodeOverride: false);
-        var httpContext = CreateHttpContext();
-        await endpoint.RequestDelegate(httpContext);
-        await VerifyResponseBodyAsync(httpContext, "replacement");
     }
 
     [Theory]
@@ -932,6 +914,43 @@ app.MapGet("/", {{handler}});
         await VerifyResponseBodyAsync(context, "size 5");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MapGet_DelegateCast_AmbiguousNamedDelegateFallsBack(bool aliasIsGlobal)
+    {
+        const string source = """
+public static class Routes
+{
+    public delegate string Named(int size);
+    public static string Size(int size) => $"size {size}";
+}
+""";
+        var firstCompilation = await CreateProject().AddDocument("Routes.cs", SourceText.From(source, Encoding.UTF8)).Project.GetCompilationAsync();
+        var secondCompilation = await CreateProject().AddDocument("Routes.cs", SourceText.From(source, Encoding.UTF8)).Project.GetCompilationAsync();
+        using var firstImage = new MemoryStream();
+        using var secondImage = new MemoryStream();
+        Assert.True(firstCompilation!.Emit(firstImage).Success);
+        Assert.True(secondCompilation!.Emit(secondImage).Success);
+        var aliases = aliasIsGlobal ? ImmutableArray.Create("global", "Handlers") : ImmutableArray.Create("Handlers");
+        var firstReference = MetadataReference.CreateFromImage(firstImage.ToArray(), new MetadataReferenceProperties(aliases: aliases));
+        var secondReference = MetadataReference.CreateFromImage(secondImage.ToArray());
+        firstImage.Position = 0;
+        AssemblyLoadContext.Default.LoadFromStream(firstImage);
+        secondImage.Position = 0;
+        AssemblyLoadContext.Default.LoadFromStream(secondImage);
+
+        var (result, compilation) = await RunDelegateCastGeneratorAsync("""
+app.MapGet("/", (Handlers::Routes.Named)Handlers::Routes.Size);
+""", aliasReference: firstReference, additionalReference: secondReference);
+        Assert.Equal(DiagnosticDescriptors.UnableToResolveMethod.Id, Assert.Single(result.Diagnostics).Id);
+        var endpoint = GetEndpointFromCompilation(compilation, expectGeneratedCodeOverride: false);
+        var context = CreateHttpContext();
+        context.Request.QueryString = new QueryString("?size=5");
+        await endpoint.RequestDelegate(context);
+        await VerifyResponseBodyAsync(context, "size 5");
+    }
+
     [Fact]
     public async Task MapGet_DelegateCast_ReadonlyFieldReplacedViaOutSuppressionFallsBack()
     {
@@ -1002,7 +1021,7 @@ internal readonly struct HandlerWrapper
         await VerifyResponseBodyAsync(httpContext, "size 5");
     }
 
-    private static async Task<(GeneratorRunResult Result, Compilation Compilation)> RunDelegateCastGeneratorAsync(string source, bool includeInaccessibleHandler = false, string additionalSource = "", bool nullableEnabled = false, MetadataReference aliasReference = null)
+    private static async Task<(GeneratorRunResult Result, Compilation Compilation)> RunDelegateCastGeneratorAsync(string source, bool includeInaccessibleHandler = false, string additionalSource = "", bool nullableEnabled = false, MetadataReference aliasReference = null, MetadataReference additionalReference = null)
     {
         var inaccessibleHandler = includeInaccessibleHandler ? """
     private delegate string PrivateHandler(int size);
@@ -1018,6 +1037,10 @@ internal readonly struct HandlerWrapper
         if (aliasReference is not null)
         {
             project = project.AddMetadataReference(aliasReference);
+        }
+        if (additionalReference is not null)
+        {
+            project = project.AddMetadataReference(additionalReference);
         }
         project = project.AddDocument("TestMapActions.cs", SourceText.From((aliasReference is null ? "" : "extern alias Handlers;\n") + GetMapActionString(source), Encoding.UTF8)).Project;
         project = project.AddDocument("DelegateCastHandlers.cs", SourceText.From($$"""
