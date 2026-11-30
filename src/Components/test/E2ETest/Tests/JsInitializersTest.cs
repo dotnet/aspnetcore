@@ -88,6 +88,37 @@ public class JsInitializersTest : ServerTestBase<ToggleExecutionModeServerFixtur
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InitializersCanClearEnvironmentAndApplicationCulture(bool useNestedFormat)
+    {
+        Browser.Exists(By.Id("initializer-end"));
+        if (_serverFixture.ExecutionMode is ExecutionMode.Client)
+        {
+            Navigate(ServerPathBase);
+            Browser.MountTestComponent<ConfigurationComponent>();
+            var defaultEnvironment = Browser.Exists(By.Id("environment")).Text;
+            var defaultCulture = (string)((IJavaScriptExecutor)Browser).ExecuteScript("return navigator.languages[0]");
+
+            var query = useNestedFormat ? "?clear-options=true&nested-options=true" : "?clear-options=true";
+            Navigate(ServerPathBase + query + "#initializer");
+            Browser.Exists(By.Id("initializer-end"));
+
+            var js = (IJavaScriptExecutor)Browser;
+            Assert.Equal("Staging", js.ExecuteScript("return window.originalStartupConfig.environment"));
+            Assert.Equal("fr-FR", js.ExecuteScript("return window.originalStartupConfig.applicationCulture"));
+            Assert.Equal("true", js.ExecuteScript("return window.originalStartupConfig.configureRuntime"));
+            Assert.Equal(1L, js.ExecuteScript("return window.configureRuntimeCalls"));
+
+            Browser.MountTestComponent<ConfigurationComponent>();
+            Browser.Equal(defaultEnvironment, () => Browser.Exists(By.Id("environment")).Text);
+            Browser.MountTestComponent<LocalizedText>();
+            Browser.Equal($"Culture is: {defaultCulture}", () => Browser.Exists(By.Id("culture-name-display")).Text);
+            Browser.Equal($"CultureUI is: {defaultCulture}", () => Browser.Exists(By.Id("culture-ui-display")).Text);
+        }
+    }
+
     [Fact]
     public void InitializersCanConfigureRuntime()
     {

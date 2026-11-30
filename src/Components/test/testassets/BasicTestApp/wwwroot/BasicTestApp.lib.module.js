@@ -11,8 +11,13 @@ export async function beforeStart(options) {
         if (!options.logLevel) {
             // Simple way of detecting we are in web assembly
             await Promise.resolve();
-            options.environment = 'InitializerTest';
-            options.applicationCulture = 'fr-FR';
+            if (url.searchParams.has('clear-options')) {
+                delete options.environment;
+                delete options.applicationCulture;
+            } else {
+                options.environment = 'InitializerTest';
+                options.applicationCulture = 'fr-FR';
+            }
             const configureRuntime = options.configureRuntime;
             options.configureRuntime = dotnet => {
                 configureRuntime?.(dotnet);
