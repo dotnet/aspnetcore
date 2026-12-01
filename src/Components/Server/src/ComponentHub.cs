@@ -234,7 +234,8 @@ internal sealed partial class ComponentHub : Hub
                 new ProtectedPrerenderComponentApplicationStore(_dataProtectionProvider);
         }
 
-        _ = circuitHost.UpdateRootComponents(operations, store, persistedState != null, Context.ConnectionAborted);
+        var connectionAborted = Context.ConnectionAborted;
+        circuitHost.EnqueueInboundCall(Context.ConnectionId, () => circuitHost.UpdateRootComponents(operations, store, persistedState != null, connectionAborted));
     }
 
     public async ValueTask<bool> ConnectCircuit(string circuitIdSecret)
@@ -473,7 +474,8 @@ internal sealed partial class ComponentHub : Hub
             return false;
         }
 
-        _ = _circuitRegistry.PauseCircuitAsync(circuitHost, Context.ConnectionId);
+        var connectionId = Context.ConnectionId;
+        circuitHost.EnqueueInboundCall(connectionId, () => _circuitRegistry.PauseCircuitAsync(circuitHost, connectionId));
 
         // This only signals that pausing the circuit has started.
         // The client will receive the root components and application state in a separate message
@@ -522,7 +524,7 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        circuitHost.EnqueueInboundCall(Context.ConnectionId, () => circuitHost.ReceiveJSDataChunk(streamId, chunkId, chunk, error, acknowledge));
+        await circuitHost.EnqueueInboundCall(Context.ConnectionId, () => circuitHost.ReceiveJSDataChunk(streamId, chunkId, chunk, error, acknowledge), chunk?.Length ?? 0);
     }
 
     public async IAsyncEnumerable<ArraySegment<byte>> SendDotNetStreamToJS(long streamId)

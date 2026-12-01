@@ -115,7 +115,7 @@ internal sealed class RemoteJSDataStream : Stream
         // must not let a later chunk reach validation first.
         return dispatch is null
             ? await ReceiveDataCoreAsync(chunkId, chunk, error)
-            : await dispatch(() => ReceiveDataCoreAsync(chunkId, chunk, error));
+            : await dispatch(() => _disposed ? Task.FromResult(false) : ReceiveDataCoreAsync(chunkId, chunk, error));
     }
 
     private async Task<bool> ReceiveDataCoreAsync(long chunkId, byte[] chunk, string error)

@@ -529,9 +529,11 @@ public class ComponentHubTest
         var (_, hub) = InitializeComponentHub(handleRegistry: handleRegistry);
 
         operation.Value = "first interaction";
-        await hub.BeginInvokeDotNetFromJS("1", "TestAssembly", "SyncWork", 0, "[]");
         try
         {
+            // Run on a separate task so a regression to synchronous dispatch fails the timeout instead of hanging this stack.
+            var firstCall = Task.Run(() => hub.BeginInvokeDotNetFromJS("1", "TestAssembly", "SyncWork", 0, "[]").AsTask());
+            await firstCall.WaitAsync(TimeSpan.FromSeconds(5));
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
             // Second and third hub calls must return while the first synchronous handler is still blocked.
@@ -572,9 +574,11 @@ public class ComponentHubTest
         var (_, hub) = InitializeComponentHub(handleRegistry: handleRegistry);
 
         operation.Value = "first interaction";
-        await hub.BeginInvokeDotNetFromJS("1", "TestAssembly", "SyncWork", 0, "[]");
         try
         {
+            // Run on a separate task so a regression to synchronous dispatch fails the timeout instead of hanging this stack.
+            var firstCall = Task.Run(() => hub.BeginInvokeDotNetFromJS("1", "TestAssembly", "SyncWork", 0, "[]").AsTask());
+            await firstCall.WaitAsync(TimeSpan.FromSeconds(5));
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
             // Enqueue a click followed by a render acknowledgement while the first interaction holds the queue.

@@ -29,6 +29,7 @@ internal partial class CircuitHost : IAsyncDisposable
     private readonly CircuitActivitySource _circuitActivitySource;
     private readonly object _inboundWorkLock = new();
     private Task _inboundWorkQueue = Task.CompletedTask;
+    private long _pendingInboundBytes;
     private Func<Func<Task>, Task> _dispatchInboundActivity;
     private CircuitHandler[] _circuitHandlers;
     private bool _initialized;
@@ -667,17 +668,44 @@ internal partial class CircuitHost : IAsyncDisposable
         _ = Renderer.Dispatcher.InvokeAsync(Renderer.ProcessBufferedRenderBatches);
     }
 
+    // Upload chunks are acknowledged to the hub as soon as they are queued so that interactions are never
+    // blocked behind a slow reader. Past this many queued bytes the hub waits for the queue to drain instead,
+    // which restores flow control through SignalR's receive pipeline.
+    internal const long MaxPendingInboundBytes = 1024 * 1024;
+
     // Internal for testing.
-    internal void EnqueueInboundCall(string connectionId, Func<Task> work)
+    // Returns a task that is already complete unless more than MaxPendingInboundBytes are queued, in which case
+    // it completes once this work has run (or been dropped).
+    internal Task EnqueueInboundCall(string connectionId, Func<Task> work, long pendingBytes = 0)
     {
+        TaskCompletionSource? done = null;
+        var overLimit = false;
+        if (pendingBytes > 0)
+        {
+            done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            overLimit = Interlocked.Add(ref _pendingInboundBytes, pendingBytes) > MaxPendingInboundBytes;
+        }
+
         lock (_inboundWorkLock)
         {
             if (_disposed)
             {
-                return;
+                Release();
+                return Task.CompletedTask;
             }
 
             _inboundWorkQueue = DispatchInboundCallAsync(_inboundWorkQueue, work);
+        }
+
+        return overLimit ? done!.Task : Task.CompletedTask;
+
+        void Release()
+        {
+            if (done is not null)
+            {
+                Interlocked.Add(ref _pendingInboundBytes, -pendingBytes);
+                done.TrySetResult();
+            }
         }
 
         async Task DispatchInboundCallAsync(Task antecedent, Func<Task> work)
@@ -685,10 +713,23 @@ internal partial class CircuitHost : IAsyncDisposable
             await antecedent.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ForceYielding);
             if (_disposed || !Client.Connected || Client.ConnectionId != connectionId)
             {
+                Release();
                 return;
             }
 
-            _ = ObserveDisposedAsync(this, work());
+            _ = ObserveDisposedAsync(this, RunAsync());
+
+            async Task RunAsync()
+            {
+                try
+                {
+                    await work();
+                }
+                finally
+                {
+                    Release();
+                }
+            }
         }
 
         static async Task ObserveDisposedAsync(CircuitHost host, Task task)
