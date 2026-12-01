@@ -6,6 +6,8 @@ import { ServerComponentDescriptor } from './ComponentDescriptorDiscovery';
 import { JSEventRegistry } from './JSEventRegistry';
 import { RootComponentManager } from './RootComponentManager';
 
+export { setCircuitOptions } from '../Boot.Server.Common';
+
 export class ServerRenderMode {
   private _circuitInactivityTimeoutId: any;
 

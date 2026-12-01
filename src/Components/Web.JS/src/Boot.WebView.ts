@@ -3,7 +3,7 @@
 
 import * as DotNet from './JSInterop/Microsoft.JSInterop';
 import { Blazor } from './GlobalExports';
-import { shouldAutoStart } from './BootCommon';
+import { exposeBlazorGlobals, shouldAutoStart } from './BootCommon';
 import { internalFunctions as navigationManagerFunctions } from './Services/NavigationManager';
 import { startIpcReceiver } from './Platform/WebView/WebViewIpcReceiver';
 import { sendAttachPage, sendBeginInvokeDotNetFromJS, sendEndInvokeJSFromDotNet, sendByteArray, sendLocationChanged, sendLocationChanging } from './Platform/WebView/WebViewIpcSender';
@@ -45,7 +45,7 @@ function receiveWebViewDotNetDataStream(streamId: number, data: any, bytesRead: 
 }
 
 Blazor.start = boot;
-window['DotNet'] = DotNet;
+exposeBlazorGlobals();
 
 if (shouldAutoStart()) {
   boot();

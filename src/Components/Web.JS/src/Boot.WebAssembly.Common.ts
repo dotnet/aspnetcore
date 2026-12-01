@@ -235,10 +235,6 @@ export function loadWebAssemblyPlatformIfNotStarted(serverOptions: WebAssemblySe
   return platformLoadPromise;
 }
 
-export function hasStartedLoadingWebAssemblyPlatform(): boolean {
-  return platformLoadPromise !== undefined;
-}
-
 export function hasLoadedWebAssemblyPlatform(): boolean {
   return loadedWebAssemblyPlatform;
 }

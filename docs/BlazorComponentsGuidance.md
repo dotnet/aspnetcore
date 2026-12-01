@@ -108,6 +108,7 @@ validation guidance rather than defining a separate architecture.
 
 ### WebAssembly boot, static assets, and build packaging
 
+- Blazor Web apps can import `Blazor` and `DotNet` from `_framework/blazor.web.esm.js`. Importing the module does not publish globals or start Blazor; call the imported `Blazor.start()` explicitly. Render-mode chunks resolve relative to the entry, so the static asset endpoints must serve them from the same `_framework` directory, including under an app path base. The classic script retains its globals and auto-start behavior.
 - WebAssembly boot should respect `@microsoft/dotnet-runtime` ownership of resource loading; custom loaders must preserve the runtime integrity contract, and local hashes should remain deterministic Auto cache-readiness heuristics rather than timing-based fallbacks.
 - Boot manifests should include only runtime resource kinds the loader understands; unrelated static assets belong in static web asset manifests, not boot metadata.
 - Static web asset base paths, publish layouts, and hosted/standalone outputs must handle collisions explicitly and use segment-aware path rewrites.

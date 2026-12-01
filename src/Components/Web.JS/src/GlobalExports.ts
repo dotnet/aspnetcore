@@ -88,7 +88,6 @@ export interface IBlazor {
     receiveWebAssemblyDotNetDataStream?: (streamId: number, data: any, bytesRead: number, errorMessage: string) => void;
     receiveWebViewDotNetDataStream?: (streamId: number, data: any, bytesRead: number, errorMessage: string) => void;
     attachWebRendererInterop?: typeof attachWebRendererInterop;
-    isBlazorWeb?: boolean;
 
     // JSExport APIs
     dotNetExports?: {
@@ -123,6 +122,3 @@ export const Blazor: IBlazor = {
     BinaryMedia,
   },
 };
-
-// Make the following APIs available in global scope for invocation from JS
-window['Blazor'] = Blazor;
