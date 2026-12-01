@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { collectTrials } from "./collection.mjs";
+import { createObjectCache, prepareCheckout, readCheckout, verifyCheckout } from "./checkout.mjs";
 import { auditReview, parseMatches, parseReview, reviewGroups, rubricsFor, scoreTrials, validateCohort } from "./results.mjs";
 import { reviewProfile, reviewSpec } from "./workflow.mjs";
 
@@ -14,31 +14,30 @@ const cases = JSON.parse(readFileSync(new URL("./cases.json", import.meta.url), 
 const baseline = JSON.parse(readFileSync(new URL("./baseline.json", import.meta.url), "utf8"));
 const finding = { path: "src/Example.cs", line: 42, severity: "medium", confidence: "verified", claim: "A distinct claim", body: "The complete supporting text." };
 const payload = findings => JSON.stringify({
-    path: "single-reviewer", newFindings: findings, existingFeedbackCoverage: [], unresolved: [], discarded: [],
+    path: "single-reviewer", newFindings: findings, existingFeedbackCoverage: [], unresolved: [],
 });
 const workflow = readFileSync(new URL("../../../.github/workflows/pull-request-review.md", import.meta.url), "utf8")
     .replaceAll("\r\n", "\n");
 
-test("offline review uses the shipped prompt, model, CLI and analysis tools", () => {
+test("offline review preserves the hosted analysis and adapts Git, feedback and publication", () => {
     const profile = reviewProfile(workflow);
-    const spec = reviewSpec({ name: "test", runs: 1, ids: ["case-01"] }, profile);
+    const [item] = cases;
+    const spec = reviewSpec({ name: "test", runs: 1 }, item, profile);
     const { model } = spec.defaults;
-    const { REVIEW_EXPECTED_CLI_VERSION: cliVersion, REVIEW_TOOLS } = spec.agent_environment.env;
-    const tools = REVIEW_TOOLS.split(",");
+    const { REVIEW_EXPECTED_CLI_VERSION: cliVersion, REVIEW_TOOLS, REVIEW_HEAD, REVIEW_BASE_TIP, REVIEW_MERGE_BASE } = spec.agent_environment.env;
     const [{ prompt }] = spec.stimuli;
     assert.ok(workflow.includes(`\nmodel: ${model}\n`));
     assert.ok(workflow.includes(`\n  version: "${cliVersion}"\n`));
-    const shippedTools = workflow.split("--available-tools=")[1].split("\n")[0].split(",");
-    assert.deepEqual(tools, shippedTools.filter(tool => !tool.startsWith("safeoutputs-")).sort());
+    assert.equal(REVIEW_TOOLS, "review_git,skill");
+    assert.deepEqual([REVIEW_HEAD, REVIEW_BASE_TIP, REVIEW_MERGE_BASE], [item.head, item.baseTip, item.mergeBase]);
     const [grader] = spec.stimuli[0].graders;
     const disallowed = new RegExp(grader.config.disallowed[0].name);
-    assert.equal(disallowed.test("grep"), false);
-    assert.equal(disallowed.test("rg"), false);
+    assert.equal(disallowed.test("review_git"), false);
+    assert.equal(disallowed.test("skill"), false);
     assert.equal(disallowed.test("bash"), true);
     const shared = [
-        ["Review the supplied version-2 bundle", "Wait for native invocation to succeed; reading a file is not an invocation."],
-        ["Use `manifest.json`", "Do not assess vulnerabilities."],
-        ["First line: exactly", "use any file create/edit/write tool at any point in the hosted run."],
+        ["Review the pull request with:", 'skill(skill="code-review")'],
+        ["First line: exactly", "Omit candidates that evidence disproves from both the final JSON and all PR output."],
     ];
     for (const [first, last] of shared) {
         const start = workflow.indexOf(first);
@@ -46,9 +45,9 @@ test("offline review uses the shipped prompt, model, CLI and analysis tools", ()
         assert.ok(start >= 0 && end > start);
         assert.ok(prompt.includes(workflow.slice(start, end + last.length)));
     }
-    assert.match(prompt, /`bundle\/manifest\.json`/);
-    assert.doesNotMatch(prompt, /gh-aw\/review-bundle|All GitHub-visible output|safeoutputs-/);
-    assert.throws(() => reviewProfile(workflow.replace("--available-tools=view,", "--available-tools=bash,view,")),
+    assert.match(prompt, /Use `review_git` to diff the frozen merge base and head/);
+    assert.doesNotMatch(prompt, /Use the GitHub tools|All GitHub-visible output|safeoutputs-|\$\{\{/);
+    assert.throws(() => reviewProfile(workflow.replace("  bash: true", "  bash: false")),
         /offline tool boundary/);
 });
 
@@ -66,11 +65,11 @@ test("changing the hosted review step timeout changes the eval timeout and plan 
     const changedMinutes = Number(minutes) + 1;
     const profile = reviewProfile(workflow);
     const changedProfile = reviewProfile(workflow.replace(setting, `timeout-minutes: ${changedMinutes}`));
-    const group = { name: "test", runs: 1, ids: ["case-01"] };
+    const group = { name: "test", runs: 1 };
     const hash = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
-    assert.equal(reviewSpec(group, profile).defaults.timeout, `${Number(minutes) * 60}s`);
-    assert.equal(reviewSpec(group, changedProfile).defaults.timeout, `${changedMinutes * 60}s`);
+    assert.equal(reviewSpec(group, cases[0], profile).defaults.timeout, `${Number(minutes) * 60}s`);
+    assert.equal(reviewSpec(group, cases[0], changedProfile).defaults.timeout, `${changedMinutes * 60}s`);
     assert.notEqual(hash(profile), hash(changedProfile));
     assert.throws(() => reviewProfile(workflow.replace(setting, "")), /timeout/i);
 });
@@ -116,7 +115,7 @@ test("saved Vally output preserves completed trials alongside failed and missing
     const duplicate = row("case-08", `STATUS: NO_FINDINGS\n${payload([])}`);
     const lines = [
         row("case-01", `STATUS: FINDINGS\n${payload([finding])}`),
-        row("case-02", "STATUS: BLOCKED\nNo bundle"),
+        row("case-02", "STATUS: BLOCKED\nMissing pinned commit"),
         row("case-03", "STATUS: INCOMPLETE\nCould not finish"),
         row("case-04", "STATUS: NO_FINDINGS\nnot json"),
         row("case-05", `STATUS: NO_FINDINGS\n${payload([])}`, "error"),
@@ -141,6 +140,14 @@ test("saved Vally output preserves completed trials alongside failed and missing
     assert.deepEqual(collectTrials([group], lines, audit), { trials, warnings });
     assert.equal(parseReview("missing status").status, "malformed");
     assert.equal(parseReview(`STATUS: NO_FINDINGS\n${payload([finding])}`).status, "malformed");
+});
+
+test("checkout-based review accepts summary-only findings but requires inline anchors", () => {
+    const { line, ...unanchored } = finding;
+    const summary = { ...unanchored, summaryOnly: true };
+    const findings = [summary, ...Array.from({ length: 5 }, (_, i) => ({ ...finding, line: line + i }))];
+    assert.deepEqual(parseReview(`STATUS: FINDINGS\n${payload(findings)}`).findings, findings);
+    assert.equal(parseReview(`STATUS: FINDINGS\n${payload([unanchored])}`).status, "malformed");
 });
 
 test("quick gate applies both thresholds, names new findings, and rejects an unfinished control", () => {
@@ -223,25 +230,74 @@ test("scoring separates labels, reports loss after three trials, and gates any f
     assert.equal(partial.controlFindings, 2);
 });
 
+function gitFixture(t) {
+    const root = mkdtempSync(join(tmpdir(), "aspnetcore-review-checkout-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const donor = join(root, "donor");
+    mkdirSync(donor);
+    const git = (...args) => execFileSync("git", args, { cwd: donor, encoding: "utf8" }).trim();
+    git("init", "--quiet", "--initial-branch=main");
+    const commit = (contents, removed) => {
+        writeFileSync(join(donor, "example.txt"), `${contents}\n`);
+        if (removed) rmSync(join(donor, "removed.txt"));
+        git("add", "-A");
+        git("-c", "user.name=Review Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", contents);
+        return git("rev-parse", "HEAD");
+    };
+    writeFileSync(join(donor, "removed.txt"), "old content\n");
+    const mergeBase = commit("merge base");
+    git("switch", "-qc", "candidate");
+    const head = commit("candidate head", true);
+    git("switch", "-q", "main");
+    const baseTip = commit("target base tip");
+    return { root, donor: join(donor, ".git"), pins: { head, baseTip, mergeBase } };
+}
+
+test("the prepared checkout reads the head, target base, and merge base independently", t => {
+    const { root, donor, pins } = gitFixture(t);
+    const directory = join(root, "workspace");
+    prepareCheckout(createObjectCache(root, donor), directory, pins, { fetchMissing: false });
+    writeFileSync(join(directory, "example.txt"), "local change\n");
+    assert.match(readCheckout(directory, pins, { operation: "diff" }), /^\+candidate head$/m);
+    assert.match(readCheckout(directory, pins, { operation: "files" }), /^D\s+removed\.txt$/m);
+    assert.equal(readCheckout(directory, pins, { operation: "read", path: "example.txt" }).trim(), "candidate head");
+    assert.equal(readCheckout(directory, pins, { operation: "read", path: "example.txt", revision: "baseTip" }).trim(), "target base tip");
+    assert.equal(readCheckout(directory, pins, { operation: "read", path: "removed.txt", revision: "mergeBase" }).trim(), "old content");
+    assert.match(readCheckout(directory, pins, { operation: "search", query: "target base", revision: "baseTip" }), /:example\.txt:1:target base tip/);
+    assert.throws(() => readCheckout(directory, pins, { operation: "read", path: "../outside" }), /repository-relative/);
+    assert.throws(() => verifyCheckout(directory, { ...pins, head: pins.baseTip }), /Checkout HEAD differs/);
+});
+
 test("collect and score replay an interrupted review without starting Vally or a judge", t => {
-    const runDir = mkdtempSync(join(tmpdir(), "aspnetcore-review-replay-"));
-    t.after(() => rmSync(runDir, { recursive: true, force: true }));
+    const { root, donor, pins } = gitFixture(t);
+    const runDir = join(root, "run");
+    mkdirSync(runDir);
     const sha = value => createHash("sha256").update(value).digest("hex");
     const write = (path, data) => writeFileSync(path, `${JSON.stringify(data)}\n`);
     const profile = reviewProfile(workflow);
     const selection = ["case-04", "case-05"];
     const groups = reviewGroups(cases, baseline, selection);
     const [{ name }] = groups;
-    const hashFile = name => sha(readFileSync(new URL(name, import.meta.url)));
-    const skill = new URL("../../../.github/skills/code-review/SKILL.md", import.meta.url);
+    const fixtureRepo = join(root, "runner");
+    const fixtureHarness = join(fixtureRepo, "eng", "skill-evals", "code-review");
+    mkdirSync(fixtureHarness, { recursive: true });
+    cpSync(new URL(".", import.meta.url), fixtureHarness, { recursive: true });
+    const fixtureCases = cases.map(item => item.id === "case-04" ? { ...item, ...pins } : item);
+    write(join(fixtureHarness, "cases.json"), fixtureCases);
+    const hashFile = name => sha(readFileSync(join(fixtureHarness, name)));
+    const fixtureWorkflow = join(fixtureRepo, ".github", "workflows");
+    mkdirSync(fixtureWorkflow, { recursive: true });
+    writeFileSync(join(fixtureWorkflow, "pull-request-review.md"), workflow);
+    const skill = join(runDir, "skills", "code-review", "SKILL.md");
+    mkdirSync(join(runDir, "skills", "code-review"), { recursive: true });
+    writeFileSync(skill, readFileSync(new URL("../../../.github/skills/code-review/SKILL.md", import.meta.url)));
     write(join(runDir, "plan.json"), { selection, groups, profileHash: sha(JSON.stringify(profile)),
         corpusHash: sha(hashFile("./cases.json") + hashFile("./baseline.json")), skillSha256: sha(readFileSync(skill)) });
 
-    const workspacePath = join(runDir, "workspaces", "case-04");
-    const skillDir = join(workspacePath, ".github", "skills", "code-review");
-    mkdirSync(skillDir, { recursive: true });
-    writeFileSync(join(skillDir, "SKILL.md"), readFileSync(skill));
-    const results = join(runDir, "reviews", "saved");
+    const workspacePath = join(runDir, "checkouts", "case-04");
+    mkdirSync(join(runDir, "checkouts"));
+    prepareCheckout(createObjectCache(runDir, donor), workspacePath, pins, { fetchMissing: false });
+    const results = join(runDir, "reviews", "case-04", "saved");
     const trace = join(results, name, "case-04", profile.model, "0");
     mkdirSync(trace, { recursive: true });
     writeFileSync(join(trace, "events.jsonl"), [
@@ -258,7 +314,7 @@ test("collect and score replay an interrupted review without starting Vally or a
     });
 
     for (const command of ["collect", "score", "collect", "score"]) {
-        const result = spawnSync(process.execPath, [fileURLToPath(new URL("./run.mjs", import.meta.url)), command, runDir],
+        const result = spawnSync(process.execPath, [join(fixtureHarness, "run.mjs"), command, runDir],
             { encoding: "utf8" });
         assert.equal(result.status, 0, result.stderr);
         if (command === "score") {
@@ -277,10 +333,10 @@ test("a reviewer must load the skill successfully and use only read tools", () =
     const load = { type: "tool.execution_start", data: { toolName: "skill", toolCallId: "skill-call", arguments: { skill: "code-review" } } };
     const done = { type: "tool.execution_complete", data: { toolCallId: "skill-call", success: true } };
     const usage = { type: "session.shutdown", data: { totalNanoAiu: 123 } };
-    const tools = ["glob", "rg", "skill", "view"];
+    const tools = ["review_git", "skill"];
     assert.equal(auditReview([start, load, done, usage], "1.2.3", tools), 123);
-    const grep = { type: "tool.execution_start", data: { toolName: "grep" } };
-    assert.equal(auditReview([start, load, done, grep, usage], "1.2.3", tools), 123);
+    const read = { type: "tool.execution_start", data: { toolName: "review_git" } };
+    assert.equal(auditReview([start, load, done, read, usage], "1.2.3", tools), 123);
     assert.throws(() => auditReview([start, load, usage], "1.2.3", tools), /Skill did not load/);
     const unexpected = { type: "tool.execution_start", data: { toolName: "edit" } };
     assert.throws(() => auditReview([start, load, done, unexpected, usage], "1.2.3", tools), /Unexpected executed tool/);

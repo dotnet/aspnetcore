@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { reviewToolNames } from "./workflow.mjs";
 
 const shaPattern = /^[a-f0-9]{40}$/;
 const digestPattern = /^[a-f0-9]{64}$/;
@@ -76,15 +75,16 @@ export function parseReview(output) {
 function parseFindings(json, status) {
     const data = JSON.parse(json);
     assert.equal(data.path, "single-reviewer");
-    for (const key of ["newFindings", "existingFeedbackCoverage", "unresolved", "discarded"]) {
+    for (const key of ["newFindings", "existingFeedbackCoverage", "unresolved"]) {
         assert.ok(Array.isArray(data[key]), `Missing review array: ${key}`);
     }
     const findings = data.newFindings;
-    assert.ok(status === "findings" ? findings.length >= 1 && findings.length <= 5 : findings.length === 0);
-    for (const { path, line, severity, confidence, claim, body } of findings) {
+    assert.ok(status === "findings" ? findings.length >= 1 : findings.length === 0);
+    for (const { path, line, severity, confidence, claim, body, summaryOnly } of findings) {
         assert.ok(nonempty(path) && !/^(?:[/\\]|[A-Za-z]:)|(?:^|[/\\])\.\.(?:[/\\]|$)/.test(path));
-        assert.ok(Number.isInteger(line) && line > 0);
-        assert.ok(["verified", "question", "unresolved"].includes(confidence));
+        assert.ok(summaryOnly === undefined || typeof summaryOnly === "boolean");
+        assert.ok(line === undefined && summaryOnly === true || Number.isInteger(line) && line > 0);
+        assert.ok(["verified", "question"].includes(confidence));
         assert.ok([severity, claim, body].every(nonempty));
     }
     return findings;
@@ -188,8 +188,7 @@ export function auditReview(events, cliVersion, reviewTools) {
     assert.equal(starts[0].data.copilotVersion, cliVersion);
     assert.ok(!events.some(event => event.type.startsWith("subagent.")), "Unexpected subagent");
     const tools = events.filter(event => event.type === "tool.execution_start").map(event => event.data);
-    const allowed = reviewToolNames(reviewTools);
-    assert.ok(tools.every(tool => allowed.includes(tool.toolName)), "Unexpected executed tool");
+    assert.ok(tools.every(tool => reviewTools.includes(tool.toolName)), "Unexpected executed tool");
     const skills = tools.filter(tool => tool.toolName === "skill");
     assert.equal(skills.length, 1, "Expected one native skill invocation");
     assert.equal(skills[0].arguments.skill, "code-review");

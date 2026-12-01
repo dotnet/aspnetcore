@@ -1,9 +1,10 @@
 # Code review regression corpus
 
-This public corpus is a **regression test and an upgrade gate** for `/review`.
+This public corpus is a **manual regression check** for `/review` and its upgrades.
 It is separate from the `eval.vally.yaml` smoke test. Losing catches or adding
 control findings warrants investigation. A higher score on known cases is
-weak evidence of improvement. Watch production `/review` for a sharp drop.
+weak evidence of improvement. Use the quick check as proposed practice, not
+as a merge requirement. Watch production `/review` for a sharp drop.
 
 Only a quarterly fresh batch measures quality. Harvest 10 to 15 new bug cases
 from merged PRs where `/review` had not run when the maintainer commented.
@@ -23,14 +24,11 @@ only model-free harness checks.
 ## Run locally
 
 Use an unprivileged user on Linux or WSL with the checkout and run directory on
-the Linux filesystem. Use a full clone (no `--depth` or `--filter`),
-Node.js 22 or later, and the
-repository's [build prerequisites](../../../docs/BuildFromSource.md).
+the Linux filesystem. Use a full clone (no `--depth` or `--filter`), Git, and
+Node.js 22 or later. No .NET SDK or build is needed.
 The commands below start at the checkout root:
 
 ```bash
-./eng/common/dotnet.sh
-source ./activate.sh
 export VALLY_TOOLS="$PWD/eng/skill-evals/evaluation-tools"
 npm ci --prefix "$VALLY_TOOLS"
 
@@ -44,12 +42,13 @@ export COPILOT_SDK_DEFAULT_CONNECTION=stdio
 Provide Copilot authentication through the environment (`COPILOT_GITHUB_TOKEN`
 or `GH_TOKEN`). Reviewer and judge sessions use isolated CLI homes; do not
 copy account credentials into a run directory. The runner takes its analysis
-prompt, model, CLI pin, and read/skill tool list from the checked-out `/review`
-workflow. There are three deliberate differences: the bundle path is local,
-the hosted publication adapter and tools are omitted, and the bundles are
-code-only with guidance files stripped. Hosted bundles keep guidance files
-and include existing PR comments. Each review trial uses the hosted review
-step's timeout (currently 30 minutes), not a whole-workflow deadline.
+instructions, model, CLI pin, and per-trial timeout from the hosted `/review`
+workflow. Both use a checkout pinned to the PR head and compare the pinned
+merge base to that head. The eval loads the trusted review skill explicitly and
+uses a read-only Git tool instead of unrestricted shell access. It does not
+read PR descriptions or feedback, call subagents, or publish to GitHub. It
+reads instructions under review from the frozen Git revisions, not from
+auto-discovered PR configuration.
 
 Select explicit case IDs to check the setup or score a fresh batch. Each
 selected case gets one trial:
@@ -62,23 +61,26 @@ node "$runner" judge "$scratch/sample"
 node "$runner" score "$scratch/sample"
 ```
 
-`prepare` does not use a model. It fetches missing pins from the public
-repository, checks the recorded merge bases and diff hashes, and rebuilds
-code-only bundles with the existing `prepare-review.cs` producer. A cached Git
-directory or bare store can be supplied through `REVIEW_OBJECT_STORE`. For a
-reduced cache without complete history, preparation uses the recorded merge
-base and still checks the diff hash. Preparation fails if the pinned Git
-objects or their trees cannot be recovered; do not substitute a newer PR head.
+`prepare` does not use a model. It retrieves any missing pinned commits from
+the public repository, checks the recorded merge bases, and creates a detached
+worktree per case. The worktrees share a scratch Git object store backed by
+the original clone, which must stay available for the run. `REVIEW_OBJECT_STORE`
+can point to a trusted local Git directory or bare object store with the pins
+already available. With a reduced cache, the runner uses the recorded merge
+base rather than recomputing it from incomplete history. Preparation fails if
+the pins are unavailable; do not substitute a newer PR head. Historical
+`diffSha256` values record how Run A rendered its patches; this runner reads the
+diff directly from the pinned commits instead of comparing their rendered bytes.
 The pinned base tips are comparison inputs, not a claim that each was the
 actual base tip at the time of the historical review.
 
-`review` is the paid Vally stage. It runs only on the local backend. The reviewer
-sees the skill, prompt and neutral, frozen source bundle, not this README, PR
-mappings or rubrics. The executor checks the effective tool allowlist before each turn,
-and the runner checks the native trace for successful skill loading and no
-subagents. This is a tool restriction, not an OS sandbox, and does not
-exercise hosted publication or live GitHub access. Treat the archived code
-as evidence only; never execute it.
+`review` is the paid Vally stage. It runs against each prepared checkout in
+place. The model receives the trusted skill and the adapted hosted prompt, not
+the corpus manifest or rubrics. The Git tool can show the pinned diff, list
+changed paths, and read or search tracked blobs at the head, base tip, or merge
+base. The executor checks the effective tool allowlist, and the collector checks
+the native trace for successful skill loading and no subagents. Treat archived
+code as evidence only; never execute it.
 
 `collect` reads the saved Vally results and native traces without spending
 credits. It writes one row per planned trial to `trials.json`, including
@@ -91,7 +93,7 @@ matcher sees one review's findings and the corresponding rubrics, not the
 source or case ID. Its matches are a triage signal, not a source verdict.
 `score` is free. It uses `trials.json` and saved judge receipts to write
 `summary.json` and print new control finding text. A missing judge receipt
-leaves the trial unscored and prevents a gate pass. You can collect or score
+leaves the trial unscored. You can collect or score
 again without rerunning the review. Use a new directory only for a new paid
 review.
 
@@ -103,16 +105,17 @@ included a failed ingress attempt; it is not a per-review rate.
 
 **Quick:** Use for a rule edit or CLI bump. Run the seven always-caught cases
 from [`baseline.json`](baseline.json) and all 11 controls, one trial each.
-Pass with at least six catches, no forbidden claim, and no more than one
+The suggested threshold is at least six catches, no forbidden claim, and no more than one
 ordinary finding above Run A on controls that completed in both runs. With
 all comparable controls complete, that limit is three. An unfinished
-candidate review for a historically completed control prevents a pass;
+candidate review for a historically completed control leaves the check unmet;
 it does not count as clean. Run A was blocked on `case-05`, so the runner
 reports it separately and excludes it from both compared totals. The rule
 shipping bar is stricter: no new control findings. Read any unpaired control
 findings before shipping; compare them to the frozen source.
-Run A predates the CLI 1.0.103 bump, so the first quick run may differ because
-of the CLI change.
+Run A predates both the CLI update and the switch to checkout-based inputs.
+Differences are not evidence of a regression on their own. The suggested quick
+threshold does not set the score command's exit status.
 
 ```bash
 node "$runner" prepare "$scratch/quick" --quick
@@ -127,8 +130,8 @@ fresh batch. Skip the quarterly full run if the skill, model, CLI and review
 method are unchanged since the last full run; still run the fresh batch.
 Run the 23 scored cases three times each and the 11 controls once each.
 The two cases marked `excluded` stay in the corpus for the record; neither
-tier nor a direct case selection runs them. Allow tens of gigabytes for
-bundles and workspaces, not a RAM-backed `/tmp`.
+tier nor a direct case selection runs them. Use a disk with room for the
+worktrees, not a RAM-backed `/tmp`.
 
 ```bash
 node "$runner" prepare "$scratch/full" --full
@@ -160,13 +163,13 @@ raised again.
    When a case leads to a rule, relabel it `added for a rule`; it no longer counts toward the fresh group.
 2. Admit a case only after verifying the maintainer's claim on the exact
    reviewed head and checking that it concerns changed code. Pin that head,
-   the base tip, merge base, and diff digest. For a missed bug, pin the fix
+   the base tip and the merge base. For a missed bug, pin the fix
    commit in `fixCommit` and verify that it addresses the same
    mechanism and material effect. Record the effect in the catch rubric.
    For a wrong claim, record it in `mustNotRaise` and verify from frozen
    source why it is wrong. A match in any trial fails the case. Other
    findings on that case count as control findings.
-3. Ship a rule only if it fixes its triggering cases, passes the quick check,
-   and adds no new adjudicated control findings.
+3. Check that the rule fixes its triggering cases and adds no new adjudicated
+   control findings. Use the quick check to guide the decision.
 4. Cap the skill at 15 rules. To test removing a rule, delete it and replay
    its own cases. If they still pass, keep it out.
