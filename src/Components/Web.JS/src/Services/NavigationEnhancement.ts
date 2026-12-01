@@ -217,14 +217,16 @@ function onDocumentSubmit(event: SubmitEvent) {
 export async function performEnhancedPageLoad(internalDestinationHref: string, interceptedLink: boolean, fetchOptions?: RequestInit, treatAsRedirectionFromMethod?: 'get' | 'post', changeUrl = true) {
   performingEnhancedPageLoad = true;
   const serverRendererAttachedAtStart = isRendererAttached(WebRendererId.Server);
+  const isGetRequest = !fetchOptions?.method || fetchOptions.method === 'get';
+  const shouldRecordLocationChange = isGetRequest && treatAsRedirectionFromMethod !== 'post';
 
   // First, stop any preceding enhanced page load
   currentEnhancedNavigationAbortController?.abort();
   currentEnhancedNavigationAbortController = new AbortController();
   const abortSignal = currentEnhancedNavigationAbortController.signal;
 
-  // Notify any interactive runtimes that an enhanced navigation is starting
-  notifyEnhancedNavigationListeners(internalDestinationHref, interceptedLink);
+  // Notify interactive runtimes, but don't record a form post for replay until it updates browser history.
+  notifyEnhancedNavigationListeners(internalDestinationHref, interceptedLink, undefined, shouldRecordLocationChange);
   if (abortSignal.aborted) {
     return;
   }
@@ -247,7 +249,6 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
   await getResponsePartsWithFraming(
     responsePromise, abortSignal,
     (response, initialContent) => {
-      const isGetRequest = !fetchOptions?.method || fetchOptions.method === 'get';
       const isSuccessResponse = response.status >= 200 && response.status < 300;
 
       // For true 301/302/etc redirections to external URLs, we'll receive an opaque response
@@ -324,7 +325,7 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
           recordLocationChange(response.url, interceptedLink);
         }
         if (response.url !== internalDestinationHref) {
-          notifyEnhancedNavigationListeners(response.url, interceptedLink);
+          notifyEnhancedNavigationListeners(response.url, interceptedLink, undefined, shouldRecordLocationChange);
         } else if (!serverRendererAttachedAtStart && isRendererAttached(WebRendererId.Server) && response.url !== previousLocation) {
           notifyEnhancedNavigationListeners(response.url, interceptedLink, WebRendererId.Server);
         }
@@ -351,6 +352,7 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
           if (location.href !== currentContentUrl) {
             // The url on the browser might be out of data, so push an entry to the stack to update the url in place.
             history.pushState(null, '', currentContentUrl);
+            recordLocationChange(currentContentUrl, interceptedLink);
           }
         }
       }
