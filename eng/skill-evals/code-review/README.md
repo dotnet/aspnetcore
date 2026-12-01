@@ -43,12 +43,14 @@ Provide Copilot authentication through the environment (`COPILOT_GITHUB_TOKEN`
 or `GH_TOKEN`). Reviewer and judge sessions use isolated CLI homes; do not
 copy account credentials into a run directory. The runner takes its analysis
 instructions, model, CLI pin, and per-trial timeout from the hosted `/review`
-workflow. Both use a checkout pinned to the PR head and compare the pinned
+workflow. The offline executor does not enforce the hosted turn cap and
+rejects changes to that setting until the difference is reviewed. Both use a
+checkout pinned to the PR head and compare the pinned
 merge base to that head. The eval loads the trusted review skill explicitly and
 uses a read-only Git tool instead of unrestricted shell access. It does not
 read PR descriptions or feedback, call subagents, or publish to GitHub. It
-reads instructions under review from the frozen Git revisions, not from
-auto-discovered PR configuration.
+disables automatic custom instructions. The reviewer reads case-specific
+instructions explicitly from the frozen Git revisions.
 
 Select explicit case IDs to check the setup or score a fresh batch. Each
 selected case gets one trial:
@@ -78,7 +80,10 @@ actual base tip at the time of the historical review.
 place. The model receives the trusted skill and the adapted hosted prompt, not
 the corpus manifest or rubrics. The Git tool can show the pinned diff, list
 changed paths, and list directory entries or read and search tracked files at
-the head, base tip, or merge base. The executor checks the effective tool
+the head, base tip, or merge base. Reads return source line numbers. Reads,
+diffs, and literal searches accept `startLine` and `endLine` and report where
+to resume a capped page. Searches include two context lines.
+The executor checks the effective tool
 allowlist, and the collector checks the native trace for successful skill
 loading and no subagents. Treat archived code as evidence only; never execute it.
 
@@ -91,11 +96,14 @@ not erase the rest of the run. Collect even if `review` exits nonzero.
 `judge` is paid only when findings need semantic matching. The no-tools
 matcher sees one review's findings and the corresponding rubrics, not the
 source or case ID. Its matches are a triage signal, not a source verdict.
+If a judge trial fails, rerun `judge` in the same directory to retry only
+trials with missing receipts.
 `score` is free. It uses `trials.json` and saved judge receipts to write
-`summary.json` and print new control finding text. A missing judge receipt
-leaves the trial unscored. You can collect or score
-again without rerunning the review. Use a new directory only for a new paid
-review.
+`summary.json` and print new control finding text. An unfinished or unjudged
+must-find case does not establish a loss. Collection, judging, and scoring
+use the prepared review profile, so you can replay saved output after the
+hosted workflow changes. Keep the same corpus and baseline. Use a new
+directory only for a new paid review.
 
 ## When to run each tier
 

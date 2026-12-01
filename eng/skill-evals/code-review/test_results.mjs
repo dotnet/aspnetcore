@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { collectTrials } from "./collection.mjs";
 import { createObjectCache, prepareCheckout, readCheckout, verifyCheckout } from "./checkout.mjs";
 import { auditReview, parseMatches, parseReview, reviewGroups, rubricsFor, scoreTrials, validateCohort } from "./results.mjs";
@@ -72,6 +73,25 @@ test("changing the hosted review step timeout changes the eval timeout and plan 
     assert.equal(reviewSpec(group, cases[0], changedProfile).defaults.timeout, `${changedMinutes * 60}s`);
     assert.notEqual(hash(profile), hash(changedProfile));
     assert.throws(() => reviewProfile(workflow.replace(setting, "")), /timeout/i);
+});
+
+test("offline adaptation rejects edits inside the discarded hosted prompt blocks", () => {
+    const heading = "## Invoke the skill and read the pull request";
+    const changes = [
+        ["Read target-base contracts", "Additional hosted Git guidance.\nRead target-base contracts"],
+        ["\nUse the GitHub tools", "\nAn added hosted paragraph.\n\nUse the GitHub tools"],
+        ["and conversation comments.", "and conversation comments. Additional feedback guidance."],
+        [heading, `${heading}\n\n${heading}`],
+    ];
+    for (const [before, after] of changes) {
+        assert.ok(workflow.includes(before));
+        assert.throws(() => reviewProfile(workflow.replace(before, after)), /hosted review/i);
+    }
+});
+
+test("the eval detects changes to the hosted turn limit it cannot enforce", () => {
+    const changed = workflow.replace("\nmax-turns: 150\n", "\nmax-turns: 120\n");
+    assert.throws(() => reviewProfile(changed), /hosted review turn limit/i);
 });
 
 test("the Run A cohort keeps both exclusions out of every tier", () => {
@@ -207,8 +227,8 @@ test("scoring separates labels, reports loss after three trials, and gates any f
     const control = { id: "case-99", label: "added for a rule", rubrics: [], mustNotRaise: "A forbidden claim" };
     const trials = [
         { id: "case-01/1", caseId: "case-01", status: "findings", findings: [finding] },
-        { id: "case-01/2", caseId: "case-01", status: "blocked", findings: [] },
-        { id: "case-01/3", caseId: "case-01", status: "malformed", findings: [] },
+        { id: "case-01/2", caseId: "case-01", status: "no-findings", findings: [] },
+        { id: "case-01/3", caseId: "case-01", status: "no-findings", findings: [] },
         { id: "case-99/1", caseId: "case-99", status: "findings", findings: [finding] },
         { id: "case-99/2", caseId: "case-99", status: "findings", findings: [finding, finding] },
     ];
@@ -220,6 +240,7 @@ test("scoring separates labels, reports loss after three trials, and gates any f
     const score = results => scoreTrials([mustFind, control], baseline, trials, results, false);
     const summary = score(receipts);
     assert.deepEqual(summary.groups["fresh batch"].map(item => [item.caught, item.lost]), [[1, true]]);
+    assert.equal(summary.mustFindComplete, true);
     assert.deepEqual(summary.groups["added for a rule"].map(item => [item.findings, item.forbidden]), [[2, 1]]);
     assert.equal(summary.mustNotRaisePassed, false);
     assert.equal(summary.controlFindings, 2);
@@ -227,10 +248,22 @@ test("scoring separates labels, reports loss after three trials, and gates any f
     const partial = score(receipts.slice(1));
     assert.deepEqual(partial.unjudgedTrials, [{ id: "case-01/1", reason: "Missing judge receipt" }]);
     assert.equal(partial.groups["fresh batch"][0].lost, undefined);
+    assert.equal(partial.mustFindComplete, false);
     assert.equal(partial.controlFindings, 2);
 });
 
-function gitFixture(t, { withDirectories = false } = {}) {
+test("unfinished must-find trials cannot establish a loss", () => {
+    const item = cases.find(entry => entry.id === "case-01");
+    const trials = ["error", "blocked", "malformed"].map((status, i) => ({
+        id: `${item.id}/${i + 1}`, caseId: item.id, status, findings: [],
+    }));
+    const summary = scoreTrials([item], baseline, trials, [], false);
+    const [score] = summary.groups["fresh batch"];
+    assert.deepEqual([score.bucket, score.lost], [undefined, undefined]);
+    assert.equal(summary.mustFindComplete, false);
+});
+
+function gitFixture(t, { withDirectories = false, extraFiles = {} } = {}) {
     const root = mkdtempSync(join(tmpdir(), "aspnetcore-review-checkout-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const donor = join(root, "donor");
@@ -252,6 +285,9 @@ function gitFixture(t, { withDirectories = false } = {}) {
         mkdirSync(join(donor, "tests"));
         writeFileSync(join(donor, "tests", "HeadTests.txt"), "head fixture\n");
     }
+    for (const [path, content] of Object.entries(extraFiles)) {
+        writeFileSync(join(donor, path), content);
+    }
     const head = commit("candidate head", true);
     git("switch", "-q", "main");
     if (withDirectories) {
@@ -269,12 +305,43 @@ test("the prepared checkout reads the head, target base, and merge base independ
     writeFileSync(join(directory, "example.txt"), "local change\n");
     assert.match(readCheckout(directory, pins, { operation: "diff" }), /^\+candidate head$/m);
     assert.match(readCheckout(directory, pins, { operation: "files" }), /^D\s+removed\.txt$/m);
-    assert.equal(readCheckout(directory, pins, { operation: "read", path: "example.txt" }).trim(), "candidate head");
-    assert.equal(readCheckout(directory, pins, { operation: "read", path: "example.txt", revision: "baseTip" }).trim(), "target base tip");
-    assert.equal(readCheckout(directory, pins, { operation: "read", path: "removed.txt", revision: "mergeBase" }).trim(), "old content");
-    assert.match(readCheckout(directory, pins, { operation: "search", query: "target base", revision: "baseTip" }), /:example\.txt:1:target base tip/);
+    assert.equal(readCheckout(directory, pins, { operation: "read", path: "example.txt" }).trim(), "1: candidate head");
+    assert.equal(readCheckout(directory, pins, { operation: "read", path: "example.txt", revision: "baseTip" }).trim(), "1: target base tip");
+    assert.equal(readCheckout(directory, pins, { operation: "read", path: "removed.txt", revision: "mergeBase" }).trim(), "1: old content");
+    assert.equal(readCheckout(directory, pins, { operation: "search", query: "target base", revision: "baseTip" }).trim(), "example.txt:1:target base tip");
     assert.throws(() => readCheckout(directory, pins, { operation: "read", path: "../outside" }), /repository-relative/);
     assert.throws(() => verifyCheckout(directory, { ...pins, head: pins.baseTip }), /Checkout HEAD differs/);
+});
+
+test("the Git tool pages numbered reads and raw diffs and bounds search output", t => {
+    const { root, donor, pins } = gitFixture(t, { extraFiles: {
+        "anchors.txt": "first\nbefore\nNeedle here\nafter\nlast\n",
+        "large.txt": `${"match\n".repeat(205)}${`line ${"x".repeat(260)}\n`.repeat(100)}`,
+    } });
+    const directory = join(root, "workspace");
+    prepareCheckout(createObjectCache(root, donor), directory, pins, { fetchMissing: false });
+    const git = args => readCheckout(directory, pins, args);
+    assert.equal(git({ operation: "read", path: "anchors.txt", startLine: 2, endLine: 4 }).trim(),
+        "2: before\n3: Needle here\n4: after");
+    assert.throws(() => git({ operation: "read", path: "anchors.txt", startLine: 4, endLine: 2 }), /line range/i);
+    const context = git({ operation: "search", path: "anchors.txt", query: "needle", ignoreCase: true });
+    assert.equal(context.trim(), "anchors.txt-1-first\nanchors.txt-2-before\nanchors.txt:3:Needle here\nanchors.txt-4-after\nanchors.txt-5-last");
+    assert.throws(() => git({ operation: "search", path: "missing", query: "needle" }), /path does not exist/i);
+    const search = git({ operation: "search", path: "large.txt", query: "match" });
+    assert.match(search, /5 more matches; narrow the path/);
+    assert.equal(search.trim().split("\n").filter(line => line.endsWith(":match")).length, 200);
+    const tail = git({ operation: "search", path: "large.txt", query: "match", startLine: 201 });
+    assert.equal(tail.trim().split("\n").filter(line => line.endsWith(":match")).length, 5);
+    assert.match(tail, /^large\.txt:201:match$/m);
+    for (const operation of ["read", "diff"]) {
+        const args = { operation, path: "large.txt", startLine: 201 };
+        const first = git(args);
+        assert.ok(Buffer.byteLength(first) < 20_000);
+        const nextLine = Number(/startLine: (\d+)/.exec(first)?.[1]);
+        assert.ok(nextLine > args.startLine);
+        const second = git({ ...args, startLine: nextLine, endLine: nextLine });
+        assert.match(second, operation === "read" ? new RegExp(`^${nextLine}: line x`) : /^\+line x/);
+    }
 });
 
 test("the Git tool lists root and nested entries from the selected frozen revision", t => {
@@ -314,7 +381,7 @@ test("collect and score replay an interrupted run and report the unmet quick che
     const skill = join(runDir, "skills", "code-review", "SKILL.md");
     mkdirSync(join(runDir, "skills", "code-review"), { recursive: true });
     writeFileSync(skill, readFileSync(new URL("../../../.github/skills/code-review/SKILL.md", import.meta.url)));
-    write(join(runDir, "plan.json"), { selection, groups, profileHash: sha(JSON.stringify(profile)),
+    write(join(runDir, "plan.json"), { selection, groups, profile, profileHash: sha(JSON.stringify(profile)),
         corpusHash: sha(hashFile("./cases.json") + hashFile("./baseline.json")), skillSha256: sha(readFileSync(skill)) });
 
     const workspacePath = join(runDir, "checkouts", "case-04");
@@ -336,12 +403,15 @@ test("collect and score replay an interrupted run and report the unmet quick che
             metrics: { tokenUsage: { cost: { unit: "nano-aiu", amount: 123 } } } },
     });
 
+    const currentWorkflow = join(fixtureWorkflow, "pull-request-review.md");
+    writeFileSync(currentWorkflow, workflow.replace("## Invoke the skill and read the pull request", "## Renamed hosted section"));
     for (const command of ["collect", "score", "collect", "score"]) {
         const result = spawnSync(process.execPath, [join(fixtureHarness, "run.mjs"), command, runDir],
             { encoding: "utf8" });
         assert.equal(result.status, 0, result.stderr);
         if (command === "score") {
             assert.ok(result.stdout.includes(`${finding.claim}\n${finding.body}`));
+            assert.match(result.stdout, /Must-find review coverage is incomplete/);
         }
     }
     const summary = JSON.parse(readFileSync(join(runDir, "summary.json"), "utf8"));
@@ -352,6 +422,21 @@ test("collect and score replay an interrupted run and report the unmet quick che
         [{ findings: 1 }, { error: 1 }]);
     assert.equal(summary.controlFindings, 1);
     assert.equal(summary.reviewNanoAiu, 123);
+    assert.equal(summary.mustFindComplete, false);
+
+    const planFile = join(runDir, "plan.json");
+    const { profile: _, ...legacyPlan } = JSON.parse(readFileSync(planFile, "utf8"));
+    const { model, cliVersion, tools, timeout, prompt } = profile;
+    legacyPlan.profileHash = sha(JSON.stringify({ model, cliVersion, tools, timeout, prompt }));
+    mkdirSync(join(runDir, "spec"));
+    const spec = reviewSpec(groups[0], fixtureCases[0], profile);
+    write(join(runDir, "spec", `${fixtureCases[0].id}.vally.yaml`), spec);
+    write(planFile, legacyPlan);
+    assert.equal(spawnSync(process.execPath, [join(fixtureHarness, "run.mjs"), "collect", runDir]).status, 0);
+    write(planFile, { ...legacyPlan, profile: { ...profile, timeout: "1s" } });
+    const altered = spawnSync(process.execPath, [join(fixtureHarness, "run.mjs"), "score", runDir], { encoding: "utf8" });
+    assert.notEqual(altered.status, 0);
+    assert.match(altered.stderr, /Prepared review profile changed/);
 });
 
 test("a reviewer must load the skill successfully and use only read tools", () => {
@@ -373,4 +458,61 @@ test("the catch judge must return valid finding positions for the assigned revie
     assert.deepEqual(parseMatches('{"reviewId":"review","matches":[[1],[]]}', packet), [[1], []]);
     assert.throws(() => parseMatches('{"reviewId":"review","matches":[[2],[]]}', packet));
     assert.throws(() => parseMatches('{"reviewId":"other","matches":[[1],[]]}', packet));
+});
+
+test("judge keeps later receipts when a reply is malformed and retries only missing receipts", async t => {
+    const root = mkdtempSync(join(tmpdir(), "aspnetcore-review-judge-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    for (const name of ["catch-judge.mjs", "results.mjs", "rubric-matcher.txt"]) {
+        cpSync(new URL(name, import.meta.url), join(root, name));
+    }
+    const run = join(root, "run");
+    mkdirSync(run);
+    writeFileSync(join(root, "readonly-executor.mjs"), `
+        import { existsSync, writeFileSync } from "node:fs";
+        import { join } from "node:path";
+        export class ReadonlyClient {
+            constructor(env) { this.home = env.COPILOT_HOME; }
+            async start() {}
+            async stop() {}
+            async createSession({ workingDirectory }) {
+                const sessionId = workingDirectory.split(/[\\\\/]/).at(-1);
+                return {
+                    sessionId,
+                    sendAndWait: async prompt => {
+                        const { reviewId, findings } = JSON.parse(prompt.slice(prompt.lastIndexOf("\\n") + 1));
+                        const marker = join(this.home, "failed-once");
+                        if (findings[0].text.includes("Fail once") && !existsSync(marker)) {
+                            writeFileSync(marker, "");
+                            return { data: { content: "not JSON" } };
+                        }
+                        return { data: { content: JSON.stringify({ reviewId, matches: [[1]] }) } };
+                    },
+                    disconnect: async () => {
+                        writeFileSync(join(workingDirectory, "events.jsonl"), [
+                            { type: "session.start", data: { sessionId } },
+                            { type: "session.shutdown", data: { totalNanoAiu: 123 } },
+                        ].map(event => JSON.stringify(event)).join("\\n"));
+                    },
+                };
+            }
+        }
+    `);
+    const ids = ["case-01", "case-03"];
+    const profile = { model: "fixture", cliVersion: "1.2.3" };
+    writeFileSync(join(run, "trials.json"), JSON.stringify({ ...profile, trials: ids.map((caseId, i) => ({
+        id: `${caseId}/1`, caseId, status: "findings", findings: [{ ...finding, claim: i ? finding.claim : "Fail once" }],
+    })) }));
+    const { judge } = await import(pathToFileURL(join(root, "catch-judge.mjs")));
+    const read = () => JSON.parse(readFileSync(join(run, "judgments.json"), "utf8"));
+    assert.equal(await judge(run, cases, baseline, profile), 1);
+    assert.deepEqual(read().receipts.map(receipt => receipt.id), ["case-03/1"]);
+    assert.equal(read().judgeNanoAiu, 246);
+    assert.equal(await judge(run, cases, baseline, profile), 0);
+    assert.deepEqual(read().receipts.map(receipt => receipt.id), ["case-03/1", "case-01/1"]);
+    assert.equal(read().judgeNanoAiu, 369);
+    const jsonl = readFileSync(join(run, "catch-receipts.jsonl"), "utf8").trim().split(/\r?\n/);
+    assert.equal(jsonl.length, 2);
+    const [failure] = readFileSync(join(run, "judge-errors.jsonl"), "utf8").trim().split(/\r?\n/).map(JSON.parse);
+    assert.equal(failure.id, "case-01/1");
 });

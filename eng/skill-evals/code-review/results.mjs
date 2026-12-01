@@ -115,6 +115,9 @@ export function scoreTrials(cases, baseline, trials, receipts, quick) {
         score.trials++;
         score.statuses[trial.status] = (score.statuses[trial.status] ?? 0) + 1;
         if (!complete(trial)) {
+            if (rubrics.length) {
+                score.unfinished = (score.unfinished ?? 0) + 1;
+            }
             continue;
         }
         const targets = rubricsFor(item, baseline);
@@ -150,7 +153,7 @@ export function scoreTrials(cases, baseline, trials, receipts, quick) {
         });
     }
     for (const score of scores.values()) {
-        if (score.kind === "must-find" && score.trials === 3 && !score.unjudged) {
+        if (score.kind === "must-find" && score.trials === 3 && !score.unjudged && !score.unfinished) {
             score.bucket = score.caught === 3 ? "always" : score.caught ? "sometimes" : "never";
             score.lost = baseline.catches[score.id] === baseline.mustFindTrials && score.caught <= 1;
         }
@@ -163,7 +166,8 @@ export function scoreTrials(cases, baseline, trials, receipts, quick) {
     const incompleteControls = new Set(trials.filter(trial => !byId.get(trial.caseId).rubrics.length && !complete(trial))
         .map(trial => trial.caseId));
     const controlsComplete = incompleteControls.size === 0;
-    const result = { groups, controlFindings, newControlFindings, mustNotRaisePassed, controlsComplete, unjudgedTrials };
+    const mustFindComplete = [...scores.values()].every(score => score.kind !== "must-find" || (!score.unfinished && !score.unjudged));
+    const result = { groups, controlFindings, newControlFindings, mustNotRaisePassed, controlsComplete, mustFindComplete, unjudgedTrials };
     if (quick) {
         const catches = [...scores.values()].filter(score => score.caught > 0).length;
         const historicallyComplete = controls.filter(score => complete(baseline.controls[score.id]));

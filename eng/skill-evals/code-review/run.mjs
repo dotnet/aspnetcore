@@ -15,12 +15,12 @@ const load = path => JSON.parse(readFileSync(path, "utf8"));
 const save = (path, data) => writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`, { flag: "wx" });
 const jsonLines = path => readFileSync(path, "utf8").trim().split(/\r?\n/).map(line => JSON.parse(line));
 const sha = path => createHash("sha256").update(readFileSync(path)).digest("hex");
+const profileHash = profile => createHash("sha256").update(JSON.stringify(profile)).digest("hex");
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-const profile = reviewProfile(readFileSync(join(repo, ".github/workflows/pull-request-review.md"), "utf8"));
-const profileHash = createHash("sha256").update(JSON.stringify(profile)).digest("hex");
+const currentProfile = () => reviewProfile(readFileSync(join(repo, ".github/workflows/pull-request-review.md"), "utf8"));
 const [command, requestedDir, ...selection] = process.argv.slice(2);
 if (command === "cli-version") {
-    console.log(profile.cliVersion);
+    console.log(currentProfile().cliVersion);
     process.exit(0);
 }
 assert.ok(["prepare", "review", "collect", "judge", "score"].includes(command) && requestedDir,
@@ -48,7 +48,25 @@ const corpusHash = createHash("sha256").update(sha(casePath)).update(sha(baselin
 
 const plannedCases = groups => groups.flatMap(group => group.ids.map(id => ({ group, item: byId.get(id) })));
 
+function preparedProfile(plan) {
+    let profile = plan.profile;
+    if (profile === undefined) {
+        // Earlier plans stored the hash and the same profile fields in each per-case spec.
+        const spec = load(specPath(plan.groups[0].ids[0]));
+        profile = {
+            model: spec.defaults.model,
+            cliVersion: spec.agent_environment.env.REVIEW_EXPECTED_CLI_VERSION,
+            tools: spec.agent_environment.env.REVIEW_TOOLS.split(","),
+            timeout: spec.defaults.timeout,
+            prompt: spec.stimuli[0].prompt,
+        };
+    }
+    assert.equal(profileHash(profile), plan.profileHash, "Prepared review profile changed");
+    return profile;
+}
+
 function prepare() {
+    const profile = currentProfile();
     const groups = reviewGroups(cases, baseline, selection);
     const donor = realpathSync(process.env.REVIEW_OBJECT_STORE || git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"));
     const fetchMissing = !process.env.REVIEW_OBJECT_STORE;
@@ -67,10 +85,10 @@ function prepare() {
         prepareCheckout(cache, join(workspaces, id), item, { fetchMissing });
         save(specPath(id), reviewSpec(group, item, profile));
     }
-    save(join(runDir, "plan.json"), { groups, selection, profileHash, corpusHash, skillSha256: sha(skill) });
+    save(join(runDir, "plan.json"), { groups, selection, profile, profileHash: profileHash(profile), corpusHash, skillSha256: sha(skill) });
 }
 
-function review(plan) {
+function review(plan, profile) {
     const tools = process.env.VALLY_TOOLS;
     assert.ok(tools && process.env.COPILOT_CLI_PATH, "Set VALLY_TOOLS and COPILOT_CLI_PATH");
     const output = join(runDir, "reviews");
@@ -101,7 +119,7 @@ function review(plan) {
     }
 }
 
-function collect(plan) {
+function collect(plan, profile) {
     const { cliVersion, model, tools: reviewTools } = profile;
     const output = join(runDir, "reviews");
     assert.ok(existsSync(output), "No saved reviewer output; run review before collect");
@@ -149,10 +167,9 @@ function score(plan) {
     const { trials, cliVersion, model, warnings } = load(join(runDir, "trials.json"));
     const path = join(runDir, "judgments.json");
     const partialPath = join(runDir, "catch-receipts.jsonl");
-    const { receipts, judgeNanoAiu } = existsSync(path) ? load(path) : {
-        receipts: existsSync(partialPath) ? jsonLines(partialPath) : [],
-        judgeNanoAiu: null,
-    };
+    const judgments = existsSync(path) ? load(path) : null;
+    const receipts = existsSync(partialPath) ? jsonLines(partialPath) : (judgments?.receipts ?? []);
+    const judgeNanoAiu = judgments?.receipts.length === receipts.length ? judgments.judgeNanoAiu : null;
     const metrics = scoreTrials(cases, baseline, trials, receipts, plan.selection[0] === "--quick");
     const reviewNanoAiu = trials.reduce((sum, trial) => sum + (trial.nanoAiu ?? 0), 0);
     const summary = { model, cliVersion, baseline: baseline.configuration, reviewNanoAiu, judgeNanoAiu, warnings, ...metrics };
@@ -161,6 +178,9 @@ function score(plan) {
         console.log(`${id} ${line === undefined ? file : `${file}:${line}`}\n${claim}\n${body}`);
     }
     console.log(`Recorded reviewer usage: ${reviewNanoAiu / 1e9} AI credits; judge usage: ${judgeNanoAiu === null ? "not recorded" : `${judgeNanoAiu / 1e9} AI credits`}`);
+    if (!summary.mustFindComplete) {
+        console.log("Must-find review coverage is incomplete; unfinished cases cannot establish a loss.");
+    }
     if (summary.quickGate) {
         const { passed, catches, pairedFindings, controlLimit, unpairedControls } = summary.quickGate;
         console.log(`Suggested quick check: ${passed ? "met" : "not met"} (${catches}/7 catches, ${pairedFindings}/${controlLimit} paired control findings)`);
@@ -182,17 +202,20 @@ if (command === "prepare") {
 } else {
     assert.equal(selection.length, 0);
     const plan = load(join(runDir, "plan.json"));
-    assert.equal(plan.profileHash, profileHash, "The /review profile changed after preparation; prepare a new run");
     assert.equal(plan.corpusHash, corpusHash, "The corpus changed after preparation; use the original checkout for this run");
     assert.deepEqual(plan.groups, reviewGroups(cases, baseline, plan.selection), "Prepared trial groups changed");
+    const profile = preparedProfile(plan);
     if (command === "review") {
-        review(plan);
+        assert.equal(plan.profileHash, profileHash(currentProfile()), "The /review profile changed after preparation; prepare a new run");
+        review(plan, profile);
     } else if (command === "collect") {
-        collect(plan);
+        collect(plan, profile);
     } else if (command === "judge") {
-        collect(plan);
+        collect(plan, profile);
         const { judge } = await import("./catch-judge.mjs");
-        await judge(runDir, cases, baseline, profile);
+        if (await judge(runDir, cases, baseline, profile)) {
+            process.exitCode = 1;
+        }
     } else {
         score(plan);
     }

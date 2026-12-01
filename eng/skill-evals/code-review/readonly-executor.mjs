@@ -31,6 +31,7 @@ export class ReadonlyClient extends CopilotClient {
             ...extra,
             availableTools: this.tools,
             enableConfigDiscovery: false,
+            skipCustomInstructions: true,
             requestExtensions: false,
         });
         try {
@@ -62,7 +63,10 @@ export class ReadonlyClient extends CopilotClient {
                         operation: { type: "string", enum: ["files", "diff", "list", "read", "search"] },
                         revision: { type: "string", enum: ["head", "baseTip", "mergeBase"] },
                         path: { type: "string", description: "Repository-relative file path for read, optional directory path for list (defaults to the root), or optional path to narrow other operations." },
-                        query: { type: "string", description: "Literal string for search." },
+                        query: { type: "string", description: "Literal string for search; results include two context lines." },
+                        startLine: { type: "integer", minimum: 1, description: "First source, diff, or search output line to return (default: 1)." },
+                        endLine: { type: "integer", minimum: 1, description: "Last source, diff, or search output line to return, inclusive." },
+                        ignoreCase: { type: "boolean", description: "Make the literal search case-insensitive." },
                     },
                     required: ["operation"],
                     additionalProperties: false,

@@ -6,6 +6,8 @@ import { join } from "node:path";
 const publicRepo = "https://github.com/dotnet/aspnetcore.git";
 const oid = /^[0-9a-f]{40}$/;
 const outputLimit = 32 * 1024 * 1024;
+const pageLines = 200;
+const pageBytes = 16 * 1024 - 256;
 const gitNull = "/dev/null";
 const env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_"))),
@@ -59,7 +61,40 @@ export function prepareCheckout(cache, directory, item, { fetchMissing }) {
     verifyCheckout(directory, item);
 }
 
-export function readCheckout(directory, item, { operation, revision = "head", path, query }) {
+function splitLines(text) {
+    return text ? text.replace(/\r?\n$/, "").split(/\r?\n/) : [];
+}
+
+function boundedLines(lines, startLine, endLine, format) {
+    let remainingBytes = pageBytes;
+    let index = startLine - 1;
+    const page = [];
+    for (; index < Math.min(endLine, lines.length) && page.length < pageLines; index++) {
+        const line = format(lines[index], index + 1);
+        const bytes = Buffer.byteLength(line) + 1;
+        if (bytes > remainingBytes) {
+            if (!page.length) {
+                page.push(`${Buffer.from(line).subarray(0, pageBytes - 24).toString("utf8")} [line truncated]`);
+                index++;
+            }
+            break;
+        }
+        page.push(line);
+        remainingBytes -= bytes;
+    }
+    return { text: page.length ? `${page.join("\n")}\n` : "", nextLine: index + 1 };
+}
+
+function linePage(output, startLine, endLine, numbered) {
+    const lines = splitLines(output);
+    if (startLine > lines.length && (lines.length > 0 || startLine > 1)) {
+        return `No output at startLine: ${startLine}; ${lines.length} lines available.`;
+    }
+    const { text, nextLine } = boundedLines(lines, startLine, endLine, (line, number) => numbered ? `${number}: ${line}` : line);
+    return nextLine <= Math.min(endLine, lines.length) ? `${text}[Next page: startLine: ${nextLine}]\n` : text;
+}
+
+export function readCheckout(directory, item, { operation, revision = "head", path, query, startLine, endLine, ignoreCase }) {
     const pins = pinsOf(item);
     assert.ok(Object.hasOwn(pins, revision), "Revision must be head, baseTip, or mergeBase");
     if (path !== undefined) {
@@ -67,13 +102,20 @@ export function readCheckout(directory, item, { operation, revision = "head", pa
             path.split("/").every(part => part && part !== "." && part !== ".."), "Expected a repository-relative Git path");
     }
     const literalPath = path === undefined ? [] : [`:(literal)${path}`];
+    if (["diff", "read", "search"].includes(operation)) {
+        startLine ??= 1;
+        endLine ??= Number.MAX_SAFE_INTEGER;
+        assert.ok(Number.isSafeInteger(startLine) && startLine > 0 && Number.isSafeInteger(endLine) && endLine >= startLine,
+            "Expected a positive, inclusive line range");
+    }
     if (operation === "diff" || operation === "files") {
-        return git(directory, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative",
+        const output = git(directory, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative",
             ...(operation === "files" ? ["--name-status"] : []), pins.mergeBase, pins.head, "--", ...literalPath);
+        return operation === "diff" ? linePage(output, startLine, endLine, false) : output;
     }
     if (operation === "read") {
         assert.ok(path, "A file path is required");
-        return git(directory, "cat-file", "blob", `${pins[revision]}:${path}`);
+        return linePage(git(directory, "cat-file", "blob", `${pins[revision]}:${path}`), startLine, endLine, true);
     }
     if (operation === "list") {
         const tree = path === undefined ? pins[revision] : `${pins[revision]}:${path}`;
@@ -81,13 +123,46 @@ export function readCheckout(directory, item, { operation, revision = "head", pa
     }
     if (operation === "search") {
         assert.ok(typeof query === "string" && query.length && !/[\0\r\n]/.test(query), "A single-line literal search query is required");
-        const result = spawnSync("git", [...gitArgs, "grep", "--no-textconv", "-I", "-n", "-F", "-e", query,
+        assert.ok(ignoreCase === undefined || typeof ignoreCase === "boolean", "ignoreCase must be a boolean");
+        if (path !== undefined) {
+            const object = spawnSync("git", [...gitArgs, "cat-file", "-e", `${pins[revision]}:${path}`], { cwd: directory, env });
+            if (object.error) {
+                throw object.error;
+            }
+            assert.equal(object.status, 0, `Search path does not exist at ${revision}: ${path}`);
+        }
+        const result = spawnSync("git", [...gitArgs, "grep", "--no-textconv", "--no-color", "--no-heading",
+            "-I", "-z", "-n", "--column", "-C", "2", "-F", ...(ignoreCase ? ["-i"] : []), "-e", query,
             pins[revision], "--", ...literalPath], { cwd: directory, env, maxBuffer: outputLimit, encoding: "utf8" });
         if (result.error) {
+            if (result.error.code === "ENOBUFS") {
+                throw new Error("Too many search results; narrow the path or query", { cause: result.error });
+            }
             throw result.error;
         }
         assert.ok(result.status === 0 || (result.status === 1 && !result.stderr), result.stderr || "Git search failed");
-        return result.stdout || "No matches.";
+        if (result.status === 1) {
+            return "No matches.";
+        }
+        // With --column, only match lines have a column field; context lines do not.
+        const prefix = `${pins[revision]}:`;
+        const entries = [...result.stdout.matchAll(new RegExp(`^--\\r?\\n|^${prefix}([^\\0]+)\\0(\\d+)\\0(?:(\\d+)\\0)?([^\\n]*)\\n`, "gm"))]
+            .map(([record, file, line, column, content]) => ({
+                match: column !== undefined,
+                text: file === undefined ? record.trimEnd() :
+                    `${file.replaceAll("\n", "\\n")}${column ? ":" : "-"}${line}${column ? ":" : "-"}${content.replace(/\r$/, "")}`,
+            }));
+        if (startLine > entries.length) {
+            return `No search output at startLine: ${startLine}; ${entries.length} lines available.`;
+        }
+        const lastLine = Math.min(endLine, entries.length);
+        const { text, nextLine } = boundedLines(entries, startLine, lastLine, entry => entry.text);
+        if (nextLine > lastLine) {
+            return text;
+        }
+        const omitted = entries.slice(nextLine - 1, lastLine).filter(entry => entry.match).length;
+        const notice = omitted ? `${omitted} more matches` : "More context omitted";
+        return `${text}[${notice}; narrow the path or query, or use startLine: ${nextLine}]\n`;
     }
     throw new Error("Unknown Git review operation");
 }
