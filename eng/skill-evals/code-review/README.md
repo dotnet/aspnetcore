@@ -48,9 +48,12 @@ rejects changes to that setting until the difference is reviewed. Both use a
 checkout pinned to the PR head and compare the pinned
 merge base to that head. The eval loads the trusted review skill explicitly and
 uses a read-only Git tool instead of unrestricted shell access. It does not
-read PR descriptions or feedback, call subagents, or publish to GitHub. It
-disables automatic custom instructions. The reviewer reads case-specific
-instructions explicitly from the frozen Git revisions.
+read PR descriptions or feedback, call subagents, or publish to GitHub.
+Before the CLI starts, hosted `/review` restores `.github` and the root
+`AGENTS.md` from the base snapshot or removes them if absent from the base.
+The eval does not stage that snapshot: it disables automatic custom
+instructions and reads case-specific instructions explicitly from the frozen
+Git revisions.
 
 Select explicit case IDs to check the setup or score a fresh batch. Each
 selected case gets one trial:
@@ -89,13 +92,14 @@ loading and no subagents. Treat archived code as evidence only; never execute it
 
 `collect` reads the saved Vally results and native traces without spending
 credits. It writes one row per planned trial to `trials.json`, including
-blocked, incomplete, malformed, missing, or invalid results. These are misses
-for must-find cases and not clean results for controls. A failed trial does
-not erase the rest of the run. Collect even if `review` exits nonzero.
+blocked, incomplete, malformed, missing, or invalid results. These count as
+neither confirmed misses nor clean control results. A failed trial does not
+erase the rest of the run. Collect even if `review` exits nonzero.
 
-`judge` is paid only when findings need semantic matching. The no-tools
-matcher sees one review's findings and the corresponding rubrics, not the
-source or case ID. Its matches are a triage signal, not a source verdict.
+`judge` is paid only when findings need semantic matching. The version 1 judge
+sees only one review's findings and the corresponding rubrics, not the
+source or case ID. It measures catches, not precision: it cannot tell whether
+an unmatched finding is valid, wrong, or noise.
 If a judge trial fails, rerun `judge` in the same directory to retry only
 trials with missing receipts.
 `score` is free. It uses `trials.json` and saved judge receipts to write
@@ -121,9 +125,9 @@ it does not count as clean. Run A was blocked on `case-05`, so the runner
 reports it separately and excludes it from both compared totals. The rule
 shipping bar is stricter: no new control findings. Read any unpaired control
 findings before shipping; compare them to the frozen source.
-Run A predates both the CLI update and the switch to checkout-based inputs.
-Differences are not evidence of a regression on their own. The suggested quick
-threshold does not set the score command's exit status.
+Run A used CLI 1.0.80 and code-only inputs. It is a historical reference, not
+a baseline for comparing changes to the current checkout-based reviewer. The
+quick check is advisory and does not set the score command's exit status.
 
 ```bash
 node "$runner" prepare "$scratch/quick" --quick
@@ -152,9 +156,8 @@ node "$runner" score "$scratch/full"
 A previously always-caught case is lost if it is caught in one or zero of
 three trials. One or two cases lower is noise on its own. Replay only the
 dropped case (`prepare <new-run-dir> --replay <case-id>`) before calling it a
-regression. Run A is a historical reference, not a same-configuration
-comparison. Record the skill hash, reviewer settings, and CLI pin for
-upgrade comparisons.
+regression. Record the skill hash, reviewer settings, and CLI pin for upgrade
+comparisons.
 
 ## Tune from production misses
 
