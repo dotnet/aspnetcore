@@ -157,9 +157,7 @@ public static class IdentityCookieAuthenticationBuilderExtensions
         return builder.Services.AddOptions<CookieAuthenticationOptions>(IdentityConstants.PasskeyScheme)
                 .Configure<IServiceProvider>((options, services) =>
                 {
-                    // Resolve lazily to avoid a dependency cycle through the options factory.
-                    var twoFactor = services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
-                        .Get(IdentityConstants.TwoFactorUserIdScheme);
+                    var twoFactor = CreateTwoFactorOptions(services);
                     options.ExpireTimeSpan = twoFactor.ExpireTimeSpan;
                     options.SlidingExpiration = twoFactor.SlidingExpiration;
                     options.TimeProvider ??= twoFactor.TimeProvider;
@@ -185,7 +183,31 @@ public static class IdentityCookieAuthenticationBuilderExtensions
                     }
                 });
     }
-     private sealed class PasskeyCookieBuilder(CookieBuilder twoFactorCookie) : CookieBuilder
+
+    // Replays only the two-factor scheme's own configuration. Reading the fully post-configured options
+    // would apply shared PostConfigureAll callbacks a second time when the passkey options are built.
+    private static CookieAuthenticationOptions CreateTwoFactorOptions(IServiceProvider services)
+    {
+        var name = IdentityConstants.TwoFactorUserIdScheme;
+        var options = new CookieAuthenticationOptions();
+        foreach (var configure in services.GetServices<IConfigureOptions<CookieAuthenticationOptions>>())
+        {
+            if (configure is IConfigureNamedOptions<CookieAuthenticationOptions> named)
+            {
+                named.Configure(name, options);
+            }
+        }
+        foreach (var postConfigure in services.GetServices<IPostConfigureOptions<CookieAuthenticationOptions>>())
+        {
+            if (postConfigure is PostConfigureOptions<CookieAuthenticationOptions> configured && configured.Name == name)
+            {
+                postConfigure.PostConfigure(name, options);
+            }
+        }
+        return options;
+    }
+
+    private sealed class PasskeyCookieBuilder(CookieBuilder twoFactorCookie) : CookieBuilder
     {
         public override CookieOptions Build(HttpContext context, DateTimeOffset expiresFrom)
         {

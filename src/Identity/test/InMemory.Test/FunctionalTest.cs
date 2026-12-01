@@ -436,6 +436,38 @@ public class FunctionalTest : LoggedTest
             .Single(element => element.Attribute("type").Value == "PasskeyState").Attribute("value").Value);
     }
 
+    [Fact]
+    public async Task PasskeyCookieAppliesSharedPostConfigureOnceInHostedCeremony()
+    {
+        var server = await CreateServer(services =>
+        {
+            services.AddSingleton<IPasskeyHandler<PocoUser>>(new TestPasskeyHandler());
+            // Not idempotent: running it twice on the same options yields "/me/me".
+            services.PostConfigureAll<CookieAuthenticationOptions>(options =>
+                options.Cookie.Path = (options.Cookie.Path ?? string.Empty) + "/me");
+        });
+
+        var transaction1 = await SendAsync(server, "http://example.com/createMe");
+        Assert.Equal(HttpStatusCode.OK, transaction1.Response.StatusCode);
+
+        var transaction2 = await SendAsync(server, "http://example.com/makePasskeyRequestOptions");
+        Assert.Equal(HttpStatusCode.OK, transaction2.Response.StatusCode);
+        Assert.StartsWith(IdentityConstants.PasskeyScheme + "=", transaction2.SetCookie);
+        Assert.Contains("path=/me;", transaction2.SetCookie + ";", StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("/me/me", transaction2.SetCookie, StringComparison.OrdinalIgnoreCase);
+
+        var jar = new CookieContainer();
+        jar.SetCookies(new Uri("http://example.com/"), transaction2.SetCookie);
+        var completionUri = new Uri("http://example.com/me/" + IdentityConstants.PasskeyScheme);
+        var cookieHeader = jar.GetCookieHeader(completionUri);
+        Assert.StartsWith(IdentityConstants.PasskeyScheme + "=", cookieHeader);
+
+        var transaction3 = await SendAsync(server, completionUri.ToString(), cookieHeader);
+        Assert.Equal(HttpStatusCode.OK, transaction3.Response.StatusCode);
+        Assert.Equal("test-assertion-state", transaction3.ResponseElement.Elements("extra")
+            .Single(element => element.Attribute("type").Value == "PasskeyState").Attribute("value").Value);
+    }
+
     [Theory]
     [InlineData(false, false, false, false)]
     [InlineData(false, false, false, true)]

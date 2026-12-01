@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Collections.Concurrent;
+using System.Net;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -618,6 +619,44 @@ public class IdentityOptionsTest
         using var nextScope = provider.CreateScope();
         var nextContext = new DefaultHttpContext { RequestServices = nextScope.ServiceProvider };
         nextContext.Request.Headers.Cookie = cookie.Split(';')[0];
+        var result = await nextContext.AuthenticateAsync(IdentityConstants.PasskeyScheme);
+        Assert.True(result.Succeeded);
+        Assert.Equal("assertion-state", result.Properties.Items["PasskeyState"]);
+    }
+
+    [Fact]
+    public async Task PasskeyCookieAppliesSharedPostConfigureOnce()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddIdentityCore<PocoUser>().AddSignInManager();
+        services.AddSingleton(Mock.Of<IUserStore<PocoUser>>());
+        var passkeyHandler = new Mock<IPasskeyHandler<PocoUser>>();
+        passkeyHandler.Setup(handler => handler.MakeRequestOptionsAsync(null, It.IsAny<HttpContext>()))
+            .ReturnsAsync(new PasskeyRequestOptionsResult { RequestOptionsJson = "{}", AssertionState = "assertion-state" });
+        services.AddSingleton(passkeyHandler.Object);
+        services.AddAuthentication().AddTwoFactorUserIdCookie().Configure(options => options.Cookie.Path = "/identity");
+        services.PostConfigureAll<CookieAuthenticationOptions>(options => options.Cookie.Path = "/prefix" + options.Cookie.Path);
+        using var provider = services.BuildServiceProvider();
+        var monitor = provider.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>();
+        Assert.Equal("/prefix/identity", monitor.Get(IdentityConstants.TwoFactorUserIdScheme).Cookie.Path);
+        Assert.Equal("/prefix/identity", monitor.Get(IdentityConstants.PasskeyScheme).Cookie.Path);
+
+        using var scope = provider.CreateScope();
+        var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        var signIn = scope.ServiceProvider.GetRequiredService<SignInManager<PocoUser>>();
+        signIn.Context = context;
+        Assert.Equal("{}", await signIn.MakePasskeyRequestOptionsAsync(null));
+        var setCookie = context.Response.Headers.SetCookie.ToString();
+        Assert.Contains("path=/prefix/identity", setCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("/prefix/prefix", setCookie, StringComparison.OrdinalIgnoreCase);
+
+        var jar = new CookieContainer();
+        var uri = new Uri("https://example.com/prefix/identity/complete");
+        jar.SetCookies(new Uri("https://example.com/prefix/identity/options"), setCookie);
+        using var nextScope = provider.CreateScope();
+        var nextContext = new DefaultHttpContext { RequestServices = nextScope.ServiceProvider };
+        nextContext.Request.Headers.Cookie = jar.GetCookieHeader(uri);
         var result = await nextContext.AuthenticateAsync(IdentityConstants.PasskeyScheme);
         Assert.True(result.Succeeded);
         Assert.Equal("assertion-state", result.Properties.Items["PasskeyState"]);
