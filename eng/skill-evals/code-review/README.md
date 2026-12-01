@@ -99,9 +99,9 @@ review.
 
 ## When to run each tier
 
-At about 26 credits per review, budget about 470 credits for the quick tier
-and 2,100 for the full tier. Actual cost varies. The 38-credit validation
-included a failed ingress attempt; it is not a per-review rate.
+Historical runs used about 26 credits per review. That suggests about 470
+credits for the quick tier and 2,100 for the full tier, but checkout-based
+review costs have not been measured.
 
 **Quick:** Use for a rule edit or CLI bump. Run the seven always-caught cases
 from [`baseline.json`](baseline.json) and all 11 controls, one trial each.

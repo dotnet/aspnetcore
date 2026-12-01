@@ -44,7 +44,9 @@ export function validateCohort(cases) {
         for (const key of ["head", "baseTip", "mergeBase"]) {
             assert.match(item[key], shaPattern);
         }
-        assert.match(item.diffSha256, digestPattern);
+        if (item.diffSha256 !== undefined) {
+            assert.match(item.diffSha256, digestPattern);
+        }
         assert.ok(Array.isArray(item.rubrics) && item.rubrics.every(nonempty));
         if (item.rubrics.length || item.fixCommit !== undefined) {
             assert.match(item.fixCommit, shaPattern, `Invalid or missing fix commit for ${item.id}`);
@@ -83,7 +85,7 @@ function parseFindings(json, status) {
     for (const { path, line, severity, confidence, claim, body, summaryOnly } of findings) {
         assert.ok(nonempty(path) && !/^(?:[/\\]|[A-Za-z]:)|(?:^|[/\\])\.\.(?:[/\\]|$)/.test(path));
         assert.ok(summaryOnly === undefined || typeof summaryOnly === "boolean");
-        assert.ok(line === undefined && summaryOnly === true || Number.isInteger(line) && line > 0);
+        assert.ok((line === undefined && summaryOnly === true) || (Number.isInteger(line) && line > 0));
         assert.ok(["verified", "question"].includes(confidence));
         assert.ok([severity, claim, body].every(nonempty));
     }

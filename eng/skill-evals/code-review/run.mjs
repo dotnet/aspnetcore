@@ -158,7 +158,7 @@ function score(plan) {
     const summary = { model, cliVersion, baseline: baseline.configuration, reviewNanoAiu, judgeNanoAiu, warnings, ...metrics };
     writeFileSync(join(runDir, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
     for (const { id, path: file, line, claim, body } of summary.newControlFindings) {
-        console.log(`${id} ${file}:${line}\n${claim}\n${body}`);
+        console.log(`${id} ${line === undefined ? file : `${file}:${line}`}\n${claim}\n${body}`);
     }
     console.log(`Recorded reviewer usage: ${reviewNanoAiu / 1e9} AI credits; judge usage: ${judgeNanoAiu === null ? "not recorded" : `${judgeNanoAiu / 1e9} AI credits`}`);
     if (summary.quickGate) {

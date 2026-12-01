@@ -129,7 +129,7 @@ test("saved Vally output preserves completed trials alongside failed and missing
     assert.deepEqual(trials.map(trial => trial.status),
         ["findings", "blocked", "incomplete", "malformed", "error", "error", "no-findings", "error", "error"]);
     assert.deepEqual(trials[0].findings, [finding]);
-    assert.equal(trials[1].reason, "No bundle");
+    assert.equal(trials[1].reason, "Missing pinned commit");
     assert.equal(trials[2].reason, "Could not finish");
     for (const [index, reason] of [[4, "Vally trial status"], [5, "Missing Vally trial"], [7, "Duplicate Vally trial"], [8, "Missing native trace"]]) {
         assert.ok(trials[index].reason.includes(reason));
@@ -237,6 +237,7 @@ function gitFixture(t) {
     mkdirSync(donor);
     const git = (...args) => execFileSync("git", args, { cwd: donor, encoding: "utf8" }).trim();
     git("init", "--quiet", "--initial-branch=main");
+    git("config", "core.autocrlf", "false");
     const commit = (contents, removed) => {
         writeFileSync(join(donor, "example.txt"), `${contents}\n`);
         if (removed) rmSync(join(donor, "removed.txt"));
@@ -268,14 +269,14 @@ test("the prepared checkout reads the head, target base, and merge base independ
     assert.throws(() => verifyCheckout(directory, { ...pins, head: pins.baseTip }), /Checkout HEAD differs/);
 });
 
-test("collect and score replay an interrupted review without starting Vally or a judge", t => {
+test("collect and score replay an interrupted run and report the unmet quick check without failing", t => {
     const { root, donor, pins } = gitFixture(t);
     const runDir = join(root, "run");
     mkdirSync(runDir);
     const sha = value => createHash("sha256").update(value).digest("hex");
     const write = (path, data) => writeFileSync(path, `${JSON.stringify(data)}\n`);
     const profile = reviewProfile(workflow);
-    const selection = ["case-04", "case-05"];
+    const selection = ["--quick"];
     const groups = reviewGroups(cases, baseline, selection);
     const [{ name }] = groups;
     const fixtureRepo = join(root, "runner");
@@ -323,7 +324,10 @@ test("collect and score replay an interrupted review without starting Vally or a
     }
     const summary = JSON.parse(readFileSync(join(runDir, "summary.json"), "utf8"));
     assert.equal(summary.controlsComplete, false);
-    assert.deepEqual(summary.groups["fresh batch"].map(item => item.statuses), [{ findings: 1 }, { error: 1 }]);
+    assert.equal(summary.quickGate.passed, false);
+    assert.equal(summary.groups["fresh batch"].length, 18);
+    assert.deepEqual(summary.groups["fresh batch"].filter(item => ["case-04", "case-05"].includes(item.id)).map(item => item.statuses),
+        [{ findings: 1 }, { error: 1 }]);
     assert.equal(summary.controlFindings, 1);
     assert.equal(summary.reviewNanoAiu, 123);
 });
