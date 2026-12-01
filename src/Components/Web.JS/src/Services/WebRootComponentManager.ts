@@ -5,7 +5,6 @@ import { ComponentDescriptor, ComponentMarker, descriptorToMarker, discoverServe
 import { isRendererAttached, registerRendererAttachedListener } from '../Rendering/WebRendererInteropMethods';
 import { WebRendererId } from '../Rendering/WebRendererId';
 import { DescriptorHandler } from '../Rendering/DomMerging/DomSync';
-import { disposeCircuit, hasStartedServer, isCircuitAvailable, startCircuit, startServer, updateServerRootComponents } from '../Boot.Server.Common';
 import { hasLoadedWebAssemblyPlatform, hasStartedLoadingWebAssemblyPlatform, hasStartedWebAssembly, isFirstUpdate, loadWebAssemblyPlatformIfNotStarted, resolveInitialUpdate, setWaitForRootComponents, startWebAssembly, updateWebAssemblyRootComponents, waitForBootConfigLoaded } from '../Boot.WebAssembly.Common';
 import { MonoConfig } from '@microsoft/dotnet-runtime';
 import { RootComponentManager } from './RootComponentManager';
@@ -14,6 +13,7 @@ import { isPageLoading } from './NavigationEnhancement';
 import { markAsInteractiveRootComponentElement, setClearContentOnRootComponentRerender, setShouldPreserveContentOnInteractiveComponentDisposal } from '../Rendering/BrowserRenderer';
 import { LogicalElement } from '../Rendering/LogicalElements';
 import { JSEventRegistry } from './JSEventRegistry';
+import { ServerRenderMode } from './ServerRenderMode';
 
 type RootComponentOperationBatch = {
   batchId: number;
@@ -62,7 +62,7 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
 
   private _isComponentRefreshPending = false;
 
-  private _circuitInactivityTimeoutId: any;
+  private readonly _serverRenderMode: ServerRenderMode;
 
   private _webAssemblyOptions: WebAssemblyServerOptions | undefined;
 
@@ -71,7 +71,14 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
   // by WebRootComponentManager are added and removed dynamically.
   public readonly initialComponents: never[] = [];
 
-  public constructor(private readonly _circuitInactivityTimeoutMs: number, private readonly _jsEventRegistry: JSEventRegistry) {
+  public constructor(circuitInactivityTimeoutMs: number, jsEventRegistry: JSEventRegistry) {
+    this._serverRenderMode = new ServerRenderMode(
+      this,
+      jsEventRegistry,
+      circuitInactivityTimeoutMs,
+      () => this.rendererHasExistingOrPendingComponents(WebRendererId.Server, 'server', 'auto'),
+    );
+
     // After a renderer attaches, we need to activate any components that were
     // previously skipped for interactivity.
     registerRendererAttachedListener(() => {
@@ -82,7 +89,7 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
   // Implements RootComponentManager.
   public onAfterRenderBatch(browserRendererId: number): void {
     if (browserRendererId === WebRendererId.Server) {
-      this.circuitMayHaveNoRootComponents();
+      this._serverRenderMode.checkForInactivity();
     }
   }
 
@@ -130,7 +137,7 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
   private unregisterComponent(component: RootComponentInfo) {
     this._seenDescriptors.delete(component.descriptor);
     this._rootComponentsBySsrComponentId.delete(component.ssrComponentId);
-    this.circuitMayHaveNoRootComponents();
+    this._serverRenderMode.checkForInactivity();
   }
 
   private async startLoadingWebAssemblyIfNotStarted(isAuto?: boolean) {
@@ -175,16 +182,6 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
     this.rootComponentsMayRequireRefresh();
   }
 
-  private startCircutIfNotStarted() {
-    if (!hasStartedServer()) {
-      return startServer(this, this._jsEventRegistry);
-    }
-
-    if (!isCircuitAvailable()) {
-      return startCircuit();
-    }
-  }
-
   private async startWebAssemblyIfNotStarted() {
     this.startLoadingWebAssemblyIfNotStarted();
 
@@ -211,29 +208,6 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
       this._isComponentRefreshPending = false;
       this.refreshRootComponents(this._rootComponentsBySsrComponentId.values(), discoverNewState);
     });
-  }
-
-  private circuitMayHaveNoRootComponents() {
-    const isCircuitInUse = this.rendererHasExistingOrPendingComponents(WebRendererId.Server, 'server', 'auto');
-    if (isCircuitInUse) {
-      // Clear the timeout because we know the circuit is in use.
-      clearTimeout(this._circuitInactivityTimeoutId);
-      this._circuitInactivityTimeoutId = undefined;
-      return;
-    }
-
-    if (this._circuitInactivityTimeoutId !== undefined) {
-      // A timeout is already present, so we shouldn't reset it.
-      return;
-    }
-
-    // Start a new timeout to dispose the circuit unless it starts getting used.
-    this._circuitInactivityTimeoutId = setTimeout(() => {
-      if (!this.rendererHasExistingOrPendingComponents(WebRendererId.Server, 'server', 'auto')) {
-        disposeCircuit();
-        this._circuitInactivityTimeoutId = undefined;
-      }
-    }, this._circuitInactivityTimeoutMs) as unknown as number;
   }
 
   private rendererHasComponents(rendererId: WebRendererId): boolean {
@@ -339,13 +313,13 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
       const batchJson = JSON.stringify(batch);
 
       if (rendererId === WebRendererId.Server) {
-        updateServerRootComponents(batchJson, serverState);
+        this._serverRenderMode.updateRootComponents(batchJson, serverState);
       } else {
         this.updateWebAssemblyRootComponents(batchJson, webAssemblyState);
       }
     }
 
-    this.circuitMayHaveNoRootComponents();
+    this._serverRenderMode.checkForInactivity();
   }
 
   private updateWebAssemblyRootComponents(operationsJson: string, webAssemblyState: string) {
@@ -360,7 +334,7 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
     const resolvedType = descriptor.type === 'auto' ? this.getAutoRenderMode() : descriptor.type;
     switch (resolvedType) {
       case 'server':
-        this.startCircutIfNotStarted();
+        this._serverRenderMode.startIfNeeded();
         return WebRendererId.Server;
       case 'webassembly':
         this.startWebAssemblyIfNotStarted();
