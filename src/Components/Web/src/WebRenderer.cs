@@ -21,6 +21,8 @@ public abstract class WebRenderer : Renderer
 {
     private readonly DotNetObjectReference<WebRendererInteropMethods> _interopMethodsReference;
     private readonly int _rendererId;
+    private readonly IJSInProcessRuntime? _inProcessRuntime;
+    private FrameworkJSModuleRegistry? _frameworkModules;
 
     /// <summary>
     /// Constructs an instance of <see cref="WebRenderer"/>.
@@ -43,6 +45,11 @@ public abstract class WebRenderer : Renderer
         // Supply a DotNetObjectReference to JS that it can use to call us back for events etc.
         jsComponentInterop.AttachToRenderer(this);
         var jsRuntime = serviceProvider.GetRequiredService<IJSRuntime>();
+        if (jsRuntime is IInternalWebJSInProcessRuntime and IJSInProcessRuntime inProcessRuntime)
+        {
+            _inProcessRuntime = inProcessRuntime;
+        }
+
         AttachWebRendererInterop(jsRuntime, jsonOptions, jsComponentInterop);
     }
 
@@ -74,6 +81,11 @@ public abstract class WebRenderer : Renderer
     protected internal int AddRootComponent([DynamicallyAccessedMembers(Component)] Type componentType, string domElementSelector)
     {
         var component = InstantiateComponent(componentType);
+        if (component is HeadOutlet headOutlet && _inProcessRuntime is not null)
+        {
+            headOutlet.FrameworkModules = _frameworkModules ??= new(_inProcessRuntime);
+        }
+
         var componentId = AssignRootComponentId(component);
         AttachRootComponentToBrowser(componentId, domElementSelector);
         return componentId;
@@ -97,7 +109,18 @@ public abstract class WebRenderer : Renderer
             _interopMethodsReference.Dispose();
         }
 
-        base.Dispose(disposing);
+        try
+        {
+            base.Dispose(disposing);
+        }
+        finally
+        {
+            // Renderer.Dispose dispatches back through this override when called off-dispatcher.
+            if (disposing && _frameworkModules is not null && Dispatcher.CheckAccess())
+            {
+                _frameworkModules.Dispose();
+            }
+        }
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026:Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code", Justification = "<Pending>")]
