@@ -78,6 +78,7 @@
 </div>
 
 <p id="status">@statusMessage</p>
+<p id="provider-request-count" data-value="@providerRequestCount">@providerRequestCount</p>
 
 @code {
     private sealed class Row
@@ -91,6 +92,7 @@
     private bool useVariableHeight;
     private bool useItemsProvider;
     private bool useProviderDelay;
+    private int providerRequestCount;
 
     private QuickGrid<Row> providerGrid = default!;
     private QuickGrid<Row> itemsGrid = default!;
@@ -142,6 +144,8 @@
 
     private async ValueTask<GridItemsProviderResult<Row>> GetItemsAsync(GridItemsProviderRequest<Row> request)
     {
+        providerRequestCount++;
+        await InvokeAsync(StateHasChanged);
         await Task.Yield();
         if (useProviderDelay)
         {
