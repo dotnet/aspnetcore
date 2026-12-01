@@ -277,12 +277,22 @@ safe-outputs:
                     continue;
                   }
                 }
-                const visible = line.replace(/<!--|-->|(?:(?!<!--|-->).)+/g, part => {
+                let visible = '';
+                const parts = line.split(/(<!--|-->|`+)/);
+                for (let index = 0; index < parts.length; index++) {
+                  const part = parts[index];
+                  if (!inComment && part.startsWith('`')) {
+                    const closing = parts.indexOf(part, index + 1);
+                    if (closing !== -1) {
+                      visible += parts.slice(index, closing + 1).join('');
+                      index = closing;
+                      continue;
+                    }
+                  }
                   if (part === '<!--') inComment = true;
                   else if (part === '-->' && inComment) inComment = false;
-                  else if (!inComment) return part;
-                  return '';
-                });
+                  else if (!inComment) visible += part;
+                }
                 if (details || /^[ \t]*<details\b/i.test(visible)) {
                   inSummary = false;
                   for (const tag of visible.matchAll(/<\/?details\b[^>]*>/gi)) {
