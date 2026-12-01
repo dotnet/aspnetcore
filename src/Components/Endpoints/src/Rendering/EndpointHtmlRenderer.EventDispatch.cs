@@ -146,7 +146,7 @@ internal partial class EndpointHtmlRenderer
         if (renderBatch.NamedEventChanges is { } changes)
         {
             ProcessNamedSubmitEventRemovals(changes);
-            ProcessNamedSubmitEventAdditions(changes);
+            ProcessNamedSubmitEventAdditions(changes, renderBatch.DisposedComponentIDs);
         }
     }
 
@@ -174,7 +174,7 @@ internal partial class EndpointHtmlRenderer
         }
     }
 
-    private void ProcessNamedSubmitEventAdditions(ArrayRange<NamedEventChange> changes)
+    private void ProcessNamedSubmitEventAdditions(ArrayRange<NamedEventChange> changes, ArrayRange<int> disposedComponentIds)
     {
         var changesCount = changes.Count;
         var changesArray = changes.Array;
@@ -182,7 +182,8 @@ internal partial class EndpointHtmlRenderer
         {
             ref var change = ref changesArray[i];
             if (change.ChangeType == NamedEventChangeType.Added
-                && string.Equals(change.EventType, "onsubmit", StringComparison.Ordinal))
+                && string.Equals(change.EventType, "onsubmit", StringComparison.Ordinal)
+                && !disposedComponentIds.Array.AsSpan(0, disposedComponentIds.Count).Contains(change.ComponentId))
             {
                 if (TryCreateScopeQualifiedEventName(change.ComponentId, change.AssignedName, out var scopeQualifiedName))
                 {

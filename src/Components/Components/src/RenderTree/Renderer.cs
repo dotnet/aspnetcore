@@ -368,19 +368,20 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
     {
         Dispatcher.AssertAccess();
 
+        QueueRootComponentForDisposal(componentId);
+        ProcessRenderQueue();
+    }
+
+    private void QueueRootComponentForDisposal(int componentId)
+    {
         // Asserts it's a root component
         _ = GetRequiredRootComponentState(componentId);
 
-        // This assumes there isn't currently a batch in progress, and will throw if there is.
-        // Currently there's no known scenario where we need to support calling RemoveRootComponentAsync
-        // during a batch, but if a scenario emerges we can add support.
         _batchBuilder.ComponentDisposalQueue.Enqueue(componentId);
         if (HotReload.HotReloadManager.IsSupported && HotReloadManager != null)
         {
             _rootComponentsLatestParameters?.Remove(componentId);
         }
-
-        ProcessRenderQueue();
     }
 
     /// <summary>
@@ -1107,7 +1108,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
     /// <summary>
     /// Validates pending section content for components whose output is ready to be sent.
     /// </summary>
-    /// <param name="shouldValidate">Selects components whose output is ready, including section outlets and their error boundaries.</param>
+    /// <param name="shouldValidate">Selects components whose output is ready, including section outlets, their projected content, and their error boundaries.</param>
     protected void ValidatePendingSections(Func<ComponentState, bool> shouldValidate)
     {
         Dispatcher.AssertAccess();
@@ -1118,6 +1119,35 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
             {
                 var state = _componentStateByComponent[outlet];
                 validationSource = state;
+                if (_isBatchInProgress)
+                {
+                    // Streaming output follows physical projection ancestry, not the provider's logical ancestry.
+                    for (var i = 0; i < _batchBuilder.UpdatedComponentDiffs.Count; i++)
+                    {
+                        if (_componentStateById.TryGetValue(_batchBuilder.UpdatedComponentDiffs.Buffer[i].ComponentId, out var updatedState)
+                            && shouldValidate(updatedState))
+                        {
+                            for (var candidate = state; candidate is not null; candidate = candidate.ParentComponentState)
+                            {
+                                if (candidate == updatedState)
+                                {
+                                    return true;
+                                }
+                            }
+
+                            for (var candidate = updatedState.ParentComponentState; candidate is not null; candidate = candidate.ParentComponentState)
+                            {
+                                if (candidate == state)
+                                {
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+
+                    return false;
+                }
+
                 if (shouldValidate(state))
                 {
                     return true;
@@ -1159,7 +1189,15 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
                 }
 
                 // Late initialization must not render more sections into a replacement error response.
-                RemoveRootComponent(validationSource.ComponentId);
+                if (_isBatchInProgress)
+                {
+                    QueueRootComponentForDisposal(validationSource.ComponentId);
+                    ProcessDisposalQueueInExistingBatch();
+                }
+                else
+                {
+                    RemoveRootComponent(validationSource.ComponentId);
+                }
             }
             throw;
         }
@@ -1261,7 +1299,10 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
 
     private void ProcessDisposalQueueInExistingBatch()
     {
-        _pendingDisposalTasks?.RemoveAll(static task => task.IsCompletedSuccessfully);
+        if (_batchBuilder.ComponentDisposalQueue.Count > 0)
+        {
+            _pendingDisposalTasks?.RemoveAll(static task => task.IsCompletedSuccessfully);
+        }
         List<Exception> exceptions = null;
         while (_batchBuilder.ComponentDisposalQueue.Count > 0)
         {

@@ -217,7 +217,7 @@ internal partial class EndpointHtmlRenderer : StaticHtmlRenderer, IComponentPrer
     {
         if (_streamingUpdatesWriter is not null)
         {
-            ValidatePendingSections(_ => true);
+            ValidatePendingSections(state => ((EndpointComponentState)state).StreamRendering);
         }
         else
         {

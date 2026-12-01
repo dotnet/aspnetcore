@@ -370,6 +370,60 @@ public class RazorComponentResultTest
     }
 
     [Fact]
+    public async Task StreamingSectionUpdate_UnhandledMismatchPreservesOriginalException()
+    {
+        var release = new TaskCompletionSource();
+        var context = GetTestHttpContext();
+        context.SetEndpoint(new Endpoint(_ => Task.CompletedTask, EndpointMetadataCollection.Empty, "unhandled-section"));
+        var body = new MemoryStream();
+        context.Response.Body = body;
+        var completion = new RazorComponentResult(typeof(UnhandledStreamingSectionHost), new { Release = release.Task }).ExecuteAsync(context);
+        await WaitForContentWrittenAsync(body);
+
+        release.SetResult();
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Contains("render mode", exception.Message);
+        Assert.DoesNotContain("Cannot start a batch", exception.Message);
+        Assert.Contains("type=\"error\"", GetStringContent(body));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StreamingSectionUpdate_NonStreamingOutputDefersTemporaryMismatch(bool projected)
+    {
+        var releaseMismatch = new TaskCompletionSource();
+        var releaseCompatible = new TaskCompletionSource();
+        var context = GetTestHttpContext();
+        context.SetEndpoint(new Endpoint(_ => Task.CompletedTask, EndpointMetadataCollection.Empty, "nonstreaming-section"));
+        var body = new MemoryStream();
+        context.Response.Body = body;
+        var completion = new RazorComponentResult(typeof(NonStreamingProviderReplacementHost), new
+        {
+            ReleaseMismatch = releaseMismatch.Task,
+            ReleaseCompatible = releaseCompatible.Task,
+            Projected = projected,
+        }).ExecuteAsync(context);
+        try
+        {
+            await WaitForContentWrittenAsync(body);
+            var renderer = context.RequestServices.GetRequiredService<EndpointHtmlRenderer>();
+            await renderer.Dispatcher.InvokeAsync(() => releaseMismatch.SetResult());
+            Assert.False(completion.IsCompleted);
+            Assert.False(releaseCompatible.Task.IsCompleted);
+            Assert.DoesNotContain("Post-flush mismatched content", GetStringContent(body));
+            Assert.DoesNotContain("type=\"error\"", GetStringContent(body));
+        }
+        finally
+        {
+            releaseMismatch.TrySetResult();
+            releaseCompatible.TrySetResult();
+            await completion.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        Assert.DoesNotContain("type=\"error\"", GetStringContent(body));
+    }
+
+    [Fact]
     public async Task StreamingSectionUpdate_ValidatesMismatchBeforeLaterCompatibleProvider()
     {
         var releaseMismatch = new TaskCompletionSource();
@@ -1166,11 +1220,87 @@ public class RazorComponentResultTest
     }
 
     [StreamRendering]
+    private sealed class UnhandledStreamingSectionHost : ComponentBase
+    {
+        [Parameter] public Task Release { get; set; }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<SectionOutlet>(0);
+            builder.AddComponentParameter(1, nameof(SectionOutlet.SectionName), "streamed-section");
+            builder.AddComponentRenderMode(RenderMode.InteractiveServer);
+            builder.CloseComponent();
+            builder.OpenComponent<GatedSectionProvider>(2);
+            builder.AddComponentParameter(3, nameof(GatedSectionProvider.Release), Release);
+            builder.AddComponentParameter(4, nameof(GatedSectionProvider.Content), "Unhandled mismatched content");
+            builder.CloseComponent();
+        }
+    }
+
+    private sealed class NonStreamingProviderReplacementHost : ComponentBase
+    {
+        [Parameter] public Task ReleaseMismatch { get; set; }
+        [Parameter] public Task ReleaseCompatible { get; set; }
+        [Parameter] public bool Projected { get; set; }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            if (Projected)
+            {
+                builder.OpenComponent<SectionOutlet>(0);
+                builder.AddComponentParameter(1, nameof(SectionOutlet.SectionName), "outer");
+                builder.CloseComponent();
+                builder.OpenComponent<SectionContent>(2);
+                builder.AddComponentParameter(3, nameof(SectionContent.SectionName), "outer");
+                builder.AddComponentParameter(4, nameof(SectionContent.ChildContent), (RenderFragment)AddOutlet);
+                builder.CloseComponent();
+            }
+            else
+            {
+                AddOutlet(builder);
+            }
+            builder.OpenComponent<GatedSectionProvider>(5);
+            builder.AddComponentParameter(6, nameof(GatedSectionProvider.Release), ReleaseMismatch);
+            builder.AddComponentParameter(7, nameof(GatedSectionProvider.Content), "Post-flush mismatched content");
+            builder.AddComponentParameter(8, nameof(GatedSectionProvider.NonStreamingContent), true);
+            builder.CloseComponent();
+            builder.OpenComponent<GatedSectionProvider>(9);
+            builder.AddComponentParameter(10, nameof(GatedSectionProvider.Release), ReleaseCompatible);
+            builder.AddComponentParameter(11, nameof(GatedSectionProvider.Content), "Compatible streamed content");
+            builder.AddComponentParameter(12, nameof(GatedSectionProvider.NonStreamingContent), true);
+            builder.AddComponentRenderMode(RenderMode.InteractiveServer);
+            builder.CloseComponent();
+        }
+
+        private static void AddOutlet(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<SectionOutlet>(0);
+            builder.AddComponentParameter(1, nameof(SectionOutlet.SectionName), "streamed-section");
+            builder.AddComponentRenderMode(RenderMode.InteractiveServer);
+            builder.CloseComponent();
+        }
+    }
+
+    private sealed class NamedSectionForm : ComponentBase
+    {
+        [Parameter] public string Content { get; set; }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenElement(0, "form");
+            builder.AddNamedEvent("onsubmit", "section-form");
+            builder.AddContent(1, Content);
+            builder.CloseElement();
+        }
+    }
+
+    [StreamRendering]
     private sealed class GatedSectionProvider : ComponentBase
     {
         private bool _loaded;
         [Parameter] public Task Release { get; set; }
         [Parameter] public string Content { get; set; }
+        [Parameter] public bool NonStreamingContent { get; set; }
 
         protected override async Task OnInitializedAsync()
         {
@@ -1182,11 +1312,38 @@ public class RazorComponentResultTest
         {
             if (_loaded)
             {
+                if (NonStreamingContent)
+                {
+                    builder.OpenComponent<NonStreamingSectionProvider>(0);
+                    builder.AddComponentParameter(1, nameof(NonStreamingSectionProvider.Content), Content);
+                    builder.CloseComponent();
+                    return;
+                }
+
                 builder.OpenComponent<SectionContent>(0);
                 builder.AddComponentParameter(1, nameof(SectionContent.SectionName), "streamed-section");
-                builder.AddComponentParameter(2, nameof(SectionContent.ChildContent), (RenderFragment)(content => content.AddContent(0, Content)));
+                builder.AddComponentParameter(2, nameof(SectionContent.ChildContent), (RenderFragment)(content =>
+                {
+                    content.OpenComponent<NamedSectionForm>(0);
+                    content.AddComponentParameter(1, nameof(NamedSectionForm.Content), Content);
+                    content.CloseComponent();
+                }));
                 builder.CloseComponent();
             }
+        }
+    }
+
+    [StreamRendering(false)]
+    private sealed class NonStreamingSectionProvider : ComponentBase
+    {
+        [Parameter] public string Content { get; set; }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<SectionContent>(0);
+            builder.AddComponentParameter(1, nameof(SectionContent.SectionName), "streamed-section");
+            builder.AddComponentParameter(2, nameof(SectionContent.ChildContent), (RenderFragment)(content => content.AddContent(0, Content)));
+            builder.CloseComponent();
         }
     }
 
