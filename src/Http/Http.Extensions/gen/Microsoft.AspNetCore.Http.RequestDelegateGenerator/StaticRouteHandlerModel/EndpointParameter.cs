@@ -43,7 +43,8 @@ internal class EndpointParameter
             attributeBuilder.AddRange(parameter.GetAttributes());
         }
 
-        var propertyInfo = $"typeof({property.ContainingType.ToDisplayString()})!.GetProperty({SymbolDisplay.FormatLiteral(property.Name, true)})!";
+        // A base type can declare another property with the same name, so look up only the declared property.
+        var propertyInfo = $"typeof({property.ContainingType.ToDisplayString()})!.GetProperty({SymbolDisplay.FormatLiteral(property.Name, true)}, BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)!";
         PropertyAsParameterInfoConstruction = parameter is not null
             ? $"new PropertyAsParameterInfo({(IsOptional ? "true" : "false")}, {propertyInfo}, {parameter.GetParameterInfoFromConstructorCode()})"
             : $"new PropertyAsParameterInfo({(IsOptional ? "true" : "false")}, {propertyInfo})";
@@ -500,7 +501,13 @@ internal class EndpointParameter
             var lookupTable = new Dictionary<ParameterLookupKey, IPropertySymbol>();
             foreach (var property in properties)
             {
-                lookupTable.Add(new ParameterLookupKey(property.Name, property.Type), property);
+                // The list starts with the most derived type, so a property whose name differs only by case
+                // from a property of a more derived type does not replace it.
+                var lookupKey = new ParameterLookupKey(property.Name, property.Type);
+                if (!lookupTable.ContainsKey(lookupKey))
+                {
+                    lookupTable.Add(lookupKey, property);
+                }
             }
 
             foreach (var parameter in parameters)
@@ -550,8 +557,21 @@ internal class EndpointParameter
         foreach (var currentType in type.GetThisAndBaseTypes())
         {
             var isBaseType = !SymbolEqualityComparer.Default.Equals(currentType, type);
-            foreach (var property in currentType.GetMembers().OfType<IPropertySymbol>())
+            foreach (var member in currentType.GetMembers())
             {
+                if (member is not IPropertySymbol property)
+                {
+                    // The object initializer resolves a name to the most derived member that the generated code can
+                    // see, so a field, method, event or nested type with that name hides an inherited property.
+                    if (member.CanBeReferencedByName
+                        && member.DeclaredAccessibility is not (Accessibility.Private or Accessibility.Protected or Accessibility.ProtectedAndInternal))
+                    {
+                        seenPropertyNames.Add(member.Name);
+                    }
+
+                    continue;
+                }
+
                 // As in Type.GetProperties(), a private property hides an inherited one only when the type itself
                 // declares it as an instance property.
                 if (property.DeclaredAccessibility == Accessibility.Private && (isBaseType || property.IsStatic))

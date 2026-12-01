@@ -933,6 +933,51 @@ public class ParameterListWithCaseVariantProperty : ParameterListCaseVariantBase
     public int Id { get; set; }
 }
 
+public class ParameterListWithCaseVariantPropertyConstructor : ParameterListCaseVariantBase
+{
+    public ParameterListWithCaseVariantPropertyConstructor(int id)
+    {
+        Id = id;
+    }
+
+    public int Id { get; }
+}
+
+public class ParameterListMemberHidingBase
+{
+    public int FieldHiddenValue { get; set; }
+
+    public int IncompatibleFieldHiddenValue { get; set; }
+
+    public int MethodHiddenValue { get; set; }
+}
+
+public class ParameterListWithMembersHidingBaseProperties : ParameterListMemberHidingBase
+{
+    public new int FieldHiddenValue;
+
+    public new string IncompatibleFieldHiddenValue;
+
+    public new int MethodHiddenValue() => 0;
+
+    public int Value { get; set; }
+}
+
+public class ParameterListDifferentTypeGrandparent
+{
+    public string Page { get; set; }
+}
+
+public class ParameterListDifferentTypeParent : ParameterListDifferentTypeGrandparent
+{
+    public new int Page { get; set; }
+}
+
+public class ParameterListWithDifferentTypeHiddenProperty : ParameterListDifferentTypeParent
+{
+    public int Value { get; set; }
+}
+
 public class ParameterListBindingAttributesBase
 {
     [FromQuery(Name = "customQuery")]
