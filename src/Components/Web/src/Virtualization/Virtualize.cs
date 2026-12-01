@@ -48,7 +48,9 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
 
     private IEnumerable<TItem>? _loadedItems;
 
-    private int _loadedItemCount;
+    private int? _loadedItemCount;
+
+    private bool _checkLoadedItemsAfterRender;
 
     private TItem? _previousFirstLoadedItem;
 
@@ -477,6 +479,16 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
             _lastRenderedAnchorMode = AnchorMode;
         }
 
+        if (_checkLoadedItemsAfterRender)
+        {
+            _checkLoadedItemsAfterRender = false;
+            if (!_loading && _lastRenderedPlaceholderCount > 0)
+            {
+                await RefreshDataCoreAsync(renderOnSuccess: true);
+                return;
+            }
+        }
+
         if (_pendingScrollToBottom && _jsInterop is not null)
         {
             _pendingScrollToBottom = false;
@@ -626,11 +638,11 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
             builder.CloseRegion();
         }
 
-        // Avoid enumerating lazy provider results just to count items outside the rendered window.
+        // A rendered prefix does not establish the full count of a lazy provider result.
         _loadedItemCount = _loadedItemsStartIndex == _itemsBefore
             ? _loadedItems is not null && _loadedItems.TryGetNonEnumeratedCount(out var loadedItemCount)
                 ? loadedItemCount
-                : _lastRenderedItemCount
+                : null
             : 0;
 
         _lastRenderedPlaceholderCount = Math.Max(0, lastItemIndex - _itemsBefore - _lastRenderedItemCount);
@@ -990,11 +1002,12 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
                 && _loadedItems != null
                 && _loadedItemsStartIndex == _itemsBefore
                 && _itemsBefore + visibleItemCapacity < _itemCount
-                && _loadedItemCount >= visibleItemCapacity;
+                && (_loadedItemCount is null || _loadedItemCount >= visibleItemCapacity);
             _skipNextDistributionRefresh = false;
 
             if (skipRefresh)
             {
+                _checkLoadedItemsAfterRender = _loadedItemCount is null;
                 StateHasChanged();
             }
             else
@@ -1022,6 +1035,7 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
         CancellationToken ownerCancellationToken,
         bool prefetchForPotentialPrepend = false)
     {
+        _checkLoadedItemsAfterRender = false;
         _refreshCts?.Cancel();
         CancellationTokenSource? refreshCts = null;
         CancellationToken cancellationToken;

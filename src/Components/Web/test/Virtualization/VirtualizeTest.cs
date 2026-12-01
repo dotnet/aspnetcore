@@ -157,7 +157,7 @@ public class VirtualizeTest
         Assert.Equal(0, requests[1].StartIndex);
         Assert.Equal(50, requests[1].Count);
         Assert.Equal(50, virtualize._lastRenderedItemCount);
-        Assert.Equal(Enumerable.Range(0, 50), renderedItems);
+        Assert.Equal(Enumerable.Range(0, 40).Concat(Enumerable.Range(0, 50)), renderedItems);
         Assert.Equal(templateInvocationCount, yieldedItemCount);
         Assert.Empty(renderer.HandledExceptions);
 
@@ -211,6 +211,58 @@ public class VirtualizeTest
         Assert.Single(requests);
         Assert.Equal(50, virtualize._lastRenderedItemCount);
         Assert.Equal(Enumerable.Range(0, 50), renderedItems);
+    }
+
+    [Fact]
+    public async Task Virtualize_ReusesLazyRetainedItemsWhenVisibleCapacityIncreases()
+    {
+        var requests = new List<ItemsProviderRequest>();
+        var renderedItems = new List<int>();
+        var yieldedItemCount = 0;
+
+        IEnumerable<int> GetItems(int startIndex)
+        {
+            foreach (var item in Enumerable.Range(startIndex, 100))
+            {
+                yieldedItemCount++;
+                yield return item;
+            }
+        }
+
+        ValueTask<ItemsProviderResult<int>> provider(ItemsProviderRequest request)
+        {
+            requests.Add(request);
+            return ValueTask.FromResult(new ItemsProviderResult<int>(GetItems(request.StartIndex), 1000));
+        }
+
+        var (virtualize, renderer) = await CreateRenderedVirtualize(
+            50f,
+            1000,
+            provider,
+            item => builder =>
+            {
+                renderedItems.Add(item);
+                builder.AddContent(0, item);
+            });
+        var callbacks = (IVirtualizeJsCallbacks)virtualize;
+
+        await renderer.Dispatcher.InvokeAsync(() =>
+            callbacks.OnBeforeSpacerVisible(0f, 0f, 500f, SpacerVisibilityReason.ViewportFill));
+
+        var request = Assert.Single(requests);
+        Assert.Equal(0, request.StartIndex);
+        Assert.Equal(40, request.Count);
+        Assert.Equal(Enumerable.Range(0, 40), renderedItems);
+        Assert.Equal(40, yieldedItemCount);
+
+        renderedItems.Clear();
+        await renderer.Dispatcher.InvokeAsync(() =>
+            callbacks.OnBeforeSpacerVisible(0f, 2000f, 1000f, SpacerVisibilityReason.ViewportFill));
+
+        Assert.Single(requests);
+        Assert.Equal(50, virtualize._lastRenderedItemCount);
+        Assert.Equal(Enumerable.Range(0, 50), renderedItems);
+        Assert.Equal(90, yieldedItemCount);
     }
 
     [Fact]
