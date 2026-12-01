@@ -109,6 +109,25 @@ test("the same PR can have separate cases at different commits", () => {
     assert.throws(() => validateCohort([{ ...original, fixCommit: undefined }, cases[1]]), /missing fix commit/);
 });
 
+test("held-out cases stay out of full but can be selected explicitly", () => {
+    const ids = cases.filter(item => item.label === "held-out").map(item => item.id);
+    assert.deepEqual(ids, ["case-37", "case-38", "case-39", "case-40", "case-41"]);
+    const original = cases.filter(item => item.label !== "held-out");
+    assert.deepEqual(reviewGroups(cases, ["--full"]), reviewGroups(original, ["--full"]));
+    assert.deepEqual(reviewGroups(cases, ids), [{ name: "code-review-sample", runs: 1, ids }]);
+});
+
+test("held-out cases need nonempty rubrics but not a fix pin", () => {
+    const original = cases.filter(item => item.label !== "held-out");
+    const item = cases.find(item => item.id === "case-37");
+    const validate = changes => validateCohort([...original, { ...item, ...changes }]);
+    validate({});
+    validate({ fixCommit: undefined });
+    assert.throws(() => validate({ fixCommit: "unverified" }), /Invalid or missing fix commit/);
+    assert.throws(() => validate({ rubrics: [] }), /requires at least one rubric/);
+    assert.throws(() => validate({ rubrics: [" "] }));
+});
+
 test("saved Vally output preserves completed trials alongside failed and missing trials", () => {
     const group = { name: "test", runs: 1, ids: cases.slice(0, 9).map(item => item.id) };
     const row = (stimulus, output, status = "success") => JSON.stringify({
@@ -216,6 +235,20 @@ test("scoring separates catches, unfinished trials, and forbidden claims", () =>
     const unfinished = scoreTrials([control], [unfinishedControl], []);
     assert.equal(unfinished.groups["added for a rule"][0].completed, 0);
     assert.deepEqual(unfinished.unfinishedTrials, [{ id: "case-99/1", status: "incomplete", reason: "Interrupted" }]);
+});
+
+test("explicit held-out trials have their own score group and require every rubric", () => {
+    const item = cases.find(item => item.id === "case-38");
+    const [{ ids: [caseId] }] = reviewGroups(cases, [item.id]);
+    const trial = { id: `${caseId}/1`, caseId, status: "findings", findings: [finding, finding, finding] };
+    const score = matches => scoreTrials(cases, [trial], [{ id: trial.id, matches }]);
+    const { groups } = score([[1], [2], [3]]);
+    assert.deepEqual(Object.keys(groups), ["fresh batch", "added for a rule", "held-out"]);
+    assert.deepEqual(groups["fresh batch"], []);
+    assert.deepEqual(groups["added for a rule"], []);
+    assert.deepEqual(groups["held-out"].map(({ id, caught }) => [id, caught]), [[caseId, 1]]);
+    assert.equal(score([[1], [2], []]).groups["held-out"][0].caught, 0);
+    assert.deepEqual(Object.keys(scoreTrials(cases, [], []).groups), ["fresh batch", "added for a rule"]);
 });
 
 function gitFixture(t, { withDirectories = false, baseFiles = {}, extraFiles = {} } = {}) {

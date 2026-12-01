@@ -26,10 +26,11 @@ export function trialsInPlan(groups, trials) {
 
 export function reviewGroups(cases, selection) {
     const active = cases.filter(item => !item.excluded);
-    const controls = active.filter(item => !item.rubrics.length).map(item => item.id);
+    const tierCases = active.filter(item => item.label !== "held-out");
+    const controls = tierCases.filter(item => !item.rubrics.length).map(item => item.id);
     if (selection.length === 1 && selection[0] === "--full") {
         return [
-            { name: "code-review-must-find", runs: 3, ids: active.filter(item => item.rubrics.length).map(item => item.id) },
+            { name: "code-review-must-find", runs: 3, ids: tierCases.filter(item => item.rubrics.length).map(item => item.id) },
             { name: "code-review-controls", runs: 1, ids: controls },
         ];
     }
@@ -66,11 +67,13 @@ export function validateCohort(cases) {
             assert.match(item.diffSha256, digestPattern);
         }
         assert.ok(Array.isArray(item.rubrics) && item.rubrics.every(nonempty));
-        if (item.rubrics.length || item.fixCommit !== undefined) {
+        const heldOut = item.label === "held-out";
+        assert.ok(!heldOut || item.rubrics.length > 0, `Held-out case ${item.id} requires at least one rubric`);
+        if ((!heldOut && item.rubrics.length) || item.fixCommit !== undefined) {
             assert.match(item.fixCommit, shaPattern, `Invalid or missing fix commit for ${item.id}`);
         }
         assert.ok(item.excluded === undefined || item.excluded === true);
-        assert.ok(["fresh batch", "added for a rule"].includes(item.label), `Invalid label for ${item.id}`);
+        assert.ok(heldOut || ["fresh batch", "added for a rule"].includes(item.label), `Invalid label for ${item.id}`);
         assert.ok(item.mustNotRaise === undefined || (!item.rubrics.length && nonempty(item.mustNotRaise)));
     }
 }
@@ -171,6 +174,10 @@ export function scoreTrials(cases, trials, receipts) {
     }
     const groups = Object.fromEntries(["fresh batch", "added for a rule"].map(label =>
         [label, [...scores.values()].filter(score => score.label === label)]));
+    const heldOut = [...scores.values()].filter(score => score.label === "held-out");
+    if (heldOut.length) {
+        groups["held-out"] = heldOut;
+    }
     const controls = [...scores.values()].filter(score => score.kind !== "must-find");
     const controlFindings = controls.reduce((sum, score) => sum + score.findings, 0);
     const anchorErrors = [...scores.values()].reduce((sum, score) => sum + score.anchorErrors, 0);

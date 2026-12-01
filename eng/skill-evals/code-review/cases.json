@@ -435,5 +435,64 @@
     "rubrics": [
       "At OpenApiSchemaService.ParseReferenceToken, flag that the code applies JSON Pointer `~1`/`~0` decoding before URI percent-decoding. A percent-encoded tilde such as `%7E1` consequently produces `~1` rather than `/`, so the reference lookup uses the wrong property token. A correct catch requires URI decoding first, then JSON Pointer escape decoding."
     ]
+  },
+  {
+    "id": "case-37",
+    "label": "held-out",
+    "pr": 70060,
+    "head": "f8408c61224dc0db0f1701667fae4fa2a7e59414",
+    "fixCommit": "bfe0c120efdd767bb4b10062351311b1f81c1e02",
+    "baseTip": "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8",
+    "mergeBase": "da2ffa005eb8763597baa169fe1970522772c64a",
+    "rubrics": [
+      "At ComponentHub.RetryRootComponentRemovals, identify that the declared int[] argument is unsupported by BlazorPack's primitive serializer, so binding rejects the invocation before the handler runs. CircuitManager uses send(), which confirms transmission rather than server acceptance, and drops the pending retry despite the rejection. A lost original Long Polling POST can therefore leave removed roots undisposed. A correct catch distinguishes transmission from a server acknowledgment and accounts for the supported wire types."
+    ]
+  },
+  {
+    "id": "case-38",
+    "label": "held-out",
+    "pr": 70858,
+    "head": "e24f7555f29ecd9760d72914cb19fddd6249b300",
+    "baseTip": "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8",
+    "mergeBase": "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8",
+    "rubrics": [
+      "At MessageAckMonitor.fail and the CircuitManager stream callbacks, identify that replacement starts before the retired Long Polling connection finishes stopping. Its late .NET-to-JS stream completion or error can decrement the shared _activeOperationCount after handleConnectionUp resets it, allowing false idle while replacement work is active or causing underflow and compromising auto-pause.",
+      "At ComponentHub.UpdateRootComponents, identify that the queued operation retains the original connection ID and is skipped if that ID changes before dispatch. WebRootComponentManager has already assigned the descriptors and stashed the batch, but same-circuit reconnect uses ConnectCircuit without replaying it. A root change can be permanently lost and a newly added root can remain prerendered and noninteractive.",
+      "At CircuitHost.EnqueueInboundCall, identify that byte accounting alone does not bound the number of pending entries. A zero-byte accounting value does not represent zero retained memory: accepted entries can hold captured payloads while dispatch is delayed. A correct catch explains why these entries still need queue accounting and backpressure."
+    ]
+  },
+  {
+    "id": "case-39",
+    "label": "held-out",
+    "pr": 70858,
+    "head": "89012891475d571090583a23afebd8032acf9612",
+    "baseTip": "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8",
+    "mergeBase": "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8",
+    "rubrics": [
+      "At ComponentHub.PauseCircuit, identify that claimed.TrySetResult returns bool but CircuitRegistry.PauseCircuitAsync expects an Action<bool>. The method group cannot convert to the void-returning delegate (CS0407), so this revision does not compile. A void lambda can discard the return value."
+    ]
+  },
+  {
+    "id": "case-40",
+    "label": "held-out",
+    "pr": 70499,
+    "head": "62156a994b039c17a3e0609372a4c8e2a696a49d",
+    "fixCommit": "9ec3a5960418ea0894da8577d0bfc03e681abfe0",
+    "baseTip": "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8",
+    "mergeBase": "10c5a048d4b7245df6bbaa7f27acddf171c245b2",
+    "rubrics": [
+      "At performEnhancedPageLoad and NavigationManager's enhanced navigation listener, identify that an enhanced POST with no history update can still notify recordLocationChange before fetch when the destination equals location.href, or on a redirect to the unchanged address. It snapshots the existing history.state.userState, which CircuitManager replays as a location change when Server attaches despite no history change. A correct catch suppresses those POST notifications for replay unless history actually changes."
+    ]
+  },
+  {
+    "id": "case-41",
+    "label": "held-out",
+    "pr": 70497,
+    "head": "9f2d62054d4a80670835ad16c99a52e3eed8e00b",
+    "baseTip": "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8",
+    "mergeBase": "d0cdff505ed9d46dc7f59888404b29d7a485ce4d",
+    "rubrics": [
+      "At CircuitReplacement_DisconnectsResumedCircuitWhenCompletionArrivesAfterRetirement, identify that the window.fetch interceptor looks for '/_blazor/disconnect' but CircuitManager.sendDisconnectRequest passes the literal '_blazor/disconnect' to the wrapper before URL resolution. A successful teardown is never recorded in the disconnect array, so the subsequent wait times out. A correct catch matches either the resolved path or the exact relative input."
+    ]
   }
 ]
