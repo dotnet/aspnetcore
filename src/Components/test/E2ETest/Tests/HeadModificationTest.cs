@@ -682,7 +682,10 @@ public class HeadModificationTest : ServerTestBase<HeadModificationTest.HeadModi
             window.__headScrollReset = null;
             window.scrollTo = function () {
               window.__headScrollOriginal.apply(window, arguments);
-              window.__headScrollReset = { behavior: getComputedStyle(document.documentElement).scrollBehavior };
+              window.__headScrollReset = {
+                cssBehavior: getComputedStyle(document.documentElement).scrollBehavior,
+                requestedBehavior: arguments[0]?.behavior ?? 'auto'
+              };
             };
             """);
         try
@@ -692,7 +695,8 @@ public class HeadModificationTest : ServerTestBase<HeadModificationTest.HeadModi
             Browser.Equal("incoming", () => Browser.Exists(By.Id("head-scroll-page")).Text);
             Browser.True(() => (bool)js.ExecuteScript("return window.__headScrollReset !== null;"));
             Assert.Single(Browser.FindElements(By.CssSelector("head link[href='head-swap-initial.css']")));
-            Assert.Equal("smooth", (string)js.ExecuteScript("return window.__headScrollReset.behavior;"));
+            Assert.Equal("smooth", (string)js.ExecuteScript("return window.__headScrollReset.cssBehavior;"));
+            Assert.Contains((string)js.ExecuteScript("return window.__headScrollReset.requestedBehavior;"), new[] { "auto", "smooth" });
         }
         finally
         {
