@@ -80,7 +80,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     this._logger = logger;
     this._eventRegistry = eventRegistry;
     this._renderQueue = new RenderQueue(this._logger);
-    this._dispatcher = DotNet.attachDispatcher(this);
+    this._dispatcher = DotNet.attachDispatcher(this, { Blazor });
   }
 
   public start(): Promise<boolean> {

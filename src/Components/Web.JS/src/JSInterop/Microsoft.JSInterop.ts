@@ -97,9 +97,10 @@ let nextJsObjectId = 1; // Start at 1 because zero is reserved for "window"
    * Creates a .NET call dispatcher to use for handling invocations between JavaScript and a .NET runtime.
    *
    * @param dotNetCallDispatcher An object that can dispatch calls from JavaScript to a .NET runtime.
+   * @param scopedRoots Optional named roots for qualified identifiers that would otherwise be resolved from window.
    */
-export function attachDispatcher(dotNetCallDispatcher: DotNetCallDispatcher): ICallDispatcher {
-  const result = new CallDispatcher(dotNetCallDispatcher);
+export function attachDispatcher(dotNetCallDispatcher: DotNetCallDispatcher, scopedRoots: Readonly<Record<string, object>> | undefined = undefined): ICallDispatcher {
+  const result = new CallDispatcher(dotNetCallDispatcher, scopedRoots);
   if (defaultCallDispatcher === undefined) {
     // This was the first dispatcher registered, so it becomes the default. This exists purely for
     // backwards compatibility.
@@ -392,6 +393,8 @@ export interface ICallDispatcher {
 }
 
 class CallDispatcher implements ICallDispatcher {
+  private readonly _scopedJSObject?: JSObject;
+
   private readonly _byteArraysToBeRevived = new Map<number, Uint8Array>();
 
   private readonly _pendingDotNetToJSStreams = new Map<number, PendingStream>();
@@ -400,8 +403,10 @@ class CallDispatcher implements ICallDispatcher {
 
   private _nextAsyncCallId = 1; // Start at 1 because zero signals "no response needed"
 
-  // eslint-disable-next-line no-empty-function
-  constructor(private readonly _dotNetCallDispatcher: DotNetCallDispatcher) {
+  constructor(private readonly _dotNetCallDispatcher: DotNetCallDispatcher, scopedRoots: Readonly<Record<string, object>> | undefined) {
+    if (scopedRoots) {
+      this._scopedJSObject = new JSObject(scopedRoots);
+    }
   }
 
   getDotNetCallDispatcher(): DotNetCallDispatcher {
@@ -452,8 +457,22 @@ class CallDispatcher implements ICallDispatcher {
     }
 
     const args = parseJsonWithRevivers(this, argsJson) ?? [];
-    const func = findJSFunction(identifier, targetInstanceId, callType);
+    const func = this.findInvocationHandler(identifier, targetInstanceId, callType);
     return func(...args);
+  }
+
+  private findInvocationHandler(identifier: string, targetInstanceId: number, callType: JSCallType): Function {
+    if (targetInstanceId === windowJSObjectId && this._scopedJSObject) {
+      const separatorIndex = identifier.indexOf('.');
+      if (separatorIndex !== -1) {
+        const rootName = identifier.slice(0, separatorIndex);
+        if (Object.prototype.hasOwnProperty.call(this._scopedJSObject.getWrappedObject(), rootName)) {
+          return this._scopedJSObject.resolveInvocationHandler(identifier, callType ?? JSCallType.FunctionCall);
+        }
+      }
+    }
+
+    return findJSFunction(identifier, targetInstanceId, callType);
   }
 
   endInvokeDotNetFromJS(asyncCallId: string, success: boolean, resultJsonOrExceptionMessage: string): void {

@@ -14,6 +14,31 @@ const dispatcher: DotNet.ICallDispatcher = DotNet.attachDispatcher(dotNetCallDis
 const getObjectReferenceId = (obj: any) => DotNet.createJSObjectReference(obj)[jsObjectId];
 
 describe("CallDispatcher", () => {
+    test("Scoped roots take precedence only for qualified window-targeted calls on that dispatcher", () => {
+        const root = {
+            nested: {
+                value: 17,
+                read() { return this.value; },
+            },
+        };
+        window["testScopedRoot"] = { nested: { read: () => 99, windowOnly: () => true } };
+
+        try {
+            const scopedDispatcher = DotNet.attachDispatcher(dotNetCallDispatcher, { testScopedRoot: root });
+            const invoke = (target: DotNet.ICallDispatcher, identifier: string, objectId = 0) =>
+                target.invokeJSFromDotNet(identifier, "[]", DotNet.JSCallResultType.Default, objectId, DotNet.JSCallType.FunctionCall);
+
+            expect(invoke(dispatcher, "testScopedRoot.nested.read")).toBe("99");
+            expect(invoke(scopedDispatcher, "testScopedRoot.nested.read")).toBe("17");
+            expect(invoke(scopedDispatcher, "testScopedRoot.nested.read", getObjectReferenceId({
+                testScopedRoot: { nested: { read: () => 42 } },
+            }))).toBe("42");
+            expect(() => invoke(scopedDispatcher, "testScopedRoot.nested.windowOnly")).toThrow("is not a function");
+        } finally {
+            delete window["testScopedRoot"];
+        }
+    });
+
     test("FunctionCall: Function with no arguments is invoked and returns value", () => {
         const testFunc = () => 1;
         const objectId = getObjectReferenceId({ testFunc });

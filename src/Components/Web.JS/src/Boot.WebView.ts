@@ -25,7 +25,7 @@ async function boot(): Promise<void> {
     beginInvokeDotNetFromJS: sendBeginInvokeDotNetFromJS,
     endInvokeJSFromDotNet: sendEndInvokeJSFromDotNet,
     sendByteArray: sendByteArray,
-  });
+  }, { Blazor });
 
   const jsInitializer = await fetchAndInvokeInitializers();
 
