@@ -55,13 +55,13 @@ export class ReadonlyClient extends CopilotClient {
         return {
             skillDirectories: [skillDir],
             tools: [defineTool("review_git", {
-                description: "Read frozen, tracked Git objects only. Use files for changed paths, diff for the merge-base-to-head patch, read for a file, or search for a literal string.",
+                description: "Read frozen, tracked Git objects only. Use files for changed paths, diff for the merge-base-to-head patch, list for directory entries, read for a file, or search for a literal string.",
                 parameters: {
                     type: "object",
                     properties: {
-                        operation: { type: "string", enum: ["files", "diff", "read", "search"] },
+                        operation: { type: "string", enum: ["files", "diff", "list", "read", "search"] },
                         revision: { type: "string", enum: ["head", "baseTip", "mergeBase"] },
-                        path: { type: "string", description: "Repository-relative path, required for read; otherwise optionally narrow the operation." },
+                        path: { type: "string", description: "Repository-relative file path for read, optional directory path for list (defaults to the root), or optional path to narrow other operations." },
                         query: { type: "string", description: "Literal string for search." },
                     },
                     required: ["operation"],

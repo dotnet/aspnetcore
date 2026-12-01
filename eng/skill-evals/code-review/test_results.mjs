@@ -230,7 +230,7 @@ test("scoring separates labels, reports loss after three trials, and gates any f
     assert.equal(partial.controlFindings, 2);
 });
 
-function gitFixture(t) {
+function gitFixture(t, { withDirectories = false } = {}) {
     const root = mkdtempSync(join(tmpdir(), "aspnetcore-review-checkout-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const donor = join(root, "donor");
@@ -248,8 +248,16 @@ function gitFixture(t) {
     writeFileSync(join(donor, "removed.txt"), "old content\n");
     const mergeBase = commit("merge base");
     git("switch", "-qc", "candidate");
+    if (withDirectories) {
+        mkdirSync(join(donor, "tests"));
+        writeFileSync(join(donor, "tests", "HeadTests.txt"), "head fixture\n");
+    }
     const head = commit("candidate head", true);
     git("switch", "-q", "main");
+    if (withDirectories) {
+        mkdirSync(join(donor, "tests"));
+        writeFileSync(join(donor, "tests", "BaseTests.txt"), "base fixture\n");
+    }
     const baseTip = commit("target base tip");
     return { root, donor: join(donor, ".git"), pins: { head, baseTip, mergeBase } };
 }
@@ -267,6 +275,20 @@ test("the prepared checkout reads the head, target base, and merge base independ
     assert.match(readCheckout(directory, pins, { operation: "search", query: "target base", revision: "baseTip" }), /:example\.txt:1:target base tip/);
     assert.throws(() => readCheckout(directory, pins, { operation: "read", path: "../outside" }), /repository-relative/);
     assert.throws(() => verifyCheckout(directory, { ...pins, head: pins.baseTip }), /Checkout HEAD differs/);
+});
+
+test("the Git tool lists root and nested entries from the selected frozen revision", t => {
+    const { root, donor, pins } = gitFixture(t, { withDirectories: true });
+    const directory = join(root, "workspace");
+    prepareCheckout(createObjectCache(root, donor), directory, pins, { fetchMissing: false });
+    writeFileSync(join(directory, "worktree-only.txt"), "not tracked");
+
+    assert.deepEqual(readCheckout(directory, pins, { operation: "list" }).trim().split(/\r?\n/),
+        ["example.txt", "tests"]);
+    assert.equal(readCheckout(directory, pins, { operation: "list", path: "tests" }).trim(), "HeadTests.txt");
+    assert.equal(readCheckout(directory, pins, { operation: "list", path: "tests", revision: "baseTip" }).trim(), "BaseTests.txt");
+    assert.throws(() => readCheckout(directory, pins, { operation: "list", path: "../outside" }), /repository-relative/);
+    assert.throws(() => readCheckout(directory, pins, { operation: "list", path: "example.txt" }), /not a tree/);
 });
 
 test("collect and score replay an interrupted run and report the unmet quick check without failing", t => {

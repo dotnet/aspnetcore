@@ -75,6 +75,10 @@ export function readCheckout(directory, item, { operation, revision = "head", pa
         assert.ok(path, "A file path is required");
         return git(directory, "cat-file", "blob", `${pins[revision]}:${path}`);
     }
+    if (operation === "list") {
+        const tree = path === undefined ? pins[revision] : `${pins[revision]}:${path}`;
+        return git(directory, "ls-tree", "--name-only", tree);
+    }
     if (operation === "search") {
         assert.ok(typeof query === "string" && query.length && !/[\0\r\n]/.test(query), "A single-line literal search query is required");
         const result = spawnSync("git", [...gitArgs, "grep", "--no-textconv", "-I", "-n", "-F", "-e", query,

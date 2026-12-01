@@ -77,10 +77,10 @@ actual base tip at the time of the historical review.
 `review` is the paid Vally stage. It runs against each prepared checkout in
 place. The model receives the trusted skill and the adapted hosted prompt, not
 the corpus manifest or rubrics. The Git tool can show the pinned diff, list
-changed paths, and read or search tracked blobs at the head, base tip, or merge
-base. The executor checks the effective tool allowlist, and the collector checks
-the native trace for successful skill loading and no subagents. Treat archived
-code as evidence only; never execute it.
+changed paths, and list directory entries or read and search tracked files at
+the head, base tip, or merge base. The executor checks the effective tool
+allowlist, and the collector checks the native trace for successful skill
+loading and no subagents. Treat archived code as evidence only; never execute it.
 
 `collect` reads the saved Vally results and native traces without spending
 credits. It writes one row per planned trial to `trials.json`, including
