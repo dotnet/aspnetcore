@@ -68,8 +68,9 @@ internal sealed class JSCallbackFactory : IInternalAsyncDisposal
     /// <param name="operation">The operation, which receives the JavaScript function that calls <paramref name="callback"/>.</param>
     /// <returns>A <see cref="Task"/> that completes when the operation settles.</returns>
     /// <remarks>
-    /// An exception from <paramref name="callback"/> rejects the promise that the browser waits for, and is thrown from this method
-    /// in place of the <see cref="JSException"/> that the rejected operation produces.
+    /// An exception from <paramref name="callback"/> is thrown from this method after the operation completes, and the promise
+    /// that the browser waits for resolves. Use this method only for an operation that does not depend on that promise
+    /// rejecting, such as <c>navigator.locks.request()</c>. If the operation itself fails, its exception is thrown instead.
     /// </remarks>
     public async Task InvokeWithCallbackAsync<[DynamicallyAccessedMembers(LinkerFlags.JsonSerialized)] T1>(
         Func<T1, Task> callback,
@@ -87,9 +88,8 @@ internal sealed class JSCallbackFactory : IInternalAsyncDisposal
                 }
                 catch (Exception ex)
                 {
-                    // Rethrown so that the browser sees the failure, such as to release a lock.
+                    // Recorded before the promise settles, so it is set by the time the operation completes.
                     callbackException = ExceptionDispatchInfo.Capture(ex);
-                    throw;
                 }
             },
         };
@@ -99,12 +99,7 @@ internal sealed class JSCallbackFactory : IInternalAsyncDisposal
         try
         {
             await operation(function);
-        }
-        catch (JSException)
-        {
-            // Not an exception filter: WebAssembly skipped this clause with "when", and the JSException reached the caller.
             callbackException?.Throw();
-            throw;
         }
         finally
         {

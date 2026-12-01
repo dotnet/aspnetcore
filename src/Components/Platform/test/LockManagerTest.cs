@@ -292,9 +292,10 @@ public class LockManagerTest
         var callbackException = new InvalidOperationException("The work failed.");
 
         var request = locks.RequestAsync("resource", _ => throw callbackException).AsTask();
-        // The rejected promise of the callback makes the browser release the lock and reject the request.
-        Assert.False((await jsRuntime.InvokeLastCallbackAsync("""[{"name":"resource","mode":"exclusive"}]""")).Success);
-        jsRuntime.ReleaseHeldCalls("request", succeeded: false);
+        // The exception stays in .NET. The promise of the callback resolves, so the browser releases the lock and resolves the request.
+        Assert.True((await jsRuntime.InvokeLastCallbackAsync("""[{"name":"resource","mode":"exclusive"}]""")).Success);
+        Assert.False(request.IsCompleted);
+        jsRuntime.ReleaseHeldCalls("request");
 
         Assert.Same(callbackException, await Assert.ThrowsAsync<InvalidOperationException>(() => request));
         Assert.Equal(["[3]"], jsRuntime.CallsTo("DotNet.disposeJSObjectReferenceById").Select(dispose => dispose.ArgsJson));
