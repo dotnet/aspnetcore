@@ -4,6 +4,8 @@
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
+using Microsoft.JSInterop.Implementation;
+using Microsoft.JSInterop.Infrastructure;
 
 namespace Microsoft.AspNetCore.Components.WebView;
 
@@ -114,6 +116,34 @@ public class WebViewManagerTests
         // Assert - After disposal, JS interop calls should throw JSDisconnectedException
         await Assert.ThrowsAsync<JSDisconnectedException>(async () =>
             await jsRuntime.InvokeAsync<string>("someFunction", Array.Empty<object>()));
+    }
+
+    [Fact]
+    public async Task DisposingJSObjectReference_SendsDedicatedIpcOperationOnce()
+    {
+        using var services = RegisterTestServices().AddTestBlazorWebView().BuildServiceProvider();
+        await using var webViewManager = new TestWebViewManager(services, new TestFileProvider());
+        webViewManager.ReceiveAttachPageMessage();
+        var reference = new TestJSObjectReference(webViewManager.CurrentPageContext.JSRuntime, 42);
+        var previousMessageCount = webViewManager.SentIpcMessages.Count;
+
+        var disposal = reference.DisposeAsync();
+
+        var message = Assert.Single(webViewManager.SentIpcMessages.Skip(previousMessageCount));
+        Assert.True(IpcCommon.TryDeserializeOutgoing(message, out var messageType, out var args));
+        Assert.Equal(IpcCommon.OutgoingMessageType.BeginInvokeJS, messageType);
+        Assert.Equal((int)JSCallType.DisposeObjectReference, args[5].GetInt32());
+        Assert.Equal(42L, args[4].GetInt64());
+
+        var asyncHandle = args[0].GetInt64();
+        webViewManager.ReceiveIpcMessage(IpcCommon.IncomingMessageType.EndInvokeJS, asyncHandle, true, FormattableString.Invariant($"[{asyncHandle},true,null]"));
+        await disposal;
+        await reference.DisposeAsync();
+        Assert.Single(webViewManager.SentIpcMessages.Skip(previousMessageCount));
+    }
+
+    private sealed class TestJSObjectReference(JSRuntime runtime, long id) : JSObjectReference(runtime, id)
+    {
     }
 
     [Fact]

@@ -239,6 +239,30 @@ const testObject = {
 }
 
 window.jsInteropTests = {
+  rejectLegacyDisposalWithoutDotNet: function () {
+    const dotNet = window.DotNet;
+    window.DotNet = {
+      ...dotNet,
+      disposeJSObjectReferenceById(id) {
+        if (!('DotNet' in window)) {
+          throw new Error('Legacy disposal was called without window.DotNet.');
+        }
+        dotNet.disposeJSObjectReferenceById(id);
+      }
+    };
+  },
+  createDisposalReferencePair: function () {
+    const reference = window.DotNet.createJSObjectReference({ ping: () => 'pong' });
+    return { owner: reference, alias: reference, id: reference.__jsObjectId };
+  },
+  hideDotNetForDisposal: function () {
+    this.savedDotNet = window.DotNet;
+    delete window.DotNet;
+  },
+  restoreDotNetAfterDisposal: function () {
+    window.DotNet = this.savedDotNet;
+    delete this.savedDotNet;
+  },
   invokeDotNetInteropMethodsAsync: invokeDotNetInteropMethodsAsync,
   collectInteropResults: collectInteropResults,
   functionThrowsException: functionThrowsException,

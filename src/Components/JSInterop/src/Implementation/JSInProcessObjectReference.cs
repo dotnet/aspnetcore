@@ -70,7 +70,14 @@ public partial class JSInProcessObjectReference : JSObjectReference, IJSInProces
 
             if (OperatingSystem.IsBrowser())
             {
-                DisposeJSObjectReferenceById(Id);
+                if (_jsRuntime.HasDedicatedJSObjectReferenceDisposal)
+                {
+                    _jsRuntime.DisposeJSObjectReference(Id);
+                }
+                else
+                {
+                    DisposeJSObjectReferenceById(Id);
+                }
             }
         }
     }

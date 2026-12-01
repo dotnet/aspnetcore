@@ -1,4 +1,6 @@
 ﻿@using Microsoft.JSInterop
+@using Microsoft.JSInterop.Implementation
+@using Microsoft.JSInterop.Infrastructure
 @using BasicTestApp.InteropTest
 @using System.Runtime.InteropServices
 @using System.Text.Json
@@ -7,6 +9,7 @@
 @inject IJSRuntime JSRuntime
 
 <button id="btn-interop" @onclick="InvokeInteropAsync">Invoke interop!</button>
+<button id="btn-object-disposal" @onclick="VerifyDisposalAsync">Verify object disposal</button>
 
 <div>
     <h1>Invocations</h1>
@@ -74,6 +77,107 @@
     public bool DoneWithInterop { get; set; }
 
     public ElementReference element;
+
+    private async Task VerifyDisposalAsync()
+    {
+        ReturnValues["dispose-without-dotnet-async"] = await VerifyReferenceReleasedAsync(sync: false);
+        if (OperatingSystem.IsBrowser())
+        {
+            ReturnValues["dispose-without-dotnet-sync"] = await VerifyReferenceReleasedAsync(sync: true);
+        }
+
+        var ordinary = await JSRuntime.InvokeAsync<DisposalReferencePair>("jsInteropTests.createDisposalReferencePair");
+        await JSRuntime.InvokeVoidAsync("jsInteropTests.hideDotNetForDisposal");
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("DotNet.disposeJSObjectReferenceById", ordinary.Id);
+            ReturnValues["ordinary-disposal-identifier"] = "Unexpectedly resolved";
+        }
+        catch (JSException ex) when (ex.Message.Contains("'DotNet' was undefined", StringComparison.Ordinal) ||
+            ex.Message.Contains("Legacy disposal was called without window.DotNet.", StringComparison.Ordinal))
+        {
+            ReturnValues["ordinary-disposal-identifier"] = await ordinary.Alias.InvokeAsync<string>("ping");
+        }
+        finally
+        {
+            await JSRuntime.InvokeVoidAsync("jsInteropTests.restoreDotNetAfterDisposal");
+        }
+        await JSRuntime.InvokeVoidAsync("DotNet.disposeJSObjectReferenceById", ordinary.Id);
+        ReturnValues["classic-disposal-identifier"] = await ReadAliasAsync(ordinary.Alias);
+    }
+
+    private async Task<string> VerifyReferenceReleasedAsync(bool sync)
+    {
+        var pair = await JSRuntime.InvokeAsync<DisposalReferencePair>("jsInteropTests.createDisposalReferencePair");
+        await pair.Alias.InvokeAsync<string>("ping");
+        await JSRuntime.InvokeVoidAsync("jsInteropTests.hideDotNetForDisposal");
+        try
+        {
+            if (sync)
+            {
+                ((IJSInProcessObjectReference)pair.Owner).Dispose();
+            }
+            else
+            {
+                await pair.Owner.DisposeAsync();
+            }
+
+            return await ReadAliasAsync(pair.Alias);
+        }
+        catch (JSException ex)
+        {
+            return ex.Message;
+        }
+        catch (System.Runtime.InteropServices.JavaScript.JSException ex)
+        {
+            return ex.Message;
+        }
+        finally
+        {
+            await JSRuntime.InvokeVoidAsync("jsInteropTests.restoreDotNetAfterDisposal");
+        }
+    }
+
+    private static async Task<string> ReadAliasAsync(IJSObjectReference alias)
+    {
+        try
+        {
+            return await alias.InvokeAsync<string>("ping");
+        }
+        catch (JSException ex) when (ex.Message.Contains("does not exist (has it been disposed?)", StringComparison.Ordinal))
+        {
+            return "Reference released";
+        }
+    }
+
+    private async Task<string> DisposeWithIndependentRuntimeAsync()
+    {
+        var pair = await JSRuntime.InvokeAsync<DisposalReferencePair>("jsInteropTests.createDisposalReferencePair");
+        using var runtime = new LegacyInProcessRuntime();
+        var reference = new LegacyInProcessReference(runtime, pair.Id);
+        await pair.Alias.InvokeAsync<string>("ping");
+        reference.Dispose();
+        await reference.DisposeAsync();
+        return await ReadAliasAsync(pair.Alias);
+    }
+
+    public sealed record DisposalReferencePair(IJSObjectReference Owner, IJSObjectReference Alias, long Id);
+
+    private sealed class LegacyInProcessReference(LegacyInProcessRuntime runtime, long id) : JSInProcessObjectReference(runtime, id)
+    {
+    }
+
+    private sealed class LegacyInProcessRuntime : JSInProcessRuntime
+    {
+        protected override string InvokeJS(string identifier, string argsJson, JSCallResultType resultType, long targetInstanceId)
+            => throw new InvalidOperationException("Legacy synchronous disposal must not invoke the runtime.");
+
+        protected override void BeginInvokeJS(long taskId, string identifier, string argsJson, JSCallResultType resultType, long targetInstanceId)
+            => throw new NotSupportedException();
+
+        protected override void EndInvokeDotNet(DotNetInvocationInfo invocationInfo, in DotNetInvocationResult invocationResult)
+            => throw new NotSupportedException();
+    }
 
     public async Task InvokeInteropAsync()
     {
@@ -224,6 +328,7 @@
         if (shouldSupportSyncInterop)
         {
             InvokeInProcessJSInterop();
+            ReturnValues["dispose-with-independent-runtime"] = await DisposeWithIndependentRuntimeAsync();
         }
 
         var byteArray = new byte[] { 1, 5, 7, 15, 35, 200 };

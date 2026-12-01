@@ -97,6 +97,34 @@ public class JSObjectReferenceTest
         Assert.Equal(1, jsRuntime.BeginInvokeJSInvocationCount);
     }
 
+    [Fact]
+    public async Task JSObjectReference_DisposeAsync_PreservesLegacyInvocationForCustomRuntime()
+    {
+        using var jsRuntime = new LegacyJSRuntime();
+        var jsObject = new JSObjectReference(jsRuntime, 42);
+
+        await jsObject.DisposeAsync();
+        await jsObject.DisposeAsync();
+
+        Assert.Equal(("DotNet.disposeJSObjectReferenceById", "[42]", JSCallResultType.JSVoidResult, 0L), Assert.Single(jsRuntime.Calls));
+    }
+
+    private sealed class LegacyJSRuntime : JSRuntime
+    {
+        public List<(string Identifier, string? Arguments, JSCallResultType ResultType, long TargetInstanceId)> Calls { get; } = [];
+
+        protected override void BeginInvokeJS(long taskId, string identifier, [StringSyntax("Json")] string? argsJson, JSCallResultType resultType, long targetInstanceId)
+        {
+            Calls.Add((identifier, argsJson, resultType, targetInstanceId));
+            DotNetDispatcher.EndInvokeJS(this, FormattableString.Invariant($"[{taskId},true,null]"));
+        }
+
+        protected internal override void EndInvokeDotNet(DotNetInvocationInfo invocationInfo, in DotNetInvocationResult invocationResult)
+        {
+            throw new NotSupportedException();
+        }
+    }
+
     class TestJSRuntime : JSRuntime
     {
         public int BeginInvokeJSInvocationCount { get; private set; }

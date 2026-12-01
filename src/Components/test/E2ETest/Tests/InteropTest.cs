@@ -28,6 +28,32 @@ public class InteropTest : ServerTestBase<ToggleExecutionModeServerFixture<Progr
     }
 
     [Fact]
+    public void DisposesJSObjectReferencesWithoutDotNetGlobal()
+    {
+        if (_serverFixture.ExecutionMode == ExecutionMode.Client)
+        {
+            // WASM startup can cache the legacy identifier before the global is removed.
+            Navigate($"{ServerPathBase}/?verify-object-disposal");
+            Browser.MountTestComponent<InteropComponent>();
+        }
+
+        Browser.Exists(By.Id("btn-object-disposal")).Click();
+        var ordinaryIdentifier = Browser.Exists(By.Id("ordinary-disposal-identifier")).Text;
+        var classicIdentifier = Browser.Exists(By.Id("classic-disposal-identifier")).Text;
+        var asyncDisposal = Browser.Exists(By.Id("dispose-without-dotnet-async")).Text;
+        if (_serverFixture.ExecutionMode == ExecutionMode.Client)
+        {
+            var syncDisposal = Browser.Exists(By.Id("dispose-without-dotnet-sync")).Text;
+            Assert.Equal(("Reference released", "Reference released"), (asyncDisposal, syncDisposal));
+        }
+        else
+        {
+            Assert.Equal("Reference released", asyncDisposal);
+        }
+        Assert.Equal(("pong", "Reference released"), (ordinaryIdentifier, classicIdentifier));
+    }
+
+    [Fact]
     public void CanInvokeInteropMethods()
     {
         // Arrange
@@ -117,6 +143,7 @@ public class InteropTest : ServerTestBase<ToggleExecutionModeServerFixture<Progr
 
         var expectedSyncValues = new Dictionary<string, string>
         {
+            ["dispose-with-independent-runtime"] = "Reference released",
             ["VoidParameterless"] = "[]",
             ["VoidWithOneParameter"] = @"[{""id"":1,""isValid"":false,""data"":{""source"":""Some random text with at least 1 characters"",""start"":1,""length"":1}}]",
             ["VoidWithTwoParameters"] = @"[{""id"":2,""isValid"":true,""data"":{""source"":""Some random text with at least 2 characters"",""start"":2,""length"":2}},2]",

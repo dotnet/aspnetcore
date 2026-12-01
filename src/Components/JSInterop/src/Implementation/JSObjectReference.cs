@@ -106,7 +106,14 @@ public class JSObjectReference : IJSObjectReference
 
             try
             {
-                await _jsRuntime.InvokeVoidAsync("DotNet.disposeJSObjectReferenceById", Id);
+                if (_jsRuntime.HasDedicatedJSObjectReferenceDisposal)
+                {
+                    await _jsRuntime.InvokeAsync<IJSVoidResult>(Id, string.Empty, JSCallType.DisposeObjectReference, args: null);
+                }
+                else
+                {
+                    await _jsRuntime.InvokeVoidAsync("DotNet.disposeJSObjectReferenceById", Id);
+                }
             }
             catch (JSDisconnectedException)
             {

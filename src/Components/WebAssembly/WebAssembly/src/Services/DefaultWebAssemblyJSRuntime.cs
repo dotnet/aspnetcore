@@ -40,6 +40,8 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
 
     public JsonSerializerOptions ReadJsonSerializerOptions() => JsonSerializerOptions;
 
+    protected override bool UsesDedicatedJSObjectReferenceDisposal => true;
+
     [JSExport]
     [SupportedOSPlatform("browser")]
     public static string? InvokeDotNet(
