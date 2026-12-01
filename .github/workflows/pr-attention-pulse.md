@@ -1,6 +1,6 @@
 ---
 runs-on: ubuntu-26.04
-if: ${{ !github.event.repository.fork }}
+if: ${{ github.event.repository.fork == false }}
 on:
   schedule: daily
   workflow_dispatch:
