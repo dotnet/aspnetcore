@@ -320,6 +320,9 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
             history.pushState(null, '', response.url);
           }
         }
+        if (response.url !== previousLocation) {
+          recordLocationChange(response.url, interceptedLink);
+        }
         if (response.url !== internalDestinationHref) {
           notifyEnhancedNavigationListeners(response.url, interceptedLink);
         } else if (!serverRendererAttachedAtStart && isRendererAttached(WebRendererId.Server) && response.url !== previousLocation) {
