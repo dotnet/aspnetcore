@@ -15,6 +15,10 @@ public sealed class LockManager : IInternalAsyncDisposal
     // A Lock is a browser object, so the callback receives a copy of its attributes.
     private const string LockShapesJson = """[{"name":null,"mode":null}]""";
 
+    // A request stays pending while it waits for the lock and while the callback holds it. Any token turns off the
+    // JS interop default timeout, which would otherwise cancel it after a minute in Interactive Server and release the callback.
+    private static readonly CancellationToken NoTimeout = CancellationToken.None;
+
     private readonly IJSRuntime _jsRuntime;
     private readonly JSCallbackFactory _callbackFactory;
     private Task<IJSObjectReference>? _referenceTask;
@@ -48,7 +52,7 @@ public sealed class LockManager : IInternalAsyncDisposal
         await _callbackFactory.InvokeWithCallbackAsync(
             callback,
             LockShapesJson,
-            function => locks.InvokeVoidAsync("request", name, function).AsTask());
+            function => locks.InvokeVoidAsync("request", NoTimeout, name, function).AsTask());
     }
 
     /// <summary>
@@ -77,7 +81,7 @@ public sealed class LockManager : IInternalAsyncDisposal
         await _callbackFactory.InvokeWithCallbackAsync(
             callback,
             LockShapesJson,
-            function => locks.InvokeVoidAsync("request", name, options, function).AsTask());
+            function => locks.InvokeVoidAsync("request", NoTimeout, name, options, function).AsTask());
     }
 
     /// <summary>

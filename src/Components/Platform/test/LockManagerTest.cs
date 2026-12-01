@@ -216,6 +216,28 @@ public class LockManagerTest
         Assert.Equal(["[3]"], jsRuntime.CallsTo("DotNet.disposeJSObjectReferenceById").Select(dispose => dispose.ArgsJson));
     }
 
+    [Fact]
+    public async Task RequestAsync_IsNotCanceledByTheDefaultTimeout()
+    {
+        // Interactive Server cancels calls without a token after JSInteropDefaultCallTimeout, one minute by default.
+        var jsRuntime = new BrowserJSRuntime { DefaultTimeout = TimeSpan.FromMilliseconds(1) };
+        jsRuntime.HoldCallsTo("request");
+        await using var provider = CreateServiceProvider(jsRuntime);
+        var locks = provider.GetRequiredService<IBrowserPlatform>().Window.Navigator.Locks;
+        var calls = 0;
+
+        var request = locks.RequestAsync("resource", _ => { calls++; return Task.CompletedTask; }).AsTask();
+        // The request waits for the lock far longer than the timeout. With the timeout, it would be canceled
+        // and the callback released, so the browser could not reach it when it grants the lock.
+        await Task.Delay(TimeSpan.FromMilliseconds(100));
+        Assert.False(request.IsCompleted);
+        Assert.True((await jsRuntime.InvokeLastCallbackAsync("""[{"name":"resource","mode":"exclusive"}]""")).Success);
+        jsRuntime.ReleaseHeldCalls("request");
+        await request;
+
+        Assert.Equal(1, calls);
+    }
+
     [Theory]
     [InlineData(null, false, false, """{"mode":"exclusive","ifAvailable":false,"steal":false}""")]
     [InlineData("shared", true, false, """{"mode":"shared","ifAvailable":true,"steal":false}""")]

@@ -24,6 +24,9 @@ internal sealed class BrowserJSRuntime : JSRuntime
     // Completes calls from a thread pool thread, as a transport that does not use the renderer's dispatcher does.
     public bool CompleteOnThreadPool { get; init; }
 
+    // Cancels calls without a CancellationToken after the timeout, as CircuitOptions.JSInteropDefaultCallTimeout does.
+    public TimeSpan? DefaultTimeout { init => DefaultAsyncTimeout = value; }
+
     public IEnumerable<BrowserCall> CallsTo(string identifier) => Calls.Where(call => call.Identifier == identifier);
 
     // Makes the next call to the identifier fail, as a browser exception or a timeout would.
