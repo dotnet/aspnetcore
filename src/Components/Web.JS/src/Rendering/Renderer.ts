@@ -8,7 +8,7 @@ import { BrowserRenderer } from './BrowserRenderer';
 import { toLogicalElement, LogicalElement } from './LogicalElements';
 import { getAndRemovePendingRootComponentContainer } from './JSRootComponents';
 import { PendingNavigationFocus, restoreNavigationFocus } from './FocusOnNavigate';
-import { beginHeadStylesheetTransition, endHeadStylesheetTransition, hasPendingHeadStylesheetTransition } from './HeadStylesheetTransition';
+import { beginHeadStylesheetTransition, endHeadStylesheetTransition, runWithoutRetainedHeadStylesheets } from './HeadStylesheetTransition';
 
 interface BrowserRendererRegistry {
   [browserRendererId: number]: BrowserRenderer;
@@ -137,12 +137,10 @@ export function resetScrollIfNeeded(triggerTiming: ScrollResetSchedule) {
 
   // This assumes the scroller is on the window itself. There isn't a general way to know
   // if some other element is playing the role of the primary scroll region.
-  if (window.scrollTo) {
-    if (hasPendingHeadStylesheetTransition()) {
-      // Retained outgoing styles must not animate the destination's scroll reset.
-      window.scrollTo({ left: 0, top: 0, behavior: 'instant' });
-    } else {
-      window.scrollTo(0, 0);
-    }
-  }
+  // Retained outgoing stylesheets must not influence the destination's scroll behavior.
+  window.scrollTo && runWithoutRetainedHeadStylesheets(() => {
+    // Flush style so the scroll uses the behavior computed without the retained sheets.
+    getComputedStyle(document.documentElement).scrollBehavior;
+    window.scrollTo(0, 0);
+  });
 }

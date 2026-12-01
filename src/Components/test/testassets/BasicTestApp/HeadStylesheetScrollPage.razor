@@ -6,6 +6,10 @@
     {
         <link id="head-scroll-stylesheet" rel="stylesheet" href="head-scroll-smooth.css" />
     }
+    else if (Page == "outgoing-color")
+    {
+        <link id="head-scroll-stylesheet" rel="stylesheet" href="head-swap-initial.css" />
+    }
     else if (RequestId is not null)
     {
         <link id="head-scroll-stylesheet" rel="stylesheet" href="@($"head-swap-replacement/{RequestId}.css")" />

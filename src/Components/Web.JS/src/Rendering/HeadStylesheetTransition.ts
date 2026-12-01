@@ -16,8 +16,21 @@ type PendingTransition = {
 };
 const pending = new Map<HTMLLinkElement, PendingTransition>();
 
-export function hasPendingHeadStylesheetTransition(): boolean {
-  return pending.size > 0;
+export function runWithoutRetainedHeadStylesheets(action: () => void): void {
+  const suspended: CSSStyleSheet[] = [];
+  pending.forEach(transition => {
+    const sheet = transition.previous.sheet;
+    if (sheet && !sheet.disabled) {
+      sheet.disabled = true;
+      suspended.push(sheet);
+    }
+  });
+
+  try {
+    action();
+  } finally {
+    suspended.forEach(sheet => sheet.disabled = false);
+  }
 }
 
 export function beginHeadStylesheetTransition(): void {
