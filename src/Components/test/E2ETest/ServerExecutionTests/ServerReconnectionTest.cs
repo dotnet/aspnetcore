@@ -100,6 +100,74 @@ public class ServerReconnectionTest : ServerTestBase<BasicTestAppServerSiteFixtu
     }
 
     [Fact]
+    public async Task LongPollingReconnectsBeforeRetiredRequestsComplete()
+    {
+        Navigate($"{ServerPathBase}?longPollingReconnection");
+        var app = Browser.MountTestComponent<CounterComponent>();
+        var count = app.FindElement(By.CssSelector("p"));
+        Browser.Equal("Current count: 0", () => count.Text);
+        app.FindElement(By.Id("counter")).Click();
+        Browser.Equal("Current count: 1", () => count.Text);
+
+        var javascript = (IJavaScriptExecutor)Browser;
+        var originalConnectionId = Assert.IsType<string>(javascript.ExecuteScript(
+            "return longPollingReconnectionConnections[0].connection.connectionId;"));
+        var startup = _serverFixture.Host.Services.GetRequiredService<DelayedWebSocketServerStartup>();
+        var delay = startup.PauseLongPollingRequests();
+        try
+        {
+            app.FindElement(By.Id("counter")).Click();
+            await delay.PostStarted.WaitAsync(TimeSpan.FromSeconds(10));
+            await delay.DeleteStarted.WaitAsync(TimeSpan.FromSeconds(3));
+
+            Browser.True(
+                () => Browser.FindElements(By.Id("components-reconnect-modal")).Any(element =>
+                    element.GetShadowRoot().FindElement(By.CssSelector(".components-reconnect-overlay")).Displayed),
+                TimeSpan.FromSeconds(3),
+                "The acknowledgement timeout should show reconnect UI without waiting for the delivery POST or cleanup DELETE.");
+            Assert.False(delay.PostCompleted.IsCompleted);
+            Assert.False(delay.DeleteCompleted.IsCompleted);
+            Browser.Equal("Current count: 1", () => count.Text);
+
+            Browser.Equal("none", () => Browser.Exists(By.Id("components-reconnect-modal")).GetCssValue("display"));
+            Browser.True(() => (bool)javascript.ExecuteScript(
+                "return longPollingReconnectionConnections.length === 2 && " +
+                "longPollingReconnectionConnections[1].connection.state === 'Connected';"));
+            Assert.NotEqual(originalConnectionId, Assert.IsType<string>(javascript.ExecuteScript(
+                "return longPollingReconnectionConnections[1].connection.connectionId;")));
+            Assert.False((bool)javascript.ExecuteScript("return longPollingReconnectionConnections[0].closed;"));
+            app.FindElement(By.Id("counter")).Click();
+            Browser.Equal("Current count: 2", () => count.Text);
+            Assert.False(delay.PostCompleted.IsCompleted);
+            Assert.False(delay.DeleteCompleted.IsCompleted);
+
+            startup.ResumeLongPollingRequests();
+            await Task.WhenAll(delay.PostCompleted, delay.DeleteCompleted).WaitAsync(TimeSpan.FromSeconds(10));
+            Browser.True(() => (bool)javascript.ExecuteScript("return longPollingReconnectionConnections[0].closed;"));
+            Browser.Equal("none", () => Browser.Exists(By.Id("components-reconnect-modal")).GetCssValue("display"));
+
+            // Stale delivery and onclose must not affect the replacement's renderer.
+            Browser.Equal("Current count: 2", () => count.Text);
+            app.FindElement(By.Id("counter")).Click();
+            Browser.Equal("Current count: 3", () => count.Text);
+            Assert.Equal(2L, javascript.ExecuteScript("return longPollingReconnectionConnections.length;"));
+            Assert.Equal("none", Browser.Exists(By.Id("blazor-error-ui")).GetCssValue("display"));
+        }
+        finally
+        {
+            startup.ResumeLongPollingRequests();
+            if (delay.PostStarted.IsCompleted)
+            {
+                await delay.PostCompleted.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            if (delay.DeleteStarted.IsCompleted)
+            {
+                await delay.DeleteCompleted.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+        }
+    }
+
+    [Fact]
     public void RendersContinueAfterReconnect()
     {
         var selector = By.Id("ticker");

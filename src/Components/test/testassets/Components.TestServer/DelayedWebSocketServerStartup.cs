@@ -10,6 +10,8 @@ namespace TestServer;
 public sealed class DelayedWebSocketServerStartup(IConfiguration configuration)
 {
     private TaskCompletionSource? _incomingMessagesGate;
+    private string? _longPollingConnectionToken;
+    private LongPollingRequestDelay? _longPollingRequestDelay;
 
     public void ConfigureServices(IServiceCollection services)
     {
@@ -20,14 +22,35 @@ public sealed class DelayedWebSocketServerStartup(IConfiguration configuration)
     public void Configure(IApplicationBuilder app)
     {
         app.ApplicationServices.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.Register(ResumeIncomingMessages);
+        app.ApplicationServices.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.Register(ResumeLongPollingRequests);
         app.Map("/subdir", app =>
         {
             app.UseStaticFiles();
             app.UseRouting();
             app.UseWebSockets();
+            app.Use(async (context, next) =>
+            {
+                if (context.Request.Path == "/_blazor" && !context.WebSockets.IsWebSocketRequest &&
+                    context.Request.Query["id"].ToString() is { Length: > 0 } token)
+                {
+                    if (HttpMethods.IsGet(context.Request.Method))
+                    {
+                        Volatile.Write(ref _longPollingConnectionToken, token);
+                    }
+
+                    var delay = Volatile.Read(ref _longPollingRequestDelay);
+                    if (delay is not null && delay.ConnectionToken == token)
+                    {
+                        await delay.ProcessRequestAsync(context, next);
+                        return;
+                    }
+                }
+
+                await next(context);
+            });
             app.UseEndpoints(endpoints =>
             {
-                 endpoints.MapBlazorHub(options => options.Transports = HttpTransportType.WebSockets)
+                 endpoints.MapBlazorHub(options => options.Transports = HttpTransportType.WebSockets | HttpTransportType.LongPolling)
                     .AddEndpointFilter(async (context, next) =>
                     {
                         if (context.HttpContext.WebSockets.IsWebSocketRequest)
@@ -50,6 +73,60 @@ public sealed class DelayedWebSocketServerStartup(IConfiguration configuration)
     public void ResumeIncomingMessages()
     {
         Interlocked.Exchange(ref _incomingMessagesGate, null)?.TrySetResult();
+    }
+
+    public LongPollingRequestDelay PauseLongPollingRequests()
+    {
+        var token = Volatile.Read(ref _longPollingConnectionToken)
+            ?? throw new InvalidOperationException("No Long Polling connection has polled.");
+        var delay = new LongPollingRequestDelay(token);
+        if (Interlocked.CompareExchange(ref _longPollingRequestDelay, delay, null) is not null)
+        {
+            throw new InvalidOperationException("Long Polling requests are already paused.");
+        }
+
+        return delay;
+    }
+
+    public void ResumeLongPollingRequests()
+    {
+        Interlocked.Exchange(ref _longPollingRequestDelay, null)?.Release();
+    }
+
+    public sealed class LongPollingRequestDelay(string connectionToken)
+    {
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _postStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _deleteStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _postCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _deleteCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public string ConnectionToken { get; } = connectionToken;
+        public Task PostStarted => _postStarted.Task;
+        public Task DeleteStarted => _deleteStarted.Task;
+        public Task PostCompleted => _postCompleted.Task;
+        public Task DeleteCompleted => _deleteCompleted.Task;
+
+        internal void Release() => _release.TrySetResult();
+
+        internal async Task ProcessRequestAsync(HttpContext context, RequestDelegate next)
+        {
+            var isPost = HttpMethods.IsPost(context.Request.Method);
+            if (isPost || HttpMethods.IsDelete(context.Request.Method))
+            {
+                var completed = isPost ? _postCompleted : _deleteCompleted;
+                context.Response.OnCompleted(() =>
+                {
+                    completed.TrySetResult();
+                    return Task.CompletedTask;
+                });
+                (isPost ? _postStarted : _deleteStarted).TrySetResult();
+                // Do not observe RequestAborted: retirement must not release the test's gate.
+                await _release.Task;
+            }
+
+            await next(context);
+        }
     }
 
     private sealed class DelayedSocketFeature(IHttpWebSocketFeature original, DelayedWebSocketServerStartup startup) : IHttpWebSocketFeature

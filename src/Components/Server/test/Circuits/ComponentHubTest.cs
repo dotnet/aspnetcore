@@ -690,6 +690,96 @@ public class ComponentHubTest
     }
 
     [Fact]
+    public async Task DisposedUploadRejectsQueuedCheckpointAfterAsyncInboundHandler()
+    {
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var chunksQueued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var checkpointAcknowledged = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var operation = new AsyncLocal<string>();
+        var handler = new Mock<CircuitHandler>();
+        handler.Setup(h => h.CreateInboundActivityHandler(It.IsAny<Func<CircuitInboundActivityContext, Task>>()))
+            .Returns((Func<CircuitInboundActivityContext, Task> next) => async context =>
+            {
+                if (operation.Value == "first chunk")
+                {
+                    firstEntered.SetResult();
+                    await releaseFirst.Task;
+                }
+                else if (operation.Value == "queue barrier")
+                {
+                    chunksQueued.SetResult();
+                }
+
+                await next(context);
+            });
+        var client = new Mock<ISingleClientProxy>();
+        CircuitHost circuitHost = null;
+        client.Setup(c => c.SendCoreAsync("JS.BeginInvokeJS", It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object[], CancellationToken>((_, args, _) =>
+            {
+                var handle = (long)args[0];
+                var result = (string)args[1] == "getStream"
+                    ? """{"__jsObjectId":1,"__jsStreamReferenceLength":131072}"""
+                    : "null";
+                _ = circuitHost.EndInvokeJSFromDotNet(handle, true, $"[{handle}, true, {result}]");
+            })
+            .Returns(Task.CompletedTask);
+        client.Setup(c => c.SendCoreAsync("JS.EndReceiveJSDataChunk", It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object[], CancellationToken>((_, args, _) =>
+            {
+                if ((long)args[1] == 3)
+                {
+                    checkpointAcknowledged.SetResult((bool)args[2]);
+                }
+            })
+            .Returns(Task.CompletedTask);
+        circuitHost = TestCircuitHost.Create(handlers: [handler.Object], clientProxy: new CircuitClientProxy(client.Object, "123"));
+        circuitHost.JSRuntime.Initialize(circuitHost.Client);
+        await circuitHost.InitializeAsync(
+            new ProtectedPrerenderComponentApplicationStore(Mock.Of<IDataProtectionProvider>()), default, CancellationToken.None);
+        var jsStreamRef = await circuitHost.JSRuntime.InvokeAsync<IJSStreamReference>("getStream", []);
+        await using var stream = await RemoteJSDataStream.CreateRemoteJSDataStreamAsync(
+            circuitHost.JSRuntime, jsStreamRef, 128 * 1024, 64 * 1024, TimeSpan.FromSeconds(30), CancellationToken.None);
+        var streamId = circuitHost.JSRuntime.RemoteJSDataStreamInstances.Single().Key;
+        var registry = new TestCircuitHandleRegistry();
+        registry.SetCircuit(new Dictionary<object, object>(), new object(), circuitHost);
+        var (_, hub) = InitializeComponentHub(handleRegistry: registry);
+
+        try
+        {
+            operation.Value = "first chunk";
+            await hub.ReceiveJSDataChunk(streamId, 0, new byte[24 * 1024], null);
+            await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            operation.Value = "queued chunks";
+            for (var chunkId = 1; chunkId <= 3; chunkId++)
+            {
+                await hub.ReceiveJSDataChunk(streamId, chunkId, new byte[24 * 1024], null, acknowledge: chunkId == 3);
+            }
+
+            operation.Value = "queue barrier";
+            await hub.ReceiveByteArray(0, [10]);
+            await chunksQueued.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(checkpointAcknowledged.Task.IsCompleted);
+
+            await stream.DisposeAsync();
+            releaseFirst.SetResult();
+
+            Assert.False(await checkpointAcknowledged.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+            client.Verify(c => c.SendCoreAsync(
+                "JS.EndReceiveJSDataChunk",
+                It.Is<object[]>(args => (long)args[0] == streamId && (long)args[1] == 3 && !(bool)args[2]),
+                It.IsAny<CancellationToken>()), Times.Once());
+            client.Verify(c => c.SendCoreAsync("JS.Error", It.IsAny<object[]>(), It.IsAny<CancellationToken>()), Times.Never());
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            await stream.PipeReader.CompleteAsync();
+        }
+    }
+
+    [Fact]
     public async Task UploadChunksRetainArrivalOrderAcrossAsyncInboundHandler()
     {
         var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -809,7 +899,7 @@ public class ComponentHubTest
         await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
         // A queue barrier ensures the assertion includes all accepted work, not just the first two entries.
         var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        circuitHost.EnqueueInboundCall("replacement", () =>
+        _ = circuitHost.EnqueueInboundCall("replacement", () =>
         {
             drained.SetResult();
             return Task.CompletedTask;
