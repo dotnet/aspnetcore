@@ -360,6 +360,111 @@ public class AutoPauseEnhancedNavigationTests : AutoPauseTestBase<App>
     }
 
     [Fact]
+    public void CircuitReplacement_DisconnectsResumedCircuitWhenCompletionArrivesAfterRetirement()
+    {
+        Navigate("/subdir/persistent-state/server-pause?suppress-autostart");
+        var js = (IJavaScriptExecutor)Browser;
+        js.ExecuteScript("""
+            window.resumeProbe = { connections: 0, disposed: false, stopped: false, held: false, disconnects: [] };
+            const originalFetch = window.fetch;
+            window.fetch = (...args) => {
+                const request = originalFetch(...args);
+                if (String(args[0]).includes('/_blazor/disconnect') && args[1]?.body instanceof FormData) {
+                    const id = args[1].body.get('circuitId');
+                    return request.then(response => {
+                        resumeProbe.disconnects.push({ id, status: response.status });
+                        return response;
+                    });
+                }
+                return request;
+            };
+            Blazor._internal.circuitEvents.addEventListener('disposed', () => resumeProbe.disposed = true, { once: true });
+            Blazor.start({
+                ssr: { circuitInactivityTimeoutMs: 5000 },
+                circuit: {
+                    configureSignalR: builder => {
+                        builder.withUrl('_blazor', { transport: 1 });
+                        const build = builder.build.bind(builder);
+                        builder.build = () => {
+                            const connection = build();
+                            if (++resumeProbe.connections === 2) {
+                                const start = connection.start.bind(connection);
+                                connection.start = async () => {
+                                    await start();
+                                    const socket = connection.connection.transport._webSocket;
+                                    const receive = socket.onmessage;
+                                    let heldMessage;
+                                    let released = false;
+                                    socket.onmessage = event => {
+                                        if (!released && resumeProbe.invocationId !== undefined) {
+                                            const completion = connection._protocol.parseMessages(event.data, connection._logger)
+                                                .find(message => message.type === 3 && message.invocationId === resumeProbe.invocationId);
+                                            if (completion) {
+                                                resumeProbe.circuitId = completion.result;
+                                                heldMessage = event;
+                                                resumeProbe.held = true;
+                                                return;
+                                            }
+                                        }
+                                        receive.call(socket, event);
+                                    };
+                                    resumeProbe.release = () => {
+                                        released = true;
+                                        socket.onmessage.call(socket, heldMessage);
+                                    };
+                                };
+                                const invoke = connection.invoke.bind(connection);
+                                connection.invoke = (method, ...args) => {
+                                    if (method === 'ResumeCircuit') {
+                                        resumeProbe.invocationId = String(connection._invocationId);
+                                    }
+                                    return invoke(method, ...args);
+                                };
+                                const stop = connection.stop.bind(connection);
+                                connection.stop = () => {
+                                    resumeProbe.stopped = true;
+                                    return stop();
+                                };
+                            }
+                            return connection;
+                        };
+                    }
+                }
+            });
+            """);
+        Browser.NotEqual("", () => Browser.Exists(By.Id("circuit-id")).Text);
+        Browser.Exists(By.Id("navigate-to-static-auto-pause")).Click();
+        Browser.Equal("static", () => Browser.Exists(By.Id("execution-mode")).Text);
+        Assert.True((bool)js.ExecuteAsyncScript("""
+            const callback = arguments[arguments.length - 1];
+            Blazor.pauseCircuit().then(callback);
+            """));
+        js.ExecuteScript("Blazor.resumeCircuit();");
+        Browser.True(() => (bool)js.ExecuteScript("return resumeProbe.held && !!resumeProbe.circuitId;"));
+        Browser.True(() => (bool)js.ExecuteScript("return resumeProbe.disposed;"));
+
+        try
+        {
+            Assert.False((bool)js.ExecuteScript("return resumeProbe.stopped;"));
+            Browser.Exists(By.Id("navigate-to-auto-pause")).Click();
+            Browser.NotEqual("", () => Browser.Exists(By.Id("circuit-id")).Text);
+            Browser.Exists(By.Id("increment-persistent-counter-count")).Click();
+            Browser.Equal("1", () => Browser.Exists(By.Id("persistent-counter-count")).Text);
+        }
+        finally
+        {
+            js.ExecuteScript("resumeProbe.release();");
+        }
+
+        Browser.True(() => (bool)js.ExecuteScript("""
+            return resumeProbe.disconnects.some(request => request.id === resumeProbe.circuitId && request.status === 200);
+            """));
+        Browser.True(() => (bool)js.ExecuteScript("return resumeProbe.stopped;"));
+        Browser.Exists(By.Id("increment-persistent-counter-count")).Click();
+        Browser.Equal("2", () => Browser.Exists(By.Id("persistent-counter-count")).Text);
+    }
+
+    [Fact]
     public void CircuitReplacement_DoesNotWaitForLongPollingDelete()
     {
         Navigate("/subdir/persistent-state/server-pause?suppress-autostart");

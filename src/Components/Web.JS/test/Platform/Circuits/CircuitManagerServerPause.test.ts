@@ -253,6 +253,7 @@ describe('CircuitManager pause deferral', () => {
         resumed = await resuming;
         expect(resumed).toBe(false);
         expect(fetch).toHaveBeenCalledTimes(1);
+        expect(resumedConnection.stop).toHaveBeenCalledTimes(boundary === 'server' ? 0 : 1);
       } finally {
         release.resolve();
         await resuming;
@@ -271,6 +272,38 @@ describe('CircuitManager pause deferral', () => {
       expect(resumed).toBe(false);
       if (boundary === 'connection') {
         expect(resumedConnection.invoke).not.toHaveBeenCalled();
+      }
+    });
+
+    test('a retired resume with no response stops its connection after the cleanup deadline', async () => {
+      configureHandler('custom');
+      await circuit.start();
+      expect(await circuit.pauseCircuit()).toBe(true);
+      const resumedConnection = configureResumeConnection();
+      const entered = Promise.withResolvers<void>();
+      const response = Promise.withResolvers<string>();
+      jest.mocked(resumedConnection.invoke).mockImplementation(
+        async <T = any>(methodName: string, ...args: any[]): Promise<T> => {
+            expect(methodName).toBe('ResumeCircuit');
+            entered.resolve();
+            return await response.promise as T;
+        });
+
+      const resuming = circuit.resume();
+      await entered.promise;
+      jest.useFakeTimers();
+      try {
+        await circuit.dispose();
+        expect(await resuming).toBe(false);
+        expect(resumedConnection.stop).not.toHaveBeenCalled();
+        jest.advanceTimersByTime(29_999);
+        expect(resumedConnection.stop).not.toHaveBeenCalled();
+        jest.advanceTimersByTime(1);
+        expect(resumedConnection.stop).toHaveBeenCalledTimes(1);
+      } finally {
+        response.resolve('');
+        await response.promise;
+        jest.useRealTimers();
       }
     });
 
@@ -337,7 +370,7 @@ describe('CircuitManager pause deferral', () => {
         expect(replacementConnection.send).toHaveBeenCalledWith('UpdateRootComponents', '[]', '');
         expect(onCircuitOpened).toHaveBeenCalledTimes(1);
         expect(resumedConnection.invoke).toHaveBeenCalledTimes(boundary === 'connection' ? 0 : 1);
-        expect(resumedConnection.stop).toHaveBeenCalledTimes(1);
+        expect(resumedConnection.stop).toHaveBeenCalledTimes(boundary === 'server' ? 0 : 1);
         jest.mocked(rendererInterop.detachWebRendererInterop).mockClear();
         const reportError = jest.mocked(resumedConnection.on).mock.calls.find(([method]) => method === 'JS.Error')?.[1];
         expect(reportError).toBeDefined();

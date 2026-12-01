@@ -155,7 +155,7 @@ export class HttpConnection implements IConnection {
         if (this._connectionState as any === ConnectionState.Disconnecting) {
             // stop() was called and transitioned the client into the Disconnecting state.
             const message = "Failed to start the HttpConnection before stop() was called.";
-            this._logger.log(LogLevel.Error, message);
+            this._logger.log(LogLevel.Debug, message);
 
             // We cannot await stopPromise inside startInternal since stopInternal awaits the startInternalPromise.
             await this._stopPromise;

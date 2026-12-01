@@ -20,6 +20,9 @@ import { showErrorNotification } from '../../BootErrors';
 import { attachWebRendererInterop, detachWebRendererInterop, isRendererAttached } from '../../Rendering/WebRendererInteropMethods';
 import { sendJSDataStream } from './CircuitStreamingInterop';
 
+// Match SignalR's default server timeout while bounding the lifetime of a retired transport.
+const retiredResumeTimeoutMs = 30_000;
+
 export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private readonly _componentManager: RootComponentManager<ServerComponentDescriptor>;
@@ -69,6 +72,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
   private _activePauseDeferral?: AbortController;
 
   private _resumeAbortController?: AbortController;
+
+  private _resumeInvocation?: { connection: HubConnection, result: Promise<string> };
 
   private _connectionGeneration = 0;
 
@@ -588,7 +593,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       const persistedCircuitState = this._persistedCircuitState;
       this._persistedCircuitState = undefined;
 
-      const resuming = this._connection!.invoke<string>(
+      const connection = this._connection!;
+      const resuming = connection.invoke<string>(
         'ResumeCircuit',
         this._circuitId,
         navigationManagerFunctions.getBaseURI(),
@@ -596,17 +602,13 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
         persistedCircuitState?.components ?? '[]',
         persistedCircuitState?.applicationState ?? '',
       );
+      this._resumeInvocation = { connection, result: resuming };
       const newCircuitId = await Promise.race([resuming, aborted]);
       if (controller.signal.aborted) {
-        // A late reply belongs only to the retired circuit, never to its replacement.
-        resuming.then(circuitId => {
-          if (circuitId) {
-            this.sendDisconnectRequest(circuitId);
-          }
-        }, () => undefined);
         this._resumingState.complete(false);
         return resumingPromise;
       }
+      this._resumeInvocation = undefined;
       if (!newCircuitId) {
         this._resumingState.complete(false);
         return resumingPromise;
@@ -647,6 +649,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this._resumingState.fail(error);
       return resumingPromise;
     } finally {
+      this._resumeInvocation = undefined;
       this._resumeAbortController = undefined;
     }
   }
@@ -797,6 +800,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
   }
 
   private async disposeCore(): Promise<void> {
+    const resumeInvocation = this._resumeInvocation;
     this._resumeAbortController?.abort();
 
     // Retire automatic pause before awaiting startup, which can overlap a replacement circuit.
@@ -822,7 +826,33 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     this.abortPauseDeferrals('circuit disposed');
 
     this._disposed = true;
-    this._connection?.stop().catch(error => this._logger.log(LogLevel.Debug, `Failed to stop the retired circuit connection: ${error}`));
+    if (resumeInvocation && resumeInvocation.connection === this._connection) {
+      // Allow a late resume response to identify the server circuit without blocking replacement startup.
+      let stopped = false;
+      const stop = () => {
+        if (!stopped) {
+          stopped = true;
+          resumeInvocation.connection.stop().catch(error => this._logger.log(LogLevel.Debug, `Failed to stop the retired circuit connection: ${error}`));
+        }
+      };
+      const timeout = setTimeout(() => {
+        this._logger.log(LogLevel.Debug, 'Timed out waiting for the retired resume to complete.');
+        stop();
+      }, retiredResumeTimeoutMs);
+      resumeInvocation.result.then(circuitId => {
+        clearTimeout(timeout);
+        if (circuitId) {
+          this.sendDisconnectRequest(circuitId);
+        }
+        stop();
+      }, error => {
+        clearTimeout(timeout);
+        this._logger.log(LogLevel.Debug, `Failed to complete the retired resume: ${error}`);
+        stop();
+      });
+    } else {
+      this._connection?.stop().catch(error => this._logger.log(LogLevel.Debug, `Failed to stop the retired circuit connection: ${error}`));
+    }
 
     // Dispose the circuit on the server immediately. Closing the SignalR connection alone
     // without sending the disconnect message will result in the circuit being kept

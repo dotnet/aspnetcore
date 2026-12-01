@@ -546,6 +546,32 @@ describe("HttpConnection", () => {
         });
     });
 
+    it("logs at debug when stopped while the WebSocket is opening", async () => {
+        await VerifyLogger.run(async (logger) => {
+            const log = jest.spyOn(logger, "log");
+            const connection = new HttpConnection("http://tempuri.org", {
+                WebSocket: TestWebSocket,
+                httpClient: new TestHttpClient().on("POST", () => defaultNegotiateResponse),
+                logger,
+                transport: HttpTransportType.WebSockets,
+            });
+            TestWebSocket.webSocketSet = new PromiseSource();
+
+            const startPromise = connection.start(TransferFormat.Text);
+            const startRejected = expect(startPromise).rejects.toThrow("Failed to start the HttpConnection before stop() was called.");
+            await TestWebSocket.webSocketSet;
+            await TestWebSocket.webSocket.openSet;
+            const stopPromise = connection.stop();
+            TestWebSocket.webSocket.onopen(new TestEvent());
+
+            await stopPromise;
+            await startRejected;
+            await expect(startPromise).rejects.toBeInstanceOf(AbortError);
+            expect(log).toHaveBeenCalledWith(LogLevel.Debug, "Failed to start the HttpConnection before stop() was called.");
+            expect(log).not.toHaveBeenCalledWith(LogLevel.Error, "Failed to start the HttpConnection before stop() was called.");
+        });
+    });
+
     it("cannot send with an un-started connection", async () => {
         await VerifyLogger.run(async (logger) => {
             const connection = new HttpConnection("http://tempuri.org");
