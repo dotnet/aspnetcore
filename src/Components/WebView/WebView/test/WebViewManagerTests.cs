@@ -517,6 +517,45 @@ public class WebViewManagerTests
     }
 
     [Fact]
+    public async Task AttachingToNewPage_WhenDisposalFails_DetachesDisposedPage()
+    {
+        var rendererException = new InvalidOperationException("Component disposal failed.");
+        var scopeException = new InvalidOperationException("Scope disposal failed.");
+        var scopedService = new ThrowingAsyncDisposableService(scopeException);
+        await using var services = RegisterTestServices()
+            .AddTestBlazorWebView()
+            .AddScoped(_ => scopedService)
+            .BuildServiceProvider();
+        await using var webViewManager = new TestWebViewManager(services, new TestFileProvider());
+        await webViewManager.AddRootComponentAsync(
+            typeof(ComponentWithThrowingDisposal),
+            "#app",
+            ParameterView.FromDictionary(new Dictionary<string, object>
+            {
+                [nameof(ComponentWithThrowingDisposal.DisposalException)] = rendererException,
+            }));
+        webViewManager.ReceiveAttachPageMessage();
+        Assert.NotNull(webViewManager.CurrentPageContext);
+        Assert.False(scopedService.Disposed);
+
+        var exception = await Assert.ThrowsAsync<AggregateException>(() =>
+            webViewManager.Dispatcher.InvokeAsync(() =>
+                webViewManager.AttachToPageAsync("http://example/", "http://example/reloaded")));
+
+        Assert.Collection(exception.InnerExceptions,
+            error => Assert.Same(rendererException, error),
+            error => Assert.Same(scopeException, error));
+        Assert.True(scopedService.Disposed);
+
+        var invoked = false;
+        var dispatched = await webViewManager.TryDispatchAsync(_ => invoked = true);
+
+        Assert.False(dispatched);
+        Assert.False(invoked);
+        Assert.Null(webViewManager.CurrentPageContext);
+    }
+
+    [Fact]
     public async Task DisposingWebViewManager_AggregatesRendererAndScopeDisposalExceptions()
     {
         var rendererException = new InvalidOperationException("Component disposal failed.");

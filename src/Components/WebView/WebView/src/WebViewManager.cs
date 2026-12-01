@@ -228,7 +228,23 @@ public abstract class WebViewManager : IAsyncDisposable
         // change this if any important reason emerges.
         if (_currentPageContext != null)
         {
-            await _currentPageContext.DisposeAsync();
+            var previousPageContext = _currentPageContext;
+            try
+            {
+                await previousPageContext.DisposeAsync();
+            }
+            catch
+            {
+                await _dispatcher.InvokeAsync(() =>
+                {
+                    if (ReferenceEquals(_currentPageContext, previousPageContext))
+                    {
+                        _currentPageContext = null;
+                    }
+                });
+
+                throw;
+            }
         }
 
         // Disposal may have started while the previous page's scope was being disposed.
