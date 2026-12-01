@@ -25,7 +25,7 @@ export async function beforeStart(options) {
                     if (config.environmentVariables.CONFIGURE_RUNTIME !== 'original') {
                         throw new Error('The original configuration callback must run first.');
                     }
-                    await new Promise(resolve => requestAnimationFrame(resolve));
+                    await Promise.resolve();
                     config.environmentVariables.CONFIGURE_RUNTIME = 'initializer';
                 }).withConfigLoaded(config => {
                     if (config.environmentVariables.CONFIGURE_RUNTIME !== 'initializer') {
