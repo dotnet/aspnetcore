@@ -1433,6 +1433,101 @@ public partial class HttpConnectionDispatcherTests : VerifiableLoggedTest
         }
     }
 
+    [Fact]
+    public async Task LongPollingClonesConnectionAndEndPointFeaturesFromInitialPollOnly()
+    {
+        using (StartVerifiableLog())
+        {
+            var manager = CreateConnectionManager(LoggerFactory);
+            var dispatcher = CreateDispatcher(manager, LoggerFactory);
+            var connection = manager.CreateConnection();
+            connection.TransportType = HttpTransportType.LongPolling;
+
+            var services = new ServiceCollection();
+            services.AddSingleton<TestConnectionHandler>();
+            services.AddOptions();
+            var builder = new ConnectionBuilder(services.BuildServiceProvider());
+            builder.UseConnectionHandler<TestConnectionHandler>();
+            var app = builder.Build();
+            var options = new HttpConnectionDispatcherOptions();
+
+            var localEndPoint1 = new IPEndPoint(IPAddress.Loopback, 4563);
+            var remoteEndPoint1 = new IPEndPoint(IPAddress.IPv6Loopback, 43456);
+
+            var poll1Context = MakeRequest("/foo", connection, services);
+            var poll1ConnectionFeature = new DisposableHttpConnectionFeature
+            {
+                ConnectionId = "conn-1",
+                LocalIpAddress = localEndPoint1.Address,
+                LocalPort = localEndPoint1.Port,
+                RemoteIpAddress = remoteEndPoint1.Address,
+                RemotePort = remoteEndPoint1.Port
+            };
+            var poll1EndPointFeature = new DisposableConnectionEndPointFeature
+            {
+                LocalEndPoint = localEndPoint1,
+                RemoteEndPoint = remoteEndPoint1
+            };
+            poll1Context.Features.Set<IHttpConnectionFeature>(poll1ConnectionFeature);
+            poll1Context.Features.Set<IConnectionEndPointFeature>(poll1EndPointFeature);
+
+            // Poll #1 completes immediately and its per-request features are disposed.
+            await dispatcher.ExecuteAsync(poll1Context, options, app).DefaultTimeout();
+            poll1ConnectionFeature.Dispose();
+            poll1EndPointFeature.Dispose();
+
+            // Poll #2 arrives with its own per-request features that are also disposed when Poll #2 completes.
+            var poll2Context = MakeRequest("/foo", connection, services);
+            var poll2ConnectionFeature = new DisposableHttpConnectionFeature
+            {
+                ConnectionId = "conn-2",
+                LocalIpAddress = IPAddress.Parse("10.0.0.1"),
+                LocalPort = 8080,
+                RemoteIpAddress = IPAddress.Parse("10.0.0.2"),
+                RemotePort = 50000
+            };
+            var poll2EndPointFeature = new DisposableConnectionEndPointFeature
+            {
+                LocalEndPoint = new IPEndPoint(IPAddress.Parse("10.0.0.1"), 8080),
+                RemoteEndPoint = new IPEndPoint(IPAddress.Parse("10.0.0.2"), 50000)
+            };
+            poll2Context.Features.Set<IHttpConnectionFeature>(poll2ConnectionFeature);
+            poll2Context.Features.Set<IConnectionEndPointFeature>(poll2EndPointFeature);
+
+            var poll2Task = dispatcher.ExecuteAsync(poll2Context, options, app);
+            await connection.Transport.Output.WriteAsync(Encoding.UTF8.GetBytes("Hello")).AsTask().DefaultTimeout();
+            await poll2Task.DefaultTimeout();
+            poll2ConnectionFeature.Dispose();
+            poll2EndPointFeature.Dispose();
+
+            // Accessing connection.Features and connection.HttpContext.Features after Poll #2 completes
+            // must return the cloned snapshot from Poll #1 and never touch the disposed request features.
+            var connectionFeature = connection.Features.Get<IHttpConnectionFeature>();
+            Assert.NotNull(connectionFeature);
+            Assert.NotSame(poll1ConnectionFeature, connectionFeature);
+            Assert.NotSame(poll2ConnectionFeature, connectionFeature);
+            Assert.Equal("conn-1", connectionFeature.ConnectionId);
+            Assert.Equal(localEndPoint1.Address, connectionFeature.LocalIpAddress);
+            Assert.Equal(localEndPoint1.Port, connectionFeature.LocalPort);
+            Assert.Equal(remoteEndPoint1.Address, connectionFeature.RemoteIpAddress);
+            Assert.Equal(remoteEndPoint1.Port, connectionFeature.RemotePort);
+
+            var endPointFeature = connection.Features.Get<IConnectionEndPointFeature>();
+            Assert.NotNull(endPointFeature);
+            Assert.NotSame(poll1EndPointFeature, endPointFeature);
+            Assert.NotSame(poll2EndPointFeature, endPointFeature);
+            Assert.Equal(localEndPoint1, endPointFeature.LocalEndPoint);
+            Assert.Equal(remoteEndPoint1, endPointFeature.RemoteEndPoint);
+
+            var connectionHttpContext = connection.GetHttpContext();
+            Assert.NotNull(connectionHttpContext);
+            Assert.Same(connectionFeature, connectionHttpContext.Features.Get<IHttpConnectionFeature>());
+            Assert.Same(endPointFeature, connectionHttpContext.Features.Get<IConnectionEndPointFeature>());
+
+            await connection.DisposeAsync().DefaultTimeout();
+        }
+    }
+
     [Theory]
     [InlineData(HttpTransportType.ServerSentEvents)]
     [InlineData(HttpTransportType.LongPolling)]
@@ -4935,6 +5030,69 @@ public partial class HttpConnectionDispatcherTests : VerifiableLoggedTest
     private static HttpConnectionDispatcher CreateDispatcher(HttpConnectionManager manager, ILoggerFactory loggerFactory, HttpConnectionsMetrics metrics = null)
     {
         return new HttpConnectionDispatcher(manager, loggerFactory, metrics ?? new HttpConnectionsMetrics(new TestMeterFactory()));
+    }
+
+    private sealed class DisposableHttpConnectionFeature : IHttpConnectionFeature, IDisposable
+    {
+        private bool _disposed;
+        private string _connectionId;
+        private IPAddress _localIpAddress;
+        private int _localPort;
+        private IPAddress _remoteIpAddress;
+        private int _remotePort;
+
+        public string ConnectionId
+        {
+            get => !_disposed ? _connectionId : throw new ObjectDisposedException(nameof(DisposableHttpConnectionFeature));
+            set => _connectionId = value;
+        }
+
+        public IPAddress LocalIpAddress
+        {
+            get => !_disposed ? _localIpAddress : throw new ObjectDisposedException(nameof(DisposableHttpConnectionFeature));
+            set => _localIpAddress = value;
+        }
+
+        public int LocalPort
+        {
+            get => !_disposed ? _localPort : throw new ObjectDisposedException(nameof(DisposableHttpConnectionFeature));
+            set => _localPort = value;
+        }
+
+        public IPAddress RemoteIpAddress
+        {
+            get => !_disposed ? _remoteIpAddress : throw new ObjectDisposedException(nameof(DisposableHttpConnectionFeature));
+            set => _remoteIpAddress = value;
+        }
+
+        public int RemotePort
+        {
+            get => !_disposed ? _remotePort : throw new ObjectDisposedException(nameof(DisposableHttpConnectionFeature));
+            set => _remotePort = value;
+        }
+
+        public void Dispose() => _disposed = true;
+    }
+
+    private sealed class DisposableConnectionEndPointFeature : IConnectionEndPointFeature, IDisposable
+    {
+        private bool _disposed;
+        private EndPoint _localEndPoint;
+        private EndPoint _remoteEndPoint;
+
+        public EndPoint LocalEndPoint
+        {
+            get => !_disposed ? _localEndPoint : throw new ObjectDisposedException(nameof(DisposableConnectionEndPointFeature));
+            set => _localEndPoint = value;
+        }
+
+        public EndPoint RemoteEndPoint
+        {
+            get => !_disposed ? _remoteEndPoint : throw new ObjectDisposedException(nameof(DisposableConnectionEndPointFeature));
+            set => _remoteEndPoint = value;
+        }
+
+        public void Dispose() => _disposed = true;
     }
 }
 

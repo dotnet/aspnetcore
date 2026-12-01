@@ -33,6 +33,7 @@ internal sealed partial class HttpConnectionContext : ConnectionContext,
                                      IConnectionInherentKeepAliveFeature,
                                      IConnectionLifetimeFeature,
                                      IConnectionLifetimeNotificationFeature,
+                                     IConnectionEndPointFeature,
 #pragma warning disable CA2252 // This API requires opting into preview features
                                      IStatefulReconnectFeature
 #pragma warning restore CA2252 // This API requires opting into preview features

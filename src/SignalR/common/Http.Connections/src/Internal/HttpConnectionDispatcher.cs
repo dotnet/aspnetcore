@@ -934,13 +934,6 @@ internal sealed partial class HttpConnectionDispatcher
             }
         }
 
-        // Set the IHttpConnectionFeature now that we can access it.
-        connection.Features.Set(context.Features.Get<IHttpConnectionFeature>());
-
-        // Set the IConnectionEndPointFeature from the HttpContext so that real connection endpoint
-        // information (LocalEndPoint and RemoteEndPoint) is available for telemetry and other uses.
-        connection.Features.Set(context.Features.Get<IConnectionEndPointFeature>());
-
         // Configure transport-specific features.
         if (transportType == HttpTransportType.LongPolling)
         {
@@ -963,6 +956,17 @@ internal sealed partial class HttpConnectionDispatcher
         }
         else
         {
+            // Set the IHttpConnectionFeature now that we can access it.
+            connection.Features.Set(context.Features.Get<IHttpConnectionFeature>());
+
+            var existingEndPointFeature = context.Features.Get<IConnectionEndPointFeature>();
+            if (existingEndPointFeature != null)
+            {
+                connection.LocalEndPoint = existingEndPointFeature.LocalEndPoint;
+                connection.RemoteEndPoint = existingEndPointFeature.RemoteEndPoint;
+                connection.Features.Set<IConnectionEndPointFeature>(connection);
+            }
+
             connection.HttpContext = context;
         }
 
@@ -1113,6 +1117,17 @@ internal sealed partial class HttpConnectionDispatcher
         features.Set<IHttpResponseFeature>(responseFeature);
         features.Set<IHttpResponseBodyFeature>(new StreamResponseBodyFeature(Stream.Null));
         features.Set<IHttpConnectionFeature>(connectionFeature);
+
+        connection.Features.Set<IHttpConnectionFeature>(connectionFeature);
+
+        var existingEndPointFeature = context.Features.Get<IConnectionEndPointFeature>();
+        if (existingEndPointFeature != null)
+        {
+            connection.LocalEndPoint = existingEndPointFeature.LocalEndPoint;
+            connection.RemoteEndPoint = existingEndPointFeature.RemoteEndPoint;
+            features.Set<IConnectionEndPointFeature>(connection);
+            connection.Features.Set<IConnectionEndPointFeature>(connection);
+        }
 
         // REVIEW: We could strategically look at adding other features but it might be better
         // if we expose a callback that would allow the user to preserve HttpContext properties.
