@@ -438,7 +438,13 @@ function handleEnhancedNavigationFailure(ex: unknown, internalDestinationHref: s
       navigationEnhancementCallbacks.enhancedNavigationCompleted();
     } finally {
       // Give native navigation scheduled by an enhancednavigationend listener a chance to start.
-      requestAnimationFrame(() => {
+      let retryScheduled = false;
+      const retry = () => {
+        if (retryScheduled) {
+          return;
+        }
+        retryScheduled = true;
+        cancelAnimationFrame(animationFrameId);
         window.removeEventListener('beforeunload', onBeforeUnload);
         if (!nativeNavigationStarted && currentEnhancedNavigationAbortController === abortController && !abortController.signal.aborted && location.href.split('#')[0] === locationBeforeCompletion.split('#')[0]) {
           if (changeUrl && location.href !== locationBeforeCompletion) {
@@ -453,7 +459,9 @@ function handleEnhancedNavigationFailure(ex: unknown, internalDestinationHref: s
 
           retryEnhancedNavAsFullPageLoad(internalDestinationHref, /* warn */ true, changeUrl);
         }
-      });
+      };
+      const animationFrameId = requestAnimationFrame(retry);
+      window.setTimeout(retry, 100);
     }
     return;
   }

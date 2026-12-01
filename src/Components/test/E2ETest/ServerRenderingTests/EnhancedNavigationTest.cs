@@ -99,13 +99,19 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
         Assert.Contains("accept: text/html; blazor-enhanced-nav=on", allHeaders);
     }
 
-    [Fact]
-    public void GetFormNetworkFailureFallsBackToFullPageLoadAndPreservesValues()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GetFormNetworkFailureFallsBackToFullPageLoadAndPreservesValues(bool renderingFrameAvailable)
     {
         var (id, state) = StartNetworkFailureScenario("GeT");
         try
         {
             var originalDocument = Browser.Exists(By.TagName("html"));
+            if (!renderingFrameAvailable)
+            {
+                ((IJavaScriptExecutor)Browser).ExecuteScript("window.requestAnimationFrame = () => 0;");
+            }
             Browser.Exists(By.Id("failed-get-form")).Click();
             WaitForNetworkFailureRequest(state);
             Assert.Equal(0, state.PostRequests);
