@@ -237,23 +237,25 @@ internal sealed partial class ComponentHub : Hub
         _ = circuitHost.UpdateRootComponents(operations, store, persistedState != null, Context.ConnectionAborted);
     }
 
-    public async Task RetryRootComponentRemovals(long batchId, int[] ssrComponentIds)
+    public async Task RetryRootComponentRemovals(string serializedComponentOperations)
     {
-        ArgumentNullException.ThrowIfNull(ssrComponentIds);
         var circuitHost = await GetActiveCircuitAsync();
-        if (circuitHost is not null)
+        if (circuitHost is null)
         {
-            var operations = new RootComponentOperationBatch
-            {
-                BatchId = batchId,
-                Operations = Array.ConvertAll(ssrComponentIds, id => new RootComponentOperation
-                {
-                    Type = RootComponentOperationType.Remove,
-                    SsrComponentId = id,
-                }),
-            };
-            _ = circuitHost.UpdateRootComponents(operations, store: null, isRestore: false, Context.ConnectionAborted, isRemovalRetry: true);
+            return;
         }
+
+        if (!_serverComponentSerializer.TryDeserializeRootComponentOperations(serializedComponentOperations, out var operations, deserializeDescriptors: false) ||
+            operations.Operations.Length == 0 ||
+            Array.Exists(operations.Operations, operation => operation.Type != RootComponentOperationType.Remove))
+        {
+            await _circuitRegistry.TerminateAsync(circuitHost.CircuitId);
+            await NotifyClientError(Clients.Caller, "The list of component removals is not valid.");
+            Context.Abort();
+            return;
+        }
+
+        _ = circuitHost.UpdateRootComponents(operations, store: null, isRestore: false, Context.ConnectionAborted, isRemovalRetry: true);
     }
 
     public async ValueTask<bool> ConnectCircuit(string circuitIdSecret)

@@ -124,13 +124,22 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
 
         try
         {
-            Navigate($"{ServerPathBase}/nav/element-reference-disposal?testLongPolling=true");
+            Navigate($"{ServerPathBase}/nav/element-reference-disposal?testServerOnly=true");
             Browser.Equal("True", () => Browser.Exists(By.Id("element-reference-disposal-initialized-server")).Text);
-            Browser.ExecuteJavaScript("window.elementReferenceDisposalTest.failNextServerRemovalRequest = true;");
+            Assert.True((bool)((IJavaScriptExecutor)Browser).ExecuteAsyncScript(
+                "const done = arguments[0]; window.elementReferenceDisposalTest.useLongPolling = true;" +
+                "Blazor._internal.forceCloseConnection().then(() => Blazor.reconnect()).then(done);"));
+            Browser.ExecuteJavaScript(
+                "const test = window.elementReferenceDisposalTest;" +
+                "test.failNextServerRemovalRequest = true; test.dropNextServerRemovalRetryAcknowledgement = true;");
 
             Browser.Click(By.Id("element-reference-disposal-navigation"));
             Browser.Equal("Other", () => Browser.Exists(By.TagName("h1")).Text);
             Browser.Equal(1L, () => Browser.ExecuteJavaScript<long>("return window.elementReferenceDisposalTest.failedServerRemovalRequests"));
+            Browser.Equal(1L, () => Browser.ExecuteJavaScript<long>(
+                "return window.elementReferenceDisposalTest.droppedServerRemovalRetryAcknowledgements"));
+            Browser.True(() => Browser.ExecuteJavaScript<long>(
+                "return window.elementReferenceDisposalTest.acknowledgedServerRemovalRetries") > 0);
             foreach (var id in new[] { "server", "server-child" })
             {
                 Browser.Equal("true", () => Browser.ExecuteJavaScript<string>(
@@ -146,7 +155,7 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
             }
 
             Browser.True(() => Browser.ExecuteJavaScript<bool>("return window.elementReferenceDisposalTest.referencesReleased()"));
-            Assert.Equal(1L, Browser.ExecuteJavaScript<long>("return window.elementReferenceDisposalTest.serverConnections"));
+            Assert.Equal(2L, Browser.ExecuteJavaScript<long>("return window.elementReferenceDisposalTest.serverConnections"));
             Assert.Equal(0L, Browser.ExecuteJavaScript<long>("return window.elementReferenceDisposalTest.circuitDisposals"));
         }
         finally

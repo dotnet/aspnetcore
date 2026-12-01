@@ -9,6 +9,8 @@ window.elementReferenceDisposalTest = {
   successfulDisposalAcknowledgements: 0,
   droppedDisposalCompletions: 0,
   failedServerRemovalRequests: 0,
+  droppedServerRemovalRetryAcknowledgements: 0,
+  acknowledgedServerRemovalRetries: 0,
   serverConnections: 0,
   circuitDisposals: 0,
   captures: new Map(),
@@ -22,7 +24,7 @@ window.elementReferenceDisposalTest = {
     renderBatchGate = undefined;
   },
   configureSignalR(builder) {
-    if (new URLSearchParams(location.search).get('testLongPolling') === 'true') {
+    if (this.useLongPolling || new URLSearchParams(location.search).get('testLongPolling') === 'true') {
       builder.withUrl('_blazor', 4); // HttpTransportType.LongPolling
     }
 
@@ -42,6 +44,9 @@ window.elementReferenceDisposalTest = {
           const batch = JSON.parse(args[0]);
           if (batch.operations.some(operation => operation.type === 'remove')) {
             serverRemovalBatches.add(batch.batchId);
+            if (this.failNextServerRemovalRequest) {
+              this.failedServerRemovalBatchId = batch.batchId;
+            }
           }
         } else if (method === 'OnRenderCompleted' && args[1] === null) {
           for (const id of serverRootRemovalsByRenderBatch.get(args[0]) ?? []) {
@@ -79,6 +84,22 @@ window.elementReferenceDisposalTest = {
       connection.on = (method, callback) => {
         if (method === 'JS.BeginInvokeJS') {
           this.beginInvokeServerJS = callback;
+        }
+
+        if (method === 'JS.EndUpdateRootComponents') {
+          return onWithRenderBatchObservation(method, batchId => {
+            if (batchId === this.failedServerRemovalBatchId) {
+              if (this.dropNextServerRemovalRetryAcknowledgement) {
+                this.dropNextServerRemovalRetryAcknowledgement = false;
+                this.droppedServerRemovalRetryAcknowledgements++;
+                return;
+              }
+
+              this.acknowledgedServerRemovalRetries++;
+            }
+
+            callback(batchId);
+          });
         }
 
         return onWithRenderBatchObservation(method, method === 'JS.EndDisposeRootComponent' ? ssrComponentId => {

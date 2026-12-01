@@ -61,7 +61,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _isFirstRender = true;
 
-  private _failedRootComponentRemovals = new Map<number, number[]>();
+  private _failedRootComponentRemovals = new Map<number, string>();
 
   private _rootComponentRemovalRetryConnection?: HubConnection;
 
@@ -116,9 +116,9 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
         return;
       }
 
-      const removals = batch.operations.filter(operation => operation.type === 'remove').map(operation => operation.ssrComponentId);
+      const removals = batch.operations.filter(operation => operation.type === 'remove');
       if (removals.length > 0) {
-        failedRemovals.set(batch.batchId, removals);
+        failedRemovals.set(batch.batchId, JSON.stringify({ batchId: batch.batchId, operations: removals }));
         void this.retryRootComponentRemovals();
       }
     });
@@ -143,16 +143,18 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
         const [batchId, removals] = next.value;
         try {
           // Don't resend adds, parameter updates, or persisted state: the original POST may have reached the server.
-          await connection.send('RetryRootComponentRemovals', batchId, removals);
-          failedRemovals.delete(batchId);
-          retryDelayMs = 250;
+          await connection.send('RetryRootComponentRemovals', removals);
         } catch (error) {
           this._logger.log(LogLevel.Debug, `Failed to retry root component removals from update '${batchId}': ${error}`);
+        }
+
+        // A successful transport send does not mean the circuit processed the removal.
+        if (failedRemovals === this._failedRootComponentRemovals && failedRemovals.has(batchId)) {
           await new Promise<void>(resolve => {
             setTimeout(resolve, retryDelayMs);
           });
-          retryDelayMs = Math.min(retryDelayMs * 2, 5000);
         }
+        retryDelayMs = failedRemovals.has(batchId) ? Math.min(retryDelayMs * 2, 5000) : 250;
       }
     } finally {
       this._retryingRootComponentRemovals = false;
@@ -253,6 +255,9 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     });
 
     connection.on('JS.EndUpdateRootComponents', (batchId: number) => {
+      if (connection === this._rootComponentRemovalRetryConnection) {
+        this._failedRootComponentRemovals.delete(batchId);
+      }
       this._componentManager.onAfterUpdateRootComponents?.(batchId);
     });
 
