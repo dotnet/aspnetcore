@@ -550,6 +550,53 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FilterGrowth_BackToTopShowsFirstRows(bool useTable)
+    {
+        if (useTable)
+        {
+            Browser.MountTestComponent<VirtualizationFilterGrowthTable>();
+        }
+        else
+        {
+            Browser.MountTestComponent<VirtualizationFilterGrowth>();
+        }
+        var js = (IJavaScriptExecutor)Browser;
+
+        Browser.True(() => Browser.Exists(By.Id("filter-row-0")).Displayed, TimeSpan.FromSeconds(10));
+
+        var input = Browser.Exists(By.Id("filter-input"));
+        input.SendKeys("fizz");
+        Browser.Contains("334 rows", () => Browser.Exists(By.Id("visible-count")).Text);
+
+        ScrollContainerWithWheelTo(js, Browser.Exists(By.Id("filter-list")), 3000);
+        Browser.True(
+            () => (long)js.ExecuteScript("return Math.round(document.getElementById('filter-list').scrollTop)") >= 2900,
+            TimeSpan.FromSeconds(10));
+
+        // Wait for the observer/.NET round trip to render the scrolled window,
+        // not just for the assigned scrollTop value.
+        Browser.True(
+            () => (bool)js.ExecuteScript(
+                "return !document.getElementById('filter-row-0') && Array.from(document.querySelectorAll('[id^=\"filter-row-\"]')).some(el => parseInt(el.id.split('-').pop()) > 50);"),
+            TimeSpan.FromSeconds(10),
+            "The filtered window should render around row 300 before the list grows");
+
+        // Clearing the filter grows the list. Regardless of the growth handling, a
+        // scripted scroll back to the top must move the rendered window with it.
+        Browser.Exists(By.Id("clear-filter")).Click();
+        Browser.Contains("1000 rows", () => Browser.Exists(By.Id("visible-count")).Text);
+
+        Browser.Exists(By.Id("back-to-top")).Click();
+
+        Browser.True(
+            () => Browser.FindElements(By.Id("filter-row-0")).Any(element => element.Displayed),
+            TimeSpan.FromSeconds(10),
+            "Back to top should render the first rows instead of leaving the viewport blank");
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void CanLimitMaxItemsRendered(bool useAppContext)
@@ -3676,6 +3723,12 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
             relTopBefore,
             "None mode at bottom: same item should stay at same position after small append",
             driftTolerance: 2);
+
+        js.ExecuteScript("arguments[0].scrollTop = 0;", container);
+        Browser.True(
+            () => container.FindElements(By.CssSelector(".item[data-index='0']")).Any(item => item.Displayed),
+            TimeSpan.FromSeconds(10),
+            "Scripted scroll after append should render the first item");
     }
 
     private void ScrollNearTopAndWaitForRender(IWebElement container, IJavaScriptExecutor js)
@@ -6916,7 +6969,6 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    [QuarantinedTest("https://github.com/dotnet/aspnetcore/issues/68772")]
     public void InitialIndex_RetainsTargetWhenPreviousItemExpandsThenHomeEndTakeOver(bool useProvider)
     {
         const int initialIndex = 500;
@@ -6934,6 +6986,18 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         Browser.True(() => GetTopRenderedIndex(js) == initialIndex);
 
         var container = Browser.Exists(By.Id("scroll-container"));
+        WaitForRenderToSettle(container, js, trackScrollHeight: true);
+        Browser.True(
+            () => (string)js.ExecuteScript("return getComputedStyle(arguments[0]).overflowAnchor", container) != "none",
+            TimeSpan.FromSeconds(5),
+            "overflow-anchor was not restored before expansion");
+        Assert.Equal(initialIndex, GetTopRenderedIndex(js));
+
+        Browser.True(() => (bool)js.ExecuteScript($@"
+            var item = document.querySelector('#scroll-container .item[data-index=""{previousIndex}""]');
+            return !!item && item.getBoundingClientRect().bottom <= document.getElementById('scroll-container').getBoundingClientRect().top + 1;
+        "));
+
         var targetOffset = Convert.ToDouble(js.ExecuteScript($@"
             var target = document.querySelector('#scroll-container .item[data-index=""{initialIndex}""]');
             return target.getBoundingClientRect().top - document.getElementById('scroll-container').getBoundingClientRect().top;
@@ -6944,20 +7008,46 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
             item.style.minHeight = (item.getBoundingClientRect().height + 200) + 'px';
         ");
 
-        Browser.True(() => Math.Abs(Convert.ToDouble(js.ExecuteScript($@"
-            var target = document.querySelector('#scroll-container .item[data-index=""{initialIndex}""]');
-            return target.getBoundingClientRect().top - document.getElementById('scroll-container').getBoundingClientRect().top;
-        "), CultureInfo.InvariantCulture) - targetOffset) <= 2,
+        var lastOffset = double.NaN;
+        var stableReads = 0;
+        var settledOffset = double.NaN;
+        Browser.True(() =>
+        {
+            var offsetResult = js.ExecuteScript($@"
+                var target = document.querySelector('#scroll-container .item[data-index=""{initialIndex}""]');
+                return target
+                    ? target.getBoundingClientRect().top - document.getElementById('scroll-container').getBoundingClientRect().top
+                    : null;
+            ");
+            if (offsetResult is null)
+            {
+                lastOffset = double.NaN;
+                stableReads = 0;
+                settledOffset = double.NaN;
+                return false;
+            }
+
+            var offset = Convert.ToDouble(offsetResult, CultureInfo.InvariantCulture);
+            stableReads = Math.Abs(offset - lastOffset) < 0.5 ? stableReads + 1 : 0;
+            lastOffset = offset;
+            settledOffset = offset;
+            return stableReads >= 3;
+        }, TimeSpan.FromSeconds(10), "Target offset did not settle after expansion");
+        Assert.True(Math.Abs(settledOffset - targetOffset) <= 2,
             $"Item {initialIndex} should remain pinned when item {previousIndex} expands.");
 
         container.SendKeys(Keys.End);
-        Browser.True(() => container.FindElements(By.CssSelector(".item[data-index='999']")).Count > 0,
+        Browser.True(() => (bool)js.ExecuteScript(@"
+            var container = document.getElementById('scroll-container');
+            return container.scrollTop + container.clientHeight >= container.scrollHeight - 2
+                && !!container.querySelector('.item[data-index=""999""]');
+        "),
             TimeSpan.FromSeconds(10),
-            $"After End from InitialItemIndex={initialIndex} (useProvider={useProvider}), the last item (999) should be rendered.");
-        WaitForRenderToSettle(container, js);
+            $"After End from InitialItemIndex={initialIndex} (useProvider={useProvider}), the viewport should reach the last item.");
+        WaitForRenderToSettle(container, js, trackScrollHeight: true);
 
         container.SendKeys(Keys.Home);
-        WaitForRenderToSettle(container, js);
+        WaitForRenderToSettle(container, js, trackScrollHeight: true);
         Browser.True(() => GetTopRenderedIndex(js) == 0,
             TimeSpan.FromSeconds(10),
             $"After Home from InitialItemIndex={initialIndex} (useProvider={useProvider}), item 0 should be rendered.");
