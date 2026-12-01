@@ -94,7 +94,7 @@ public abstract class InputFormatter : IInputFormatter, IApiRequestFormatMetadat
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        if (!CanHaveBody(context.HttpContext.Request))
+        if (!CanHaveBody(context.HttpContext))
         {
             if (context.TreatEmptyInputAsDefaultValue)
             {
@@ -107,27 +107,35 @@ public abstract class InputFormatter : IInputFormatter, IApiRequestFormatMetadat
         return ReadRequestBodyAsync(context);
     }
 
-    internal static bool CanHaveBody(HttpRequest request)
+    internal static bool CanHaveBody(HttpContext httpContext)
     {
-        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(httpContext);
 
+        var request = httpContext.Request;
         if (request.ContentLength == 0)
         {
             return false;
         }
 
-        var canHaveBody = request.HttpContext.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody;
+        var canHaveBody = httpContext.Features?.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody;
         if (canHaveBody == false)
         {
             return false;
         }
 
-        if (request.ContentLength is null && (request.Body == null || request.Body == Stream.Null || (request.Body.CanSeek && request.Body.Length == 0)))
+        if (request.ContentLength is null && IsKnownEmptyStream(request.Body))
         {
             return false;
         }
 
         return true;
+    }
+
+    private static bool IsKnownEmptyStream(Stream? body)
+    {
+        return body is null ||
+            body == Stream.Null ||
+            (body.GetType() == typeof(MemoryStream) && body.CanSeek && body.Length == 0);
     }
 
     /// <summary>

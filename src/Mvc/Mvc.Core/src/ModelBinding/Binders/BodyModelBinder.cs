@@ -131,7 +131,7 @@ public partial class BodyModelBinder : IModelBinder
         {
             if (AllowEmptyBody)
             {
-                if (!InputFormatter.CanHaveBody(httpContext.Request))
+                if (!InputFormatter.CanHaveBody(httpContext))
                 {
                     bindingContext.Result = ModelBindingResult.Success(model: null);
                     return;
