@@ -25,7 +25,7 @@ public static class BindConverter
     private static readonly object BoxedTrue = true;
     private static readonly object BoxedFalse = false;
 
-    internal delegate object? BindFormatter<T>(T value, CultureInfo? culture);
+    private delegate object? BindFormatter<T>(T value, CultureInfo? culture);
 
     internal delegate bool BindParser<T>(object? obj, CultureInfo? culture, [MaybeNullWhen(false)] out T value);
     internal delegate bool BindParserWithFormat<T>(object? obj, CultureInfo? culture, string? format, [MaybeNullWhen(false)] out T value);
@@ -1657,13 +1657,22 @@ public static class BindConverter
         CultureInfo? _,
         [MaybeNullWhen(false)] out T value)
     {
-        if (!TryConvertToEnumCore(typeof(T), obj, out var converted))
+        var text = (string?)obj;
+        if (string.IsNullOrEmpty(text))
+        {
+            value = default!;
+            return true;
+        }
+
+        if (!Enum.TryParse(typeof(T), text, out var converted)
+            || converted is null
+            || !Enum.IsDefined(typeof(T), converted))
         {
             value = default;
             return false;
         }
 
-        value = converted is null ? default! : (T)converted;
+        value = (T)converted;
         return true;
     }
 
@@ -1672,35 +1681,23 @@ public static class BindConverter
         CultureInfo? _,
         [MaybeNullWhen(false)] out T value)
     {
+        var text = (string?)obj;
+        if (string.IsNullOrEmpty(text))
+        {
+            value = default!;
+            return true;
+        }
+
         var underlyingType = Nullable.GetUnderlyingType(typeof(T))!;
-        if (!TryConvertToEnumCore(underlyingType, obj, out var converted))
+        if (!Enum.TryParse(underlyingType, text, out var converted)
+            || converted is null
+            || !Enum.IsDefined(underlyingType, converted))
         {
             value = default;
             return false;
         }
 
-        value = converted is null ? default! : (T)converted;
-        return true;
-    }
-
-    private static bool TryConvertToEnumCore(Type enumType, object? obj, out object? value)
-    {
-        var text = (string?)obj;
-        if (string.IsNullOrEmpty(text))
-        {
-            value = null;
-            return true;
-        }
-
-        if (!Enum.TryParse(enumType, text, out var converted)
-            || converted is null
-            || !Enum.IsDefined(enumType, converted))
-        {
-            value = null;
-            return false;
-        }
-
-        value = converted;
+        value = (T)converted;
         return true;
     }
 
@@ -1717,10 +1714,23 @@ public static class BindConverter
         return converter(obj, culture, out value);
     }
 
-    internal static class FormatterDelegateCache
-    {
-        private delegate object? BoxedBindFormatter(object? value, CultureInfo? culture);
+    // DynamicallyAccessedMembers on T[] does NOT flow to the element type (verified with a trimmed publish: element
+    // members are removed even when T[] is annotated with All). This is the only place that claims otherwise.
+    // What is actually required of the element type is what TypeDescriptor.GetConverter needs: the
+    // TypeConverterAttribute on the element type and the converter's constructor. A missing converter fails fast
+    // with InvalidOperationException in MakeTypeConverter{Formatter,Converter}. Members that a converter reflects
+    // over on the element type are the application's responsibility, as for any TypeConverter use (see the IL2026
+    // suppressions below).
+    [UnconditionalSuppressMessage(
+        "ReflectionAnalysis",
+        "IL2073:UnrecognizedReflectionPattern",
+        Justification = "See the comment above: DynamicallyAccessedMembers cannot be expressed for array element types.")]
+    [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)]
+    private static Type GetArrayElementType(Type arrayType)
+        => arrayType.GetElementType()!;
 
+    private static class FormatterDelegateCache
+    {
         private static readonly ConcurrentDictionary<Type, Delegate> _cache = new ConcurrentDictionary<Type, Delegate>();
 
         static FormatterDelegateCache()
@@ -1733,14 +1743,6 @@ public static class BindConverter
 
         private static MethodInfo? _makeArrayFormatter;
 
-        [UnconditionalSuppressMessage(
-            "ReflectionAnalysis",
-            "IL2060:MakeGenericMethod",
-            Justification = "MakeArrayFormatter is only invoked via MakeGenericMethod when dynamic code is supported; _makeArrayFormatter is cached for perf.")]
-        [UnconditionalSuppressMessage(
-            "ReflectionAnalysis",
-            "IL2076:MakeGenericMethod",
-            Justification = "MakeArrayFormatter requires DynamicallyAccessedMemberTypes.All on the element type, which cannot be statically propagated from T[].")]
         public static BindFormatter<T> Get<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>()
         {
             if (!_cache.TryGetValue(typeof(T), out var formatter))
@@ -1839,22 +1841,15 @@ public static class BindConverter
                 {
                     formatter = (BindFormatter<TimeOnly?>)FormatNullableTimeOnlyValueCore;
                 }
-                else if (typeof(T).IsEnum || Nullable.GetUnderlyingType(typeof(T)) is Type { IsEnum: true })
+                else if (typeof(T).IsEnum || Nullable.GetUnderlyingType(typeof(T)) is Type { IsEnum: true } innerType)
                 {
                     formatter = (BindFormatter<T>)FormatEnumValueCore<T>;
                 }
                 else if (typeof(T).IsArray)
                 {
-                    if (RuntimeFeature.IsDynamicCodeSupported)
-                    {
-                        var method = _makeArrayFormatter ??= typeof(FormatterDelegateCache).GetMethod(nameof(MakeArrayFormatter), BindingFlags.NonPublic | BindingFlags.Static)!;
-                        var elementType = typeof(T).GetElementType()!;
-                        formatter = (Delegate)method.MakeGenericMethod(elementType).Invoke(null, null)!;
-                    }
-                    else
-                    {
-                        formatter = MakeArrayFormatterDynamicCodeSafe<T>();
-                    }
+                    formatter = RuntimeFeature.IsDynamicCodeSupported
+                        ? MakeArrayFormatterForElementType(GetArrayElementType(typeof(T)))
+                        : MakeArrayFormatterWithoutDynamicCode<T>();
                 }
                 else
                 {
@@ -1865,6 +1860,16 @@ public static class BindConverter
             }
 
             return (BindFormatter<T>)formatter;
+        }
+
+        [UnconditionalSuppressMessage(
+            "ReflectionAnalysis",
+            "IL2060:MakeGenericMethod",
+            Justification = "MakeArrayFormatter<T> is the only target. Its sole requirement is DynamicallyAccessedMemberTypes.All on T, which the elementType parameter declares.")]
+        private static Delegate MakeArrayFormatterForElementType([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type elementType)
+        {
+            var method = _makeArrayFormatter ??= typeof(FormatterDelegateCache).GetMethod(nameof(MakeArrayFormatter), BindingFlags.NonPublic | BindingFlags.Static)!;
+            return (Delegate)method.MakeGenericMethod(elementType).Invoke(null, null)!;
         }
 
         private static BindFormatter<T[]> MakeArrayFormatter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>()
@@ -1897,128 +1902,129 @@ public static class BindConverter
             }
         }
 
-        internal static BindFormatter<T> MakeArrayFormatterDynamicCodeSafe<T>()
+        private delegate object? BoxedBindFormatter(object? value, CultureInfo? culture);
+
+        // Used when dynamic code is unavailable (Native AOT), where MakeGenericMethod over value-type elements cannot work.
+        // The element type reaches the TypeDescriptor lookup only through annotated parameters and GetArrayElementType.
+        private static BindFormatter<T> MakeArrayFormatterWithoutDynamicCode<T>()
         {
-            var elementFormatter = GetBoxedFormatter(typeof(T).GetElementType()!);
+            var elementFormatter = GetBoxedFormatter(GetArrayElementType(typeof(T)));
             return FormatArrayValue;
 
             string? FormatArrayValue(T value, CultureInfo? culture)
                 => FormatBoxedArray((Array)(object)value!, culture, elementFormatter);
         }
 
-        [UnconditionalSuppressMessage(
-            "ReflectionAnalysis",
-            "IL2067:UnrecognizedReflectionPattern",
-            Justification = "The element type of T[] cannot statically inherit DynamicallyAccessedMemberTypes.All from T[]. Unknown underlying types used with TypeConverter are expected to be retained by application code.")]
-        private static BoxedBindFormatter GetBoxedFormatter(Type type)
+        private static BoxedBindFormatter GetBoxedFormatter([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type)
         {
             if (type == typeof(string))
             {
-                return WrapFormatter<string?>(FormatStringValueCore);
+                return Box(Get<string>());
             }
             if (type == typeof(bool))
             {
-                return WrapFormatter<bool>(FormatBoolValueCore);
+                return Box(Get<bool>());
             }
             if (type == typeof(bool?))
             {
-                return WrapFormatter<bool?>(FormatNullableBoolValueCore);
+                return Box(Get<bool?>());
             }
             if (type == typeof(int))
             {
-                return WrapFormatter<int>(FormatIntValueCore);
+                return Box(Get<int>());
             }
             if (type == typeof(int?))
             {
-                return WrapFormatter<int?>(FormatNullableIntValueCore);
+                return Box(Get<int?>());
             }
             if (type == typeof(long))
             {
-                return WrapFormatter<long>(FormatLongValueCore);
+                return Box(Get<long>());
             }
             if (type == typeof(long?))
             {
-                return WrapFormatter<long?>(FormatNullableLongValueCore);
+                return Box(Get<long?>());
             }
             if (type == typeof(short))
             {
-                return WrapFormatter<short>(FormatShortValueCore);
+                return Box(Get<short>());
             }
             if (type == typeof(short?))
             {
-                return WrapFormatter<short?>(FormatNullableShortValueCore);
+                return Box(Get<short?>());
             }
             if (type == typeof(float))
             {
-                return WrapFormatter<float>(FormatFloatValueCore);
+                return Box(Get<float>());
             }
             if (type == typeof(float?))
             {
-                return WrapFormatter<float?>(FormatNullableFloatValueCore);
+                return Box(Get<float?>());
             }
             if (type == typeof(double))
             {
-                return WrapFormatter<double>(FormatDoubleValueCore);
+                return Box(Get<double>());
             }
             if (type == typeof(double?))
             {
-                return WrapFormatter<double?>(FormatNullableDoubleValueCore);
+                return Box(Get<double?>());
             }
             if (type == typeof(decimal))
             {
-                return WrapFormatter<decimal>(FormatDecimalValueCore);
+                return Box(Get<decimal>());
             }
             if (type == typeof(decimal?))
             {
-                return WrapFormatter<decimal?>(FormatNullableDecimalValueCore);
+                return Box(Get<decimal?>());
             }
             if (type == typeof(DateTime))
             {
-                return WrapFormatter<DateTime>(FormatDateTimeValueCore);
+                return Box(Get<DateTime>());
             }
             if (type == typeof(DateTime?))
             {
-                return WrapFormatter<DateTime?>(FormatNullableDateTimeValueCore);
+                return Box(Get<DateTime?>());
             }
             if (type == typeof(DateTimeOffset))
             {
-                return WrapFormatter<DateTimeOffset>(FormatDateTimeOffsetValueCore);
+                return Box(Get<DateTimeOffset>());
             }
             if (type == typeof(DateTimeOffset?))
             {
-                return WrapFormatter<DateTimeOffset?>(FormatNullableDateTimeOffsetValueCore);
+                return Box(Get<DateTimeOffset?>());
             }
             if (type == typeof(DateOnly))
             {
-                return WrapFormatter<DateOnly>(FormatDateOnlyValueCore);
+                return Box(Get<DateOnly>());
             }
             if (type == typeof(DateOnly?))
             {
-                return WrapFormatter<DateOnly?>(FormatNullableDateOnlyValueCore);
+                return Box(Get<DateOnly?>());
             }
             if (type == typeof(TimeOnly))
             {
-                return WrapFormatter<TimeOnly>(FormatTimeOnlyValueCore);
+                return Box(Get<TimeOnly>());
             }
             if (type == typeof(TimeOnly?))
             {
-                return WrapFormatter<TimeOnly?>(FormatNullableTimeOnlyValueCore);
+                return Box(Get<TimeOnly?>());
             }
             if (type.IsEnum || Nullable.GetUnderlyingType(type) is Type { IsEnum: true })
             {
                 return static (value, _) => value?.ToString();
             }
+
             if (type.IsArray)
             {
-                var elementFormatter = GetBoxedFormatter(type.GetElementType()!);
+                var elementFormatter = GetBoxedFormatter(GetArrayElementType(type));
                 return (value, culture) => FormatBoxedArray((Array)value!, culture, elementFormatter);
             }
 
             return MakeTypeConverterBoxedFormatter(type);
         }
 
-        private static BoxedBindFormatter WrapFormatter<T>(BindFormatter<T> formatter)
-            => (value, culture) => formatter((T)value!, culture);
+        private static BoxedBindFormatter Box<TElement>(BindFormatter<TElement> formatter)
+            => (value, culture) => formatter((TElement)value!, culture);
 
         private static string FormatBoxedArray(Array array, CultureInfo? culture, BoxedBindFormatter elementFormatter)
         {
@@ -2043,12 +2049,6 @@ public static class BindConverter
             return builder.ToString();
         }
 
-        private static BindFormatter<T> MakeTypeConverterFormatter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>()
-        {
-            var boxedFormatter = MakeTypeConverterBoxedFormatter(typeof(T));
-            return (value, culture) => boxedFormatter(value, culture);
-        }
-
         [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "We expect unknown underlying types are configured by application code to be retained.")]
         private static BoxedBindFormatter MakeTypeConverterBoxedFormatter([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type)
         {
@@ -2061,9 +2061,24 @@ public static class BindConverter
                     $"Apply '{typeof(TypeConverterAttribute).Name}' to the type to register a converter.");
             }
 
+            return (value, culture) => typeConverter.ConvertToString(context: null, culture ?? CultureInfo.CurrentCulture, value);
+        }
+
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "We expect unknown underlying types are configured by application code to be retained.")]
+        private static BindFormatter<T> MakeTypeConverterFormatter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>()
+        {
+            var typeConverter = TypeDescriptor.GetConverter(typeof(T));
+            if (typeConverter == null || !typeConverter.CanConvertTo(typeof(string)))
+            {
+                throw new InvalidOperationException(
+                    $"The type '{typeof(T).FullName}' does not have an associated {typeof(TypeConverter).Name} that supports " +
+                    $"conversion to a string. " +
+                    $"Apply '{typeof(TypeConverterAttribute).Name}' to the type to register a converter.");
+            }
+
             return FormatWithTypeConverter;
 
-            string? FormatWithTypeConverter(object? value, CultureInfo? culture)
+            string? FormatWithTypeConverter(T value, CultureInfo? culture)
             {
                 // We intentionally close-over the TypeConverter to cache it. The TypeDescriptor infrastructure is slow.
                 return typeConverter.ConvertToString(context: null, culture ?? CultureInfo.CurrentCulture, value);
@@ -2073,8 +2088,6 @@ public static class BindConverter
 
     internal static class ParserDelegateCache
     {
-        private delegate bool BoxedBindParser(object? obj, CultureInfo? culture, out object? value);
-
         private static readonly ConcurrentDictionary<Type, Delegate> _cache = new ConcurrentDictionary<Type, Delegate>();
 
         static ParserDelegateCache()
@@ -2089,14 +2102,6 @@ public static class BindConverter
         private static MethodInfo? _convertToNullableEnum;
         private static MethodInfo? _makeArrayTypeConverter;
 
-        [UnconditionalSuppressMessage(
-            "ReflectionAnalysis",
-            "IL2060:MakeGenericMethod",
-            Justification = "ConvertToEnum and ConvertToNullableEnum have no DynamicallyAccessedMembers annotations, and MakeArrayTypeConverter is only invoked when dynamic code is supported.")]
-        [UnconditionalSuppressMessage(
-            "ReflectionAnalysis",
-            "IL2076:MakeGenericMethod",
-            Justification = "MakeArrayTypeConverter requires DynamicallyAccessedMemberTypes.All on the element type, which cannot be statically propagated from T[].")]
         public static BindParser<T> Get<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>()
         {
             if (!_cache.TryGetValue(typeof(T), out var parser))
@@ -2208,8 +2213,7 @@ public static class BindConverter
                     if (RuntimeFeature.IsDynamicCodeSupported)
                     {
                         // We have to deal invoke this dynamically to work around the type constraint on Enum.TryParse.
-                        var method = _convertToEnum ??= typeof(BindConverter).GetMethod(nameof(ConvertToEnum), BindingFlags.NonPublic | BindingFlags.Static)!;
-                        parser = method.MakeGenericMethod(typeof(T)).CreateDelegate(typeof(BindParser<T>), target: null);
+                        parser = MakeEnumParser<T>(typeof(T), isNullable: false);
                     }
                     else
                     {
@@ -2221,8 +2225,7 @@ public static class BindConverter
                     if (RuntimeFeature.IsDynamicCodeSupported)
                     {
                         // We have to deal invoke this dynamically to work around the type constraint on Enum.TryParse.
-                        var method = _convertToNullableEnum ??= typeof(BindConverter).GetMethod(nameof(ConvertToNullableEnum), BindingFlags.NonPublic | BindingFlags.Static)!;
-                        parser = method.MakeGenericMethod(innerType).CreateDelegate(typeof(BindParser<T>), target: null);
+                        parser = MakeEnumParser<T>(innerType, isNullable: true);
                     }
                     else
                     {
@@ -2231,16 +2234,9 @@ public static class BindConverter
                 }
                 else if (typeof(T).IsArray)
                 {
-                    if (RuntimeFeature.IsDynamicCodeSupported)
-                    {
-                        var method = _makeArrayTypeConverter ??= typeof(ParserDelegateCache).GetMethod(nameof(MakeArrayTypeConverter), BindingFlags.NonPublic | BindingFlags.Static)!;
-                        var elementType = typeof(T).GetElementType()!;
-                        parser = (Delegate)method.MakeGenericMethod(elementType).Invoke(null, null)!;
-                    }
-                    else
-                    {
-                        parser = MakeArrayTypeConverterDynamicCodeSafe<T>();
-                    }
+                    parser = RuntimeFeature.IsDynamicCodeSupported
+                        ? MakeArrayParserForElementType(GetArrayElementType(typeof(T)))
+                        : MakeArrayParserWithoutDynamicCode<T>();
                 }
                 else
                 {
@@ -2251,6 +2247,32 @@ public static class BindConverter
             }
 
             return (BindParser<T>)parser;
+        }
+
+        [UnconditionalSuppressMessage(
+            "ReflectionAnalysis",
+            "IL2060:MakeGenericMethod",
+            Justification = "ConvertToEnum and ConvertToNullableEnum only use the type argument with Enum.TryParse/IsDefined, which need no preserved members. See https://github.com/mono/linker/issues/1727")]
+        [UnconditionalSuppressMessage(
+            "ReflectionAnalysis",
+            "IL2071:UnrecognizedReflectionPattern",
+            Justification = "The only requirement is PublicParameterlessConstructor, and enum types are value types, which have no constructor to preserve.")]
+        private static Delegate MakeEnumParser<T>(Type enumType, bool isNullable)
+        {
+            var method = isNullable
+                ? _convertToNullableEnum ??= typeof(BindConverter).GetMethod(nameof(ConvertToNullableEnum), BindingFlags.NonPublic | BindingFlags.Static)!
+                : _convertToEnum ??= typeof(BindConverter).GetMethod(nameof(ConvertToEnum), BindingFlags.NonPublic | BindingFlags.Static)!;
+            return method.MakeGenericMethod(enumType).CreateDelegate(typeof(BindParser<T>), target: null);
+        }
+
+        [UnconditionalSuppressMessage(
+            "ReflectionAnalysis",
+            "IL2060:MakeGenericMethod",
+            Justification = "MakeArrayTypeConverter<T> is the only target. Its sole requirement is DynamicallyAccessedMemberTypes.All on T, which the elementType parameter declares.")]
+        private static Delegate MakeArrayParserForElementType([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type elementType)
+        {
+            var method = _makeArrayTypeConverter ??= typeof(ParserDelegateCache).GetMethod(nameof(MakeArrayTypeConverter), BindingFlags.NonPublic | BindingFlags.Static)!;
+            return (Delegate)method.MakeGenericMethod(elementType).Invoke(null, null)!;
         }
 
         private static BindParser<T[]?> MakeArrayTypeConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>()
@@ -2283,16 +2305,20 @@ public static class BindConverter
             }
         }
 
-        internal static BindParser<T> MakeArrayTypeConverterDynamicCodeSafe<T>()
+        private delegate bool BoxedBindParser(object? obj, CultureInfo? culture, out object? value);
+
+        // Used when dynamic code is unavailable (Native AOT), where MakeGenericMethod over value-type elements cannot work.
+        // The element type reaches the TypeDescriptor lookup only through annotated parameters and GetArrayElementType.
+        private static BindParser<T> MakeArrayParserWithoutDynamicCode<T>()
         {
-            var elementType = typeof(T).GetElementType()!;
+            var elementType = GetArrayElementType(typeof(T));
             var elementParser = GetBoxedParser(elementType);
 
             return ConvertToArray;
 
             bool ConvertToArray(object? obj, CultureInfo? culture, [MaybeNullWhen(false)] out T value)
             {
-                if (TryConvertToArrayCore(obj, culture, elementType, elementParser, out var convertedArray))
+                if (TryConvertToArrayCore(obj, culture, typeof(T), elementParser, out var convertedArray))
                 {
                     value = (T)(object)convertedArray;
                     return true;
@@ -2303,14 +2329,10 @@ public static class BindConverter
             }
         }
 
-        [UnconditionalSuppressMessage(
-            "AOT",
-            "IL3050:Calling members annotated with 'RequiresDynamicCodeAttribute' may break functionality when AOT compiling.",
-            Justification = "The target 1D array type T[] is already statically referenced by the caller of ParserDelegateCache.Get<T>().")]
         private static bool TryConvertToArrayCore(
             object? obj,
             CultureInfo? culture,
-            Type elementType,
+            Type arrayType,
             BoxedBindParser elementParser,
             [NotNullWhen(true)] out Array? convertedArray)
         {
@@ -2320,8 +2342,7 @@ public static class BindConverter
                 return false;
             }
 
-            var result = Array.CreateInstance(elementType, initialArray.Length);
-
+            var result = Array.CreateInstanceFromArrayType(arrayType, initialArray.Length);
             for (var i = 0; i < initialArray.Length; i++)
             {
                 if (!elementParser(initialArray.GetValue(i), culture, out var elementValue))
@@ -2337,127 +2358,125 @@ public static class BindConverter
             return true;
         }
 
-        [UnconditionalSuppressMessage(
-            "ReflectionAnalysis",
-            "IL2067:UnrecognizedReflectionPattern",
-            Justification = "The element type of T[] cannot statically inherit DynamicallyAccessedMemberTypes.All from T[]. Unknown underlying types used with TypeConverter are expected to be retained by application code.")]
-        private static BoxedBindParser GetBoxedParser(Type type)
+        private static BoxedBindParser GetBoxedParser([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type)
         {
             if (type == typeof(string))
             {
-                return WrapParser(ConvertToString);
+                return Box(Get<string>());
             }
             if (type == typeof(bool))
             {
-                return WrapParser(ConvertToBool);
+                return Box(Get<bool>());
             }
             if (type == typeof(bool?))
             {
-                return WrapParser(ConvertToNullableBool);
+                return Box(Get<bool?>());
             }
             if (type == typeof(int))
             {
-                return WrapParser(ConvertToInt);
+                return Box(Get<int>());
             }
             if (type == typeof(int?))
             {
-                return WrapParser(ConvertToNullableInt);
+                return Box(Get<int?>());
             }
             if (type == typeof(long))
             {
-                return WrapParser(ConvertToLong);
+                return Box(Get<long>());
             }
             if (type == typeof(long?))
             {
-                return WrapParser(ConvertToNullableLong);
+                return Box(Get<long?>());
             }
             if (type == typeof(short))
             {
-                return WrapParser(ConvertToShort);
+                return Box(Get<short>());
             }
             if (type == typeof(short?))
             {
-                return WrapParser(ConvertToNullableShort);
+                return Box(Get<short?>());
             }
             if (type == typeof(float))
             {
-                return WrapParser(ConvertToFloat);
+                return Box(Get<float>());
             }
             if (type == typeof(float?))
             {
-                return WrapParser(ConvertToNullableFloat);
+                return Box(Get<float?>());
             }
             if (type == typeof(double))
             {
-                return WrapParser(ConvertToDoubleDelegate);
+                return Box(Get<double>());
             }
             if (type == typeof(double?))
             {
-                return WrapParser(ConvertToNullableDoubleDelegate);
+                return Box(Get<double?>());
             }
             if (type == typeof(decimal))
             {
-                return WrapParser(ConvertToDecimal);
+                return Box(Get<decimal>());
             }
             if (type == typeof(decimal?))
             {
-                return WrapParser(ConvertToNullableDecimal);
+                return Box(Get<decimal?>());
             }
             if (type == typeof(DateTime))
             {
-                return WrapParser(ConvertToDateTime);
+                return Box(Get<DateTime>());
             }
             if (type == typeof(DateTime?))
             {
-                return WrapParser(ConvertToNullableDateTime);
+                return Box(Get<DateTime?>());
             }
             if (type == typeof(DateTimeOffset))
             {
-                return WrapParser(ConvertToDateTimeOffset);
+                return Box(Get<DateTimeOffset>());
             }
             if (type == typeof(DateTimeOffset?))
             {
-                return WrapParser(ConvertToNullableDateTimeOffset);
+                return Box(Get<DateTimeOffset?>());
             }
             if (type == typeof(DateOnly))
             {
-                return WrapParser(ConvertToDateOnly);
+                return Box(Get<DateOnly>());
             }
             if (type == typeof(DateOnly?))
             {
-                return WrapParser(ConvertToNullableDateOnly);
+                return Box(Get<DateOnly?>());
             }
             if (type == typeof(TimeOnly))
             {
-                return WrapParser(ConvertToTimeOnly);
+                return Box(Get<TimeOnly>());
             }
             if (type == typeof(TimeOnly?))
             {
-                return WrapParser(ConvertToNullableTimeOnly);
+                return Box(Get<TimeOnly?>());
             }
             if (type == typeof(Guid))
             {
-                return WrapParser(ConvertToGuid);
+                return Box(Get<Guid>());
             }
             if (type == typeof(Guid?))
             {
-                return WrapParser(ConvertToNullableGuid);
+                return Box(Get<Guid?>());
             }
             if (type.IsEnum)
             {
-                return (object? obj, CultureInfo? _, out object? value) => TryConvertToEnumCore(type, obj, out value);
+                return (object? obj, CultureInfo? _, out object? value) => TryConvertToEnumBoxed(type, obj, out value);
             }
+
             if (Nullable.GetUnderlyingType(type) is Type innerType && innerType.IsEnum)
             {
-                return (object? obj, CultureInfo? _, out object? value) => TryConvertToEnumCore(innerType, obj, out value);
+                return (object? obj, CultureInfo? _, out object? value) => TryConvertToEnumBoxed(innerType, obj, out value);
             }
+
             if (type.IsArray)
             {
-                var elementType = type.GetElementType()!;
+                var elementType = GetArrayElementType(type);
                 var elementParser = GetBoxedParser(elementType);
                 return (object? obj, CultureInfo? culture, out object? value) =>
                 {
-                    var result = TryConvertToArrayCore(obj, culture, elementType, elementParser, out var convertedArray);
+                    var result = TryConvertToArrayCore(obj, culture, type, elementParser, out var convertedArray);
                     value = convertedArray;
                     return result;
                 };
@@ -2466,7 +2485,7 @@ public static class BindConverter
             return MakeTypeConverterBoxedParser(type);
         }
 
-        private static BoxedBindParser WrapParser<T>(BindParser<T> parser)
+        private static BoxedBindParser Box<TElement>(BindParser<TElement> parser)
             => (object? obj, CultureInfo? culture, out object? value) =>
             {
                 var result = parser(obj, culture, out var typedValue);
@@ -2474,22 +2493,26 @@ public static class BindConverter
                 return result;
             };
 
-        private static BindParser<T> MakeTypeConverterConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>()
+        private static bool TryConvertToEnumBoxed(Type enumType, object? obj, out object? value)
         {
-            var boxedParser = MakeTypeConverterBoxedParser(typeof(T));
-            return ConvertWithTypeConverter;
-
-            bool ConvertWithTypeConverter(object? obj, CultureInfo? culture, out T value)
+            var text = (string?)obj;
+            if (string.IsNullOrEmpty(text))
             {
-                if (boxedParser(obj, culture, out var converted))
-                {
-                    value = converted is null ? default! : (T)converted;
-                    return true;
-                }
+                value = null;
+                return true;
+            }
 
-                value = default!;
+            // Enum.IsDefined(Type, object) is annotated RequiresDynamicCode when the type is not statically known; GetName is equivalent here.
+            if (!Enum.TryParse(enumType, text, out var converted)
+                || converted is null
+                || Enum.GetName(enumType, converted) is null)
+            {
+                value = null;
                 return false;
             }
+
+            value = converted;
+            return true;
         }
 
         [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "We expect unknown underlying types are configured by application code to be retained.")]
@@ -2508,7 +2531,6 @@ public static class BindConverter
 
             bool ConvertWithTypeConverter(object? obj, CultureInfo? culture, out object? value)
             {
-                // We intentionally close-over the TypeConverter to cache it. The TypeDescriptor infrastructure is slow.
                 if (obj == null)
                 {
                     value = null;
@@ -2523,6 +2545,49 @@ public static class BindConverter
                 catch (Exception ex) when (ex is NotSupportedException || ex is FormatException || ex is OverflowException || ex is ArgumentException || ex is JsonException)
                 {
                     value = null;
+                    return false;
+                }
+            }
+        }
+
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "We expect unknown underlying types are configured by application code to be retained.")]
+        private static BindParser<T> MakeTypeConverterConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>()
+        {
+            var typeConverter = TypeDescriptor.GetConverter(typeof(T));
+            if (typeConverter == null || !typeConverter.CanConvertFrom(typeof(string)))
+            {
+                throw new InvalidOperationException(
+                    $"The type '{typeof(T).FullName}' does not have an associated {typeof(TypeConverter).Name} that supports " +
+                    $"conversion from a string. " +
+                    $"Apply '{typeof(TypeConverterAttribute).Name}' to the type to register a converter.");
+            }
+
+            return ConvertWithTypeConverter;
+
+            bool ConvertWithTypeConverter(object? obj, CultureInfo? culture, out T value)
+            {
+                // We intentionally close-over the TypeConverter to cache it. The TypeDescriptor infrastructure is slow.
+                if (obj == null)
+                {
+                    value = default!;
+                    return true;
+                }
+
+                try
+                {
+                    var converted = typeConverter.ConvertFrom(context: null, culture ?? CultureInfo.CurrentCulture, obj);
+                    if (converted == null)
+                    {
+                        value = default!;
+                        return true;
+                    }
+
+                    value = (T)converted;
+                    return true;
+                }
+                catch (Exception ex) when (ex is NotSupportedException || ex is FormatException || ex is OverflowException || ex is ArgumentException || ex is JsonException)
+                {
+                    value = default!;
                     return false;
                 }
             }
