@@ -1026,7 +1026,10 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
     [Theory]
     [InlineData(nameof(ActionWithDefaultRecord), "")]
     [InlineData(nameof(ActionWithRequiredRecord), "Id,Name")]
-    [InlineData(nameof(ActionWithExplicitDefaultRecord), "Name")]
+    [InlineData(nameof(ActionWithExplicitDefaultRecord), "")]
+    [InlineData(nameof(ActionWithConstructorDefaultsRecord), "Bound,Empty,Missing,Whitespace")]
+    [InlineData(nameof(ActionWithNeverBoundParameter), "")]
+    [InlineData(nameof(ActionWithWholeFormCollection), "File,Files")]
     [InlineData(nameof(ActionWithInitializedUnbindableForm), "")]
     [InlineData(nameof(ActionWithNullReadOnlyForm), "")]
     [InlineData(nameof(ActionWithInitForm), "Name")]
@@ -1053,6 +1056,18 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
     [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
     [HttpPost("/record-explicit-default")]
     private void ActionWithExplicitDefaultRecord([FromForm] ExplicitDefaultRecord model, [FromForm] string additional) { }
+
+    [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
+    [HttpPost("/record-constructor-defaults")]
+    private void ActionWithConstructorDefaultsRecord([FromForm] ConstructorDefaultsRecord model, [FromForm] string additional) { }
+
+    [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
+    [HttpPost("/never-bound-parameter")]
+    private void ActionWithNeverBoundParameter([FromForm, BindNever] RequiredRecord model, [FromForm] string additional) { }
+
+    [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
+    [HttpPost("/whole-form-collection")]
+    private void ActionWithWholeFormCollection([FromForm] WholeFormCollectionModel model, [FromForm] string additional) { }
 
     [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
     [HttpPost("/initialized-unbindable")]
@@ -1105,6 +1120,28 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
         public IFormFile? File { get; init; }
     }
 
+    private record ConstructorDefaultsRecord(
+        [Required] string Valid = "default",
+        [Required] string? Missing = null,
+        [Required] string Empty = "",
+        [Required] string Whitespace = " ",
+        [Required(AllowEmptyStrings = true)] string AllowedEmpty = "",
+        [BindRequired, Required] string Bound = "default")
+    {
+        public IFormFile? File { get; init; }
+    }
+
+    private class WholeFormCollectionModel
+    {
+        [BindRequired]
+        public IFormCollection? Fields { get; set; }
+        [BindRequired]
+        public IFormFile? File { get; set; }
+        [BindRequired]
+        public IFormFileCollection? Files { get; set; }
+        public string? Note { get; set; }
+    }
+
     private class InitializedUnbindableForm
     {
         public IFormFile? File { get; set; }
@@ -1134,6 +1171,8 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
     [InlineData(nameof(ActionWithOptionalAliasedRecord), "File,display_name", "")]
     [InlineData(nameof(ActionWithPrefixedAliasedRecord), "form.File,form.display_name", "form.display_name")]
     [InlineData(nameof(ActionWithDottedAliasedRecord), "File,display.name", "display.name")]
+    [InlineData(nameof(ActionWithHeaderRecord), "File,Note", "Note")]
+    [InlineData(nameof(ActionWithQueryRecord), "File,Note", "Note")]
     public async Task GetOpenApiRequestBody_UsesConstructorFormAlias_MvcAction(string actionName, string properties, string required)
     {
         foreach (var withAdditionalParameter in new[] { false, true })
@@ -1174,6 +1213,14 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
     [HttpPost("/record-dotted-alias")]
     private void ActionWithDottedAliasedRecord([FromForm] DottedAliasedRecord model, [FromForm] string additional) { }
 
+    [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
+    [HttpPost("/record-header")]
+    private void ActionWithHeaderRecord([FromForm] HeaderRecord model, [FromForm] string additional) { }
+
+    [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
+    [HttpPost("/record-query")]
+    private void ActionWithQueryRecord([FromForm] QueryRecord model, [FromForm] string additional) { }
+
 #nullable enable
     private record AliasedRecord([FromForm(Name = "display_name"), BindRequired] string Name)
     {
@@ -1186,6 +1233,16 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
     }
 
     private record DottedAliasedRecord([FromForm(Name = "display.name"), BindRequired] string Name)
+    {
+        public IFormFile? File { get; init; }
+    }
+
+    private record HeaderRecord([FromHeader(Name = "X-Label"), BindRequired] string? Label, [Required] string? Note)
+    {
+        public IFormFile? File { get; init; }
+    }
+
+    private record QueryRecord([FromQuery, Required] string? Name, [Required] string? Note)
     {
         public IFormFile? File { get; init; }
     }

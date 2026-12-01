@@ -70,6 +70,7 @@ public abstract class OpenApiDocumentServiceTestBase
             .Returns(new IntRouteConstraint());
 
         var modelMetadataProvider = TestModelMetadataProvider.CreateDefaultProvider(options.ModelMetadataDetailsProviders);
+        ((TestServiceProvider)builder.ServiceProvider).TestModelMetadataProvider = modelMetadataProvider;
 
         var routeOptions = new RouteOptions();
         routeOptions.ConstraintMap["regex"] = typeof(RegexInlineRouteConstraint);
@@ -291,6 +292,7 @@ public abstract class OpenApiDocumentServiceTestBase
         private IKeyedServiceProvider _serviceProvider;
         internal OpenApiDocumentService TestDocumentService { get; set; }
         internal OpenApiSchemaService TestSchemaService { get; set; }
+        internal IModelMetadataProvider TestModelMetadataProvider { get; set; }
 
         public IServiceProvider ServiceProvider => this;
 
@@ -348,6 +350,10 @@ public abstract class OpenApiDocumentServiceTestBase
 
         public object GetService(Type serviceType)
         {
+            if (serviceType == typeof(IModelMetadataProvider))
+            {
+                return TestModelMetadataProvider;
+            }
             if (serviceType == typeof(IOptions<RouteHandlerOptions>))
             {
                 return Options.Create(new RouteHandlerOptions());

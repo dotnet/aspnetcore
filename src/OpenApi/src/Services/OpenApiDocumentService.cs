@@ -651,7 +651,7 @@ internal sealed class OpenApiDocumentService(
         return parameter.Source == BindingSource.Path || parameter.IsRequired || hasRequiredAttribute;
     }
 
-    private static bool IsRequiredFormProperty(ApiParameterDescription description, out string name)
+    private static bool IsRequiredFormProperty(ApiParameterDescription description, ModelMetadata parameterMetadata, out string? name)
     {
         name = description.Name;
         var metadata = description.ModelMetadata;
@@ -672,12 +672,21 @@ internal sealed class OpenApiDocumentService(
         metadata = containerMetadata?.BoundConstructor?.BoundConstructorParameters?.FirstOrDefault(
             candidate => candidate.ParameterName == metadata.PropertyName && candidate.ModelType == metadata.ModelType) ?? metadata;
 
+        if (metadata.BindingSource is { } source &&
+            !source.CanAcceptDataFrom(BindingSource.Form) && !source.CanAcceptDataFrom(BindingSource.FormFile))
+        {
+            // A null name excludes a non-form constructor parameter from the flattened schema.
+            name = null;
+            return false;
+        }
+
         name = ModelNames.CreatePropertyModelName(parameter.BindingInfo?.BinderModelName,
             string.IsNullOrEmpty(metadata.BinderModelName) ? metadata.Name : metadata.BinderModelName);
 
         // Only promote requirements for fields MVC can bind. Validation of an unbindable
         // property's initialized value does not imply that a client must supply that field.
-        var canBind = metadata.IsBindingAllowed &&
+        var canBind = parameterMetadata.IsBindingAllowed && metadata.IsBindingAllowed &&
+            metadata.ModelType != typeof(IFormCollection) &&
             containerMetadata?.PropertyFilterProvider?.PropertyFilter(metadata) != false &&
             parameter.BindingInfo?.PropertyFilterProvider?.PropertyFilter(metadata) != false &&
             // Constructor parameters are not subject to the property's read-only restriction.
@@ -694,13 +703,21 @@ internal sealed class OpenApiDocumentService(
         // value type already has a valid default; [BindRequired] still requires binding it.
         var bindingRequired = metadata.IsBindingRequired;
 
+        // Unlike property initializers, constructor defaults are exposed by binding metadata.
+        var constructorParameter = metadata.MetadataKind == ModelMetadataKind.Parameter &&
+            containerMetadata is DefaultModelMetadata defaultMetadata
+                ? defaultMetadata.BindingMetadata.BoundConstructor?.GetParameters().FirstOrDefault(
+                    candidate => candidate.Name == metadata.ParameterName && candidate.ParameterType == metadata.ModelType)
+                : null;
+
         // Project [Required] as a schema convention: metadata cannot tell whether an initializer
         // supplies a valid value when the field is omitted.
         // Validation filters can depend on the bound model and its parent. Without those values,
         // a validation requirement is conditional, even if RequiredAttribute is in the metadata.
         return bindingRequired || (containerMetadata?.ValidateChildren != false &&
             metadata.PropertyValidationFilter is null &&
-            metadata.IsReferenceOrNullableType && metadata.ValidatorMetadata.OfType<RequiredAttribute>().Any());
+            metadata.IsReferenceOrNullableType && metadata.ValidatorMetadata.OfType<RequiredAttribute>().Any(
+                attribute => constructorParameter is not { HasDefaultValue: true } || !attribute.IsValid(constructorParameter.DefaultValue)));
     }
 
     // Apply [Description] attributes on the parameter to the top-level OpenApiParameter object and not the schema.
@@ -895,11 +912,22 @@ internal sealed class OpenApiDocumentService(
             }
             else
             {
+                var modelMetadataProvider = scopedServiceProvider.GetRequiredService<IModelMetadataProvider>();
+                var parameterDescriptor = parameter.First().ParameterDescriptor;
+                var parameterMetadata = modelMetadataProvider is ModelMetadataProvider provider &&
+                    parameterDescriptor is IParameterInfoParameterDescriptor parameterInfoDescriptor
+                        ? provider.GetMetadataForParameter(parameterInfoDescriptor.ParameterInfo)
+                        : modelMetadataProvider.GetMetadataForType(parameterDescriptor.ParameterType);
                 if (hasMultipleFormParameters)
                 {
                     var propertySchema = new OpenApiSchema { Type = JsonSchemaType.Object, Properties = new Dictionary<string, IOpenApiSchema>() };
                     foreach (var description in parameter)
                     {
+                        var isRequired = IsRequiredFormProperty(description, parameterMetadata, out var propertyName);
+                        if (propertyName is null)
+                        {
+                            continue;
+                        }
                         var propSchema = await _componentService.GetOrCreateSchemaAsync(document, description.Type, scopedServiceProvider, schemaTransformers, description, cancellationToken: cancellationToken);
 
                         // Apply description from [Description] attribute if present
@@ -908,7 +936,7 @@ internal sealed class OpenApiDocumentService(
                             ApplyDescriptionToSchema(propSchema, parameterDescription);
                         }
 
-                        if (IsRequiredFormProperty(description, out var propertyName))
+                        if (isRequired)
                         {
                             propertySchema.Required ??= new HashSet<string>();
                             propertySchema.Required.Add(propertyName);
@@ -922,6 +950,11 @@ internal sealed class OpenApiDocumentService(
                 {
                     foreach (var description in parameter)
                     {
+                        var isRequired = IsRequiredFormProperty(description, parameterMetadata, out var propertyName);
+                        if (propertyName is null)
+                        {
+                            continue;
+                        }
                         var propSchema = await _componentService.GetOrCreateSchemaAsync(document, description.Type, scopedServiceProvider, schemaTransformers, description, cancellationToken: cancellationToken);
 
                         // Apply description from [Description] attribute if present
@@ -931,7 +964,7 @@ internal sealed class OpenApiDocumentService(
                         }
 
                         schema.Properties ??= new Dictionary<string, IOpenApiSchema>();
-                        if (IsRequiredFormProperty(description, out var propertyName))
+                        if (isRequired)
                         {
                             schema.Required ??= new HashSet<string>();
                             schema.Required.Add(propertyName);
