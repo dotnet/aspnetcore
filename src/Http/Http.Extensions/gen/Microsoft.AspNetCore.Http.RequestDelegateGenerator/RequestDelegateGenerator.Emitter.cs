@@ -57,7 +57,17 @@ public sealed partial class RequestDelegateGenerator : IIncrementalGenerator
         codeWriter.WriteLine(@"Debug.Assert(options.EndpointBuilder != null, ""EndpointBuilder not found."");");
         codeWriter.WriteLine(@"Debug.Assert(options.EndpointBuilder.ApplicationServices != null, ""ApplicationServices not found."");");
         codeWriter.WriteLine(@"Debug.Assert(options.EndpointBuilder.FilterFactories != null, ""FilterFactories not found."");");
+        var hasObsoleteDelegateType = endpoint.HandlerDelegateType!.GetAttributes().Any(attribute =>
+            attribute.AttributeClass is { MetadataName: "ObsoleteAttribute", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } });
+        if (hasObsoleteDelegateType)
+        {
+            codeWriter.WriteLine("#pragma warning disable CS0618");
+        }
         codeWriter.WriteLine($"var handler = {endpoint.EmitHandlerDelegateCast("del")};");
+        if (hasObsoleteDelegateType)
+        {
+            codeWriter.WriteLine("#pragma warning restore CS0618");
+        }
         codeWriter.WriteLine("EndpointFilterDelegate? filteredInvocation = null;");
         codeWriter.WriteLine("var serviceProvider = options.ServiceProvider ?? options.EndpointBuilder.ApplicationServices;");
         endpoint.EmitLoggingPreamble(codeWriter);
@@ -95,7 +105,15 @@ public sealed partial class RequestDelegateGenerator : IIncrementalGenerator
         codeWriter.WriteLine("var metadata = inferredMetadataResult?.EndpointMetadata ?? ReadOnlyCollection<object>.Empty;");
         codeWriter.WriteLine("return new RequestDelegateResult(targetDelegate, metadata);");
         codeWriter.EndBlockWithSemicolon();
+        if (hasObsoleteDelegateType)
+        {
+            codeWriter.WriteLine("#pragma warning disable CS0618");
+        }
         codeWriter.WriteLine($"var castHandler = {endpoint.EmitHandlerDelegateCast("handler")};");
+        if (hasObsoleteDelegateType)
+        {
+            codeWriter.WriteLine("#pragma warning restore CS0618");
+        }
         codeWriter.WriteLine("return MapCore(");
         codeWriter.Indent++;
         codeWriter.WriteLine("endpoints,");

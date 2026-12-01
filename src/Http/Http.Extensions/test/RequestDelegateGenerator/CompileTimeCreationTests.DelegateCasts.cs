@@ -256,7 +256,7 @@ file class FileLocalType
                 """app.MapGet("/second", (SizeHandler)DelegateCastHandlers.Size);""",
                 "?size=5", "size 5", "size 5"),
             _ => (
-                """app.MapGet("/first", (int? page) => $"nullable {page}");""",
+                """app.MapGet("/first", DelegateCastHandlers.NullablePage);""",
                 """app.MapGet("/second", (Func<int?, string>)DelegateCastHandlers.NullablePage);""",
                 "", "nullable ", "nullable "),
         };
@@ -296,6 +296,21 @@ file class FileLocalType
         httpContext.Request.QueryString = new QueryString("?size=5");
         await endpoint.RequestDelegate(httpContext);
         await VerifyResponseBodyAsync(httpContext, "size 5");
+    }
+
+    [Fact]
+    public async Task MapGet_DelegateCast_ObsoleteDelegateWithSuppressedRegistration()
+    {
+        var (result, _) = await RunDelegateCastGeneratorAsync("""
+#pragma warning disable CS0618
+app.MapGet("/", (LegacyHandler)DelegateCastHandlers.Size);
+#pragma warning restore CS0618
+""", additionalSource: """
+[Obsolete("Use a replacement handler.")]
+internal delegate string LegacyHandler(int size);
+""", nullableEnabled: true);
+
+        Assert.Empty(result.Diagnostics);
     }
 
     [Theory]

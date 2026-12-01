@@ -365,6 +365,52 @@ public sealed class PublicModel
     }
 
     [Fact]
+    public async Task ReportsInaccessibleProperty_ViaReassignedReadonlyDelegateField()
+    {
+        var source = """
+#nullable enable
+using System;
+using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.Validation;
+using Microsoft.Extensions.DependencyInjection;
+
+var builder = WebApplication.CreateBuilder();
+builder.Services.AddValidation();
+var app = builder.Build();
+app.MapPost("/api", OrderHandlers.Handler);
+app.Run();
+
+public static class OrderHandlers
+{
+    public static readonly Delegate Handler = (Func<InitialOrder, string>)Initial;
+
+    static OrderHandlers()
+    {
+        Handler = (Func<Order, string>)Replacement;
+    }
+
+    private static string Initial(InitialOrder order) => "";
+    private static string Replacement(Order order) => "";
+}
+
+public class InitialOrder
+{
+}
+
+public sealed class Order
+{
+    internal TheChild Child { get; } = new();
+    public class TheChild { [Required] public string? Name { get; set; } }
+}
+""";
+        var diagnostics = await GetAnalyzerDiagnosticsAsync(source);
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal("ASP0036", diagnostic.Id);
+        Assert.Contains("Child", diagnostic.GetMessage(CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
     public async Task DoesNotReportNonPublicProperty_WhenSkipValidationIsApplied()
     {
         var source = AnalyzerPreamble + """

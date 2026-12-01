@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Microsoft.AspNetCore.App.Analyzers.Infrastructure;
@@ -50,6 +52,18 @@ internal static class InvocationOperationExtensions
             return method is not null;
         }
         return false;
+    }
+
+    public static ImmutableArray<IMethodSymbol> GetRouteHandlerMethods(this IInvocationOperation invocation, SemanticModel semanticModel)
+    {
+        if (!invocation.TryGetRouteHandlerArgument(out var argument))
+        {
+            return [];
+        }
+
+        var methods = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+        ResolveMethodsFromOperation(argument, semanticModel, methods);
+        return [.. methods];
     }
 
     public static INamedTypeSymbol? GetRouteHandlerDelegateType(this IInvocationOperation invocation, SemanticModel semanticModel) =>
@@ -107,6 +121,85 @@ internal static class InvocationOperationExtensions
         IParenthesizedOperation parenthesized => ResolveMethodFromOperation(parenthesized.Operand, semanticModel, needsAccurateSignature),
         _ => ResolveMethodFromType(operation.Type, needsAccurateSignature),
     };
+
+    private static void ResolveMethodsFromOperation(IOperation operation, SemanticModel semanticModel, HashSet<IMethodSymbol> methods)
+    {
+        switch (operation)
+        {
+            case IArgumentOperation argument:
+                ResolveMethodsFromOperation(argument.Value, semanticModel, methods);
+                break;
+            case IConversionOperation conversion when !conversion.Conversion.IsUserDefined:
+                ResolveMethodsFromOperation(conversion.Operand, semanticModel, methods);
+                break;
+            case IDelegateCreationOperation delegateCreation:
+                ResolveMethodsFromOperation(delegateCreation.Target, semanticModel, methods);
+                break;
+            case IFieldReferenceOperation { Field.IsReadOnly: true } field:
+                var fieldMethods = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+                ResolveMethodsFromReadonlyField(field.Field, semanticModel, fieldMethods);
+                if (fieldMethods.Count == 0)
+                {
+                    AddDelegateInvokeMethod(field.Type, methods);
+                }
+                else
+                {
+                    methods.UnionWith(fieldMethods);
+                }
+                break;
+            case IAnonymousFunctionOperation anonymousFunction:
+                methods.Add(anonymousFunction.Symbol);
+                break;
+            case ILocalFunctionOperation localFunction:
+                methods.Add(localFunction.Symbol);
+                break;
+            case IMethodReferenceOperation methodReference:
+                methods.Add(methodReference.Method);
+                break;
+            case IParenthesizedOperation parenthesized:
+                ResolveMethodsFromOperation(parenthesized.Operand, semanticModel, methods);
+                break;
+            default:
+                AddDelegateInvokeMethod(operation.Type, methods);
+                break;
+        }
+    }
+
+    private static void ResolveMethodsFromReadonlyField(IFieldSymbol field, SemanticModel semanticModel, HashSet<IMethodSymbol> methods)
+    {
+        if (ResolveDeclarationOperation(field, semanticModel) is IOperation initializer)
+        {
+            ResolveMethodsFromOperation(initializer, semanticModel, methods);
+        }
+
+        var writers = field.ContainingType.GetMembers().OfType<IMethodSymbol>().Where(method =>
+            method.IsStatic == field.IsStatic &&
+            (method.MethodKind is MethodKind.Constructor or MethodKind.StaticConstructor || method.IsInitOnly));
+        foreach (var writer in writers)
+        {
+            foreach (var syntaxReference in writer.DeclaringSyntaxReferences)
+            {
+                var syntax = syntaxReference.GetSyntax();
+                var writerSemanticModel = semanticModel.Compilation.GetSemanticModel(syntax.SyntaxTree);
+                foreach (var assignment in syntax.DescendantNodes().OfType<AssignmentExpressionSyntax>())
+                {
+                    if (IsWritableFieldTarget(assignment.Left, field, writerSemanticModel) &&
+                        writerSemanticModel.GetOperation(assignment.Right) is IOperation value)
+                    {
+                        ResolveMethodsFromOperation(value, writerSemanticModel, methods);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void AddDelegateInvokeMethod(ITypeSymbol? type, HashSet<IMethodSymbol> methods)
+    {
+        if (type is INamedTypeSymbol { DelegateInvokeMethod: { } invokeMethod })
+        {
+            methods.Add(invokeMethod);
+        }
+    }
 
     private static INamedTypeSymbol? ResolveDelegateTypeFromOperation(IOperation operation, SemanticModel semanticModel) => operation switch
     {

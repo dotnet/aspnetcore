@@ -96,4 +96,54 @@ public class CreateOrderRequest
             }
         });
     }
+
+    [Fact]
+    public async Task CanValidateParametersFromReadonlyDelegateFieldReassignedInStaticConstructor()
+    {
+        var source = """
+using System;
+using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Validation;
+using Microsoft.Extensions.DependencyInjection;
+
+var builder = WebApplication.CreateBuilder();
+builder.Services.AddValidation();
+var app = builder.Build();
+
+app.MapPost("/orders", OrderHandlers.Handler);
+app.Run();
+
+public static class OrderHandlers
+{
+    public static readonly Delegate Handler = (Func<InitialOrder, IResult>)Initial;
+
+    static OrderHandlers()
+    {
+        Handler = (Func<Order, IResult>)Replacement;
+    }
+
+    private static IResult Initial(InitialOrder order) => Results.Ok(order);
+    private static IResult Replacement(Order order) => Results.Ok(order);
+}
+
+public class InitialOrder
+{
+}
+
+public class Order
+{
+    [Range(1, 10)]
+    public int Quantity { get; set; }
+}
+""";
+        var compilation = RunGenerator(source);
+        await VerifyEndpoint(compilation, "/orders", async (endpoint, serviceProvider) =>
+        {
+            var context = CreateHttpContextWithPayload("""{"Quantity":0}""", serviceProvider);
+            await endpoint.RequestDelegate(context);
+            await AssertBadRequest(context);
+        });
+    }
 }
