@@ -254,67 +254,38 @@ safe-outputs:
               core.setFailed('The review body must be text of at most 65,536 characters.');
               return;
             }
+            // Check summary shape, not GitHub rendering. gh-aw's sanitizer removes most HTML comments and
+            // unsafe HTML first; a crafted body can still hide a claim. Reviews are advisory.
             if (review && comments === 0) {
+              // Matches an ATX heading such as `## Findings without an inline comment`.
+              const atxHeading = /^ {0,3}#{1,6}(?:[ \t]+(.*))?$/;
+              // Matches a priority bullet such as `- [P1] src/a.cs:12: claim`.
+              const priorityBullet = /^ {0,3}[-+*][ \t]{1,4}(?:\*\*\[P[0-3]\]\*\*|\[P[0-3]\])(.*)$/;
+              // A readable bullet tail looks like: `src/a.cs:12`: claim
+              function isReadableFinding(bulletTail) {
+                const finding = /^[ \t]+(?:`([^`]+)`|\*\*([^*]+)\*\*|([^\s:`*]+(?::\d+)?))(?:[ \t]*:[ \t]+|[ \t]+[-–—][ \t]+)(\S.*)$/.exec(bulletTail);
+                const file = (finding?.[1] ?? finding?.[2] ?? finding?.[3] ?? '').trim();
+                const claim = finding?.[4] ?? '';
+                return !(finding?.[1] !== undefined ? /[^\S ]/ : /\s/).test(file) &&
+                  /^(?!.*[<>])[^:]*(?:[./\\][^:]+)(?::\d+)?$/.test(file) &&
+                  /[\p{L}\p{N}]/u.test(claim);
+              }
+
               let hasSummary = false;
               let inSummary = false;
-              let details = 0;
-              let fence;
-              let inComment = false;
               let unreadableSummary = false;
               for (const rawLine of review.body.split('\n')) {
                 const line = rawLine.trimEnd();
-                if (!details && !inComment) {
-                  const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-                  if (fence) {
-                    if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length &&
-                        marker[2].trim() === '') {
-                      fence = undefined;
-                    }
-                    continue;
-                  }
-                  if (marker) {
-                    fence = marker[1];
-                    continue;
-                  }
-                }
-                let visible = '';
-                const parts = line.split(/(<!--|-->|`+)/);
-                for (let index = 0; index < parts.length; index++) {
-                  const part = parts[index];
-                  if (!inComment && part.startsWith('`')) {
-                    const closing = parts.indexOf(part, index + 1);
-                    if (closing !== -1) {
-                      visible += parts.slice(index, closing + 1).join('');
-                      index = closing;
-                      continue;
-                    }
-                  }
-                  if (part === '<!--') inComment = true;
-                  else if (part === '-->' && inComment) inComment = false;
-                  else if (!inComment) visible += part;
-                }
-                if (details || /^[ \t]*<details\b/i.test(visible)) {
-                  inSummary = false;
-                  for (const tag of visible.matchAll(/<\/?details\b[^>]*>/gi)) {
-                    details = Math.max(0, details + (tag[0].startsWith('</') ? -1 : 1));
-                  }
-                  continue;
-                }
-                const heading = /^ {0,3}#{1,6}(?:[ \t]+(.*))?$/.exec(visible);
+                const heading = atxHeading.exec(line);
                 if (heading) {
                   inSummary = heading[1]?.replace(/[ \t]+#+$/, '') === 'Findings without an inline comment';
                 } else if (inSummary) {
-                  const bullet = /^ {0,3}[-+*][ \t]{1,4}(?:\*\*\[P[0-3]\]\*\*|\[P[0-3]\])(.*)$/.exec(visible);
+                  const bullet = priorityBullet.exec(line);
                   if (bullet) {
-                    const finding = /^[ \t]+(?:`([^`]+)`|\*\*([^*]+)\*\*|([^\s:`*]+(?::\d+)?))(?:[ \t]*:[ \t]+|[ \t]+[-–—][ \t]+)(\S.*)$/.exec(bullet[1]);
-                    const file = (finding?.[1] ?? finding?.[2] ?? finding?.[3] ?? '').trim();
-                    const claim = finding?.[4] ?? '';
-                    if ((finding?.[1] !== undefined ? /[^\S ]/ : /\s/).test(file) ||
-                        !/^(?!.*[<>])[^:]*(?:[./\\][^:]+)(?::\d+)?$/.test(file) ||
-                        !/[\p{L}\p{N}]/u.test(claim)) {
-                      unreadableSummary = true;
-                    } else {
+                    if (isReadableFinding(bullet[1])) {
                       hasSummary = true;
+                    } else {
+                      unreadableSummary = true;
                     }
                   }
                 }

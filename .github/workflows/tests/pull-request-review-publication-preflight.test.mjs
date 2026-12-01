@@ -102,6 +102,10 @@ const cases = [
   ['20 inline findings plus summary overflow', findings(20, summary), true],
   ['summary-only finding', findings(0, `Review summary.\r\n\r\n${summary.replaceAll('\n', '\r\n')}\r\n\r\n`), true],
   ['summary-only with a following section', findings(0, `${summary}\n\n### Limitations\nNo tests run.`), true],
+  ['a readable bullet only in a later section does not qualify', findings(0,
+    summary.replace('\n\n- ', '\n\n## Limitations\n\n- ')), false],
+  ['a claim can start with an HTML comment delimiter in a code span', findings(0,
+    '## Findings without an inline comment\n\n- [P1] `src/example.cs:1`: `<!--` must be preserved in code spans.'), true],
   ...Array.from({ length: 6 }, (_, index) => {
     const body = summary.replace('## Findings', `   ${'#'.repeat(index + 1)} Findings`);
     return [`indented summary heading at level ${index + 1}`, findings(0, body), true];
@@ -130,20 +134,15 @@ const cases = [
     `${summary}\n- [P3] \`src/other.cs\`: Preserve the original value.`), true],
   ['summary-only review with readable and unreadable bullets leaves the body unchanged', findings(0,
     `${summary}\n- [P3] No path.`), true],
-  ['a finding hidden in an HTML comment does not qualify', findings(0,
-    summary.replace('\n- ', '\n<!--\n- ') + '\n-->'), false],
-  ['a stray backtick does not make an HTML-commented finding qualify', findings(0,
-    'Notes with a stray `\n\n' + summary.replace('\n- ', '\n<!--\n- ') + '\n-->'), false],
-  ['an opening comment delimiter in an intro code span stays visible', findings(0,
+  // The sanitizer can retain this comment; shape validation does not check visibility.
+  ['a summary inside a retained HTML comment qualifies', findings(0,
+    'The `Foo method is unchanged.\n\n<!--\n' + summary + '\n-->'), true],
+  // Image alt text satisfies the claim shape even when GitHub only displays the image.
+  ['image alt text qualifies as claim text', findings(0,
+    '## Findings without an inline comment\n\n- [P1] `a.cs:1`: ![hidden claim](https://github.com/fluidicon.png)'), true],
+  // A literal comment delimiter in prose does not affect the section shape.
+  ['an opening comment delimiter in an intro code span does not affect the summary', findings(0,
     'The parser mishandles `<!--` tokens.\n\n' + summary), true],
-  ['a closing comment delimiter in an intro code span stays visible', findings(0,
-    'The parser mishandles `-->` tokens.\n\n' + summary), true],
-  ['a double-backtick span closes only on a matching run', findings(0,
-    'The parser mishandles `` `<!-- `` tokens.\n\n' + summary), true],
-  ['unequal backtick runs do not hide an actual comment opener on the same line', findings(0,
-    'Notes with a stray ` <!-- ``\n\n' + summary + '\n-->'), false],
-  ['a visible summary finding after an HTML comment qualifies', findings(0,
-    summary.replace('\n- ', '\n<!--\n## Hidden heading\n-->\n- ')), true],
   ['clean noop without errors property', { items: [{ type: 'noop' }] }, true],
   ['clean noop with empty errors', { items: [{ type: 'noop' }], errors: [] }, true],
   ['clean noop with separate missing-tool diagnostic', { items: [{ type: 'noop' }, missingTool] }, true],
@@ -188,9 +187,14 @@ const cases = [
     summary.replace('src/example.cs', 'somewhere')), true, true],
   ['a punctuation-only claim is not a readable finding', findings(0,
     summary.replace('Retain the removed check.', '?!')), true, true],
-  ['collapsed details do not count as summary findings', findings(0,
-    `<details><summary>Review notes</summary>\n\n${summary}\n\n</details>`), false],
-  ['fenced example does not count as summary findings', findings(0, `\`\`\`markdown\n${summary}\n\`\`\``), false],
+  // Collapsed findings are readable after expanding details.
+  ['findings inside collapsed details qualify', findings(0,
+    `<details><summary>Review notes</summary>\n\n${summary}\n\n</details>`), true],
+  // A fenced example can satisfy the shape because the check does not track fences.
+  ['findings inside a fenced example qualify', findings(0, `\`\`\`markdown\n${summary}\n\`\`\``), true],
+  // The example heading ends the findings section even though it is fenced.
+  ['a fenced heading ends the findings section', findings(0,
+    summary.replace('\n\n- ', '\n\n```markdown\n## Example\n```\n\n- ')), false],
   ['21 inline calls', findings(21, summary), false],
   ['non-string review body', findings(1, {}), false],
   ['review body at the size limit', findings(1, 'x'.repeat(65536)), true],
