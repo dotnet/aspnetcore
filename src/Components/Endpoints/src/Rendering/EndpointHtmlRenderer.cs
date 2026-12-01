@@ -213,6 +213,18 @@ internal partial class EndpointHtmlRenderer : StaticHtmlRenderer, IComponentPrer
     // For tests only
     internal Task? NonStreamingPendingTasksCompletion;
 
+    protected override void ValidatePendingSectionsBeforeDisplay()
+    {
+        if (_streamingUpdatesWriter is not null)
+        {
+            ValidatePendingSections(_ => true);
+        }
+        else
+        {
+            base.ValidatePendingSectionsBeforeDisplay();
+        }
+    }
+
     protected override Task UpdateDisplayAsync(in RenderBatch renderBatch)
     {
         UpdateNamedSubmitEvents(in renderBatch);
