@@ -189,14 +189,14 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     connection.on('JS.AttachComponent', (componentId, selector) => attachRootComponentToLogicalElement(WebRendererId.Server, this.resolveElement(selector), componentId, false));
     connection.on('JS.BeginInvokeJS', (asyncHandle: number, ...rest: unknown[]) => {
       if (asyncHandle !== 0) {
-        this.changeActivity(1);
+        this.changeActivity(1, connection);
       }
       (this._dispatcher.beginInvokeJSFromDotNet as (...a: unknown[]) => unknown)
         .call(this._dispatcher, asyncHandle, ...rest);
     });
     connection.on('JS.EndInvokeDotNet', (asyncCallId: string, success: boolean, resultJsonOrExceptionMessage: string) => {
       if (asyncCallId) {
-        this.changeActivity(-1);
+        this.changeActivity(-1, connection);
       }
       this._dispatcher.endInvokeDotNetFromJS(asyncCallId, success, resultJsonOrExceptionMessage);
     });
@@ -216,11 +216,11 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     connection.on('JS.BeginTransmitStream', (streamId: number) => {
       const readableStream = new ReadableStream({
         start: (controller) => {
-          this.changeActivity(1);
+          this.changeActivity(1, connection);
           connection.stream('SendDotNetStreamToJS', streamId).subscribe({
             next: (chunk: Uint8Array) => controller.enqueue(chunk),
-            complete: () => { controller.close(); this.changeActivity(-1); },
-            error: (err) => { controller.error(err); this.changeActivity(-1); },
+            complete: () => { controller.close(); this.changeActivity(-1, connection); },
+            error: (err) => { controller.error(err); this.changeActivity(-1, connection); },
           });
         },
       });
@@ -596,8 +596,9 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
   }
 
   public sendJsDataStream(data: ArrayBufferView | Blob, streamId: number, chunkSize: number) {
-    this.changeActivity(1);
-    return sendJSDataStream(this._connection!, data, streamId, chunkSize, () => this.changeActivity(-1));
+    const connection = this._connection!;
+    this.changeActivity(1, connection);
+    return sendJSDataStream(connection, data, streamId, chunkSize, () => this.changeActivity(-1, connection));
   }
 
   public resolveElement(sequenceOrIdentifier: string): LogicalElement {
@@ -644,7 +645,13 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     return this._renderingFailed;
   }
 
-  private changeActivity(delta: number): void {
+  private changeActivity(delta: number, owner?: HubConnection): void {
+    // A retired connection (for example a timed-out Long Polling connection that is still tearing down) must not
+    // change the activity count that now belongs to its replacement.
+    if (owner && owner !== this._connection) {
+      return;
+    }
+
     const wasActive = this._activeOperationCount > 0;
     this._activeOperationCount += delta;
     const isActive = this._activeOperationCount > 0;

@@ -235,7 +235,7 @@ internal sealed partial class ComponentHub : Hub
         }
 
         var connectionAborted = Context.ConnectionAborted;
-        _ = circuitHost.EnqueueInboundCall(Context.ConnectionId, () => circuitHost.UpdateRootComponents(operations, store, persistedState != null, connectionAborted));
+        EnqueueInboundCall(circuitHost, () => circuitHost.UpdateRootComponents(operations, store, persistedState != null, connectionAborted), survivesReconnect: true);
     }
 
     public async ValueTask<bool> ConnectCircuit(string circuitIdSecret)
@@ -475,12 +475,21 @@ internal sealed partial class ComponentHub : Hub
         }
 
         var connectionId = Context.ConnectionId;
-        _ = circuitHost.EnqueueInboundCall(connectionId, () => _circuitRegistry.PauseCircuitAsync(circuitHost, connectionId));
+        var claimed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!circuitHost.EnqueueInboundCall(
+            connectionId,
+            () => _circuitRegistry.PauseCircuitAsync(circuitHost, connectionId, claimed.TrySetResult),
+            skipped: () => claimed.TrySetResult(false)))
+        {
+            Context.Abort();
+            return false;
+        }
 
-        // This only signals that pausing the circuit has started.
+        // Report success only after the pause has claimed the circuit, so the client cannot disconnect first and
+        // cause the queued pause to be dropped. Persisting the state is still ordered behind earlier inbound work.
         // The client will receive the root components and application state in a separate message
         // from the server.
-        return true;
+        return await claimed.Task;
     }
 
     public async ValueTask BeginInvokeDotNetFromJS(string callId, string assemblyName, string methodIdentifier, long dotNetObjectId, [StringSyntax(StringSyntaxAttribute.Json)] string argsJson)
@@ -491,7 +500,7 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        _ = circuitHost.EnqueueInboundCall(Context.ConnectionId, () => circuitHost.BeginInvokeDotNetFromJS(callId, assemblyName, methodIdentifier, dotNetObjectId, argsJson));
+        EnqueueInboundCall(circuitHost, () => circuitHost.BeginInvokeDotNetFromJS(callId, assemblyName, methodIdentifier, dotNetObjectId, argsJson));
     }
 
     public async ValueTask EndInvokeJSFromDotNet(long asyncHandle, bool succeeded, string arguments)
@@ -502,7 +511,7 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        _ = circuitHost.EnqueueInboundCall(Context.ConnectionId, () => circuitHost.EndInvokeJSFromDotNet(asyncHandle, succeeded, arguments));
+        EnqueueInboundCall(circuitHost, () => circuitHost.EndInvokeJSFromDotNet(asyncHandle, succeeded, arguments));
     }
 
     public async ValueTask ReceiveByteArray(int id, byte[] data)
@@ -513,7 +522,16 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        _ = circuitHost.EnqueueInboundCall(Context.ConnectionId, () => circuitHost.ReceiveByteArray(id, data));
+        EnqueueInboundCall(circuitHost, () => circuitHost.ReceiveByteArray(id, data));
+    }
+
+    private void EnqueueInboundCall(CircuitHost circuitHost, Func<Task> work, long pendingBytes = 0, bool survivesReconnect = false)
+    {
+        if (!circuitHost.EnqueueInboundCall(Context.ConnectionId, work, pendingBytes, survivesReconnect))
+        {
+            // The client exceeded the pending inbound work limits. Don't acknowledge an unbounded backlog.
+            Context.Abort();
+        }
     }
 
     public async ValueTask ReceiveJSDataChunk(long streamId, long chunkId, byte[] chunk, string error, bool acknowledge = false)
@@ -524,7 +542,7 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        await circuitHost.EnqueueInboundCall(Context.ConnectionId, () => circuitHost.ReceiveJSDataChunk(streamId, chunkId, chunk, error, acknowledge), chunk?.Length ?? 0);
+        EnqueueInboundCall(circuitHost, () => circuitHost.ReceiveJSDataChunk(streamId, chunkId, chunk, error, acknowledge), chunk?.Length ?? 0);
     }
 
     public async IAsyncEnumerable<ArraySegment<byte>> SendDotNetStreamToJS(long streamId)
@@ -571,7 +589,7 @@ internal sealed partial class ComponentHub : Hub
         }
 
         Log.ReceivedConfirmationForBatch(_logger, renderId);
-        _ = circuitHost.EnqueueInboundCall(Context.ConnectionId, () => circuitHost.OnRenderCompletedAsync(renderId, errorMessageOrNull));
+        EnqueueInboundCall(circuitHost, () => circuitHost.OnRenderCompletedAsync(renderId, errorMessageOrNull));
     }
 
     public async ValueTask OnLocationChanged(string uri, string? state, bool intercepted)
@@ -582,7 +600,7 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        _ = circuitHost.EnqueueInboundCall(Context.ConnectionId, () => circuitHost.OnLocationChangedAsync(uri, state, intercepted));
+        EnqueueInboundCall(circuitHost, () => circuitHost.OnLocationChangedAsync(uri, state, intercepted));
     }
 
     public async ValueTask OnLocationChanging(int callId, string uri, string? state, bool intercepted)
@@ -593,7 +611,7 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        _ = circuitHost.EnqueueInboundCall(Context.ConnectionId, () => circuitHost.OnLocationChangingAsync(callId, uri, state, intercepted));
+        EnqueueInboundCall(circuitHost, () => circuitHost.OnLocationChangingAsync(callId, uri, state, intercepted));
     }
 
     // We store the CircuitHost through a *handle* here because Context.Items is tied to the lifetime

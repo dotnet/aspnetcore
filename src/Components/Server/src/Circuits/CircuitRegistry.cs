@@ -317,7 +317,8 @@ internal partial class CircuitRegistry
 
     internal async Task PauseCircuitAsync(
     CircuitHost circuitHost,
-    string connectionId)
+    string connectionId,
+    Action<bool>? onClaimed = null)
     {
         try
         {
@@ -326,12 +327,17 @@ internal partial class CircuitRegistry
             Task pauseTask;
             lock (CircuitRegistryLock)
             {
+                // The pause claims the circuit only if it is still connected on this connection.
+                var claimed = ConnectedCircuits.TryGetValue(circuitHost.CircuitId, out var connected)
+                    && string.Equals(connected.Client.ConnectionId, connectionId, StringComparison.Ordinal);
                 pauseTask = PauseCore(circuitHost, connectionId);
+                onClaimed?.Invoke(claimed);
             }
             await pauseTask;
         }
         catch (Exception)
         {
+            onClaimed?.Invoke(false);
             Log.CircuitPauseFailed(_logger, circuitHost.CircuitId, connectionId);
         }
     }

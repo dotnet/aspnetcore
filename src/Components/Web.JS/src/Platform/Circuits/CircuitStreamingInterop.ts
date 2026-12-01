@@ -60,7 +60,11 @@ export function sendJSDataStream(connection: HubConnection, data: ArrayBufferVie
   // because nobody's reading the pipe)
   setTimeout(async () => {
     const maxMillisecondsBetweenAcks = 500;
-    let numChunksUntilNextAck = 5;
+    // Credit: the most bytes sent between acknowledgements, so the server's pending upload bytes stay bounded
+    // without holding a hub invocation open.
+    const maxBytesBetweenAcks = 512 * 1024;
+    const maxChunksBetweenAcks = Math.max(1, Math.floor(maxBytesBetweenAcks / Math.max(1, chunkSize)));
+    let numChunksUntilNextAck = Math.min(5, maxChunksBetweenAcks);
     let lastAckTime = new Date().valueOf();
     try {
       const byteLength = data instanceof Blob ? data.size : data.byteLength;
@@ -97,7 +101,7 @@ export function sendJSDataStream(connection: HubConnection, data: ArrayBufferVie
           const timeNow = new Date().valueOf();
           const msSinceAck = timeNow - lastAckTime;
           lastAckTime = timeNow;
-          numChunksUntilNextAck = Math.max(1, Math.round(maxMillisecondsBetweenAcks / Math.max(1, msSinceAck)));
+          numChunksUntilNextAck = Math.min(maxChunksBetweenAcks, Math.max(1, Math.round(maxMillisecondsBetweenAcks / Math.max(1, msSinceAck))));
         }
 
         position += nextChunkSize;
