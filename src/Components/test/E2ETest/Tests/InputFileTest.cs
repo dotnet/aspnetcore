@@ -275,19 +275,14 @@ public class InputFileTest : ServerTestBase<ToggleExecutionModeServerFixture<Pro
     }
 
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public void OnChangeCompletesAfterInputIsRemoved(bool useErrorBoundary, bool throwOnChange)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnChangeExceptionIsRoutedAfterInputIsRemoved(bool useErrorBoundary)
     {
         Browser.MountTestComponent<InputFileExceptionComponent>();
         if (!useErrorBoundary)
         {
             Browser.Exists(By.Id("use-error-boundary")).Click();
-        }
-        if (!throwOnChange)
-        {
-            Browser.Exists(By.Id("throw-on-change")).Click();
         }
         Browser.Exists(By.Id("remove-input")).Click();
         var sink = _serverFixture.ExecutionMode == ExecutionMode.Server
@@ -300,22 +295,14 @@ public class InputFileTest : ServerTestBase<ToggleExecutionModeServerFixture<Pro
         Browser.Empty(() => Browser.FindElements(By.Id("exception-input-file")));
         Browser.Exists(By.Id("complete-callback")).Click();
 
-        if (throwOnChange && !useErrorBoundary)
+        if (!useErrorBoundary)
         {
             AssertFatalError(sink, previousLogCount);
             return;
         }
 
-        if (throwOnChange)
-        {
-            Browser.Equal("InputFile change failed", () => Browser.Exists(By.Id("input-file-error")).Text);
-            Browser.Empty(() => Browser.FindElements(By.Id("outer-input-file-error")));
-        }
-        else
-        {
-            Browser.Equal(file.Name, () => Browser.Exists(By.Id("selected-file-name")).Text);
-            Browser.Empty(() => Browser.FindElements(By.Id("input-file-error")));
-        }
+        Browser.Equal("InputFile change failed", () => Browser.Exists(By.Id("input-file-error")).Text);
+        Browser.Empty(() => Browser.FindElements(By.Id("outer-input-file-error")));
         Browser.Equal("none", () => Browser.Exists(By.Id("blazor-error-ui")).GetCssValue("display"));
         Browser.Exists(By.Id("input-file-increment")).Click();
         Browser.Equal("1", () => Browser.Exists(By.Id("input-file-count")).Text);

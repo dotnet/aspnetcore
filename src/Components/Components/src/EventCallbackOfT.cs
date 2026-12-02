@@ -55,6 +55,24 @@ public readonly struct EventCallback<TValue> : IEventCallback
         return Receiver.HandleEventAsync(new EventCallbackWorkItem(Delegate), arg);
     }
 
+    internal Task InvokeAsyncTrackingFault(TValue? arg, out Func<Exception, bool>? isCallbackFault)
+    {
+        if (Receiver is null)
+        {
+            isCallbackFault = null;
+            return InvokeAsync(arg);
+        }
+
+        var callback = Delegate;
+        Task? callbackTask = null;
+        isCallbackFault = exception => callbackTask is { IsFaulted: true }
+            && ReferenceEquals(callbackTask.Exception!.InnerException, exception);
+        var workItem = new EventCallbackWorkItem((Func<object?, Task>)(value =>
+            callbackTask = EventCallbackWorkItem.InvokeAsync(callback, value)));
+
+        return Receiver.HandleEventAsync(workItem, arg);
+    }
+
     /// <summary>
     /// Invokes the delegate associated with this binding and dispatches an event notification to the
     /// appropriate component.

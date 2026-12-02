@@ -226,8 +226,8 @@ public abstract class ComponentBase : IComponent, IHandleEvent, IHandleAfterRend
     protected Task DispatchExceptionAsync(Exception exception)
         => _renderHandle.DispatchExceptionAsync(exception);
 
-    internal Task InvokeWithErrorHandlingAsync(Func<Task> callback)
-        => _renderHandle.InvokeWithErrorHandlingAsync(callback);
+    internal Task InvokeWithErrorHandlingAsync<TValue>(EventCallback<TValue> callback, TValue? arg)
+        => _renderHandle.InvokeWithErrorHandlingAsync(callback, arg);
 
     void IComponent.Attach(RenderHandle renderHandle)
     {

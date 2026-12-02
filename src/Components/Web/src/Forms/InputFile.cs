@@ -27,8 +27,9 @@ public class InputFile : ComponentBase, IInputFileJsCallbacks, IDisposable
     /// when the callback completes after this component is removed. They are dispatched to the error
     /// boundary enclosing this component, if any, or otherwise to the renderer's unhandled exception
     /// handler. Unlike ordinary DOM events, the error boundary is determined by this component's
-    /// location, not the component that owns the callback. Without an error boundary, an unhandled
-    /// exception terminates a Blazor Server circuit.
+    /// location, not the component that owns the callback. A canceled callback task is ignored, but a
+    /// task faulted with an <see cref="OperationCanceledException"/> is treated as an error.
+    /// Without an error boundary, an unhandled exception terminates a Blazor Server circuit.
     /// </remarks>
     [Parameter]
     public EventCallback<InputFileChangeEventArgs> OnChange { get; set; }
@@ -101,7 +102,7 @@ public class InputFile : ComponentBase, IInputFileJsCallbacks, IDisposable
             file.Owner = this;
         }
 
-        return InvokeWithErrorHandlingAsync(() => OnChange.InvokeAsync(new InputFileChangeEventArgs(files)));
+        return InvokeWithErrorHandlingAsync(OnChange, new InputFileChangeEventArgs(files));
     }
 
     /// <summary>
