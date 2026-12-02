@@ -83,9 +83,6 @@ $selectedExperiment = if ($hasExplicitExperiment) {
     $standardExperiment
 }
 $script:vallyInitialized = $false
-$reviewExperiment = Join-Path $evalRoot 'review-vs-baseline.experiment.yaml'
-$reviewSmokeExperiment = Join-Path $evalRoot 'review-smoke.experiment.yaml'
-$reviewEval = Join-Path $evalRoot 'review-pull-request/eval.vally.yaml'
 
 function Resolve-Eval {
     if (-not $Eval) {
@@ -254,8 +251,7 @@ function Get-LayoutErrors {
     foreach ($spec in $standardSpecs) {
         $skillName = Split-Path (Split-Path $spec -Parent) -Leaf
         $skillFile = Join-Path $runtimeRoot "$skillName/SKILL.md"
-        if ($skillName -ne 'review-candidate-verifier' -and
-            -not (Test-Path $skillFile -PathType Leaf)) {
+        if (-not (Test-Path $skillFile -PathType Leaf)) {
             $errors.Add("$spec has no matching runtime skill at '$skillFile'.")
         }
     }
@@ -317,20 +313,11 @@ switch ($Action) {
     'Validate' {
         Invoke-LayoutValidation
         Invoke-VallyLint
-        if ($Suite -eq 'review-candidate-verifier') {
-            # Component specs have no skill treatment. Lint validates their schema.
-        } elseif ($hasExplicitExperiment) {
+        if ($hasExplicitExperiment) {
             Invoke-VallyExperimentDryRun $selectedExperiment
-        } elseif ($Suite -eq 'review-pull-request' -and (Test-Path $reviewEval)) {
-            Invoke-VallyExperimentDryRun $reviewExperiment
-            Invoke-VallyExperimentDryRun $reviewSmokeExperiment
         } else {
             Invoke-VallyExperimentDryRun $standardExperiment
             Invoke-VallyExperimentDryRun $smokeExperiment
-            if (-not $Suite -and (Test-Path $reviewEval)) {
-                Invoke-VallyExperimentDryRun $reviewExperiment
-                Invoke-VallyExperimentDryRun $reviewSmokeExperiment
-            }
         }
     }
     'Test' {
@@ -339,13 +326,10 @@ switch ($Action) {
         & (Join-Path $PSScriptRoot 'test_assert_results.ps1')
         & (Join-Path $PSScriptRoot 'test_stage_run.ps1')
         & (Join-Path $PSScriptRoot 'test_workflow.ps1')
-        if (-not $Suite -or $Suite -in @('review-pull-request', 'review-candidate-verifier')) {
-            & (Join-Path $PSScriptRoot 'test_review_fixtures.ps1')
-        }
-        if (Test-Path (Join-Path $PSScriptRoot 'test_disposition.mjs')) {
-            & node --test (Join-Path $PSScriptRoot 'test_disposition.mjs')
+        if (Test-Path (Join-Path $PSScriptRoot 'l3\test_l3.mjs')) {
+            & node --test (Join-Path $PSScriptRoot 'l3\test_l3.mjs')
             if ($LASTEXITCODE -ne 0) {
-                throw 'Disposition grader self-test failed.'
+                throw 'L3 corpus tool self-test failed.'
             }
         }
     }
@@ -390,96 +374,11 @@ switch ($Action) {
         $selectedSuite = if ($resolvedEval) {
             Split-Path (Split-Path $resolvedEval -Parent) -Leaf
         }
-        if ($resolvedEval -and (
-            $selectedSuite -eq 'review-candidate-verifier' -or
-            (Split-Path $resolvedEval -Leaf) -ne 'eval.vally.yaml'
-        ) -and ($Arguments -match '^--dry-run(?:=|$)')) {
+        if ($resolvedEval -and (Split-Path $resolvedEval -Leaf) -ne 'eval.vally.yaml' -and
+            ($Arguments -match '^--dry-run(?:=|$)')) {
             throw '--dry-run is not supported by direct Vally eval runs. Use Validate to check the selected specification without running models.'
         }
-        if ($selectedSuite -eq 'review-pull-request' -and (Test-Path $reviewExperiment)) {
-            $selectedExperiment = if ($selectedExperiment -eq $smokeExperiment) {
-                $reviewSmokeExperiment
-            } elseif (-not $hasExplicitExperiment) {
-                $reviewExperiment
-            } else {
-                $selectedExperiment
-            }
-        }
-        if ($selectedSuite -eq 'review-candidate-verifier') {
-            $componentJson = Get-Content $resolvedEval -Raw | & npx `
-                --yes --registry=https://packagefeedproxy.microsoft.io/npm/ `
-                yaml@2.9.1 --json --single --strict
-            if ($LASTEXITCODE -ne 0) {
-                throw "Could not parse '$resolvedEval' as a single, strict YAML document."
-            }
-            $componentSpec = $componentJson | ConvertFrom-Json -AsHashtable -Depth 100
-            $componentDefaults = $componentSpec['defaults']
-            $componentScoring = $componentSpec['scoring']
-            $runs = if ($selectedExperiment -in @($smokeExperiment, $reviewSmokeExperiment)) {
-                1
-            } elseif ($componentDefaults -is [Collections.IDictionary] -and $null -ne $componentDefaults['runs']) {
-                $specifiedRuns = $componentDefaults['runs']
-                if (($specifiedRuns -isnot [int] -and $specifiedRuns -isnot [long]) -or
-                    $specifiedRuns -lt 1 -or $specifiedRuns -gt [int]::MaxValue) {
-                    throw 'The component defaults.runs must be a positive integer.'
-                }
-                [int]$specifiedRuns
-            } else {
-                1
-            }
-            $threshold = if ($componentScoring -is [Collections.IDictionary] -and $componentScoring.Contains('threshold')) {
-                $specifiedThreshold = $componentScoring['threshold']
-                if (($specifiedThreshold -isnot [int] -and $specifiedThreshold -isnot [long] -and
-                    $specifiedThreshold -isnot [double] -and $specifiedThreshold -isnot [decimal]) -or
-                    -not [double]::IsFinite([double]$specifiedThreshold) -or
-                    $specifiedThreshold -lt 0 -or $specifiedThreshold -gt 1) {
-                    throw 'The component threshold must be between 0 and 1.'
-                }
-                [double]$specifiedThreshold
-            } else {
-                1
-            }
-            for ($index = 0; $Arguments -and $index -lt $Arguments.Count; $index++) {
-                if ($Arguments[$index] -match '^--(runs|threshold)(?:=(.*))?$') {
-                    $option = $Matches[1]
-                    $value = if ($Arguments[$index].Contains('=')) {
-                        $Matches[2]
-                    } else {
-                        if (++$index -ge $Arguments.Count) {
-                            throw "Missing value for --$option."
-                        }
-                        $Arguments[$index]
-                    }
-                    if ($option -eq 'runs') {
-                        $parsedRuns = 0
-                        if (-not [int]::TryParse($value, [ref]$parsedRuns) -or $parsedRuns -lt 1) {
-                            throw '--runs must be a positive integer.'
-                        }
-                        $runs = $parsedRuns
-                    } else {
-                        $parsedThreshold = 0.0
-                        if ([string]::IsNullOrWhiteSpace($value) -or
-                            -not [double]::TryParse(
-                                $value,
-                                [Globalization.NumberStyles]::Float,
-                                [Globalization.CultureInfo]::InvariantCulture,
-                                [ref]$parsedThreshold
-                            ) -or
-                            -not [double]::IsFinite($parsedThreshold) -or
-                            $parsedThreshold -lt 0 -or $parsedThreshold -gt 1) {
-                            throw '--threshold must be between 0 and 1.'
-                        }
-                        $threshold = $parsedThreshold
-                    }
-                }
-            }
-            $plannedStimulusNames = @($componentSpec['stimuli'] | ForEach-Object { $_['name'] })
-            $vallyArguments = @(
-                'eval', '--eval-spec', $resolvedEval,
-                '--runs', $runs.ToString(),
-                '--output-dir', $output
-            )
-        } elseif (-not $resolvedEval -or (Split-Path $resolvedEval -Leaf) -eq 'eval.vally.yaml') {
+        if (-not $resolvedEval -or (Split-Path $resolvedEval -Leaf) -eq 'eval.vally.yaml') {
             $vallyArguments = @(
                 'experiment',
                 'run', $selectedExperiment,
@@ -517,9 +416,8 @@ switch ($Action) {
                 }
             }
         }
-        $assertsResults = ($selectedSuite -eq 'review-candidate-verifier' -or
-            ($vallyArguments[0] -eq 'experiment' -and $resolvedEval -and
-                -not ($Arguments -match '^--(?:eval-filter|shard)(?:=|$)'))) -and
+        $assertsResults = $vallyArguments[0] -eq 'experiment' -and $resolvedEval -and
+            -not ($Arguments -match '^--(?:eval-filter|shard)(?:=|$)') -and
             $Arguments -notcontains '--dry-run'
         if ($vallyArguments[0] -eq 'experiment' -and -not $assertsResults -and $Arguments -notcontains '--dry-run') {
             Write-Warning "Result-set checks were not applied; Vally's exit status is returned. Use -Suite to check one eval; if --compare reports conflicting judge models, add --judge-model."
@@ -530,37 +428,9 @@ switch ($Action) {
                 [void]$existingRunDirectoryNames.Add($directory.Name)
             }
         }
-        $invocationCompleted = $false
-        try {
-            Invoke-VallyIsolated $vallyArguments -TolerateExitOne:(
-                $assertsResults -and $Arguments -notcontains '--require-pass'
-            )
-            $invocationCompleted = $true
-        } finally {
-            if ($selectedSuite -eq 'review-candidate-verifier' -and $assertsResults) {
-                $runDirectories = @(
-                    Get-ChildItem -LiteralPath $output -Directory -ErrorAction SilentlyContinue |
-                        Where-Object { -not $existingRunDirectoryNames.Contains($_.Name) }
-                )
-                if ($runDirectories.Count -eq 1 -and
-                    (Test-Path -LiteralPath (Join-Path $runDirectories[0].FullName 'results.jsonl'))) {
-                    @{
-                        evals = @(@{
-                            variant = 'current'
-                            plannedStimulusNames = $plannedStimulusNames
-                            plannedStimulusCount = $plannedStimulusNames.Count
-                            runs = $runs
-                            threshold = $threshold
-                        })
-                    } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $runDirectories[0].FullName 'plan-snapshot.json')
-                } elseif ($invocationCompleted) {
-                    if ($script:vallyExitCode -ne 0) {
-                        throw "Vally exited with code $script:vallyExitCode for '$selectedSuite' without producing component results.jsonl."
-                    }
-                    throw 'Expected one completed component output directory with results.jsonl.'
-                }
-            }
-        }
+        Invoke-VallyIsolated $vallyArguments -TolerateExitOne:(
+            $assertsResults -and $Arguments -notcontains '--require-pass'
+        )
         if ($assertsResults) {
             $newRunDirectories = @(
                 Get-ChildItem -LiteralPath $output -Directory -ErrorAction SilentlyContinue |
@@ -577,7 +447,7 @@ switch ($Action) {
             }
             & (Join-Path $PSScriptRoot 'assert_results.ps1') -RunDirectory $newRunDirectories[0].FullName @assertOptions
             if ($script:vallyExitCode -eq 1) {
-                Write-Warning "Vally exited with code 1 for '$selectedSuite'. Complete primary trials passed the applicable result-set checks."
+                Write-Warning "Vally exited with code 1 for '$selectedSuite'. Complete trials passed the applicable result-set checks."
             }
             $global:LASTEXITCODE = 0
         }
