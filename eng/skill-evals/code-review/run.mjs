@@ -194,8 +194,7 @@ function readJudgments(attemptDir) {
 const retryDir = join(runDir, "retry");
 const retrySelection = join(retryDir, "cases.json");
 const isQuick = plan => plan.selection[0] === "--quick";
-const retryableCaseIds = trials => trials.filter(trial => ["blocked", "incomplete", "malformed", "missing"].includes(trial.status))
-    .map(trial => trial.caseId);
+const retryableCaseIds = trials => trials.filter(trial => !complete(trial)).map(trial => trial.caseId);
 const retryPlan = (plan, ids) => ({ ...plan,
     groups: plan.groups.map(group => ({ ...group, ids: group.ids.filter(id => ids.has(id)) })) });
 

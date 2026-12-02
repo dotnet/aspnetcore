@@ -144,8 +144,9 @@ from [`baseline.json`](baseline.json) and all 11 controls, one trial each.
 The suggested threshold is at least six catches, no forbidden claim, and no more than one
 ordinary finding above Run A on controls that completed in both runs. With
 all comparable controls complete, that limit is three. After collection,
-`retry` makes one new review attempt for each blocked, incomplete, malformed,
-or missing review and judges the replacement when needed. It spends credits.
+`retry` makes one new attempt for each review with status `blocked`,
+`incomplete`, `malformed`, `missing`, or `error`. It spends credits and
+judges the replacement when needed.
 A missing judge receipt does not trigger a new review. The summary reports
 how many trials had a retry and how many completed on retry. The quick check remains unmet unless all
 planned trials are complete. Run A was blocked on `case-05`, so the runner

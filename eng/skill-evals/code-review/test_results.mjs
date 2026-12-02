@@ -605,6 +605,7 @@ test("collect keeps bad line anchors as summary-only, drops unknown inline paths
     }
     write(join(runDir, "judgments.json"), { receipts, judgeNanoAiu: 10 });
     Object.assign(initial.trials.find(trial => trial.caseId === "case-04"), { status: "malformed", anchorErrors: 0 });
+    Object.assign(initial.trials.find(trial => trial.caseId === "case-05"), { status: "error", reason: "Vally trajectory did not complete" });
     write(trialsFile, initial);
     const retry = join(runDir, "retry");
     mkdirSync(retry);
