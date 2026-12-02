@@ -109,6 +109,8 @@ export function rightSideRanges(directory, item) {
         if (status !== "D") {
             ranges.set(rightPath, [...patch.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)]
                 .map(([, start, count = "1"]) => [Number(start), Number(start) + Number(count)]));
+        } else {
+            ranges.set(rightPath, []);
         }
     }
     assert.equal(file, patches.length, "Frozen diff path and patch counts differ");

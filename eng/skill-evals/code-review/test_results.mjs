@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -421,10 +421,10 @@ test("frozen RIGHT-side ranges include context and type changes but exclude gaps
     assert.deepEqual(ranges.get("a-type.txt"), [[1, 2]]);
     assert.deepEqual(ranges.get(path), [[1, 7], [15, 21]]);
     assert.equal(ranges.has("source1.txt"), false);
-    assert.equal(ranges.has("removed.txt"), false);
+    assert.deepEqual(ranges.get("removed.txt"), []);
 });
 
-test("collect keeps unanchored findings as summary-only and score replays without a checkout", t => {
+test("collect keeps bad line anchors as summary-only, drops unknown inline paths, and scores without a checkout", t => {
     const { root, donor, pins } = gitFixture(t, { withDirectories: true });
     const runDir = join(root, "run");
     mkdirSync(runDir);
@@ -466,8 +466,9 @@ test("collect keeps unanchored findings as summary-only and score replays withou
     const windowsPath = { ...finding, path: "tests\\HeadTests.txt", line: 1 };
     const badLine = { ...inline, line: 2 };
     const removed = { ...inline, path: "removed.txt" };
+    const unknown = { ...inline, path: "unknown.txt" };
     const summaryOnly = { ...finding, summaryOnly: true };
-    const findings = [inline, windowsPath, badLine, removed, summaryOnly];
+    const findings = [inline, windowsPath, badLine, removed, unknown, summaryOnly];
     const resultPath = join(results, "results.jsonl");
     const savedResult = {
         type: "trial-result", stimulus: "case-04", itemId: "item::trial-0", evalName: name,
@@ -496,8 +497,8 @@ test("collect keeps unanchored findings as summary-only and score replays withou
     assert.deepEqual(summary.groups["fresh batch"].filter(item => ["case-04", "case-05"].includes(item.id)).map(item => item.statuses),
         [{ findings: 1 }, { error: 1 }]);
     assert.equal(summary.controlFindings, 5);
-    assert.equal(summary.anchorErrors, 2);
-    assert.equal(summary.groups["fresh batch"].find(item => item.id === "case-04").anchorErrors, 2);
+    assert.equal(summary.anchorErrors, 3);
+    assert.equal(summary.groups["fresh batch"].find(item => item.id === "case-04").anchorErrors, 3);
     assert.equal(summary.reviewNanoAiu, 123);
     assert.deepEqual(summary.warnings, ["case-04/1: native reviewer usage (124) differs from Vally (123) nano-aiu; retaining Vally usage"]);
     assert.equal(summary.mustFindComplete, false);
@@ -520,11 +521,21 @@ test("collect keeps unanchored findings as summary-only and score replays withou
     assert.equal(revised.status, "findings");
     assert.deepEqual(revised.findings, [inline, windowsPath, { ...badLine, summaryOnly: true }, { ...removed, summaryOnly: true }, summaryOnly]);
     assert.equal(revised.nanoAiu, 123);
-    assert.equal(revised.anchorErrors, 2);
-    rmSync(workspacePath, { recursive: true });
+    assert.equal(revised.anchorErrors, 3);
+    renameSync(workspacePath, join(runDir, "parked-case-04"));
     const rescore = spawnSync(process.execPath, [join(fixtureHarness, "run.mjs"), "score", runDir], { encoding: "utf8" });
     assert.equal(rescore.status, 0, rescore.stderr);
     assert.deepEqual(readSummary(), summary);
+
+    // Restore the checkout before collecting a review with no publishable findings.
+    renameSync(join(runDir, "parked-case-04"), workspacePath);
+    rmSync(trialsFile);
+    write(resultPath, { ...savedResult, trajectory: { ...savedResult.trajectory, output: `STATUS: FINDINGS\n${payload([unknown])}` } });
+    const dropped = spawnSync(process.execPath, [join(fixtureHarness, "run.mjs"), "collect", runDir], { encoding: "utf8" });
+    assert.equal(dropped.status, 0, dropped.stderr);
+    assert.deepEqual(JSON.parse(readFileSync(trialsFile, "utf8")).trials.find(trial => trial.caseId === "case-04"), {
+        id: "case-04/1", caseId: "case-04", nanoAiu: 123, status: "no-findings", findings: [], anchorErrors: 1,
+    });
 });
 
 test("a reviewer must load the skill successfully and use only read tools", () => {

@@ -114,16 +114,24 @@ function checkAnchors(trial) {
     }
     const ranges = anchorRanges.get(trial.caseId);
     let anchorErrors = 0;
-    const findings = trial.findings.map(finding => {
+    const findings = [];
+    for (const finding of trial.findings) {
         const { path, line, summaryOnly } = finding;
-        const normalized = path.replaceAll("\\", "/").replace(/^\.\//, "");
-        if (summaryOnly === true || ranges.get(normalized)?.some(([start, end]) => line >= start && line < end)) {
-            return finding;
+        if (summaryOnly === true) {
+            findings.push(finding);
+            continue;
+        }
+        const pathRanges = ranges.get(path.replaceAll("\\", "/").replace(/^\.\//, ""));
+        if (pathRanges?.some(([start, end]) => line >= start && line < end)) {
+            findings.push(finding);
+            continue;
         }
         anchorErrors++;
-        return { ...finding, summaryOnly: true };
-    });
-    return anchorErrors ? { ...trial, findings, anchorErrors } : trial;
+        if (pathRanges) {
+            findings.push({ ...finding, summaryOnly: true });
+        }
+    }
+    return anchorErrors ? { ...trial, status: findings.length ? "findings" : "no-findings", findings, anchorErrors } : trial;
 }
 
 function collect(plan, profile) {

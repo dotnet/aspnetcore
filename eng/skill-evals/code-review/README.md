@@ -97,10 +97,10 @@ blocked, incomplete, malformed, missing, or invalid results. These count as
 neither confirmed misses nor clean control results. A failed trial does not
 erase the rest of the run. Collect even if `review` exits nonzero.
 An inline finding must point to an added or context line in a RIGHT-side hunk
-of the frozen diff. Collection treats invalid inline anchors as summary-only
-and records their count in `anchorErrors` on affected trials. It keeps each
-finding eligible for matching. Existing summary-only findings do not count
-as anchor errors.
+of the frozen diff. Collection treats invalid line anchors on changed paths
+as summary-only. It drops inline findings on paths outside the diff before
+judging. Both count toward `anchorErrors` on affected trials. Existing
+summary-only findings do not count as anchor errors.
 If the native and Vally reviewer usage amounts differ, collection records a
 warning and keeps the Vally amount.
 
