@@ -137,10 +137,21 @@ internal sealed partial class RemoteNavigationManager : NavigationManager, IHost
                 Log.NavigationCompleted(_logger, uri);
             }
             catch (Exception ex)
-            when ((ex is TaskCanceledException or JSException { InnerException: OperationCanceledException }) &&
-                _jsRuntime is RemoteJSRuntime remoteRuntime && remoteRuntime.IsPermanentlyDisconnected)
+            when ((ex is TaskCanceledException or JSDisconnectedException or JSException { InnerException: OperationCanceledException }) &&
+                _jsRuntime is RemoteJSRuntime remoteRuntime &&
+                remoteRuntime.IsPermanentlyDisconnected)
             {
                 Log.NavigationStoppedSessionEnded(_logger, uri);
+            }
+            catch (Exception ex)
+            when (ex is TaskCanceledException or JSException { InnerException: OperationCanceledException })
+            {
+                Log.NavigationStoppedSessionEnded(_logger, uri);
+            }
+            catch (TaskCanceledException ex)
+            {
+                // An interop timeout shouldn't terminate a circuit that may still be live.
+                Log.NavigationTimedOut(_logger, uri, ex);
             }
             catch (Exception ex)
             {
@@ -243,5 +254,8 @@ internal sealed partial class RemoteNavigationManager : NavigationManager, IHost
 
         [LoggerMessage(7, LogLevel.Debug, "Navigation stopped because the session ended when navigating to {Uri}", EventName = "NavigationStoppedSessionEnded")]
         public static partial void NavigationStoppedSessionEnded(ILogger logger, string uri);
+
+        [LoggerMessage(8, LogLevel.Debug, "Navigation timed out when changing the location to {Uri}", EventName = "NavigationTimedOut")]
+        public static partial void NavigationTimedOut(ILogger logger, string uri, Exception exception);
     }
 }
