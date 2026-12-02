@@ -45,6 +45,44 @@ public class EndpointsServerReconnectionTest : ServerTestBase<BasicTestAppServer
     }
 
     [Fact]
+    public void CanPauseAndResumeCircuitAfterSuccessfulReconnect()
+    {
+        Navigate($"{ServerPathBase}/persistent-state/disconnection");
+        Browser.Exists(By.Id("render-mode-interactive"));
+
+        Browser.Exists(By.Id("increment-persistent-counter-count")).Click();
+        Browser.Exists(By.Id("increment-non-persisted-counter")).Click();
+        Browser.Equal("1", () => Browser.Exists(By.Id("persistent-counter-count")).Text);
+        Browser.Equal("6", () => Browser.Exists(By.Id("non-persisted-counter")).Text);
+
+        var javascript = (IJavaScriptExecutor)Browser;
+        javascript.ExecuteScript("Blazor._internal.forceCloseConnection()");
+        Browser.Equal("block", () => Browser.Exists(By.Id("components-reconnect-modal")).GetCssValue("display"));
+        Browser.Equal("none", () => Browser.Exists(By.Id("components-reconnect-modal")).GetCssValue("display"));
+
+        Browser.Exists(By.Id("increment-persistent-counter-count")).Click();
+        Browser.Equal("2", () => Browser.Exists(By.Id("persistent-counter-count")).Text);
+        Browser.Equal("6", () => Browser.Exists(By.Id("non-persisted-counter")).Text);
+
+        Assert.Equal(true, javascript.ExecuteAsyncScript("""
+            const callback = arguments[0];
+            Blazor.pauseCircuit().then(callback, error => callback(error.toString()));
+            """));
+        Browser.Equal("block", () => Browser.Exists(By.Id("components-reconnect-modal")).GetCssValue("display"));
+
+        Assert.Equal(true, javascript.ExecuteAsyncScript("""
+            const callback = arguments[0];
+            Blazor.resumeCircuit().then(callback, error => callback(error.toString()));
+            """));
+        Browser.Equal("none", () => Browser.Exists(By.Id("components-reconnect-modal")).GetCssValue("display"));
+        Browser.Equal("2", () => Browser.Exists(By.Id("persistent-counter-count")).Text);
+        Browser.Equal("0", () => Browser.Exists(By.Id("non-persisted-counter")).Text);
+
+        Browser.Exists(By.Id("increment-persistent-counter-count")).Click();
+        Browser.Equal("3", () => Browser.Exists(By.Id("persistent-counter-count")).Text);
+    }
+
+    [Fact]
     public void ReconnectUI_Displays_OnSuccessiveReconnects_AfterEnhancedNavigation()
     {
         Navigate($"{ServerPathBase}/streaming-interactivity");
