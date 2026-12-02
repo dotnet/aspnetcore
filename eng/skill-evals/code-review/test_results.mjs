@@ -109,16 +109,18 @@ test("the same PR can have separate cases at different commits", () => {
     assert.throws(() => validateCohort([{ ...original, fixCommit: undefined }, cases[1]]), /missing fix commit/);
 });
 
-test("held-out cases stay out of full but can be selected explicitly", () => {
-    const ids = cases.filter(item => item.label === "held-out").map(item => item.id);
+test("known misses stay out of full and can be repeated by explicit ID", () => {
+    const ids = cases.filter(item => item.label === "known-miss").map(item => item.id);
     assert.deepEqual(ids, ["case-37", "case-38", "case-39", "case-40", "case-41"]);
-    const original = cases.filter(item => item.label !== "held-out");
+    const original = cases.filter(item => item.label !== "known-miss");
     assert.deepEqual(reviewGroups(cases, ["--full"]), reviewGroups(original, ["--full"]));
     assert.deepEqual(reviewGroups(cases, ids), [{ name: "code-review-sample", runs: 1, ids }]);
+    const groups = reviewGroups(cases, [...ids, "--runs", "3"]);
+    assert.deepEqual(plannedTrials(groups).map(({ id }) => id), ids.flatMap(id => [`${id}/1`, `${id}/2`, `${id}/3`]));
 });
 
-test("held-out cases need nonempty rubrics but not a fix pin", () => {
-    const original = cases.filter(item => item.label !== "held-out");
+test("known misses need nonempty rubrics but not a fix pin", () => {
+    const original = cases.filter(item => item.label !== "known-miss");
     const item = cases.find(item => item.id === "case-37");
     const validate = changes => validateCohort([...original, { ...item, ...changes }]);
     validate({});
@@ -126,6 +128,7 @@ test("held-out cases need nonempty rubrics but not a fix pin", () => {
     assert.throws(() => validate({ fixCommit: "unverified" }), /Invalid or missing fix commit/);
     assert.throws(() => validate({ rubrics: [] }), /requires at least one rubric/);
     assert.throws(() => validate({ rubrics: [" "] }));
+    assert.throws(() => validate({ mustNotRaise: "A forbidden claim" }));
 });
 
 test("saved Vally output preserves completed trials alongside failed and missing trials", () => {
@@ -237,18 +240,28 @@ test("scoring separates catches, unfinished trials, and forbidden claims", () =>
     assert.deepEqual(unfinished.unfinishedTrials, [{ id: "case-99/1", status: "incomplete", reason: "Interrupted" }]);
 });
 
-test("explicit held-out trials have their own score group and require every rubric", () => {
+test("known misses report head catches and each rubric's outcomes apart from corpus scores", () => {
     const item = cases.find(item => item.id === "case-38");
-    const [{ ids: [caseId] }] = reviewGroups(cases, [item.id]);
-    const trial = { id: `${caseId}/1`, caseId, status: "findings", findings: [finding, finding, finding] };
-    const score = matches => scoreTrials(cases, [trial], [{ id: trial.id, matches }]);
-    const { groups } = score([[1], [2], [3]]);
-    assert.deepEqual(Object.keys(groups), ["fresh batch", "added for a rule", "held-out"]);
-    assert.deepEqual(groups["fresh batch"], []);
-    assert.deepEqual(groups["added for a rule"], []);
-    assert.deepEqual(groups["held-out"].map(({ id, caught }) => [id, caught]), [[caseId, 1]]);
-    assert.equal(score([[1], [2], []]).groups["held-out"][0].caught, 0);
-    assert.deepEqual(Object.keys(scoreTrials(cases, [], []).groups), ["fresh batch", "added for a rule"]);
+    const corpusTrial = { id: "case-01/1", caseId: "case-01", status: "no-findings", findings: [] };
+    const corpus = scoreTrials(cases, [corpusTrial], []);
+    const [full, partial, empty, unfinished, unjudged] = ["findings", "findings", "no-findings", "missing", "findings"]
+        .map((status, index) => ({ id: `${item.id}/${index + 1}`, caseId: item.id, status,
+            findings: status === "findings" ? [finding, finding, finding] : [] }));
+    const receipts = [{ id: full.id, matches: [[1], [2], [3]] }, { id: partial.id, matches: [[1], [2], []] }];
+    const score = scoreTrials(cases, [corpusTrial, full, partial, empty, unfinished, unjudged], receipts);
+    const { "known-miss": knownMisses, ...corpusGroups } = score.groups;
+    assert.deepEqual(corpusGroups, corpus.groups);
+    assert.equal(score.controlFindings, corpus.controlFindings);
+    assert.deepEqual(score.controlDetails, corpus.controlDetails);
+    const [{ id, caught, completed, planned, rubricResults }] = knownMisses;
+    assert.deepEqual([id, caught, completed, planned], [item.id, 1, 3, 5]);
+    assert.deepEqual(rubricResults, item.rubrics.map((rubric, index) => ({
+        rubric, caught: index === 2 ? 1 : 2, missed: index === 2 ? 2 : 1, unfinished: 1, unjudged: 1,
+        outcomes: [
+            { id: full.id, status: "caught" }, { id: partial.id, status: index === 2 ? "missed" : "caught" },
+            { id: empty.id, status: "missed" }, { id: unfinished.id, status: "unfinished" }, { id: unjudged.id, status: "unjudged" },
+        ],
+    })));
 });
 
 function gitFixture(t, { withDirectories = false, baseFiles = {}, extraFiles = {} } = {}) {

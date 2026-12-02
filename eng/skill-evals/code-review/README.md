@@ -152,14 +152,23 @@ Historical Run A caught 7 of 23 cases in all three trials, 6 in some trials,
 and 10 in none. The 10 completed controls produced two findings. One control
 was blocked. Run A used different inputs and is not a comparison baseline.
 
-**Held-out challenge:** `case-37` through `case-41` are known misses on five
-pinned PR revisions, held out locally from rule writing. They are not a
-population estimate or part of the quarterly fresh batch. Keep them out of
-rule writing and run them only by explicit case ID; `--full` does not
-include them. Scores report them as a
-separate `held-out` group. Each case must have at least one rubric, and all
-rubrics on that head must match for a catch. Record a `fixCommit` only when
-verified; held-out cases without a verified fix can still be scored.
+## Run known misses
+
+`case-37` through `case-41` are tuning cases on five pinned PR revisions.
+They are not a population estimate or part of the quarterly fresh batch.
+`--full` excludes them. Select their IDs with `--runs 3` for 15 trials:
+
+```bash
+node "$runner" prepare "$scratch/known-miss" case-37 case-38 case-39 case-40 case-41 --runs 3
+```
+
+The separate `known-miss` group in
+`summary.json` reports head catches (all rubrics matched in the same trial)
+and each rubric's outcomes and counts: caught, missed, unfinished, or
+unjudged. Run-wide status and usage totals still cover all selected trials.
+
+Record a `fixCommit` only when verified. `case-38`, `case-39`, and `case-41`
+are tuning cases with no verified fix commit, not fix-state cases.
 
 ## Tune from production misses
 
@@ -176,9 +185,10 @@ the fixed issue must not be raised again.
    When a case leads to a rule, relabel it `added for a rule`; it no longer counts toward the fresh group.
 2. Admit a case only after verifying the maintainer's claim on the exact
    reviewed head and checking that it concerns changed code. Pin that head,
-   the base tip and the merge base. For a missed bug, pin the fix
-   commit in `fixCommit` and verify that it addresses the same
-   mechanism and material effect. Record the effect in the catch rubric.
+   the base tip and the merge base. For a must-find case in the full corpus,
+   pin the fix commit in `fixCommit` and verify that it addresses the same
+   mechanism and material effect. A known-miss tuning case may omit the
+   pin if no fix is verified. Record the effect in the catch rubric.
    For a wrong claim, record it in `mustNotRaise` and verify from frozen
    source why it is wrong. The score reports a match as a forbidden finding. Other
    findings on that case count as control findings.
