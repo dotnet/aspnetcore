@@ -5,12 +5,14 @@ using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components.Endpoints.DependencyInjection;
 using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.Components.Endpoints.Forms;
 using Microsoft.AspNetCore.Components.Sections;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Components.Endpoints.Tests.TestComponents;
 using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.AspNetCore.Components.Forms.Mapping;
 using Microsoft.AspNetCore.Components.Infrastructure;
 using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.AspNetCore.DataProtection;
@@ -513,6 +515,91 @@ public class RazorComponentResultTest
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StreamingSectionUpdate_SkipsBoundaryWhoseReplacementCannotStream(bool streamingAncestor)
+    {
+        var release = new TaskCompletionSource();
+        var context = GetTestHttpContext();
+        context.SetEndpoint(new Endpoint(_ => Task.CompletedTask, EndpointMetadataCollection.Empty, "section-recovery"));
+        var body = new MemoryStream();
+        context.Response.Body = body;
+        var completion = new RazorComponentResult(
+            streamingAncestor ? typeof(StreamingRecoveryHost) : typeof(PostFlushRecoveryHost),
+            new { Release = release.Task }).ExecuteAsync(context);
+        await WaitForContentWrittenAsync(body);
+        Assert.Contains("Compatible initial content", GetStringContent(body));
+
+        release.SetResult();
+        if (streamingAncestor)
+        {
+            await completion.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Contains("<template blazor-component-id=\"X\">Outer fallback</template>", MaskComponentIds(GetStringContent(body)));
+            Assert.DoesNotContain("type=\"error\"", GetStringContent(body));
+        }
+        else
+        {
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => completion.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Contains("render mode", exception.Message);
+            Assert.Contains("type=\"error\"", GetStringContent(body));
+        }
+
+        Assert.DoesNotContain("Inner fallback", GetStringContent(body));
+        Assert.DoesNotContain("Incompatible late content", GetStringContent(body));
+    }
+
+    [Theory]
+    [InlineData("onsubmit")]
+    [InlineData("onclick")]
+    [InlineData(null)]
+    public async Task StreamingSectionUpdate_RetainedBoundaryReplacesNamedFormAtSameLocation(string fallbackEventType)
+    {
+        var release = new TaskCompletionSource();
+        var context = GetTestHttpContext(configureServices: services => services
+            .AddSingleton(Mock.Of<IFormValueMapper>())
+            .AddSingleton<EndpointHtmlRenderer, RecordingEndpointHtmlRenderer>());
+        context.SetEndpoint(new Endpoint(_ => Task.CompletedTask, EndpointMetadataCollection.Empty, "section-form-recovery"));
+        var body = new MemoryStream();
+        context.Response.Body = body;
+        var completion = new RazorComponentResult(typeof(FormRecoveryHost), new
+        {
+            Release = release.Task,
+            FallbackEventType = fallbackEventType,
+        }).ExecuteAsync(context);
+        await WaitForContentWrittenAsync(body);
+        Assert.Contains("Compatible initial content", GetStringContent(body));
+        Assert.DoesNotContain("<form", GetStringContent(body));
+
+        release.SetResult();
+        await completion.WaitAsync(TimeSpan.FromSeconds(10));
+        var html = GetStringContent(body);
+        Assert.Contains("Boundary form fallback", html);
+        Assert.Equal(fallbackEventType == "onsubmit", html.Contains("value=\"[recovery]fallback-form\""));
+        Assert.DoesNotContain("superseded-form", html);
+        Assert.DoesNotContain("type=\"error\"", html);
+        var renderer = (RecordingEndpointHtmlRenderer)context.RequestServices.GetRequiredService<EndpointHtmlRenderer>();
+        var recoveryBatch = Assert.Single(renderer.NamedEventBatches);
+        var changes = recoveryBatch.Changes;
+        var expectedChanges = fallbackEventType is null
+            ? new[] { NamedEventChangeType.Added, NamedEventChangeType.Removed }
+            : new[] { NamedEventChangeType.Added, NamedEventChangeType.Removed, NamedEventChangeType.Added };
+        Assert.Equal(expectedChanges, changes.Select(change => change.ChangeType));
+        Assert.All(changes, change =>
+        {
+            Assert.Equal(changes[0].ComponentId, change.ComponentId);
+            Assert.Equal(changes[0].FrameIndex, change.FrameIndex);
+        });
+        Assert.DoesNotContain(changes[0].ComponentId, recoveryBatch.Disposed);
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.DispatchSubmitEventAsync("[recovery]superseded-form", out var supersededMissing);
+            Assert.True(supersededMissing);
+            await renderer.DispatchSubmitEventAsync("[recovery]fallback-form", out var fallbackMissing);
+            Assert.Equal(fallbackEventType != "onsubmit", fallbackMissing);
+        });
+    }
+
     [Fact]
     public async Task ProjectedStreamingSection_NonStreamingHost_RecoversBeforeInitialFlush()
     {
@@ -953,7 +1040,7 @@ public class RazorComponentResultTest
         return new StreamReader(stream).ReadToEnd().Replace("\r\n", "\n");
     }
 
-    public static DefaultHttpContext GetTestHttpContext(string environmentName = null)
+    public static DefaultHttpContext GetTestHttpContext(string environmentName = null, Action<IServiceCollection> configureServices = null)
     {
         var mockWebHostEnvironment = Mock.Of<IWebHostEnvironment>(
             x => x.EnvironmentName == (environmentName ?? Environments.Production));
@@ -978,6 +1065,7 @@ public class RazorComponentResultTest
             .AddSingleton<IErrorBoundaryLogger, TestErrorBoundaryLogger>()
             .AddLogging();
         serviceCollection.AddOptions<RazorComponentsServiceOptions>();
+        configureServices?.Invoke(serviceCollection);
 
         var result = new DefaultHttpContext { RequestServices = serviceCollection.BuildServiceProvider() };
         result.Request.Scheme = "https";
@@ -1028,6 +1116,142 @@ public class RazorComponentResultTest
         {
             builder.OpenComponent<StreamingSectionRegion>(0);
             builder.AddComponentParameter(1, nameof(StreamingSectionRegion.ReleaseProvider), ReleaseProvider);
+            builder.CloseComponent();
+        }
+    }
+
+    private class PostFlushRecoveryHost : ComponentBase
+    {
+        [Parameter] public Task Release { get; set; }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<ErrorBoundary>(0);
+            builder.AddComponentParameter(1, nameof(ErrorBoundary.ErrorContent), (RenderFragment<Exception>)(_ => content => content.AddContent(0, "Outer fallback")));
+            builder.AddComponentParameter(2, nameof(ErrorBoundary.ChildContent), (RenderFragment)(outer =>
+            {
+                outer.OpenComponent<NonStreamingRecoveryBoundary>(0);
+                outer.AddComponentParameter(1, nameof(ErrorBoundary.ErrorContent), (RenderFragment<Exception>)(_ => content => content.AddContent(0, "Inner fallback")));
+                outer.AddComponentParameter(2, nameof(ErrorBoundary.ChildContent), (RenderFragment)(inner =>
+                {
+                    inner.OpenComponent<PostFlushSectionChild>(0);
+                    inner.AddComponentParameter(1, nameof(PostFlushSectionChild.Release), Release);
+                    inner.CloseComponent();
+                }));
+                outer.CloseComponent();
+            }));
+            builder.CloseComponent();
+        }
+    }
+
+    [StreamRendering]
+    private sealed class StreamingRecoveryHost : PostFlushRecoveryHost;
+
+    [StreamRendering(false)]
+    private sealed class NonStreamingRecoveryBoundary : ErrorBoundary;
+
+    [StreamRendering]
+    private sealed class PostFlushSectionChild : ComponentBase
+    {
+        private bool _loaded;
+        [Parameter] public Task Release { get; set; }
+
+        protected override async Task OnInitializedAsync()
+        {
+            await Release;
+            _loaded = true;
+        }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder) => RenderPostFlushSections(builder, _loaded);
+    }
+
+    private sealed class RecordingEndpointHtmlRenderer(IServiceProvider services, ILoggerFactory loggerFactory)
+        : EndpointHtmlRenderer(services, loggerFactory)
+    {
+        public List<(NamedEventChange[] Changes, int[] Disposed)> NamedEventBatches { get; } = new();
+
+        protected override Task UpdateDisplayAsync(in RenderBatch renderBatch)
+        {
+            if (renderBatch.NamedEventChanges is { Count: > 0 } changes)
+            {
+                NamedEventBatches.Add((
+                    changes.Array.AsSpan(0, changes.Count).ToArray(),
+                    renderBatch.DisposedComponentIDs.Array.AsSpan(0, renderBatch.DisposedComponentIDs.Count).ToArray()));
+            }
+
+            return base.UpdateDisplayAsync(in renderBatch);
+        }
+    }
+
+    [StreamRendering]
+    private sealed class FormRecoveryHost : ComponentBase
+    {
+        private bool _loaded;
+        [Parameter] public Task Release { get; set; }
+        [Parameter] public string FallbackEventType { get; set; }
+
+        protected override async Task OnInitializedAsync()
+        {
+            await Release;
+            _loaded = true;
+        }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<FormMappingScope>(0);
+            builder.AddComponentParameter(1, nameof(FormMappingScope.Name), "recovery");
+            builder.AddComponentParameter(2, nameof(FormMappingScope.ChildContent), (RenderFragment<FormMappingContext>)(_ => content =>
+            {
+                content.OpenComponent<ErrorBoundary>(0);
+                content.AddComponentParameter(1, nameof(ErrorBoundary.ChildContent), (RenderFragment)(child =>
+                {
+                    if (_loaded)
+                    {
+                        RenderForm(child, "onsubmit", "superseded-form", "Superseded form");
+                    }
+
+                    child.OpenRegion(3);
+                    RenderPostFlushSections(child, _loaded);
+                    child.CloseRegion();
+                }));
+                content.AddComponentParameter(2, nameof(ErrorBoundary.ErrorContent), (RenderFragment<Exception>)(_ => error =>
+                    RenderForm(error, FallbackEventType, "fallback-form", "Boundary form fallback")));
+                content.CloseComponent();
+            }));
+            builder.CloseComponent();
+        }
+
+        private static void RenderForm(RenderTreeBuilder builder, string eventType, string name, string text)
+        {
+            // Both fragments run in the retained ErrorBoundary, at the same frame location.
+            builder.OpenElement(0, "form");
+            builder.AddAttribute(1, "onsubmit", (Action)(static () => { }));
+            if (eventType is not null)
+            {
+                builder.AddNamedEvent(eventType, name);
+            }
+
+            builder.AddContent(2, text);
+            builder.CloseElement();
+        }
+    }
+
+    private static void RenderPostFlushSections(RenderTreeBuilder builder, bool loaded)
+    {
+        builder.OpenComponent<SectionContent>(0);
+        builder.AddComponentParameter(1, nameof(SectionContent.SectionName), "post-flush-section");
+        builder.AddComponentParameter(2, nameof(SectionContent.ChildContent), (RenderFragment)(content => content.AddContent(0, "Compatible initial content")));
+        builder.AddComponentRenderMode(RenderMode.InteractiveServer);
+        builder.CloseComponent();
+        builder.OpenComponent<SectionOutlet>(3);
+        builder.AddComponentParameter(4, nameof(SectionOutlet.SectionName), "post-flush-section");
+        builder.AddComponentRenderMode(RenderMode.InteractiveServer);
+        builder.CloseComponent();
+        if (loaded)
+        {
+            builder.OpenComponent<SectionContent>(5);
+            builder.AddComponentParameter(6, nameof(SectionContent.SectionName), "post-flush-section");
+            builder.AddComponentParameter(7, nameof(SectionContent.ChildContent), (RenderFragment)(content => content.AddContent(0, "Incompatible late content")));
             builder.CloseComponent();
         }
     }

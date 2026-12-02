@@ -54,6 +54,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
     private ulong _lastEventHandlerId;
     private List<Task>? _pendingTasks;
     private List<(ComponentState ComponentState, Task Task)>? _sectionValidationPendingTasks;
+    private Exception? _unhandledSectionValidationException;
     private List<Task>? _pendingDisposalTasks;
     private Task? _disposeTask;
     private bool _rendererIsDisposed;
@@ -1109,6 +1110,10 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
     /// Validates pending section content for components whose output is ready to be sent.
     /// </summary>
     /// <param name="shouldValidate">Selects components whose output is ready, including section outlets, their projected content, and their error boundaries.</param>
+    /// <remarks>
+    /// During an outgoing batch, recovery is restricted to error boundaries selected by
+    /// <paramref name="shouldValidate"/> so their replacement output can be published.
+    /// </remarks>
     protected void ValidatePendingSections(Func<ComponentState, bool> shouldValidate)
     {
         Dispatcher.AssertAccess();
@@ -1172,7 +1177,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
                 }
 
                 return false;
-            });
+            }, canHandleException: _isBatchInProgress ? shouldValidate : null);
         }
         catch
         {
@@ -1205,7 +1210,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
 
     private void ValidatePendingSections() => ValidatePendingSectionsCore(null);
 
-    private void ValidatePendingSectionsCore(Func<SectionOutlet, bool>? shouldValidate)
+    private void ValidatePendingSectionsCore(Func<SectionOutlet, bool>? shouldValidate, Func<ComponentState, bool>? canHandleException = null)
     {
         HashSet<SectionOutlet>? deferredValidations = null;
         while (true)
@@ -1228,7 +1233,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
                 }
                 catch (Exception ex)
                 {
-                    HandleExceptionViaErrorBoundary(ex, _componentStateByComponent[sectionOutlet]);
+                    HandleExceptionViaErrorBoundary(ex, _componentStateByComponent[sectionOutlet], canHandleException);
                 }
 
                 while (_isBatchInProgress && _batchBuilder.ComponentRenderQueue.Count > 0)
@@ -1453,7 +1458,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
     /// If the exception can be routed to an error boundary around <paramref name="errorSourceOrNull"/>, do so.
     /// Otherwise handle it as fatal.
     /// </summary>
-    private void HandleExceptionViaErrorBoundary(Exception error, ComponentState? errorSourceOrNull)
+    private void HandleExceptionViaErrorBoundary(Exception error, ComponentState? errorSourceOrNull, Func<ComponentState, bool>? canHandleException = null)
     {
         // We only get here in specific situations. Currently, all of them are when we're
         // already on the sync context (and if not, we have a bug we want to know about).
@@ -1468,11 +1473,20 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
             return;
         }
 
-        // Find the closest error boundary, if any
+        // An initializer can observe the same failed batch. It must not retry recovery through
+        // a boundary that was already excluded because its replacement could not be published.
+        if (ReferenceEquals(error, _unhandledSectionValidationException))
+        {
+            HandleException(error);
+            return;
+        }
+
+        // Find the closest error boundary whose recovery output can be published, if any.
         var candidate = errorSourceOrNull;
         while (candidate is not null)
         {
-            if (candidate.Component is IErrorBoundary errorBoundary)
+            if (candidate.Component is IErrorBoundary errorBoundary
+                && (canHandleException is null || canHandleException(candidate)))
             {
                 // Don't just trust the error boundary to dispose its subtree - force it to do so by
                 // making it render an empty fragment. Ensures that failed components don't continue to
@@ -1496,6 +1510,11 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
         }
 
         // It's unhandled, so treat as fatal
+        if (canHandleException is not null)
+        {
+            _unhandledSectionValidationException = error;
+        }
+
         HandleException(error);
     }
 

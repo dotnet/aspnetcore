@@ -178,17 +178,26 @@ internal partial class EndpointHtmlRenderer
     {
         var changesCount = changes.Count;
         var changesArray = changes.Array;
+        // Recovery can render a component repeatedly. Keep its final events without reordering other forms.
+        var lastChangeByLocation = new Dictionary<(int ComponentId, int FrameIndex), int>();
         for (var i = 0; i < changesCount; i++)
         {
             ref var change = ref changesArray[i];
-            if (change.ChangeType == NamedEventChangeType.Added
+            lastChangeByLocation[(change.ComponentId, change.FrameIndex)] = i;
+        }
+
+        for (var i = 0; i < changesCount; i++)
+        {
+            ref var change = ref changesArray[i];
+            var location = (change.ComponentId, change.FrameIndex);
+            if (lastChangeByLocation[location] == i
+                && change.ChangeType == NamedEventChangeType.Added
                 && string.Equals(change.EventType, "onsubmit", StringComparison.Ordinal)
                 && !disposedComponentIds.Array.AsSpan(0, disposedComponentIds.Count).Contains(change.ComponentId))
             {
                 if (TryCreateScopeQualifiedEventName(change.ComponentId, change.AssignedName, out var scopeQualifiedName))
                 {
                     var locationsForName = GetOrAddNewToDictionary(_namedSubmitEventsByScopeQualifiedName, scopeQualifiedName);
-                    var location = (change.ComponentId, change.FrameIndex);
                     if (!locationsForName.Add(location))
                     {
                         // This shouldn't be possible, since each NamedEvent frame innately has a distinct location
