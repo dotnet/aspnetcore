@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createObjectCache, prepareCheckout, verifyCheckout } from "./checkout.mjs";
+import { createObjectCache, prepareCheckout, rightSideRanges, verifyCheckout } from "./checkout.mjs";
 import { auditReview, complete, reviewGroups, scoreTrials, validateCohort } from "./results.mjs";
 import { collectTrials } from "./collection.mjs";
 import { reviewProfile, reviewSpec } from "./workflow.mjs";
@@ -119,6 +119,27 @@ function review(plan, profile) {
     }
 }
 
+const anchorRanges = new Map();
+function validateAnchors(trial) {
+    if (trial.status !== "findings") {
+        return trial;
+    }
+    const inline = trial.findings.filter(finding => finding.summaryOnly !== true);
+    if (!inline.length) {
+        return trial;
+    }
+    if (!anchorRanges.has(trial.caseId)) {
+        const directory = join(workspaces, trial.caseId);
+        const item = byId.get(trial.caseId);
+        verifyCheckout(directory, item);
+        anchorRanges.set(trial.caseId, rightSideRanges(directory, item));
+    }
+    const ranges = anchorRanges.get(trial.caseId);
+    const invalid = inline.filter(({ path, line }) => !ranges.get(path)?.some(([start, end]) => line >= start && line < end));
+    return invalid.length ? { ...trial, status: "malformed", findings: [],
+        reason: `Inline findings outside frozen RIGHT-side hunks: ${invalid.map(({ path, line }) => `${path}:${line}`).join(", ")}` } : trial;
+}
+
 function collect(plan, profile) {
     const { cliVersion, model, tools: reviewTools } = profile;
     const output = join(runDir, "reviews");
@@ -133,7 +154,7 @@ function collect(plan, profile) {
         const raw = join(results, "results.jsonl");
         return existsSync(raw) ? readFileSync(raw, "utf8").split(/\r?\n/) : [];
     });
-    const { trials, warnings } = collectTrials(plan.groups, lines, (row, group, index) => {
+    const { trials: collected, warnings } = collectTrials(plan.groups, lines, (row, group, index) => {
         const { stimulus: id, trajectory, workspacePath } = row;
         assert.equal(row.model, model, "Unexpected reviewer model");
         assert.equal(realpathSync(workspacePath ?? trajectory.workDir), realpathSync(join(workspaces, id)), "Unexpected review checkout");
@@ -145,6 +166,7 @@ function collect(plan, profile) {
         assert.equal(cost.unit, "nano-aiu");
         assert.equal(cost.amount, nanoAiu, "Native usage differs from Vally");
     });
+    const trials = collected.map(validateAnchors);
     const data = { cliVersion, model, trials, warnings };
     const path = join(runDir, "trials.json");
     if (existsSync(path)) {
@@ -164,7 +186,14 @@ function collect(plan, profile) {
 }
 
 function score(plan) {
-    const { trials, cliVersion, model, warnings } = load(join(runDir, "trials.json"));
+    const { trials: collected, cliVersion, model, warnings } = load(join(runDir, "trials.json"));
+    const trials = collected.map(trial => {
+        const checked = validateAnchors(trial);
+        if (checked !== trial) {
+            console.error(`${checked.id}: ${checked.status}: ${checked.reason}`);
+        }
+        return checked;
+    });
     const path = join(runDir, "judgments.json");
     const partialPath = join(runDir, "catch-receipts.jsonl");
     const judgments = existsSync(path) ? load(path) : null;

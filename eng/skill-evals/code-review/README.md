@@ -95,6 +95,9 @@ credits. It writes one row per planned trial to `trials.json`, including
 blocked, incomplete, malformed, missing, or invalid results. These count as
 neither confirmed misses nor clean control results. A failed trial does not
 erase the rest of the run. Collect even if `review` exits nonzero.
+An inline finding must point to an added or context line in a RIGHT-side hunk
+of the frozen diff. An invalid anchor makes the trial malformed. This check
+does not apply to summary-only findings.
 
 `judge` is paid only when findings need semantic matching. The version 1 judge
 sees only one review's findings and the corresponding rubrics, not the
@@ -103,8 +106,10 @@ an unmatched finding is valid, wrong, or noise.
 If a judge trial fails, rerun `judge` in the same directory to retry only
 trials with missing receipts.
 `score` is free. It uses `trials.json` and saved judge receipts to write
-`summary.json` and print new control finding text. An unfinished or unjudged
-must-find case does not establish a loss. Collection, judging, and scoring
+`summary.json` and print new control finding text. It rechecks anchors against
+the saved checkouts so older trials cannot receive credit for invalid anchors.
+An unfinished or unjudged must-find case does not establish a loss.
+Collection, judging, and scoring
 use the prepared review profile, so you can replay saved output after the
 hosted workflow changes. Keep the same corpus and baseline. Use a new
 directory only for a new paid review.

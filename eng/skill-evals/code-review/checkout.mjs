@@ -65,6 +65,40 @@ function splitLines(text) {
     return text ? text.replace(/\r?\n$/, "").split(/\r?\n/) : [];
 }
 
+function frozenDiff(directory, { mergeBase, head }, options, paths = []) {
+    return git(directory, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative",
+        ...options, mergeBase, head, "--", ...paths);
+}
+
+export function rightSideRanges(directory, item) {
+    const output = frozenDiff(directory, pinsOf(item), ["--raw", "-z", "--patch"]);
+    const ranges = new Map();
+    if (!output) {
+        return ranges;
+    }
+
+    // Git puts the NUL-delimited raw paths before the patches, in the same file order.
+    const separator = output.indexOf("\0\0");
+    assert.ok(separator >= 0, "Missing frozen diff path records");
+    const records = output.slice(0, separator).split("\0");
+    const patches = output.slice(separator + 2).split(/^diff --git /m).slice(1);
+    let file = 0;
+    for (let index = 0; index < records.length;) {
+        const status = / ([A-Z])\d*$/.exec(records[index++])?.[1];
+        assert.ok(status, "Invalid frozen diff path record");
+        const path = records[index++];
+        const rightPath = status === "R" || status === "C" ? records[index++] : path;
+        const patch = patches[file++];
+        assert.ok(rightPath && patch !== undefined, "Missing frozen diff path or patch");
+        if (status !== "D") {
+            ranges.set(rightPath, [...patch.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)]
+                .map(([, start, count = "1"]) => [Number(start), Number(start) + Number(count)]));
+        }
+    }
+    assert.equal(file, patches.length, "Frozen diff path and patch counts differ");
+    return ranges;
+}
+
 function boundedLines(lines, startLine, endLine, format) {
     let remainingBytes = pageBytes;
     let index = startLine - 1;
@@ -109,8 +143,7 @@ export function readCheckout(directory, item, { operation, revision = "head", pa
             "Expected a positive, inclusive line range");
     }
     if (operation === "diff" || operation === "files") {
-        const output = git(directory, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative",
-            ...(operation === "files" ? ["--name-status"] : []), pins.mergeBase, pins.head, "--", ...literalPath);
+        const output = frozenDiff(directory, pins, operation === "files" ? ["--name-status"] : [], literalPath);
         return operation === "diff" ? linePage(output, startLine, endLine, false) : output;
     }
     if (operation === "read") {

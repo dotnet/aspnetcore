@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { collectTrials } from "./collection.mjs";
-import { createObjectCache, prepareCheckout, readCheckout, verifyCheckout } from "./checkout.mjs";
+import { createObjectCache, prepareCheckout, readCheckout, rightSideRanges, verifyCheckout } from "./checkout.mjs";
 import { auditReview, parseMatches, parseReview, reviewGroups, rubricsFor, scoreTrials, validateCohort } from "./results.mjs";
 import { reviewProfile, reviewSpec } from "./workflow.mjs";
 
@@ -263,7 +263,7 @@ test("unfinished must-find trials cannot establish a loss", () => {
     assert.equal(summary.mustFindComplete, false);
 });
 
-function gitFixture(t, { withDirectories = false, extraFiles = {} } = {}) {
+function gitFixture(t, { withDirectories = false, baseFiles = {}, extraFiles = {} } = {}) {
     const root = mkdtempSync(join(tmpdir(), "aspnetcore-review-checkout-"));
     t.after(() => rmSync(root, { recursive: true, force: true }));
     const donor = join(root, "donor");
@@ -279,6 +279,9 @@ function gitFixture(t, { withDirectories = false, extraFiles = {} } = {}) {
         return git("rev-parse", "HEAD");
     };
     writeFileSync(join(donor, "removed.txt"), "old content\n");
+    for (const [path, content] of Object.entries(baseFiles)) {
+        writeFileSync(join(donor, path), content);
+    }
     const mergeBase = commit("merge base");
     git("switch", "-qc", "candidate");
     if (withDirectories) {
@@ -358,6 +361,22 @@ test("the Git tool lists root and nested entries from the selected frozen revisi
     assert.throws(() => readCheckout(directory, pins, { operation: "list", path: "example.txt" }), /not a tree/);
 });
 
+test("frozen RIGHT-side ranges include context but exclude gaps and removed files", t => {
+    const path = "source[1].txt";
+    const base = Array.from({ length: 20 }, (_, i) => `Line ${i + 1}`);
+    const head = base.with(2, "New third line").with(17, "New eighteenth line");
+    const { root, donor, pins } = gitFixture(t, {
+        baseFiles: { [path]: base.join("\n") + "\n", "source1.txt": "Unchanged\n" },
+        extraFiles: { [path]: head.join("\n") + "\n" },
+    });
+    const directory = join(root, "workspace");
+    prepareCheckout(createObjectCache(root, donor), directory, pins, { fetchMissing: false });
+    const ranges = rightSideRanges(directory, pins);
+    assert.deepEqual(ranges.get(path), [[1, 7], [15, 21]]);
+    assert.equal(ranges.has("source1.txt"), false);
+    assert.equal(ranges.has("removed.txt"), false);
+});
+
 test("collect and score replay an interrupted run and report the unmet quick check without failing", t => {
     const { root, donor, pins } = gitFixture(t);
     const runDir = join(root, "run");
@@ -396,12 +415,16 @@ test("collect and score replay an interrupted run and report the unmet quick che
         { type: "tool.execution_complete", data: { toolCallId: "load", success: true } },
         { type: "session.shutdown", data: { totalNanoAiu: 123 } },
     ].map(event => JSON.stringify(event)).join("\n"));
-    write(join(results, "results.jsonl"), {
+    const inline = { ...finding, path: "example.txt", line: 1 };
+    const summaryOnly = { ...finding, summaryOnly: true };
+    const resultPath = join(results, "results.jsonl");
+    const savedResult = {
         type: "trial-result", stimulus: "case-04", itemId: "item::trial-0", evalName: name,
         model: profile.model, workspacePath, status: "success",
-        trajectory: { output: `STATUS: FINDINGS\n${payload([finding])}`, endReason: "completed",
+        trajectory: { output: `STATUS: FINDINGS\n${payload([inline, summaryOnly])}`, endReason: "completed",
             metrics: { tokenUsage: { cost: { unit: "nano-aiu", amount: 123 } } } },
-    });
+    };
+    write(resultPath, savedResult);
 
     const currentWorkflow = join(fixtureWorkflow, "pull-request-review.md");
     writeFileSync(currentWorkflow, workflow.replace("## Invoke the skill and read the pull request", "## Renamed hosted section"));
@@ -420,7 +443,7 @@ test("collect and score replay an interrupted run and report the unmet quick che
     assert.equal(summary.groups["fresh batch"].length, 18);
     assert.deepEqual(summary.groups["fresh batch"].filter(item => ["case-04", "case-05"].includes(item.id)).map(item => item.statuses),
         [{ findings: 1 }, { error: 1 }]);
-    assert.equal(summary.controlFindings, 1);
+    assert.equal(summary.controlFindings, 2);
     assert.equal(summary.reviewNanoAiu, 123);
     assert.equal(summary.mustFindComplete, false);
 
@@ -437,6 +460,28 @@ test("collect and score replay an interrupted run and report the unmet quick che
     const altered = spawnSync(process.execPath, [join(fixtureHarness, "run.mjs"), "score", runDir], { encoding: "utf8" });
     assert.notEqual(altered.status, 0);
     assert.match(altered.stderr, /Prepared review profile changed/);
+
+    write(planFile, legacyPlan);
+    const findings = [inline, { ...inline, line: 2 }, { ...inline, path: "removed.txt" }];
+    const trialsFile = join(runDir, "trials.json");
+    const collected = JSON.parse(readFileSync(trialsFile, "utf8"));
+    collected.trials.find(trial => trial.caseId === "case-04").findings = findings;
+    write(trialsFile, collected);
+    const rescore = spawnSync(process.execPath, [join(fixtureHarness, "run.mjs"), "score", runDir], { encoding: "utf8" });
+    assert.equal(rescore.status, 0, rescore.stderr);
+    const rescored = JSON.parse(readFileSync(join(runDir, "summary.json"), "utf8"));
+    assert.equal(rescored.controlFindings, 0);
+    assert.match(rescore.stderr, /example\.txt:2, removed\.txt:1/);
+
+    rmSync(trialsFile);
+    write(resultPath, { ...savedResult, trajectory: { ...savedResult.trajectory, output: `STATUS: FINDINGS\n${payload(findings)}` } });
+    const recollect = spawnSync(process.execPath, [join(fixtureHarness, "run.mjs"), "collect", runDir], { encoding: "utf8" });
+    assert.equal(recollect.status, 0, recollect.stderr);
+    const revised = JSON.parse(readFileSync(trialsFile, "utf8")).trials.find(trial => trial.caseId === "case-04");
+    assert.equal(revised.status, "malformed");
+    assert.deepEqual(revised.findings, []);
+    assert.equal(revised.nanoAiu, 123);
+    assert.match(revised.reason, /example\.txt:2, removed\.txt:1/);
 });
 
 test("a reviewer must load the skill successfully and use only read tools", () => {
