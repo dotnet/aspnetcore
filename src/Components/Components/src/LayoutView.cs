@@ -1,8 +1,10 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using Microsoft.AspNetCore.Components.HotReload;
 using Microsoft.AspNetCore.Components.Rendering;
 using static Microsoft.AspNetCore.Internal.LinkerFlags;
 
@@ -15,8 +17,17 @@ namespace Microsoft.AspNetCore.Components;
 public class LayoutView : IComponent
 {
     private static readonly RenderFragment EmptyRenderFragment = builder => { };
+    private static readonly ConcurrentDictionary<Type, Type?> _parentLayoutTypeCache = new();
 
     private RenderHandle _renderHandle;
+
+    static LayoutView()
+    {
+        if (HotReloadManager.IsSupported)
+        {
+            HotReloadManager.Default.OnDeltaApplied += _parentLayoutTypeCache.Clear;
+        }
+    }
 
     /// <summary>
     /// Gets or sets the content to display.
@@ -77,5 +88,5 @@ public class LayoutView : IComponent
     }
 
     private static Type? GetParentLayoutType(Type type)
-        => type.GetCustomAttribute<LayoutAttribute>()?.LayoutType;
+        => _parentLayoutTypeCache.GetOrAdd(type, static type => type.GetCustomAttribute<LayoutAttribute>()?.LayoutType);
 }
