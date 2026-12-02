@@ -84,6 +84,23 @@ test("the full and explicit case selections enforce corpus exclusions", () => {
     assert.throws(() => reviewGroups(cases, []), /explicitly opt in/);
 });
 
+test("explicit cases can repeat within the run limit without changing full selection", () => {
+    const groups = reviewGroups(cases, ["case-01", "case-04", "--runs", "3"]);
+    assert.deepEqual(plannedTrials(groups).map(({ id }) => id), [
+        "case-01/1", "case-01/2", "case-01/3", "case-04/1", "case-04/2", "case-04/3",
+    ]);
+    assert.equal(plannedTrials(reviewGroups(cases, ["--runs", "10", "case-01"])).length, 10);
+    for (const value of ["0", "11", "1.5", "1e0", undefined]) {
+        const args = value === undefined ? ["case-01", "--runs"] : ["case-01", "--runs", value];
+        assert.throws(() => reviewGroups(cases, args), /--runs must be an integer from 1 to 10/);
+    }
+    assert.throws(() => reviewGroups(cases, ["--full", "--runs", "3"]), /--full must be used on its own/);
+    assert.throws(() => reviewGroups(cases, ["--runs", "3"]), /Select up to 20 distinct case IDs/);
+    assert.throws(() => reviewGroups(cases, ["case-01", "--runs", "2", "--runs", "3"]), /Specify --runs at most once/);
+    const ids = cases.filter(item => !item.excluded).slice(0, 21).map(item => item.id);
+    assert.throws(() => reviewGroups(cases, [...ids, "--runs", "2"]), /Select up to 20 distinct case IDs/);
+});
+
 test("the same PR can have separate cases at different commits", () => {
     const original = cases.find(item => item.id === "case-01");
     const later = { ...original, id: "case-99", head: original.fixCommit, rubrics: [], mustNotRaise: original.rubrics[0] };
@@ -376,7 +393,7 @@ test("collect keeps bad line anchors as summary-only, drops unknown inline paths
     const sha = value => createHash("sha256").update(value).digest("hex");
     const write = (path, data) => writeFileSync(path, `${JSON.stringify(data)}\n`);
     const profile = reviewProfile(workflow);
-    const selection = ["case-04", "case-05"];
+    const selection = ["case-04", "case-05", "--runs", "3"];
     const groups = reviewGroups(cases, selection);
     const [{ name }] = groups;
     const fixtureRepo = join(root, "runner");
@@ -430,16 +447,16 @@ test("collect keeps bad line anchors as summary-only, drops unknown inline paths
         assert.equal(result.status, 0, result.stderr);
         if (command === "score") {
             assert.ok(result.stdout.includes(`${finding.claim}\n${finding.body}`));
-            assert.match(result.stdout, /1 of 2 complete/);
+            assert.match(result.stdout, /1 of 6 complete/);
         }
     }
     const readSummary = () => JSON.parse(readFileSync(join(runDir, "summary.json"), "utf8"));
     const summary = readSummary();
-    assert.deepEqual(summary.trialStatuses, { findings: 1, missing: 1 });
+    assert.deepEqual(summary.trialStatuses, { findings: 1, missing: 5 });
     assert.equal(summary.controlFindings, 5);
     assert.equal(summary.anchorErrors, 3);
     assert.equal(summary.groups["fresh batch"].find(item => item.id === "case-04").anchorErrors, 3);
-    assert.deepEqual(summary.reviewUsage, { nanoAiu: 123, missing: 1 });
+    assert.deepEqual(summary.reviewUsage, { nanoAiu: 123, missing: 5 });
     assert.deepEqual(summary.warnings, []);
 
     const planFile = join(runDir, "plan.json");

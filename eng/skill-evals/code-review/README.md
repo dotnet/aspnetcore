@@ -58,8 +58,9 @@ Git revisions. It measures `SKILL.md` under the current caller prompt, not
 the effect of loaded repository guidance (`copilot-instructions.md`,
 `AGENTS.md`, or other skills).
 
-Select explicit case IDs to check the setup or score a fresh batch. Each
-selected case gets one trial:
+Select up to 20 explicit case IDs to check the setup or score a fresh batch.
+Each case gets one trial by default. Use `--runs N` (1 to 10) to repeat
+explicit cases. Do not combine it with `--full`:
 
 ```bash
 node "$runner" prepare "$scratch/sample" case-01 case-04
@@ -173,7 +174,7 @@ raised again.
    source why it is wrong. The score reports a match as a forbidden finding. Other
    findings on that case count as control findings.
 3. Check that the rule fixes its triggering cases and adds no new adjudicated
-   control findings. Use repeat trials on the same pinned cases to investigate
-   a drop before calling it a regression.
+   control findings. Use `prepare <new-run-dir> <case-id>... --runs 3` to
+   investigate a drop on the same pinned cases before calling it a regression.
 4. Cap the skill at 15 rules. To test removing a rule, delete it and run its
    own cases again. If they still pass, keep it out.

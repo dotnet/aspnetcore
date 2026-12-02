@@ -33,12 +33,22 @@ export function reviewGroups(cases, selection) {
             { name: "code-review-controls", runs: 1, ids: controls },
         ];
     }
-    assert.ok(selection.length >= 1 && selection.length <= 20 && new Set(selection).size === selection.length,
+    assert.ok(!selection.includes("--full"), "--full must be used on its own");
+    const ids = [...selection];
+    const runsIndex = ids.indexOf("--runs");
+    let runs = 1;
+    if (runsIndex !== -1) {
+        const [, count] = ids.splice(runsIndex, 2);
+        assert.ok(!ids.includes("--runs"), "Specify --runs at most once");
+        assert.ok(/^(?:[1-9]|10)$/.test(count), "--runs must be an integer from 1 to 10");
+        runs = Number(count);
+    }
+    assert.ok(ids.length >= 1 && ids.length <= 20 && new Set(ids).size === ids.length,
         "Select up to 20 distinct case IDs, or explicitly opt in with --full");
-    for (const id of selection) {
+    for (const id of ids) {
         assert.ok(active.some(item => item.id === id), `Unknown or excluded case: ${id}`);
     }
-    return [{ name: "code-review-sample", runs: 1, ids: selection }];
+    return [{ name: "code-review-sample", runs, ids }];
 }
 
 export function validateCohort(cases) {
