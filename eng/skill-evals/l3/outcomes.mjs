@@ -16,104 +16,6 @@ const json = text => { try { return JSON.parse(text); } catch { return undefined
 const selector = (file, raw, position) => ({ file, ...position, sha256Prefix: hash(raw) });
 const id = value => numberPattern.test(String(value)) && Number.isSafeInteger(Number(value));
 
-export function extractTranscript(text, file)
-{
-  const entries = lines(text).flatMap((raw, index) => raw.trim() ? [{ event: json(raw), raw, line: index + 1 }] : []);
-  const tasks = new Map();
-  const pendingWorkers = new Set();
-  const agents = new Map();
-  const reads = new Map();
-  const workerCandidates = [];
-  const verifierDispositions = [];
-  let unparsedVerifier = false;
-  let unparsedWorker = false;
-  for (const { event, raw, line } of entries)
-  {
-    const data = event?.data ?? {};
-    // Match the workflow validator: arguments or input, and top-level or data agent IDs and results.
-    const input = data.arguments ?? data.input;
-    const agentId = event?.agentId ?? data.agentId;
-    if (event?.type === 'tool.execution_start' &&
-        ['review-guide-worker', 'review-candidate-verifier'].includes(input?.agent_type))
-    {
-      tasks.set(data.toolCallId, input);
-      if (input.agent_type === 'review-guide-worker') pendingWorkers.add(data.toolCallId);
-    }
-    if (event?.type === 'subagent.started' && tasks.get(data.toolCallId)?.agent_type === data.agentName)
-    {
-      const { name } = tasks.get(data.toolCallId);
-      const agent = { type: data.agentName, taskId: data.toolCallId };
-      agents.set(name, agent);
-      if (typeof agentId === 'string') agents.set(agentId, agent);
-    }
-    if (event?.type === 'tool.execution_start' && typeof input?.agent_id === 'string' &&
-        Object.keys(input).every(key => ['agent_id', 'wait', 'timeout', 'since_turn'].includes(key)))
-      reads.set(data.toolCallId, agents.get(input.agent_id));
-    const agent = reads.get(data.toolCallId);
-    if (event?.type !== 'tool.execution_complete' || !data.success || !agent) continue;
-
-    const nested = data.result?.content !== undefined;
-    const content = nested ? data.result.content : event.result?.content;
-    const evidence = selector(file, raw, { line, jsonPointer: nested ? '/data/result/content' : '/result/content' });
-    // Like the workflow validator, accept results without [Turn n] headers as one unindexed turn.
-    const split = typeof content === 'string' ? content.split(/^\[Turn \d+\][ \t]*\r?\n/gm) : [];
-    const turns = split.length > 1 ? [...split.slice(1).entries()] : split.length ? [[null, content]] : [];
-    if (agent.type === 'review-guide-worker')
-    {
-      let found = false;
-      for (const [turn, body] of turns)
-      {
-        if (!/^PATH:\s*per-guide-worker\s*$/m.test(body)) continue;
-        const rows = lines(body);
-        const start = rows.findIndex(row => /^(?:#{1,6}\s+)?(?:\*\*)?CANDIDATES:?(?:\*\*)?:?\s*$/i.test(row.trim()));
-        if (start < 0) continue;
-        found = true;
-        let end = rows.findIndex((row, i) => i > start &&
-          /^(?:#{1,6}\s+|\*\*)?(?:DISCARDED|UNRESOLVED|EXISTING_FEEDBACK_COVERAGE)\b/i.test(row.trim()));
-        if (end < 0) end = rows.length;
-        const section = rows.slice(start + 1, end).join('\n').trim();
-        if (section && !/^(?:[-*]\s+)?None\b[^\r\n]*$/i.test(section))
-          workerCandidates.push({ ...evidence, turn, contentLines: [start + 2, end], contentSha256Prefix: hash(section) });
-      }
-      if (found) pendingWorkers.delete(agent.taskId);
-      unparsedWorker ||= !found;
-      continue;
-    }
-
-    let found = false;
-    for (const [turn, body] of turns)
-    {
-      const payload = json(body.trim().replace(/^```(?:json)?\r?\n|\r?\n```$/gi, ''));
-      const rows = Array.isArray(payload) ? payload : Array.isArray(payload?.results) ? payload.results : [payload];
-      for (const [index, row] of rows.entries())
-      {
-        if (typeof row?.candidateId !== 'string' || !['KEEP', 'DROP', 'DOWNGRADE'].includes(row.decision)) continue;
-        found = true;
-        const jsonPointer = Array.isArray(payload) ? `/${index}` : Array.isArray(payload?.results) ? `/results/${index}` : '';
-        verifierDispositions.push({
-          candidateIdHash: hash(row.candidateId),
-          decision: row.decision,
-          disposition: { KEEP: 'kept', DROP: 'discarded', DOWNGRADE: 'downgraded' }[row.decision],
-          evidence: { ...evidence, turn, payloadJsonPointer: jsonPointer },
-          reason: typeof row.reason === 'string' && row.reason.trim()
-            ? { completeness: recorded, payloadJsonPointer: `${jsonPointer}/reason`, sha256Prefix: hash(JSON.stringify(row.reason)) }
-            : { completeness: absent },
-        });
-      }
-    }
-    unparsedVerifier ||= !found;
-  }
-  const malformed = entries.some(({ event }) => !event);
-  return {
-    workerCandidates, verifierDispositions,
-    workerStatus: workerCandidates.length ? recorded :
-      malformed || unparsedWorker || pendingWorkers.size || !entries.length ? unknown : absent,
-    verifierStatus: verifierDispositions.length ? recorded :
-      malformed || unparsedVerifier || !entries.length || [...tasks.values()].some(task => task.agent_type === 'review-candidate-verifier')
-        ? unknown : absent,
-  };
-}
-
 export function reconcilePrompt(prompt, file, repo, loggedHead)
 {
   const repoLiteral = repo.replaceAll('.', '\\.');
@@ -227,9 +129,6 @@ export function outcomes({ repo, run, attempt }, request = (...args) => command(
     const noopIndex = items.findIndex(item => item.type === 'noop');
     const noop = noopIndex < 0 ? null : selector(selected.file, JSON.stringify(items[noopIndex]), { jsonPointer: `/items/${noopIndex}` });
 
-    const transcriptFile = 'agent/agent-session.jsonl';
-    const transcriptText = read('agent', 'agent-session.jsonl');
-    const transcript = transcriptText === undefined ? undefined : extractTranscript(transcriptText, transcriptFile);
     const prompt = read('agent', 'aw-prompts/user.txt');
     const promptFile = 'agent/aw-prompts/user.txt';
     const { pr: promptPr, head } = reconcilePrompt(prompt, promptFile, repo, evidence.head);
@@ -257,15 +156,12 @@ export function outcomes({ repo, run, attempt }, request = (...args) => command(
       schemaVersion: 1, repo, runId: run, attempt: Number(attempt), headSha: evidence.head?.value ?? null,
       prNumber, prEvidence, agentLog,
       sourceCommits: Object.fromEntries(Object.entries(evidence).map(([role, entry]) => [role, entry ?? null])),
-      artifacts: bound ? artifacts : [], workerCandidateSections: transcript?.workerCandidates ?? [],
-      inlineRequests, verifierDispositions: transcript?.verifierDispositions ?? [], noop, publishedReview, inlineComments,
+      artifacts: bound ? artifacts : [], inlineRequests, noop, publishedReview, inlineComments,
       completeness: {
         runId: recorded, attempt: recorded, agentLog: agentLog.status, headSha: evidence.head ? recorded : unknown, prNumber: prNumber ? recorded : unknown,
         sourceCommits: Object.fromEntries(Object.entries(evidence).map(([role, entry]) => [role, entry ? recorded : unknown])),
         artifacts: bound && artifacts.length ? recorded : unknown,
-        workerCandidateSections: transcript?.workerStatus ?? missing('agent', transcriptText),
         inlineRequests: inlineRequests.length ? recorded : itemsStatus,
-        verifierDispositions: transcript?.verifierStatus ?? missing('agent', transcriptText),
         noop: noop ? recorded : itemsStatus,
         publishedReview: publishedReview ? recorded : missingPublications,
         inlineComments: inlineComments.length ? recorded : missingPublications,
