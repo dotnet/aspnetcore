@@ -104,7 +104,9 @@ warning and keeps the Vally amount.
 
 `judge` is paid only when findings need semantic matching. The version 1 judge
 sees only one review's findings and the corresponding rubrics, not the
-source or case ID. It measures catches, not precision: it cannot tell whether
+source or case ID. Only publishable entries in `newFindings` can count as
+catches. Unresolved candidates do not count because `/review` never posts them.
+The judge measures catches, not precision: it cannot tell whether
 an unmatched finding is valid, wrong, or noise.
 If a judge trial fails, rerun `judge` in the same directory to retry only
 trials with missing receipts. Missing usage records do not discard judge
