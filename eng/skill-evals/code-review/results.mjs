@@ -110,9 +110,10 @@ export function scoreTrials(cases, baseline, trials, receipts, quick) {
         assert.ok(item, `Unknown or excluded case: ${trial.caseId}`);
         const { id, label, rubrics, mustNotRaise } = item;
         const score = scores.get(id) ?? { id, label, kind: rubrics.length ? "must-find" : mustNotRaise ? "must-not-raise" : "control",
-            trials: 0, statuses: {}, ...(rubrics.length ? { caught: 0 } : { findings: 0, forbidden: 0 }) };
+            trials: 0, statuses: {}, anchorErrors: 0, ...(rubrics.length ? { caught: 0 } : { findings: 0, forbidden: 0 }) };
         scores.set(id, score);
         score.trials++;
+        score.anchorErrors += trial.anchorErrors ?? 0;
         score.statuses[trial.status] = (score.statuses[trial.status] ?? 0) + 1;
         if (!complete(trial)) {
             if (rubrics.length) {
@@ -168,7 +169,8 @@ export function scoreTrials(cases, baseline, trials, receipts, quick) {
         .every(score => score.forbidden === 0 && !score.unjudged && !incompleteControls.has(score.id));
     const controlsComplete = incompleteControls.size === 0;
     const mustFindComplete = [...scores.values()].every(score => score.kind !== "must-find" || (!score.unfinished && !score.unjudged));
-    const result = { groups, controlFindings, newControlFindings, mustNotRaisePassed, controlsComplete, mustFindComplete, unjudgedTrials };
+    const anchorErrors = [...scores.values()].reduce((sum, score) => sum + score.anchorErrors, 0);
+    const result = { groups, controlFindings, newControlFindings, mustNotRaisePassed, controlsComplete, mustFindComplete, unjudgedTrials, anchorErrors };
     if (quick) {
         const catches = [...scores.values()].filter(score => score.caught > 0).length;
         const historicallyComplete = controls.filter(score => complete(baseline.controls[score.id]));

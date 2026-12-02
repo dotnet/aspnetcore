@@ -158,6 +158,16 @@ test("saved Vally output preserves completed trials alongside failed and missing
     assert.equal(trials[5].nanoAiu, null);
     assert.deepEqual(warnings, ["Invalid JSON on Vally results line 6"]);
     assert.deepEqual(collectTrials([group], lines, audit), { trials, warnings });
+    const failedAnchorCheck = collectTrials([group], lines, audit, trial => {
+        if (trial.caseId === "case-01") {
+            throw new Error("Cannot read frozen diff");
+        }
+        return trial;
+    }).trials;
+    assert.deepEqual(failedAnchorCheck[0], {
+        id: "case-01/1", caseId: "case-01", nanoAiu: 123, status: "error", reason: "Cannot read frozen diff", findings: [],
+    });
+    assert.deepEqual(failedAnchorCheck.slice(1), trials.slice(1));
     assert.equal(parseReview("missing status").status, "malformed");
     assert.equal(parseReview(`STATUS: NO_FINDINGS\n${payload([finding])}`).status, "malformed");
 });
@@ -352,13 +362,15 @@ test("the Git tool pages numbered reads and raw diffs and bounds search output",
 test("the Git tool lists root and nested entries from the selected frozen revision", t => {
     const { root, donor, pins } = gitFixture(t, { withDirectories: true, extraFiles: {
         "tests/notes[1].txt": "Literal path\n",
+        "release-gabcdef123456": "Release notes\n",
+        "abcdef123456": "Hex-named file\n",
     } });
     const directory = join(root, "workspace");
     prepareCheckout(createObjectCache(root, donor), directory, pins, { fetchMissing: false });
     writeFileSync(join(directory, "worktree-only.txt"), "not tracked");
 
     assert.deepEqual(readCheckout(directory, pins, { operation: "list" }).trim().split(/\r?\n/),
-        ["example.txt", "tests"]);
+        ["abcdef123456", "example.txt", "release-gabcdef123456", "tests"]);
     assert.deepEqual(readCheckout(directory, pins, { operation: "list", path: "tests" }).trim().split(/\r?\n/),
         ["HeadTests.txt", "notes[1].txt"]);
     assert.equal(readCheckout(directory, pins, { operation: "read", path: "tests/notes[1].txt" }).trim(), "1: Literal path");
@@ -366,7 +378,15 @@ test("the Git tool lists root and nested entries from the selected frozen revisi
     assert.throws(() => readCheckout(directory, pins, { operation: "list", path: "../outside" }), /repository-relative/);
     assert.throws(() => readCheckout(directory, pins, { operation: "list", path: "example.txt" }), /Expected a tree at head/);
     assert.throws(() => readCheckout(directory, pins, { operation: "read", path: "tests" }), /Expected a blob at head/);
-    assert.throws(() => readCheckout(directory, pins, { operation: "read", path: "abcdef123456" }), /Path does not exist at head/);
+    for (const [path, content] of [["release-gabcdef123456", "Release notes"], ["abcdef123456", "Hex-named file"]]) {
+        assert.equal(readCheckout(directory, pins, { operation: "read", path }).trim(), `1: ${content}`);
+        assert.equal(readCheckout(directory, pins, { operation: "search", path, query: content }).trim(), `${path}:1:${content}`);
+        assert.throws(() => readCheckout(directory, pins, { operation: "list", path }), /Expected a tree at head/);
+        for (const operation of ["read", "list", "search"]) {
+            assert.throws(() => readCheckout(directory, pins, { operation, revision: "mergeBase", path, query: content }),
+                /[Pp]ath does not exist at mergeBase/);
+        }
+    }
     for (const operation of ["diff", "files"]) {
         assert.equal(readCheckout(directory, pins, { operation, path: "worktree-only.txt" }), "No changes at this path.");
     }
@@ -381,24 +401,31 @@ test("a broad search returns its first page even when Git output reaches the buf
     assert.ok(Buffer.byteLength(output) < 16 * 1024);
 });
 
-test("frozen RIGHT-side ranges include context but exclude gaps and removed files", t => {
+test("frozen RIGHT-side ranges include context and type changes but exclude gaps and removed files", t => {
     const path = "source[1].txt";
     const base = Array.from({ length: 20 }, (_, i) => `Line ${i + 1}`);
     const head = base.with(2, "New third line").with(17, "New eighteenth line");
     const { root, donor, pins } = gitFixture(t, {
-        baseFiles: { [path]: base.join("\n") + "\n", "source1.txt": "Unchanged\n" },
+        baseFiles: { [path]: base.join("\n") + "\n", "source1.txt": "Unchanged\n", "a-type.txt": "Regular file\n" },
         extraFiles: { [path]: head.join("\n") + "\n" },
     });
+    const git = (...args) => execFileSync("git", args, { cwd: join(donor, ".."), encoding: "utf8" }).trim();
+    git("switch", "-q", "candidate");
+    const blob = git("rev-parse", "HEAD:example.txt");
+    git("update-index", "--cacheinfo", `120000,${blob},a-type.txt`);
+    git("-c", "user.name=Review Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "Change entry type");
+    pins.head = git("rev-parse", "HEAD");
     const directory = join(root, "workspace");
     prepareCheckout(createObjectCache(root, donor), directory, pins, { fetchMissing: false });
     const ranges = rightSideRanges(directory, pins);
+    assert.deepEqual(ranges.get("a-type.txt"), [[1, 2]]);
     assert.deepEqual(ranges.get(path), [[1, 7], [15, 21]]);
     assert.equal(ranges.has("source1.txt"), false);
     assert.equal(ranges.has("removed.txt"), false);
 });
 
-test("collect and score replay an interrupted run and report the unmet quick check without failing", t => {
-    const { root, donor, pins } = gitFixture(t);
+test("collect keeps unanchored findings as summary-only and score replays without a checkout", t => {
+    const { root, donor, pins } = gitFixture(t, { withDirectories: true });
     const runDir = join(root, "run");
     mkdirSync(runDir);
     const sha = value => createHash("sha256").update(value).digest("hex");
@@ -435,13 +462,17 @@ test("collect and score replay an interrupted run and report the unmet quick che
         { type: "tool.execution_complete", data: { toolCallId: "load", success: true } },
         { type: "session.shutdown", data: { totalNanoAiu: 124 } },
     ].map(event => JSON.stringify(event)).join("\n"));
-    const inline = { ...finding, path: "example.txt", line: 1 };
+    const inline = { ...finding, path: "./example.txt", line: 1 };
+    const windowsPath = { ...finding, path: "tests\\HeadTests.txt", line: 1 };
+    const badLine = { ...inline, line: 2 };
+    const removed = { ...inline, path: "removed.txt" };
     const summaryOnly = { ...finding, summaryOnly: true };
+    const findings = [inline, windowsPath, badLine, removed, summaryOnly];
     const resultPath = join(results, "results.jsonl");
     const savedResult = {
         type: "trial-result", stimulus: "case-04", itemId: "item::trial-0", evalName: name,
         model: profile.model, workspacePath, status: "success",
-        trajectory: { output: `STATUS: FINDINGS\n${payload([inline, summaryOnly])}`, endReason: "completed",
+        trajectory: { output: `STATUS: FINDINGS\n${payload(findings)}`, endReason: "completed",
             metrics: { tokenUsage: { cost: { unit: "nano-aiu", amount: 123 } } } },
     };
     write(resultPath, savedResult);
@@ -457,13 +488,16 @@ test("collect and score replay an interrupted run and report the unmet quick che
             assert.match(result.stdout, /Must-find review coverage is incomplete/);
         }
     }
-    const summary = JSON.parse(readFileSync(join(runDir, "summary.json"), "utf8"));
+    const readSummary = () => JSON.parse(readFileSync(join(runDir, "summary.json"), "utf8"));
+    const summary = readSummary();
     assert.equal(summary.controlsComplete, false);
     assert.equal(summary.quickGate.passed, false);
     assert.equal(summary.groups["fresh batch"].length, 18);
     assert.deepEqual(summary.groups["fresh batch"].filter(item => ["case-04", "case-05"].includes(item.id)).map(item => item.statuses),
         [{ findings: 1 }, { error: 1 }]);
-    assert.equal(summary.controlFindings, 2);
+    assert.equal(summary.controlFindings, 5);
+    assert.equal(summary.anchorErrors, 2);
+    assert.equal(summary.groups["fresh batch"].find(item => item.id === "case-04").anchorErrors, 2);
     assert.equal(summary.reviewNanoAiu, 123);
     assert.deepEqual(summary.warnings, ["case-04/1: native reviewer usage (124) differs from Vally (123) nano-aiu; retaining Vally usage"]);
     assert.equal(summary.mustFindComplete, false);
@@ -480,26 +514,17 @@ test("collect and score replay an interrupted run and report the unmet quick che
     assert.match(altered.stderr, /Prepared review profile changed/);
 
     write(planFile, { ...planWithoutProfile, profile });
-    const findings = [inline, { ...inline, line: 2 }, { ...inline, path: "removed.txt" }];
     const trialsFile = join(runDir, "trials.json");
     const collected = JSON.parse(readFileSync(trialsFile, "utf8"));
-    collected.trials.find(trial => trial.caseId === "case-04").findings = findings;
-    write(trialsFile, collected);
+    const revised = collected.trials.find(trial => trial.caseId === "case-04");
+    assert.equal(revised.status, "findings");
+    assert.deepEqual(revised.findings, [inline, windowsPath, { ...badLine, summaryOnly: true }, { ...removed, summaryOnly: true }, summaryOnly]);
+    assert.equal(revised.nanoAiu, 123);
+    assert.equal(revised.anchorErrors, 2);
+    rmSync(workspacePath, { recursive: true });
     const rescore = spawnSync(process.execPath, [join(fixtureHarness, "run.mjs"), "score", runDir], { encoding: "utf8" });
     assert.equal(rescore.status, 0, rescore.stderr);
-    const rescored = JSON.parse(readFileSync(join(runDir, "summary.json"), "utf8"));
-    assert.equal(rescored.controlFindings, 0);
-    assert.match(rescore.stderr, /example\.txt:2, removed\.txt:1/);
-
-    rmSync(trialsFile);
-    write(resultPath, { ...savedResult, trajectory: { ...savedResult.trajectory, output: `STATUS: FINDINGS\n${payload(findings)}` } });
-    const recollect = spawnSync(process.execPath, [join(fixtureHarness, "run.mjs"), "collect", runDir], { encoding: "utf8" });
-    assert.equal(recollect.status, 0, recollect.stderr);
-    const revised = JSON.parse(readFileSync(trialsFile, "utf8")).trials.find(trial => trial.caseId === "case-04");
-    assert.equal(revised.status, "malformed");
-    assert.deepEqual(revised.findings, []);
-    assert.equal(revised.nanoAiu, 123);
-    assert.match(revised.reason, /example\.txt:2, removed\.txt:1/);
+    assert.deepEqual(readSummary(), summary);
 });
 
 test("a reviewer must load the skill successfully and use only read tools", () => {

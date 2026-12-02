@@ -97,8 +97,10 @@ blocked, incomplete, malformed, missing, or invalid results. These count as
 neither confirmed misses nor clean control results. A failed trial does not
 erase the rest of the run. Collect even if `review` exits nonzero.
 An inline finding must point to an added or context line in a RIGHT-side hunk
-of the frozen diff. An invalid anchor makes the trial malformed. This check
-does not apply to summary-only findings.
+of the frozen diff. Collection treats invalid inline anchors as summary-only
+and records their count in `anchorErrors` on affected trials. It keeps each
+finding eligible for matching. Existing summary-only findings do not count
+as anchor errors.
 If the native and Vally reviewer usage amounts differ, collection records a
 warning and keeps the Vally amount.
 
@@ -112,8 +114,9 @@ If a judge trial fails, rerun `judge` in the same directory to retry only
 trials with missing receipts. Missing usage records do not discard judge
 matches. The total judge usage is reported as not recorded.
 `score` is free. It uses `trials.json` and saved judge receipts to write
-`summary.json` and print new control finding text. It rechecks anchors against
-the saved checkouts so older trials cannot receive credit for invalid anchors.
+`summary.json` and print new control finding text. The summary includes the
+anchor error count for each case and for the run. Scoring does not need the
+checkouts.
 An unfinished or unjudged must-find case does not establish a loss.
 Collection, judging, and scoring
 use the prepared review profile, so you can replay saved output after the

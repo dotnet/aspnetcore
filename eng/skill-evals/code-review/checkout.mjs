@@ -100,6 +100,10 @@ export function rightSideRanges(directory, item) {
         assert.ok(status, "Invalid frozen diff path record");
         const path = records[index++];
         const rightPath = status === "R" || status === "C" ? records[index++] : path;
+        // A type change has a deletion patch followed by an addition patch.
+        if (status === "T") {
+            file++;
+        }
         const patch = patches[file++];
         assert.ok(rightPath && patch !== undefined, "Missing frozen diff path or patch");
         if (status !== "D") {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { parseReview } from "./results.mjs";
 
-export function collectTrials(groups, lines, audit) {
+export function collectTrials(groups, lines, audit, checkAnchors = trial => trial) {
     const expected = new Map(groups.flatMap(group => group.ids.flatMap(caseId =>
         Array.from({ length: group.runs }, (_, index) => [`${caseId}/${index + 1}`, { group, caseId, index }]))));
     const rows = new Map();
@@ -53,7 +53,8 @@ export function collectTrials(groups, lines, audit) {
             if (warning) {
                 warnings.push(warning);
             }
-            return { ...trial, nanoAiu, ...parsed };
+            const result = { ...trial, nanoAiu, ...parsed };
+            return parsed.status === "findings" ? checkAnchors(result) : result;
         } catch (error) {
             return { ...trial, nanoAiu, status: "error", reason: error.message, findings: [] };
         }
