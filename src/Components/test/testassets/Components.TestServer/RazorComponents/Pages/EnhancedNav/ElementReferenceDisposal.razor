@@ -22,6 +22,16 @@
                 @rendermode="@(new InteractiveWebAssemblyRenderMode(prerender: Prerender))"
                 Id="webassembly" />
         }
+        @if (AddServerRoot)
+        {
+            <TestContentPackage.ElementReferenceDisposal
+                @rendermode="@(new InteractiveServerRenderMode(prerender: false))"
+                Id="server-added" />
+        }
+        else if (TestServerOnly)
+        {
+            <a id="add-server-root" href="nav/element-reference-disposal?testServerOnly=true&addServerRoot=true">Add Server root</a>
+        }
     }
 
     @if (FailServerDisposal)
@@ -72,4 +82,7 @@
 
     [SupplyParameterFromQuery]
     public bool TestServerOnly { get; set; }
+
+    [SupplyParameterFromQuery]
+    public bool AddServerRoot { get; set; }
 }

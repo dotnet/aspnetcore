@@ -55,6 +55,7 @@ internal partial class WebAssemblyRenderer
         private readonly Dictionary<int, WebRootComponent> _webRootComponents = new();
         private readonly Dictionary<int, HashSet<Task>> _pendingComponentDisposals = new();
 #if COMPONENTS_SERVER
+        private readonly HashSet<int> _disposingRootComponents = new();
         private readonly HashSet<int> _pendingDisposalNotifications = new();
 #endif
         private Task _currentUpdateTask = Task.CompletedTask;
@@ -122,11 +123,21 @@ internal partial class WebAssemblyRenderer
         {
             if (allowMissing && !_webRootComponents.ContainsKey(ssrComponentId))
             {
+#if COMPONENTS_SERVER
+                // A failed add leaves no component to dispose, but the client still needs a terminal notification.
+                if (!_disposingRootComponents.Contains(ssrComponentId))
+                {
+                    renderer.ObserveRootComponentDisposal(NotifyRootComponentDisposedAsync(ssrComponentId, Task.CompletedTask));
+                }
+#endif
                 return;
             }
 
             var component = GetRequiredWebRootComponent(ssrComponentId);
             var (interactiveComponentId, _, _, _) = component;
+#if COMPONENTS_SERVER
+            _disposingRootComponents.Add(ssrComponentId);
+#endif
             component.Remove(renderer);
             _webRootComponents.Remove(ssrComponentId);
             var disposalTask = _pendingComponentDisposals.TryGetValue(interactiveComponentId, out var pendingDisposals)
@@ -182,6 +193,7 @@ internal partial class WebAssemblyRenderer
             // A root's descendants may still be disposing after its render batch and removal acknowledgement.
             await disposalTask.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
 #if COMPONENTS_SERVER
+            _disposingRootComponents.Remove(ssrComponentId);
             _pendingDisposalNotifications.Add(ssrComponentId);
             if (!renderer._client.Connected)
             {

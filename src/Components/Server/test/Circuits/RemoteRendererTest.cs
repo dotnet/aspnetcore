@@ -656,6 +656,7 @@ public class RemoteRendererTest
         await control.ChildDisposalStarted.Task.DefaultTimeout();
         await renderer.Dispatcher.InvokeAsync(() => renderer.GetOrCreateWebRootComponentManager().RemoveRootComponent(0));
         await control.RootDisposalStarted.Task.DefaultTimeout();
+        await renderer.Dispatcher.InvokeAsync(() => renderer.GetOrCreateWebRootComponentManager().RemoveRootComponent(0, allowMissing: true));
         Assert.False(client.Notification.Task.IsCompleted);
 
         var disposalException = new InvalidOperationException("Disposal failed.");
@@ -664,6 +665,17 @@ public class RemoteRendererTest
         Assert.False(client.Notification.Task.IsCompleted);
         await renderer.Dispatcher.InvokeAsync(() => control.ChildDisposal.SetResult());
         Assert.Equal(0, await client.Notification.Task.DefaultTimeout());
+    }
+
+    [Fact]
+    public async Task WebRootComponentManager_RemoveRootComponent_NotifiesClientWhenRootWasNeverAdded()
+    {
+        var client = new DisposalNotificationClient();
+        var renderer = GetRemoteRenderer(CreateServiceProvider(), client.Proxy);
+
+        await renderer.Dispatcher.InvokeAsync(() => renderer.GetOrCreateWebRootComponentManager().RemoveRootComponent(1, allowMissing: true));
+
+        Assert.Equal(1, Assert.Single(client.Notifications));
     }
 
     [Fact]

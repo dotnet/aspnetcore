@@ -9,6 +9,7 @@ window.elementReferenceDisposalTest = {
   successfulDisposalAcknowledgements: 0,
   droppedDisposalCompletions: 0,
   failedServerRemovalRequests: 0,
+  failedServerAddRequests: 0,
   droppedServerRemovalRetryAcknowledgements: 0,
   acknowledgedServerRemovalRetries: 0,
   serverConnections: 0,
@@ -153,6 +154,12 @@ window.fetch = async (...args) => {
   const options = args[1];
   const message = options?.method === 'POST' && options.body instanceof ArrayBuffer
     ? new TextDecoder().decode(options.body) : '';
+  if (test.failNextServerAddRequest && message.includes('UpdateRootComponents') && message.includes('"type":"add"')) {
+    test.failNextServerAddRequest = false;
+    test.failedServerAddRequests++;
+    return new Response(null, { status: 503 });
+  }
+
   if (test.failNextServerRemovalRequest && message.includes('UpdateRootComponents') && message.includes('"type":"remove"')) {
     test.failNextServerRemovalRequest = false;
     test.failedServerRemovalRequests++;

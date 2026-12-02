@@ -167,6 +167,37 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
     }
 
     [Fact]
+    public void ReleasesCircuitAfterRemovingServerRootWhoseAddPostFailed()
+    {
+        Navigate($"{ServerPathBase}/nav/element-reference-disposal?testServerOnly=true");
+        Browser.Equal("True", () => Browser.Exists(By.Id("element-reference-disposal-initialized-server")).Text);
+
+        try
+        {
+            Assert.True((bool)((IJavaScriptExecutor)Browser).ExecuteAsyncScript(
+                "const done = arguments[0]; window.elementReferenceDisposalTest.useLongPolling = true;" +
+                "Blazor._internal.forceCloseConnection().then(() => Blazor.reconnect()).then(done);"));
+            Browser.ExecuteJavaScript("window.elementReferenceDisposalTest.failNextServerAddRequest = true;");
+            Browser.Click(By.Id("add-server-root"));
+            Browser.Equal(1L, () => Browser.ExecuteJavaScript<long>("return window.elementReferenceDisposalTest.failedServerAddRequests"));
+            Browser.Click(By.Id("element-reference-disposal-navigation"));
+            Browser.Equal("Other", () => Browser.Exists(By.TagName("h1")).Text);
+            Browser.True(() => Browser.ExecuteJavaScript<long>("return window.elementReferenceDisposalTest.acknowledgedServerRemovals") > 0);
+            Assert.Equal(0L, Browser.ExecuteJavaScript<long>("return window.elementReferenceDisposalTest.circuitDisposals"));
+            Browser.ExecuteJavaScript(
+                "import('./_content/TestContentPackage/ElementReferenceDisposal.razor.js').then(module => module.releaseAllDisposals());");
+            Browser.Equal("true", () => Browser.ExecuteJavaScript<string>("return sessionStorage.getItem('element-reference-disposed-server')"));
+            Browser.Equal("true", () => Browser.ExecuteJavaScript<string>("return sessionStorage.getItem('element-reference-disposed-server-child')"));
+            Browser.Equal(1L, () => Browser.ExecuteJavaScript<long>("return window.elementReferenceDisposalTest.circuitDisposals"));
+        }
+        finally
+        {
+            Browser.ExecuteJavaScript(
+                "import('./_content/TestContentPackage/ElementReferenceDisposal.razor.js').then(module => module.releaseAllDisposals());");
+        }
+    }
+
+    [Fact]
     public void ReconnectedCircuitReplaysMissedRootDisposalCompletion()
     {
         Navigate($"{ServerPathBase}/nav/other");
