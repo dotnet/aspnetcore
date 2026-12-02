@@ -855,15 +855,28 @@ public class ComponentHubTest
         var circuitHost = TestCircuitHost.Create(clientProxy: client);
         await circuitHost.InitializeAsync(
             new ProtectedPrerenderComponentApplicationStore(Mock.Of<IDataProtectionProvider>()), default, CancellationToken.None);
-        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var gate = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var executed = new List<string>();
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        circuitHost.EnqueueInboundCall("123", () => gate.Task);
-        circuitHost.EnqueueInboundCall("123", () => { executed.Add("dropped"); return Task.CompletedTask; });
-        circuitHost.EnqueueInboundCall("123", () => { executed.Add("root batch"); return Task.CompletedTask; }, survivesReconnect: true);
-        client.Transfer(Mock.Of<ISingleClientProxy>(), "replacement");
-        gate.SetResult();
+        circuitHost.EnqueueInboundCall("123", () =>
+        {
+            started.SetResult();
+            gate.Wait();
+            return Task.CompletedTask;
+        });
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            circuitHost.EnqueueInboundCall("123", () => { executed.Add("dropped"); return Task.CompletedTask; });
+            circuitHost.EnqueueInboundCall("123", () => { executed.Add("root batch"); return Task.CompletedTask; }, survivesReconnect: true);
+            client.Transfer(Mock.Of<ISingleClientProxy>(), "replacement");
+        }
+        finally
+        {
+            gate.Set();
+        }
         circuitHost.EnqueueInboundCall("replacement", () => { done.SetResult(); return Task.CompletedTask; });
         await done.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -877,15 +890,118 @@ public class ComponentHubTest
         var circuitHost = TestCircuitHost.Create(clientProxy: client);
         await circuitHost.InitializeAsync(
             new ProtectedPrerenderComponentApplicationStore(Mock.Of<IDataProtectionProvider>()), default, CancellationToken.None);
-        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var gate = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var skipped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        circuitHost.EnqueueInboundCall("123", () => gate.Task);
-        circuitHost.EnqueueInboundCall("123", () => Task.CompletedTask, skipped: () => skipped.SetResult());
-        client.SetDisconnected();
-        gate.SetResult();
+        circuitHost.EnqueueInboundCall("123", () =>
+        {
+            started.SetResult();
+            gate.Wait();
+            return Task.CompletedTask;
+        });
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            circuitHost.EnqueueInboundCall("123", () => Task.CompletedTask, skipped: () => skipped.SetResult());
+            client.SetDisconnected();
+        }
+        finally
+        {
+            gate.Set();
+        }
 
         await skipped.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PauseCircuitAcknowledgesAdmissionBeforeClaimingQueuedPause(bool disconnectedBeforeClaim)
+    {
+        var client = new CircuitClientProxy(Mock.Of<ISingleClientProxy>(), "123");
+        var circuitHost = TestCircuitHost.Create(
+            circuitId: TestCircuitIdFactory.Instance.CreateCircuitId(), clientProxy: client);
+        var factory = new Mock<ICircuitFactory>();
+        factory.Setup(f => f.CreateCircuitHostAsync(
+            It.IsAny<IReadOnlyList<ComponentDescriptor>>(), It.IsAny<CircuitClientProxy>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<ClaimsPrincipal>(),
+            It.IsAny<IPersistentComponentStateStore>(), It.IsAny<ResourceAssetCollection>()))
+            .Returns(ValueTask.FromResult<CircuitHost>(circuitHost));
+        var registry = new TestCircuitHandleRegistry();
+        var (caller, hub) = InitializeComponentHub(handleRegistry: registry, circuitFactory: factory.Object);
+        Assert.NotNull(await hub.StartCircuit("https://localhost:5000", "https://localhost:5000/subdir", "[]", null));
+        var notification = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        caller.Setup(c => c.SendCoreAsync("JS.EndPauseCircuit", It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object[], CancellationToken>((_, args, _) => notification.TrySetResult((bool)args[0]))
+            .Returns(Task.CompletedTask);
+        using var gate = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        circuitHost.EnqueueInboundCall("123", () =>
+        {
+            started.SetResult();
+            gate.Wait();
+            return Task.CompletedTask;
+        });
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(await hub.PauseCircuit().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+            await hub.ReceiveByteArray(0, [10]).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(notification.Task.IsCompleted);
+            if (disconnectedBeforeClaim)
+            {
+                client.SetDisconnected();
+            }
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        Assert.Equal(!disconnectedBeforeClaim, await notification.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        caller.Verify(c => c.SendCoreAsync("JS.EndPauseCircuit", new object[] { !disconnectedBeforeClaim }, It.IsAny<CancellationToken>()), Times.Once());
+    }
+
+    [Fact]
+    public async Task RejectedRootComponentBatchPreventsReattachment()
+    {
+        var circuitHost = TestCircuitHost.Create(
+            circuitId: TestCircuitIdFactory.Instance.CreateCircuitId(),
+            clientProxy: new CircuitClientProxy(Mock.Of<ISingleClientProxy>(), "123"));
+        var factory = new Mock<ICircuitFactory>();
+        factory.Setup(f => f.CreateCircuitHostAsync(
+            It.IsAny<IReadOnlyList<ComponentDescriptor>>(), It.IsAny<CircuitClientProxy>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<ClaimsPrincipal>(),
+            It.IsAny<IPersistentComponentStateStore>(), It.IsAny<ResourceAssetCollection>()))
+            .Returns(ValueTask.FromResult<CircuitHost>(circuitHost));
+        var deserializer = new TestServerComponentDeserializer();
+        deserializer.OnTryDeserializeTestComponentOperations =
+            (serializedComponentOperations, out operationsWithDescriptors, deserializeDescriptors) =>
+            {
+                operationsWithDescriptors = new RootComponentOperationBatch { BatchId = 1, Operations = [] };
+                return true;
+            };
+        var registry = new TestCircuitHandleRegistry();
+        var (_, hub) = InitializeComponentHub(deserializer, handleRegistry: registry, circuitFactory: factory.Object);
+        var secret = await hub.StartCircuit("https://localhost:5000", "https://localhost:5000/subdir", "[]", null);
+        Assert.NotNull(secret);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            for (var i = 0; i < CircuitHost.MaxPendingInboundCalls; i++)
+            {
+                Assert.True(circuitHost.EnqueueInboundCall("123", () => release.Task));
+            }
+
+            await hub.UpdateRootComponents("""{"batchId":1,"operations":[]}""", "");
+            Mock.Get(hub.Context).Verify(c => c.Abort(), Times.Once());
+            Assert.False(await hub.ConnectCircuit(secret));
+        }
+        finally
+        {
+            release.SetResult();
+        }
     }
 
     private sealed class NotifyInboundActivityHandler(Action onInboundActivity) : CircuitHandler

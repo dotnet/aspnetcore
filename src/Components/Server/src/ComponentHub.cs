@@ -235,7 +235,15 @@ internal sealed partial class ComponentHub : Hub
         }
 
         var connectionAborted = Context.ConnectionAborted;
-        EnqueueInboundCall(circuitHost, () => circuitHost.UpdateRootComponents(operations, store, persistedState != null, connectionAborted), survivesReconnect: true);
+        if (!circuitHost.EnqueueInboundCall(
+            Context.ConnectionId,
+            () => circuitHost.UpdateRootComponents(operations, store, persistedState != null, connectionAborted),
+            survivesReconnect: true))
+        {
+            // The browser has recorded this batch as sent. Reattaching would leave its roots out of sync.
+            await _circuitRegistry.TerminateAsync(circuitHost.CircuitId);
+            Context.Abort();
+        }
     }
 
     public async ValueTask<bool> ConnectCircuit(string circuitIdSecret)
@@ -475,21 +483,40 @@ internal sealed partial class ComponentHub : Hub
         }
 
         var connectionId = Context.ConnectionId;
+        var caller = Clients.Caller;
+        var context = Context;
+        var logger = _logger;
+        var circuitRegistry = _circuitRegistry;
         var claimed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!circuitHost.EnqueueInboundCall(
             connectionId,
-            () => _circuitRegistry.PauseCircuitAsync(circuitHost, connectionId, claimed.TrySetResult),
+            () => circuitRegistry.PauseCircuitAsync(circuitHost, connectionId, paused => claimed.TrySetResult(paused)),
             skipped: () => claimed.TrySetResult(false)))
         {
             Context.Abort();
             return false;
         }
 
-        // Report success only after the pause has claimed the circuit, so the client cannot disconnect first and
-        // cause the queued pause to be dropped. Persisting the state is still ordered behind earlier inbound work.
+        // Admission must not occupy SignalR's invocation slot while earlier synchronous work is running.
+        // The separate claim notification tells the client when it can disconnect.
+        _ = NotifyPauseClaimAsync();
         // The client will receive the root components and application state in a separate message
         // from the server.
-        return await claimed.Task;
+        return true;
+
+        async Task NotifyPauseClaimAsync()
+        {
+            var paused = await claimed.Task;
+            try
+            {
+                await caller.SendAsync("JS.EndPauseCircuit", paused);
+            }
+            catch (Exception ex)
+            {
+                Log.PauseClaimNotificationFailed(logger, ex);
+                context.Abort();
+            }
+        }
     }
 
     public async ValueTask BeginInvokeDotNetFromJS(string callId, string assemblyName, string methodIdentifier, long dotNetObjectId, [StringSyntax(StringSyntaxAttribute.Json)] string argsJson)
@@ -695,6 +722,9 @@ internal sealed partial class ComponentHub : Hub
 
         [LoggerMessage(9, LogLevel.Debug, "ResumeCircuit received an invalid circuit id '{CircuitIdSecret}'", EventName = "ResumeInvalidCircuitId")]
         private static partial void ResumeInvalidCircuitIdCore(ILogger logger, string circuitIdSecret);
+
+        [LoggerMessage(10, LogLevel.Debug, "Failed to notify the client that its circuit pause was claimed", EventName = "PauseClaimNotificationFailed")]
+        public static partial void PauseClaimNotificationFailed(ILogger logger, Exception exception);
 
         public static void InvalidCircuitId(ILogger logger, string circuitSecret)
         {

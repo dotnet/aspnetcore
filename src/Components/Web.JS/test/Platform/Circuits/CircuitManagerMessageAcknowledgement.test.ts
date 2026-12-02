@@ -14,17 +14,22 @@ function createConnectionWithMockedTransport() {
   const connection = originalBuild.call(new HubConnectionBuilder().withUrl('http://localhost/_blazor'));
   let closeCallback: ((error?: Error) => void) | undefined;
   let state = HubConnectionState.Connected;
+  const handlers = new Map<string, Parameters<typeof connection.on>[1]>();
 
   jest.spyOn(HubConnectionBuilder.prototype, 'build').mockReturnValue(connection);
   jest.spyOn(connection, 'state', 'get').mockImplementation(() => state);
   jest.spyOn(connection, 'start').mockResolvedValue();
   jest.spyOn(connection, 'send').mockResolvedValue();
+  jest.spyOn(connection, 'on').mockImplementation((method, callback) => {
+    handlers.set(method, callback);
+  });
   jest.spyOn(connection, 'onclose').mockImplementation((callback: (error?: Error) => void) => {
     closeCallback = callback;
   });
 
   return {
     connection,
+    handlers,
     setState: (newState: HubConnectionState) => { state = newState; },
     triggerClose: (error?: Error) => closeCallback?.(error),
   };
@@ -207,5 +212,61 @@ describe('CircuitManager navigation acknowledgement', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(logSpy).toHaveBeenCalledWith(LogLevel.Error, hubError);
+  });
+
+  test.each([false, true])('waits for the ordered pause claim when notification precedes admission: %s', async (claimBeforeAdmission) => {
+    const { connection, handlers } = createConnectionWithMockedTransport();
+    const invoke = jest.spyOn(connection, 'invoke').mockResolvedValue('test-circuit');
+    jest.spyOn(connection, 'stop').mockResolvedValue();
+    const circuit = createCircuit({ onConnectionDown: jest.fn(), onConnectionUp: jest.fn() });
+    await circuit.start();
+    const admission = Promise.withResolvers<boolean>();
+    invoke.mockReturnValue(admission.promise);
+    const pause = circuit.pause();
+    if (claimBeforeAdmission) {
+      handlers.get('JS.EndPauseCircuit')!(true);
+    }
+    admission.resolve(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    if (!claimBeforeAdmission) {
+      expect(connection.stop).not.toHaveBeenCalled();
+      handlers.get('JS.EndPauseCircuit')!(true);
+    }
+
+    await expect(pause).resolves.toBe(true);
+    expect(connection.stop).toHaveBeenCalledTimes(1);
+  });
+
+  test('settles an admitted pause if the connection closes before the claim', async () => {
+    const { connection, setState, triggerClose } = createConnectionWithMockedTransport();
+    const invoke = jest.spyOn(connection, 'invoke').mockResolvedValue('test-circuit');
+    jest.spyOn(connection, 'stop').mockResolvedValue();
+    const circuit = createCircuit({ onConnectionDown: jest.fn(), onConnectionUp: jest.fn() });
+    await circuit.start();
+    invoke.mockResolvedValue(true);
+    const pause = circuit.pause();
+    await Promise.resolve();
+    setState(HubConnectionState.Disconnected);
+    triggerClose(new Error('Connection lost before pause claim.'));
+
+    await expect(pause).resolves.toBe(false);
+  });
+
+  test('bounds the pause claim wait even if its invocation completion never arrives', async () => {
+    jest.useFakeTimers();
+    const { connection } = createConnectionWithMockedTransport();
+    const invoke = jest.spyOn(connection, 'invoke').mockResolvedValue('test-circuit');
+    jest.spyOn(connection, 'stop').mockResolvedValue();
+    const circuit = createCircuit({ onConnectionDown: jest.fn(), onConnectionUp: jest.fn() });
+    await circuit.start();
+    invoke.mockReturnValue(new Promise<boolean>(() => { /* missing admission and claim */ }));
+    const pause = circuit.pause();
+    jest.advanceTimersByTime(29999);
+    expect(connection.stop).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+
+    await expect(pause).resolves.toBe(false);
+    expect(connection.stop).toHaveBeenCalledTimes(1);
   });
 });

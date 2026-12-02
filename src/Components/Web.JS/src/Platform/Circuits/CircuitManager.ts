@@ -171,7 +171,9 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this.abortPauseDeferrals('connection closed');
 
       const pausingWasInProgress = this._pausingState.isInprogress();
-      if (!pausingWasInProgress) {
+      if (pausingWasInProgress) {
+        this._pausingState.complete(false);
+      } else {
         // Mark the state as 'paused' since the connection got closed without us starting the pause process.
         this._pausingState.transitionTo(true);
       }
@@ -236,6 +238,12 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
     connection.on('JS.EndUpdateRootComponents', (batchId: number) => {
       this._componentManager.onAfterUpdateRootComponents?.(batchId);
+    });
+
+    connection.on('JS.EndPauseCircuit', (paused: boolean) => {
+      if (this._connection === connection && this._pausingState.isInprogress()) {
+        this._pausingState.complete(paused);
+      }
     });
 
     connection.on('JS.RequestPause', async () => {
@@ -436,6 +444,12 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
     this._pausingState.reset();
     const pausingPromise = this._pausingState.currentProgress();
+    const pauseTimeout = setTimeout(() => {
+      if (this._pausingState.isInprogress()) {
+        this._logger.log(LogLevel.Error, 'Timed out waiting for the server to claim the circuit pause.');
+        this._pausingState.complete(false);
+      }
+    }, 30000);
 
     try {
       this._logger.log(LogLevel.Trace, 'Pausing the circuit...');
@@ -446,11 +460,20 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
       // Indicate to the server that we want to pause the circuit.
       // The server will initiate the pause on the circuit associated with the current connection.
-      const paused = await this._connection!.invoke<boolean>('PauseCircuit')!;
-      this._pausingState.complete(paused);
+      // Hub completion acknowledges admission; only the separate claim permits disconnecting.
+      const admission = this._connection!.invoke<boolean>('PauseCircuit').then(admitted => {
+        if (!admitted && this._pausingState.isInprogress()) {
+          this._pausingState.complete(false);
+        }
+      });
+      await Promise.race([admission.then(() => pausingPromise), pausingPromise]);
     } catch (error) {
       this._logger.log(LogLevel.Error, `Failed to pause the circuit: ${error}`);
-      this._pausingState.fail(error);
+      if (this._pausingState.isInprogress()) {
+        this._pausingState.fail(error);
+      }
+    } finally {
+      clearTimeout(pauseTimeout);
     }
 
     await this.disconnect();
