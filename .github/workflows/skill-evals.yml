@@ -6,9 +6,6 @@ on:
   pull_request:
     paths:
       - '.github/skills/**'
-      - '.github/agents/review-*.agent.md'
-      - 'docs/CrossCuttingGuidance.md'
-      - 'docs/BlazorComponentsGuidance.md'
       - 'eng/skill-evals/**'
       - '.github/workflows/skill-evals.yml'
   push:
@@ -16,9 +13,6 @@ on:
       - main
     paths:
       - '.github/skills/**'
-      - '.github/agents/review-*.agent.md'
-      - 'docs/CrossCuttingGuidance.md'
-      - 'docs/BlazorComponentsGuidance.md'
       - 'eng/skill-evals/**'
       - '.github/workflows/skill-evals.yml'
   workflow_dispatch:
@@ -40,7 +34,6 @@ on:
         default: review-public-api
         options:
           - review-public-api
-          - review-candidate-verifier
           - validate-blazor-feature
       run_type:
         description: Trial count to use when action is Run
@@ -69,7 +62,7 @@ jobs:
       github.event_name == 'pull_request' ||
       github.event_name == 'push' ||
       (github.event_name == 'workflow_dispatch' && inputs.action != 'Run')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Checkout repository
@@ -96,11 +89,31 @@ jobs:
             --userconfig "$RUNNER_TEMP/evaluation.npmrc" \
             --registry https://packagefeedproxy.microsoft.io/npm/
           "$RUNNER_TEMP/evaluation-tools/node_modules/.bin/vally" --version
-          "$RUNNER_TEMP/evaluation-tools/node_modules/.bin/copilot" --version
+          export COPILOT_CLI_PATH="$RUNNER_TEMP/evaluation-tools/node_modules/@github/copilot-linux-x64/copilot"
+          export COPILOT_SDK_DEFAULT_CONNECTION=stdio
+          "$COPILOT_CLI_PATH" --no-auto-update --version
           (
-            cd "$RUNNER_TEMP/evaluation-tools/node_modules/@github/copilot-sdk/dist"
-            node --input-type=module -e "import.meta.resolve('@github/copilot-linux-x64/sdk')"
+            cd "$RUNNER_TEMP/evaluation-tools"
+            node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+          import { CopilotClient } from '@github/copilot-sdk';
+
+          const expected = JSON.parse(readFileSync('package.json', 'utf8')).dependencies['@github/copilot'];
+          const client = new CopilotClient({ useLoggedInUser: false, telemetry: { enabled: false } });
+          try {
+            await client.start();
+            const { version } = await client.getStatus();
+            const { tools } = await client.rpc.tools.list({});
+            if (version !== expected || tools.length === 0) {
+              throw new Error(`Expected Copilot ${expected} with discoverable tools; got ${version} with ${tools.length} tools.`);
+            }
+          } finally {
+            await client.stop();
+          }
+          JS
           )
+          printf 'COPILOT_CLI_PATH=%s\nCOPILOT_SDK_DEFAULT_CONNECTION=%s\n' \
+            "$COPILOT_CLI_PATH" "$COPILOT_SDK_DEFAULT_CONNECTION" >> "$GITHUB_ENV"
 
       - name: Run skill eval checks
         shell: pwsh
@@ -123,7 +136,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' &&
        inputs.action == 'Run' &&
        inputs.pr_number != '')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     concurrency:
       group: skill-eval-gate-${{ github.event.issue.number || inputs.pr_number }}
@@ -286,16 +299,7 @@ jobs:
               MATCHED_EVAL=false
               for EVAL_NAME in "${ALL_EVALS[@]}"; do
                 if [[ "$FILE" == ".github/skills/$EVAL_NAME/"* ||
-                      "$FILE" == "eng/skill-evals/$EVAL_NAME/"* ||
-                      ( "$EVAL_NAME" == 'review-pull-request' && (
-                        "$FILE" == '.github/agents/review-guide-worker.agent.md' ||
-                        "$FILE" == '.github/agents/review-candidate-verifier.agent.md' ||
-                        "$FILE" == 'docs/CrossCuttingGuidance.md' ||
-                        "$FILE" == 'docs/BlazorComponentsGuidance.md'
-                      ) ) ||
-                      ( "$EVAL_NAME" == 'review-candidate-verifier' &&
-                        "$FILE" == '.github/agents/review-candidate-verifier.agent.md'
-                      ) ]]; then
+                      "$FILE" == "eng/skill-evals/$EVAL_NAME/"* ]]; then
                   AFFECTED+=("$EVAL_NAME")
                   MATCHED_EVAL=true
                 fi
@@ -353,7 +357,7 @@ jobs:
         inputs.pr_number == '') ||
        (needs.gate.result == 'success' &&
         needs.gate.outputs.should_eval == 'true'))
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     environment: copilot-pat-pool
     permissions: {}
@@ -435,7 +439,7 @@ jobs:
         inputs.pr_number == '') ||
        (needs.gate.result == 'success' &&
         needs.gate.outputs.should_eval == 'true'))
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 120
     environment: copilot-pat-pool
     permissions:
@@ -546,11 +550,31 @@ jobs:
             --userconfig "$RUNNER_TEMP/evaluation.npmrc" \
             --registry https://packagefeedproxy.microsoft.io/npm/
           "$RUNNER_TEMP/evaluation-tools/node_modules/.bin/vally" --version
-          "$RUNNER_TEMP/evaluation-tools/node_modules/.bin/copilot" --version
+          export COPILOT_CLI_PATH="$RUNNER_TEMP/evaluation-tools/node_modules/@github/copilot-linux-x64/copilot"
+          export COPILOT_SDK_DEFAULT_CONNECTION=stdio
+          "$COPILOT_CLI_PATH" --no-auto-update --version
           (
-            cd "$RUNNER_TEMP/evaluation-tools/node_modules/@github/copilot-sdk/dist"
-            node --input-type=module -e "import.meta.resolve('@github/copilot-linux-x64/sdk')"
+            cd "$RUNNER_TEMP/evaluation-tools"
+            node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+          import { CopilotClient } from '@github/copilot-sdk';
+
+          const expected = JSON.parse(readFileSync('package.json', 'utf8')).dependencies['@github/copilot'];
+          const client = new CopilotClient({ useLoggedInUser: false, telemetry: { enabled: false } });
+          try {
+            await client.start();
+            const { version } = await client.getStatus();
+            const { tools } = await client.rpc.tools.list({});
+            if (version !== expected || tools.length === 0) {
+              throw new Error(`Expected Copilot ${expected} with discoverable tools; got ${version} with ${tools.length} tools.`);
+            }
+          } finally {
+            await client.stop();
+          }
+          JS
           )
+          printf 'COPILOT_CLI_PATH=%s\nCOPILOT_SDK_DEFAULT_CONNECTION=%s\n' \
+            "$COPILOT_CLI_PATH" "$COPILOT_SDK_DEFAULT_CONNECTION" >> "$GITHUB_ENV"
 
       - name: Stage trusted skill eval inputs
         if: steps.claim.outputs.claimed == 'true'
@@ -657,7 +681,7 @@ jobs:
       needs.gate.result == 'success' &&
       needs.gate.outputs.should_eval == 'true' &&
       needs.run.outputs.claimed != 'false'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       pull-requests: write
@@ -686,7 +710,7 @@ jobs:
               if [[ "$RUN_TYPE" == 'Smoke' ]]; then
                 DESCRIPTION="Smoke pipeline checks passed"
                 BODY="✅ **Smoke pipeline checks passed** for \`$EVAL_NAMES\` at \`${HEAD_SHA:0:7}\`."
-                BODY+=" Smoke checks trial completion and read receipts. Review/verifier smoke does not gate disposition accuracy. Use a Full run for accuracy measurements."
+                BODY+=" Smoke checks trial completion and the skilled score threshold with one trial per stimulus. Smoke is not accuracy evidence; use a Full run for quality comparisons."
               fi
               ;;
             failure)
