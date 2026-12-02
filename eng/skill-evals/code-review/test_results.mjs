@@ -147,7 +147,7 @@ test("saved Vally output preserves completed trials alongside failed and missing
     const audit = result => assert.notEqual(result.stimulus, "case-09", "Missing native trace");
     const { trials, warnings } = collectTrials([group], lines, audit);
     assert.deepEqual(trials.map(trial => trial.status),
-        ["findings", "blocked", "incomplete", "malformed", "error", "error", "no-findings", "error", "error"]);
+        ["findings", "blocked", "incomplete", "malformed", "error", "missing", "no-findings", "error", "error"]);
     assert.deepEqual(trials[0].findings, [finding]);
     assert.equal(trials[1].reason, "Missing pinned commit");
     assert.equal(trials[2].reason, "Could not finish");
@@ -200,7 +200,7 @@ test("quick gate applies both thresholds, names new findings, and rejects an unf
     report("case-04", [finding]);
     const score = () => scoreTrials(cases, baseline, trials, receipts, true);
     const summary = score();
-    assert.deepEqual(summary.quickGate, { catches: 6, controlLimit: 3, pairedFindings: 3, passed: true, noNewControlFindings: false,
+    assert.deepEqual(summary.quickGate, { catches: 6, controlLimit: 3, pairedFindings: 3, advisory: true, passed: true, noNewControlFindings: false,
         unpairedControls: [{ id: "case-05", baselineStatus: "blocked", statuses: { "no-findings": 1 }, findings: 0 }] });
     assert.deepEqual(summary.newControlFindings, [{ id: "case-04", trial: "case-04/1", ...finding }]);
     report("case-04", [finding, finding]);
@@ -208,7 +208,8 @@ test("quick gate applies both thresholds, names new findings, and rejects an unf
     Object.assign(trials.find(row => row.caseId === "case-04"), { status: "no-findings", findings: [] });
     assert.equal(score().quickGate.noNewControlFindings, true);
     Object.assign(trials.find(row => row.caseId === "case-05"), { status: "blocked" });
-    assert.equal(score().quickGate.passed, true);
+    assert.equal(score().quickGate.passed, false);
+    assert.equal(score().quickGate.noNewControlFindings, false);
     assert.deepEqual(score().groups["fresh batch"].find(item => item.id === "case-05").statuses, { blocked: 1 });
     report("case-05", [finding, finding, finding, finding]);
     const unpaired = score();
@@ -230,6 +231,31 @@ test("quick gate applies both thresholds, names new findings, and rejects an unf
     Object.assign(trials[0], { status: "incomplete", findings: [] });
     assert.equal(score().quickGate.catches, 5);
     assert.equal(score().quickGate.passed, false);
+});
+
+test("the quick check separates a real miss from unfinished must-find trials", () => {
+    const [{ ids }] = reviewGroups(cases, baseline, ["--quick"]);
+    const trials = ids.map(id => ({ id: `${id}/1`, caseId: id, status: "no-findings", findings: [] }));
+    const receipts = [];
+    for (const trial of trials.slice(0, 6)) {
+        Object.assign(trial, { status: "findings", findings: [finding] });
+        const item = cases.find(item => item.id === trial.caseId);
+        receipts.push({ id: trial.id, matches: item.rubrics.map(() => [1]) });
+    }
+    const score = () => scoreTrials(cases, baseline, trials, receipts, true);
+    assert.equal(score().quickGate.passed, true);
+    assert.equal(score().unfinishedTrials.length, 0);
+    for (const status of ["blocked", "incomplete", "malformed", "missing", "unjudged"]) {
+        Object.assign(trials[6], { status: status === "unjudged" ? "findings" : status,
+            findings: status === "unjudged" ? [finding] : [] });
+        const summary = score();
+        assert.equal(summary.quickGate.catches, 6);
+        assert.equal(summary.quickGate.passed, false);
+        assert.equal(summary.mustFindComplete, false);
+        assert.deepEqual(summary.unfinishedTrials, [{ id: trials[6].id, status }]);
+        assert.equal(summary.trialStatuses[status], 1);
+        assert.equal(Object.values(summary.trialStatuses).reduce((sum, count) => sum + count, 0), 18);
+    }
 });
 
 test("scoring separates labels, reports loss after three trials, and gates any forbidden match", () => {
@@ -392,6 +418,23 @@ test("the Git tool lists root and nested entries from the selected frozen revisi
     }
 });
 
+test("the pinned Git tool treats an object ID prefix as a literal path", t => {
+    const { root, donor, pins } = gitFixture(t);
+    const git = (...args) => execFileSync("git", args, { cwd: join(donor, ".."), encoding: "utf8" }).trim();
+    const laterBlob = git("rev-parse", `${pins.baseTip}:example.txt`);
+    const prefix = laterBlob.slice(0, 12);
+    const reachable = git("rev-list", "--objects", pins.mergeBase, pins.head).split("\n");
+    assert.ok(!reachable.some(line => line.split(" ", 1)[0] === laterBlob));
+    const directory = join(root, "workspace");
+    prepareCheckout(createObjectCache(root, donor), directory, pins, { fetchMissing: false });
+    for (const revision of ["head", "mergeBase"]) {
+        for (const operation of ["read", "list", "search"]) {
+            assert.throws(() => readCheckout(directory, pins, { operation, revision, path: prefix, query: "target base tip" }),
+                /[Pp]ath does not exist/);
+        }
+    }
+});
+
 test("a broad search returns its first page even when Git output reaches the buffer limit", t => {
     const contents = `needle\n`.repeat(1_000_000);
     const { root, donor, pins } = gitFixture(t, { extraFiles: { "broad.txt": contents } });
@@ -495,7 +538,7 @@ test("collect keeps bad line anchors as summary-only, drops unknown inline paths
     assert.equal(summary.quickGate.passed, false);
     assert.equal(summary.groups["fresh batch"].length, 18);
     assert.deepEqual(summary.groups["fresh batch"].filter(item => ["case-04", "case-05"].includes(item.id)).map(item => item.statuses),
-        [{ findings: 1 }, { error: 1 }]);
+        [{ findings: 1 }, { missing: 1 }]);
     assert.equal(summary.controlFindings, 5);
     assert.equal(summary.anchorErrors, 3);
     assert.equal(summary.groups["fresh batch"].find(item => item.id === "case-04").anchorErrors, 3);
@@ -536,6 +579,46 @@ test("collect keeps bad line anchors as summary-only, drops unknown inline paths
     assert.deepEqual(JSON.parse(readFileSync(trialsFile, "utf8")).trials.find(trial => trial.caseId === "case-04"), {
         id: "case-04/1", caseId: "case-04", nanoAiu: 123, status: "no-findings", findings: [], anchorErrors: 1,
     });
+
+    const initial = JSON.parse(readFileSync(trialsFile, "utf8"));
+    const receipts = [];
+    for (const [index, trial] of initial.trials.entries()) {
+        if (["case-04", "case-05"].includes(trial.caseId)) {
+            continue;
+        }
+        Object.assign(trial, { status: "no-findings" });
+        if (index < 6) {
+            Object.assign(trial, { status: "findings", findings: [summaryOnly] });
+            receipts.push({ id: trial.id, matches: fixtureCases.find(item => item.id === trial.caseId).rubrics.map(() => [1]) });
+        }
+    }
+    write(join(runDir, "judgments.json"), { receipts, judgeNanoAiu: 10 });
+    Object.assign(initial.trials.find(trial => trial.caseId === "case-04"), { status: "malformed", anchorErrors: 0 });
+    write(trialsFile, initial);
+    const retry = join(runDir, "retry");
+    mkdirSync(retry);
+    write(join(retry, "cases.json"), ["case-04", "case-05"]);
+    const replacements = { ...initial, warnings: [], trials: [
+        { id: "case-04/1", caseId: "case-04", status: "no-findings", findings: [], nanoAiu: 100 },
+        { id: "case-05/1", caseId: "case-05", status: "blocked", findings: [], nanoAiu: 200 },
+    ] };
+    const scoreRetry = () => {
+        write(join(retry, "trials.json"), replacements);
+        const replay = spawnSync(process.execPath, [join(fixtureHarness, "run.mjs"), "score", runDir], { encoding: "utf8" });
+        assert.equal(replay.status, 0, replay.stderr);
+    };
+    scoreRetry();
+    const retried = readSummary();
+    assert.deepEqual(retried.trialStatuses, { findings: 6, "no-findings": 11, blocked: 1 });
+    assert.equal(retried.malformedTrials, 1);
+    assert.equal(retried.retriedTrials, 2);
+    assert.equal(retried.retryCompletedTrials, 1);
+    assert.equal(retried.reviewNanoAiu, 423);
+    assert.equal(retried.quickGate.passed, false);
+    replacements.trials[1].status = "no-findings";
+    scoreRetry();
+    assert.equal(readSummary().retryCompletedTrials, 2);
+    assert.equal(readSummary().quickGate.passed, true);
 });
 
 test("a reviewer must load the skill successfully and use only read tools", () => {

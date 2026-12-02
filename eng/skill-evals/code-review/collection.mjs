@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { parseReview } from "./results.mjs";
+import { parseReview, plannedTrials } from "./results.mjs";
 
 export function collectTrials(groups, lines, audit, checkAnchors = trial => trial) {
-    const expected = new Map(groups.flatMap(group => group.ids.flatMap(caseId =>
-        Array.from({ length: group.runs }, (_, index) => [`${caseId}/${index + 1}`, { group, caseId, index }]))));
+    const expected = new Map(plannedTrials(groups).map(trial => [trial.id, trial]));
     const rows = new Map();
     const warnings = [];
     for (const [index, line] of lines.entries()) {
@@ -34,9 +33,12 @@ export function collectTrials(groups, lines, audit, checkAnchors = trial => tria
     const trials = [...expected].map(([id, { group, caseId, index }]) => {
         const records = rows.get(id) ?? [];
         const trial = { id, caseId };
+        if (!records.length) {
+            return { ...trial, nanoAiu: null, status: "missing", reason: "Missing Vally trial", findings: [] };
+        }
         let nanoAiu = null;
         try {
-            assert.equal(records.length, 1, records.length ? "Duplicate Vally trial" : "Missing Vally trial");
+            assert.equal(records.length, 1, "Duplicate Vally trial");
             const [row] = records;
             const cost = row.trajectory?.metrics?.tokenUsage?.cost;
             if (cost?.unit === "nano-aiu" && Number.isSafeInteger(cost.amount)) {

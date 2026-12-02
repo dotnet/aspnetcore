@@ -5,6 +5,25 @@ const digestPattern = /^[a-f0-9]{64}$/;
 const nonempty = value => typeof value === "string" && value.trim().length > 0;
 export const complete = trial => ["findings", "no-findings"].includes(trial?.status);
 
+export function plannedTrials(groups) {
+    return groups.flatMap(group => group.ids.flatMap(caseId =>
+        Array.from({ length: group.runs }, (_, index) => ({ id: `${caseId}/${index + 1}`, group, caseId, index }))));
+}
+
+export function trialsInPlan(groups, trials) {
+    const byId = new Map(trials.map(trial => [trial.id, trial]));
+    const expected = plannedTrials(groups);
+    assert.equal(byId.size, trials.length, "Duplicate collected trial");
+    const result = expected.map(({ id, caseId }) => {
+        const trial = byId.get(id);
+        assert.ok(!trial || trial.caseId === caseId, `Unexpected case for trial ${id}`);
+        byId.delete(id);
+        return trial ?? { id, caseId, status: "missing", findings: [], nanoAiu: null };
+    });
+    assert.equal(byId.size, 0, "Collected trials outside the plan");
+    return result;
+}
+
 export function reviewGroups(cases, baseline, selection) {
     const active = cases.filter(item => !item.excluded);
     const controls = active.filter(item => !item.rubrics.length).map(item => item.id);
@@ -105,6 +124,8 @@ export function scoreTrials(cases, baseline, trials, receipts, quick) {
     const scores = new Map();
     const newControlFindings = [];
     const unjudgedTrials = [];
+    const unfinishedTrials = [];
+    const trialStatuses = {};
     for (const trial of trials) {
         const item = byId.get(trial.caseId);
         assert.ok(item, `Unknown or excluded case: ${trial.caseId}`);
@@ -116,6 +137,8 @@ export function scoreTrials(cases, baseline, trials, receipts, quick) {
         score.anchorErrors += trial.anchorErrors ?? 0;
         score.statuses[trial.status] = (score.statuses[trial.status] ?? 0) + 1;
         if (!complete(trial)) {
+            trialStatuses[trial.status] = (trialStatuses[trial.status] ?? 0) + 1;
+            unfinishedTrials.push({ id: trial.id, status: trial.status });
             if (rubrics.length) {
                 score.unfinished = (score.unfinished ?? 0) + 1;
             }
@@ -131,10 +154,13 @@ export function scoreTrials(cases, baseline, trials, receipts, quick) {
                     { reviewId: trial.id, rubrics: targets, findings: trial.findings });
             } catch (error) {
                 unjudgedTrials.push({ id: trial.id, reason: error.message });
+                unfinishedTrials.push({ id: trial.id, status: "unjudged" });
+                trialStatuses.unjudged = (trialStatuses.unjudged ?? 0) + 1;
                 score.unjudged = (score.unjudged ?? 0) + 1;
                 continue;
             }
         }
+        trialStatuses[trial.status] = (trialStatuses[trial.status] ?? 0) + 1;
         if (rubrics.length) {
             if (matches.every(positions => positions.length)) {
                 score.caught++;
@@ -167,10 +193,11 @@ export function scoreTrials(cases, baseline, trials, receipts, quick) {
         .map(trial => trial.caseId));
     const mustNotRaisePassed = controls.filter(score => score.kind === "must-not-raise")
         .every(score => score.forbidden === 0 && !score.unjudged && !incompleteControls.has(score.id));
-    const controlsComplete = incompleteControls.size === 0;
+    const controlsComplete = incompleteControls.size === 0 && controls.every(score => !score.unjudged);
     const mustFindComplete = [...scores.values()].every(score => score.kind !== "must-find" || (!score.unfinished && !score.unjudged));
     const anchorErrors = [...scores.values()].reduce((sum, score) => sum + score.anchorErrors, 0);
-    const result = { groups, controlFindings, newControlFindings, mustNotRaisePassed, controlsComplete, mustFindComplete, unjudgedTrials, anchorErrors };
+    const result = { groups, controlFindings, newControlFindings, mustNotRaisePassed, controlsComplete, mustFindComplete,
+        trialStatuses, plannedTrials: trials.length, unfinishedTrials, unjudgedTrials, anchorErrors };
     if (quick) {
         const catches = [...scores.values()].filter(score => score.caught > 0).length;
         const historicallyComplete = controls.filter(score => complete(baseline.controls[score.id]));
@@ -183,10 +210,9 @@ export function scoreTrials(cases, baseline, trials, receipts, quick) {
             id: score.id, baselineStatus: baseline.controls[score.id]?.status ?? "missing",
             statuses: score.statuses, findings: score.findings,
         }));
-        result.quickGate = { catches, controlLimit, pairedFindings, unpairedControls,
-            passed: catches >= 6 && pairedFindings <= controlLimit && pairedCoverageComplete &&
-                mustNotRaisePassed && unjudgedTrials.length === 0,
-            noNewControlFindings: pairedCoverageComplete && unjudgedTrials.length === 0 && newControlFindings.length === 0 };
+        result.quickGate = { catches, controlLimit, pairedFindings, unpairedControls, advisory: true,
+            passed: catches >= 6 && pairedFindings <= controlLimit && unfinishedTrials.length === 0 && mustNotRaisePassed,
+            noNewControlFindings: pairedCoverageComplete && controlsComplete && newControlFindings.length === 0 };
     }
     return result;
 }

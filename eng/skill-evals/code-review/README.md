@@ -53,7 +53,9 @@ Before the CLI starts, hosted `/review` restores `.github` and the root
 `AGENTS.md` from the base snapshot or removes them if absent from the base.
 The eval does not stage that snapshot: it disables automatic custom
 instructions and reads case-specific instructions explicitly from the frozen
-Git revisions.
+Git revisions. It measures `SKILL.md` under the current caller prompt, not
+the effect of loaded repository guidance (`copilot-instructions.md`,
+`AGENTS.md`, or other skills).
 
 Select explicit case IDs to check the setup or score a fresh batch. Each
 selected case gets one trial:
@@ -97,7 +99,8 @@ blocked, incomplete, malformed, missing, or invalid results. These count as
 neither confirmed misses nor clean control results. A failed trial does not
 erase the rest of the run. Collect even if `review` exits nonzero.
 An inline finding must point to an added or context line in a RIGHT-side hunk
-of the frozen diff. Collection treats invalid line anchors on changed paths
+of the frozen diff. The hosted prompt forbids unchanged lines, but this eval
+accepts right-side context lines. Collection treats invalid line anchors on changed paths
 as summary-only. It drops inline findings on paths outside the diff before
 judging. Both count toward `anchorErrors` on affected trials. Existing
 summary-only findings do not count as anchor errors.
@@ -115,9 +118,11 @@ trials with missing receipts. Missing usage records do not discard judge
 matches. The total judge usage is reported as not recorded.
 `score` is free. It uses `trials.json` and saved judge receipts to write
 `summary.json` and print new control finding text. The summary includes the
-anchor error count for each case and for the run. Scoring does not need the
-checkouts.
-An unfinished or unjudged must-find case does not establish a loss.
+anchor error count for each case and for the run, final status counts across
+the planned trials, and the total malformed attempts, including retries.
+Scoring does not need the checkouts.
+Blocked, incomplete, malformed, missing, failed, and unjudged trials are
+unfinished. They count as neither misses nor clean control results.
 Collection, judging, and scoring
 use the prepared review profile, so you can replay saved output after the
 hosted workflow changes. Keep the same corpus and baseline. Use a new
@@ -133,9 +138,12 @@ review costs have not been measured.
 from [`baseline.json`](baseline.json) and all 11 controls, one trial each.
 The suggested threshold is at least six catches, no forbidden claim, and no more than one
 ordinary finding above Run A on controls that completed in both runs. With
-all comparable controls complete, that limit is three. An unfinished
-candidate review for a historically completed control leaves the check unmet;
-it does not count as clean. Run A was blocked on `case-05`, so the runner
+all comparable controls complete, that limit is three. After the initial
+judge pass, `retry` makes one new review attempt for each unfinished trial
+and judges the replacement when needed. It spends credits and leaves
+completed trials alone. The summary reports how many trials had a retry and
+how many completed on retry. The quick check remains unmet unless all
+planned trials are complete. Run A was blocked on `case-05`, so the runner
 reports it separately and excludes it from both compared totals. The rule
 shipping bar is stricter: no new control findings. Read any unpaired control
 findings before shipping; compare them to the frozen source.
@@ -148,8 +156,12 @@ node "$runner" prepare "$scratch/quick" --quick
 node "$runner" review "$scratch/quick"
 node "$runner" collect "$scratch/quick"
 node "$runner" judge "$scratch/quick"
+node "$runner" retry "$scratch/quick"
 node "$runner" score "$scratch/quick"
 ```
+
+Continue to `collect` or `retry` if `review` or `judge` exits nonzero. A
+failed or interrupted retry stays unfinished and is not retried again.
 
 **Full:** Use for a model or review-method change and once a quarter with the
 fresh batch. Skip the quarterly full run if the skill, model, CLI and review
