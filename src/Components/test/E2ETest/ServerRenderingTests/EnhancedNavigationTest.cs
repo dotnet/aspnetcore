@@ -129,8 +129,10 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
         }
     }
 
-    [Fact]
-    public void GetFormNetworkFailureWithFragmentFallsBackToFullPageLoad()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GetFormNetworkFailureWithUrlRewriteFallsBackToFullPageLoad(bool rewriteQuery)
     {
         var (id, state) = StartNetworkFailureScenario();
         try
@@ -138,23 +140,36 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
             var originalDocument = Browser.Exists(By.TagName("html"));
             // WebDriver cannot register a Blazor event listener directly.
             ((IJavaScriptExecutor)Browser).ExecuteScript("""
+                const rewriteQuery = arguments[0];
                 const button = document.getElementById('failed-get-form');
                 button.formAction = button.form.action + '#destination';
                 const listener = () => {
                     Blazor.removeEventListener('enhancednavigationend', listener);
                     const url = new URL(location.href);
-                    url.hash = 'updated-destination';
+                    if (rewriteQuery) {
+                        url.searchParams.set('canonical', 'true');
+                    } else {
+                        url.hash = 'updated-destination';
+                    }
                     history.replaceState(history.state, '', url);
                 };
                 Blazor.addEventListener('enhancednavigationend', listener);
-                """);
+                """, rewriteQuery);
             Browser.Exists(By.Id("failed-get-form")).Click();
             WaitForNetworkFailureRequest(state);
             state.Release();
 
             Browser.Equal(2, () => state.FullPageRequests);
             Browser.Equal("hello & world", () => Browser.Exists(By.Id("received-value")).Text);
-            Assert.EndsWith("#updated-destination", Browser.Url);
+            if (rewriteQuery)
+            {
+                Assert.Contains("canonical=true", Browser.Url);
+                Assert.EndsWith("#destination", Browser.Url);
+            }
+            else
+            {
+                Assert.EndsWith("#updated-destination", Browser.Url);
+            }
             Assert.Throws<StaleElementReferenceException>(() => originalDocument.GetDomProperty("tagName"));
         }
         finally
@@ -247,6 +262,56 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
         {
             state.Release();
             NetworkFailures.Remove(id);
+        }
+    }
+
+    [Fact]
+    public void TruncatedEnhancedPostDoesNotActivateNewRoots()
+    {
+        Navigate($"{ServerPathBase}/streaming-interactivity");
+
+        var redirectUrl = new Uri(new Uri(Browser.Url), Browser.Exists(By.Id("add-server-counter-prerendered-link")).GetDomAttribute("href")).AbsoluteUri;
+        var failureId = Guid.NewGuid().ToString("N");
+        redirectUrl = redirectUrl.Replace("ShouldStream=False", "ShouldStream=True", StringComparison.Ordinal);
+        redirectUrl += $"&AbortNavigationFailureId={failureId}";
+        try
+        {
+            var javascript = (IJavaScriptExecutor)Browser;
+            javascript.ExecuteScript("""
+                window.truncatedPostFailure = { ended: false, errors: 0 };
+                Blazor.addEventListener('enhancednavigationend', () => window.truncatedPostFailure.ended = true);
+                const originalConsoleError = console.error;
+                window.restoreTruncatedPostConsole = () => console.error = originalConsoleError;
+                console.error = (...args) => {
+                    window.truncatedPostFailure.errors++;
+                    originalConsoleError(...args);
+                };
+                const form = document.createElement('form');
+                form.action = new URL('nav/truncated-post', document.baseURI);
+                form.method = 'post';
+                form.dataset.enhance = '';
+                const redirect = document.createElement('input');
+                redirect.name = 'redirectUrl';
+                redirect.value = arguments[0];
+                const submit = document.createElement('button');
+                submit.id = 'truncated-post-submit';
+                form.append(redirect, submit);
+                document.body.appendChild(form);
+                """, redirectUrl);
+
+            Browser.Exists(By.Id("truncated-post-submit")).Click();
+            Browser.Equal("False", () => Browser.Exists(By.Id("is-interactive-0")).Text);
+
+            NetworkFailures.Get(failureId).Release();
+            Browser.Equal(true, () => javascript.ExecuteScript("return window.truncatedPostFailure.ended;"));
+            Browser.Equal(1L, () => (long)javascript.ExecuteScript("return window.truncatedPostFailure.errors;"));
+            Assert.Equal("False", Browser.Exists(By.Id("is-interactive-0")).Text);
+        }
+        finally
+        {
+            ((IJavaScriptExecutor)Browser).ExecuteScript("window.restoreTruncatedPostConsole?.();");
+            NetworkFailures.Get(failureId).Release();
+            NetworkFailures.Remove(failureId);
         }
     }
 

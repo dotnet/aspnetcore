@@ -39,6 +39,7 @@ const acceptHeader = 'text/html; blazor-enhanced-nav=on';
 let currentEnhancedNavigationAbortController: AbortController | null;
 let navigationEnhancementCallbacks: NavigationEnhancementCallbacks;
 let performingEnhancedPageLoad: boolean;
+let rootComponentActivationAllowed = true;
 
 // This gets initialized to the current URL when we load.
 // After that, it gets updated every time we successfully complete a navigation.
@@ -49,11 +50,15 @@ export interface NavigationEnhancementCallbacks {
   beforeDomUpdate: (source: Node) => void;
   isDomPreservationDisabled: () => boolean;
   documentUpdated: () => void;
-  enhancedNavigationCompleted: () => void;
+  enhancedNavigationCompleted: (allowRootComponentActivation: boolean) => void;
 }
 
 export function isPageLoading() {
   return performingEnhancedPageLoad || document.readyState === 'loading';
+}
+
+export function isRootComponentActivationAllowed() {
+  return rootComponentActivationAllowed;
 }
 
 export function hasNeverStartedAnyEnhancedPageLoad() {
@@ -216,6 +221,7 @@ function onDocumentSubmit(event: SubmitEvent) {
 
 export async function performEnhancedPageLoad(internalDestinationHref: string, interceptedLink: boolean, fetchOptions?: RequestInit, treatAsRedirectionFromMethod?: 'get' | 'post', changeUrl = true, suppressErrorIfSuperseded = false) {
   performingEnhancedPageLoad = true;
+  rootComponentActivationAllowed = false;
 
   // First, stop any preceding enhanced page load
   currentEnhancedNavigationAbortController?.abort();
@@ -407,7 +413,8 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
     }
 
     performingEnhancedPageLoad = false;
-    navigationEnhancementCallbacks.enhancedNavigationCompleted();
+    rootComponentActivationAllowed = true;
+    navigationEnhancementCallbacks.enhancedNavigationCompleted(true);
 
     // For non-GET requests, the destination has to be the same URL you're already on, or result in a redirection
     // (post/redirect/get). You're not allowed to POST to a different URL without redirecting, because then back/forwards
@@ -435,7 +442,7 @@ function handleEnhancedNavigationFailure(ex: unknown, internalDestinationHref: s
     window.addEventListener('beforeunload', onBeforeUnload);
     // Keep new roots inactive while the incomplete document is awaiting replacement.
     try {
-      navigationEnhancementCallbacks.enhancedNavigationCompleted();
+      navigationEnhancementCallbacks.enhancedNavigationCompleted(false);
     } finally {
       // Give native navigation scheduled by an enhancednavigationend listener a chance to start.
       let retryScheduled = false;
@@ -446,11 +453,9 @@ function handleEnhancedNavigationFailure(ex: unknown, internalDestinationHref: s
         retryScheduled = true;
         cancelAnimationFrame(animationFrameId);
         window.removeEventListener('beforeunload', onBeforeUnload);
-        if (!nativeNavigationStarted && currentEnhancedNavigationAbortController === abortController && !abortController.signal.aborted && location.href.split('#')[0] === locationBeforeCompletion.split('#')[0]) {
+        if (!nativeNavigationStarted && currentEnhancedNavigationAbortController === abortController && !abortController.signal.aborted) {
           if (changeUrl && location.href !== locationBeforeCompletion) {
-            const destination = new URL(internalDestinationHref);
-            destination.hash = location.hash;
-            internalDestinationHref = destination.href;
+            internalDestinationHref = location.href;
           }
 
           if (shouldAppendHistoryEntry && location.href !== internalDestinationHref) {
@@ -469,7 +474,7 @@ function handleEnhancedNavigationFailure(ex: unknown, internalDestinationHref: s
   if (currentEnhancedNavigationAbortController === abortController) {
     performingEnhancedPageLoad = false;
     try {
-      navigationEnhancementCallbacks.enhancedNavigationCompleted();
+      navigationEnhancementCallbacks.enhancedNavigationCompleted(false);
     } catch {
       // A completion listener must not replace the original failure.
       throw ex;
