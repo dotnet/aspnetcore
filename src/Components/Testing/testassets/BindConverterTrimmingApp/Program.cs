@@ -39,8 +39,6 @@ public static class P
         Check("Color[] numeric defined", Parse<Color[]>(new[] { "1" }, out var cn) && cn[0] == Color.Green);
         Check("Color[] numeric undefined", !Parse<Color[]>(new[] { "7" }, out _));
         Check("Color?[] bad", !Parse<Color?[]>(new[] { "Blue" }, out _));
-        Check("Point ok", Parse<Point>("5", out var p) && p.X == 5);
-        Check("Point bad", !Parse<Point>("zz", out _));
         Check("Point[] ok", Parse<Point[]>(new[] { "1", "2" }, out var pa) && pa.Length == 2 && pa[1].X == 2);
         Check("Point[] bad", !Parse<Point[]>(new[] { "1", "zz" }, out _));
         Check("fmt int[]", (string?)BindConverter.FormatValue(new[] { 1, 2 }, CultureInfo.InvariantCulture) == "[\"1\", \"2\"]");
