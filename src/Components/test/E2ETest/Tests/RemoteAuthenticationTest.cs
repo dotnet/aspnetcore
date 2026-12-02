@@ -35,6 +35,21 @@ public class RemoteAuthenticationTest :
     }
 
     [Fact]
+    public void LoginCallback_OffersNavigationToApplicationBase()
+    {
+        Navigate("/subdir/authentication/login-callback");
+
+        var recoveryLink = Browser.Exists(By.LinkText("return to the application"));
+        var applicationBaseUri = new Uri(_serverFixture.RootUri, "/subdir/").AbsoluteUri;
+        Browser.Equal(applicationBaseUri, () => recoveryLink.GetDomProperty("href"));
+        Browser.Equal(new Uri(_serverFixture.RootUri, "/subdir/authentication/login-callback").AbsoluteUri, () => Browser.Url);
+
+        recoveryLink.Click();
+
+        Browser.Equal(applicationBaseUri, () => Browser.Url);
+    }
+
+    [Fact]
     public void NavigateToLogin_PreservesExtraQueryParams()
     {
         // If the preservedExtraQueryParams passed to NavigateToLogin by RedirectToLogin gets trimmed,

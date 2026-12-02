@@ -438,6 +438,15 @@ public partial class RemoteAuthenticatorViewCore<[DynamicallyAccessedMembers(Jso
         builder.OpenElement(0, "p");
         builder.AddContent(1, "Completing login...");
         builder.CloseElement();
+
+        builder.OpenElement(2, "p");
+        builder.AddContent(3, "If this page does not continue, ");
+        builder.OpenElement(4, "a");
+        builder.AddAttribute(5, "href", "");
+        builder.AddContent(6, "return to the application");
+        builder.CloseElement();
+        builder.AddContent(7, ".");
+        builder.CloseElement();
     }
 
     private static RenderFragment DefaultLogInFailedFragment(string? message)
