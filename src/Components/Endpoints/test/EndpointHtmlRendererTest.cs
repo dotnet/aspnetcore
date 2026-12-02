@@ -171,6 +171,79 @@ public class EndpointHtmlRendererTest
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task CacheView_AsyncParentReturnsToOriginalKeyBeforeHtmlEmission_PersistsCapturedContent(bool varyBy)
+    {
+        var services = CreateDefaultServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<ICacheViewStore, MemoryCacheViewStore>();
+        services.AddScoped<CacheViewService>();
+        services.AddScoped<EndpointHtmlRenderer>(sp => GetEndpointHtmlRenderer(sp));
+        services.AddCascadingValue(sp => sp.GetRequiredService<EndpointHtmlRenderer>().HttpContext);
+        services.AddScoped<NavigationManager, HttpNavigationManager>();
+        services.AddScoped<ComponentStatePersistenceManager>();
+        services.AddScoped(sp => sp.GetRequiredService<ComponentStatePersistenceManager>().State);
+        await using var provider = services.BuildServiceProvider();
+
+        async Task<string> RenderRequestAsync(string marker)
+        {
+            await using var scope = provider.CreateAsyncScope();
+            var requestRenderer = scope.ServiceProvider.GetRequiredService<EndpointHtmlRenderer>();
+            var context = GetHttpContext(new DefaultHttpContext { RequestServices = scope.ServiceProvider });
+            context.Request.Method = HttpMethods.Get;
+            var firstRender = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var middleRender = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var changeKey = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var finishInitialization = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            CacheView cacheView = null;
+            var parameters = ParameterView.FromDictionary(new Dictionary<string, object>
+            {
+                [nameof(RoundTripCacheViewParent.Marker)] = marker,
+                [nameof(RoundTripCacheViewParent.UseVaryBy)] = varyBy,
+                [nameof(RoundTripCacheViewParent.FirstRender)] = firstRender,
+                [nameof(RoundTripCacheViewParent.MiddleRender)] = middleRender,
+                [nameof(RoundTripCacheViewParent.ChangeKey)] = changeKey.Task,
+                [nameof(RoundTripCacheViewParent.FinishInitialization)] = finishInitialization.Task,
+                [nameof(RoundTripCacheViewParent.CaptureReference)] = (Action<CacheView>)(view => cacheView = view),
+            });
+
+            var rendering = requestRenderer.Dispatcher.InvokeAsync(async () => await requestRenderer.PrerenderComponentAsync(
+                context, typeof(RoundTripCacheViewParent), null, parameters));
+            await firstRender.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var originalKey = await requestRenderer.Dispatcher.InvokeAsync(() => cacheView.RenderState.Key);
+            await requestRenderer.Dispatcher.InvokeAsync(() => changeKey.SetResult());
+            await middleRender.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await requestRenderer.Dispatcher.InvokeAsync(async () =>
+            {
+                Assert.NotEqual(originalKey, cacheView.RenderState.Key);
+                var duplicate = new CacheView
+                {
+                    CacheKey = varyBy ? null : "A",
+                    VaryBy = varyBy ? "A" : null,
+                    TreePositionKeyFactory = () => cacheView.TreePositionKey,
+                };
+                var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+                    () => scope.ServiceProvider.GetRequiredService<CacheViewService>().PrepareAsync(duplicate, context));
+                Assert.Contains("distinct cache key", exception.Message);
+                finishInitialization.SetResult();
+            });
+            var result = await rendering.WaitAsync(TimeSpan.FromSeconds(10));
+            var writer = new StringWriter();
+            await requestRenderer.Dispatcher.InvokeAsync(() =>
+            {
+                Assert.Equal(originalKey, cacheView.RenderState.Key);
+                result.WriteTo(writer, HtmlEncoder.Default);
+            });
+
+            return writer.ToString();
+        }
+
+        Assert.Equal("<p>final-marker</p>", await RenderRequestAsync("final-marker"));
+        Assert.Equal("<p>final-marker</p>", await RenderRequestAsync("must-not-render"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public Task CacheView_AbandonedCapture_RendersWaitingRequestFresh(bool varyBy)
         => AssertAbandonedCaptureAsync(varyBy, abortWaiter: false);
 
@@ -276,6 +349,50 @@ public class EndpointHtmlRendererTest
         }
 
         public void Dispose() { }
+    }
+
+    private sealed class RoundTripCacheViewParent : ComponentBase
+    {
+        private int _stage;
+
+        [Parameter] public string Marker { get; set; }
+        [Parameter] public bool UseVaryBy { get; set; }
+        [Parameter] public TaskCompletionSource FirstRender { get; set; }
+        [Parameter] public TaskCompletionSource MiddleRender { get; set; }
+        [Parameter] public Task ChangeKey { get; set; }
+        [Parameter] public Task FinishInitialization { get; set; }
+        [Parameter] public Action<CacheView> CaptureReference { get; set; }
+
+        protected override async Task OnInitializedAsync()
+        {
+            await ChangeKey;
+            _stage = 1;
+            StateHasChanged();
+            await FinishInitialization;
+            _stage = 2;
+        }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<CacheView>(0);
+            builder.AddComponentParameter(1, UseVaryBy ? nameof(CacheView.VaryBy) : nameof(CacheView.CacheKey), _stage == 1 ? "B" : "A");
+            builder.AddComponentParameter(2, nameof(CacheView.ChildContent), (RenderFragment)(content =>
+            {
+                content.OpenElement(0, "p");
+                content.AddContent(1, _stage == 2 ? Marker : "initializing");
+                content.CloseElement();
+            }));
+            builder.AddComponentReferenceCapture(3, instance => CaptureReference((CacheView)instance));
+            builder.CloseComponent();
+            if (_stage == 0)
+            {
+                FirstRender.TrySetResult();
+            }
+            else if (_stage == 1)
+            {
+                MiddleRender.TrySetResult();
+            }
+        }
     }
 
     private sealed class AsyncCacheViewParent : ComponentBase
