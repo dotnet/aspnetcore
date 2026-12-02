@@ -3,8 +3,8 @@
 This public corpus is a **manual regression check** for `/review` and its upgrades.
 It is separate from the `eval.vally.yaml` smoke test. Losing catches or adding
 control findings warrants investigation. A higher score on known cases is
-weak evidence of improvement. Use the quick check as proposed practice, not
-as a merge requirement. Watch production `/review` for a sharp drop.
+weak evidence of improvement. This runner reports results, not a merge verdict.
+Set comparison thresholds only after collecting a baseline with this setup.
 
 Only a quarterly fresh batch measures quality. Harvest 10 to 15 new bug cases
 from merged PRs where `/review` had not run when the maintainer commented.
@@ -41,10 +41,11 @@ export COPILOT_SDK_DEFAULT_CONNECTION=stdio
 
 Provide Copilot authentication through the environment (`COPILOT_GITHUB_TOKEN`
 or `GH_TOKEN`). Reviewer and judge sessions use isolated CLI homes; do not
-copy account credentials into a run directory. The runner takes its analysis
-instructions, model, CLI pin, and per-trial timeout from the hosted `/review`
-workflow. The offline executor does not enforce the hosted turn cap and
-rejects changes to that setting until the difference is reviewed. Both use a
+copy account credentials into a run directory. The analysis instructions live
+in [`caller-prompt.md`](caller-prompt.md). The runner reads only the model
+setting, CLI pin, and per-trial timeout from the hosted `/review` workflow.
+The offline executor does not enforce the hosted turn cap. Edits to the hosted
+prompt do not change the offline prompt. Both use a
 checkout pinned to the PR head and compare the pinned
 merge base to that head. The eval loads the trusted review skill explicitly and
 uses a read-only Git tool instead of unrestricted shell access. It does not
@@ -70,8 +71,9 @@ node "$runner" score "$scratch/sample"
 
 `prepare` does not use a model. It retrieves any missing pinned commits from
 the public repository, checks the recorded merge bases, and creates a detached
-worktree per case. The worktrees share a scratch Git object store backed by
-the original clone, which must stay available for the run. `REVIEW_OBJECT_STORE`
+worktree per case. The worktrees share a scratch Git object store. Preparation
+keeps refs to all three pins per case and copies their snapshots into the
+scratch store. The donor is not needed after preparation. `REVIEW_OBJECT_STORE`
 can point to a trusted local Git directory or bare object store with the pins
 already available. With a reduced cache, the runner uses the recorded merge
 base rather than recomputing it from incomplete history. Preparation fails if
@@ -82,7 +84,7 @@ The pinned base tips are comparison inputs, not a claim that each was the
 actual base tip at the time of the historical review.
 
 `review` is the paid Vally stage. It runs against each prepared checkout in
-place. The model receives the trusted skill and the adapted hosted prompt, not
+place. The model receives the trusted skill and the committed caller prompt, not
 the corpus manifest or rubrics. The Git tool can show the pinned diff, list
 changed paths, and list directory entries or read and search tracked files at
 the head, base tip, or merge base. Reads return source line numbers. Reads,
@@ -104,8 +106,6 @@ accepts right-side context lines. Collection treats invalid line anchors on chan
 as summary-only. It drops inline findings on paths outside the diff before
 judging. Both count toward `anchorErrors` on affected trials. Existing
 summary-only findings do not count as anchor errors.
-If the native and Vally reviewer usage amounts differ, collection records a
-warning and keeps the Vally amount.
 
 `judge` is paid only when findings need semantic matching. The version 1 judge
 sees only one review's findings and the corresponding rubrics, not the
@@ -113,70 +113,27 @@ source or case ID. Only publishable entries in `newFindings` can count as
 catches. Unresolved candidates do not count because `/review` never posts them.
 The judge measures catches, not precision: it cannot tell whether
 an unmatched finding is valid, wrong, or noise.
-If a judge trial fails, rerun `judge` on the run directory to retry only
-trials with missing receipts, including any collected quick retries.
-Missing usage records do not discard judge matches. The total judge usage
-is reported as not recorded.
+If a judge trial fails, rerun `judge` on the same directory to fill missing
+receipts. If a review fails, prepare a new run for the affected case IDs.
+Recorded reviewer and judge usage are reported separately. Missing usage
+does not invalidate a review or receipt, but makes the cost total partial.
 `score` is free. It uses `trials.json` and saved judge receipts to write
-`summary.json` and print new control finding text. The summary includes the
-anchor error count for each case and for the run, final status counts across
-the planned trials, and the total malformed attempts, including retries.
-The separate `malformedGate` counts final trial outcomes. It fails at two
-malformed trials out of 18 for quick, after any retries, or four out of 80
-for full. It reports an advisory verdict and does not change the exit status.
-Even below this limit, the quick check still requires every trial to complete.
-Scoring does not need the checkouts.
+`summary.json`. It prints the number of completed and planned trials,
+unfinished trial IDs and reasons, catches by case, and control finding text.
+The summary also records status counts and anchor errors. Missing usable
+judge receipts make `score` exit nonzero. Scoring does not need the checkouts.
 Blocked, incomplete, malformed, missing, failed, and unjudged trials are
 unfinished. They count as neither misses nor clean control results.
 Collection, judging, and scoring
-use the prepared review profile, so you can replay saved output after the
-hosted workflow changes. Keep the same corpus and baseline. Use a new
-directory only for a new paid review.
+use the prepared review profile, so you can replay saved output after hosted
+settings change. Use the harness revision that prepared the run.
 
-## When to run each tier
+## Run the full corpus
 
-Historical runs used about 26 credits per review. That suggests about 470
-credits for the quick tier and 2,100 for the full tier, but checkout-based
-review costs have not been measured.
-
-**Quick:** Use for a rule edit or CLI bump. Run the seven always-caught cases
-from [`baseline.json`](baseline.json) and all 11 controls, one trial each.
-The suggested threshold is at least six catches, no forbidden claim, and no more than one
-ordinary finding above Run A on controls that completed in both runs. With
-all comparable controls complete, that limit is three. After collection,
-`retry` makes one new attempt for each review with status `blocked`,
-`incomplete`, `malformed`, `missing`, or `error`. It spends credits and
-judges the replacement when needed.
-A missing judge receipt does not trigger a new review. The summary reports
-how many trials had a retry and how many completed on retry. The quick check remains unmet unless all
-planned trials are complete. Run A was blocked on `case-05`, so the runner
-reports it separately and excludes it from both compared totals. The rule
-shipping bar is stricter: no new control findings. Read any unpaired control
-findings before shipping; compare them to the frozen source.
-Run A used CLI 1.0.80 and code-only inputs. It is a historical reference, not
-a baseline for comparing changes to the current checkout-based reviewer. The
-quick check is advisory and does not set the score command's exit status.
-
-```bash
-node "$runner" prepare "$scratch/quick" --quick
-node "$runner" review "$scratch/quick"
-node "$runner" collect "$scratch/quick"
-node "$runner" judge "$scratch/quick"
-node "$runner" retry "$scratch/quick"
-node "$runner" score "$scratch/quick"
-```
-
-Collect even if `review` exits nonzero. Rerun `judge` for missing judge
-receipts, not `retry`. A failed or interrupted review retry stays unfinished
-and is not retried again.
-
-**Full:** Use for a model or review-method change and once a quarter with the
-fresh batch. Skip the quarterly full run if the skill, model, CLI and review
-method are unchanged since the last full run; still run the fresh batch.
-Run the 23 scored cases three times each and the 11 controls once each.
-The two cases marked `excluded` stay in the corpus for the record; neither
-tier nor a direct case selection runs them. Use a disk with room for the
-worktrees, not a RAM-backed `/tmp`.
+Use the full corpus before changing the skill, model, CLI, or review method.
+It runs the 23 must-find cases three times each and the 11 controls once each.
+Neither full nor explicit selection runs the two excluded cases. Use a disk
+with room for the worktrees and the retained Git snapshots.
 
 ```bash
 node "$runner" prepare "$scratch/full" --full
@@ -186,19 +143,13 @@ node "$runner" judge "$scratch/full"
 node "$runner" score "$scratch/full"
 ```
 
-For full runs, `score` prints an advisory completeness verdict and per-status
-counts before the malformed-trial check. The same results are in
-`summary.json` as `fullCompleteness` and `trialStatuses`. Use the run as a
-baseline only if all planned trials are complete, including required judgments.
-Meeting the malformed-trial limit does not make an incomplete run usable.
-The verdict does not change the exit status. Missing usable judge receipts
-still make `score` exit nonzero.
+Use a full run as a baseline only if all 80 trials and required judgments
+complete. Record the skill hash and prepared review profile for comparisons.
+The quick tier and comparison thresholds will come from a new baseline.
 
-A previously always-caught case is lost if it is caught in one or zero of
-three trials. One or two cases lower is noise on its own. Replay only the
-dropped case (`prepare <new-run-dir> --replay <case-id>`) before calling it a
-regression. Record the skill hash, reviewer settings, and CLI pin for upgrade
-comparisons.
+Historical Run A caught 7 of 23 cases in all three trials, 6 in some trials,
+and 10 in none. The 10 completed controls produced two findings. One control
+was blocked. Run A used different inputs and is not a comparison baseline.
 
 ## Tune from production misses
 
@@ -219,9 +170,10 @@ raised again.
    commit in `fixCommit` and verify that it addresses the same
    mechanism and material effect. Record the effect in the catch rubric.
    For a wrong claim, record it in `mustNotRaise` and verify from frozen
-   source why it is wrong. A match in any trial fails the case. Other
+   source why it is wrong. The score reports a match as a forbidden finding. Other
    findings on that case count as control findings.
 3. Check that the rule fixes its triggering cases and adds no new adjudicated
-   control findings. Use the quick check to guide the decision.
-4. Cap the skill at 15 rules. To test removing a rule, delete it and replay
-   its own cases. If they still pass, keep it out.
+   control findings. Use repeat trials on the same pinned cases to investigate
+   a drop before calling it a regression.
+4. Cap the skill at 15 rules. To test removing a rule, delete it and run its
+   own cases again. If they still pass, keep it out.

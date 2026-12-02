@@ -24,7 +24,7 @@ export function trialsInPlan(groups, trials) {
     return result;
 }
 
-export function reviewGroups(cases, baseline, selection) {
+export function reviewGroups(cases, selection) {
     const active = cases.filter(item => !item.excluded);
     const controls = active.filter(item => !item.rubrics.length).map(item => item.id);
     if (selection.length === 1 && selection[0] === "--full") {
@@ -33,19 +33,8 @@ export function reviewGroups(cases, baseline, selection) {
             { name: "code-review-controls", runs: 1, ids: controls },
         ];
     }
-    if (selection.length === 1 && selection[0] === "--quick") {
-        const always = active.filter(item => item.rubrics.length && baseline.catches[item.id] === baseline.mustFindTrials)
-            .map(item => item.id);
-        assert.equal(always.length, 7, "Expected seven Run A always-caught cases");
-        return [{ name: "code-review-quick", runs: 1, ids: [...always, ...controls] }];
-    }
-    if (selection[0] === "--replay") {
-        assert.ok(selection.length === 2 && active.some(item => item.id === selection[1] && item.rubrics.length),
-            "Replay requires one active must-find case");
-        return [{ name: "code-review-replay", runs: 3, ids: [selection[1]] }];
-    }
     assert.ok(selection.length >= 1 && selection.length <= 20 && new Set(selection).size === selection.length,
-        "Select up to 20 distinct case IDs, or explicitly opt in with --quick or --full");
+        "Select up to 20 distinct case IDs, or explicitly opt in with --full");
     for (const id of selection) {
         assert.ok(active.some(item => item.id === id), `Unknown or excluded case: ${id}`);
     }
@@ -111,18 +100,15 @@ function parseFindings(json, status) {
     return findings;
 }
 
-export function rubricsFor(item, baseline) {
-    if (item.rubrics.length) {
-        return item.rubrics;
-    }
-    return [...(baseline.controls[item.id]?.findings ?? []), ...(item.mustNotRaise ? [item.mustNotRaise] : [])];
+export function rubricsFor(item) {
+    return item.mustNotRaise ? [item.mustNotRaise] : item.rubrics;
 }
 
-export function scoreTrials(cases, baseline, trials, receipts, quick) {
+export function scoreTrials(cases, trials, receipts) {
     const byId = new Map(cases.filter(item => !item.excluded).map(item => [item.id, item]));
     const matchesById = new Map(receipts.map(receipt => [receipt.id, receipt]));
     const scores = new Map();
-    const newControlFindings = [];
+    const controlDetails = [];
     const unjudgedTrials = [];
     const unfinishedTrials = [];
     const trialStatuses = {};
@@ -131,20 +117,16 @@ export function scoreTrials(cases, baseline, trials, receipts, quick) {
         assert.ok(item, `Unknown or excluded case: ${trial.caseId}`);
         const { id, label, rubrics, mustNotRaise } = item;
         const score = scores.get(id) ?? { id, label, kind: rubrics.length ? "must-find" : mustNotRaise ? "must-not-raise" : "control",
-            trials: 0, statuses: {}, anchorErrors: 0, ...(rubrics.length ? { caught: 0 } : { findings: 0, forbidden: 0 }) };
+            planned: 0, completed: 0, anchorErrors: 0, ...(rubrics.length ? { caught: 0 } : { findings: 0, forbidden: 0 }) };
         scores.set(id, score);
-        score.trials++;
+        score.planned++;
         score.anchorErrors += trial.anchorErrors ?? 0;
-        score.statuses[trial.status] = (score.statuses[trial.status] ?? 0) + 1;
         if (!complete(trial)) {
             trialStatuses[trial.status] = (trialStatuses[trial.status] ?? 0) + 1;
-            unfinishedTrials.push({ id: trial.id, status: trial.status });
-            if (rubrics.length) {
-                score.unfinished = (score.unfinished ?? 0) + 1;
-            }
+            unfinishedTrials.push({ id: trial.id, status: trial.status, reason: trial.reason });
             continue;
         }
-        const targets = rubricsFor(item, baseline);
+        const targets = rubricsFor(item);
         let matches = targets.map(() => []);
         if (trial.findings.length && targets.length) {
             const receipt = matchesById.get(trial.id);
@@ -154,12 +136,12 @@ export function scoreTrials(cases, baseline, trials, receipts, quick) {
                     { reviewId: trial.id, rubrics: targets, findings: trial.findings });
             } catch (error) {
                 unjudgedTrials.push({ id: trial.id, reason: error.message });
-                unfinishedTrials.push({ id: trial.id, status: "unjudged" });
+                unfinishedTrials.push({ id: trial.id, status: "unjudged", reason: error.message });
                 trialStatuses.unjudged = (trialStatuses.unjudged ?? 0) + 1;
-                score.unjudged = (score.unjudged ?? 0) + 1;
                 continue;
             }
         }
+        score.completed++;
         trialStatuses[trial.status] = (trialStatuses[trial.status] ?? 0) + 1;
         if (rubrics.length) {
             if (matches.every(positions => positions.length)) {
@@ -167,54 +149,23 @@ export function scoreTrials(cases, baseline, trials, receipts, quick) {
             }
             continue;
         }
-        const forbidden = new Set(mustNotRaise ? matches.at(-1) : []);
-        const known = new Set((mustNotRaise ? matches.slice(0, -1) : matches).flat());
+        const forbidden = new Set(mustNotRaise ? matches[0] : []);
         score.forbidden += forbidden.size;
         trial.findings.forEach((finding, index) => {
-            if (!forbidden.has(index + 1)) {
+            const isForbidden = forbidden.has(index + 1);
+            if (!isForbidden) {
                 score.findings++;
             }
-            if (!known.has(index + 1) || forbidden.has(index + 1)) {
-                newControlFindings.push({ id, trial: trial.id, ...finding });
-            }
+            controlDetails.push({ id, trial: trial.id, ...finding, forbidden: isForbidden });
         });
-    }
-    for (const score of scores.values()) {
-        if (score.kind === "must-find" && score.trials === 3 && !score.unjudged && !score.unfinished) {
-            score.bucket = score.caught === 3 ? "always" : score.caught ? "sometimes" : "never";
-            score.lost = baseline.catches[score.id] === baseline.mustFindTrials && score.caught <= 1;
-        }
     }
     const groups = Object.fromEntries(["fresh batch", "added for a rule"].map(label =>
         [label, [...scores.values()].filter(score => score.label === label)]));
     const controls = [...scores.values()].filter(score => score.kind !== "must-find");
     const controlFindings = controls.reduce((sum, score) => sum + score.findings, 0);
-    const incompleteControls = new Set(trials.filter(trial => !byId.get(trial.caseId).rubrics.length && !complete(trial))
-        .map(trial => trial.caseId));
-    const mustNotRaisePassed = controls.filter(score => score.kind === "must-not-raise")
-        .every(score => score.forbidden === 0 && !score.unjudged && !incompleteControls.has(score.id));
-    const controlsComplete = incompleteControls.size === 0 && controls.every(score => !score.unjudged);
-    const mustFindComplete = [...scores.values()].every(score => score.kind !== "must-find" || (!score.unfinished && !score.unjudged));
     const anchorErrors = [...scores.values()].reduce((sum, score) => sum + score.anchorErrors, 0);
-    const result = { groups, controlFindings, newControlFindings, mustNotRaisePassed, controlsComplete, mustFindComplete,
-        trialStatuses, plannedTrials: trials.length, unfinishedTrials, unjudgedTrials, anchorErrors };
-    if (quick) {
-        const catches = [...scores.values()].filter(score => score.caught > 0).length;
-        const historicallyComplete = controls.filter(score => complete(baseline.controls[score.id]));
-        const paired = historicallyComplete.filter(score => !incompleteControls.has(score.id) && !score.unjudged);
-        const pairedIds = new Set(paired.map(score => score.id));
-        const pairedFindings = paired.reduce((sum, score) => sum + score.findings, 0);
-        const controlLimit = paired.reduce((sum, score) => sum + baseline.controls[score.id].findings.length, 1);
-        const pairedCoverageComplete = paired.length === historicallyComplete.length;
-        const unpairedControls = controls.filter(score => !pairedIds.has(score.id)).map(score => ({
-            id: score.id, baselineStatus: baseline.controls[score.id]?.status ?? "missing",
-            statuses: score.statuses, findings: score.findings,
-        }));
-        result.quickGate = { catches, controlLimit, pairedFindings, unpairedControls, advisory: true,
-            passed: catches >= 6 && pairedFindings <= controlLimit && unfinishedTrials.length === 0 && mustNotRaisePassed,
-            noNewControlFindings: pairedCoverageComplete && controlsComplete && newControlFindings.length === 0 };
-    }
-    return result;
+    return { groups, controlFindings, controlDetails, trialStatuses, plannedTrials: trials.length,
+        completedTrials: trials.length - unfinishedTrials.length, unfinishedTrials, unjudgedTrials, anchorErrors };
 }
 
 export function auditReview(events, cliVersion, reviewTools) {
@@ -229,10 +180,6 @@ export function auditReview(events, cliVersion, reviewTools) {
     assert.equal(skills[0].arguments.skill, "code-review");
     assert.ok(events.some(event => event.type === "tool.execution_complete" &&
         event.data.toolCallId === skills[0].toolCallId && event.data.success === true), "Skill did not load");
-    const usage = events.filter(event => ["session.usage_checkpoint", "session.shutdown"].includes(event.type))
-        .map(event => event.data.totalNanoAiu).filter(Number.isSafeInteger);
-    assert.ok(usage.length, "Missing native reviewer usage");
-    return usage.at(-1);
 }
 
 export function parseMatches(response, packet) {

@@ -51,10 +51,7 @@ export function collectTrials(groups, lines, audit, checkAnchors = trial => tria
             if (["blocked", "incomplete", "malformed"].includes(parsed.status)) {
                 return { ...trial, nanoAiu, ...parsed };
             }
-            const warning = audit(row, group, index);
-            if (warning) {
-                warnings.push(warning);
-            }
+            audit(row, group, index);
             const result = { ...trial, nanoAiu, ...parsed };
             return parsed.status === "findings" ? checkAnchors(result) : result;
         } catch (error) {

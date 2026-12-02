@@ -9,7 +9,7 @@ const prompt = readFileSync(new URL("./rubric-matcher.txt", import.meta.url), "u
 const sha = value => createHash("sha256").update(value).digest("hex");
 const jsonLines = path => readFileSync(path, "utf8").split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
 
-export async function judge(runDir, cases, baseline, { model, cliVersion }) {
+export async function judge(runDir, cases, { model, cliVersion }) {
     const { trials, cliVersion: reviewedCli, model: reviewedModel } = JSON.parse(readFileSync(join(runDir, "trials.json"), "utf8"));
     assert.ok(model && model === reviewedModel && cliVersion === reviewedCli, "Match the recorded reviewer model and CLI");
     const byId = new Map(cases.filter(item => !item.excluded).map(item => [item.id, item]));
@@ -26,7 +26,7 @@ export async function judge(runDir, cases, baseline, { model, cliVersion }) {
         for (const trial of trials) {
             const item = byId.get(trial.caseId);
             assert.ok(item, `Unknown or excluded case: ${trial.caseId}`);
-            const rubrics = rubricsFor(item, baseline);
+            const rubrics = rubricsFor(item);
             if (!complete(trial) || !trial.findings.length || !rubrics.length || judged.has(trial.id)) {
                 continue;
             }
@@ -73,8 +73,8 @@ export async function judge(runDir, cases, baseline, { model, cliVersion }) {
         }
     }
 
-    const charges = new Map();
     const sessions = new Set(receipts.map(receipt => receipt.sessionId));
+    const recorded = new Map();
     for (const entry of readdirSync(home, { recursive: true, withFileTypes: true })) {
         if (entry.name !== "events.jsonl" || !entry.isFile()) {
             continue;
@@ -86,16 +86,12 @@ export async function judge(runDir, cases, baseline, { model, cliVersion }) {
         if (start) {
             sessions.add(start.data.sessionId);
             if (usage.length) {
-                charges.set(start.data.sessionId, usage.at(-1));
+                recorded.set(start.data.sessionId, usage.at(-1));
             }
         }
     }
-    const missingCharges = [...sessions].filter(id => !charges.has(id));
-    if (missingCharges.length) {
-        console.error(`Missing native billing receipts for ${missingCharges.length} judge session(s); total usage not recorded`);
-    }
-    const judgeNanoAiu = missingCharges.length ? null : [...charges.values()].reduce((sum, charge) => sum + charge, 0);
-    writeFileSync(join(runDir, "judgments.json"), `${JSON.stringify({ receipts, judgeNanoAiu, unjudged }, null, 2)}\n`);
-    console.log(`Judged ${receipts.length} trials; ${unjudged.length} unjudged. Judge usage: ${judgeNanoAiu === null ? "not recorded" : `${judgeNanoAiu / 1e9} AI credits`}`);
+    const usage = { nanoAiu: [...recorded.values()].reduce((sum, charge) => sum + charge, 0), missing: sessions.size - recorded.size };
+    writeFileSync(join(runDir, "judgments.json"), `${JSON.stringify({ receipts, usage, unjudged }, null, 2)}\n`);
+    console.log(`Judged ${receipts.length} trials; ${unjudged.length} unjudged`);
     return unjudged.length;
 }

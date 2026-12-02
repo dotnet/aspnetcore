@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const publicRepo = "https://github.com/dotnet/aspnetcore.git";
@@ -56,9 +56,21 @@ export function prepareCheckout(cache, directory, item, { fetchMissing }) {
     if (fetchMissing) {
         assert.equal(git(cache, "merge-base", "--all", head, baseTip).trim(), mergeBase, "Frozen merge base changed");
     }
+    for (const pin of new Set([head, baseTip, mergeBase])) {
+        git(cache, "update-ref", `refs/review-pins/${pin}`, pin);
+    }
     mkdirSync(directory);
     git(cache, "worktree", "add", "--quiet", "--detach", directory, head);
     verifyCheckout(directory, item);
+}
+
+export function sealObjectCache(cache) {
+    // Retain the pinned snapshots, not the full ancestry borrowed from the donor.
+    const boundaries = git(cache, "for-each-ref", "--format=%(objectname)", "refs/review-pins");
+    assert.ok(boundaries.trim(), "Cannot retain an empty review object cache");
+    writeFileSync(join(cache, "shallow"), boundaries);
+    git(cache, "-c", "repack.writeBitmaps=false", "repack", "-a");
+    rmSync(join(cache, "objects", "info", "alternates"));
 }
 
 function splitLines(text) {

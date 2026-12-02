@@ -7,12 +7,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { collectTrials } from "./collection.mjs";
-import { createObjectCache, prepareCheckout, readCheckout, rightSideRanges, verifyCheckout } from "./checkout.mjs";
-import { auditReview, parseMatches, parseReview, plannedTrials, reviewGroups, rubricsFor, scoreTrials, validateCohort } from "./results.mjs";
+import { createObjectCache, prepareCheckout, readCheckout, rightSideRanges, sealObjectCache, verifyCheckout } from "./checkout.mjs";
+import { auditReview, parseMatches, parseReview, plannedTrials, reviewGroups, scoreTrials, validateCohort } from "./results.mjs";
 import { reviewProfile, reviewSpec } from "./workflow.mjs";
 
 const cases = JSON.parse(readFileSync(new URL("./cases.json", import.meta.url), "utf8"));
-const baseline = JSON.parse(readFileSync(new URL("./baseline.json", import.meta.url), "utf8"));
 const finding = { path: "src/Example.cs", line: 42, severity: "medium", confidence: "verified", claim: "A distinct claim", body: "The complete supporting text." };
 const payload = findings => JSON.stringify({
     path: "single-reviewer", newFindings: findings, existingFeedbackCoverage: [], unresolved: [],
@@ -20,7 +19,7 @@ const payload = findings => JSON.stringify({
 const workflow = readFileSync(new URL("../../../.github/workflows/pull-request-review.md", import.meta.url), "utf8")
     .replaceAll("\r\n", "\n");
 
-test("offline review preserves the hosted analysis and adapts Git, feedback and publication", () => {
+test("offline review uses the committed prompt and only the hosted runtime settings", () => {
     const profile = reviewProfile(workflow);
     const [item] = cases;
     const spec = reviewSpec({ name: "test", runs: 1 }, item, profile);
@@ -36,20 +35,11 @@ test("offline review preserves the hosted analysis and adapts Git, feedback and 
     assert.equal(disallowed.test("review_git"), false);
     assert.equal(disallowed.test("skill"), false);
     assert.equal(disallowed.test("bash"), true);
-    const shared = [
-        ["Review the pull request with:", 'skill(skill="code-review")'],
-        ["First line: exactly", "Omit candidates that evidence disproves from both the final JSON and all PR output."],
-    ];
-    for (const [first, last] of shared) {
-        const start = workflow.indexOf(first);
-        const end = workflow.indexOf(last, start);
-        assert.ok(start >= 0 && end > start);
-        assert.ok(prompt.includes(workflow.slice(start, end + last.length)));
-    }
+    const runtimeSettings = /^model: .+$|^timeout-minutes: .+$|^engine:\n  id: copilot\n(?:  #[^\n]*\n)*  version: ".+"$/gm;
+    assert.deepEqual(reviewProfile(workflow.match(runtimeSettings).join("\n")), profile);
+    assert.equal(prompt, readFileSync(new URL("./caller-prompt.md", import.meta.url), "utf8").replaceAll("\r\n", "\n").trimEnd());
     assert.match(prompt, /Use `review_git` to diff the frozen merge base and head/);
     assert.doesNotMatch(prompt, /Use the GitHub tools|All GitHub-visible output|safeoutputs-|\$\{\{/);
-    assert.throws(() => reviewProfile(workflow.replace("  bash: true", "  bash: false")),
-        /offline tool boundary/);
 });
 
 test("the shared eval lockfile pins the same CLI as /review", () => {
@@ -75,47 +65,23 @@ test("changing the hosted review step timeout changes the eval timeout and plan 
     assert.throws(() => reviewProfile(workflow.replace(setting, "")), /timeout/i);
 });
 
-test("offline adaptation rejects edits inside the discarded hosted prompt blocks", () => {
-    const heading = "## Invoke the skill and read the pull request";
-    const changes = [
-        ["Read target-base contracts", "Additional hosted Git guidance.\nRead target-base contracts"],
-        ["\nUse the GitHub tools", "\nAn added hosted paragraph.\n\nUse the GitHub tools"],
-        ["and conversation comments.", "and conversation comments. Additional feedback guidance."],
-        [heading, `${heading}\n\n${heading}`],
-    ];
-    for (const [before, after] of changes) {
-        assert.ok(workflow.includes(before));
-        assert.throws(() => reviewProfile(workflow.replace(before, after)), /hosted review/i);
-    }
-});
-
-test("the eval detects changes to the hosted turn limit it cannot enforce", () => {
-    const changed = workflow.replace("\nmax-turns: 150\n", "\nmax-turns: 120\n");
-    assert.throws(() => reviewProfile(changed), /hosted review turn limit/i);
-});
-
-test("the Run A cohort keeps both exclusions out of every tier", () => {
+test("the full and explicit case selections enforce corpus exclusions", () => {
     validateCohort(cases);
     assert.throws(() => validateCohort([...cases, cases[0]]));
     assert.throws(() => validateCohort([{ ...cases[0], label: undefined }, ...cases.slice(1)]), /Invalid label/);
-    const [quickGroup] = reviewGroups(cases, baseline, ["--quick"]);
-    assert.equal(quickGroup.runs, 1);
-    const [mustFind, controls] = reviewGroups(cases, baseline, ["--full"]);
-    assert.deepEqual(quickGroup.ids, ["case-01", "case-03", "case-07", "case-09", "case-20", "case-21", "case-34", ...controls.ids]);
+    const [mustFind, controls] = reviewGroups(cases, ["--full"]);
     assert.equal(mustFind.runs, 3);
     assert.equal(controls.runs, 1);
-    assert.deepEqual(mustFind.ids.filter(id => id in baseline.catches), Object.keys(baseline.catches));
-    assert.deepEqual(controls.ids.filter(id => id in baseline.controls), Object.keys(baseline.controls));
+    assert.equal(mustFind.ids.length, 23);
+    assert.equal(controls.ids.length, 11);
     assert.deepEqual(cases.filter(item => item.excluded).map(item => item.id), ["case-25", "case-27"]);
-    for (const id of Object.keys(baseline.excluded)) {
-        assert.ok(!quickGroup.ids.includes(id) && !mustFind.ids.includes(id) && !controls.ids.includes(id));
-        assert.throws(() => reviewGroups(cases, baseline, [id]), /excluded case/);
-        assert.throws(() => reviewGroups(cases, baseline, ["--replay", id]), /active must-find case/);
+    for (const { id } of cases.filter(item => item.excluded)) {
+        assert.ok(!mustFind.ids.includes(id) && !controls.ids.includes(id));
+        assert.throws(() => reviewGroups(cases, [id]), /excluded case/);
     }
-    assert.deepEqual(reviewGroups(cases, baseline, ["--replay", "case-01"])[0].runs, 3);
     const freshBatch = [...mustFind.ids.slice(0, 15), ...controls.ids.slice(0, 5)];
-    assert.deepEqual(reviewGroups(cases, baseline, freshBatch), [{ name: "code-review-sample", runs: 1, ids: freshBatch }]);
-    assert.throws(() => reviewGroups(cases, baseline, []), /explicitly opt in/);
+    assert.deepEqual(reviewGroups(cases, freshBatch), [{ name: "code-review-sample", runs: 1, ids: freshBatch }]);
+    assert.throws(() => reviewGroups(cases, []), /explicitly opt in/);
 });
 
 test("the same PR can have separate cases at different commits", () => {
@@ -180,85 +146,7 @@ test("checkout-based review accepts summary-only findings but requires inline an
     assert.equal(parseReview(`STATUS: FINDINGS\n${payload([unanchored])}`).status, "malformed");
 });
 
-test("quick gate applies both thresholds, names new findings, and rejects an unfinished control", () => {
-    const [{ ids }] = reviewGroups(cases, baseline, ["--quick"]);
-    const trials = ids.map(id => ({ id: `${id}/1`, caseId: id, status: "no-findings", findings: [] }));
-    const receipts = [];
-    function report(id, findings, matches) {
-        const trial = trials.find(row => row.caseId === id);
-        Object.assign(trial, { status: "findings", findings });
-        if (matches) {
-            receipts.push({ id: trial.id, matches });
-        }
-    }
-    for (const id of ids.slice(0, 6)) {
-        const item = cases.find(item => item.id === id);
-        report(id, [finding], rubricsFor(item, baseline).map(() => [1]));
-    }
-    report("case-02", [finding], [[1]]);
-    report("case-17", [finding], [[1]]);
-    report("case-04", [finding]);
-    const score = () => scoreTrials(cases, baseline, trials, receipts, true);
-    const summary = score();
-    assert.deepEqual(summary.quickGate, { catches: 6, controlLimit: 3, pairedFindings: 3, advisory: true, passed: true, noNewControlFindings: false,
-        unpairedControls: [{ id: "case-05", baselineStatus: "blocked", statuses: { "no-findings": 1 }, findings: 0 }] });
-    assert.deepEqual(summary.newControlFindings, [{ id: "case-04", trial: "case-04/1", ...finding }]);
-    report("case-04", [finding, finding]);
-    assert.equal(score().quickGate.passed, false);
-    Object.assign(trials.find(row => row.caseId === "case-04"), { status: "no-findings", findings: [] });
-    assert.equal(score().quickGate.noNewControlFindings, true);
-    Object.assign(trials.find(row => row.caseId === "case-05"), { status: "blocked" });
-    assert.equal(score().quickGate.passed, false);
-    assert.equal(score().quickGate.noNewControlFindings, false);
-    assert.deepEqual(score().groups["fresh batch"].find(item => item.id === "case-05").statuses, { blocked: 1 });
-    report("case-05", [finding, finding, finding, finding]);
-    const unpaired = score();
-    assert.equal(unpaired.controlFindings, 6);
-    assert.equal(unpaired.quickGate.pairedFindings, 2);
-    assert.equal(unpaired.quickGate.passed, true);
-    assert.equal(unpaired.quickGate.noNewControlFindings, false);
-    assert.deepEqual(unpaired.quickGate.unpairedControls, [
-        { id: "case-05", baselineStatus: "blocked", statuses: { findings: 1 }, findings: 4 },
-    ]);
-    assert.deepEqual(unpaired.newControlFindings.map(item => item.id), Array(4).fill("case-05"));
-    const formerlyComplete = trials.find(row => row.caseId === "case-02");
-    Object.assign(formerlyComplete, { status: "incomplete", findings: [] });
-    const incompletePair = score().quickGate;
-    assert.equal(incompletePair.pairedFindings, 1);
-    assert.equal(incompletePair.controlLimit, 2);
-    assert.equal(incompletePair.passed, false);
-    Object.assign(formerlyComplete, { status: "findings", findings: [finding] });
-    Object.assign(trials[0], { status: "incomplete", findings: [] });
-    assert.equal(score().quickGate.catches, 5);
-    assert.equal(score().quickGate.passed, false);
-});
-
-test("the quick check separates a real miss from unfinished must-find trials", () => {
-    const [{ ids }] = reviewGroups(cases, baseline, ["--quick"]);
-    const trials = ids.map(id => ({ id: `${id}/1`, caseId: id, status: "no-findings", findings: [] }));
-    const receipts = [];
-    for (const trial of trials.slice(0, 6)) {
-        Object.assign(trial, { status: "findings", findings: [finding] });
-        const item = cases.find(item => item.id === trial.caseId);
-        receipts.push({ id: trial.id, matches: item.rubrics.map(() => [1]) });
-    }
-    const score = () => scoreTrials(cases, baseline, trials, receipts, true);
-    assert.equal(score().quickGate.passed, true);
-    assert.equal(score().unfinishedTrials.length, 0);
-    for (const status of ["blocked", "incomplete", "malformed", "missing", "unjudged"]) {
-        Object.assign(trials[6], { status: status === "unjudged" ? "findings" : status,
-            findings: status === "unjudged" ? [finding] : [] });
-        const summary = score();
-        assert.equal(summary.quickGate.catches, 6);
-        assert.equal(summary.quickGate.passed, false);
-        assert.equal(summary.mustFindComplete, false);
-        assert.deepEqual(summary.unfinishedTrials, [{ id: trials[6].id, status }]);
-        assert.equal(summary.trialStatuses[status], 1);
-        assert.equal(Object.values(summary.trialStatuses).reduce((sum, count) => sum + count, 0), 18);
-    }
-});
-
-test("scoring separates labels, reports loss after three trials, and gates any forbidden match", () => {
+test("scoring separates catches, unfinished trials, and forbidden claims", () => {
     const mustFind = cases.find(item => item.id === "case-01");
     const control = { id: "case-99", label: "added for a rule", rubrics: [], mustNotRaise: "A forbidden claim" };
     const trials = [
@@ -273,32 +161,20 @@ test("scoring separates labels, reports loss after three trials, and gates any f
         { id: "case-99/1", matches: [[]] },
         { id: "case-99/2", matches: [[2]] },
     ];
-    const score = results => scoreTrials([mustFind, control], baseline, trials, results, false);
+    const score = results => scoreTrials([mustFind, control], trials, results);
     const summary = score(receipts);
-    assert.deepEqual(summary.groups["fresh batch"].map(item => [item.caught, item.lost]), [[1, true]]);
-    assert.equal(summary.mustFindComplete, true);
+    assert.deepEqual(summary.groups["fresh batch"].map(item => [item.caught, item.completed]), [[1, 3]]);
     assert.deepEqual(summary.groups["added for a rule"].map(item => [item.findings, item.forbidden]), [[2, 1]]);
-    assert.equal(summary.mustNotRaisePassed, false);
     assert.equal(summary.controlFindings, 2);
-    assert.equal(summary.newControlFindings.length, 3);
+    assert.deepEqual(summary.controlDetails.map(item => item.forbidden), [false, false, true]);
     const partial = score(receipts.slice(1));
     assert.deepEqual(partial.unjudgedTrials, [{ id: "case-01/1", reason: "Missing judge receipt" }]);
-    assert.equal(partial.groups["fresh batch"][0].lost, undefined);
-    assert.equal(partial.mustFindComplete, false);
+    assert.deepEqual(partial.groups["fresh batch"].map(item => [item.caught, item.completed, item.planned]), [[0, 2, 3]]);
     assert.equal(partial.controlFindings, 2);
-    const unfinishedControl = { ...trials[3], status: "incomplete", findings: [] };
-    assert.equal(scoreTrials([control], baseline, [unfinishedControl], [], false).mustNotRaisePassed, false);
-});
-
-test("unfinished must-find trials cannot establish a loss", () => {
-    const item = cases.find(entry => entry.id === "case-01");
-    const trials = ["error", "blocked", "malformed"].map((status, i) => ({
-        id: `${item.id}/${i + 1}`, caseId: item.id, status, findings: [],
-    }));
-    const summary = scoreTrials([item], baseline, trials, [], false);
-    const [score] = summary.groups["fresh batch"];
-    assert.deepEqual([score.bucket, score.lost], [undefined, undefined]);
-    assert.equal(summary.mustFindComplete, false);
+    const unfinishedControl = { ...trials[3], status: "incomplete", findings: [], reason: "Interrupted" };
+    const unfinished = scoreTrials([control], [unfinishedControl], []);
+    assert.equal(unfinished.groups["added for a rule"][0].completed, 0);
+    assert.deepEqual(unfinished.unfinishedTrials, [{ id: "case-99/1", status: "incomplete", reason: "Interrupted" }]);
 });
 
 function gitFixture(t, { withDirectories = false, baseFiles = {}, extraFiles = {} } = {}) {
@@ -352,6 +228,21 @@ test("the prepared checkout reads the head, target base, and merge base independ
     assert.equal(readCheckout(directory, pins, { operation: "search", query: "target base", revision: "baseTip" }).trim(), "example.txt:1:target base tip");
     assert.throws(() => readCheckout(directory, pins, { operation: "read", path: "../outside" }), /repository-relative/);
     assert.throws(() => verifyCheckout(directory, { ...pins, head: pins.baseTip }), /Checkout HEAD differs/);
+});
+
+test("the prepared cache retains all three pins after Git cleanup", t => {
+    const { root, donor, pins } = gitFixture(t);
+    const directory = join(root, "workspace");
+    const cache = createObjectCache(root, donor);
+    const git = (...args) => execFileSync("git", ["--git-dir", cache, ...args], { encoding: "utf8" }).trim();
+    prepareCheckout(cache, directory, pins, { fetchMissing: false });
+    sealObjectCache(cache);
+    renameSync(donor, `${donor}-parked`);
+    git("gc", "--prune=now");
+    const retained = git("for-each-ref", "--format=%(objectname)", "refs/review-pins").split(/\r?\n/);
+    assert.deepEqual(new Set(retained), new Set(Object.values(pins)));
+    verifyCheckout(directory, pins);
+    assert.equal(readCheckout(directory, pins, { operation: "read", path: "example.txt", revision: "baseTip" }).trim(), "1: target base tip");
 });
 
 test("the Git tool pages numbered reads and raw diffs and bounds search output", t => {
@@ -485,8 +376,8 @@ test("collect keeps bad line anchors as summary-only, drops unknown inline paths
     const sha = value => createHash("sha256").update(value).digest("hex");
     const write = (path, data) => writeFileSync(path, `${JSON.stringify(data)}\n`);
     const profile = reviewProfile(workflow);
-    const selection = ["--quick"];
-    const groups = reviewGroups(cases, baseline, selection);
+    const selection = ["case-04", "case-05"];
+    const groups = reviewGroups(cases, selection);
     const [{ name }] = groups;
     const fixtureRepo = join(root, "runner");
     const fixtureHarness = join(fixtureRepo, "eng", "skill-evals", "code-review");
@@ -502,7 +393,7 @@ test("collect keeps bad line anchors as summary-only, drops unknown inline paths
     mkdirSync(join(runDir, "skills", "code-review"), { recursive: true });
     writeFileSync(skill, readFileSync(new URL("../../../.github/skills/code-review/SKILL.md", import.meta.url)));
     write(join(runDir, "plan.json"), { selection, groups, profile, profileHash: sha(JSON.stringify(profile)),
-        corpusHash: sha(hashFile("./cases.json") + hashFile("./baseline.json")), skillSha256: sha(readFileSync(skill)) });
+        corpusHash: hashFile("./cases.json"), skillSha256: sha(readFileSync(skill)) });
 
     const workspacePath = join(runDir, "checkouts", "case-04");
     mkdirSync(join(runDir, "checkouts"));
@@ -514,7 +405,6 @@ test("collect keeps bad line anchors as summary-only, drops unknown inline paths
         { type: "session.start", data: { copilotVersion: profile.cliVersion } },
         { type: "tool.execution_start", data: { toolName: "skill", toolCallId: "load", arguments: { skill: "code-review" } } },
         { type: "tool.execution_complete", data: { toolCallId: "load", success: true } },
-        { type: "session.shutdown", data: { totalNanoAiu: 124 } },
     ].map(event => JSON.stringify(event)).join("\n"));
     const inline = { ...finding, path: "./example.txt", line: 1 };
     const windowsPath = { ...finding, path: "tests\\HeadTests.txt", line: 1 };
@@ -540,22 +430,17 @@ test("collect keeps bad line anchors as summary-only, drops unknown inline paths
         assert.equal(result.status, 0, result.stderr);
         if (command === "score") {
             assert.ok(result.stdout.includes(`${finding.claim}\n${finding.body}`));
-            assert.match(result.stdout, /Must-find review coverage is incomplete/);
+            assert.match(result.stdout, /1 of 2 complete/);
         }
     }
     const readSummary = () => JSON.parse(readFileSync(join(runDir, "summary.json"), "utf8"));
     const summary = readSummary();
-    assert.equal(summary.controlsComplete, false);
-    assert.equal(summary.quickGate.passed, false);
-    assert.equal(summary.groups["fresh batch"].length, 18);
-    assert.deepEqual(summary.groups["fresh batch"].filter(item => ["case-04", "case-05"].includes(item.id)).map(item => item.statuses),
-        [{ findings: 1 }, { missing: 1 }]);
+    assert.deepEqual(summary.trialStatuses, { findings: 1, missing: 1 });
     assert.equal(summary.controlFindings, 5);
     assert.equal(summary.anchorErrors, 3);
     assert.equal(summary.groups["fresh batch"].find(item => item.id === "case-04").anchorErrors, 3);
-    assert.equal(summary.reviewNanoAiu, 123);
-    assert.deepEqual(summary.warnings, ["case-04/1: native reviewer usage (124) differs from Vally (123) nano-aiu; retaining Vally usage"]);
-    assert.equal(summary.mustFindComplete, false);
+    assert.deepEqual(summary.reviewUsage, { nanoAiu: 123, missing: 1 });
+    assert.deepEqual(summary.warnings, []);
 
     const planFile = join(runDir, "plan.json");
     const { profile: _, ...planWithoutProfile } = JSON.parse(readFileSync(planFile, "utf8"));
@@ -590,78 +475,6 @@ test("collect keeps bad line anchors as summary-only, drops unknown inline paths
     assert.deepEqual(JSON.parse(readFileSync(trialsFile, "utf8")).trials.find(trial => trial.caseId === "case-04"), {
         id: "case-04/1", caseId: "case-04", nanoAiu: 123, status: "no-findings", findings: [], anchorErrors: 1,
     });
-
-    const initial = JSON.parse(readFileSync(trialsFile, "utf8"));
-    const receipts = [];
-    for (const [index, trial] of initial.trials.entries()) {
-        if (["case-04", "case-05"].includes(trial.caseId)) {
-            continue;
-        }
-        Object.assign(trial, { status: "no-findings" });
-        if (index < 6) {
-            Object.assign(trial, { status: "findings", findings: [summaryOnly] });
-            receipts.push({ id: trial.id, matches: fixtureCases.find(item => item.id === trial.caseId).rubrics.map(() => [1]) });
-        }
-    }
-    write(join(runDir, "judgments.json"), { receipts, judgeNanoAiu: 10 });
-    Object.assign(initial.trials.find(trial => trial.caseId === "case-04"), { status: "malformed", anchorErrors: 0 });
-    Object.assign(initial.trials.find(trial => trial.caseId === "case-05"), { status: "error", reason: "Vally trajectory did not complete" });
-    write(trialsFile, initial);
-    const retry = join(runDir, "retry");
-    mkdirSync(retry);
-    write(join(retry, "cases.json"), ["case-04", "case-05"]);
-    const replacements = { ...initial, warnings: [], trials: [
-        { id: "case-04/1", caseId: "case-04", status: "no-findings", findings: [], nanoAiu: 100 },
-        { id: "case-05/1", caseId: "case-05", status: "blocked", findings: [], nanoAiu: 200 },
-    ] };
-    const scoreRetry = (expectedStatus = 0) => {
-        write(join(retry, "trials.json"), replacements);
-        const replay = spawnSync(process.execPath, [join(fixtureHarness, "run.mjs"), "score", runDir], { encoding: "utf8" });
-        assert.equal(replay.status, expectedStatus, replay.stderr);
-        return replay;
-    };
-    scoreRetry();
-    const retried = readSummary();
-    assert.deepEqual(retried.trialStatuses, { findings: 6, "no-findings": 11, blocked: 1 });
-    assert.equal(retried.malformedTrials, 1);
-    assert.deepEqual(retried.malformedGate, { count: 0, plannedTrials: 18, failureThreshold: 2, passed: true });
-    assert.equal(retried.retriedTrials, 2);
-    assert.equal(retried.retryCompletedTrials, 1);
-    assert.equal(retried.reviewNanoAiu, 423);
-    assert.equal(retried.quickGate.passed, false);
-    replacements.trials[1].status = "no-findings";
-
-    const [remaining, ...readyReceipts] = receipts;
-    write(join(runDir, "judgments.json"), { receipts: readyReceipts, judgeNanoAiu: 10 });
-    scoreRetry(1);
-    assert.deepEqual(readSummary().unfinishedTrials, [{ id: remaining.id, status: "unjudged" }]);
-    assert.equal(readSummary().quickGate.passed, false);
-
-    write(join(retry, "cases.json"), ["case-04", "case-05", remaining.id.split("/")[0]]);
-    assert.match(scoreRetry(1).stderr, /Retry selection must contain distinct cases with failed quick reviews/);
-    write(join(retry, "cases.json"), ["case-04", "case-05"]);
-    writeFileSync(join(runDir, "catch-receipts.jsonl"), receipts.map(receipt => JSON.stringify(receipt)).join("\n") + "\n");
-    write(join(runDir, "judgments.json"), { receipts, judgeNanoAiu: 11 });
-    scoreRetry();
-    assert.equal(readSummary().retryCompletedTrials, 2);
-    assert.equal(readSummary().quickGate.passed, true);
-
-    for (const [tier, planned, threshold] of [["--quick", 18, 2], ["--full", 80, 4]]) {
-        const gateDir = join(root, tier);
-        mkdirSync(gateDir);
-        const groups = reviewGroups(fixtureCases, baseline, [tier]);
-        write(join(gateDir, "plan.json"), { ...planWithoutProfile, groups, selection: [tier], profile });
-        for (const count of [threshold - 1, threshold]) {
-            const trials = plannedTrials(groups).map(({ id, caseId }, index) => ({
-                id, caseId, status: index < count ? "malformed" : "no-findings", findings: [],
-            }));
-            write(join(gateDir, "trials.json"), { ...initial, warnings: [], trials });
-            const replay = spawnSync(process.execPath, [join(fixtureHarness, "run.mjs"), "score", gateDir], { encoding: "utf8" });
-            assert.equal(replay.status, 0, replay.stderr);
-            const { malformedGate } = JSON.parse(readFileSync(join(gateDir, "summary.json"), "utf8"));
-            assert.deepEqual(malformedGate, { count, plannedTrials: planned, failureThreshold: threshold, passed: count < threshold });
-        }
-    }
 });
 
 test("full scoring distinguishes blocked, judged, and unjudged runs", async t => {
@@ -671,20 +484,20 @@ test("full scoring distinguishes blocked, judged, and unjudged runs", async t =>
     const sha = data => createHash("sha256").update(data).digest("hex");
     const hashFile = name => sha(readFileSync(new URL(name, import.meta.url)));
     const selection = ["--full"];
-    const groups = reviewGroups(cases, baseline, selection);
+    const groups = reviewGroups(cases, selection);
     const profile = reviewProfile(workflow);
     write("plan.json", {
         groups, selection, profile, profileHash: sha(JSON.stringify(profile)),
-        corpusHash: sha(hashFile("./cases.json") + hashFile("./baseline.json")),
+        corpusHash: hashFile("./cases.json"),
     });
     const planned = plannedTrials(groups);
     const { id, caseId } = planned[0];
     const matches = cases.find(item => item.id === caseId).rubrics.map(() => [1]);
 
-    for (const [label, reviewStatus, status, unfinished, trialStatuses, receipts, exitCode] of [
-        ["all blocked", "blocked", "incomplete", 80, { blocked: 80 }, [], 0],
-        ["complete with a judge receipt", "no-findings", "complete", 0, { findings: 1, "no-findings": 79 }, [{ id, matches }], 0],
-        ["complete reviews with no judge receipt", "no-findings", "incomplete", 1, { unjudged: 1, "no-findings": 79 }, [], 1],
+    for (const [label, reviewStatus, unfinished, trialStatuses, receipts, exitCode] of [
+        ["all blocked", "blocked", 80, { blocked: 80 }, [], 0],
+        ["complete with a judge receipt", "no-findings", 0, { findings: 1, "no-findings": 79 }, [{ id, matches }], 0],
+        ["complete reviews with no judge receipt", "no-findings", 1, { unjudged: 1, "no-findings": 79 }, [], 1],
     ]) {
         await t.test(label, () => {
             const trials = planned.map(({ id, caseId }) => ({
@@ -694,16 +507,16 @@ test("full scoring distinguishes blocked, judged, and unjudged runs", async t =>
                 Object.assign(trials[0], { status: "findings", findings: [finding] });
             }
             write("trials.json", { trials, model: profile.model, cliVersion: profile.cliVersion, warnings: [] });
-            write("judgments.json", { receipts, judgeNanoAiu: 0 });
+            write("judgments.json", { receipts, usage: { nanoAiu: 0, missing: 0 } });
             const result = spawnSync(process.execPath, [fileURLToPath(new URL("./run.mjs", import.meta.url)), "score", root],
                 { encoding: "utf8" });
             assert.equal(result.status, exitCode, result.stderr);
             const summary = JSON.parse(readFileSync(join(root, "summary.json"), "utf8"));
-            assert.deepEqual(summary.fullCompleteness, { status, plannedTrials: 80, unfinished, advisory: true });
+            assert.equal(summary.completedTrials, 80 - unfinished);
+            assert.equal(summary.plannedTrials, 80);
             assert.deepEqual(summary.trialStatuses, trialStatuses);
-            assert.equal(summary.malformedGate.passed, true);
-            const counts = Object.entries(trialStatuses).map(([name, count]) => `${name}: ${count}`).join(", ");
-            assert.ok(result.stdout.includes(`Advisory full completeness: ${status} (${unfinished}/80 unfinished; ${counts})\nMalformed-trial check:`));
+            assert.equal(summary.unfinishedTrials.length, unfinished);
+            assert.match(result.stdout, new RegExp(`${80 - unfinished} of 80 complete`));
         });
     }
 });
@@ -712,14 +525,13 @@ test("a reviewer must load the skill successfully and use only read tools", () =
     const start = { type: "session.start", data: { copilotVersion: "1.2.3" } };
     const load = { type: "tool.execution_start", data: { toolName: "skill", toolCallId: "skill-call", arguments: { skill: "code-review" } } };
     const done = { type: "tool.execution_complete", data: { toolCallId: "skill-call", success: true } };
-    const usage = { type: "session.shutdown", data: { totalNanoAiu: 123 } };
     const tools = ["review_git", "skill"];
-    assert.equal(auditReview([start, load, done, usage], "1.2.3", tools), 123);
+    assert.doesNotThrow(() => auditReview([start, load, done], "1.2.3", tools));
     const read = { type: "tool.execution_start", data: { toolName: "review_git" } };
-    assert.equal(auditReview([start, load, done, read, usage], "1.2.3", tools), 123);
-    assert.throws(() => auditReview([start, load, usage], "1.2.3", tools), /Skill did not load/);
+    assert.doesNotThrow(() => auditReview([start, load, done, read], "1.2.3", tools));
+    assert.throws(() => auditReview([start, load], "1.2.3", tools), /Skill did not load/);
     const unexpected = { type: "tool.execution_start", data: { toolName: "edit" } };
-    assert.throws(() => auditReview([start, load, done, unexpected, usage], "1.2.3", tools), /Unexpected executed tool/);
+    assert.throws(() => auditReview([start, load, done, unexpected], "1.2.3", tools), /Unexpected executed tool/);
 });
 
 test("the catch judge must return valid finding positions for the assigned review", () => {
@@ -776,12 +588,12 @@ test("judge keeps later receipts when a reply is malformed and retries only miss
     })) }));
     const { judge } = await import(pathToFileURL(join(root, "catch-judge.mjs")));
     const read = () => JSON.parse(readFileSync(join(run, "judgments.json"), "utf8"));
-    assert.equal(await judge(run, cases, baseline, profile), 1);
+    assert.equal(await judge(run, cases, profile), 1);
     assert.deepEqual(read().receipts.map(receipt => receipt.id), ["case-03/1"]);
-    assert.equal(read().judgeNanoAiu, 246);
-    assert.equal(await judge(run, cases, baseline, profile), 0);
+    assert.deepEqual(read().usage, { nanoAiu: 246, missing: 0 });
+    assert.equal(await judge(run, cases, profile), 0);
     assert.deepEqual(read().receipts.map(receipt => receipt.id), ["case-03/1", "case-01/1"]);
-    assert.equal(read().judgeNanoAiu, null);
+    assert.deepEqual(read().usage, { nanoAiu: 246, missing: 1 });
     const jsonl = readFileSync(join(run, "catch-receipts.jsonl"), "utf8").trim().split(/\r?\n/);
     assert.equal(jsonl.length, 2);
     const [failure] = readFileSync(join(run, "judge-errors.jsonl"), "utf8").trim().split(/\r?\n/).map(JSON.parse);

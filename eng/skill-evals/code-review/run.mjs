@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createObjectCache, prepareCheckout, rightSideRanges, verifyCheckout } from "./checkout.mjs";
+import { createObjectCache, prepareCheckout, rightSideRanges, sealObjectCache, verifyCheckout } from "./checkout.mjs";
 import { auditReview, complete, reviewGroups, scoreTrials, trialsInPlan, validateCohort } from "./results.mjs";
 import { collectTrials } from "./collection.mjs";
 import { reviewProfile, reviewSpec } from "./workflow.mjs";
@@ -23,9 +23,9 @@ if (command === "cli-version") {
     console.log(currentProfile().cliVersion);
     process.exit(0);
 }
-assert.ok(["prepare", "review", "collect", "judge", "retry", "score"].includes(command) && requestedDir,
-    "Usage: run.mjs cli-version | prepare <new-run-dir> <case-id>... | prepare <new-run-dir> --quick|--full|--replay <case-id> | review|collect|judge|retry|score <run-dir>");
-if (["prepare", "review", "judge", "retry"].includes(command)) {
+assert.ok(["prepare", "review", "collect", "judge", "score"].includes(command) && requestedDir,
+    "Usage: run.mjs cli-version | prepare <new-run-dir> <case-id>... | prepare <new-run-dir> --full | review|collect|judge|score <run-dir>");
+if (["prepare", "review", "judge"].includes(command)) {
     assert.ok(process.platform === "linux" && process.getuid() > 0, "Use Linux or WSL as an unprivileged user");
 }
 const runDir = command === "prepare"
@@ -39,18 +39,16 @@ const skill = join(skillDir, "code-review", "SKILL.md");
 const workspaces = join(runDir, "checkouts");
 const specPath = id => join(specDir, `${id}.vally.yaml`);
 const casePath = join(here, "cases.json");
-const baselinePath = join(here, "baseline.json");
 const cases = load(casePath);
-const baseline = load(baselinePath);
 validateCohort(cases);
 const byId = new Map(cases.map(item => [item.id, item]));
-const corpusHash = createHash("sha256").update(sha(casePath)).update(sha(baselinePath)).digest("hex");
+const corpusHash = sha(casePath);
 
 const plannedCases = groups => groups.flatMap(group => group.ids.map(id => ({ group, item: byId.get(id) })));
 
 function prepare() {
     const profile = currentProfile();
-    const groups = reviewGroups(cases, baseline, selection);
+    const groups = reviewGroups(cases, selection);
     const donor = realpathSync(process.env.REVIEW_OBJECT_STORE || git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"));
     const fetchMissing = !process.env.REVIEW_OBJECT_STORE;
     if (fetchMissing) {
@@ -68,13 +66,14 @@ function prepare() {
         prepareCheckout(cache, join(workspaces, id), item, { fetchMissing });
         save(specPath(id), reviewSpec(group, item, profile));
     }
+    sealObjectCache(cache);
     save(join(runDir, "plan.json"), { groups, selection, profile, profileHash: profileHash(profile), corpusHash, skillSha256: sha(skill) });
 }
 
-function review(plan, profile, attemptDir = runDir) {
+function review(plan, profile) {
     const tools = process.env.VALLY_TOOLS;
     assert.ok(tools && process.env.COPILOT_CLI_PATH, "Set VALLY_TOOLS and COPILOT_CLI_PATH");
-    const output = join(attemptDir, "reviews");
+    const output = join(runDir, "reviews");
     assert.equal(sha(skill), plan.skillSha256, "Prepared skill changed");
     const selected = plannedCases(plan.groups);
     for (const { group, item } of selected) {
@@ -88,7 +87,7 @@ function review(plan, profile, attemptDir = runDir) {
         const result = spawnSync(join(tools, "node_modules/.bin/vally"), ["eval", "-e", specPath(id),
             "--executor-plugin", join(here, "readonly-executor.mjs"), "--backend", "local", "--workers", "1",
             "--max-retries", "0", "--in-place", "--workspace", join(workspaces, id), "--output-dir", caseOutput],
-            { cwd: specDir, env: { ...process.env, COPILOT_HOME: join(attemptDir, "review-home"), REVIEW_SKILL_DIR: skillDir }, stdio: "inherit" });
+            { cwd: specDir, env: { ...process.env, COPILOT_HOME: join(runDir, "review-home"), REVIEW_SKILL_DIR: skillDir }, stdio: "inherit" });
         if (result.error) {
             throw result.error;
         }
@@ -134,9 +133,9 @@ function checkAnchors(trial) {
     return anchorErrors ? { ...trial, status: findings.length ? "findings" : "no-findings", findings, anchorErrors } : trial;
 }
 
-function collect(plan, profile, attemptDir = runDir) {
+function collect(plan, profile) {
     const { cliVersion, model, tools: reviewTools } = profile;
-    const output = join(attemptDir, "reviews");
+    const output = join(runDir, "reviews");
     assert.ok(existsSync(output), "No saved reviewer output; run review before collect");
     const resultsByCase = new Map();
     const lines = plannedCases(plan.groups).flatMap(({ item: { id } }) => {
@@ -155,16 +154,10 @@ function collect(plan, profile, attemptDir = runDir) {
         verifyCheckout(join(workspaces, id), byId.get(id));
         assert.equal(sha(skill), plan.skillSha256, "Staged skill differs from the prepared skill");
         const events = jsonLines(join(resultsByCase.get(id), group.name, id, model, String(index), "events.jsonl"));
-        const nanoAiu = auditReview(events, cliVersion, reviewTools);
-        const cost = trajectory.metrics.tokenUsage.cost;
-        assert.equal(cost.unit, "nano-aiu");
-        assert.ok(Number.isSafeInteger(cost.amount), "Invalid Vally usage");
-        if (cost.amount !== nanoAiu) {
-            return `${id}/${index + 1}: native reviewer usage (${nanoAiu}) differs from Vally (${cost.amount}) nano-aiu; retaining Vally usage`;
-        }
+        auditReview(events, cliVersion, reviewTools);
     }, checkAnchors);
     const data = { cliVersion, model, trials, warnings };
-    const path = join(attemptDir, "trials.json");
+    const path = join(runDir, "trials.json");
     if (existsSync(path)) {
         assert.deepEqual(load(path), data, "Saved reviewer data changed; do not score using stale judge receipts");
     } else {
@@ -182,114 +175,45 @@ function collect(plan, profile, attemptDir = runDir) {
     return trials;
 }
 
-function readJudgments(attemptDir) {
-    const path = join(attemptDir, "judgments.json");
-    const partialPath = join(attemptDir, "catch-receipts.jsonl");
+function readJudgments() {
+    const path = join(runDir, "judgments.json");
+    const partialPath = join(runDir, "catch-receipts.jsonl");
     const judgments = existsSync(path) ? load(path) : null;
     const receipts = existsSync(partialPath) ? jsonLines(partialPath) : (judgments?.receipts ?? []);
-    const judgeNanoAiu = judgments?.receipts.length === receipts.length ? judgments.judgeNanoAiu : null;
-    return { receipts, judgeNanoAiu };
-}
-
-const retryDir = join(runDir, "retry");
-const retrySelection = join(retryDir, "cases.json");
-const isQuick = plan => plan.selection[0] === "--quick";
-const retryableCaseIds = trials => trials.filter(trial => !complete(trial)).map(trial => trial.caseId);
-const retryPlan = (plan, ids) => ({ ...plan,
-    groups: plan.groups.map(group => ({ ...group, ids: group.ids.filter(id => ids.has(id)) })) });
-
-function readAttempts(plan) {
-    const { trials: saved, cliVersion, model, warnings } = load(join(runDir, "trials.json"));
-    const initial = trialsInPlan(plan.groups, saved);
-    const first = readJudgments(runDir);
-    if (!existsSync(retrySelection)) {
-        return { trials: initial, attempts: initial, cliVersion, model, warnings, ...first, retriedTrials: 0 };
-    }
-
-    assert.ok(isQuick(plan), "Only quick trials can be retried");
-    const selected = load(retrySelection);
-    const ids = new Set(selected);
-    const retryable = new Set(retryableCaseIds(initial));
-    assert.ok(ids.size && ids.size === selected.length && [...ids].every(id => retryable.has(id)),
-        "Retry selection must contain distinct cases with failed quick reviews");
-    const groups = retryPlan(plan, ids).groups;
-    const path = join(retryDir, "trials.json");
-    const retry = existsSync(path) ? load(path) : { trials: [], warnings: [] };
-    const second = readJudgments(retryDir);
-    const replacements = trialsInPlan(groups, retry.trials);
-    const byId = new Map(replacements.map(trial => [trial.id, trial]));
-    return {
-        trials: initial.map(trial => byId.get(trial.id) ?? trial),
-        attempts: [...initial, ...replacements], cliVersion, model, warnings: [...warnings, ...retry.warnings],
-        receipts: [...first.receipts.filter(receipt => !byId.has(receipt.id)), ...second.receipts],
-        judgeNanoAiu: [first, second].some(attempt => attempt.judgeNanoAiu === null) ? null : first.judgeNanoAiu + second.judgeNanoAiu,
-        retriedTrials: replacements.length, retryIds: new Set(replacements.map(trial => trial.id)),
-    };
-}
-
-async function retryUnfinished(plan, profile) {
-    assert.ok(isQuick(plan), "Only quick trials can be retried");
-    assert.ok(!existsSync(retryDir), "The quick retry was already started; use score to read the saved attempts");
-    const ids = retryableCaseIds(collect(plan, profile));
-    if (!ids.length) {
-        console.log("No quick reviews eligible for retry.");
-        return;
-    }
-    mkdirSync(retryDir, { mode: 0o700 });
-    save(retrySelection, ids);
-    const selected = retryPlan(plan, new Set(ids));
-    review(selected, profile, retryDir);
-    collect(selected, profile, retryDir);
-    const { judge } = await import("./catch-judge.mjs");
-    if (await judge(retryDir, cases, baseline, profile)) {
-        process.exitCode = 1;
-    }
+    const usage = judgments?.receipts.length === receipts.length ? judgments.usage : null;
+    return { receipts, usage };
 }
 
 function score(plan) {
-    const { trials, attempts, cliVersion, model, warnings, receipts, judgeNanoAiu, retriedTrials, retryIds } = readAttempts(plan);
-    const metrics = scoreTrials(cases, baseline, trials, receipts, isQuick(plan));
-    const reviewNanoAiu = attempts.reduce((sum, trial) => sum + (trial.nanoAiu ?? 0), 0);
-    const malformedTrials = attempts.filter(trial => trial.status === "malformed").length;
-    const full = plan.selection[0] === "--full";
-    const failureThreshold = isQuick(plan) ? 2 : full ? 4 : undefined;
-    const count = metrics.trialStatuses.malformed ?? 0;
-    const malformedGate = failureThreshold === undefined ? undefined
-        : { count, plannedTrials: metrics.plannedTrials, failureThreshold, passed: count < failureThreshold };
-    const unfinished = metrics.unfinishedTrials.length;
-    const fullCompleteness = full
-        ? { status: unfinished ? "incomplete" : "complete", plannedTrials: metrics.plannedTrials, unfinished, advisory: true }
-        : undefined;
-    const retryCompletedTrials = retriedTrials - metrics.unfinishedTrials.filter(trial => retryIds?.has(trial.id)).length;
-    const summary = { model, cliVersion, baseline: baseline.configuration, reviewNanoAiu, judgeNanoAiu, warnings,
-        retriedTrials, retryCompletedTrials, malformedTrials, malformedGate, fullCompleteness, ...metrics };
+    const { trials: saved, cliVersion, model, warnings } = load(join(runDir, "trials.json"));
+    const trials = trialsInPlan(plan.groups, saved);
+    const { receipts, usage: judgeUsage } = readJudgments();
+    const metrics = scoreTrials(cases, trials, receipts);
+    const reviewUsage = {
+        nanoAiu: trials.reduce((sum, trial) => sum + (trial.nanoAiu ?? 0), 0),
+        missing: trials.filter(trial => trial.nanoAiu == null).length,
+    };
+    const summary = { model, cliVersion, warnings, reviewUsage, judgeUsage, ...metrics };
     writeFileSync(join(runDir, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
-    for (const { id, path: file, line, claim, body } of summary.newControlFindings) {
-        console.log(`${id} ${line === undefined ? file : `${file}:${line}`}\n${claim}\n${body}`);
+    const statuses = Object.entries(summary.trialStatuses).map(([status, count]) => `${count} ${status}`).join(", ");
+    console.log(`${summary.completedTrials} of ${summary.plannedTrials} complete (${statuses})`);
+    for (const { id, status, reason } of summary.unfinishedTrials) {
+        console.log(`${id}: ${status}${reason ? `: ${reason}` : ""}`);
     }
-    console.log(`Recorded reviewer usage: ${reviewNanoAiu / 1e9} AI credits; judge usage: ${judgeNanoAiu === null ? "not recorded" : `${judgeNanoAiu / 1e9} AI credits`}`);
-    if (!summary.mustFindComplete) {
-        console.log("Must-find review coverage is incomplete; unfinished cases cannot establish a loss.");
-    }
-    if (fullCompleteness) {
-        const statuses = Object.entries(summary.trialStatuses).map(([status, count]) => `${status}: ${count}`).join(", ");
-        console.log(`Advisory full completeness: ${fullCompleteness.status} (${unfinished}/${fullCompleteness.plannedTrials} unfinished; ${statuses})`);
-    }
-    if (malformedGate) {
-        console.log(`Malformed-trial check: ${malformedGate.passed ? "met" : "not met"} (${count}/${malformedGate.plannedTrials} malformed; fails at ${failureThreshold})`);
-    }
-    if (summary.quickGate) {
-        const { passed, catches, pairedFindings, controlLimit, unpairedControls } = summary.quickGate;
-        console.log(`Advisory quick check: ${passed ? "met" : "not met"} (${catches}/7 catches, ${pairedFindings}/${controlLimit} paired control findings, ${summary.unfinishedTrials.length} unfinished, ${retriedTrials} retried)`);
-        for (const { id, baselineStatus, statuses, findings } of unpairedControls) {
-            const candidate = Object.entries(statuses).map(([status, count]) => `${status}: ${count}`).join(", ");
-            console.log(`Unpaired control ${id}: baseline ${baselineStatus}; candidate ${candidate}; ${findings} ordinary findings (not compared)`);
+    for (const [label, scores] of Object.entries(summary.groups)) {
+        for (const { id, kind, completed, planned, caught, findings, forbidden } of scores) {
+            const result = kind === "must-find" ? `${caught}/${completed} caught (${planned} planned)`
+                : `${findings} findings${kind === "must-not-raise" ? `, ${forbidden} forbidden` : ""} (${completed}/${planned} complete)`;
+            console.log(`${id} [${label}]: ${result}`);
         }
     }
+    for (const { id, path: file, line, claim, body, forbidden } of summary.controlDetails) {
+        console.log(`${id}${forbidden ? " (forbidden)" : ""} ${line === undefined ? file : `${file}:${line}`}\n${claim}\n${body}`);
+    }
+    const cost = usage => usage ? `${usage.nanoAiu / 1e9} AI credits${usage.missing ? ` (${usage.missing} missing)` : ""}` : "not recorded";
+    console.log(`Recorded reviewer usage: ${cost(reviewUsage)}; judge usage: ${cost(judgeUsage)}`);
     if (summary.unjudgedTrials.length) {
         console.error(`${summary.unjudgedTrials.length} trial(s) lack usable judge receipts; see summary.json`);
-    }
-    if (summary.unjudgedTrials.length) {
         process.exitCode = 1;
     }
 }
@@ -300,27 +224,19 @@ if (command === "prepare") {
     assert.equal(selection.length, 0);
     const plan = load(join(runDir, "plan.json"));
     assert.equal(plan.corpusHash, corpusHash, "The corpus changed after preparation; use the original checkout for this run");
-    assert.deepEqual(plan.groups, reviewGroups(cases, baseline, plan.selection), "Prepared trial groups changed");
+    assert.deepEqual(plan.groups, reviewGroups(cases, plan.selection), "Prepared trial groups changed");
     const { profile } = plan;
     assert.ok(profile, "Prepared review profile missing");
     assert.equal(profileHash(profile), plan.profileHash, "Prepared review profile changed");
-    if (command === "review" || command === "retry") {
+    if (command === "review") {
         assert.equal(plan.profileHash, profileHash(currentProfile()), "The /review profile changed after preparation; prepare a new run");
-        if (command === "retry") {
-            await retryUnfinished(plan, profile);
-        } else {
-            review(plan, profile);
-        }
+        review(plan, profile);
     } else if (command === "collect") {
         collect(plan, profile);
     } else if (command === "judge") {
         collect(plan, profile);
         const { judge } = await import("./catch-judge.mjs");
-        let unjudged = await judge(runDir, cases, baseline, profile);
-        if (existsSync(join(retryDir, "trials.json"))) {
-            unjudged += await judge(retryDir, cases, baseline, profile);
-        }
-        if (unjudged) {
+        if (await judge(runDir, cases, profile)) {
             process.exitCode = 1;
         }
     } else {
