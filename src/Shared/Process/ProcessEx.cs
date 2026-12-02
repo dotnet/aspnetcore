@@ -256,7 +256,7 @@ internal sealed class ProcessEx : IDisposable
         if (_process != null && !_process.HasExited)
         {
             _process.Kill(entireProcessTree: true);
-            _process.WaitForExit();
+            _process.WaitForExitStatus();
         }
 
         if (_process != null)
