@@ -146,10 +146,6 @@ internal sealed partial class RemoteNavigationManager : NavigationManager, IHost
             catch (Exception ex)
             when (ex is TaskCanceledException or JSException { InnerException: OperationCanceledException })
             {
-                Log.NavigationStoppedSessionEnded(_logger, uri);
-            }
-            catch (TaskCanceledException ex)
-            {
                 // An interop timeout shouldn't terminate a circuit that may still be live.
                 Log.NavigationTimedOut(_logger, uri, ex);
             }

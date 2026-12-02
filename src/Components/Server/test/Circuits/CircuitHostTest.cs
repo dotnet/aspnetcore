@@ -166,7 +166,7 @@ public class CircuitHostTest
         var navigationLogged = new TaskCompletionSource<WriteContext>(TaskCreationOptions.RunContinuationsAsynchronously);
         sink.MessageLogged += context =>
         {
-            if (context.EventId.Name is "NavigationStoppedSessionEnded" or "NavigationFailed")
+            if (context.EventId.Name is "NavigationStoppedSessionEnded" or "NavigationTimedOut" or "NavigationFailed")
             {
                 navigationLogged.TrySetResult(context);
             }
@@ -196,25 +196,34 @@ public class CircuitHostTest
     }
 
     [Fact]
-    public async Task NavigationTimeout_ReportsUnhandledExceptionWhileCircuitIsActive()
+    public async Task NavigationTimeout_LogsTimeoutWhileCircuitIsActive()
     {
         var sink = new TestSink();
+        var navigationLogged = new TaskCompletionSource<WriteContext>(TaskCreationOptions.RunContinuationsAsynchronously);
+        sink.MessageLogged += context =>
+        {
+            if (context.EventId.Name is "NavigationTimedOut" or "NavigationStoppedSessionEnded" or "NavigationFailed")
+            {
+                navigationLogged.TrySetResult(context);
+            }
+        };
         var invocationSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var (host, navigationManager) = CreateNavigationCircuit(sink, invocationSent);
         await using var circuitHost = host;
-        var unhandledException = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
-        navigationManager.UnhandledException += (_, exception) => unhandledException.TrySetResult(exception);
+        var unhandledExceptions = new List<Exception>();
+        navigationManager.UnhandledException += (_, exception) => unhandledExceptions.Add(exception);
 
         await circuitHost.Renderer.Dispatcher.InvokeAsync(() => navigationManager.NavigateTo("/external", forceLoad: true));
         await invocationSent.Task.DefaultTimeout();
-        var exception = Assert.IsType<JSException>(await unhandledException.Task.DefaultTimeout(TimeSpan.FromSeconds(30)));
+        var log = await navigationLogged.Task.DefaultTimeout(TimeSpan.FromSeconds(30));
+        await circuitHost.Renderer.Dispatcher.InvokeAsync(() => { });
 
         Assert.False(circuitHost.JSRuntime.IsPermanentlyDisconnected);
+        Assert.Equal("NavigationTimedOut", log.EventId.Name);
+        Assert.Equal(LogLevel.Debug, log.LogLevel);
+        var exception = Assert.IsType<JSException>(log.Exception);
         Assert.IsType<TaskCanceledException>(exception.InnerException);
-        var log = Assert.Single(sink.Writes, context => context.EventId.Name == "NavigationFailed");
-        Assert.Equal(LogLevel.Error, log.LogLevel);
-        Assert.Same(exception, log.Exception);
-        Assert.DoesNotContain(sink.Writes, context => context.EventId.Name == "NavigationStoppedSessionEnded");
+        Assert.Empty(unhandledExceptions);
     }
 
     [Fact]
