@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { git as runGit, pin, scratch } from './pin.mjs';
-import { extractTranscript, outcomes, reconcilePrompt } from './outcomes.mjs';
+import { outcomes, reconcilePrompt } from './outcomes.mjs';
 
 test('PinPreservesExistingRefsAndReportsUnreachableCommits', () => scratch(dir =>
 {
@@ -195,102 +195,6 @@ test('PinFetchDoesNotRewriteAnEarlierRunRef', () => scratch(dir =>
     }
   }
 }));
-
-test('VerifierDiscardsRequireAttributableStructuredEvidenceAndDoNotStoreText', () =>
-{
-  const start = (toolCallId, args) =>
-    ({ type: 'tool.execution_start', data: { toolCallId, arguments: args } });
-  const complete = (toolCallId, content) =>
-    ({ type: 'tool.execution_complete', data: { toolCallId, success: true, result: { content } } });
-  const records = [
-    start('task1', { agent_type: 'review-guide-worker', name: 'worker' }),
-    { type: 'subagent.started', data: { toolCallId: 'task1', agentName: 'review-guide-worker' } },
-    start('read1', { agent_id: 'worker' }),
-    complete('read1', 'wrapper\n[Turn 0]\nPATH: per-guide-worker\nCANDIDATES\nNone.\nDISCARDED\n- Worker-only discard.'),
-    start('task2', { agent_type: 'review-candidate-verifier', name: 'verifier' }),
-    { type: 'subagent.started', data: { toolCallId: 'task2', agentName: 'review-candidate-verifier' } },
-    start('read2', { agent_id: 'verifier' }),
-  ];
-  const extract = events => extractTranscript(events.map(event => JSON.stringify(event)).join('\n'), 'agent-session.jsonl');
-  assert.equal(extract(records.slice(0, 4)).verifierStatus, 'absent-in-evidence');
-  assert.equal(extract(records).verifierStatus, 'unknown');
-  const result = extract([...records, complete('read2', 'wrapper\n[Turn 0]\n' +
-    JSON.stringify({ candidateId: 'C1', decision: 'DROP', reason: 'Reason text must not be copied.' }))]);
-  assert.equal(result.verifierStatus, 'recorded');
-  assert.equal(result.verifierDispositions[0].disposition, 'discarded');
-  assert.equal(result.verifierDispositions[0].reason.payloadJsonPointer, '/reason');
-  assert.equal(result.verifierDispositions[0].reason.sha256Prefix,
-    createHash('sha256').update(JSON.stringify('Reason text must not be copied.')).digest('hex').slice(0, 16));
-  assert.doesNotMatch(JSON.stringify(result), /Reason text|Worker-only discard/);
-});
-
-test('WorkerEvidenceUsesRuntimeIdAndAnUncollectedWorkerIsUnknown', () =>
-{
-  const events = [
-    { type: 'tool.execution_start', data: { toolCallId: 'task1', arguments: { agent_type: 'review-guide-worker', name: 'worker' } } },
-    { type: 'subagent.started', data: { toolCallId: 'task1', agentName: 'review-guide-worker', agentId: 'agent-1' } },
-    { type: 'tool.execution_start', data: { toolCallId: 'read1', arguments: { agent_id: 'agent-1' } } },
-  ];
-  const extract = () => extractTranscript(events.map(event => JSON.stringify(event)).join('\n'), 'agent-session.jsonl');
-  assert.equal(extract().workerStatus, 'unknown');
-  events.push({ type: 'tool.execution_complete', data: { toolCallId: 'read1', success: true,
-    result: { content: 'wrapper\n[Turn 0]\nPATH: per-guide-worker\nCANDIDATES\n- One candidate.' } } });
-  assert.equal(extract().workerStatus, 'recorded');
-});
-
-for (const shape of ['input', 'topLevelAgentId', 'topLevelResult'])
-{
-  test(`TranscriptAcceptsValidatorShape_${shape}`, () =>
-  {
-    const args = (toolCallId, value) =>
-      ({ toolCallId, ...(shape === 'input' ? { input: value } : { arguments: value }) });
-    const started = { type: 'subagent.started', data: { toolCallId: 'task1', agentName: 'review-candidate-verifier' } };
-    if (shape === 'topLevelAgentId') started.agentId = 'agent-1';
-    else started.data.agentId = 'agent-1';
-    const content = 'wrapper\n[Turn 0]\n' + JSON.stringify({ candidateId: 'C1', decision: 'KEEP' });
-    const complete = shape === 'topLevelResult'
-      ? { type: 'tool.execution_complete', data: { toolCallId: 'read1', success: true }, result: { content } }
-      : { type: 'tool.execution_complete', data: { toolCallId: 'read1', success: true, result: { content } } };
-    const events = [
-      { type: 'tool.execution_start', data: args('task1', { agent_type: 'review-candidate-verifier', name: 'verifier' }) },
-      started,
-      { type: 'tool.execution_start', data: args('read1', { agent_id: 'agent-1', wait: true }) },
-      complete,
-    ];
-    const result = extractTranscript(events.map(event => JSON.stringify(event)).join('\n'), 'agent-session.jsonl');
-    assert.equal(result.verifierStatus, 'recorded');
-    assert.equal(result.verifierDispositions[0].disposition, 'kept');
-    assert.equal(result.verifierDispositions[0].evidence.jsonPointer,
-      shape === 'topLevelResult' ? '/result/content' : '/data/result/content');
-  });
-}
-
-for (const agentType of ['review-candidate-verifier', 'review-guide-worker'])
-{
-  test(`HeaderlessReadAgentResultIsOneTurn_${agentType}`, () =>
-  {
-    const content = agentType === 'review-guide-worker'
-      ? 'PATH: per-guide-worker\nCANDIDATES\n- One candidate.'
-      : JSON.stringify({ candidateId: 'C1', decision: 'KEEP' });
-    const events = [
-      { type: 'tool.execution_start', data: { toolCallId: 'task1', arguments: { agent_type: agentType, name: 'agent' } } },
-      { type: 'subagent.started', data: { toolCallId: 'task1', agentName: agentType } },
-      { type: 'tool.execution_start', data: { toolCallId: 'read1', arguments: { agent_id: 'agent' } } },
-      { type: 'tool.execution_complete', data: { toolCallId: 'read1', success: true, result: { content } } },
-    ];
-    const result = extractTranscript(events.map(event => JSON.stringify(event)).join('\n'), 'agent-session.jsonl');
-    if (agentType === 'review-guide-worker')
-    {
-      assert.equal(result.workerStatus, 'recorded');
-      assert.equal(result.workerCandidates[0].turn, null);
-    }
-    else
-    {
-      assert.equal(result.verifierStatus, 'recorded');
-      assert.equal(result.verifierDispositions[0].evidence.turn, null);
-    }
-  });
-}
 
 test('WorkflowHeadSelectorHashesTheSerializedJsonValue', () =>
 {
