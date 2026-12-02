@@ -517,6 +517,55 @@ public class WebViewManagerTests
     }
 
     [Fact]
+    public async Task AttachingToNewPage_WhenScopeDisposalIsPending_RejectsHostDispatch()
+    {
+        var rendererException = new InvalidOperationException("Component disposal failed.");
+        var disposalEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseDisposal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var scopedService = new GatedAsyncDisposableService(disposalEntered, releaseDisposal.Task);
+        await using var services = RegisterTestServices()
+            .AddTestBlazorWebView()
+            .AddScoped(_ => scopedService)
+            .BuildServiceProvider();
+        await using var webViewManager = new TestWebViewManager(services, new TestFileProvider());
+        await webViewManager.AddRootComponentAsync(
+            typeof(ComponentWithGatedAsyncDisposableService), "#scoped", ParameterView.Empty);
+        await webViewManager.AddRootComponentAsync(
+            typeof(ComponentWithSynchronousThrowingDisposal), "#throwing",
+            ParameterView.FromDictionary(new Dictionary<string, object>
+            {
+                [nameof(ComponentWithSynchronousThrowingDisposal.DisposalException)] = rendererException,
+            }));
+        webViewManager.ReceiveAttachPageMessage();
+        var context = webViewManager.CurrentPageContext;
+        var attachment = webViewManager.Dispatcher.InvokeAsync(() =>
+            webViewManager.AttachToPageAsync("http://example/", "http://example/reloaded"));
+
+        try
+        {
+            await disposalEntered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.False(attachment.IsCompleted);
+            Assert.False(scopedService.Disposed);
+            Assert.Same(context, webViewManager.CurrentPageContext);
+            var invoked = false;
+
+            var dispatched = await webViewManager.TryDispatchAsync(_ => invoked = true);
+
+            Assert.False(dispatched);
+            Assert.False(invoked);
+        }
+        finally
+        {
+            releaseDisposal.TrySetResult();
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => attachment);
+            Assert.Same(rendererException, exception);
+        }
+
+        Assert.True(scopedService.Disposed);
+        Assert.Null(webViewManager.CurrentPageContext);
+    }
+
+    [Fact]
     public async Task AttachingToNewPage_WhenDisposalFails_DetachesDisposedPage()
     {
         var rendererException = new InvalidOperationException("Component disposal failed.");

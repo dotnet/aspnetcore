@@ -27,6 +27,7 @@ internal sealed class PageContext : IAsyncDisposable
     public WebViewJSRuntime JSRuntime { get; }
     public WebViewRenderer Renderer { get; }
     public IServiceProvider ServiceProvider => _serviceScope.ServiceProvider;
+    public bool IsDisposing { get; private set; }
 
     public PageContext(
         Dispatcher dispatcher,
@@ -54,6 +55,8 @@ internal sealed class PageContext : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        IsDisposing = true;
+
         // Prevent any further JS interop calls during component disposal, similar to
         // how server-side Blazor marks the circuit as permanently disconnected.
         // This ensures JSObjectReference.DisposeAsync() doesn't throw when the page navigates away.

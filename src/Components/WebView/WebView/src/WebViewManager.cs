@@ -193,7 +193,7 @@ public abstract class WebViewManager : IAsyncDisposable
 
         return await capturedCurrentPageContext.Renderer.Dispatcher.InvokeAsync(() =>
         {
-            if (_disposed || capturedCurrentPageContext != _currentPageContext)
+            if (_disposed || capturedCurrentPageContext.IsDisposing || capturedCurrentPageContext != _currentPageContext)
             {
                 // Shutdown or navigation may have made the captured page unavailable before this callback ran.
                 return false;
