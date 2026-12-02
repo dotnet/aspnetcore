@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { collectTrials } from "./collection.mjs";
 import { createObjectCache, prepareCheckout, readCheckout, rightSideRanges, verifyCheckout } from "./checkout.mjs";
-import { auditReview, parseMatches, parseReview, reviewGroups, rubricsFor, scoreTrials, validateCohort } from "./results.mjs";
+import { auditReview, parseMatches, parseReview, plannedTrials, reviewGroups, rubricsFor, scoreTrials, validateCohort } from "./results.mjs";
 import { reviewProfile, reviewSpec } from "./workflow.mjs";
 
 const cases = JSON.parse(readFileSync(new URL("./cases.json", import.meta.url), "utf8"));
@@ -611,6 +611,7 @@ test("collect keeps bad line anchors as summary-only, drops unknown inline paths
     const retried = readSummary();
     assert.deepEqual(retried.trialStatuses, { findings: 6, "no-findings": 11, blocked: 1 });
     assert.equal(retried.malformedTrials, 1);
+    assert.deepEqual(retried.malformedGate, { count: 0, plannedTrials: 18, failureThreshold: 2, passed: true });
     assert.equal(retried.retriedTrials, 2);
     assert.equal(retried.retryCompletedTrials, 1);
     assert.equal(retried.reviewNanoAiu, 423);
@@ -619,6 +620,23 @@ test("collect keeps bad line anchors as summary-only, drops unknown inline paths
     scoreRetry();
     assert.equal(readSummary().retryCompletedTrials, 2);
     assert.equal(readSummary().quickGate.passed, true);
+
+    for (const [tier, planned, threshold] of [["--quick", 18, 2], ["--full", 80, 4]]) {
+        const gateDir = join(root, tier);
+        mkdirSync(gateDir);
+        const groups = reviewGroups(fixtureCases, baseline, [tier]);
+        write(join(gateDir, "plan.json"), { ...planWithoutProfile, groups, selection: [tier], profile });
+        for (const count of [threshold - 1, threshold]) {
+            const trials = plannedTrials(groups).map(({ id, caseId }, index) => ({
+                id, caseId, status: index < count ? "malformed" : "no-findings", findings: [],
+            }));
+            write(join(gateDir, "trials.json"), { ...initial, warnings: [], trials });
+            const replay = spawnSync(process.execPath, [join(fixtureHarness, "run.mjs"), "score", gateDir], { encoding: "utf8" });
+            assert.equal(replay.status, 0, replay.stderr);
+            const { malformedGate } = JSON.parse(readFileSync(join(gateDir, "summary.json"), "utf8"));
+            assert.deepEqual(malformedGate, { count, plannedTrials: planned, failureThreshold: threshold, passed: count < threshold });
+        }
+    }
 });
 
 test("a reviewer must load the skill successfully and use only read tools", () => {

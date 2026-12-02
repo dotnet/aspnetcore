@@ -250,9 +250,13 @@ function score(plan) {
     const metrics = scoreTrials(cases, baseline, trials, receipts, isQuick(plan));
     const reviewNanoAiu = attempts.reduce((sum, trial) => sum + (trial.nanoAiu ?? 0), 0);
     const malformedTrials = attempts.filter(trial => trial.status === "malformed").length;
+    const failureThreshold = isQuick(plan) ? 2 : plan.selection[0] === "--full" ? 4 : undefined;
+    const count = metrics.trialStatuses.malformed ?? 0;
+    const malformedGate = failureThreshold === undefined ? undefined
+        : { count, plannedTrials: metrics.plannedTrials, failureThreshold, passed: count < failureThreshold };
     const retryCompletedTrials = retriedTrials - metrics.unfinishedTrials.filter(trial => retryIds?.has(trial.id)).length;
     const summary = { model, cliVersion, baseline: baseline.configuration, reviewNanoAiu, judgeNanoAiu, warnings,
-        retriedTrials, retryCompletedTrials, malformedTrials, ...metrics };
+        retriedTrials, retryCompletedTrials, malformedTrials, malformedGate, ...metrics };
     writeFileSync(join(runDir, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
     for (const { id, path: file, line, claim, body } of summary.newControlFindings) {
         console.log(`${id} ${line === undefined ? file : `${file}:${line}`}\n${claim}\n${body}`);
@@ -260,6 +264,9 @@ function score(plan) {
     console.log(`Recorded reviewer usage: ${reviewNanoAiu / 1e9} AI credits; judge usage: ${judgeNanoAiu === null ? "not recorded" : `${judgeNanoAiu / 1e9} AI credits`}`);
     if (!summary.mustFindComplete) {
         console.log("Must-find review coverage is incomplete; unfinished cases cannot establish a loss.");
+    }
+    if (malformedGate) {
+        console.log(`Malformed-trial check: ${malformedGate.passed ? "met" : "not met"} (${count}/${malformedGate.plannedTrials} malformed; fails at ${failureThreshold})`);
     }
     if (summary.quickGate) {
         const { passed, catches, pairedFindings, controlLimit, unpairedControls } = summary.quickGate;

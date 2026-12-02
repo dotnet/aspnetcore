@@ -120,6 +120,10 @@ matches. The total judge usage is reported as not recorded.
 `summary.json` and print new control finding text. The summary includes the
 anchor error count for each case and for the run, final status counts across
 the planned trials, and the total malformed attempts, including retries.
+The separate `malformedGate` counts final trial outcomes. It fails at two
+malformed trials out of 18 for quick, after any retries, or four out of 80
+for full. It reports an advisory verdict and does not change the exit status.
+Even below this limit, the quick check still requires every trial to complete.
 Scoring does not need the checkouts.
 Blocked, incomplete, malformed, missing, failed, and unjudged trials are
 unfinished. They count as neither misses nor clean control results.
