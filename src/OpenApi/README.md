@@ -7,7 +7,10 @@ For MVC controller actions accepting complex `[FromForm]` models, generated form
 effective binding and validation metadata for direct properties, including record constructor
 parameters. Non-form constructor parameters are excluded, and whole-form `IFormCollection`
 properties do not introduce named required fields. Validation-derived requirements respect
-constructor defaults that satisfy `[Required]`; `[BindRequired]` still requires submitted input.
+constructor defaults that satisfy the built-in `[Required]` validator and effective child-validation
+settings; `[BindRequired]` still requires submitted input. Custom required validators are not run
+during document generation. Opaque custom binders retain their form fields without inferred
+requirements. MVC metadata lookup does not apply to Minimal API form endpoints.
 Arbitrary property initializer values are not evaluated during document generation, so bindable
 `[Required]` properties without constructor defaults retain attribute-based requiredness.
 

@@ -11,10 +11,94 @@ using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
 
 public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBase
 {
+    [Fact]
+    public async Task GetOpenApiRequestBody_AsParametersFormWithoutMvc()
+    {
+        var builder = CreateBuilder();
+        builder.MapPost("/form", ([AsParameters] FormArguments arguments) => { });
+        await VerifyOpenApiDocument(builder, document =>
+        {
+            var schema = document.Paths["/form"].Operations[HttpMethod.Post].RequestBody.Content["application/x-www-form-urlencoded"].Schema;
+            Assert.Contains("Name", schema.Properties.Keys);
+        });
+    }
+
+    private class FormArguments
+    {
+        [FromForm]
+        public string Name { get; set; }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetOpenApiRequestBody_ControllerPropertyBindingRestrictions(bool bindingAllowed)
+    {
+        var action = CreateActionDescriptor(nameof(BoundFormController.Post), typeof(BoundFormController));
+        var property = typeof(BoundFormController).GetProperty(bindingAllowed ? nameof(BoundFormController.Allowed) : nameof(BoundFormController.Excluded));
+        action.BoundProperties = [new Microsoft.AspNetCore.Mvc.Controllers.ControllerBoundPropertyDescriptor
+        {
+            Name = property.Name,
+            ParameterType = property.PropertyType,
+            PropertyInfo = property,
+            BindingInfo = BindingInfo.GetBindingInfo(property.GetCustomAttributes(inherit: true))
+        }];
+        await VerifyOpenApiDocument(action, document =>
+        {
+            var schema = document.Paths.Values.Single().Operations[HttpMethod.Post].RequestBody.Content["multipart/form-data"].Schema;
+            Assert.Equal(bindingAllowed ? new[] { "input.Id", "input.Name" } : [],
+                (schema.Required ?? new HashSet<string>()).Order(StringComparer.Ordinal));
+        });
+    }
+
+    private class BoundFormController
+    {
+        [FromForm(Name = "input"), BindNever]
+        public RequiredRecord Excluded { get; set; }
+        [FromForm(Name = "input")]
+        public RequiredRecord Allowed { get; set; }
+        [HttpPost("/bound-property")]
+        [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
+        public void Post() { }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetOpenApiRequestBody_UsesParameterChildValidation(bool suppress)
+    {
+        var action = CreateActionDescriptor(suppress ? nameof(ActionWithSuppressedRecordValidation) : nameof(ActionWithRequiredRecord));
+        await VerifyOpenApiDocument(action, document =>
+        {
+            var schema = document.Paths.Values.Single().Operations[HttpMethod.Post].RequestBody.Content["multipart/form-data"].Schema;
+            var modelSchema = Assert.Single(schema.AllOf, item => item.Properties.ContainsKey("Id"));
+            Assert.Equal(suppress ? new[] { "Id" } : new[] { "Id", "Name" }, modelSchema.Required.Order(StringComparer.Ordinal));
+        }, configureMvcOptions: options => options.ModelMetadataDetailsProviders.Add(new ParameterChildValidationProvider()));
+    }
+
+    [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
+    [HttpPost("/record-suppressed-validation")]
+    private void ActionWithSuppressedRecordValidation([FromForm, SuppressFormChildren] RequiredRecord model, [FromForm] string additional) { }
+
+    [AttributeUsage(AttributeTargets.Parameter)]
+    private sealed class SuppressFormChildrenAttribute : Attribute;
+
+    private sealed class ParameterChildValidationProvider : IValidationMetadataProvider
+    {
+        public void CreateValidationMetadata(ValidationMetadataProviderContext context)
+        {
+            if (context.Attributes.OfType<SuppressFormChildrenAttribute>().Any())
+            {
+                context.ValidationMetadata.ValidateChildren = false;
+            }
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -1030,6 +1114,7 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
     [InlineData(nameof(ActionWithConstructorDefaultsRecord), "Bound,Empty,Missing,Whitespace")]
     [InlineData(nameof(ActionWithNeverBoundParameter), "")]
     [InlineData(nameof(ActionWithWholeFormCollection), "File,Files")]
+    [InlineData(nameof(ActionWithCustomRequiredRecord), "")]
     [InlineData(nameof(ActionWithInitializedUnbindableForm), "")]
     [InlineData(nameof(ActionWithNullReadOnlyForm), "")]
     [InlineData(nameof(ActionWithInitForm), "Name")]
@@ -1068,6 +1153,21 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
     [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
     [HttpPost("/whole-form-collection")]
     private void ActionWithWholeFormCollection([FromForm] WholeFormCollectionModel model, [FromForm] string additional) { }
+
+    [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
+    [HttpPost("/custom-required-record")]
+    private void ActionWithCustomRequiredRecord([FromForm] CustomRequiredRecord model, [FromForm] string additional) { }
+
+    private sealed class ContextRequiredAttribute : RequiredAttribute
+    {
+        public override bool IsValid(object value) => throw new InvalidOperationException("Request validation context is required.");
+        protected override ValidationResult IsValid(object value, ValidationContext validationContext) => ValidationResult.Success;
+    }
+
+    private record CustomRequiredRecord([ContextRequired] string Name = "default")
+    {
+        public IFormFile File { get; init; }
+    }
 
     [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
     [HttpPost("/initialized-unbindable")]
@@ -1173,6 +1273,7 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
     [InlineData(nameof(ActionWithDottedAliasedRecord), "File,display.name", "display.name")]
     [InlineData(nameof(ActionWithHeaderRecord), "File,Note", "Note")]
     [InlineData(nameof(ActionWithQueryRecord), "File,Note", "Note")]
+    [InlineData(nameof(ActionWithCustomBinderRecord), "File,Name", "")]
     public async Task GetOpenApiRequestBody_UsesConstructorFormAlias_MvcAction(string actionName, string properties, string required)
     {
         foreach (var withAdditionalParameter in new[] { false, true })
@@ -1220,6 +1321,24 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
     [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
     [HttpPost("/record-query")]
     private void ActionWithQueryRecord([FromForm] QueryRecord model, [FromForm] string additional) { }
+
+    [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
+    [HttpPost("/record-custom-binder")]
+    private void ActionWithCustomBinderRecord([FromForm] CustomBinderRecord model, [FromForm] string additional) { }
+
+    private record CustomBinderRecord([ModelBinder(typeof(FormNameBinder)), BindRequired] string Name)
+    {
+        public IFormFile File { get; init; }
+    }
+
+    private sealed class FormNameBinder : IModelBinder
+    {
+        public async Task BindModelAsync(ModelBindingContext bindingContext)
+        {
+            var form = await bindingContext.HttpContext.Request.ReadFormAsync();
+            bindingContext.Result = ModelBindingResult.Success(form["Name"].ToString());
+        }
+    }
 
 #nullable enable
     private record AliasedRecord([FromForm(Name = "display_name"), BindRequired] string Name)
