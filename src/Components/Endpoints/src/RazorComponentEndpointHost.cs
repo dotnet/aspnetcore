@@ -29,7 +29,8 @@ internal class RazorComponentEndpointHost : IComponent
     {
         if (HotReloadManager.IsSupported)
         {
-            HotReloadManager.Default.OnDeltaApplied += _layoutAttributeCache.Clear;
+            // Clear during the ClearCache phase, which runs before the renderer re-renders roots in UpdateApplication.
+            HotReloadService.ClearCacheEvent += _ => _layoutAttributeCache.Clear();
         }
     }
 
