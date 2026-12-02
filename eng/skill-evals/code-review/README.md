@@ -113,9 +113,10 @@ source or case ID. Only publishable entries in `newFindings` can count as
 catches. Unresolved candidates do not count because `/review` never posts them.
 The judge measures catches, not precision: it cannot tell whether
 an unmatched finding is valid, wrong, or noise.
-If a judge trial fails, rerun `judge` in the same directory to retry only
-trials with missing receipts. Missing usage records do not discard judge
-matches. The total judge usage is reported as not recorded.
+If a judge trial fails, rerun `judge` on the run directory to retry only
+trials with missing receipts, including any collected quick retries.
+Missing usage records do not discard judge matches. The total judge usage
+is reported as not recorded.
 `score` is free. It uses `trials.json` and saved judge receipts to write
 `summary.json` and print new control finding text. The summary includes the
 anchor error count for each case and for the run, final status counts across
@@ -142,11 +143,11 @@ review costs have not been measured.
 from [`baseline.json`](baseline.json) and all 11 controls, one trial each.
 The suggested threshold is at least six catches, no forbidden claim, and no more than one
 ordinary finding above Run A on controls that completed in both runs. With
-all comparable controls complete, that limit is three. After the initial
-judge pass, `retry` makes one new review attempt for each unfinished trial
-and judges the replacement when needed. It spends credits and leaves
-completed trials alone. The summary reports how many trials had a retry and
-how many completed on retry. The quick check remains unmet unless all
+all comparable controls complete, that limit is three. After collection,
+`retry` makes one new review attempt for each blocked, incomplete, malformed,
+or missing review and judges the replacement when needed. It spends credits.
+A missing judge receipt does not trigger a new review. The summary reports
+how many trials had a retry and how many completed on retry. The quick check remains unmet unless all
 planned trials are complete. Run A was blocked on `case-05`, so the runner
 reports it separately and excludes it from both compared totals. The rule
 shipping bar is stricter: no new control findings. Read any unpaired control
@@ -164,8 +165,9 @@ node "$runner" retry "$scratch/quick"
 node "$runner" score "$scratch/quick"
 ```
 
-Continue to `collect` or `retry` if `review` or `judge` exits nonzero. A
-failed or interrupted retry stays unfinished and is not retried again.
+Collect even if `review` exits nonzero. Rerun `judge` for missing judge
+receipts, not `retry`. A failed or interrupted review retry stays unfinished
+and is not retried again.
 
 **Full:** Use for a model or review-method change and once a quarter with the
 fresh batch. Skip the quarterly full run if the skill, model, CLI and review

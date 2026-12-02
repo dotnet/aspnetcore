@@ -421,15 +421,18 @@ test("the Git tool lists root and nested entries from the selected frozen revisi
 test("the pinned Git tool treats an object ID prefix as a literal path", t => {
     const { root, donor, pins } = gitFixture(t);
     const git = (...args) => execFileSync("git", args, { cwd: join(donor, ".."), encoding: "utf8" }).trim();
-    const laterBlob = git("rev-parse", `${pins.baseTip}:example.txt`);
-    const prefix = laterBlob.slice(0, 12);
-    const reachable = git("rev-list", "--objects", pins.mergeBase, pins.head).split("\n");
-    assert.ok(!reachable.some(line => line.split(" ", 1)[0] === laterBlob));
+    const contents = "unpinned fixture";
+    writeFileSync(join(donor, "..", "unpinned.txt"), `${contents}\n`);
+    const blob = git("hash-object", "-w", "unpinned.txt");
+    const prefix = blob.slice(0, 12);
+    const reachable = git("rev-list", "--objects", pins.mergeBase, pins.head, pins.baseTip).split("\n");
+    assert.ok(!reachable.some(line => line.split(" ", 1)[0] === blob));
     const directory = join(root, "workspace");
     prepareCheckout(createObjectCache(root, donor), directory, pins, { fetchMissing: false });
-    for (const revision of ["head", "mergeBase"]) {
+    assert.equal(execFileSync("git", ["cat-file", "-p", blob], { cwd: directory, encoding: "utf8" }).trim(), contents);
+    for (const revision of ["head", "mergeBase", "baseTip"]) {
         for (const operation of ["read", "list", "search"]) {
-            assert.throws(() => readCheckout(directory, pins, { operation, revision, path: prefix, query: "target base tip" }),
+            assert.throws(() => readCheckout(directory, pins, { operation, revision, path: prefix, query: contents }),
                 /[Pp]ath does not exist/);
         }
     }
@@ -602,10 +605,11 @@ test("collect keeps bad line anchors as summary-only, drops unknown inline paths
         { id: "case-04/1", caseId: "case-04", status: "no-findings", findings: [], nanoAiu: 100 },
         { id: "case-05/1", caseId: "case-05", status: "blocked", findings: [], nanoAiu: 200 },
     ] };
-    const scoreRetry = () => {
+    const scoreRetry = (expectedStatus = 0) => {
         write(join(retry, "trials.json"), replacements);
         const replay = spawnSync(process.execPath, [join(fixtureHarness, "run.mjs"), "score", runDir], { encoding: "utf8" });
-        assert.equal(replay.status, 0, replay.stderr);
+        assert.equal(replay.status, expectedStatus, replay.stderr);
+        return replay;
     };
     scoreRetry();
     const retried = readSummary();
@@ -617,6 +621,18 @@ test("collect keeps bad line anchors as summary-only, drops unknown inline paths
     assert.equal(retried.reviewNanoAiu, 423);
     assert.equal(retried.quickGate.passed, false);
     replacements.trials[1].status = "no-findings";
+
+    const [remaining, ...readyReceipts] = receipts;
+    write(join(runDir, "judgments.json"), { receipts: readyReceipts, judgeNanoAiu: 10 });
+    scoreRetry(1);
+    assert.deepEqual(readSummary().unfinishedTrials, [{ id: remaining.id, status: "unjudged" }]);
+    assert.equal(readSummary().quickGate.passed, false);
+
+    write(join(retry, "cases.json"), ["case-04", "case-05", remaining.id.split("/")[0]]);
+    assert.match(scoreRetry(1).stderr, /Retry selection must contain distinct cases with failed quick reviews/);
+    write(join(retry, "cases.json"), ["case-04", "case-05"]);
+    writeFileSync(join(runDir, "catch-receipts.jsonl"), receipts.map(receipt => JSON.stringify(receipt)).join("\n") + "\n");
+    write(join(runDir, "judgments.json"), { receipts, judgeNanoAiu: 11 });
     scoreRetry();
     assert.equal(readSummary().retryCompletedTrials, 2);
     assert.equal(readSummary().quickGate.passed, true);

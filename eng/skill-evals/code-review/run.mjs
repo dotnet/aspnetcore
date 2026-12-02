@@ -179,6 +179,7 @@ function collect(plan, profile, attemptDir = runDir) {
         console.error(`${id}: ${status}${reason ? `: ${reason}` : ""}`);
     }
     console.log(`Collected ${trials.length} trials (${unfinished.length} unfinished); ${missingCosts} without a Vally usage receipt`);
+    return trials;
 }
 
 function readJudgments(attemptDir) {
@@ -193,6 +194,8 @@ function readJudgments(attemptDir) {
 const retryDir = join(runDir, "retry");
 const retrySelection = join(retryDir, "cases.json");
 const isQuick = plan => plan.selection[0] === "--quick";
+const retryableCaseIds = trials => trials.filter(trial => ["blocked", "incomplete", "malformed", "missing"].includes(trial.status))
+    .map(trial => trial.caseId);
 const retryPlan = (plan, ids) => ({ ...plan,
     groups: plan.groups.map(group => ({ ...group, ids: group.ids.filter(id => ids.has(id)) })) });
 
@@ -207,9 +210,9 @@ function readAttempts(plan) {
     assert.ok(isQuick(plan), "Only quick trials can be retried");
     const selected = load(retrySelection);
     const ids = new Set(selected);
-    const unfinished = new Set(scoreTrials(cases, baseline, initial, first.receipts, true).unfinishedTrials.map(trial => trial.id));
-    assert.ok(ids.size && ids.size === selected.length && [...ids].every(id => unfinished.has(`${id}/1`)),
-        "Retry selection must contain distinct unfinished quick cases");
+    const retryable = new Set(retryableCaseIds(initial));
+    assert.ok(ids.size && ids.size === selected.length && [...ids].every(id => retryable.has(id)),
+        "Retry selection must contain distinct cases with failed quick reviews");
     const groups = retryPlan(plan, ids).groups;
     const path = join(retryDir, "trials.json");
     const retry = existsSync(path) ? load(path) : { trials: [], warnings: [] };
@@ -228,12 +231,9 @@ function readAttempts(plan) {
 async function retryUnfinished(plan, profile) {
     assert.ok(isQuick(plan), "Only quick trials can be retried");
     assert.ok(!existsSync(retryDir), "The quick retry was already started; use score to read the saved attempts");
-    collect(plan, profile);
-    const { trials, receipts } = readAttempts(plan);
-    const unfinished = new Set(scoreTrials(cases, baseline, trials, receipts, true).unfinishedTrials.map(trial => trial.id));
-    const ids = trials.filter(trial => unfinished.has(trial.id)).map(trial => trial.caseId);
+    const ids = retryableCaseIds(collect(plan, profile));
     if (!ids.length) {
-        console.log("No unfinished quick trials to retry.");
+        console.log("No quick reviews eligible for retry.");
         return;
     }
     mkdirSync(retryDir, { mode: 0o700 });
@@ -242,7 +242,9 @@ async function retryUnfinished(plan, profile) {
     review(selected, profile, retryDir);
     collect(selected, profile, retryDir);
     const { judge } = await import("./catch-judge.mjs");
-    await judge(retryDir, cases, baseline, profile);
+    if (await judge(retryDir, cases, baseline, profile)) {
+        process.exitCode = 1;
+    }
 }
 
 function score(plan) {
@@ -306,7 +308,11 @@ if (command === "prepare") {
     } else if (command === "judge") {
         collect(plan, profile);
         const { judge } = await import("./catch-judge.mjs");
-        if (await judge(runDir, cases, baseline, profile)) {
+        let unjudged = await judge(runDir, cases, baseline, profile);
+        if (existsSync(join(retryDir, "trials.json"))) {
+            unjudged += await judge(retryDir, cases, baseline, profile);
+        }
+        if (unjudged) {
             process.exitCode = 1;
         }
     } else {
