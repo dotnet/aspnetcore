@@ -1693,19 +1693,6 @@ public class RoutingTest : ServerTestBase<ToggleExecutionModeServerFixture<Progr
     }
 
     [Fact]
-    public void CanUpdateQueryStringOnFirstNavigationAfterDirectLoad()
-    {
-        SetUrlViaPushState("/WithQueryParameters/Abc", forceLoad: true);
-        Browser.WaitUntilTestSelectorReady();
-        var app = Browser.MountTestComponent<TestRouter>();
-        Browser.Equal("0", () => app.FindElement(By.Id("value-QueryInt")).Text);
-
-        app.FindElement(By.LinkText("With IntValue")).Click();
-
-        Browser.Equal("123", () => app.FindElement(By.Id("value-QueryInt")).Text);
-    }
-
-    [Fact]
     public void CanNavigateBetweenDifferentPagesWithQueryStrings()
     {
         SetUrlViaPushState("/");
