@@ -394,7 +394,7 @@ public class Http3ConnectionTests : Http3TestBase
     [InlineData(new byte[] { 0x00, 0x02, 0x61 })]
     public async Task RequestStream_EndsWithTruncatedFrame_ConnectionError(byte[] truncatedFrame)
     {
-        await Http3Api.InitializeConnectionAsync(_noopApplication);
+        await Http3Api.InitializeConnectionAsync(_echoApplication);
 
         var requestStream = await Http3Api.CreateRequestStream(Headers, endStream: false);
         await requestStream.EndStreamAsync(truncatedFrame);
