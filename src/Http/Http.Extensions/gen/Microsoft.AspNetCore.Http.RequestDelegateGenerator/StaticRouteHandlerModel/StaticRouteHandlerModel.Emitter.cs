@@ -155,7 +155,7 @@ internal static class StaticRouteHandlerModelEmitter
         }
         else if (!endpointResponse.HasNoResponse)
         {
-            codeWriter.WriteLine($"{returnOrAwait} {endpointResponse.EmitJsonResponse()}");
+            codeWriter.WriteLine($"{returnOrAwait} {EmitUnionResultDispatch(endpointResponse, endpointResponse.EmitJsonResponse())};");
         }
         else if (!endpointResponse.IsAwaitable && endpointResponse.HasNoResponse)
         {
@@ -193,9 +193,20 @@ internal static class StaticRouteHandlerModelEmitter
         codeWriter.WriteLine($"var result = await filteredInvocation({invocationCreator}{invocationGenericArgs}(httpContext{argumentList}));");
         codeWriter.WriteLine("if (result is not null)");
         codeWriter.StartBlock();
-        codeWriter.WriteLine("await GeneratedRouteBuilderExtensionsCore.ExecuteReturnAsync(result, httpContext, objectJsonTypeInfo);");
+        codeWriter.WriteLine($"await {EmitUnionResultDispatch(endpoint.Response, "GeneratedRouteBuilderExtensionsCore.ExecuteReturnAsync(result, httpContext, objectJsonTypeInfo)")};");
         codeWriter.EndBlock();
         codeWriter.EndBlock(); // End handler method block
+    }
+
+    private static string EmitUnionResultDispatch(EndpointResponse? response, string fallback)
+    {
+        if (response is { IsUnionResult: true })
+        {
+            var unionType = response.GetUnionType()!.ToDisplayString(EmitterConstants.DisplayFormatWithoutNullability);
+            return $"(result is {unionType} unionResult && ((global::System.Runtime.CompilerServices.IUnion)unionResult).Value is IResult activeResult ? activeResult.ExecuteAsync(httpContext) : {fallback})";
+        }
+
+        return fallback;
     }
 
     private static void EmitBuiltinResponseTypeMetadata(this Endpoint endpoint, CodeWriter codeWriter)

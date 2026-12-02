@@ -47,7 +47,7 @@ internal class EndpointResponse
         UnionResultCaseMetadataProviderTypes = unionCaseTypes;
     }
 
-    private INamedTypeSymbol? GetUnionType()
+    internal INamedTypeSymbol? GetUnionType()
     {
         var responseType = ResponseType as INamedTypeSymbol;
         return responseType?.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T

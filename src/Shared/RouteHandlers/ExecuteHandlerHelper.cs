@@ -11,7 +11,7 @@ namespace Microsoft.AspNetCore.Internal;
 
 internal static class ExecuteHandlerHelper
 {
-    public static Task ExecuteReturnAsync(object obj, HttpContext httpContext, JsonTypeInfo<object> jsonTypeInfo)
+    public static Task ExecuteReturnAsync(object obj, HttpContext httpContext, JsonTypeInfo<object> jsonTypeInfo, Func<Type, bool>? isUnionResult = null)
     {
         // Terminal built ins
         if (obj is IResult result)
@@ -26,7 +26,7 @@ internal static class ExecuteHandlerHelper
         else
         {
             // Otherwise, we JSON serialize when we reach the terminal state
-            return WriteJsonResponseAsync(httpContext.Response, obj, jsonTypeInfo);
+            return WriteJsonResponseAsync(httpContext.Response, obj, jsonTypeInfo, isUnionResult);
         }
     }
 
@@ -38,11 +38,12 @@ internal static class ExecuteHandlerHelper
     [UnconditionalSuppressMessage("Trimming", "IL2026:RequiresUnreferencedCode",
         Justification = "The 'JsonSerializer.IsReflectionEnabledByDefault' feature switch, which is set to false by default for trimmed ASP.NET apps, ensures the JsonSerializer doesn't use Reflection.")]
     [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode", Justification = "See above.")]
-    public static Task WriteJsonResponseAsync<T>(HttpResponse response, T? value, JsonTypeInfo<T> jsonTypeInfo)
+    public static Task WriteJsonResponseAsync<T>(HttpResponse response, T? value, JsonTypeInfo<T> jsonTypeInfo, Func<Type, bool>? isUnionResult = null)
     {
         if (value is IUnion { Value: IResult result } &&
-            jsonTypeInfo.Options.GetTypeInfo(value.GetType()) is { Kind: JsonTypeInfoKind.Union, UnionCases: { Count: > 0 } cases } &&
-            cases.All(static unionCase => typeof(IResult).IsAssignableFrom(unionCase.CaseType)))
+            (isUnionResult?.Invoke(value.GetType()) ??
+                (jsonTypeInfo.Options.GetTypeInfo(value.GetType()) is { Kind: JsonTypeInfoKind.Union, UnionCases: { Count: > 0 } cases } &&
+                    cases.All(static unionCase => typeof(IResult).IsAssignableFrom(unionCase.CaseType)))))
         {
             return result.ExecuteAsync(response.HttpContext);
         }

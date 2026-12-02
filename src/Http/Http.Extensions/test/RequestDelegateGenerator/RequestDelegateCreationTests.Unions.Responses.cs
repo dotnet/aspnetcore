@@ -2,7 +2,9 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,9 +12,41 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Microsoft.AspNetCore.Http.Generators.Tests;
 
 public union TestUnionIntString(int, string);
+public union TestUnionStatusResult(NoContent, NotFound);
 
 public abstract partial class RequestDelegateCreationTests : RequestDelegateCreationTestBase
 {
+    [Theory]
+    [InlineData(true, 204)]
+    [InlineData(false, 404)]
+    public async Task MapAction_ReturnsUnionOfIResultCases_WithCustomConverter_ExecutesAndAdvertisesCases(bool found, int statusCode)
+    {
+        var source = """
+            app.MapGet("/result", TestUnionStatusResult (bool found) => found ? TypedResults.NoContent() : TypedResults.NotFound());
+            """;
+        var (_, compilation) = await RunGeneratorAsync(source);
+        using var serviceProvider = CreateServiceProvider(services =>
+            services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new UnionStatusResultConverter())));
+        var endpoint = GetEndpointsFromCompilation(compilation, serviceProvider: serviceProvider).OfType<RouteEndpoint>().Single();
+        var context = CreateHttpContext(serviceProvider);
+        context.Request.QueryString = new QueryString($"?found={found}");
+
+        Assert.Equal(new[] { 204, 404 }, endpoint.Metadata.OfType<IProducesResponseTypeMetadata>().Select(metadata => metadata.StatusCode).OrderBy(code => code));
+        await endpoint.RequestDelegate(context);
+
+        Assert.Equal(statusCode, context.Response.StatusCode);
+        Assert.Empty(await GetResponseBodyAsync(context));
+    }
+
+    private sealed class UnionStatusResultConverter : JsonConverter<TestUnionStatusResult>
+    {
+        public override TestUnionStatusResult Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => throw new NotSupportedException();
+
+        public override void Write(Utf8JsonWriter writer, TestUnionStatusResult value, JsonSerializerOptions options)
+            => writer.WriteStringValue("serialized union");
+    }
+
     [Fact]
     public void JsonTypeInfo_For_UnionType_HasUnionKind_AndPopulatedCases()
     {

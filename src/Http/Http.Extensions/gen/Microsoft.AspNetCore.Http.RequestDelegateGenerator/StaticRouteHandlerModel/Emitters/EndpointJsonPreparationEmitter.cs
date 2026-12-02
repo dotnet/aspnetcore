@@ -50,8 +50,8 @@ internal static class EndpointJsonPreparationEmitter
             endpointResponse.ResponseType != null &&
             (endpointResponse.ResponseType.IsSealed || endpointResponse.ResponseType.IsValueType))
         {
-            return "httpContext.Response.WriteAsJsonAsync(result, responseJsonTypeInfo);";
+            return "httpContext.Response.WriteAsJsonAsync(result, responseJsonTypeInfo)";
         }
-        return "GeneratedRouteBuilderExtensionsCore.WriteJsonResponseAsync(httpContext.Response, result, responseJsonTypeInfo);";
+        return "GeneratedRouteBuilderExtensionsCore.WriteJsonResponseAsync(httpContext.Response, result, responseJsonTypeInfo)";
     }
 }

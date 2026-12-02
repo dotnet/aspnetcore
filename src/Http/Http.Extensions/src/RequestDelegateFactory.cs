@@ -2504,7 +2504,7 @@ public static partial class RequestDelegateFactory
 
     private static Task ExecuteAwaitedReturn(object obj, HttpContext httpContext, JsonTypeInfo<object> jsonTypeInfo)
     {
-        return ExecuteHandlerHelper.ExecuteReturnAsync(obj, httpContext, jsonTypeInfo);
+        return ExecuteHandlerHelper.ExecuteReturnAsync(obj, httpContext, jsonTypeInfo, IsUnionResult);
     }
 
     private static Task ExecuteTaskOfTFast<T>(Task<T> task, HttpContext httpContext, JsonTypeInfo<T> jsonTypeInfo)
@@ -2693,8 +2693,7 @@ public static partial class RequestDelegateFactory
     private static Task WriteJsonResponseFast<T>(HttpResponse response, T value, JsonTypeInfo<T> jsonTypeInfo)
     {
         if (value is IUnion { Value: IResult result } &&
-            jsonTypeInfo.Options.GetTypeInfo(value.GetType()) is { Kind: JsonTypeInfoKind.Union, UnionCases: { Count: > 0 } cases } &&
-            cases.All(static unionCase => typeof(IResult).IsAssignableFrom(unionCase.CaseType)))
+            IsUnionResult(value.GetType()))
         {
             return result.ExecuteAsync(response.HttpContext);
         }
@@ -2704,8 +2703,11 @@ public static partial class RequestDelegateFactory
 
     private static Task WriteJsonResponse<T>(HttpResponse response, T? value, JsonTypeInfo<T> jsonTypeInfo)
     {
-        return ExecuteHandlerHelper.WriteJsonResponseAsync(response, value, jsonTypeInfo);
+        return ExecuteHandlerHelper.WriteJsonResponseAsync(response, value, jsonTypeInfo, IsUnionResult);
     }
+
+    private static bool IsUnionResult(Type type)
+        => EndpointMetadataPopulator.TryGetUnionResultCaseTypes(type, out _);
 
     private static NotSupportedException GetUnsupportedReturnTypeException(Type returnType)
     {
