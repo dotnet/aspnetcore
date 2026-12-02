@@ -154,6 +154,10 @@ internal partial class RazorComponentEndpointInvoker : IRazorComponentEndpointIn
         // renderer sync context and cause a batch that would get missed.
         AntiforgeryTokenEndpoint.WriteConfiguration(context, bufferWriter);
         htmlContent.WriteTo(bufferWriter, HtmlEncoder.Default); // Don't use WriteToAsync, as per the comment above
+        if (htmlContent != EndpointHtmlRenderer.PrerenderedComponentHtmlContent.Empty)
+        {
+            _renderer.EmitBrowserConfigurationForInitialContent(bufferWriter);
+        }
 
         if (!quiesceTask.IsCompletedSuccessfully)
         {
