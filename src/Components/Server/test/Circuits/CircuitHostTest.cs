@@ -2206,6 +2206,9 @@ public class CircuitHostTest
         try
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await failureReported.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Contains("Activation failed.", Assert.Single(errors).ToString());
+            Assert.False(release.Task.IsCompleted);
             await renderer.Dispatcher.InvokeAsync(async () =>
             {
                 Assert.False(initial.IsCompleted);

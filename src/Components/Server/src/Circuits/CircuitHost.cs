@@ -37,6 +37,7 @@ internal partial class CircuitHost : IAsyncDisposable
     private readonly TaskCompletionSource _rootComponentPauseRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _pausingRootComponents;
     private bool _rootComponentUpdateFailed;
+    private bool _rootComponentInitializationFailureReported;
     private bool _onConnectionUpFired;
     private bool _onConnectionDownFired;
     private bool _disposed;
@@ -720,6 +721,11 @@ internal partial class CircuitHost : IAsyncDisposable
     // We want to notify the client if it's still connected, and then tear-down the circuit.
     private async void ReportAndInvoke_UnhandledException(object sender, Exception e)
     {
+        if (ReferenceEquals(sender, Renderer))
+        {
+            _rootComponentUpdateFailed = true;
+        }
+
         await ReportUnhandledException(e);
         UnhandledException?.Invoke(this, new UnhandledExceptionEventArgs(e, isTerminating: false));
     }
@@ -888,7 +894,7 @@ internal partial class CircuitHost : IAsyncDisposable
                         postRemovalTask,
                         parameterUpdateTask,
                         operationsCompletionSource,
-                        shouldWaitForQuiescence ? LogRootComponentInitializationFailure : null,
+                        shouldWaitForQuiescence ? ReportRootComponentInitializationFailure : null,
                         pendingRootComponentInitializations);
 
                     await operationsTask;
@@ -928,7 +934,10 @@ internal partial class CircuitHost : IAsyncDisposable
             {
                 // Report errors asynchronously. UpdateRootComponents is designed not to throw.
                 _rootComponentUpdateFailed = true;
-                await ReportRootComponentUpdateFailureAsync(ex);
+                if (!shouldWaitForQuiescence || !_rootComponentInitializationFailureReported)
+                {
+                    await ReportRootComponentUpdateFailureAsync(ex);
+                }
             }
         });
     }
@@ -1085,12 +1094,13 @@ internal partial class CircuitHost : IAsyncDisposable
             }
             else
             {
-                _ = ObserveRootComponentOperation(quiescenceTask, postStateTask);
+                _ = ObserveRootComponentOperation(quiescenceTask, postStateTask, isInitialQuiescence: true);
             }
         }
     }
 
-    private async Task ObserveRootComponentOperation(Task task, Task postStateTask, Task parameterUpdateTask = null)
+    private async Task ObserveRootComponentOperation(
+        Task task, Task postStateTask, Task parameterUpdateTask = null, bool isInitialQuiescence = false)
     {
         try
         {
@@ -1100,7 +1110,8 @@ internal partial class CircuitHost : IAsyncDisposable
         {
             // A failed restore is reported by UpdateRootComponents, not once per dependent operation.
             if (!postStateTask.IsFaulted && !postStateTask.IsCanceled &&
-                parameterUpdateTask is not { IsFaulted: true } and not { IsCanceled: true })
+                parameterUpdateTask is not { IsFaulted: true } and not { IsCanceled: true } &&
+                (!isInitialQuiescence || !_rootComponentInitializationFailureReported))
             {
                 await ReportRootComponentUpdateFailureAsync(ex);
             }
@@ -1118,10 +1129,22 @@ internal partial class CircuitHost : IAsyncDisposable
     {
     }
 
-    private void LogRootComponentInitializationFailure(Exception exception)
+    private void ReportRootComponentInitializationFailure(Exception exception)
     {
         _rootComponentUpdateFailed = true;
         Log.RootComponentInitializationFailed(_logger, exception);
+        if (!_rootComponentInitializationFailureReported)
+        {
+            _rootComponentInitializationFailureReported = true;
+            _ = ReportAfterOperationDispatchAsync(exception);
+        }
+    }
+
+    private async Task ReportAfterOperationDispatchAsync(Exception exception)
+    {
+        // The registry can dispose the circuit inline when notified. Let the operation loop unwind first.
+        await Task.Yield();
+        await ReportRootComponentUpdateFailureAsync(exception);
     }
 
     internal void AttachPersistedState(ResumedPersistedCircuitState persistedCircuitState)
