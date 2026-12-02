@@ -418,22 +418,30 @@ test("the Git tool lists root and nested entries from the selected frozen revisi
     }
 });
 
-test("the pinned Git tool treats an object ID prefix as a literal path", t => {
+test("the pinned Git tool treats object-like names as literal paths", t => {
     const { root, donor, pins } = gitFixture(t);
     const git = (...args) => execFileSync("git", args, { cwd: join(donor, ".."), encoding: "utf8" }).trim();
     const contents = "unpinned fixture";
     writeFileSync(join(donor, "..", "unpinned.txt"), `${contents}\n`);
-    const blob = git("hash-object", "-w", "unpinned.txt");
-    const prefix = blob.slice(0, 12);
-    const reachable = git("rev-list", "--objects", pins.mergeBase, pins.head, pins.baseTip).split("\n");
-    assert.ok(!reachable.some(line => line.split(" ", 1)[0] === blob));
+    git("add", "--", "unpinned.txt");
+    const tree = git("write-tree");
+    const commit = git("-c", "user.name=Review Fixture", "-c", "user.email=fixture@example.invalid",
+        "commit-tree", tree, "-m", "Unpinned fixture");
+    const blob = git("rev-parse", `${commit}:unpinned.txt`);
+    const reachable = new Set(git("rev-list", "--objects", ...Object.values(pins)).split("\n").map(line => line.split(" ", 1)[0]));
     const directory = join(root, "workspace");
     prepareCheckout(createObjectCache(root, donor), directory, pins, { fetchMissing: false });
-    assert.equal(execFileSync("git", ["cat-file", "-p", blob], { cwd: directory, encoding: "utf8" }).trim(), contents);
-    for (const revision of ["head", "mergeBase", "baseTip"]) {
-        for (const operation of ["read", "list", "search"]) {
-            assert.throws(() => readCheckout(directory, pins, { operation, revision, path: prefix, query: contents }),
-                /[Pp]ath does not exist/);
+    for (const [object, type] of [[blob, "blob"], [commit, "commit"]]) {
+        assert.ok(!reachable.has(object));
+        assert.equal(execFileSync("git", ["cat-file", "-t", object], { cwd: directory, encoding: "utf8" }).trim(), type);
+        const prefix = object.slice(0, 12);
+        for (const path of [prefix, `x-g${prefix}`]) {
+            for (const revision of Object.keys(pins)) {
+                for (const operation of ["read", "list", "search"]) {
+                    assert.throws(() => readCheckout(directory, pins, { operation, revision, path, query: contents }),
+                        /[Pp]ath does not exist/, `${operation} at ${revision} must reject the literal path ${path}`);
+                }
+            }
         }
     }
 });
