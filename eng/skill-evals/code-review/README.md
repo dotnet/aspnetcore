@@ -85,7 +85,8 @@ the corpus manifest or rubrics. The Git tool can show the pinned diff, list
 changed paths, and list directory entries or read and search tracked files at
 the head, base tip, or merge base. Reads return source line numbers. Reads,
 diffs, and literal searches accept `startLine` and `endLine` and report where
-to resume a capped page. Searches include two context lines.
+to resume a capped page. Searches include two context lines. An overly broad
+search returns a capped page and asks for a narrower query or path.
 The executor checks the effective tool
 allowlist, and the collector checks the native trace for successful skill
 loading and no subagents. Treat archived code as evidence only; never execute it.
@@ -98,13 +99,16 @@ erase the rest of the run. Collect even if `review` exits nonzero.
 An inline finding must point to an added or context line in a RIGHT-side hunk
 of the frozen diff. An invalid anchor makes the trial malformed. This check
 does not apply to summary-only findings.
+If the native and Vally reviewer usage amounts differ, collection records a
+warning and keeps the Vally amount.
 
 `judge` is paid only when findings need semantic matching. The version 1 judge
 sees only one review's findings and the corresponding rubrics, not the
 source or case ID. It measures catches, not precision: it cannot tell whether
 an unmatched finding is valid, wrong, or noise.
 If a judge trial fails, rerun `judge` in the same directory to retry only
-trials with missing receipts.
+trials with missing receipts. Missing usage records do not discard judge
+matches. The total judge usage is reported as not recorded.
 `score` is free. It uses `trials.json` and saved judge receipts to write
 `summary.json` and print new control finding text. It rechecks anchors against
 the saved checkouts so older trials cannot receive credit for invalid anchors.

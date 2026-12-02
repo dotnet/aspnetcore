@@ -70,6 +70,18 @@ function frozenDiff(directory, { mergeBase, head }, options, paths = []) {
         ...options, mergeBase, head, "--", ...paths);
 }
 
+function treeEntry(directory, pin, path) {
+    const records = git(directory, "ls-tree", "-z", "--full-tree", pin, "--", `:(literal)${path}`).split("\0");
+    const record = records.find(line => line.slice(line.indexOf("\t") + 1) === path);
+    if (record === undefined) {
+        return null;
+    }
+    const match = /^\d+ (blob|tree|commit) ([0-9a-f]{40})\t/.exec(record);
+    assert.ok(match, "Invalid frozen tree record");
+    const [, type, id] = match;
+    return { type, id };
+}
+
 export function rightSideRanges(directory, item) {
     const output = frozenDiff(directory, pinsOf(item), ["--raw", "-z", "--patch"]);
     const ranges = new Map();
@@ -144,47 +156,58 @@ export function readCheckout(directory, item, { operation, revision = "head", pa
     }
     if (operation === "diff" || operation === "files") {
         const output = frozenDiff(directory, pins, operation === "files" ? ["--name-status"] : [], literalPath);
+        if (path !== undefined && !output) {
+            return "No changes at this path.";
+        }
         return operation === "diff" ? linePage(output, startLine, endLine, false) : output;
     }
-    if (operation === "read") {
+    if (operation === "read" || operation === "list") {
+        if (operation === "list" && path === undefined) {
+            return git(directory, "ls-tree", "--name-only", pins[revision]);
+        }
         assert.ok(path, "A file path is required");
-        return linePage(git(directory, "cat-file", "blob", `${pins[revision]}:${path}`), startLine, endLine, true);
-    }
-    if (operation === "list") {
-        const tree = path === undefined ? pins[revision] : `${pins[revision]}:${path}`;
-        return git(directory, "ls-tree", "--name-only", tree);
+        const entry = treeEntry(directory, pins[revision], path);
+        const expected = operation === "read" ? "blob" : "tree";
+        assert.ok(entry, `Path does not exist at ${revision}: ${path}`);
+        assert.equal(entry.type, expected, `Expected a ${expected} at ${revision}: ${path}`);
+        return operation === "read" ? linePage(git(directory, "cat-file", "blob", entry.id), startLine, endLine, true) :
+            git(directory, "ls-tree", "--name-only", entry.id);
     }
     if (operation === "search") {
         assert.ok(typeof query === "string" && query.length && !/[\0\r\n]/.test(query), "A single-line literal search query is required");
         assert.ok(ignoreCase === undefined || typeof ignoreCase === "boolean", "ignoreCase must be a boolean");
         if (path !== undefined) {
-            const object = spawnSync("git", [...gitArgs, "cat-file", "-e", `${pins[revision]}:${path}`], { cwd: directory, env });
-            if (object.error) {
-                throw object.error;
-            }
-            assert.equal(object.status, 0, `Search path does not exist at ${revision}: ${path}`);
+            assert.ok(treeEntry(directory, pins[revision], path), `Search path does not exist at ${revision}: ${path}`);
         }
         const result = spawnSync("git", [...gitArgs, "grep", "--no-textconv", "--no-color", "--no-heading",
             "-I", "-z", "-n", "--column", "-C", "2", "-F", ...(ignoreCase ? ["-i"] : []), "-e", query,
             pins[revision], "--", ...literalPath], { cwd: directory, env, maxBuffer: outputLimit, encoding: "utf8" });
-        if (result.error) {
-            if (result.error.code === "ENOBUFS") {
-                throw new Error("Too many search results; narrow the path or query", { cause: result.error });
-            }
+        const truncated = result.error?.code === "ENOBUFS";
+        if (result.error && !truncated) {
             throw result.error;
         }
-        assert.ok(result.status === 0 || (result.status === 1 && !result.stderr), result.stderr || "Git search failed");
+        assert.ok(truncated || result.status === 0 || (result.status === 1 && !result.stderr), result.stderr || "Git search failed");
         if (result.status === 1) {
             return "No matches.";
         }
         // With --column, only match lines have a column field; context lines do not.
         const prefix = `${pins[revision]}:`;
-        const entries = [...result.stdout.matchAll(new RegExp(`^--\\r?\\n|^${prefix}([^\\0]+)\\0(\\d+)\\0(?:(\\d+)\\0)?([^\\n]*)\\n`, "gm"))]
-            .map(([record, file, line, column, content]) => ({
+        const records = new RegExp(`^--\\r?\\n|^${prefix}([^\\0]+)\\0(\\d+)\\0(?:(\\d+)\\0)?([^\\n]*)\\n`, "gm");
+        const entries = [];
+        for (const [record, file, line, column, content] of result.stdout.matchAll(records)) {
+            entries.push({
                 match: column !== undefined,
                 text: file === undefined ? record.trimEnd() :
                     `${file.replaceAll("\n", "\\n")}${column ? ":" : "-"}${line}${column ? ":" : "-"}${content.replace(/\r$/, "")}`,
-            }));
+            });
+            if (truncated && entries.length >= Math.min(endLine, startLine + pageLines - 1)) {
+                break;
+            }
+        }
+        if (truncated) {
+            const { text } = boundedLines(entries, startLine, endLine, entry => entry.text);
+            return `${text}[Search result limit reached; narrow the path or query.]\n`;
+        }
         if (startLine > entries.length) {
             return `No search output at startLine: ${startLine}; ${entries.length} lines available.`;
         }

@@ -49,7 +49,10 @@ export function collectTrials(groups, lines, audit) {
             if (["blocked", "incomplete", "malformed"].includes(parsed.status)) {
                 return { ...trial, nanoAiu, ...parsed };
             }
-            audit(row, group, index);
+            const warning = audit(row, group, index);
+            if (warning) {
+                warnings.push(warning);
+            }
             return { ...trial, nanoAiu, ...parsed };
         } catch (error) {
             return { ...trial, nanoAiu, status: "error", reason: error.message, findings: [] };

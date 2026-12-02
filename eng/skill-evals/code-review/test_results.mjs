@@ -250,6 +250,8 @@ test("scoring separates labels, reports loss after three trials, and gates any f
     assert.equal(partial.groups["fresh batch"][0].lost, undefined);
     assert.equal(partial.mustFindComplete, false);
     assert.equal(partial.controlFindings, 2);
+    const unfinishedControl = { ...trials[3], status: "incomplete", findings: [] };
+    assert.equal(scoreTrials([control], baseline, [unfinishedControl], [], false).mustNotRaisePassed, false);
 });
 
 test("unfinished must-find trials cannot establish a loss", () => {
@@ -348,17 +350,35 @@ test("the Git tool pages numbered reads and raw diffs and bounds search output",
 });
 
 test("the Git tool lists root and nested entries from the selected frozen revision", t => {
-    const { root, donor, pins } = gitFixture(t, { withDirectories: true });
+    const { root, donor, pins } = gitFixture(t, { withDirectories: true, extraFiles: {
+        "tests/notes[1].txt": "Literal path\n",
+    } });
     const directory = join(root, "workspace");
     prepareCheckout(createObjectCache(root, donor), directory, pins, { fetchMissing: false });
     writeFileSync(join(directory, "worktree-only.txt"), "not tracked");
 
     assert.deepEqual(readCheckout(directory, pins, { operation: "list" }).trim().split(/\r?\n/),
         ["example.txt", "tests"]);
-    assert.equal(readCheckout(directory, pins, { operation: "list", path: "tests" }).trim(), "HeadTests.txt");
+    assert.deepEqual(readCheckout(directory, pins, { operation: "list", path: "tests" }).trim().split(/\r?\n/),
+        ["HeadTests.txt", "notes[1].txt"]);
+    assert.equal(readCheckout(directory, pins, { operation: "read", path: "tests/notes[1].txt" }).trim(), "1: Literal path");
     assert.equal(readCheckout(directory, pins, { operation: "list", path: "tests", revision: "baseTip" }).trim(), "BaseTests.txt");
     assert.throws(() => readCheckout(directory, pins, { operation: "list", path: "../outside" }), /repository-relative/);
-    assert.throws(() => readCheckout(directory, pins, { operation: "list", path: "example.txt" }), /not a tree/);
+    assert.throws(() => readCheckout(directory, pins, { operation: "list", path: "example.txt" }), /Expected a tree at head/);
+    assert.throws(() => readCheckout(directory, pins, { operation: "read", path: "tests" }), /Expected a blob at head/);
+    assert.throws(() => readCheckout(directory, pins, { operation: "read", path: "abcdef123456" }), /Path does not exist at head/);
+    for (const operation of ["diff", "files"]) {
+        assert.equal(readCheckout(directory, pins, { operation, path: "worktree-only.txt" }), "No changes at this path.");
+    }
+});
+
+test("a broad search returns its first page even when Git output reaches the buffer limit", t => {
+    const contents = `needle\n`.repeat(1_000_000);
+    const { root, donor, pins } = gitFixture(t, { extraFiles: { "broad.txt": contents } });
+    const output = readCheckout(donor, pins, { operation: "search", query: "needle" });
+    assert.match(output, /^broad\.txt:1:needle$/m);
+    assert.match(output, /result limit reached.*narrow the path/i);
+    assert.ok(Buffer.byteLength(output) < 16 * 1024);
 });
 
 test("frozen RIGHT-side ranges include context but exclude gaps and removed files", t => {
@@ -413,7 +433,7 @@ test("collect and score replay an interrupted run and report the unmet quick che
         { type: "session.start", data: { copilotVersion: profile.cliVersion } },
         { type: "tool.execution_start", data: { toolName: "skill", toolCallId: "load", arguments: { skill: "code-review" } } },
         { type: "tool.execution_complete", data: { toolCallId: "load", success: true } },
-        { type: "session.shutdown", data: { totalNanoAiu: 123 } },
+        { type: "session.shutdown", data: { totalNanoAiu: 124 } },
     ].map(event => JSON.stringify(event)).join("\n"));
     const inline = { ...finding, path: "example.txt", line: 1 };
     const summaryOnly = { ...finding, summaryOnly: true };
@@ -445,23 +465,21 @@ test("collect and score replay an interrupted run and report the unmet quick che
         [{ findings: 1 }, { error: 1 }]);
     assert.equal(summary.controlFindings, 2);
     assert.equal(summary.reviewNanoAiu, 123);
+    assert.deepEqual(summary.warnings, ["case-04/1: native reviewer usage (124) differs from Vally (123) nano-aiu; retaining Vally usage"]);
     assert.equal(summary.mustFindComplete, false);
 
     const planFile = join(runDir, "plan.json");
-    const { profile: _, ...legacyPlan } = JSON.parse(readFileSync(planFile, "utf8"));
-    const { model, cliVersion, tools, timeout, prompt } = profile;
-    legacyPlan.profileHash = sha(JSON.stringify({ model, cliVersion, tools, timeout, prompt }));
-    mkdirSync(join(runDir, "spec"));
-    const spec = reviewSpec(groups[0], fixtureCases[0], profile);
-    write(join(runDir, "spec", `${fixtureCases[0].id}.vally.yaml`), spec);
-    write(planFile, legacyPlan);
-    assert.equal(spawnSync(process.execPath, [join(fixtureHarness, "run.mjs"), "collect", runDir]).status, 0);
-    write(planFile, { ...legacyPlan, profile: { ...profile, timeout: "1s" } });
+    const { profile: _, ...planWithoutProfile } = JSON.parse(readFileSync(planFile, "utf8"));
+    write(planFile, planWithoutProfile);
+    const missing = spawnSync(process.execPath, [join(fixtureHarness, "run.mjs"), "collect", runDir], { encoding: "utf8" });
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.stderr, /Prepared review profile missing/);
+    write(planFile, { ...planWithoutProfile, profile: { ...profile, timeout: "1s" } });
     const altered = spawnSync(process.execPath, [join(fixtureHarness, "run.mjs"), "score", runDir], { encoding: "utf8" });
     assert.notEqual(altered.status, 0);
     assert.match(altered.stderr, /Prepared review profile changed/);
 
-    write(planFile, legacyPlan);
+    write(planFile, { ...planWithoutProfile, profile });
     const findings = [inline, { ...inline, line: 2 }, { ...inline, path: "removed.txt" }];
     const trialsFile = join(runDir, "trials.json");
     const collected = JSON.parse(readFileSync(trialsFile, "utf8"));
@@ -522,6 +540,7 @@ test("judge keeps later receipts when a reply is malformed and retries only miss
             async stop() {}
             async createSession({ workingDirectory }) {
                 const sessionId = workingDirectory.split(/[\\\\/]/).at(-1);
+                let omitUsage = false;
                 return {
                     sessionId,
                     sendAndWait: async prompt => {
@@ -531,12 +550,13 @@ test("judge keeps later receipts when a reply is malformed and retries only miss
                             writeFileSync(marker, "");
                             return { data: { content: "not JSON" } };
                         }
+                        omitUsage = findings[0].text.includes("Fail once");
                         return { data: { content: JSON.stringify({ reviewId, matches: [[1]] }) } };
                     },
                     disconnect: async () => {
                         writeFileSync(join(workingDirectory, "events.jsonl"), [
                             { type: "session.start", data: { sessionId } },
-                            { type: "session.shutdown", data: { totalNanoAiu: 123 } },
+                            ...(omitUsage ? [] : [{ type: "session.shutdown", data: { totalNanoAiu: 123 } }]),
                         ].map(event => JSON.stringify(event)).join("\\n"));
                     },
                 };
@@ -555,7 +575,7 @@ test("judge keeps later receipts when a reply is malformed and retries only miss
     assert.equal(read().judgeNanoAiu, 246);
     assert.equal(await judge(run, cases, baseline, profile), 0);
     assert.deepEqual(read().receipts.map(receipt => receipt.id), ["case-03/1", "case-01/1"]);
-    assert.equal(read().judgeNanoAiu, 369);
+    assert.equal(read().judgeNanoAiu, null);
     const jsonl = readFileSync(join(run, "catch-receipts.jsonl"), "utf8").trim().split(/\r?\n/);
     assert.equal(jsonl.length, 2);
     const [failure] = readFileSync(join(run, "judge-errors.jsonl"), "utf8").trim().split(/\r?\n/).map(JSON.parse);

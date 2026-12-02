@@ -74,6 +74,7 @@ export async function judge(runDir, cases, baseline, { model, cliVersion }) {
     }
 
     const charges = new Map();
+    const sessions = new Set(receipts.map(receipt => receipt.sessionId));
     for (const entry of readdirSync(home, { recursive: true, withFileTypes: true })) {
         if (entry.name !== "events.jsonl" || !entry.isFile()) {
             continue;
@@ -82,15 +83,19 @@ export async function judge(runDir, cases, baseline, { model, cliVersion }) {
         const start = events.find(event => event.type === "session.start");
         const usage = events.filter(event => ["session.usage_checkpoint", "session.shutdown"].includes(event.type))
             .map(event => event.data.totalNanoAiu).filter(Number.isSafeInteger);
-        if (start && usage.length) {
-            charges.set(start.data.sessionId, usage.at(-1));
+        if (start) {
+            sessions.add(start.data.sessionId);
+            if (usage.length) {
+                charges.set(start.data.sessionId, usage.at(-1));
+            }
         }
     }
-    for (const { sessionId } of receipts) {
-        assert.ok(charges.has(sessionId), `Missing native billing receipt for judge session ${sessionId}`);
+    const missingCharges = [...sessions].filter(id => !charges.has(id));
+    if (missingCharges.length) {
+        console.error(`Missing native billing receipts for ${missingCharges.length} judge session(s); total usage not recorded`);
     }
-    const judgeNanoAiu = [...charges.values()].reduce((sum, charge) => sum + charge, 0);
+    const judgeNanoAiu = missingCharges.length ? null : [...charges.values()].reduce((sum, charge) => sum + charge, 0);
     writeFileSync(join(runDir, "judgments.json"), `${JSON.stringify({ receipts, judgeNanoAiu, unjudged }, null, 2)}\n`);
-    console.log(`Judged ${receipts.length} trials for ${judgeNanoAiu / 1e9} recorded AI credits; ${unjudged.length} unjudged`);
+    console.log(`Judged ${receipts.length} trials; ${unjudged.length} unjudged. Judge usage: ${judgeNanoAiu === null ? "not recorded" : `${judgeNanoAiu / 1e9} AI credits`}`);
     return unjudged.length;
 }

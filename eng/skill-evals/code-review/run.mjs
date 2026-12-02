@@ -48,23 +48,6 @@ const corpusHash = createHash("sha256").update(sha(casePath)).update(sha(baselin
 
 const plannedCases = groups => groups.flatMap(group => group.ids.map(id => ({ group, item: byId.get(id) })));
 
-function preparedProfile(plan) {
-    let profile = plan.profile;
-    if (profile === undefined) {
-        // Earlier plans stored the hash and the same profile fields in each per-case spec.
-        const spec = load(specPath(plan.groups[0].ids[0]));
-        profile = {
-            model: spec.defaults.model,
-            cliVersion: spec.agent_environment.env.REVIEW_EXPECTED_CLI_VERSION,
-            tools: spec.agent_environment.env.REVIEW_TOOLS.split(","),
-            timeout: spec.defaults.timeout,
-            prompt: spec.stimuli[0].prompt,
-        };
-    }
-    assert.equal(profileHash(profile), plan.profileHash, "Prepared review profile changed");
-    return profile;
-}
-
 function prepare() {
     const profile = currentProfile();
     const groups = reviewGroups(cases, baseline, selection);
@@ -164,7 +147,10 @@ function collect(plan, profile) {
         const nanoAiu = auditReview(events, cliVersion, reviewTools);
         const cost = trajectory.metrics.tokenUsage.cost;
         assert.equal(cost.unit, "nano-aiu");
-        assert.equal(cost.amount, nanoAiu, "Native usage differs from Vally");
+        assert.ok(Number.isSafeInteger(cost.amount), "Invalid Vally usage");
+        if (cost.amount !== nanoAiu) {
+            return `${id}/${index + 1}: native reviewer usage (${nanoAiu}) differs from Vally (${cost.amount}) nano-aiu; retaining Vally usage`;
+        }
     });
     const trials = collected.map(validateAnchors);
     const data = { cliVersion, model, trials, warnings };
@@ -233,7 +219,9 @@ if (command === "prepare") {
     const plan = load(join(runDir, "plan.json"));
     assert.equal(plan.corpusHash, corpusHash, "The corpus changed after preparation; use the original checkout for this run");
     assert.deepEqual(plan.groups, reviewGroups(cases, baseline, plan.selection), "Prepared trial groups changed");
-    const profile = preparedProfile(plan);
+    const { profile } = plan;
+    assert.ok(profile, "Prepared review profile missing");
+    assert.equal(profileHash(profile), plan.profileHash, "Prepared review profile changed");
     if (command === "review") {
         assert.equal(plan.profileHash, profileHash(currentProfile()), "The /review profile changed after preparation; prepare a new run");
         review(plan, profile);

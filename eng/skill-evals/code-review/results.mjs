@@ -162,9 +162,10 @@ export function scoreTrials(cases, baseline, trials, receipts, quick) {
         [label, [...scores.values()].filter(score => score.label === label)]));
     const controls = [...scores.values()].filter(score => score.kind !== "must-find");
     const controlFindings = controls.reduce((sum, score) => sum + score.findings, 0);
-    const mustNotRaisePassed = controls.every(score => score.forbidden === 0);
     const incompleteControls = new Set(trials.filter(trial => !byId.get(trial.caseId).rubrics.length && !complete(trial))
         .map(trial => trial.caseId));
+    const mustNotRaisePassed = controls.filter(score => score.kind === "must-not-raise")
+        .every(score => score.forbidden === 0 && !score.unjudged && !incompleteControls.has(score.id));
     const controlsComplete = incompleteControls.size === 0;
     const mustFindComplete = [...scores.values()].every(score => score.kind !== "must-find" || (!score.unfinished && !score.unjudged));
     const result = { groups, controlFindings, newControlFindings, mustNotRaisePassed, controlsComplete, mustFindComplete, unjudgedTrials };
