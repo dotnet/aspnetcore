@@ -25,7 +25,7 @@ public class LayoutView : IComponent
     {
         if (HotReloadManager.IsSupported)
         {
-            HotReloadManager.Default.OnDeltaApplied += _parentLayoutTypeCache.Clear;
+            HotReloadManager.Default.OnDeltaApplied += ClearCache;
         }
     }
 
@@ -89,4 +89,6 @@ public class LayoutView : IComponent
 
     private static Type? GetParentLayoutType(Type type)
         => _parentLayoutTypeCache.GetOrAdd(type, static type => type.GetCustomAttribute<LayoutAttribute>()?.LayoutType);
+
+    internal static void ClearCache() => _parentLayoutTypeCache.Clear();
 }

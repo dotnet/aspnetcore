@@ -1,9 +1,14 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Concurrent;
+using System.Reflection;
+using Microsoft.AspNetCore.Components.HotReload;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.Components.Test.Helpers;
+using Microsoft.AspNetCore.InternalTesting;
+using Microsoft.DotNet.RemoteExecutor;
 
 namespace Microsoft.AspNetCore.Components.Test;
 
@@ -270,6 +275,45 @@ public class LayoutViewTest
                         "OtherNestedLayout ends here");
                 });
             });
+    }
+
+    [ConditionalFact]
+    [RemoteExecutionSupported]
+    public void HotReload_ClearsParentLayoutCacheBeforeRerendering()
+    {
+        // Runs in a separate process so the renderer subscribes to hot reload
+        // before the LayoutView static constructor runs, which is the order in a real app.
+        using var remoteHandle = RemoteExecutor.Invoke(static async () =>
+        {
+            var renderer = new TestRenderer();
+            var hostId = renderer.AssignRootComponentId(new LayoutViewHost());
+            await renderer.Dispatcher.InvokeAsync(() => renderer.RenderRootComponentAsync(hostId));
+            Assert.Single(renderer.Batches.Single().GetComponentFrames<RootLayout>());
+
+            // Simulates a metadata update that changes NestedLayout's [Layout] after the lookup was cached.
+            var cache = (ConcurrentDictionary<Type, Type>)typeof(LayoutView)
+                .GetField("_parentLayoutTypeCache", BindingFlags.NonPublic | BindingFlags.Static)
+                .GetValue(null);
+            cache[typeof(NestedLayout)] = null;
+
+            var thread = new Thread(() => HotReloadManager.Default.TriggerOnDeltaApplied());
+            thread.Start();
+            thread.Join();
+
+            var hotReloadBatch = renderer.Batches.Last();
+            Assert.Empty(hotReloadBatch.DisposedComponentIDs);
+        });
+    }
+
+    private class LayoutViewHost : AutoRenderComponent
+    {
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<LayoutView>(0);
+            builder.AddComponentParameter(1, nameof(LayoutView.Layout), typeof(NestedLayout));
+            builder.AddComponentParameter(2, nameof(LayoutView.ChildContent), (RenderFragment)(b => b.AddContent(0, "Some content")));
+            builder.CloseComponent();
+        }
     }
 
     private class RootLayout : AutoRenderComponent
