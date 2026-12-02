@@ -1742,7 +1742,7 @@ public class RenderTreeDiffBuilderTest : IDisposable
         {
             AssertEdit(edit, RenderTreeEditType.SetAttribute, 0);
             AssertFrame.Attribute(correctedBatch.ReferenceFrames.Array[edit.ReferenceFrameIndex],
-                bindingTarget, true, 2);
+                bindingTarget, true, newType == "checkbox" ? (useSlowPath ? 3 : 4) : 2);
         }
         else
         {
@@ -1762,6 +1762,35 @@ public class RenderTreeDiffBuilderTest : IDisposable
 
             builder.AddAttribute(useSlowPath ? 3 : 4, "onchange", retainedHandler);
             builder.SetUpdatesAttributeName("value");
+            builder.CloseElement();
+        }
+    }
+
+    [Fact]
+    public void InputBooleanBinding_RemovingNativeValueOverride_PreservesCheckedState()
+    {
+        var retainedHandler = EventCallback.Factory.CreateBinder<bool>(this, _ => { }, true);
+        BuildInput(oldTree, includeNativeValue: true);
+        BuildInput(newTree, includeNativeValue: false);
+
+        var (result, _) = GetSingleUpdatedComponent(initializeFromFrames: true);
+
+        var edit = Assert.Single(result.Edits);
+        AssertEdit(edit, RenderTreeEditType.RemoveAttribute, 0);
+        Assert.Equal("value", edit.RemovedAttributeName);
+        Assert.Equal(true, Assert.Single(newTree.GetFrames().AsEnumerable(),
+            frame => frame.AttributeName == "checked").AttributeValue);
+
+        void BuildInput(RenderTreeBuilder builder, bool includeNativeValue)
+        {
+            builder.OpenElement(0, "input");
+            builder.AddAttribute(1, "type", "checkbox");
+            builder.AddAttribute(2, "value", true);
+            builder.AddAttribute(3, "onchange", retainedHandler);
+            builder.SetUpdatesAttributeName("value");
+            builder.AddMultipleAttributes(4, includeNativeValue
+                ? new Dictionary<string, object> { ["value"] = "override" }
+                : Array.Empty<KeyValuePair<string, object>>());
             builder.CloseElement();
         }
     }
@@ -1795,7 +1824,7 @@ public class RenderTreeDiffBuilderTest : IDisposable
             Assert.Equal(addExplicitChecked ? "checked" : "value", removal.RemovedAttributeName);
             var addition = Assert.Single(result.Edits, edit => edit.Type == RenderTreeEditType.SetAttribute);
             AssertFrame.Attribute(referenceFrames[addition.ReferenceFrameIndex],
-                addExplicitChecked ? "value" : "checked", true, 3);
+                addExplicitChecked ? "value" : "checked", true, addExplicitChecked ? 3 : 4);
         }
         else
         {

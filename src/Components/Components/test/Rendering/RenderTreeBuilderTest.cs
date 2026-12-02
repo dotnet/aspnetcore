@@ -1071,8 +1071,10 @@ public class RenderTreeBuilderTest
         builder.AddAttribute(3, "onchange", EventCallback.Factory.CreateBinder<bool>(builder, _ => { }, true));
         builder.SetUpdatesAttributeName("value");
         builder.CloseElement();
-        Assert.Equal(booleanValue && !replaceWithString ? "checked" : attributeName, builder.GetFrames().Array[2].AttributeName);
-        Assert.Equal("checked", builder.GetFrames().Array[3].AttributeEventUpdatesAttributeName);
+        Assert.Equal(booleanValue && !replaceWithString ? "checked" : attributeName,
+            builder.GetFrames().Array[booleanValue && !replaceWithString ? 3 : 2].AttributeName);
+        Assert.Equal("checked", Assert.Single(builder.GetFrames().AsEnumerable(),
+            frame => frame.AttributeName == "onchange").AttributeEventUpdatesAttributeName);
     }
 
     [Theory]
@@ -1097,9 +1099,9 @@ public class RenderTreeBuilderTest
         replay.AddAttribute(3, source.GetFrames().Array[3]);
         replay.CloseElement();
 
-        AssertFrame.Attribute(replay.GetFrames().Array[2], "checked", true, 2);
-        Assert.Equal("checked", replay.GetFrames().Array[3].AttributeEventUpdatesAttributeName);
-        Assert.Equal(source.GetFrames().Array[3].AttributeValue, replay.GetFrames().Array[3].AttributeValue);
+        AssertFrame.Attribute(replay.GetFrames().Array[3], "checked", true, 3);
+        Assert.Equal("checked", replay.GetFrames().Array[2].AttributeEventUpdatesAttributeName);
+        Assert.Equal(source.GetFrames().Array[3].AttributeValue, replay.GetFrames().Array[2].AttributeValue);
     }
 
     [Theory]
@@ -1138,7 +1140,7 @@ public class RenderTreeBuilderTest
         Assert.Equal("checkbox", Assert.Single(attributes, frame => frame.AttributeName == "type").AttributeValue);
         if (value)
         {
-            AssertFrame.Attribute(Assert.Single(attributes, frame => frame.AttributeName == target), target, true, 2);
+            AssertFrame.Attribute(Assert.Single(attributes, frame => frame.AttributeName == target), target, true, 3);
         }
         else
         {
@@ -1178,7 +1180,7 @@ public class RenderTreeBuilderTest
         Assert.Equal("checked", Assert.Single(attributes, frame => frame.AttributeName == "onchange").AttributeEventUpdatesAttributeName);
         if (value is true)
         {
-            AssertFrame.Attribute(Assert.Single(attributes, frame => frame.AttributeName == "checked"), "checked", true, 1);
+            AssertFrame.Attribute(Assert.Single(attributes, frame => frame.AttributeName == "checked"), "checked", true, 2);
         }
         else
         {
@@ -1337,8 +1339,8 @@ public class RenderTreeBuilderTest
         Assert.Collection(builder.GetFrames().AsEnumerable(),
             frame => AssertFrame.Element(frame, "input", 4, 0),
             frame => AssertFrame.Attribute(frame, "type", "checkbox", 1),
-            frame => AssertFrame.Attribute(frame, "checked", true, 2),
-            frame => Assert.Equal("checked", frame.AttributeEventUpdatesAttributeName));
+            frame => Assert.Equal("checked", frame.AttributeEventUpdatesAttributeName),
+            frame => AssertFrame.Attribute(frame, "checked", true, 3));
     }
 
     [Theory]
@@ -1370,8 +1372,8 @@ public class RenderTreeBuilderTest
         var frames = builder.GetFrames().AsEnumerable().ToArray();
         AssertFrame.Element(frames[0], "input", overrideWithBoolean ? 4 : 5, 0);
         AssertFrame.Attribute(frames[1], "type", "checkbox", 1);
-        AssertFrame.Attribute(frames[2], target, true, 4);
-        Assert.Equal("checked", frames[3].AttributeEventUpdatesAttributeName);
+        AssertFrame.Attribute(frames[overrideWithBoolean ? 3 : 2], target, true, overrideWithBoolean ? 5 : 4);
+        Assert.Equal("checked", frames[overrideWithBoolean ? 2 : 3].AttributeEventUpdatesAttributeName);
         if (!overrideWithBoolean)
         {
             AssertFrame.Attribute(frames[4], "checked", true, 5);
@@ -1403,11 +1405,38 @@ public class RenderTreeBuilderTest
         Assert.DoesNotContain(attributes, frame => frame.AttributeName == "value");
         if (value)
         {
-            AssertFrame.Attribute(Assert.Single(attributes, frame => frame.AttributeName == "checked"), "checked", true, 3);
+            AssertFrame.Attribute(Assert.Single(attributes, frame => frame.AttributeName == "checked"), "checked", true, 4);
         }
         else
         {
             Assert.DoesNotContain(attributes, frame => frame.AttributeName == "checked");
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AddMultipleAttributes_InputBooleanBinding_UsesEffectiveType(bool value)
+    {
+        using var builder = new RenderTreeBuilder();
+        builder.OpenElement(0, "input");
+        builder.AddAttribute(1, "type", "checkbox");
+        builder.AddAttribute(2, "value", value);
+        builder.AddAttribute(3, "onchange", EventCallback.Factory.CreateBinder<bool>(builder, _ => { }, value));
+        builder.SetUpdatesAttributeName("value");
+        builder.AddMultipleAttributes(4, new Dictionary<string, object> { ["type"] = null });
+        builder.CloseElement();
+
+        var attributes = builder.GetFrames().AsEnumerable().Skip(1).ToArray();
+        Assert.DoesNotContain(attributes, frame => frame.AttributeName == "type" || frame.AttributeName == "checked");
+        Assert.Equal("value", Assert.Single(attributes, frame => frame.AttributeName == "onchange").AttributeEventUpdatesAttributeName);
+        if (value)
+        {
+            AssertFrame.Attribute(Assert.Single(attributes, frame => frame.AttributeName == "value"), "value", true, 2);
+        }
+        else
+        {
+            Assert.DoesNotContain(attributes, frame => frame.AttributeName == "value");
         }
     }
 
@@ -2751,9 +2780,9 @@ public class RenderTreeBuilderTest
         var frames = builder.GetFrames().AsEnumerable().ToArray();
         AssertFrame.Element(frames[0], "input", replaceWithBoolean ? 4 : 5, 0);
         AssertFrame.Attribute(frames[1], "type", "checkbox", 1);
-        AssertFrame.Attribute(frames[2], replaceWithBoolean ? "checked" : "value",
-            replaceWithBoolean ? (object)true : "replacement", 2);
-        Assert.Equal("checked", frames[3].AttributeEventUpdatesAttributeName);
+        AssertFrame.Attribute(frames[replaceWithBoolean ? 3 : 2], replaceWithBoolean ? "checked" : "value",
+            replaceWithBoolean ? (object)true : "replacement", replaceWithBoolean ? 3 : 2);
+        Assert.Equal("checked", frames[replaceWithBoolean ? 2 : 3].AttributeEventUpdatesAttributeName);
         if (!replaceWithBoolean)
         {
             AssertFrame.Attribute(frames[4], "checked", true, 3);
