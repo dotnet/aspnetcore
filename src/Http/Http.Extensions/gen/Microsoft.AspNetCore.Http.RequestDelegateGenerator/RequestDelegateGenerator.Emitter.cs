@@ -61,12 +61,12 @@ public sealed partial class RequestDelegateGenerator : IIncrementalGenerator
             attribute.AttributeClass is { MetadataName: "ObsoleteAttribute", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } });
         if (hasObsoleteDelegateType)
         {
-            codeWriter.WriteLine("#pragma warning disable CS0618");
+            codeWriter.WriteLine("#pragma warning disable CS0612, CS0618");
         }
         codeWriter.WriteLine($"var handler = {endpoint.EmitHandlerDelegateCast("del")};");
         if (hasObsoleteDelegateType)
         {
-            codeWriter.WriteLine("#pragma warning restore CS0618");
+            codeWriter.WriteLine("#pragma warning restore CS0612, CS0618");
         }
         codeWriter.WriteLine("EndpointFilterDelegate? filteredInvocation = null;");
         codeWriter.WriteLine("var serviceProvider = options.ServiceProvider ?? options.EndpointBuilder.ApplicationServices;");
@@ -107,12 +107,12 @@ public sealed partial class RequestDelegateGenerator : IIncrementalGenerator
         codeWriter.EndBlockWithSemicolon();
         if (hasObsoleteDelegateType)
         {
-            codeWriter.WriteLine("#pragma warning disable CS0618");
+            codeWriter.WriteLine("#pragma warning disable CS0612, CS0618");
         }
         codeWriter.WriteLine($"var castHandler = {endpoint.EmitHandlerDelegateCast("handler")};");
         if (hasObsoleteDelegateType)
         {
-            codeWriter.WriteLine("#pragma warning restore CS0618");
+            codeWriter.WriteLine("#pragma warning restore CS0612, CS0618");
         }
         codeWriter.WriteLine("return MapCore(");
         codeWriter.Indent++;

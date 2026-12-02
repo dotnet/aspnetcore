@@ -122,22 +122,33 @@ internal static class InvocationOperationExtensions
         _ => ResolveMethodFromType(operation.Type, needsAccurateSignature),
     };
 
-    private static void ResolveMethodsFromOperation(IOperation operation, SemanticModel semanticModel, HashSet<IMethodSymbol> methods)
+    private static void ResolveMethodsFromOperation(IOperation operation, SemanticModel semanticModel, HashSet<IMethodSymbol> methods, HashSet<IFieldSymbol>? visitedFields = null)
     {
         switch (operation)
         {
             case IArgumentOperation argument:
-                ResolveMethodsFromOperation(argument.Value, semanticModel, methods);
+                ResolveMethodsFromOperation(argument.Value, semanticModel, methods, visitedFields);
                 break;
             case IConversionOperation conversion when !conversion.Conversion.IsUserDefined:
-                ResolveMethodsFromOperation(conversion.Operand, semanticModel, methods);
+                ResolveMethodsFromOperation(conversion.Operand, semanticModel, methods, visitedFields);
                 break;
             case IDelegateCreationOperation delegateCreation:
-                ResolveMethodsFromOperation(delegateCreation.Target, semanticModel, methods);
+                ResolveMethodsFromOperation(delegateCreation.Target, semanticModel, methods, visitedFields);
                 break;
             case IFieldReferenceOperation { Field.IsReadOnly: true } field:
                 var fieldMethods = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
-                ResolveMethodsFromReadonlyField(field.Field, semanticModel, fieldMethods);
+                visitedFields ??= new HashSet<IFieldSymbol>(SymbolEqualityComparer.Default);
+                if (visitedFields.Add(field.Field.OriginalDefinition))
+                {
+                    ResolveMethodsFromReadonlyField(field.Field, semanticModel, fieldMethods, visitedFields);
+                }
+
+                // Methods discovered from a generic holder's declaration refer to the holder's unsubstituted type parameters.
+                if (field.Field.ContainingType.IsGenericType && fieldMethods.Any(IsDeclaredWithOpenTypeParameters))
+                {
+                    fieldMethods.Clear();
+                }
+
                 if (fieldMethods.Count == 0)
                 {
                     AddDelegateInvokeMethod(field.Type, methods);
@@ -157,7 +168,7 @@ internal static class InvocationOperationExtensions
                 methods.Add(methodReference.Method);
                 break;
             case IParenthesizedOperation parenthesized:
-                ResolveMethodsFromOperation(parenthesized.Operand, semanticModel, methods);
+                ResolveMethodsFromOperation(parenthesized.Operand, semanticModel, methods, visitedFields);
                 break;
             default:
                 AddDelegateInvokeMethod(operation.Type, methods);
@@ -165,11 +176,11 @@ internal static class InvocationOperationExtensions
         }
     }
 
-    private static void ResolveMethodsFromReadonlyField(IFieldSymbol field, SemanticModel semanticModel, HashSet<IMethodSymbol> methods)
+    private static void ResolveMethodsFromReadonlyField(IFieldSymbol field, SemanticModel semanticModel, HashSet<IMethodSymbol> methods, HashSet<IFieldSymbol> visitedFields)
     {
         if (ResolveDeclarationOperation(field, semanticModel) is IOperation initializer)
         {
-            ResolveMethodsFromOperation(initializer, semanticModel, methods);
+            ResolveMethodsFromOperation(initializer, semanticModel, methods, visitedFields);
         }
 
         var writers = field.ContainingType.GetMembers().OfType<IMethodSymbol>().Where(method =>
@@ -181,17 +192,39 @@ internal static class InvocationOperationExtensions
             {
                 var syntax = syntaxReference.GetSyntax();
                 var writerSemanticModel = semanticModel.Compilation.GetSemanticModel(syntax.SyntaxTree);
-                foreach (var assignment in syntax.DescendantNodes().OfType<AssignmentExpressionSyntax>())
+                var assignments = syntax.DescendantNodes().OfType<AssignmentExpressionSyntax>()
+                    .Where(assignment => IsWritableFieldTarget(assignment.Left, field, writerSemanticModel))
+                    .ToList();
+
+                // An unconditional top-level write overwrites every earlier write, so earlier values can't reach the endpoint.
+                var lastUnconditionalStart = assignments
+                    .Where(assignment => assignment.Parent is ExpressionStatementSyntax { Parent: BlockSyntax block } && block.Parent == syntax)
+                    .Select(assignment => assignment.SpanStart)
+                    .DefaultIfEmpty(-1)
+                    .Max();
+                foreach (var assignment in assignments)
                 {
-                    if (IsWritableFieldTarget(assignment.Left, field, writerSemanticModel) &&
+                    if (assignment.SpanStart >= lastUnconditionalStart &&
                         writerSemanticModel.GetOperation(assignment.Right) is IOperation value)
                     {
-                        ResolveMethodsFromOperation(value, writerSemanticModel, methods);
+                        ResolveMethodsFromOperation(value, writerSemanticModel, methods, visitedFields);
                     }
                 }
             }
         }
     }
+
+    private static bool IsDeclaredWithOpenTypeParameters(IMethodSymbol method) =>
+        ContainsTypeLevelTypeParameter(method.ReturnType) || method.Parameters.Any(parameter => ContainsTypeLevelTypeParameter(parameter.Type));
+
+    private static bool ContainsTypeLevelTypeParameter(ITypeSymbol type) => type switch
+    {
+        ITypeParameterSymbol { TypeParameterKind: TypeParameterKind.Type } => true,
+        IArrayTypeSymbol array => ContainsTypeLevelTypeParameter(array.ElementType),
+        IPointerTypeSymbol pointer => ContainsTypeLevelTypeParameter(pointer.PointedAtType),
+        INamedTypeSymbol named => named.TypeArguments.Any(ContainsTypeLevelTypeParameter),
+        _ => false,
+    };
 
     private static void AddDelegateInvokeMethod(ITypeSymbol? type, HashSet<IMethodSymbol> methods)
     {
