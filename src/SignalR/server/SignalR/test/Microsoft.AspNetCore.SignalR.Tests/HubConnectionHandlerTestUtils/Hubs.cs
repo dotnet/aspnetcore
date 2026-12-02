@@ -845,6 +845,12 @@ public class StreamingHub : TestHub
         return null;
     }
 
+    [HubMethodName("RenamedNullStream")]
+    public ChannelReader<int> NullStreamRenamedByAttribute()
+    {
+        return null;
+    }
+
     public int NonStream()
     {
         return 42;

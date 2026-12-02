@@ -896,4 +896,36 @@ public class HubFilterTests : VerifiableLoggedTest
             }
         }
     }
+
+    [Fact]
+    public async Task FilterCanRecreateContextForMethodRenamedByHubMethodNameAttribute()
+    {
+        using (StartVerifiableLog())
+        {
+            var filter = new RecreateContextFilter();
+            var serviceProvider = HubConnectionHandlerTestUtils.CreateServiceProvider(services =>
+            {
+                services.AddSignalR(options =>
+                {
+                    options.AddFilter(filter);
+                });
+            }, LoggerFactory);
+
+            var connectionHandler = serviceProvider.GetService<HubConnectionHandler<MethodHub>>();
+
+            using (var client = new TestClient())
+            {
+                var connectionHandlerTask = await client.ConnectAsync(connectionHandler);
+
+                var message = await client.InvokeAsync("RenamedMethod").DefaultTimeout();
+                Assert.Null(message.Error);
+                Assert.Equal(43L, message.Result);
+                Assert.Equal(["RenamedMethod", "RenamedMethod"], filter.HubMethodNames);
+
+                client.Dispose();
+
+                await connectionHandlerTask.DefaultTimeout();
+            }
+        }
+    }
 }

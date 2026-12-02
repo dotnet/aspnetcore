@@ -13,6 +13,8 @@ public class HubInvocationContext
 {
     internal ObjectMethodExecutor ObjectMethodExecutor { get; } = default!;
 
+    private readonly string _hubMethodName;
+
     /// <summary>
     /// Instantiates a new instance of the <see cref="HubInvocationContext"/> class.
     /// </summary>
@@ -28,12 +30,14 @@ public class HubInvocationContext
         HubMethod = hubMethod;
         HubMethodArguments = hubMethodArguments;
         Context = context;
+        _hubMethodName = hubMethod.GetCustomAttribute<HubMethodNameAttribute>()?.Name ?? hubMethod.Name;
     }
 
-    internal HubInvocationContext(ObjectMethodExecutor objectMethodExecutor, HubCallerContext context, IServiceProvider serviceProvider, Hub hub, object?[] hubMethodArguments)
+    internal HubInvocationContext(ObjectMethodExecutor objectMethodExecutor, string hubMethodName, HubCallerContext context, IServiceProvider serviceProvider, Hub hub, object?[] hubMethodArguments)
         : this(context, serviceProvider, hub, objectMethodExecutor.MethodInfo, hubMethodArguments)
     {
         ObjectMethodExecutor = objectMethodExecutor;
+        _hubMethodName = hubMethodName;
     }
 
     /// <summary>
@@ -47,9 +51,10 @@ public class HubInvocationContext
     public Hub Hub { get; }
 
     /// <summary>
-    /// Gets the name of the Hub method being invoked.
+    /// Gets the name of the Hub method being invoked. This is the name specified by <see cref="HubMethodNameAttribute"/>
+    /// if the method has one, otherwise it is the name of <see cref="HubMethod"/>.
     /// </summary>
-    public string HubMethodName => HubMethod.Name;
+    public string HubMethodName => _hubMethodName;
 
     /// <summary>
     /// Gets the arguments provided by the client.
