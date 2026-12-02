@@ -213,6 +213,7 @@ Captured output lines:
                 try
                 {
                     process?.Kill(entireProcessTree: true);
+                    process?.WaitForExit();
                     process?.Dispose();
                 }
                 catch

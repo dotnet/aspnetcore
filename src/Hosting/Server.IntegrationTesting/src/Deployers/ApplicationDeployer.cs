@@ -119,6 +119,7 @@ public abstract class ApplicationDeployer : IDisposable
 
             // Shutdown the host process.
             hostProcess.Kill(entireProcessTree: true);
+            hostProcess.WaitForExit();
             if (!hostProcess.HasExited)
             {
                 Logger.LogWarning("Unable to terminate the host process with process Id '{processId}", hostProcess.Id);
