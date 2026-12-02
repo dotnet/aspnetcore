@@ -10,13 +10,18 @@ namespace Microsoft.AspNetCore.Components.Routing;
 internal sealed class SupplyParameterFromQueryValueProvider(NavigationManager navigationManager) : ICascadingValueSupplier, IDisposable
 {
     private QueryParameterValueSupplier? _queryParameterValueSupplier;
+    private QueryParameterValueSupplier? _renderedQueryParameterValueSupplier;
+    private ReadOnlyMemory<char> _renderedQuery;
 
     private HashSet<ComponentState>? _subscribers;
-    private HashSet<ComponentState>? _pendingSubscribers;
+    private Dictionary<ComponentState, ReadOnlyMemory<char>>? _pendingSubscribers;
+    private Dictionary<Router, string>? _routerLocations;
 
     private string? _lastUri;
+    private string? _lastPublishedUri;
     private bool _isSubscribedToLocationChanges;
     private bool _queryChanged;
+    private bool _hasPendingLocationChange;
     private bool _isProcessingLocationChange;
 
     public bool IsFixed => false;
@@ -28,19 +33,57 @@ internal sealed class SupplyParameterFromQueryValueProvider(NavigationManager na
     {
         TryUpdateUri();
 
+        var supplier = _queryParameterValueSupplier;
+        var query = QueryParameterValueSupplier.GetQueryString(_lastUri);
+        if (key is ComponentState subscriber)
+        {
+            // While the router awaits navigation, ordinary parameter updates still belong to its rendered route.
+            for (var ancestor = subscriber.LogicalParentComponentState; ancestor is not null; ancestor = ancestor.LogicalParentComponentState)
+            {
+                if (ancestor.Component is Router { RenderedQueryLocation: { } location })
+                {
+                    if (location != _lastUri)
+                    {
+                        query = QueryParameterValueSupplier.GetQueryString(location);
+                        supplier = GetRenderedQuerySupplier(query);
+                    }
+
+                    break;
+                }
+            }
+
+            if (_pendingSubscribers?.ContainsKey(subscriber) == true)
+            {
+                _pendingSubscribers[subscriber] = query;
+            }
+        }
+
         var attribute = (SupplyParameterFromQueryAttribute)parameterInfo.Attribute; // Must be a valid cast because we check in CanSupplyValue
         var queryParameterName = attribute.Name ?? parameterInfo.PropertyName;
-        return _queryParameterValueSupplier.GetQueryParameterValue(parameterInfo.PropertyType, queryParameterName);
+        return supplier.GetQueryParameterValue(parameterInfo.PropertyType, queryParameterName);
+    }
+
+    private QueryParameterValueSupplier GetRenderedQuerySupplier(ReadOnlyMemory<char> query)
+    {
+        _renderedQueryParameterValueSupplier ??= new();
+        if (!_renderedQuery.Span.SequenceEqual(query.Span))
+        {
+            _renderedQueryParameterValueSupplier.ReadParametersFromQuery(query);
+            _renderedQuery = query;
+        }
+
+        return _renderedQueryParameterValueSupplier;
     }
 
     public void Subscribe(ComponentState subscriber, in CascadingParameterInfo parameterInfo)
     {
-        if (_pendingSubscribers?.Count > 0 || (TryUpdateUri() && _isSubscribedToLocationChanges) || _isProcessingLocationChange)
+        if (_pendingSubscribers?.Count > 0 ||
+            ((TryUpdateUri() || _lastPublishedUri != navigationManager.Uri) && _isSubscribedToLocationChanges) ||
+            _isProcessingLocationChange)
         {
-            // Renderer.RenderInExistingBatch triggers Unsubscribe via ProcessDisposalQueueInExistingBatch after subscribing with any new components,
-            // so this branch should be taken iff there's a pending OnLocationChanged event for the current Uri that we're already subscribed to.
+            // New subscribers read the current query when they receive their initial parameters.
             _pendingSubscribers ??= new();
-            _pendingSubscribers.Add(subscriber);
+            _pendingSubscribers.TryAdd(subscriber, default);
             return;
         }
 
@@ -78,8 +121,8 @@ internal sealed class SupplyParameterFromQueryValueProvider(NavigationManager na
 
         if (!query.Span.SequenceEqual(QueryParameterValueSupplier.GetQueryString(_lastUri).Span))
         {
-           _queryChanged = true;
-           _queryParameterValueSupplier.ReadParametersFromQuery(query);
+            _queryChanged = true;
+            _queryParameterValueSupplier.ReadParametersFromQuery(query);
         }
 
         _lastUri = navigationManager.Uri;
@@ -94,6 +137,7 @@ internal sealed class SupplyParameterFromQueryValueProvider(NavigationManager na
         }
 
         _isSubscribedToLocationChanges = true;
+        _lastPublishedUri = navigationManager.Uri;
         navigationManager.LocationChanged += OnLocationChanged;
     }
 
@@ -105,41 +149,131 @@ internal sealed class SupplyParameterFromQueryValueProvider(NavigationManager na
         }
 
         _isSubscribedToLocationChanges = false;
+        _hasPendingLocationChange = false;
         navigationManager.LocationChanged -= OnLocationChanged;
     }
 
     private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
     {
-        Debug.Assert(_subscribers is not null);
+        _hasPendingLocationChange = true;
+        PublishQueryUpdates();
+    }
+
+    internal void RegisterRouter(Router router)
+        => (_routerLocations ??= new(ReferenceEqualityComparer.Instance)).Add(router, navigationManager.Uri);
+
+    internal bool UnregisterRouter(Router router)
+        => _routerLocations?.Remove(router) == true && CanPublishQueryUpdates(navigationManager.Uri);
+
+    internal void OnRouterRendered(Router router, string location)
+    {
+        if (_routerLocations?.ContainsKey(router) == true)
+        {
+            _routerLocations[router] = location;
+            PublishQueryUpdates();
+        }
+    }
+
+    private bool CanPublishQueryUpdates(string location)
+    {
+        if (!_hasPendingLocationChange)
+        {
+            return false;
+        }
+
+        if (_routerLocations is not null)
+        {
+            // Until the route tree is updated, the current subscribers can still include the outgoing page.
+            foreach (var renderedLocation in _routerLocations.Values)
+            {
+                if (renderedLocation != location)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    internal void PublishQueryUpdates()
+    {
+        if (_isProcessingLocationChange)
+        {
+            return;
+        }
 
         _isProcessingLocationChange = true;
         try
         {
-            TryUpdateUri();
-
-            if (_queryChanged)
+            var location = navigationManager.Uri;
+            while (CanPublishQueryUpdates(location))
             {
-                foreach (var subscriber in _subscribers)
+                Debug.Assert(_subscribers is not null);
+
+                _hasPendingLocationChange = false;
+                _lastPublishedUri = location;
+                TryUpdateUri();
+
+                if (_queryChanged)
                 {
-                    subscriber.NotifyCascadingValueChanged(ParameterViewLifetime.Unbound);
+                    _queryChanged = false;
+                    foreach (var subscriber in _subscribers)
+                    {
+                        if (navigationManager.Uri != location)
+                        {
+                            _queryChanged = true;
+                            break;
+                        }
+
+                        subscriber.NotifyCascadingValueChanged(ParameterViewLifetime.Unbound);
+                    }
                 }
 
-                _queryChanged = false;
-            }
+                PromotePendingSubscribers(location);
 
-            if (_pendingSubscribers is not null)
-            {
-                foreach (var subscriber in _pendingSubscribers)
-                {
-                    _subscribers.Add(subscriber);
-                }
-
-                _pendingSubscribers.Clear();
+                location = navigationManager.Uri;
             }
         }
         finally
         {
             _isProcessingLocationChange = false;
+        }
+    }
+
+    private void PromotePendingSubscribers(string location)
+    {
+        var currentQuery = QueryParameterValueSupplier.GetQueryString(location);
+        while (_pendingSubscribers is { Count: > 0 } && navigationManager.Uri == location)
+        {
+            List<ComponentState>? staleSubscribers = null;
+            foreach (var (subscriber, deliveredQuery) in _pendingSubscribers)
+            {
+                if (_subscribers!.Add(subscriber) && !deliveredQuery.Span.SequenceEqual(currentQuery.Span))
+                {
+                    (staleSubscribers ??= new()).Add(subscriber);
+                }
+            }
+
+            _pendingSubscribers.Clear();
+            if (staleSubscribers is null)
+            {
+                break;
+            }
+
+            foreach (var subscriber in staleSubscribers)
+            {
+                if (navigationManager.Uri != location)
+                {
+                    _queryChanged = true;
+                    return;
+                }
+
+                if (_subscribers!.Contains(subscriber))
+                {
+                    subscriber.NotifyCascadingValueChanged(ParameterViewLifetime.Unbound);
+                }
+            }
         }
     }
 

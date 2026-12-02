@@ -10,11 +10,18 @@ internal readonly struct RenderQueueEntry
 {
     public readonly ComponentState ComponentState;
     public readonly RenderFragment RenderFragment;
+    internal readonly Action? AfterRenderTreeUpdated;
 
     public RenderQueueEntry(ComponentState componentState, RenderFragment renderFragment)
+        : this(componentState, renderFragment, afterRenderTreeUpdated: null)
+    {
+    }
+
+    internal RenderQueueEntry(ComponentState componentState, RenderFragment renderFragment, Action? afterRenderTreeUpdated)
     {
         ComponentState = componentState;
         RenderFragment = renderFragment ?? throw new ArgumentNullException(nameof(renderFragment));
+        AfterRenderTreeUpdated = afterRenderTreeUpdated;
     }
 
     private string GetDebuggerDisplay()

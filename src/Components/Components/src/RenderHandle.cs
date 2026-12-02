@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using Microsoft.AspNetCore.Components.HotReload;
 using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.Components.Sections;
@@ -25,6 +26,9 @@ public readonly struct RenderHandle
     internal ComponentsMetrics? ComponentMetrics => _renderer?.ComponentMetrics;
     internal ComponentsActivitySource? ComponentActivitySource => _renderer?.ComponentActivitySource;
     internal SectionRegistry SectionRegistry => _renderer?.SectionRegistry ?? throw new InvalidOperationException("No renderer has been initialized.");
+
+    internal T? GetCascadingValueSupplier<T>() where T : class, ICascadingValueSupplier
+        => _renderer?.ServiceProviderCascadingValueSuppliers.OfType<T>().FirstOrDefault();
 
     /// <summary>
     /// Gets the <see cref="Components.Dispatcher" /> associated with the component.
@@ -104,6 +108,19 @@ public readonly struct RenderHandle
 
         _renderer.AddToRenderQueue(_componentId, renderFragment);
     }
+
+    internal void Render(RenderFragment renderFragment, Action afterRenderTreeUpdated)
+    {
+        if (_renderer == null)
+        {
+            ThrowNotInitialized();
+        }
+
+        _renderer.AddToRenderQueue(_componentId, renderFragment, afterRenderTreeUpdated);
+    }
+
+    internal void RunAfterRenderTreeUpdated(Action callback)
+        => _renderer?.RunAfterRenderTreeUpdated(callback);
 
     /// <summary>
     /// Dispatches an <see cref="Exception"/> to the <see cref="Renderer"/>.

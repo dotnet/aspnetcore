@@ -1693,6 +1693,19 @@ public class RoutingTest : ServerTestBase<ToggleExecutionModeServerFixture<Progr
     }
 
     [Fact]
+    public void CanUpdateQueryStringOnFirstNavigationAfterDirectLoad()
+    {
+        SetUrlViaPushState("/WithQueryParameters/Abc", forceLoad: true);
+        Browser.WaitUntilTestSelectorReady();
+        var app = Browser.MountTestComponent<TestRouter>();
+        Browser.Equal("0", () => app.FindElement(By.Id("value-QueryInt")).Text);
+
+        app.FindElement(By.LinkText("With IntValue")).Click();
+
+        Browser.Equal("123", () => app.FindElement(By.Id("value-QueryInt")).Text);
+    }
+
+    [Fact]
     public void CanNavigateBetweenDifferentPagesWithQueryStrings()
     {
         SetUrlViaPushState("/");
@@ -1705,6 +1718,7 @@ public class RoutingTest : ServerTestBase<ToggleExecutionModeServerFixture<Progr
         app.FindElement(By.LinkText("Another page with GuidValue")).Click();
 
         Browser.Equal("8b7ae9ee-de22-4dd0-8fa1-b31e66abcc79", () => app.FindElement(By.Id("value-QueryGuid")).Text);
+        Browser.Equal("8b7ae9ee-de22-4dd0-8fa1-b31e66abcc79", () => Browser.FindElement(By.Id("root-query-parameter")).Text);
         // Verify that OnParametersSet was only called once.
         Browser.Equal("1", () => app.FindElement(By.Id("param-set-count")).Text);
 

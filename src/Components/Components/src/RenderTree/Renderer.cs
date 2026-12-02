@@ -35,6 +35,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
     private readonly Dictionary<int, ComponentState> _componentStateById = new Dictionary<int, ComponentState>();
     private readonly Dictionary<IComponent, ComponentState> _componentStateByComponent = new Dictionary<IComponent, ComponentState>();
     private readonly RenderBatchBuilder _batchBuilder = new RenderBatchBuilder();
+    private Queue<Action>? _renderTreeUpdatedCallbacks;
     private readonly Dictionary<ulong, (int RenderedByComponentId, EventCallback Callback, string? attributeName)> _eventBindings = new();
     private readonly Dictionary<ulong, ulong> _eventHandlerIdReplacements = new Dictionary<ulong, ulong>();
     private readonly ILogger _logger;
@@ -755,6 +756,9 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
     /// <param name="componentId">The ID of the component to render.</param>
     /// <param name="renderFragment">A <see cref="RenderFragment"/> that will supply the updated UI contents.</param>
     internal void AddToRenderQueue(int componentId, RenderFragment renderFragment)
+        => AddToRenderQueue(componentId, renderFragment, afterRenderTreeUpdated: null);
+
+    internal void AddToRenderQueue(int componentId, RenderFragment renderFragment, Action? afterRenderTreeUpdated)
     {
         Dispatcher.AssertAccess();
 
@@ -767,11 +771,29 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
         }
 
         _batchBuilder.ComponentRenderQueue.Enqueue(
-            new RenderQueueEntry(componentState, renderFragment));
+            new RenderQueueEntry(componentState, renderFragment, afterRenderTreeUpdated));
 
         if (!_isBatchInProgress)
         {
             ProcessPendingRender();
+        }
+    }
+
+    internal void RunAfterRenderTreeUpdated(Action callback)
+    {
+        if (_rendererIsDisposed)
+        {
+            return;
+        }
+
+        Dispatcher.AssertAccess();
+        if (_isBatchInProgress)
+        {
+            (_renderTreeUpdatedCallbacks ??= new()).Enqueue(callback);
+        }
+        else
+        {
+            callback();
         }
     }
 
@@ -868,12 +890,24 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
                 }
             }
 
-            // Process render queue until empty
-            while (_batchBuilder.ComponentRenderQueue.Count > 0)
+            do
             {
-                var nextToRender = _batchBuilder.ComponentRenderQueue.Dequeue();
-                RenderInExistingBatch(nextToRender);
+                while (_batchBuilder.ComponentRenderQueue.Count > 0)
+                {
+                    var nextToRender = _batchBuilder.ComponentRenderQueue.Dequeue();
+                    if (RenderInExistingBatch(nextToRender) && nextToRender.AfterRenderTreeUpdated is { } callback)
+                    {
+                        RunAfterRenderTreeUpdated(callback);
+                    }
+                }
+
+                // Descendants may be rendered or disposed by later entries in the same queue.
+                if (_renderTreeUpdatedCallbacks is not null && _renderTreeUpdatedCallbacks.TryDequeue(out var renderTreeUpdated))
+                {
+                    renderTreeUpdated();
+                }
             }
+            while (_batchBuilder.ComponentRenderQueue.Count > 0 || _renderTreeUpdatedCallbacks is { Count: > 0 });
 
             var batch = _batchBuilder.ToBatch();
             updateDisplayTask = UpdateDisplayAsync(batch);
@@ -901,6 +935,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
         finally
         {
             RemoveEventHandlerIds(_batchBuilder.DisposedEventHandlerIds.ToRange(), updateDisplayTask);
+            _renderTreeUpdatedCallbacks?.Clear();
             _batchBuilder.ClearStateForCurrentBatch();
             _isBatchInProgress = false;
         }
@@ -1033,7 +1068,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
         batch.Add(GetErrorHandledTask(task, state));
     }
 
-    private void RenderInExistingBatch(RenderQueueEntry renderQueueEntry)
+    private bool RenderInExistingBatch(RenderQueueEntry renderQueueEntry)
     {
         var componentState = renderQueueEntry.ComponentState;
         Log.RenderingComponent(_logger, componentState);
@@ -1047,6 +1082,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
 
         // Process disposal queue now in case it causes further component renders to be enqueued
         ProcessDisposalQueueInExistingBatch();
+        return renderFragmentException is null;
     }
 
     private void ProcessDisposalQueueInExistingBatch()

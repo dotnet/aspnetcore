@@ -54,6 +54,9 @@ public partial class Router : IComponent, IHandleAfterRender, IDisposable
 
     private IRoutingStateProvider? RoutingStateProvider { get; set; }
 
+    private SupplyParameterFromQueryValueProvider? _queryValueProvider;
+    internal string? RenderedQueryLocation { get; private set; }
+
     /// <summary>
     /// Gets or sets the assembly that should be searched for components matching the URI.
     /// </summary>
@@ -110,6 +113,8 @@ public partial class Router : IComponent, IHandleAfterRender, IDisposable
         NavigationManager.LocationChanged += OnLocationChanged;
         NavigationManager.OnNotFound += OnNotFound;
         RoutingStateProvider = ServiceProvider.GetService<IRoutingStateProvider>();
+        _queryValueProvider = renderHandle.GetCascadingValueSupplier<SupplyParameterFromQueryValueProvider>();
+        _queryValueProvider?.RegisterRouter(this);
 
         if (HotReloadManager.IsSupported)
         {
@@ -179,6 +184,10 @@ public partial class Router : IComponent, IHandleAfterRender, IDisposable
     {
         NavigationManager.LocationChanged -= OnLocationChanged;
         NavigationManager.OnNotFound -= OnNotFound;
+        if (_queryValueProvider is { } queryValueProvider && queryValueProvider.UnregisterRouter(this))
+        {
+            _renderHandle.RunAfterRenderTreeUpdated(queryValueProvider.PublishQueryUpdates);
+        }
         if (HotReloadManager.IsSupported)
         {
             HotReloadManager.Default.OnDeltaApplied -= ClearRouteCaches;
@@ -218,9 +227,13 @@ public partial class Router : IComponent, IHandleAfterRender, IDisposable
         // allow first-render to complete successfully.
         if (_previousOnNavigateTask.Status != TaskStatus.RanToCompletion)
         {
-            if (Navigating != null)
+            if (Navigating is { } navigating)
             {
-                _renderHandle.Render(Navigating);
+                _renderHandle.Render(builder =>
+                {
+                    RenderedQueryLocation = null;
+                    navigating(builder);
+                });
             }
             return;
         }
@@ -244,7 +257,7 @@ public partial class Router : IComponent, IHandleAfterRender, IDisposable
             // - Add 'null' for unused route parameters.
             // - Convert constrained parameters with (int, double, etc) to the target type.
             endpointRouteData = RouteTable.ProcessParameters(endpointRouteData);
-            _renderHandle.Render(Found(endpointRouteData));
+            RenderRoute(Found(endpointRouteData));
 
             if (ComponentsActivitySource.IsSupported && _renderHandle.ComponentActivitySource != null)
             {
@@ -274,7 +287,7 @@ public partial class Router : IComponent, IHandleAfterRender, IDisposable
                 context.Handler,
                 context.Parameters ?? _emptyParametersDictionary);
 
-            _renderHandle.Render(Found(routeData));
+            RenderRoute(Found(routeData));
 
             // If you navigate to a different path, then after the next render we'll update the scroll position
             if (relativePath != _updateScrollPositionForHashLastLocation)
@@ -395,7 +408,7 @@ public partial class Router : IComponent, IHandleAfterRender, IDisposable
             if (!string.IsNullOrEmpty(args.Path))
             {
                 // The path can be set by a subscriber not defined in blazor framework.
-                _renderHandle.Render(builder => RenderComponentByRoute(builder, args.Path));
+                RenderRoute(builder => RenderComponentByRoute(builder, args.Path));
             }
             else
             {
@@ -439,7 +452,7 @@ public partial class Router : IComponent, IHandleAfterRender, IDisposable
 
     private void RenderNotFound()
     {
-        _renderHandle.Render(builder =>
+        RenderRoute(builder =>
         {
             if (NotFoundPage != null)
             {
@@ -456,6 +469,23 @@ public partial class Router : IComponent, IHandleAfterRender, IDisposable
                 DefaultNotFoundContent(builder);
             }
         });
+    }
+
+    private void RenderRoute(RenderFragment content)
+    {
+        if (_queryValueProvider is { } queryValueProvider)
+        {
+            var location = _locationAbsolute;
+            _renderHandle.Render(builder =>
+            {
+                RenderedQueryLocation = location;
+                content(builder);
+            }, () => queryValueProvider.OnRouterRendered(this, location));
+        }
+        else
+        {
+            _renderHandle.Render(content);
+        }
     }
 
     async Task IHandleAfterRender.OnAfterRenderAsync()
