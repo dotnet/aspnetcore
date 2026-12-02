@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using BasicTestApp.FormsTest;
 using BasicTestApp.Reconnection;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure.ServerFixtures;
@@ -46,6 +47,51 @@ public class ServerReconnectionTest : ServerTestBase<BasicTestAppServerSiteFixtu
 
         // Can dispatch events after reconnect
         Browser.Equal("2", () => Browser.Exists(By.Id("count")).Text);
+    }
+
+    [Fact]
+    public void InputFileChangeIsDeliveredAfterReconnect()
+    {
+        Browser.MountTestComponent<InputFileComponent>();
+        var filePath = Path.GetTempFileName();
+        const string contents = "Selected while disconnected, read after reconnect.";
+        File.WriteAllText(filePath, contents);
+        var javascript = (IJavaScriptExecutor)Browser;
+
+        try
+        {
+            javascript.ExecuteScript("""
+                const handler = Blazor.defaultReconnectionHandler;
+                window.restoreInputFileReconnectionHandler = () => handler.onConnectionDown = onConnectionDown;
+                const onConnectionDown = handler.onConnectionDown;
+                handler.onConnectionDown = () => {};
+                """);
+
+            // WebDriver cannot disconnect only the circuit transport.
+            Assert.Equal(true, javascript.ExecuteAsyncScript("""
+                const done = arguments[0];
+                Blazor._internal.forceCloseConnection().then(() => done(true), error => done(error.message));
+                """));
+
+            var input = Browser.Exists(By.Id("input-file"));
+            input.SendKeys(filePath);
+            Browser.Equal("0", () => Browser.Exists(By.Id("file-change-count")).Text);
+
+            Assert.Equal(true, javascript.ExecuteAsyncScript("""
+                const done = arguments[0];
+                Blazor.reconnect().then(done, error => done(error.message));
+                """));
+
+            var fileContainer = Browser.Exists(By.Id($"file-{Path.GetFileName(filePath)}"));
+            Browser.Equal(contents, () => fileContainer.FindElement(By.Id("file-content")).Text);
+            Browser.Equal("1", () => Browser.Exists(By.Id("file-change-count")).Text);
+            Browser.Equal("1", () => Browser.Exists(By.Id("file-count")).Text);
+        }
+        finally
+        {
+            javascript.ExecuteScript("window.restoreInputFileReconnectionHandler?.(); delete window.restoreInputFileReconnectionHandler;");
+            File.Delete(filePath);
+        }
     }
 
     [Fact]

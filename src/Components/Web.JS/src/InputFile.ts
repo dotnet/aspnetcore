@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+import { DotNetObject } from './JSInterop/Microsoft.JSInterop';
+
 export const InputFile = {
   init,
   toImageFile,
@@ -21,7 +23,7 @@ export interface InputElement extends HTMLInputElement {
   _blazorFilesById: { [id: number]: BrowserFile };
 }
 
-function init(callbackWrapper: any, elem: InputElement): void {
+function init(callbackWrapper: DotNetObject, elem: InputElement): void {
   elem._blazorInputFileNextFileId = 0;
 
   elem.addEventListener('click', function(): void {
@@ -50,7 +52,7 @@ function init(callbackWrapper: any, elem: InputElement): void {
       return result;
     });
 
-    callbackWrapper.invokeMethodAsync('NotifyChange', fileList);
+    notifyChange(callbackWrapper, elem, fileList);
   });
 
   // The 'cancel' event is fired when the user cancels the file picker dialog.
@@ -59,8 +61,22 @@ function init(callbackWrapper: any, elem: InputElement): void {
   elem.addEventListener('cancel', function(): void {
     // Notify with an empty list when the file dialog is cancelled.
     elem._blazorFilesById = {};
-    callbackWrapper.invokeMethodAsync('NotifyChange', []);
+    notifyChange(callbackWrapper, elem, []);
   });
+}
+
+async function notifyChange(callbackWrapper: DotNetObject, elem: InputElement, files: unknown[]): Promise<void> {
+  const filesById = elem._blazorFilesById;
+  const connection = callbackWrapper._waitForConnection();
+  if (connection) {
+    // The native picker can return before the retained server circuit reconnects.
+    await connection;
+    if (!elem.isConnected || elem._blazorFilesById !== filesById) {
+      return;
+    }
+  }
+
+  await callbackWrapper.invokeMethodAsync('NotifyChange', files);
 }
 
 async function toImageFile(elem: InputElement, fileId: number, format: string, maxWidth: number, maxHeight: number): Promise<BrowserFile> {
