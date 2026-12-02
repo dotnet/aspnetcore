@@ -8,7 +8,7 @@ import { BrowserRenderer } from './BrowserRenderer';
 import { toLogicalElement, LogicalElement } from './LogicalElements';
 import { getAndRemovePendingRootComponentContainer } from './JSRootComponents';
 import { PendingNavigationFocus, restoreNavigationFocus } from './FocusOnNavigate';
-import { beginHeadStylesheetTransition, endHeadStylesheetTransition, runWithoutRetainedHeadStylesheets } from './HeadStylesheetTransition';
+import { beginHeadStylesheetTransition, endHeadStylesheetTransition, isHeadStylesheetTransitionBatchActive, runWithoutRetainedHeadStylesheets } from './HeadStylesheetTransition';
 
 interface BrowserRendererRegistry {
   [browserRendererId: number]: BrowserRenderer;
@@ -114,7 +114,9 @@ function applyRenderBatch(browserRenderer: BrowserRenderer, batch: RenderBatch):
     restoreNavigationFocus(pendingFocus);
   }
 
-  resetScrollIfNeeded(ScrollResetSchedule.AfterBatch);
+  if (!isHeadStylesheetTransitionBatchActive()) {
+    resetScrollIfNeeded(ScrollResetSchedule.AfterBatch);
+  }
 }
 
 export function scheduleScrollReset(timing: ScrollResetSchedule): void {

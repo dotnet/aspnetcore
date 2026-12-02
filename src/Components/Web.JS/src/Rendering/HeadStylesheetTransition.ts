@@ -41,6 +41,10 @@ export function beginHeadStylesheetTransition(): void {
   removed = inserted = undefined;
 }
 
+export function isHeadStylesheetTransitionBatchActive(): boolean {
+  return batchActive;
+}
+
 export function recordInsertedHeadStylesheet(node: Node): void {
   if (batchActive && isHeadStylesheet(node)) {
     inserted ??= [];
