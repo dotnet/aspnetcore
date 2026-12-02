@@ -108,6 +108,10 @@ public static class IdentityCookieAuthenticationBuilderExtensions
     /// configure forwarding on <c>Identity.Passkey</c>.
     /// Register direct <c>Identity.Passkey</c> cookie configuration after this method or the Identity
     /// registration that calls it so it takes precedence over the inherited two-factor settings.
+    /// Dependency-aware named post-configuration and custom
+    /// <see cref="IPostConfigureOptions{TOptions}"/> implementations are not inherited.
+    /// Configure both scheme names explicitly for these callbacks; shared configuration callbacks
+    /// run once for each scheme.
     /// Applications that manually register <see cref="IdentityConstants.TwoFactorUserIdScheme"/> with
     /// <c>AddCookie</c> and use passkeys should replace that registration with this method and reapply
     /// their two-factor cookie settings using the returned options builder.
@@ -121,6 +125,19 @@ public static class IdentityCookieAuthenticationBuilderExtensions
     /// services.AddAuthentication(IdentityConstants.TwoFactorUserIdScheme)
     ///     .AddTwoFactorUserIdCookie();
     /// </code>
+    /// To apply a dependency-aware post-configuration to both cookies:
+    /// <code>
+    /// foreach (var scheme in new[] { IdentityConstants.TwoFactorUserIdScheme, "Identity.Passkey" })
+    /// {
+    ///     services.AddOptions&lt;CookieAuthenticationOptions&gt;(scheme)
+    ///         .PostConfigure&lt;TimeProvider&gt;((options, timeProvider) =>
+    ///         {
+    ///             options.TimeProvider = timeProvider;
+    ///             options.ExpireTimeSpan = TimeSpan.FromMinutes(15);
+    ///         });
+    /// }
+    /// </code>
+    /// Custom post-configurators should likewise match both scheme names.
     /// </example>
     public static OptionsBuilder<CookieAuthenticationOptions> AddTwoFactorUserIdCookie(this AuthenticationBuilder builder)
     {
@@ -146,16 +163,15 @@ public static class IdentityCookieAuthenticationBuilderExtensions
     {
         builder.AddCookie(IdentityConstants.PasskeyScheme, o =>
         {
-            o.Cookie.Name = IdentityConstants.PasskeyScheme;
             o.Events = new CookieAuthenticationEvents
             {
                 OnRedirectToReturnUrl = _ => Task.CompletedTask
             };
-            o.ExpireTimeSpan = TimeSpan.FromMinutes(5);
         });
 
-        return builder.Services.AddOptions<CookieAuthenticationOptions>(IdentityConstants.PasskeyScheme)
-                .Configure<IServiceProvider>((options, services) =>
+        // Inherit before any direct or shared passkey configuration, including registrations made before Identity.
+        builder.Services.Insert(0, ServiceDescriptor.Singleton<IConfigureOptions<CookieAuthenticationOptions>>(services =>
+            new ConfigureNamedOptions<CookieAuthenticationOptions>(IdentityConstants.PasskeyScheme, options =>
                 {
                     var twoFactor = CreateTwoFactorOptions(services);
                     options.ExpireTimeSpan = twoFactor.ExpireTimeSpan;
@@ -181,25 +197,27 @@ public static class IdentityCookieAuthenticationBuilderExtensions
                     {
                         options.Cookie.Extensions.Add(extension);
                     }
-                });
+                })));
+        return builder.Services.AddOptions<CookieAuthenticationOptions>(IdentityConstants.PasskeyScheme);
     }
 
-    // Replays only the two-factor scheme's own configuration. Reading the fully post-configured options
-    // would apply shared PostConfigureAll callbacks a second time when the passkey options are built.
+    // Shared callbacks run in the passkey pipeline, not in this inheritance replay.
     private static CookieAuthenticationOptions CreateTwoFactorOptions(IServiceProvider services)
     {
         var name = IdentityConstants.TwoFactorUserIdScheme;
         var options = new CookieAuthenticationOptions();
         foreach (var configure in services.GetServices<IConfigureOptions<CookieAuthenticationOptions>>())
         {
-            if (configure is IConfigureNamedOptions<CookieAuthenticationOptions> named)
+            if (configure is IConfigureNamedOptions<CookieAuthenticationOptions> named &&
+                configure is not ConfigureNamedOptions<CookieAuthenticationOptions> { Name: null })
             {
                 named.Configure(name, options);
             }
         }
         foreach (var postConfigure in services.GetServices<IPostConfigureOptions<CookieAuthenticationOptions>>())
         {
-            if (postConfigure is PostConfigureOptions<CookieAuthenticationOptions> configured && configured.Name == name)
+            if (postConfigure is PostConfigureCookieAuthenticationOptions ||
+                postConfigure is PostConfigureOptions<CookieAuthenticationOptions> configured && configured.Name == name)
             {
                 postConfigure.PostConfigure(name, options);
             }

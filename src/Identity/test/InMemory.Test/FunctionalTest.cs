@@ -436,15 +436,25 @@ public class FunctionalTest : LoggedTest
             .Single(element => element.Attribute("type").Value == "PasskeyState").Attribute("value").Value);
     }
 
-    [Fact]
-    public async Task PasskeyCookieAppliesSharedPostConfigureOnceInHostedCeremony()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PasskeyCookieAppliesSharedConfigurationOnceInHostedCeremony(bool postConfigure)
     {
         var server = await CreateServer(services =>
         {
             services.AddSingleton<IPasskeyHandler<PocoUser>>(new TestPasskeyHandler());
             // Not idempotent: running it twice on the same options yields "/me/me".
-            services.PostConfigureAll<CookieAuthenticationOptions>(options =>
-                options.Cookie.Path = (options.Cookie.Path ?? string.Empty) + "/me");
+            if (postConfigure)
+            {
+                services.PostConfigureAll<CookieAuthenticationOptions>(options =>
+                    options.Cookie.Path = (options.Cookie.Path ?? string.Empty) + "/me");
+            }
+            else
+            {
+                services.ConfigureAll<CookieAuthenticationOptions>(options =>
+                    options.Cookie.Path = (options.Cookie.Path ?? string.Empty) + "/me");
+            }
         });
 
         var transaction1 = await SendAsync(server, "http://example.com/createMe");

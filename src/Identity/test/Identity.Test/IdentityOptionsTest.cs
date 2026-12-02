@@ -624,8 +624,12 @@ public class IdentityOptionsTest
         Assert.Equal("assertion-state", result.Properties.Items["PasskeyState"]);
     }
 
-    [Fact]
-    public async Task PasskeyCookieAppliesSharedPostConfigureOnce()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task PasskeyCookieAppliesSharedConfigurationOnce(bool postConfigure, bool configureBeforeIdentity)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -635,8 +639,17 @@ public class IdentityOptionsTest
         passkeyHandler.Setup(handler => handler.MakeRequestOptionsAsync(null, It.IsAny<HttpContext>()))
             .ReturnsAsync(new PasskeyRequestOptionsResult { RequestOptionsJson = "{}", AssertionState = "assertion-state" });
         services.AddSingleton(passkeyHandler.Object);
-        services.AddAuthentication().AddTwoFactorUserIdCookie().Configure(options => options.Cookie.Path = "/identity");
-        services.PostConfigureAll<CookieAuthenticationOptions>(options => options.Cookie.Path = "/prefix" + options.Cookie.Path);
+        services.Configure<CookieAuthenticationOptions>(IdentityConstants.TwoFactorUserIdScheme,
+            options => options.Cookie.Path = "/identity");
+        if (configureBeforeIdentity)
+        {
+            ConfigureSharedCookiePath();
+        }
+        services.AddAuthentication().AddTwoFactorUserIdCookie();
+        if (!configureBeforeIdentity)
+        {
+            ConfigureSharedCookiePath();
+        }
         using var provider = services.BuildServiceProvider();
         var monitor = provider.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>();
         Assert.Equal("/prefix/identity", monitor.Get(IdentityConstants.TwoFactorUserIdScheme).Cookie.Path);
@@ -660,6 +673,18 @@ public class IdentityOptionsTest
         var result = await nextContext.AuthenticateAsync(IdentityConstants.PasskeyScheme);
         Assert.True(result.Succeeded);
         Assert.Equal("assertion-state", result.Properties.Items["PasskeyState"]);
+
+        void ConfigureSharedCookiePath()
+        {
+            if (postConfigure)
+            {
+                services.PostConfigureAll<CookieAuthenticationOptions>(options => options.Cookie.Path = "/prefix" + options.Cookie.Path);
+            }
+            else
+            {
+                services.ConfigureAll<CookieAuthenticationOptions>(options => options.Cookie.Path = "/prefix" + options.Cookie.Path);
+            }
+        }
     }
 
     [Fact]
@@ -675,6 +700,116 @@ public class IdentityOptionsTest
         var result = await context.AuthenticateAsync();
 
         Assert.True(result.None);
+    }
+
+    [Fact]
+    public async Task PasskeyCookieNamedPostConfigureCanCustomizeDefaultCookieManager()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddIdentityCore<PocoUser>().AddSignInManager();
+        services.AddSingleton(Mock.Of<IUserStore<PocoUser>>());
+        var passkeyHandler = new Mock<IPasskeyHandler<PocoUser>>();
+        passkeyHandler.Setup(handler => handler.MakeRequestOptionsAsync(null, It.IsAny<HttpContext>()))
+            .ReturnsAsync(new PasskeyRequestOptionsResult
+            {
+                RequestOptionsJson = "{}",
+                AssertionState = new string('a', 2000),
+            });
+        services.AddSingleton(passkeyHandler.Object);
+        services.AddAuthentication().AddTwoFactorUserIdCookie();
+        services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.TwoFactorUserIdScheme, options =>
+        {
+            Assert.IsType<ChunkingCookieManager>(options.CookieManager).ChunkSize = 900;
+        });
+        using var provider = services.BuildServiceProvider();
+        var monitor = provider.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>();
+        Assert.Equal(900, Assert.IsType<ChunkingCookieManager>(
+            monitor.Get(IdentityConstants.TwoFactorUserIdScheme).CookieManager).ChunkSize);
+
+        using var scope = provider.CreateScope();
+        var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        var signIn = scope.ServiceProvider.GetRequiredService<SignInManager<PocoUser>>();
+        signIn.Context = context;
+        Assert.Equal("{}", await signIn.MakePasskeyRequestOptionsAsync(null));
+        var setCookies = context.Response.Headers.SetCookie.ToArray();
+        Assert.True(setCookies.Length > 2);
+        Assert.All(setCookies, header => Assert.True(header.Length <= 900));
+
+        using var nextScope = provider.CreateScope();
+        var nextContext = new DefaultHttpContext { RequestServices = nextScope.ServiceProvider };
+        nextContext.Request.Headers.Cookie = string.Join("; ", setCookies.Select(header => header.Split(';')[0]));
+        var result = await nextContext.AuthenticateAsync(IdentityConstants.PasskeyScheme);
+        Assert.True(result.Succeeded);
+        Assert.Equal(new string('a', 2000), result.Properties.Items["PasskeyState"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PasskeyCookieSupportsExplicitPostConfigureLifetime(bool customPostConfigure)
+    {
+        var timeProvider = new FakeTimeProvider();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<TimeProvider>(timeProvider);
+        services.AddIdentityCore<PocoUser>().AddSignInManager();
+        services.AddSingleton(Mock.Of<IUserStore<PocoUser>>());
+        var passkeyHandler = new Mock<IPasskeyHandler<PocoUser>>();
+        passkeyHandler.Setup(handler => handler.MakeRequestOptionsAsync(null, It.IsAny<HttpContext>()))
+            .ReturnsAsync(new PasskeyRequestOptionsResult { RequestOptionsJson = "{}", AssertionState = "assertion-state" });
+        services.AddSingleton(passkeyHandler.Object);
+        services.AddAuthentication().AddTwoFactorUserIdCookie();
+        if (customPostConfigure)
+        {
+            var postConfigure = new Mock<IPostConfigureOptions<CookieAuthenticationOptions>>();
+            postConfigure.Setup(configure => configure.PostConfigure(It.IsAny<string>(), It.IsAny<CookieAuthenticationOptions>()))
+                .Callback<string, CookieAuthenticationOptions>((name, options) =>
+                {
+                    if (name == IdentityConstants.TwoFactorUserIdScheme || name == IdentityConstants.PasskeyScheme)
+                    {
+                        options.ExpireTimeSpan = TimeSpan.FromMinutes(15);
+                        options.SlidingExpiration = false;
+                    }
+                });
+            services.AddSingleton(postConfigure.Object);
+        }
+        else
+        {
+            foreach (var scheme in new[] { IdentityConstants.TwoFactorUserIdScheme, IdentityConstants.PasskeyScheme })
+            {
+                services.AddOptions<CookieAuthenticationOptions>(scheme)
+                    .PostConfigure<TimeProvider>((options, _) =>
+                    {
+                        options.ExpireTimeSpan = TimeSpan.FromMinutes(15);
+                        options.SlidingExpiration = false;
+                    });
+            }
+        }
+        using var provider = services.BuildServiceProvider();
+        var monitor = provider.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>();
+        Assert.Equal(TimeSpan.FromMinutes(15), monitor.Get(IdentityConstants.TwoFactorUserIdScheme).ExpireTimeSpan);
+        using var scope = provider.CreateScope();
+        var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        var signIn = scope.ServiceProvider.GetRequiredService<SignInManager<PocoUser>>();
+        signIn.Context = context;
+        Assert.Equal("{}", await signIn.MakePasskeyRequestOptionsAsync(null));
+        var cookie = Assert.Single(context.Response.Headers.SetCookie).Split(';')[0];
+
+        timeProvider.Advance(TimeSpan.FromMinutes(6));
+        using var nextScope = provider.CreateScope();
+        var nextContext = new DefaultHttpContext { RequestServices = nextScope.ServiceProvider };
+        nextContext.Request.Headers.Cookie = cookie;
+        var result = await nextContext.AuthenticateAsync(IdentityConstants.PasskeyScheme);
+        Assert.True(result.Succeeded);
+        Assert.Equal("assertion-state", result.Properties.Items["PasskeyState"]);
+        Assert.Equal(TimeSpan.FromMinutes(15), result.Properties.ExpiresUtc - result.Properties.IssuedUtc);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(10));
+        using var expiredScope = provider.CreateScope();
+        var expiredContext = new DefaultHttpContext { RequestServices = expiredScope.ServiceProvider };
+        expiredContext.Request.Headers.Cookie = cookie;
+        Assert.False((await expiredContext.AuthenticateAsync(IdentityConstants.PasskeyScheme)).Succeeded);
     }
 
     [Fact]
