@@ -186,6 +186,14 @@ node "$runner" judge "$scratch/full"
 node "$runner" score "$scratch/full"
 ```
 
+For full runs, `score` prints an advisory completeness verdict and per-status
+counts before the malformed-trial check. The same results are in
+`summary.json` as `fullCompleteness` and `trialStatuses`. Use the run as a
+baseline only if all planned trials are complete, including required judgments.
+Meeting the malformed-trial limit does not make an incomplete run usable.
+The verdict does not change the exit status. Missing usable judge receipts
+still make `score` exit nonzero.
+
 A previously always-caught case is lost if it is caught in one or zero of
 three trials. One or two cases lower is noise on its own. Replay only the
 dropped case (`prepare <new-run-dir> --replay <case-id>`) before calling it a

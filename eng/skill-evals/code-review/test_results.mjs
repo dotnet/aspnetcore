@@ -5,7 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, write
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { collectTrials } from "./collection.mjs";
 import { createObjectCache, prepareCheckout, readCheckout, rightSideRanges, verifyCheckout } from "./checkout.mjs";
 import { auditReview, parseMatches, parseReview, plannedTrials, reviewGroups, rubricsFor, scoreTrials, validateCohort } from "./results.mjs";
@@ -661,6 +661,50 @@ test("collect keeps bad line anchors as summary-only, drops unknown inline paths
             const { malformedGate } = JSON.parse(readFileSync(join(gateDir, "summary.json"), "utf8"));
             assert.deepEqual(malformedGate, { count, plannedTrials: planned, failureThreshold: threshold, passed: count < threshold });
         }
+    }
+});
+
+test("full scoring distinguishes blocked, judged, and unjudged runs", async t => {
+    const root = mkdtempSync(join(tmpdir(), "aspnetcore-review-full-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const write = (file, data) => writeFileSync(join(root, file), JSON.stringify(data));
+    const sha = data => createHash("sha256").update(data).digest("hex");
+    const hashFile = name => sha(readFileSync(new URL(name, import.meta.url)));
+    const selection = ["--full"];
+    const groups = reviewGroups(cases, baseline, selection);
+    const profile = reviewProfile(workflow);
+    write("plan.json", {
+        groups, selection, profile, profileHash: sha(JSON.stringify(profile)),
+        corpusHash: sha(hashFile("./cases.json") + hashFile("./baseline.json")),
+    });
+    const planned = plannedTrials(groups);
+    const { id, caseId } = planned[0];
+    const matches = cases.find(item => item.id === caseId).rubrics.map(() => [1]);
+
+    for (const [label, reviewStatus, status, unfinished, trialStatuses, receipts, exitCode] of [
+        ["all blocked", "blocked", "incomplete", 80, { blocked: 80 }, [], 0],
+        ["complete with a judge receipt", "no-findings", "complete", 0, { findings: 1, "no-findings": 79 }, [{ id, matches }], 0],
+        ["complete reviews with no judge receipt", "no-findings", "incomplete", 1, { unjudged: 1, "no-findings": 79 }, [], 1],
+    ]) {
+        await t.test(label, () => {
+            const trials = planned.map(({ id, caseId }) => ({
+                id, caseId, status: reviewStatus, findings: [],
+            }));
+            if (reviewStatus === "no-findings") {
+                Object.assign(trials[0], { status: "findings", findings: [finding] });
+            }
+            write("trials.json", { trials, model: profile.model, cliVersion: profile.cliVersion, warnings: [] });
+            write("judgments.json", { receipts, judgeNanoAiu: 0 });
+            const result = spawnSync(process.execPath, [fileURLToPath(new URL("./run.mjs", import.meta.url)), "score", root],
+                { encoding: "utf8" });
+            assert.equal(result.status, exitCode, result.stderr);
+            const summary = JSON.parse(readFileSync(join(root, "summary.json"), "utf8"));
+            assert.deepEqual(summary.fullCompleteness, { status, plannedTrials: 80, unfinished, advisory: true });
+            assert.deepEqual(summary.trialStatuses, trialStatuses);
+            assert.equal(summary.malformedGate.passed, true);
+            const counts = Object.entries(trialStatuses).map(([name, count]) => `${name}: ${count}`).join(", ");
+            assert.ok(result.stdout.includes(`Advisory full completeness: ${status} (${unfinished}/80 unfinished; ${counts})\nMalformed-trial check:`));
+        });
     }
 });
 
