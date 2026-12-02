@@ -106,19 +106,20 @@ internal static class InvocationOperationExtensions
         return false;
     }
 
-    private static IMethodSymbol? ResolveMethodFromOperation(IOperation operation, SemanticModel semanticModel, bool needsAccurateSignature) => operation switch
+    private static IMethodSymbol? ResolveMethodFromOperation(IOperation operation, SemanticModel semanticModel, bool needsAccurateSignature, HashSet<IFieldSymbol>? visitedFields = null) => operation switch
     {
-        IArgumentOperation argument => ResolveMethodFromOperation(argument.Value, semanticModel, needsAccurateSignature),
-        IConversionOperation conv when !conv.Conversion.IsUserDefined => ResolveMethodFromOperation(conv.Operand, semanticModel, needsAccurateSignature),
-        IDelegateCreationOperation del => ResolveMethodFromOperation(del.Target, semanticModel, needsAccurateSignature),
+        IArgumentOperation argument => ResolveMethodFromOperation(argument.Value, semanticModel, needsAccurateSignature, visitedFields),
+        IConversionOperation conv when !conv.Conversion.IsUserDefined => ResolveMethodFromOperation(conv.Operand, semanticModel, needsAccurateSignature, visitedFields),
+        IDelegateCreationOperation del => ResolveMethodFromOperation(del.Target, semanticModel, needsAccurateSignature, visitedFields),
         IFieldReferenceOperation { Field.IsReadOnly: true } f when
+            (visitedFields ??= new HashSet<IFieldSymbol>(SymbolEqualityComparer.Default)).Add(f.Field.OriginalDefinition) &&
             ResolveDeclarationOperation(f.Field, semanticModel) is IOperation op &&
             HasOnlyInitializerWrite(f.Field, semanticModel) =>
-            ResolveMethodFromOperation(op, semanticModel, needsAccurateSignature),
+            ResolveMethodFromOperation(op, semanticModel, needsAccurateSignature, visitedFields),
         IAnonymousFunctionOperation anon => anon.Symbol,
         ILocalFunctionOperation local => local.Symbol,
         IMethodReferenceOperation method => method.Method,
-        IParenthesizedOperation parenthesized => ResolveMethodFromOperation(parenthesized.Operand, semanticModel, needsAccurateSignature),
+        IParenthesizedOperation parenthesized => ResolveMethodFromOperation(parenthesized.Operand, semanticModel, needsAccurateSignature, visitedFields),
         _ => ResolveMethodFromType(operation.Type, needsAccurateSignature),
     };
 
@@ -178,14 +179,26 @@ internal static class InvocationOperationExtensions
 
     private static void ResolveMethodsFromReadonlyField(IFieldSymbol field, SemanticModel semanticModel, HashSet<IMethodSymbol> methods, HashSet<IFieldSymbol> visitedFields)
     {
-        if (ResolveDeclarationOperation(field, semanticModel) is IOperation initializer)
+        var writers = field.ContainingType.GetMembers().OfType<IMethodSymbol>().Where(method =>
+            method.IsStatic == field.IsStatic &&
+            (method.MethodKind is MethodKind.Constructor or MethodKind.StaticConstructor || method.IsInitOnly)).ToList();
+
+        // A static constructor runs once after the initializers, so an unconditional write there replaces the initializer's value.
+        var initializerIsOverwritten = field.IsStatic && writers.Any(writer =>
+            writer.MethodKind is MethodKind.StaticConstructor &&
+            writer.DeclaringSyntaxReferences.Any(reference =>
+            {
+                var syntax = reference.GetSyntax();
+                var writerSemanticModel = semanticModel.Compilation.GetSemanticModel(syntax.SyntaxTree);
+                return syntax.DescendantNodes().OfType<AssignmentExpressionSyntax>().Any(assignment =>
+                    assignment.Parent is ExpressionStatementSyntax { Parent: BlockSyntax block } && block.Parent == syntax &&
+                    IsWritableFieldTarget(assignment.Left, field, writerSemanticModel));
+            }));
+        if (!initializerIsOverwritten && ResolveDeclarationOperation(field, semanticModel) is IOperation initializer)
         {
             ResolveMethodsFromOperation(initializer, semanticModel, methods, visitedFields);
         }
 
-        var writers = field.ContainingType.GetMembers().OfType<IMethodSymbol>().Where(method =>
-            method.IsStatic == field.IsStatic &&
-            (method.MethodKind is MethodKind.Constructor or MethodKind.StaticConstructor || method.IsInitOnly));
         foreach (var writer in writers)
         {
             foreach (var syntaxReference in writer.DeclaringSyntaxReferences)
@@ -234,19 +247,20 @@ internal static class InvocationOperationExtensions
         }
     }
 
-    private static INamedTypeSymbol? ResolveDelegateTypeFromOperation(IOperation operation, SemanticModel semanticModel) => operation switch
+    private static INamedTypeSymbol? ResolveDelegateTypeFromOperation(IOperation operation, SemanticModel semanticModel, HashSet<IFieldSymbol>? visitedFields = null) => operation switch
     {
-        IArgumentOperation argument => ResolveDelegateTypeFromOperation(argument.Value, semanticModel),
-        IConversionOperation conversion when !conversion.Conversion.IsUserDefined => ResolveDelegateTypeFromOperation(conversion.Operand, semanticModel),
+        IArgumentOperation argument => ResolveDelegateTypeFromOperation(argument.Value, semanticModel, visitedFields),
+        IConversionOperation conversion when !conversion.Conversion.IsUserDefined => ResolveDelegateTypeFromOperation(conversion.Operand, semanticModel, visitedFields),
         IDelegateCreationOperation { Type: INamedTypeSymbol delegateType } => delegateType,
         IFieldReferenceOperation { Field.IsReadOnly: true } field when
+            (visitedFields ??= new HashSet<IFieldSymbol>(SymbolEqualityComparer.Default)).Add(field.Field.OriginalDefinition) &&
             ResolveDeclarationOperation(field.Field, semanticModel) is IOperation initializer &&
             HasOnlyInitializerWrite(field.Field, semanticModel) =>
-            ResolveDelegateTypeFromOperation(initializer, semanticModel) ??
+            ResolveDelegateTypeFromOperation(initializer, semanticModel, visitedFields) ??
             (field.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } fieldType ? fieldType : null),
         IFieldReferenceOperation { Field.IsReadOnly: true } field =>
             field.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } fieldType ? fieldType : null,
-        IParenthesizedOperation parenthesized => ResolveDelegateTypeFromOperation(parenthesized.Operand, semanticModel),
+        IParenthesizedOperation parenthesized => ResolveDelegateTypeFromOperation(parenthesized.Operand, semanticModel, visitedFields),
         { Parent: IDelegateCreationOperation { Type: INamedTypeSymbol delegateType } } => delegateType,
         _ => operation.Type is INamedTypeSymbol { TypeKind: TypeKind.Delegate } type ? type : null,
     };

@@ -314,6 +314,31 @@ internal delegate string LegacyHandler(int size);
     }
 
     [Theory]
+    [InlineData("[Obsolete]", "internal delegate string LegacyHandler(int size);", "LegacyHandler", "CS0612")]
+    [InlineData("[Obsolete(\"Use a replacement.\", DiagnosticId = \"LEGACY001\")]", "internal delegate string LegacyHandler(int size);", "LegacyHandler", "LEGACY001")]
+    [InlineData("[Obsolete(\"Use a replacement.\")]", "internal delegate string LegacyHandler(int size);", "LegacyHolder.LegacyHandler", "CS0618")]
+    public async Task MapGet_DelegateCast_ObsoleteVariantsWithSuppressedRegistration(string attribute, string declaration, string delegateName, string diagnosticId)
+    {
+        var additionalSource = delegateName.StartsWith("LegacyHolder.", StringComparison.Ordinal)
+            ? $$"""
+{{attribute}}
+internal static class LegacyHolder
+{
+    {{declaration}}
+}
+"""
+            : $"{attribute}\n{declaration}";
+
+        var (result, _) = await RunDelegateCastGeneratorAsync($$"""
+#pragma warning disable {{diagnosticId}}
+app.MapGet("/", ({{delegateName}})DelegateCastHandlers.Size);
+#pragma warning restore {{diagnosticId}}
+""", additionalSource: additionalSource, nullableEnabled: true);
+
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Theory]
     [InlineData("string?", false)]
     [InlineData("string?", true)]
     [InlineData("Task<string>?", false)]

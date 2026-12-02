@@ -146,4 +146,49 @@ public class Order
             await AssertBadRequest(context);
         });
     }
+
+    [Fact]
+    public async Task CanValidateParametersFromReadonlyDelegateFieldOfClosedGenericHolder()
+    {
+        var source = """
+#nullable enable
+using System;
+using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Validation;
+using Microsoft.Extensions.DependencyInjection;
+
+var builder = WebApplication.CreateBuilder();
+builder.Services.AddValidation();
+var app = builder.Build();
+app.MapPost("/orders", Handlers<int>.Handler);
+app.Run();
+
+public static class Handlers<T>
+{
+    public static readonly Delegate Handler;
+
+    static Handlers()
+    {
+        Handler = (Func<Order<T>, IResult>)Handle;
+    }
+
+    private static IResult Handle(Order<T> order) => Results.Ok(order);
+}
+
+public class Order<T>
+{
+    [Range(1, 10)]
+    public int Quantity { get; set; }
+}
+""";
+        var compilation = RunGenerator(source);
+        await VerifyEndpoint(compilation, "/orders", async (endpoint, serviceProvider) =>
+        {
+            var context = CreateHttpContextWithPayload("""{"Quantity":0}""", serviceProvider);
+            await endpoint.RequestDelegate(context);
+            await AssertBadRequest(context);
+        });
+    }
 }

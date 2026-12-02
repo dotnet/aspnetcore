@@ -411,6 +411,126 @@ public sealed class Order
     }
 
     [Fact]
+    public async Task IgnoresOverwrittenStaticConstructorWrite_ForReadonlyDelegateField()
+    {
+        var source = """
+#nullable enable
+using System;
+using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Validation;
+using Microsoft.Extensions.DependencyInjection;
+
+var builder = WebApplication.CreateBuilder();
+builder.Services.AddValidation();
+var app = builder.Build();
+app.MapPost("/api", Handlers.Handler);
+app.Run();
+
+public static class Handlers
+{
+    public static readonly Delegate Handler = (Func<PublicPayload, string>)Initial;
+
+    static Handlers()
+    {
+        Handler = (Func<PrivatePayload, string>)Legacy;
+        Handler = (Func<PublicPayload, string>)Current;
+    }
+
+    private static string Initial(PublicPayload payload) => "";
+    private static string Legacy(PrivatePayload payload) => "";
+    private static string Current(PublicPayload payload) => "";
+
+    private class PrivatePayload
+    {
+        [Required] public string? Name { get; set; }
+    }
+}
+
+public class PublicPayload
+{
+    [Required] public string? Name { get; set; }
+}
+""";
+        var diagnostics = await GetAnalyzerDiagnosticsAsync(source);
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public async Task DoesNotOverflowOnReadonlyDelegateFieldAliasCycle()
+    {
+        var source = """
+#nullable enable
+using System;
+using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Validation;
+using Microsoft.Extensions.DependencyInjection;
+
+var builder = WebApplication.CreateBuilder();
+builder.Services.AddValidation();
+var app = builder.Build();
+app.MapPost("/api", Handlers.A);
+app.Run();
+
+public static class Handlers
+{
+    public static readonly Func<Payload, string> A = Handle;
+    public static readonly Func<Payload, string> B = A;
+
+    static Handlers()
+    {
+        A = B;
+    }
+
+    private static string Handle(Payload payload) => "";
+}
+
+public class Payload
+{
+    [Required] public string? Name { get; set; }
+}
+""";
+        var diagnostics = await GetAnalyzerDiagnosticsAsync(source);
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public async Task DoesNotOverflowOnReadonlyDelegateFieldInitializerCycle()
+    {
+        var source = """
+#nullable enable
+using System;
+using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Validation;
+using Microsoft.Extensions.DependencyInjection;
+
+var builder = WebApplication.CreateBuilder();
+builder.Services.AddValidation();
+var app = builder.Build();
+app.MapPost("/api", Handlers.A);
+app.Run();
+
+public static class Handlers
+{
+    public static readonly Func<Payload, string> A = B;
+    public static readonly Func<Payload, string> B = A;
+}
+
+public class Payload
+{
+    [Required] public string? Name { get; set; }
+}
+""";
+        var diagnostics = await GetAnalyzerDiagnosticsAsync(source);
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
     public async Task DoesNotReportNonPublicProperty_WhenSkipValidationIsApplied()
     {
         var source = AnalyzerPreamble + """
