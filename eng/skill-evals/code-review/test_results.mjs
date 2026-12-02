@@ -155,6 +155,30 @@ test("saved Vally output preserves completed trials alongside failed and missing
     assert.equal(parseReview(`STATUS: NO_FINDINGS\n${payload([finding])}`).status, "malformed");
 });
 
+test("saved Vally output uses explicit trial indexes without item ID suffixes", () => {
+    const group = { name: "test", runs: 3, ids: ["case-01"] };
+    const row = (trialIndex, itemId = "case-01") => JSON.stringify({
+        type: "trial-result", evalName: group.name, stimulus: "case-01", itemId, trialIndex, status: "success",
+        trajectory: {
+            output: `STATUS: NO_FINDINGS\n${payload([])}`,
+            endReason: "completed",
+            metrics: { tokenUsage: { cost: { unit: "nano-aiu", amount: trialIndex + 1 } } },
+        },
+    });
+    const lines = [row(2), row(0), row(1)];
+    const audit = () => {};
+    const { trials, warnings } = collectTrials([group], lines, audit);
+    assert.deepEqual(trials.map(({ id, status, nanoAiu }) => [id, status, nanoAiu]), [
+        ["case-01/1", "no-findings", 1],
+        ["case-01/2", "no-findings", 2],
+        ["case-01/3", "no-findings", 3],
+    ]);
+    assert.deepEqual(warnings, []);
+    assert.deepEqual(collectTrials([group], [
+        row(2, "case-01::trial-0"), row(0), row(1), row(-1, "case-01::trial-1"),
+    ], audit), { trials, warnings: ["Unexpected Vally trial: case-01/NaN"] });
+});
+
 test("checkout-based review accepts summary-only findings but requires inline anchors", () => {
     const { line, ...unanchored } = finding;
     const summary = { ...unanchored, summaryOnly: true };

@@ -19,8 +19,10 @@ export function collectTrials(groups, lines, audit, checkAnchors = trial => tria
         if (row?.type !== "trial-result") {
             continue;
         }
-        const trialIndex = Number(/::trial-(\d+)$/.exec(row.itemId)?.[1]);
-        const id = `${row.stimulus}/${trialIndex + 1}`;
+        const trialIndex = row.trialIndex === undefined
+            ? Number(/::trial-(\d+)$/.exec(row.itemId)?.[1])
+            : row.trialIndex;
+        const id = `${row.stimulus}/${Number.isInteger(trialIndex) && trialIndex >= 0 ? trialIndex + 1 : NaN}`;
         if (!expected.has(id)) {
             warnings.push(`Unexpected Vally trial: ${id}`);
             continue;
