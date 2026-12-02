@@ -511,10 +511,10 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
     return component.descriptor;
   }
 
-  public onUpdateRootComponentsFailed(batchId: number): void {
+  public onUpdateRootComponentsFailed(batchId: number, failedComponentIds: number[]): void {
     const batch = this._pendingOperationBatches[batchId];
     for (const operation of batch.operations) {
-      if (operation.type === 'add') {
+      if (operation.type === 'add' && failedComponentIds.includes(operation.ssrComponentId)) {
         const component = this._rootComponentsBySsrComponentId.get(operation.ssrComponentId);
         if (component) {
           component.failedUniqueId ??= batch.descriptorUniqueIds!.get(operation.ssrComponentId);
@@ -522,8 +522,8 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
       }
     }
 
-    // The renderer will acknowledge the removal-only remainder, not the failed work.
-    batch.operations = batch.operations.filter(operation => operation.type === 'remove');
+    // Removals still need acknowledgment, including no-op removals of rejected additions.
+    batch.operations = batch.operations.filter(operation => operation.type === 'remove' || !failedComponentIds.includes(operation.ssrComponentId));
     this.rootComponentsMayRequireRefresh();
   }
 

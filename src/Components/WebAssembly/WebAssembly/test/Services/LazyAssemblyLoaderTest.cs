@@ -119,6 +119,96 @@ public class LazyAssemblyLoaderTest
         Assert.Equal(new[] { "RootAssembly", "ParameterAssembly" }.Concat(Enumerable.Repeat("ArgumentAssembly", 32)), LazyAssemblyLoader.GetRequiredAssemblyNames(marker));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("[]")]
+    public void GetRequiredAssemblyNames_IncludesRootGenericArgumentAssembliesWithoutParameterValues(string parameterValues)
+    {
+        var marker = new ComponentMarker();
+        marker.WriteWebAssemblyData("RootAssembly", "Root`1[[Outer`1[[Payload, LazyPayload]], LazyOuter]]", "[]", parameterValues);
+
+        Assert.Equal(["RootAssembly", "LazyOuter", "LazyPayload"], LazyAssemblyLoader.GetRequiredAssemblyNames(marker));
+    }
+
+    [Theory]
+    [InlineData("component", "typeAssembly", "typeName")]
+    [InlineData("component", "keyTypeAssembly", "keyTypeName")]
+    [InlineData("element", "keyTypeAssembly", "keyTypeName")]
+    public void GetRequiredAssemblyNames_IncludesFragmentNodeTypeAssemblies(string nodeType, string assemblyProperty, string typeProperty)
+    {
+        var values = $$$"""
+            [{"nodes":[{"type":"element","tag":"div","children":[
+                {"type":"{{{nodeType}}}","{{{assemblyProperty}}}":"LazyNode","{{{typeProperty}}}":"Node`1[[Payload, LazyPayload]]","key":1}
+            ]}]}]
+            """;
+        var marker = CreateFragmentMarker(values);
+
+        Assert.Equal(["RootAssembly", "LazyNode", "LazyPayload"], LazyAssemblyLoader.GetRequiredAssemblyNames(marker));
+    }
+
+    [Theory]
+    [InlineData("attributes")]
+    [InlineData("componentParameters")]
+    public void GetRequiredAssemblyNames_IncludesFragmentValueAndNestedFragmentAssemblies(string property)
+    {
+        var values = $$$"""
+            [{"nodes":[{"type":"component","{{{property}}}":[
+                {"name":"Value","typeAssembly":"LazyValue","typeName":"Value`1[[Payload, LazyPayload]]","value":{}},
+                {"name":"ChildContent","typeName":"#RenderFragment","value":{"nodes":[
+                    {"type":"element","tag":"div","children":[
+                        {"type":"component","typeAssembly":"NestedComponent","typeName":"Nested`1[[Payload, NestedPayload]]"}
+                    ]}
+                ]}}
+            ]}]}]
+            """;
+        var marker = CreateFragmentMarker(values);
+
+        Assert.Equal(["RootAssembly", "LazyValue", "LazyPayload", "NestedComponent", "NestedPayload"], LazyAssemblyLoader.GetRequiredAssemblyNames(marker));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("[]")]
+    public void GetRequiredAssemblyNames_OrdinaryParametersDoNotRequireValues(string parameterValues)
+    {
+        var marker = new ComponentMarker();
+        marker.WriteWebAssemblyData("RootAssembly", "RootComponent", JsonSerializer.Serialize(
+            new ComponentParameter[] { new() { Name = "Value", Assembly = "ParameterAssembly", TypeName = "Payload" } },
+            WebAssemblyJsonSerializerContext.Default.ComponentParameterArray), parameterValues);
+
+        Assert.Equal(["RootAssembly", "ParameterAssembly"], LazyAssemblyLoader.GetRequiredAssemblyNames(marker));
+    }
+
+    [Fact]
+    public void GetRequiredAssemblyNames_MatchesFragmentValuesToParameterDefinitions()
+    {
+        var marker = new ComponentMarker();
+        marker.WriteWebAssemblyData("RootAssembly", "RootComponent", JsonSerializer.Serialize(
+            new ComponentParameter[]
+            {
+                new() { Name = "Value", Assembly = "ParameterAssembly", TypeName = "Payload" },
+                new() { Name = "ChildContent", Assembly = "Microsoft.AspNetCore.Components.Endpoints", TypeName = typeof(SerializedRenderFragment).FullName },
+                new() { Name = "OtherContent", Assembly = "Microsoft.AspNetCore.Components.Endpoints", TypeName = typeof(SerializedRenderFragment).FullName },
+            }, WebAssemblyJsonSerializerContext.Default.ComponentParameterArray),
+            """
+            [{"nodes":[{"typeAssembly":"NotAFragmentDependency","typeName":"Payload"}]},
+             {"nodes":[{"type":"component","typeAssembly":"FirstFragment","typeName":"Component"}]},
+             {"nodes":[{"type":"component","typeAssembly":"SecondFragment","typeName":"Component"}]}]
+            """);
+
+        Assert.Equal(["RootAssembly", "ParameterAssembly", "FirstFragment", "SecondFragment"], LazyAssemblyLoader.GetRequiredAssemblyNames(marker));
+    }
+
+    private static ComponentMarker CreateFragmentMarker(string parameterValues)
+    {
+        var marker = new ComponentMarker();
+        marker.WriteWebAssemblyData("RootAssembly", "RootComponent", JsonSerializer.Serialize(
+            new ComponentParameter[] { new() { Name = "ChildContent", Assembly = "Microsoft.AspNetCore.Components.Endpoints", TypeName = typeof(SerializedRenderFragment).FullName } },
+            WebAssemblyJsonSerializerContext.Default.ComponentParameterArray), parameterValues);
+
+        return marker;
+    }
+
     private static LazyAssemblyLoader CreateLoader()
         => new(Mock.Of<IJSRuntime>());
 

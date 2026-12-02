@@ -34,6 +34,7 @@ public sealed class WebAssemblyHostBuilder
     private string? _persistedState;
     private ServiceProviderOptions? _serviceProviderOptions;
     private ComponentMarker[]? _deferredRegisteredComponents;
+    private bool _rootComponentsCleared;
 
     [FeatureSwitchDefinition("System.Diagnostics.Metrics.Meter.IsSupported")]
     internal static bool IsMeterSupported { get; } =
@@ -83,7 +84,7 @@ public sealed class WebAssemblyHostBuilder
         // less opinionated.
         _jsMethods = jsMethods;
         Configuration = new WebAssemblyHostConfiguration();
-        RootComponents = new RootComponentMappingCollection();
+        RootComponents = new BuilderRootComponentMappingCollection(this);
         Services = new ServiceCollection();
         Logging = new LoggingBuilder(Services);
 
@@ -224,6 +225,12 @@ public sealed class WebAssemblyHostBuilder
         var lazyAssemblyLoader = services.GetRequiredService<LazyAssemblyLoader>();
         await lazyAssemblyLoader.LoadMissingAssembliesAsync(deferredComponents.SelectMany(LazyAssemblyLoader.GetRequiredAssemblyNames));
 
+        // Clear may have discarded these registrations while their assemblies were loading.
+        if (_rootComponentsCleared)
+        {
+            return;
+        }
+
         // The cache stores null for assemblies that weren't loaded at startup; clear it so
         // GetRootType re-resolves against the newly loaded assemblies.
         _rootComponentCache!.ClearCache();
@@ -244,6 +251,16 @@ public sealed class WebAssemblyHostBuilder
             var parameters = componentDeserializer.DeserializeParameters(definitions, values);
 
             RootComponents.Add(componentType, registeredComponent.PrerenderId!, parameters);
+        }
+    }
+
+    private sealed class BuilderRootComponentMappingCollection(WebAssemblyHostBuilder builder) : RootComponentMappingCollection
+    {
+        protected override void ClearItems()
+        {
+            base.ClearItems();
+            builder._deferredRegisteredComponents = null;
+            builder._rootComponentsCleared = true;
         }
     }
 

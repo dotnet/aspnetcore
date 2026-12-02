@@ -9,11 +9,26 @@
 <a id="refresh-lazy" href="@($"lazy-webassembly-components?scenario={Scenario}&prerender={Prerender}&revision={Revision + 1}")">Refresh</a>
 <a id="eager-parameter" href="@($"lazy-webassembly-components?scenario=parameter-eager&prerender={Prerender}")">Eager parameter</a>
 
+@if (Scenario == "mixed")
+{
+    <TestContentPackage.Counter @key="@("mixed-eager")" IncrementAmount="@(4 + Revision)" IdSuffix="mixed" @rendermode="@(new InteractiveWebAssemblyRenderMode(Prerender))" />
+}
+
 @if (Scenario == "root")
 {
     <LazyTestContentPackage.LazyCounter @rendermode="@(new InteractiveWebAssemblyRenderMode(Prerender))" />
 }
-else if (Scenario is "parameter" or "parameter-eager" or "parameter-generic" or "parameter-nested-generic")
+else if (Scenario == "child-content")
+{
+    <Components.WasmMinimal.ChildContentCounter @rendermode="@(new InteractiveWebAssemblyRenderMode(Prerender))">
+        <LazyTestContentPackage.LazyCounter />
+    </Components.WasmMinimal.ChildContentCounter>
+}
+else if (Scenario == "generic-root")
+{
+    <Components.WasmMinimal.GenericRootCounter T="LazyTestContentPackage.LazyCounter.Payload" @rendermode="@(new InteractiveWebAssemblyRenderMode(Prerender))" />
+}
+else if (Scenario is "parameter" or "parameter-eager" or "parameter-generic" or "parameter-nested-generic" or "mixed")
 {
     <Components.WasmMinimal.ObjectParameterCounter @key="@("parameter-counter")" Value="@ParameterValue" @rendermode="@(new InteractiveWebAssemblyRenderMode(Prerender))" />
 }
@@ -30,6 +45,7 @@ else if (Scenario is "parameter" or "parameter-eager" or "parameter-generic" or 
             return Scenario switch
             {
                 "parameter-eager" => "eager",
+                "mixed" when Revision > 0 => "recovered",
                 "parameter-generic" => new List<LazyTestContentPackage.LazyCounter.Payload> { payload },
                 "parameter-nested-generic" => new List<List<LazyTestContentPackage.LazyCounter.Payload>> { new() { payload } },
                 _ => payload,

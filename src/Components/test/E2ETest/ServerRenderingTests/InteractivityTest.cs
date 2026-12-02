@@ -290,6 +290,14 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
             Browser.DoesNotExist(By.Id("lazy-count"));
         }
 
+        Browser.Click(By.Id("eager-control"));
+        Browser.Equal("True", () => Browser.FindElement(By.Id("is-interactive-wasm")).Text);
+        Browser.Click(By.Id("increment-wasm"));
+        Browser.Equal("4", () => Browser.FindElement(By.Id("count-wasm")).Text);
+        Assert.Equal(true, javaScript.ExecuteScript("return window.lazyNavigationDocument"));
+
+        Browser.Click(By.Id("lazy-parameter"));
+        Browser.Equal("parameter", () => Browser.FindElement(By.Id("lazy-scenario")).Text);
         javaScript.ExecuteScript("window.unblockLazyAssembly()");
         Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("lazy-render-mode")).Text);
         Browser.Equal("Lazy payload: hello", () => Browser.FindElement(By.Id("lazy-payload")).Text);
@@ -420,6 +428,59 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
         Browser.Click(By.Id("increment-wasm"));
         Browser.Equal("11", () => countWasmElem.Text);
         Browser.Equal("10", () => countServerElem.Text);
+    }
+
+    [Theory]
+    [InlineData("child-content", true)]
+    [InlineData("generic-root", true)]
+    [InlineData("generic-root", false)]
+    public void WebAssemblyRootComponents_CanColdStartWithLazyTypeOutsideParameterDefinitions(string scenario, bool prerender)
+    {
+        Navigate($"{ServerPathBase}/lazy-webassembly-components?scenario={scenario}&prerender={prerender}&suppress-autostart&block-lazy-assembly=true");
+        Browser.Equal("Lazy WebAssembly components", () => Browser.FindElement(By.TagName("h1")).Text);
+        if (prerender)
+        {
+            Browser.Equal("SSR", () => Browser.FindElement(By.Id("lazy-render-mode")).Text);
+            Browser.Equal("0", () => Browser.FindElement(By.Id("lazy-count")).Text);
+        }
+        else
+        {
+            Browser.DoesNotExist(By.Id("lazy-count"));
+        }
+
+        Browser.Exists(By.Id("call-blazor-start")).Click();
+        Browser.Exists(By.Id("blocked-lazy-assembly"));
+        if (scenario == "child-content")
+        {
+            Browser.Equal("SSR", () => Browser.FindElement(By.Id("parent-render-mode")).Text);
+            Browser.Equal("SSR", () => Browser.FindElement(By.Id("lazy-render-mode")).Text);
+        }
+        else if (prerender)
+        {
+            Browser.Equal("SSR", () => Browser.FindElement(By.Id("lazy-render-mode")).Text);
+        }
+        else
+        {
+            Browser.DoesNotExist(By.Id("lazy-count"));
+        }
+
+        ((IJavaScriptExecutor)Browser).ExecuteScript("window.unblockLazyAssembly()");
+        Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("lazy-render-mode")).Text);
+        Browser.Equal("0", () => Browser.FindElement(By.Id("lazy-count")).Text);
+        Browser.Click(By.Id("lazy-increment"));
+        Browser.Equal("1", () => Browser.FindElement(By.Id("lazy-count")).Text);
+        if (scenario == "child-content")
+        {
+            Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("parent-render-mode")).Text);
+            Browser.Click(By.Id("parent-increment"));
+            Browser.Equal("1", () => Browser.FindElement(By.Id("parent-count")).Text);
+        }
+        else
+        {
+            Browser.Equal("LazyTestContentPackage.LazyCounter+Payload", () => Browser.FindElement(By.Id("generic-type")).Text);
+        }
+
+        AssertBrowserLogDoesNotContainErrors();
     }
 
     private const string AddServerId = "add-server-counter-link";
@@ -613,6 +674,44 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
             !entry.Message.Contains("Error deserializing root component operations"));
     }
 
+    [Fact]
+    public void WebAssemblyRootComponents_CanRecoverMixedBatchWithOneRefreshAfterRejectedLazyAssembly()
+    {
+        Navigate($"{ServerPathBase}/lazy-webassembly-components?scenario=mixed&prerender=true&suppress-autostart&block-lazy-assembly=true");
+        var javaScript = (IJavaScriptExecutor)Browser;
+        javaScript.ExecuteScript("window.lazyNavigationDocument = true");
+        Browser.Exists(By.Id("call-blazor-start")).Click();
+        Browser.Exists(By.Id("blocked-lazy-assembly"));
+        javaScript.ExecuteScript("window.rejectLazyAssembly()");
+
+        var entries = new List<LogEntry>();
+        Browser.True(() =>
+        {
+            entries.AddRange(Browser.Manage().Logs.GetLog(LogType.Browser));
+            return entries.Any(entry => entry.Message.Contains("Error deserializing root component operations"));
+        });
+        Browser.Equal("True", () => Browser.FindElement(By.Id("is-interactive-mixed")).Text);
+        Browser.Click(By.Id("increment-mixed"));
+        Browser.Equal("4", () => Browser.FindElement(By.Id("count-mixed")).Text);
+
+        Browser.Click(By.Id("refresh-lazy"));
+        Browser.True(() => Browser.FindElement(By.Id("refresh-lazy")).GetAttribute("href").Contains("revision=2"));
+        Browser.Equal("True", () => Browser.FindElement(By.Id("is-interactive-mixed")).Text);
+        Browser.Equal("5", () => Browser.FindElement(By.Id("increment-amount-mixed")).Text);
+        Browser.Equal("4", () => Browser.FindElement(By.Id("count-mixed")).Text);
+        Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("lazy-render-mode")).Text);
+        Browser.Equal("recovered", () => Browser.FindElement(By.Id("lazy-payload")).Text);
+        Browser.Click(By.Id("increment-mixed"));
+        Browser.Equal("9", () => Browser.FindElement(By.Id("count-mixed")).Text);
+        Browser.Click(By.Id("lazy-increment"));
+        Browser.Equal("1", () => Browser.FindElement(By.Id("lazy-count")).Text);
+        Assert.Equal(true, javaScript.ExecuteScript("return window.lazyNavigationDocument"));
+        entries.AddRange(Browser.Manage().Logs.GetLog(LogType.Browser));
+        Assert.DoesNotContain(entries, entry => entry.Level == LogLevel.Severe &&
+            !entry.Message.Contains("LazyTestContentPackage") &&
+            !entry.Message.Contains("Error deserializing root component operations"));
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
@@ -642,6 +741,7 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
         {
             // Queue an update, then merge the recovery descriptor while ingestion is blocked.
             Browser.Click(By.Id("refresh-lazy"));
+            Browser.True(() => Browser.FindElement(By.Id("refresh-lazy")).GetAttribute("href").Contains("revision=2"));
             Browser.Click(By.Id("eager-parameter"));
             Browser.Equal("parameter-eager", () => Browser.FindElement(By.Id("lazy-scenario")).Text);
         }

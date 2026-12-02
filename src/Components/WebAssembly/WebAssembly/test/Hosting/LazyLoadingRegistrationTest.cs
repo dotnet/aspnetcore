@@ -41,6 +41,58 @@ public class LazyLoadingRegistrationTest
         Assert.Empty(builder.RootComponents);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ResolveDeferredRootComponentsAsync_AfterClear_DiscardsDeferredRegistrations(bool includeResolvedRegistration, bool addExplicitMapping)
+    {
+        var methods = new Mock<IInternalJSImportMethods>();
+        methods.Setup(m => m.NavigationManager_GetBaseUri()).Returns("https://example.com/");
+        methods.Setup(m => m.NavigationManager_GetLocationHref()).Returns("https://example.com/");
+        methods.Setup(m => m.GetApplicationEnvironment()).Returns("Production");
+        methods.Setup(m => m.GetAppSettingsFiles()).Returns([]);
+        methods.Setup(m => m.RegisteredComponents_GetRegisteredComponentsCount()).Returns(includeResolvedRegistration ? 2 : 1);
+        methods.Setup(m => m.RegisteredComponents_GetAssembly(It.IsAny<int>())).Returns(typeof(ParameterComponent).Assembly.GetName().Name!);
+        methods.Setup(m => m.RegisteredComponents_GetTypeName(It.IsAny<int>())).Returns(typeof(ParameterComponent).FullName!);
+        methods.Setup(m => m.RegisteredComponents_GetParameterDefinitions(0)).Returns(JsonSerializer.Serialize(
+            new ComponentParameter[]
+            {
+                new() { Name = nameof(ParameterComponent.Value), Assembly = "NonExistent.ParameterAssembly", TypeName = "Payload" },
+            }, WebAssemblyJsonSerializerContext.Default.ComponentParameterArray));
+        methods.Setup(m => m.RegisteredComponents_GetParameterValues(0)).Returns("[{}]");
+        methods.Setup(m => m.RegisteredComponents_GetParameterDefinitions(1)).Returns("[]");
+        methods.Setup(m => m.RegisteredComponents_GetParameterValues(1)).Returns("[]");
+
+        var builder = new WebAssemblyHostBuilder(methods.Object);
+        Assert.Equal(includeResolvedRegistration ? 1 : 0, builder.RootComponents.Count);
+
+        builder.RootComponents.Clear();
+        Assert.Empty(builder.RootComponents);
+
+        if (addExplicitMapping)
+        {
+            builder.RootComponents.Add<ParameterComponent>("#replacement");
+        }
+
+        builder.Services.AddSingleton(Mock.Of<IJSRuntime>());
+        await using var host = builder.Build();
+
+        await builder.ResolveDeferredRootComponentsAsync(host.Services);
+
+        if (addExplicitMapping)
+        {
+            var mapping = Assert.Single(builder.RootComponents);
+            Assert.Equal(typeof(ParameterComponent), mapping.ComponentType);
+            Assert.Equal("#replacement", mapping.Selector);
+        }
+        else
+        {
+            Assert.Empty(builder.RootComponents);
+        }
+    }
+
     private sealed class ParameterComponent : ComponentBase
     {
         [Parameter]

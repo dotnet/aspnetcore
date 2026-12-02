@@ -168,8 +168,8 @@ async function startCore(components: RootComponentManager<WebAssemblyComponentDe
     Blazor._internal.dotNetExports?.UpdateRootComponentsCore(operations, webAssemblyState);
   };
 
-  Blazor._internal.failUpdateRootComponents = (batchId: number) =>
-    components.onUpdateRootComponentsFailed?.(batchId);
+  Blazor._internal.failUpdateRootComponents = (batchId: number, failedComponentIds: number[]) =>
+    components.onUpdateRootComponentsFailed?.(batchId, failedComponentIds);
 
   Blazor._internal.endUpdateRootComponents = (batchId: number) =>
     components.onAfterUpdateRootComponents?.(batchId);

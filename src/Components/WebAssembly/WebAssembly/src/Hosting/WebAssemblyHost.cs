@@ -259,6 +259,7 @@ public sealed class WebAssemblyHost : IAsyncDisposable
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "These are root components which belong to the user and are in assemblies that don't get trimmed.")]
     private static void AddWebRootComponents(WebAssemblyRenderer renderer, RootComponentOperationBatch operationBatch, List<Task> pendingRenders)
     {
+        DefaultWebAssemblyJSRuntime.Instance.CompleteRootComponentBatch(operationBatch);
         var webRootComponentManager = renderer.GetOrCreateWebRootComponentManager();
         var operations = operationBatch.Operations;
         for (var i = 0; i < operations.Length; i++)

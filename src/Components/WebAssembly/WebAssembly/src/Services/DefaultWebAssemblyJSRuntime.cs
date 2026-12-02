@@ -24,6 +24,15 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
     private readonly RootTypeCache _rootComponentCache = new();
     private readonly LazyAssemblyLoader _lazyAssemblyLoader;
     private readonly HashSet<int> _failedRootComponentIds = new();
+    private readonly Dictionary<int, CancellationTokenSource> _pendingRootComponentAdds = new();
+    private readonly Dictionary<string, Task> _pendingAssemblyLoads = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<RootComponentOperationBatch, PendingRootComponentBatch> _pendingRootComponentBatches = new();
+
+    private sealed class PendingRootComponentBatch
+    {
+        public Dictionary<int, CancellationTokenSource> Adds { get; } = new();
+        public HashSet<int> FailedComponentIds { get; } = new();
+    }
 
     internal Task PendingRootComponentUpdate { get; set; } = Task.CompletedTask;
 
@@ -37,7 +46,7 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
     [DynamicDependency(nameof(ReceiveByteArrayFromJS))]
     [DynamicDependency(nameof(UpdateRootComponentsCore))]
     [DynamicDependency(JsonSerialized, typeof(KeyValuePair<,>))]
-    private DefaultWebAssemblyJSRuntime()
+    internal DefaultWebAssemblyJSRuntime()
     {
         _lazyAssemblyLoader = new LazyAssemblyLoader(this);
         ElementReferenceContext = new WebElementReferenceContext(this);
@@ -111,17 +120,18 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
         var previousUpdate = PendingRootComponentUpdate;
         var completion = new TaskCompletionSource();
         PendingRootComponentUpdate = completion.Task;
-        _ = ProcessRootComponentUpdateAsync(previousUpdate, completion, operationsJson, appState);
+        _ = ProcessRootComponentUpdateAsync(previousUpdate, completion, PrepareRootComponentBatchAsync(operationsJson, _lazyAssemblyLoader), appState);
 
         return completion.Task;
     }
 
-    private async Task ProcessRootComponentUpdateAsync(Task previousUpdate, TaskCompletionSource completion, string operationsJson, string appState)
+    private async Task ProcessRootComponentUpdateAsync(Task previousUpdate, TaskCompletionSource completion, Task<RootComponentOperationBatch> preparation, string appState)
     {
         try
         {
+            var operations = await preparation;
             await previousUpdate;
-            var operations = await DeserializeOperationsAsync(operationsJson, _lazyAssemblyLoader);
+            CompleteRootComponentBatch(operations);
             OnUpdateRootComponents?.Invoke(operations, appState);
         }
         catch (Exception ex)
@@ -138,69 +148,161 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
     [DynamicDependency(JsonSerialized, typeof(RootComponentOperationBatch))]
     [DynamicDependency(JsonSerialized, typeof(ComponentMarkerKey))]
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Root component and parameter types are preserved by the application.")]
-    internal static async Task<RootComponentOperationBatch> DeserializeOperationsAsync(string operationsJson, LazyAssemblyLoader loader)
+    internal static Task<RootComponentOperationBatch> DeserializeOperationsAsync(string operationsJson, LazyAssemblyLoader loader)
+        => Instance.PrepareRootComponentBatchAsync(operationsJson, loader);
+
+    internal async Task<RootComponentOperationBatch> PrepareRootComponentBatchAsync(string operationsJson, LazyAssemblyLoader loader)
     {
         var batch = JsonSerializer.Deserialize(
             operationsJson,
             WebAssemblyJsonSerializerContext.Default.RootComponentOperationBatch)!;
-        // Later batches can already be queued for roots whose additions failed.
-        if (Instance._failedRootComponentIds.Count > 0)
+        var pendingBatch = new PendingRootComponentBatch();
+        _pendingRootComponentBatches.Add(batch, pendingBatch);
+        foreach (var operation in batch.Operations)
         {
-            batch.Operations = batch.Operations.Where(operation =>
+            if (operation.Type == RootComponentOperationType.Add)
             {
-                if (!Instance._failedRootComponentIds.Contains(operation.SsrComponentId))
-                {
-                    return true;
-                }
+                var cancellation = new CancellationTokenSource();
+                pendingBatch.Adds.Add(operation.SsrComponentId, cancellation);
+                _pendingRootComponentAdds.Add(operation.SsrComponentId, cancellation);
+            }
+            else if (operation.Type == RootComponentOperationType.Remove
+                && _pendingRootComponentAdds.TryGetValue(operation.SsrComponentId, out var cancellation))
+            {
+                cancellation.Cancel();
+            }
+        }
 
-                if (operation.Type == RootComponentOperationType.Remove)
-                {
-                    Instance._failedRootComponentIds.Remove(operation.SsrComponentId);
-                }
+        await Task.WhenAll(batch.Operations.Select(operation => PrepareOperationAsync(operation, loader, pendingBatch)));
+        return batch;
+    }
 
-                return false;
-            }).ToArray();
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Root component and parameter types are preserved by the application.")]
+    private async Task PrepareOperationAsync(RootComponentOperation operation, LazyAssemblyLoader loader, PendingRootComponentBatch pendingBatch)
+    {
+        if (operation.Type == RootComponentOperationType.Remove || _failedRootComponentIds.Contains(operation.SsrComponentId))
+        {
+            return;
         }
 
         try
         {
-            return await PreloadAndResolveOperationsAsync(batch, loader);
-        }
-        catch (Exception ex) when (OperatingSystem.IsBrowser())
-        {
-            Console.Error.WriteLine($"Error deserializing root component operations: {ex}");
-            foreach (var operation in batch.Operations)
+            if (operation.Marker is null)
             {
-                if (operation.Type == RootComponentOperationType.Add)
-                {
-                    Instance._failedRootComponentIds.Add(operation.SsrComponentId);
-                }
+                throw new InvalidOperationException($"The component operation of type '{operation.Type}' requires a '{nameof(operation.Marker)}' to be specified.");
             }
 
-            // Failure is not an acknowledgment of additions or updates. The renderer
-            // subsequently acknowledges only the removals that are actually dispatched.
-            Instance.InvokeVoid("Blazor._internal.failUpdateRootComponents", batch.BatchId);
-            batch.Operations = batch.Operations.Where(operation => operation.Type == RootComponentOperationType.Remove).ToArray();
-            return batch;
+            _pendingRootComponentAdds.TryGetValue(operation.SsrComponentId, out var cancellation);
+            cancellation?.Token.ThrowIfCancellationRequested();
+            var loading = Task.WhenAll(LazyAssemblyLoader.GetRequiredAssemblyNames(operation.Marker.Value)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(assemblyName => LoadMissingAssemblyAsync(assemblyName, loader)));
+            if (cancellation is not null)
+            {
+                // Cancel only this root's wait, and observe faults even if cancellation wins before WaitAsync subscribes.
+                _ = loading.ContinueWith(static task =>
+                {
+                    _ = task.Exception;
+                }, CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                await loading.WaitAsync(cancellation.Token);
+            }
+            else
+            {
+                await loading;
+            }
+
+            _rootComponentCache.ClearCache();
+            ResolveOperationDescriptorsCore(new RootComponentOperationBatch { Operations = [operation] });
+        }
+        catch (Exception ex)
+        {
+            pendingBatch.FailedComponentIds.Add(operation.SsrComponentId);
+            if (ex is not OperationCanceledException)
+            {
+                Console.Error.WriteLine($"Error deserializing root component operations: {ex}");
+            }
         }
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Root component and parameter types are preserved by the application.")]
-    private static async Task<RootComponentOperationBatch> PreloadAndResolveOperationsAsync(RootComponentOperationBatch batch, LazyAssemblyLoader loader)
+    private async Task LoadMissingAssemblyAsync(string assemblyName, LazyAssemblyLoader loader)
     {
-        var assemblyNames = batch.Operations
-            .Where(operation => operation.Type != RootComponentOperationType.Remove && operation.Marker is not null)
-            .SelectMany(operation => LazyAssemblyLoader.GetRequiredAssemblyNames(operation.Marker!.Value));
+        if (!_pendingAssemblyLoads.TryGetValue(assemblyName, out var loading))
+        {
+            loading = loader.LoadMissingAssembliesAsync([assemblyName]);
+            if (!loading.IsCompleted)
+            {
+                _pendingAssemblyLoads.Add(assemblyName, loading);
+            }
+        }
 
-        await loader.LoadMissingAssembliesAsync(assemblyNames);
-        Instance._rootComponentCache.ClearCache();
+        try
+        {
+            await loading;
+        }
+        finally
+        {
+            if (_pendingAssemblyLoads.TryGetValue(assemblyName, out var pending) && ReferenceEquals(pending, loading))
+            {
+                _pendingAssemblyLoads.Remove(assemblyName);
+            }
+        }
+    }
 
-        return ResolveOperationDescriptors(batch);
+    internal void CompleteRootComponentBatch(RootComponentOperationBatch batch)
+    {
+        var pendingBatch = _pendingRootComponentBatches[batch];
+        _pendingRootComponentBatches.Remove(batch);
+        var operations = new List<RootComponentOperation>();
+        foreach (var operation in batch.Operations)
+        {
+            var failed = pendingBatch.FailedComponentIds.Contains(operation.SsrComponentId);
+            if (pendingBatch.Adds.TryGetValue(operation.SsrComponentId, out var cancellation))
+            {
+                failed |= cancellation.IsCancellationRequested;
+                _pendingRootComponentAdds.Remove(operation.SsrComponentId);
+                cancellation.Dispose();
+                if (failed)
+                {
+                    _failedRootComponentIds.Add(operation.SsrComponentId);
+                }
+            }
+
+            if (_failedRootComponentIds.Contains(operation.SsrComponentId))
+            {
+                if (operation.Type == RootComponentOperationType.Remove)
+                {
+                    _failedRootComponentIds.Remove(operation.SsrComponentId);
+                }
+
+                failed = true;
+            }
+
+            if (failed)
+            {
+                pendingBatch.FailedComponentIds.Add(operation.SsrComponentId);
+            }
+            else
+            {
+                operations.Add(operation);
+            }
+        }
+
+        batch.Operations = operations.ToArray();
+        if (pendingBatch.FailedComponentIds.Count > 0 && OperatingSystem.IsBrowser())
+        {
+            this.InvokeVoid("Blazor._internal.failUpdateRootComponents", batch.BatchId, pendingBatch.FailedComponentIds.ToArray());
+        }
     }
 
     // Resolves component types for all non-Remove operations in a pre-parsed batch.
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "Root components are in assemblies that don't get trimmed.")]
     internal static RootComponentOperationBatch ResolveOperationDescriptors(RootComponentOperationBatch batch)
+        => Instance.ResolveOperationDescriptorsCore(batch);
+
+    [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "Root components are in assemblies that don't get trimmed.")]
+    private RootComponentOperationBatch ResolveOperationDescriptorsCore(RootComponentOperationBatch batch)
     {
         for (var i = 0; i < batch.Operations.Length; i++)
         {
@@ -215,7 +317,7 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
                 throw new InvalidOperationException($"The component operation of type '{operation.Type}' requires a '{nameof(operation.Marker)}' to be specified.");
             }
 
-            var componentType = Instance._rootComponentCache.GetRootType(operation.Marker!.Value.Assembly!, operation.Marker.Value.TypeName!)
+            var componentType = _rootComponentCache.GetRootType(operation.Marker!.Value.Assembly!, operation.Marker.Value.TypeName!)
                 ?? throw new InvalidOperationException($"Root component type '{operation.Marker.Value.TypeName}' could not be found in the assembly '{operation.Marker.Value.Assembly}'.");
             var parameters = DeserializeComponentParameters(operation.Marker.Value);
             operation.Descriptor = new(componentType, parameters);
