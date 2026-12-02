@@ -369,7 +369,7 @@ public class AutoPauseEnhancedNavigationTests : AutoPauseTestBase<App>
             const originalFetch = window.fetch;
             window.fetch = (...args) => {
                 const request = originalFetch(...args);
-                if (String(args[0]).includes('/_blazor/disconnect') && args[1]?.body instanceof FormData) {
+                if (args[0] === '_blazor/disconnect' && args[1]?.body instanceof FormData) {
                     const id = args[1].body.get('circuitId');
                     return request.then(response => {
                         resumeProbe.disconnects.push({ id, status: response.status });
