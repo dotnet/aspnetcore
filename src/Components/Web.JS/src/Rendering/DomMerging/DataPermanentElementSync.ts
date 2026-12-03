@@ -13,16 +13,20 @@ export function isDynamicallyPermanentElement(elem: Element): boolean {
 }
 
 export function isDataPermanentElement(elem: Element): boolean {
-  return elem.hasAttribute(dataPermanentAttributeName) || isDynamicallyPermanentElement(elem);
+  return elem.hasAttribute(dataPermanentAttributeName);
 }
 
 export function cannotMergeDueToDataPermanentAttributes(elementA: Element, elementB: Element) {
+  const dataPermanentAttributeValueA = elementA.getAttribute(dataPermanentAttributeName);
+  const dataPermanentAttributeValueB = elementB.getAttribute(dataPermanentAttributeName);
+
+  if (dataPermanentAttributeValueA !== null || dataPermanentAttributeValueB !== null) {
+    return dataPermanentAttributeValueA !== dataPermanentAttributeValueB;
+  }
+
   if (isDynamicallyPermanentElement(elementA)) {
     return elementA.id !== elementB.id;
   }
-
-  const dataPermanentAttributeValueA = elementA.getAttribute(dataPermanentAttributeName);
-  const dataPermanentAttributeValueB = elementB.getAttribute(dataPermanentAttributeName);
 
   return dataPermanentAttributeValueA !== dataPermanentAttributeValueB;
 }

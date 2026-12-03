@@ -651,7 +651,7 @@ describe('DomSync', () => {
 
     const newDialog = toNodeArray(destination)[0] as HTMLDialogElement;
     expect(newDialog).toBe(oldDialog);
-    expect(newDialog.textContent).toBe('client content');
+    expect(newDialog.textContent).toBe('server content');
   });
 
   test('should not match a dynamically permanent reconnect dialog with a different id', () => {
@@ -667,7 +667,49 @@ describe('DomSync', () => {
     expect(dialogs[0].id).toBe('other-dialog');
     expect(dialogs[0].textContent).toBe('server content');
     expect(dialogs[1]).toBe(oldDialog);
-    expect(dialogs[1].textContent).toBe('client content');
+    expect(dialogs[1].textContent).toBe('new reconnect content');
+  });
+
+  test('should honor explicit data permanent matching for dynamically registered elements', () => {
+    const destination = makeExistingContent(`<dialog id="components-reconnect-modal" data-permanent="old">client content</dialog>`);
+    const newContent = makeNewContent(`<dialog id="components-reconnect-modal" data-permanent="new">server content</dialog>`);
+    const oldDialog = toNodeArray(destination)[0] as HTMLDialogElement;
+    new UserSpecifiedDisplay(oldDialog, document);
+
+    synchronizeDomContent(destination, newContent);
+
+    const newDialog = toNodeArray(destination)[0] as HTMLDialogElement;
+    expect(newDialog).not.toBe(oldDialog);
+    expect(newDialog.textContent).toBe('server content');
+  });
+
+  test('should not preserve modal state when a same-position dialog has a different id', () => {
+    const destination = makeExistingContent(`<dialog id="edit" open><span>client content</span></dialog>`);
+    const newContent = makeNewContent(`<dialog id="notice"><span>server content</span></dialog>`);
+    const oldDialog = toNodeArray(destination)[0] as HTMLDialogElement;
+    jest.spyOn(oldDialog, 'matches').mockReturnValue(true);
+    oldDialog.close = () => {};
+
+    synchronizeDomContent(destination, newContent, { preserveModalState: true });
+
+    const newDialog = toNodeArray(destination)[0] as HTMLDialogElement;
+    expect(newDialog).toBe(oldDialog);
+    expect(newDialog.hasAttribute('open')).toBe(false);
+    expect(newDialog.id).toBe('notice');
+  });
+
+  test('should not close an active dialog that is removed without a replacement', () => {
+    const destination = makeExistingContent(`<dialog id="edit" open>client content</dialog>`);
+    const newContent = makeNewContent('');
+    const oldDialog = toNodeArray(destination)[0] as HTMLDialogElement;
+    jest.spyOn(oldDialog, 'matches').mockReturnValue(true);
+    const close = jest.fn();
+    oldDialog.close = close;
+
+    synchronizeDomContent(destination, newContent, { preserveModalState: false });
+
+    expect(close).not.toHaveBeenCalled();
+    expect(toNodeArray(destination)).toHaveLength(0);
   });
 });
 

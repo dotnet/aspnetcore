@@ -4,6 +4,7 @@
 export function synchronizeAttributes(destination: Element, source: Element, preserveModalState: boolean) {
   const destAttrs = destination.attributes;
   const sourceAttrs = source.attributes;
+  const destinationId = destination.id;
 
   // Skip most of the work in the common case where all attributes are unchanged and are even still in the same order
   if (!attributeSetsAreIdentical(destAttrs, sourceAttrs)) {
@@ -38,17 +39,18 @@ export function synchronizeAttributes(destination: Element, source: Element, pre
 
     for (const attrToDelete of remainingDestAttrs.values()) {
       // Delete
-      if (!shouldPreserveAttribute(destination, attrToDelete, preserveModalState)) {
+      if (!shouldPreserveAttribute(destination, source, destinationId, attrToDelete, preserveModalState)) {
         removeAttribute(destination, attrToDelete);
       }
     }
   }
 }
 
-function shouldPreserveAttribute(element: Element, attr: Attr, preserveModalState: boolean): boolean {
+function shouldPreserveAttribute(element: Element, source: Element, destinationId: string, attr: Attr, preserveModalState: boolean): boolean {
   return preserveModalState
     && element instanceof HTMLDialogElement
     && element.matches(':modal')
+    && destinationId === source.id
     && attr.name === 'open';
 }
 

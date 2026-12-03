@@ -6,7 +6,7 @@ import { isInteractiveRootComponentElement } from '../BrowserRenderer';
 import { applyAnyDeferredValue } from '../DomSpecialPropertyUtil';
 import { LogicalElement, getLogicalChildrenArray, getLogicalNextSibling, getLogicalParent, getLogicalRootDescriptor, insertLogicalChild, insertLogicalChildBefore, isLogicalElement, toLogicalElement, toLogicalRootCommentElement } from '../LogicalElements';
 import { synchronizeAttributes } from './AttributeSync';
-import { cannotMergeDueToDataPermanentAttributes, isDataPermanentElement } from './DataPermanentElementSync';
+import { cannotMergeDueToDataPermanentAttributes, isDataPermanentElement, isDynamicallyPermanentElement } from './DataPermanentElementSync';
 import { UpdateCost, ItemList, Operation, computeEditScript } from './EditScript';
 
 let descriptorHandler: DescriptorHandler | null = null;
@@ -140,7 +140,9 @@ function synchronizeDomContentCore(destination: CommentBoundedRange | Node, newC
         case Operation.Delete: {
           const nodeToRemove = destinationWalker.current;
           destinationWalker.advance();
-          treatAsDeletion(nodeToRemove, destinationParent, options);
+          const hasDialogReplacement = nodeToRemove instanceof HTMLDialogElement
+            && hasDialogWithId(newNodesForDiff, nodeToRemove.id);
+          treatAsDeletion(nodeToRemove, destinationParent, options, hasDialogReplacement);
           break;
         }
         case Operation.Insert: {
@@ -236,8 +238,8 @@ function treatAsSubstitution(destination: Node, source: Node) {
   }
 }
 
-function treatAsDeletion(nodeToDelete: Node, parentNode: Node, options: DomSyncOptions) {
-  if (!options.preserveModalState && nodeToDelete instanceof HTMLDialogElement && nodeToDelete.matches(':modal')) {
+function treatAsDeletion(nodeToDelete: Node, parentNode: Node, options: DomSyncOptions, hasDialogReplacement: boolean) {
+  if (!options.preserveModalState && hasDialogReplacement && nodeToDelete instanceof HTMLDialogElement && nodeToDelete.matches(':modal')) {
     // Complete the source page's native modal lifecycle before removing the dialog.
     nodeToDelete.close();
   }
@@ -253,6 +255,17 @@ function treatAsDeletion(nodeToDelete: Node, parentNode: Node, options: DomSyncO
   } else {
     parentNode.removeChild(nodeToDelete);
   }
+}
+
+function hasDialogWithId(nodes: ItemList<Node>, id: string): boolean {
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes.item(i);
+    if (node instanceof HTMLDialogElement && node.id === id) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function treatAsInsertion(nodeToInsert: Node, nextNode: Node | null, parentNode: Node) {
@@ -286,7 +299,7 @@ function domNodeComparer(a: Node, b: Node, options: DomSyncOptions): UpdateCost 
     return UpdateCost.Infinite;
   }
 
-  if (!options.preserveModalState && a instanceof HTMLDialogElement && a.matches(':modal') && !isDataPermanentElement(a)) {
+  if (!options.preserveModalState && a instanceof HTMLDialogElement && a.matches(':modal') && !isDataPermanentElement(a) && !isDynamicallyPermanentElement(a)) {
     // A cross-page update must not install destination handlers on a modal whose close event is still pending.
     return UpdateCost.Infinite;
   }
