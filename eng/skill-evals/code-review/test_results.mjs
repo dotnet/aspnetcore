@@ -113,7 +113,7 @@ test("known misses stay out of full and can be repeated by explicit ID", () => {
     const knownMisses = cases.filter(item => item.label === "known-miss");
     const ids = knownMisses.map(item => item.id);
     assert.deepEqual(ids, ["case-37", "case-38", "case-40", "case-41"]);
-    assert.equal(knownMisses.flatMap(item => item.rubrics).length, 6);
+    assert.equal(knownMisses.flatMap(item => item.rubrics).length, 5);
     const original = cases.filter(item => item.label !== "known-miss");
     assert.deepEqual(reviewGroups(cases, ["--full"]), reviewGroups(original, ["--full"]));
     assert.deepEqual(reviewGroups(cases, ids), [{ name: "code-review-sample", runs: 1, ids }]);
@@ -248,8 +248,8 @@ test("known misses report head catches and each rubric's outcomes apart from cor
     const corpus = scoreTrials(cases, [corpusTrial], []);
     const [full, partial, empty, unfinished, unjudged] = ["findings", "findings", "no-findings", "missing", "findings"]
         .map((status, index) => ({ id: `${item.id}/${index + 1}`, caseId: item.id, status,
-            findings: status === "findings" ? [finding, finding, finding] : [] }));
-    const receipts = [{ id: full.id, matches: [[1], [2], [3]] }, { id: partial.id, matches: [[1], [2], []] }];
+            findings: status === "findings" ? [finding, finding] : [] }));
+    const receipts = [{ id: full.id, matches: [[1], [2]] }, { id: partial.id, matches: [[1], []] }];
     const score = scoreTrials(cases, [corpusTrial, full, partial, empty, unfinished, unjudged], receipts);
     const { "known-miss": knownMisses, ...corpusGroups } = score.groups;
     assert.deepEqual(corpusGroups, corpus.groups);
@@ -258,9 +258,9 @@ test("known misses report head catches and each rubric's outcomes apart from cor
     const [{ id, caught, completed, planned, rubricResults }] = knownMisses;
     assert.deepEqual([id, caught, completed, planned], [item.id, 1, 3, 5]);
     assert.deepEqual(rubricResults, item.rubrics.map((rubric, index) => ({
-        rubric, caught: index === 2 ? 1 : 2, missed: index === 2 ? 2 : 1, unfinished: 1, unjudged: 1,
+        rubric, caught: index === 1 ? 1 : 2, missed: index === 1 ? 2 : 1, unfinished: 1, unjudged: 1,
         outcomes: [
-            { id: full.id, status: "caught" }, { id: partial.id, status: index === 2 ? "missed" : "caught" },
+            { id: full.id, status: "caught" }, { id: partial.id, status: index === 1 ? "missed" : "caught" },
             { id: empty.id, status: "missed" }, { id: unfinished.id, status: "unfinished" }, { id: unjudged.id, status: "unjudged" },
         ],
     })));
