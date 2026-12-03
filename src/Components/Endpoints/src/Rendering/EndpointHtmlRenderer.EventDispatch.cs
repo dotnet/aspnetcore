@@ -157,8 +157,7 @@ internal partial class EndpointHtmlRenderer
         for (var i = 0; i < changesCount; i++)
         {
             ref var change = ref changesArray[i];
-            if (change.ChangeType == NamedEventChangeType.Removed
-                && string.Equals(change.EventType, "onsubmit", StringComparison.Ordinal))
+            if (string.Equals(change.EventType, "onsubmit", StringComparison.Ordinal))
             {
                 var location = (change.ComponentId, change.FrameIndex);
                 if (_namedSubmitEventsByLocation.Remove(location, out var scopeQualifiedName))
@@ -178,24 +177,26 @@ internal partial class EndpointHtmlRenderer
     {
         var changesCount = changes.Count;
         var changesArray = changes.Array;
-        // Recovery can render a component repeatedly. Keep its final events without reordering other forms.
-        var lastChangeByLocation = new Dictionary<(int ComponentId, int FrameIndex), int>();
-        for (var i = 0; i < changesCount; i++)
-        {
-            ref var change = ref changesArray[i];
-            lastChangeByLocation[(change.ComponentId, change.FrameIndex)] = i;
-        }
-
+        // Additions index the new tree, while removals index the old tree. Even within one
+        // diff, a removal after an addition can refer to a different event at the same index.
+        var reconciledLocations = new HashSet<(int ComponentId, int FrameIndex)>();
         for (var i = 0; i < changesCount; i++)
         {
             ref var change = ref changesArray[i];
             var location = (change.ComponentId, change.FrameIndex);
-            if (lastChangeByLocation[location] == i
-                && change.ChangeType == NamedEventChangeType.Added
-                && string.Equals(change.EventType, "onsubmit", StringComparison.Ordinal)
+            if (reconciledLocations.Add(location)
                 && !disposedComponentIds.Array.AsSpan(0, disposedComponentIds.Count).Contains(change.ComponentId))
             {
-                if (TryCreateScopeQualifiedEventName(change.ComponentId, change.AssignedName, out var scopeQualifiedName))
+                var frames = GetCurrentRenderTreeFrames(change.ComponentId);
+                if (change.FrameIndex >= frames.Count)
+                {
+                    continue;
+                }
+
+                ref var frame = ref frames.Array[change.FrameIndex];
+                if (frame.FrameType == RenderTreeFrameType.NamedEvent
+                    && string.Equals(frame.NamedEventType, "onsubmit", StringComparison.Ordinal)
+                    && TryCreateScopeQualifiedEventName(change.ComponentId, frame.NamedEventAssignedName, out var scopeQualifiedName))
                 {
                     var locationsForName = GetOrAddNewToDictionary(_namedSubmitEventsByScopeQualifiedName, scopeQualifiedName);
                     if (!locationsForName.Add(location))

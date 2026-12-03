@@ -1286,6 +1286,104 @@ public class EndpointHtmlRendererTest
         Assert.Equal(1, eventReceivedCount);
     }
 
+    [Theory]
+    [InlineData("Conditional")]
+    [InlineData("Keyed")]
+    [InlineData("Overlapping")]
+    public async Task Dispatching_AfterAsyncFormReplacement_UsesFinalLiveFrames(string scenario)
+    {
+        var release = new TaskCompletionSource();
+        var component = new AsyncFormReplacement { Release = release.Task, Scenario = scenario };
+        var httpContext = GetHttpContext();
+        await renderer.Dispatcher.InvokeAsync(() => renderer.RenderEndpointComponent(httpContext, typeof(EmptyComponent), ParameterView.Empty, true));
+        var result = await renderer.Dispatcher.InvokeAsync(() => renderer.BeginRenderingComponent(component, ParameterView.Empty));
+        Assert.False(result.QuiescenceTask.IsCompleted);
+        renderer.NamedEventBatches.Clear();
+
+        await renderer.Dispatcher.InvokeAsync(() => release.SetResult());
+        await result.QuiescenceTask.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var changes = Assert.Single(renderer.NamedEventBatches);
+        Assert.Contains(changes, added => added.ChangeType == NamedEventChangeType.Added
+            && changes.Skip(Array.IndexOf(changes, added) + 1).Any(removed =>
+                removed.ChangeType == NamedEventChangeType.Removed
+                && removed.ComponentId == added.ComponentId && removed.FrameIndex == added.FrameIndex));
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.DispatchSubmitEventAsync("new-form", out var missing);
+            Assert.False(missing);
+            Assert.Equal(new[] { "new-form" }, component.Submitted);
+            if (scenario == "Overlapping")
+            {
+                await renderer.DispatchSubmitEventAsync("retained-form", out missing);
+                Assert.False(missing);
+                Assert.Equal(new[] { "new-form", "retained-form" }, component.Submitted);
+            }
+
+            await renderer.DispatchSubmitEventAsync("old-form", out missing);
+            Assert.True(missing);
+        });
+    }
+
+    private sealed class AsyncFormReplacement : ComponentBase
+    {
+        public Task Release { get; set; }
+        public string Scenario { get; set; }
+        public List<string> Submitted { get; } = new();
+        private bool _loaded;
+
+        protected override async Task OnInitializedAsync()
+        {
+            await Release;
+            _loaded = true;
+        }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            if (Scenario == "Conditional")
+            {
+                if (_loaded)
+                {
+                    RenderForm(builder, 0, "new-form");
+                }
+                else
+                {
+                    RenderForm(builder, 10, "old-form");
+                }
+            }
+            else if (Scenario == "Keyed")
+            {
+                RenderForm(builder, 0, _loaded ? "new-form" : "old-form", keyed: true);
+            }
+            else
+            {
+                if (_loaded)
+                {
+                    RenderForm(builder, 0, "new-form");
+                }
+
+                RenderForm(builder, 10, "retained-form");
+                if (!_loaded)
+                {
+                    RenderForm(builder, 20, "old-form");
+                }
+            }
+        }
+
+        private void RenderForm(RenderTreeBuilder builder, int sequence, string name, bool keyed = false)
+        {
+            builder.OpenElement(sequence, "form");
+            if (keyed)
+            {
+                builder.SetKey(_loaded);
+            }
+
+            builder.AddAttribute(sequence + 1, "onsubmit", (Action)(() => Submitted.Add(name)));
+            builder.AddNamedEvent("onsubmit", name);
+            builder.CloseElement();
+        }
+    }
+
     [Fact]
     public async Task Dispatching_WhenNamedEventChangesName()
     {
@@ -2403,6 +2501,18 @@ public class EndpointHtmlRendererTest
 
     private class TestEndpointHtmlRenderer : EndpointHtmlRenderer
     {
+        public List<NamedEventChange[]> NamedEventBatches { get; } = new();
+
+        protected override Task UpdateDisplayAsync(in RenderBatch renderBatch)
+        {
+            if (renderBatch.NamedEventChanges is { Count: > 0 } changes)
+            {
+                NamedEventBatches.Add(changes.Array.AsSpan(0, changes.Count).ToArray());
+            }
+
+            return base.UpdateDisplayAsync(in renderBatch);
+        }
+
         private bool _rendererIsStopped = false;
         private int _renderCount;
 

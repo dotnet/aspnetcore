@@ -1111,8 +1111,8 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
     /// </summary>
     /// <param name="shouldValidate">Selects components whose output is ready, including section outlets, their projected content, and their error boundaries.</param>
     /// <remarks>
-    /// During an outgoing batch, recovery is restricted to error boundaries selected by
-    /// <paramref name="shouldValidate"/> so their replacement output can be published.
+    /// During an outgoing batch, recovery requires an error boundary selected by
+    /// <paramref name="shouldValidate"/> or a live ancestor already emitting in the batch.
     /// </remarks>
     protected void ValidatePendingSections(Func<ComponentState, bool> shouldValidate)
     {
@@ -1177,7 +1177,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
                 }
 
                 return false;
-            }, canHandleException: _isBatchInProgress ? shouldValidate : null);
+            }, canHandleException: _isBatchInProgress ? CanPublishReplacement : null);
         }
         catch
         {
@@ -1205,6 +1205,32 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
                 }
             }
             throw;
+        }
+
+        bool CanPublishReplacement(ComponentState boundary)
+        {
+            if (shouldValidate(boundary))
+            {
+                return true;
+            }
+
+            for (var candidate = boundary.ParentComponentState; candidate is not null; candidate = candidate.ParentComponentState)
+            {
+                if (_componentStateById.TryGetValue(candidate.ComponentId, out var liveState)
+                    && ReferenceEquals(candidate, liveState)
+                    && shouldValidate(candidate))
+                {
+                    for (var i = 0; i < _batchBuilder.UpdatedComponentDiffs.Count; i++)
+                    {
+                        if (_batchBuilder.UpdatedComponentDiffs.Buffer[i].ComponentId == candidate.ComponentId)
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
         }
     }
 

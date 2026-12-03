@@ -515,6 +515,27 @@ public class RazorComponentResultTest
         }
     }
 
+    [Fact]
+    public async Task StreamingSectionUpdate_EmittingAncestorCarriesNonStreamingBoundaryFallback()
+    {
+        var release = new TaskCompletionSource();
+        var context = GetTestHttpContext();
+        context.SetEndpoint(new Endpoint(_ => Task.CompletedTask, EndpointMetadataCollection.Empty, "section-carried-recovery"));
+        var body = new MemoryStream();
+        context.Response.Body = body;
+        var completion = new RazorComponentResult(typeof(EmittingRecoveryHost), new { Release = release.Task }).ExecuteAsync(context);
+        await WaitForContentWrittenAsync(body);
+        Assert.Contains("Compatible initial content", GetStringContent(body));
+        Assert.DoesNotContain("Carried fallback", GetStringContent(body));
+
+        release.SetResult();
+        await completion.WaitAsync(TimeSpan.FromSeconds(10));
+        var html = MaskComponentIds(GetStringContent(body));
+        Assert.Contains("<template blazor-component-id=\"X\">Ancestor updatedCarried fallback</template>", html);
+        Assert.DoesNotContain("Incompatible late content", html);
+        Assert.DoesNotContain("type=\"error\"", html);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -1149,6 +1170,30 @@ public class RazorComponentResultTest
 
     [StreamRendering(false)]
     private sealed class NonStreamingRecoveryBoundary : ErrorBoundary;
+
+    [StreamRendering]
+    private sealed class EmittingRecoveryHost : ComponentBase
+    {
+        [Parameter] public Task Release { get; set; }
+        private bool _loaded;
+
+        protected override async Task OnInitializedAsync()
+        {
+            await Release;
+            _loaded = true;
+        }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.AddContent(0, _loaded ? "Ancestor updated" : "Ancestor initial");
+            builder.OpenComponent<NonStreamingRecoveryBoundary>(1);
+            builder.AddComponentParameter(2, nameof(ErrorBoundary.ErrorContent), (RenderFragment<Exception>)(_ =>
+                content => content.AddContent(0, "Carried fallback")));
+            builder.AddComponentParameter(3, nameof(ErrorBoundary.ChildContent), (RenderFragment)(content =>
+                RenderPostFlushSections(content, _loaded)));
+            builder.CloseComponent();
+        }
+    }
 
     [StreamRendering]
     private sealed class PostFlushSectionChild : ComponentBase
