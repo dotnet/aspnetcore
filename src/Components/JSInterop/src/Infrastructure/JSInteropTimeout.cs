@@ -13,10 +13,9 @@ internal static class JSInteropTimeout
             var task = invoke(cancellationTokenSource?.Token ?? CancellationToken.None);
             return AwaitAsync(task, identifier, timeout, cancellationTokenSource);
         }
-        catch (OperationCanceledException ex) when (cancellationTokenSource is not null &&
-            cancellationTokenSource.IsCancellationRequested && ex.CancellationToken == cancellationTokenSource.Token)
+        catch (OperationCanceledException ex) when (IsTimeoutCancellation(cancellationTokenSource, ex))
         {
-            cancellationTokenSource.Dispose();
+            cancellationTokenSource?.Dispose();
             throw new JSException($"The JS interop call '{identifier}' timed out after {timeout.TotalMilliseconds}ms.", ex);
         }
         catch
@@ -34,10 +33,9 @@ internal static class JSInteropTimeout
             var task = invoke(cancellationTokenSource?.Token ?? CancellationToken.None);
             return AwaitAsync(task, identifier, timeout, cancellationTokenSource);
         }
-        catch (OperationCanceledException ex) when (cancellationTokenSource is not null &&
-            cancellationTokenSource.IsCancellationRequested && ex.CancellationToken == cancellationTokenSource.Token)
+        catch (OperationCanceledException ex) when (IsTimeoutCancellation(cancellationTokenSource, ex))
         {
-            cancellationTokenSource.Dispose();
+            cancellationTokenSource?.Dispose();
             throw new JSException($"The JS interop call '{identifier}' timed out after {timeout.TotalMilliseconds}ms.", ex);
         }
         catch
@@ -55,8 +53,7 @@ internal static class JSInteropTimeout
             {
                 return await task;
             }
-            catch (OperationCanceledException ex) when (cancellationTokenSource is not null &&
-                cancellationTokenSource.IsCancellationRequested && ex.CancellationToken == cancellationTokenSource.Token)
+            catch (OperationCanceledException ex) when (IsTimeoutCancellation(cancellationTokenSource, ex))
             {
                 throw new JSException($"The JS interop call '{identifier}' timed out after {timeout.TotalMilliseconds}ms.", ex);
             }
@@ -71,11 +68,15 @@ internal static class JSInteropTimeout
             {
                 await task;
             }
-            catch (OperationCanceledException ex) when (cancellationTokenSource is not null &&
-                cancellationTokenSource.IsCancellationRequested && ex.CancellationToken == cancellationTokenSource.Token)
+            catch (OperationCanceledException ex) when (IsTimeoutCancellation(cancellationTokenSource, ex))
             {
                 throw new JSException($"The JS interop call '{identifier}' timed out after {timeout.TotalMilliseconds}ms.", ex);
             }
         }
     }
+
+    private static bool IsTimeoutCancellation(CancellationTokenSource? cancellationTokenSource, OperationCanceledException exception)
+        => cancellationTokenSource is not null &&
+            cancellationTokenSource.IsCancellationRequested &&
+            exception.CancellationToken.IsCancellationRequested;
 }
