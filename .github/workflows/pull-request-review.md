@@ -532,7 +532,7 @@ skill(skill="code-review")
 ```
 
 The main agent must successfully invoke the skill before any safe-output call; reading a file is
-not an invocation. Do not assess vulnerabilities.
+not an invocation.
 
 Diff the frozen commits, not the working tree:
 `git diff ${{ needs.freeze_pr_head.outputs.merge_base }} ${{ needs.freeze_pr_head.outputs.head_sha }}`.
@@ -542,12 +542,12 @@ Read target-base contracts with `git show ${{ needs.freeze_pr_head.outputs.base_
 For changed files under `.github/`, read the PR version with
 `git show ${{ needs.freeze_pr_head.outputs.head_sha }}:<path>`; the working tree has the
 default-branch version. For deleted files, read the old version at the frozen merge base.
-Read any `AGENTS.md` in or above the directories of the changed files.
 
 Use the GitHub tools to read the PR description and page through all reviews, review threads,
-and conversation comments. Do not repeat existing feedback. If a pinned commit or an expected
-version of a changed file cannot be read, or a feedback read is incomplete, report `BLOCKED` or
-`INCOMPLETE` through the incomplete-publication path below; never report `NO_FINDINGS` in that case.
+and conversation comments. Use the reviews, threads, and comments as the skill's earlier feedback.
+If a pinned commit or an expected version of a changed file cannot be read, or a feedback read
+is incomplete, report `BLOCKED` or `INCOMPLETE` through the incomplete-publication path below;
+never report `NO_FINDINGS` in that case.
 Only the main agent calls safe-output functions, from one final consolidated result.
 Subagents may help by returning findings only; the main agent merges and deduplicates them before publishing.
 This workflow does not provision the .NET SDK or allowlist the repository's NuGet feeds; review from source and git rather than attempting a build, restore, or test run.
@@ -561,10 +561,8 @@ Then emit one strict JSON object with `path` set to `"single-reviewer"` and arra
 `line` on an added or modified RIGHT-side line for each inline finding. Set `summaryOnly: true` when
 there is no certain inline anchor or the inline limit is reached; keep `path`, and include `line`
 when it is known. There is no cap on `newFindings`. `NO_FINDINGS` requires an empty `newFindings` array.
-Use `confidence: question` for a supported, material concern that the PR author can answer.
-Keep candidates with insufficient evidence only in the final-message `unresolved` array, with
-the evidence each still needs. Do not put them in `newFindings`, inline comments, or summary findings.
-Omit candidates that evidence disproves from both the final JSON and all PR output.
+Encode the skill's clarifying questions as `confidence: question`. Put unresolved candidates
+only in `unresolved`, with the evidence each still needs; never publish them.
 A safe-output call or short prose verdict does not replace this result.
 Do not write it or any other review state to a file. Do not modify tracked files.
 All GitHub-visible output must go through this final adapter's configured safe-output tools.
@@ -601,9 +599,6 @@ exactly once with this body, substituting the structured status and the same rea
 Then invoke `report_incomplete` exactly once with the same reason. Only if that tool is
 not exposed, invoke `missing_data` exactly once with the same reason instead.
 Neither tool creates an issue. Do not partially publish findings.
-
-Render existing-feedback disposition and references neutrally: deduplication is not
-endorsement, a new finding, or a grade of a previous reviewer.
 
 The trusted `verify_live_head` gate must pass before the safe-output job begins, and a
 supported `jobs.safe_outputs.pre-steps` hook rechecks the live head and merge base inside that job before

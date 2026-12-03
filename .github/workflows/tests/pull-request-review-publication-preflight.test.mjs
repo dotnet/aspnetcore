@@ -13,9 +13,8 @@ assert.match(source, /`path` set to `"single-reviewer"` and arrays `newFindings`
 assert.match(source, /one `create_pull_request_review_comment` per `newFindings` entry that is\s+not `summaryOnly`, in order, anchoring it at `path` and `line`/);
 assert.match(source, /`confidence` \(`verified` or `question`\),\s+`claim`, and `body`/);
 assert.match(source, /anchoring it at `path` and `line` and including `severity`, `claim`, and `body`\.\s+Keep confidence labels in the structured result only; omit them from inline comments and review text\./);
-assert.match(source, /Use `confidence: question` for a supported, material concern that the PR author can answer\./);
-assert.match(source, /Keep candidates with insufficient evidence only in the final-message `unresolved` array, with\s+the evidence each still needs\. Do not put them in `newFindings`, inline comments, or summary findings\./);
-assert.match(source, /Omit candidates that evidence disproves from both the final JSON and all PR output\./);
+assert.match(source, /Encode the skill's clarifying questions as `confidence: question`\./);
+assert.match(source, /Put unresolved candidates\s+only in `unresolved`, with the evidence each still needs; never publish them\./);
 assert.match(source, /`NO_FINDINGS`: invoke `noop` exactly once, with no review or status-comment output\.\s+Use this path when the review completed with no publishable findings, even if `unresolved` is nonempty\./);
 assert.match(source, /`BLOCKED` or `INCOMPLETE`: use the incomplete-publication path below, with no review or `noop`\.\s+Use `BLOCKED` when a required input is missing, and name it\. Otherwise use `INCOMPLETE`\s+when the review could not finish or the result failed validation\./);
 assert.match(source, /create-pull-request-review-comment:\s+max: 20\s+side: RIGHT/);
