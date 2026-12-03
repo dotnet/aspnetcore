@@ -110,8 +110,10 @@ test("the same PR can have separate cases at different commits", () => {
 });
 
 test("known misses stay out of full and can be repeated by explicit ID", () => {
-    const ids = cases.filter(item => item.label === "known-miss").map(item => item.id);
-    assert.deepEqual(ids, ["case-37", "case-38", "case-39", "case-40", "case-41"]);
+    const knownMisses = cases.filter(item => item.label === "known-miss");
+    const ids = knownMisses.map(item => item.id);
+    assert.deepEqual(ids, ["case-37", "case-38", "case-40", "case-41"]);
+    assert.equal(knownMisses.flatMap(item => item.rubrics).length, 6);
     const original = cases.filter(item => item.label !== "known-miss");
     assert.deepEqual(reviewGroups(cases, ["--full"]), reviewGroups(original, ["--full"]));
     assert.deepEqual(reviewGroups(cases, ids), [{ name: "code-review-sample", runs: 1, ids }]);

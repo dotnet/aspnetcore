@@ -154,12 +154,13 @@ was blocked. Run A used different inputs and is not a comparison baseline.
 
 ## Run known misses
 
-`case-37` through `case-41` are tuning cases on five pinned PR revisions.
+`case-37`, `case-38`, `case-40`, and `case-41` are tuning cases with six
+rubrics across four pinned PR revisions.
 They are not a population estimate or part of the quarterly fresh batch.
-`--full` excludes them. Select their IDs with `--runs 3` for 15 trials:
+`--full` excludes them. Select their IDs with `--runs 3` for 12 trials:
 
 ```bash
-node "$runner" prepare "$scratch/known-miss" case-37 case-38 case-39 case-40 case-41 --runs 3
+node "$runner" prepare "$scratch/known-miss" case-37 case-38 case-40 case-41 --runs 3
 ```
 
 The separate `known-miss` group in
@@ -167,8 +168,8 @@ The separate `known-miss` group in
 and each rubric's outcomes and counts: caught, missed, unfinished, or
 unjudged. Run-wide status and usage totals still cover all selected trials.
 
-Record a `fixCommit` only when verified. `case-38`, `case-39`, and `case-41`
-are tuning cases with no verified fix commit, not fix-state cases.
+Record a `fixCommit` only when verified. `case-38` and `case-41` are tuning
+cases with no verified fix commit, not fix-state cases.
 
 ## Tune from production misses
 
