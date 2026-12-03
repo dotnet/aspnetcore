@@ -883,6 +883,7 @@ public sealed class RenderTreeBuilder : IDisposable
             return;
         }
         var valueIndex = -1;
+        var checkedIndex = -1;
         var attributesEnd = elementIndex + 1;
         var isCheckbox = false;
         var hasValueBinding = false;
@@ -906,6 +907,7 @@ public sealed class RenderTreeBuilder : IDisposable
                     break;
                 case var checkedName when string.Equals(checkedName, "checked", StringComparison.OrdinalIgnoreCase):
                     hasCheckedAttribute = true;
+                    checkedIndex = attributesEnd;
                     break;
             }
 
@@ -934,26 +936,15 @@ public sealed class RenderTreeBuilder : IDisposable
         {
             if (valueIndex >= 0 && isBooleanValue)
             {
-                // Keep checked immediately after its binder even when a native value overrides the Boolean frame.
-                var checkedAttribute = buffer[valueIndex];
-                checkedAttribute.AttributeNameField = "checked";
-                checkedAttribute.SequenceField = bindingSequence;
-                if (valueIndex < bindingIndex)
-                {
-                    Array.Copy(buffer, valueIndex + 1, buffer, valueIndex, bindingIndex - valueIndex);
-                    buffer[bindingIndex] = checkedAttribute;
-                }
-                else
-                {
-                    Array.Copy(buffer, bindingIndex + 1, buffer, bindingIndex + 2, valueIndex - bindingIndex - 1);
-                    buffer[bindingIndex + 1] = checkedAttribute;
-                }
+                checkedIndex = valueIndex;
+                buffer[checkedIndex].AttributeNameField = "checked";
             }
-            else if (valueIndex >= 0 && !isBooleanValue && boundValue)
+            else if (boundValue)
             {
                 // A splatted native form value must not replace the bound checked state.
                 _entries.InsertExpensive(bindingIndex + 1, RenderTreeFrame.Attribute(bindingSequence, "checked", ElementBoolTrueValue));
                 buffer = _entries.Buffer;
+                checkedIndex = bindingIndex + 1;
                 attributesEnd++;
             }
 
@@ -964,6 +955,23 @@ public sealed class RenderTreeBuilder : IDisposable
                 {
                     buffer[i].AttributeEventUpdatesAttributeNameField = "checked";
                 }
+            }
+        }
+
+        if (isCheckbox && hasValueBinding && checkedIndex >= 0)
+        {
+            // Authored and synthesized checked attributes must match across override changes.
+            var checkedAttribute = buffer[checkedIndex];
+            checkedAttribute.SequenceField = bindingSequence;
+            if (checkedIndex < bindingIndex)
+            {
+                Array.Copy(buffer, checkedIndex + 1, buffer, checkedIndex, bindingIndex - checkedIndex);
+                buffer[bindingIndex] = checkedAttribute;
+            }
+            else
+            {
+                Array.Copy(buffer, bindingIndex + 1, buffer, bindingIndex + 2, checkedIndex - bindingIndex - 1);
+                buffer[bindingIndex + 1] = checkedAttribute;
             }
         }
     }

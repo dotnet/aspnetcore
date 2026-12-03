@@ -178,6 +178,43 @@ public class BindTest : ServerTestBase<ToggleExecutionModeServerFixture<Program>
     }
 
     [Theory]
+    [InlineData("null")]
+    [InlineData("false")]
+    public void CanBindCheckbox_WhenNativeValueOverrideIsOmitted(string omittedValue)
+    {
+        var target = Browser.Exists(By.Id("checkbox-overrides"));
+        var boundValue = Browser.Exists(By.Id("checkbox-overrides-state"));
+        Assert.True(target.Selected);
+        Assert.Equal("native-value", target.GetDomProperty("value"));
+
+        Browser.Exists(By.Id($"checkbox-overrides-{omittedValue}")).Click();
+
+        Browser.Equal(string.Empty, () => target.GetDomProperty("value"));
+        Browser.True(() => target.Selected);
+        Assert.Equal("True", boundValue.Text);
+    }
+
+    [Fact]
+    public void CanBindCheckbox_WhenExplicitCheckedOverrideIsRemoved()
+    {
+        var target = Browser.Exists(By.Id("checkbox-overrides"));
+        var boundValue = Browser.Exists(By.Id("checkbox-overrides-state"));
+        var keys = Browser.Exists(By.Id("checkbox-overrides-keys"));
+        Assert.True(target.Selected);
+        Assert.Equal("native-value", target.GetDomProperty("value"));
+
+        Browser.Exists(By.Id("checkbox-overrides-addchecked")).Click();
+        Browser.Equal("value, checked", () => keys.Text);
+        Browser.True(() => target.Selected);
+
+        Browser.Exists(By.Id("checkbox-overrides-removechecked")).Click();
+        Browser.Equal("value", () => keys.Text);
+        Browser.True(() => target.Selected);
+        Assert.Equal("True", boundValue.Text);
+        Assert.Equal("native-value", target.GetDomProperty("value"));
+    }
+
+    [Theory]
     [InlineData("checkbox")]
     [InlineData("CHECKBOX")]
     public void CanBindCheckbox_WithDynamicTypeAndNullValue_RevertsRejectedEdit(string type)

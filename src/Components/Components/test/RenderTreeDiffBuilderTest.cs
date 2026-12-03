@@ -1766,12 +1766,15 @@ public class RenderTreeDiffBuilderTest : IDisposable
         }
     }
 
-    [Fact]
-    public void InputBooleanBinding_RemovingNativeValueOverride_PreservesCheckedState()
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(true, false)]
+    public void InputBooleanBinding_RemovingNativeValueOverride_PreservesCheckedState(bool keepOverrideKey, object overrideValue)
     {
         var retainedHandler = EventCallback.Factory.CreateBinder<bool>(this, _ => { }, true);
-        BuildInput(oldTree, includeNativeValue: true);
-        BuildInput(newTree, includeNativeValue: false);
+        BuildInput(oldTree, includeNativeValue: true, nativeValue: "override");
+        BuildInput(newTree, includeNativeValue: keepOverrideKey, nativeValue: overrideValue);
 
         var (result, _) = GetSingleUpdatedComponent(initializeFromFrames: true);
 
@@ -1780,8 +1783,10 @@ public class RenderTreeDiffBuilderTest : IDisposable
         Assert.Equal("value", edit.RemovedAttributeName);
         Assert.Equal(true, Assert.Single(newTree.GetFrames().AsEnumerable(),
             frame => frame.AttributeName == "checked").AttributeValue);
+        Assert.DoesNotContain(newTree.GetFrames().AsEnumerable(),
+            frame => frame.AttributeName == "value");
 
-        void BuildInput(RenderTreeBuilder builder, bool includeNativeValue)
+        void BuildInput(RenderTreeBuilder builder, bool includeNativeValue, object nativeValue)
         {
             builder.OpenElement(0, "input");
             builder.AddAttribute(1, "type", "checkbox");
@@ -1789,7 +1794,47 @@ public class RenderTreeDiffBuilderTest : IDisposable
             builder.AddAttribute(3, "onchange", retainedHandler);
             builder.SetUpdatesAttributeName("value");
             builder.AddMultipleAttributes(4, includeNativeValue
-                ? new Dictionary<string, object> { ["value"] = "override" }
+                ? new Dictionary<string, object> { ["value"] = nativeValue }
+                : Array.Empty<KeyValuePair<string, object>>());
+            builder.CloseElement();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InputBooleanBinding_ChangingExplicitCheckedOverride_PreservesCheckedState(bool addExplicitChecked)
+    {
+        var retainedHandler = EventCallback.Factory.CreateBinder<bool>(this, _ => { }, true);
+        BuildInput(oldTree, hasExplicitChecked: !addExplicitChecked);
+        BuildInput(newTree, hasExplicitChecked: addExplicitChecked);
+
+        var (result, referenceFrames) = GetSingleUpdatedComponent(initializeFromFrames: true);
+
+        var edit = Assert.Single(result.Edits);
+        if (addExplicitChecked)
+        {
+            AssertEdit(edit, RenderTreeEditType.SetAttribute, 0);
+            AssertFrame.Attribute(referenceFrames[edit.ReferenceFrameIndex], "value", true, 2);
+        }
+        else
+        {
+            AssertEdit(edit, RenderTreeEditType.RemoveAttribute, 0);
+            Assert.Equal("value", edit.RemovedAttributeName);
+        }
+
+        Assert.Equal(true, Assert.Single(newTree.GetFrames().AsEnumerable(),
+            frame => frame.AttributeName == "checked").AttributeValue);
+
+        void BuildInput(RenderTreeBuilder builder, bool hasExplicitChecked)
+        {
+            builder.OpenElement(0, "input");
+            builder.AddAttribute(1, "type", "checkbox");
+            builder.AddAttribute(2, "value", true);
+            builder.AddAttribute(3, "onchange", retainedHandler);
+            builder.SetUpdatesAttributeName("value");
+            builder.AddMultipleAttributes(4, hasExplicitChecked
+                ? new Dictionary<string, object> { ["checked"] = true }
                 : Array.Empty<KeyValuePair<string, object>>());
             builder.CloseElement();
         }

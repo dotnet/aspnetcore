@@ -285,9 +285,19 @@
 <h2>Checkbox</h2>
 <p>
     Native form value:
-    <input id="checkbox-splatted-value" type="@checkboxDynamicType" @attributes="checkboxNativeValue" @bind="checkboxSplattedValue" />
+    @CheckboxWithNativeValue("checkbox-splatted-value", checkboxSplattedValue, value => checkboxSplattedValue = value, checkboxNativeValue)
     <span id="checkbox-splatted-value-state">@checkboxSplattedValue</span>
     <button id="checkbox-splatted-value-invert" @onclick="() => checkboxSplattedValue = !checkboxSplattedValue">Invert</button>
+</p>
+<p>
+    Changing native overrides:
+    @CheckboxWithNativeValue("checkbox-overrides", checkboxOverrideValue, value => checkboxOverrideValue = value, checkboxOverrides)
+    <span id="checkbox-overrides-state">@checkboxOverrideValue</span>
+    <span id="checkbox-overrides-keys">@string.Join(", ", checkboxOverrides.Keys)</span>
+    <button id="checkbox-overrides-null" @onclick='() => checkboxOverrides["value"] = null'>Omit native value with null</button>
+    <button id="checkbox-overrides-false" @onclick='() => checkboxOverrides["value"] = false'>Omit native value with false</button>
+    <button id="checkbox-overrides-addchecked" @onclick='() => checkboxOverrides["checked"] = true'>Add checked override</button>
+    <button id="checkbox-overrides-removechecked" @onclick='() => checkboxOverrides.Remove("checked")'>Remove checked override</button>
 </p>
 <p>
     Dynamic type:
@@ -502,6 +512,8 @@
     bool checkboxInitiallyCheckedValue = true;
     bool checkboxSplattedValue;
     readonly Dictionary<string, object> checkboxNativeValue = new() { ["value"] = "native-value" };
+    bool checkboxOverrideValue = true;
+    readonly Dictionary<string, object> checkboxOverrides = new() { ["value"] = "native-value" };
     string checkboxDynamicType = "checkbox";
     bool? checkboxDynamicTypeValue = true;
     int checkboxDynamicTypeSetterCount;
@@ -586,6 +598,19 @@
     SelectableValue? selectMarkupValue = SelectableValue.Second;
 
     SelectableValue variableValue = SelectableValue.Fifth;
+
+    RenderFragment CheckboxWithNativeValue(string id, bool value, Action<bool> setter, Dictionary<string, object> attributes) => builder =>
+    {
+        builder.OpenElement(0, "input");
+        builder.AddAttribute(1, "id", id);
+        builder.AddAttribute(2, "type", checkboxDynamicType);
+        builder.AddAttribute(3, "value", BindConverter.FormatValue(value));
+        builder.AddAttribute(4, "onchange", EventCallback.Factory.CreateBinder<bool>(this, setter, value));
+        builder.SetUpdatesAttributeName("value");
+        // Razor lowers @bind after splats, so specify the render order to exercise a native value override.
+        builder.AddMultipleAttributes(5, attributes);
+        builder.CloseElement();
+    };
 
     void RejectDynamicCheckboxEdit(bool? value)
     {

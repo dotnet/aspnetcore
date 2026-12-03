@@ -1304,7 +1304,7 @@ public class RenderTreeBuilderTest
         if (checkedValue is true)
         {
             AssertFrame.Attribute(Assert.Single(attributes, frame => frame.AttributeName == "checked"),
-                "checked", true, useAttributeSplat ? 5 : 2);
+                "checked", true, 4);
         }
         else
         {
