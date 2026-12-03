@@ -168,8 +168,9 @@ The separate `known-miss` group in
 and each rubric's outcomes and counts: caught, missed, unfinished, or
 unjudged. Run-wide status and usage totals still cover all selected trials.
 
-Record a `fixCommit` only when verified. `case-38` and `case-41` are tuning
-cases with no verified fix commit, not fix-state cases.
+Record a `fixCommit` only when verified. Only `case-38` lacks a verified
+fix commit. A fix pin does not create a paired fix-state case; these trials
+still review the original pinned heads.
 
 ## Tune from production misses
 

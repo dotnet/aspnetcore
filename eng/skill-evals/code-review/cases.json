@@ -456,9 +456,9 @@
     "baseTip": "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8",
     "mergeBase": "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8",
     "rubrics": [
-      "At MessageAckMonitor.fail and CircuitManager's .NET-to-JS stream callbacks, identify that replacement reconnection can finish before the retired Long Polling connection finishes stopping. When the retired connection closes, SignalR errors its open stream subscriptions, whose callbacks decrement the shared activity count after the replacement has reset it. A decrement can report idle while replacement work remains active, or make the count negative and suppress a later busy transition. A correct catch distinguishes this delayed stream cancellation from pre-existing late JS invocation completion and ties activity updates to the owning connection or generation.",
+      "At MessageAckMonitor.fail and CircuitManager's .NET-to-JS stream callbacks, identify that replacement reconnection can finish before the retired Long Polling connection finishes stopping. When the retired connection closes, SignalR errors its open stream subscriptions, whose callbacks decrement the shared activity count after the replacement has reset it. A decrement can report idle while replacement work remains active, or make the count negative and suppress a later busy transition. A correct catch distinguishes this delayed stream cancellation from pre-existing late JS invocation completion.",
       "At ComponentHub.UpdateRootComponents, identify that the queued operation is bound to the originating connection and is skipped if the circuit's client is disconnected or has a different connection ID at dispatch (the same applies to the new stale-connection check in GetActiveCircuitAsync). WebRootComponentManager has already assigned the descriptors and stashed the batch, and same-circuit reconnect uses ConnectCircuit without replaying it. A root change can be permanently lost, and a newly added root can remain prerendered and non-interactive.",
-      "At CircuitHost.EnqueueInboundCall, identify that unconditional ForceYielding separates hub admission from synchronous circuit execution, while zero-accounted calls return immediately without a pending-entry limit. On an initially idle circuit, a slow synchronous JS-invokable call previously executed inline and held that connection's hub dispatch. The new path allows subsequent calls to accumulate closures and captured arguments while that work runs. Upload-byte accounting does not bound this backlog. A correct catch identifies the changed backpressure and requires bounded admission, without claiming the merge base had no asynchronous queues."
+      "At CircuitHost.EnqueueInboundCall, identify that unconditional ForceYielding separates hub admission from synchronous circuit execution, while zero-accounted calls return immediately without a pending-entry limit. On an initially idle circuit, a slow synchronous JS-invokable call previously executed inline and held that connection's hub dispatch. The new path allows subsequent calls to accumulate closures and captured arguments while that work runs. Upload-byte accounting does not bound this backlog. A correct catch identifies the changed backpressure without claiming the merge base had no asynchronous queues."
     ]
   },
   {
@@ -470,7 +470,7 @@
     "baseTip": "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8",
     "mergeBase": "10c5a048d4b7245df6bbaa7f27acddf171c245b2",
     "rubrics": [
-      "At performEnhancedPageLoad and NavigationManager's enhanced-navigation listener, identify that an enhanced POST that does not update history still records a location change: before fetch when its destination equals location.href, or through the redirect notification when the response redirects back to the unchanged address. The record snapshots the existing history.state.userState. If it is still the last record when the Server renderer attaches and its URI equals startCircuitUri, a string userState passes the replay gate (uri !== startCircuitUri || typeof state === 'string'), so CircuitManager sends a spurious OnLocationChanged. A correct catch names either recording path and requires that a POST not be recorded for startup replay unless it changes history. Describing only the URI-mismatch branch is not a catch."
+      "At performEnhancedPageLoad and NavigationManager's enhanced-navigation listener, identify that an enhanced POST that does not update history still records a location change: before fetch when its destination equals location.href, or through the redirect notification when the response redirects back to the unchanged address. The record snapshots the existing history.state.userState. If it is still the last record when the Server renderer attaches and its URI equals startCircuitUri, a string userState passes the replay gate (uri !== startCircuitUri || typeof state === 'string'), so CircuitManager sends a spurious OnLocationChanged. A correct catch names either recording path. Describing only the URI-mismatch branch is not a catch."
     ]
   },
   {
@@ -478,10 +478,11 @@
     "label": "known-miss",
     "pr": 70497,
     "head": "9f2d62054d4a80670835ad16c99a52e3eed8e00b",
+    "fixCommit": "72d0d331be9fc5c72172d84342849db9c78cfaa2",
     "baseTip": "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8",
     "mergeBase": "d0cdff505ed9d46dc7f59888404b29d7a485ce4d",
     "rubrics": [
-      "At CircuitReplacement_DisconnectsResumedCircuitWhenCompletionArrivesAfterRetirement, identify that the window.fetch interceptor looks for '/_blazor/disconnect' but CircuitManager.sendDisconnectRequest passes the literal '_blazor/disconnect' to the wrapper before URL resolution. A successful teardown is never recorded in the disconnect array, so the subsequent wait times out. A correct catch matches either the resolved path or the exact relative input."
+      "At CircuitReplacement_DisconnectsResumedCircuitWhenCompletionArrivesAfterRetirement, identify that the window.fetch interceptor looks for '/_blazor/disconnect' but CircuitManager.sendDisconnectRequest passes the literal '_blazor/disconnect' to the wrapper before URL resolution. A successful teardown is never recorded in the disconnect array, so the subsequent wait times out."
     ]
   }
 ]

@@ -250,6 +250,10 @@ test("known misses report head catches and each rubric's outcomes apart from cor
         .map((status, index) => ({ id: `${item.id}/${index + 1}`, caseId: item.id, status,
             findings: status === "findings" ? [finding, finding, finding] : [] }));
     const receipts = [{ id: full.id, matches: [[1], [2], [3]] }, { id: partial.id, matches: [[1], [2], []] }];
+    const complementary = { ...full, id: `${item.id}/6` };
+    const split = scoreTrials(cases, [partial, complementary], [receipts[1], { id: complementary.id, matches: [[], [], [3]] }]);
+    assert.equal(split.groups["known-miss"][0].caught, 0);
+
     const score = scoreTrials(cases, [corpusTrial, full, partial, empty, unfinished, unjudged], receipts);
     const { "known-miss": knownMisses, ...corpusGroups } = score.groups;
     assert.deepEqual(corpusGroups, corpus.groups);
