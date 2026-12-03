@@ -177,15 +177,18 @@ public class CircuitHostTest
         var unhandledExceptions = new List<Exception>();
         navigationManager.UnhandledException += (_, exception) => unhandledExceptions.Add(exception);
 
-        await circuitHost.Renderer.Dispatcher.InvokeAsync(() => navigationManager.NavigateTo("/external", forceLoad: true));
-        await invocationSent.Task.DefaultTimeout();
-        await circuitHost.DisposeAsync();
+        // Start disposal on the dispatcher before yielding to the navigation continuation.
+        await circuitHost.Renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            navigationManager.NavigateTo("/external", forceLoad: true);
+            Assert.True(invocationSent.Task.IsCompletedSuccessfully);
+            await circuitHost.DisposeAsync();
+        });
+        var log = await navigationLogged.Task.DefaultTimeout(TimeSpan.FromSeconds(30));
 
         Assert.True(circuitHost.JSRuntime.IsPermanentlyDisconnected);
         Assert.Null(circuitHost.Handle.CircuitHost);
-        Assert.False(navigationLogged.Task.IsCompleted);
 
-        var log = await navigationLogged.Task.DefaultTimeout(TimeSpan.FromSeconds(30));
         // Failure logging precedes UnhandledException, so wait for navigation's continuation to finish.
         await circuitHost.Renderer.Dispatcher.InvokeAsync(() => { });
 
