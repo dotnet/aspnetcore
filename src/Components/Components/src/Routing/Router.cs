@@ -184,10 +184,7 @@ public partial class Router : IComponent, IHandleAfterRender, IDisposable
     {
         NavigationManager.LocationChanged -= OnLocationChanged;
         NavigationManager.OnNotFound -= OnNotFound;
-        if (_queryValueProvider is { } queryValueProvider && queryValueProvider.UnregisterRouter(this))
-        {
-            _renderHandle.RunAfterRenderTreeUpdated(queryValueProvider.PublishQueryUpdates);
-        }
+        _queryValueProvider?.UnregisterRouter(this);
         if (HotReloadManager.IsSupported)
         {
             HotReloadManager.Default.OnDeltaApplied -= ClearRouteCaches;
@@ -233,7 +230,7 @@ public partial class Router : IComponent, IHandleAfterRender, IDisposable
                 {
                     RenderedQueryLocation = null;
                     navigating(builder);
-                });
+                }, () => _queryValueProvider?.OnRouterRendered(this, location: null));
             }
             return;
         }

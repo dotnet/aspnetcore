@@ -57,10 +57,12 @@ public class SupplyParameterFromQueryValueProviderTest
     {
         await using var scenario = new GatedNavigationScenario { PendingQueryValue = "42" };
         await scenario.StartAsync();
+        var rootValueWhileNavigationIsBlocked = scenario.Root.Value;
 
         await scenario.Renderer.Dispatcher.InvokeAsync(() => scenario.Page.UpdateChild());
 
         Assert.Equal((1, 1), scenario.Page.ChildParameters);
+        Assert.Equal("42", rootValueWhileNavigationIsBlocked);
 
         TypedQueryChild loadingContent = null;
         await scenario.Renderer.RenderRootComponentAsync(scenario.RouterId, ParameterView.FromDictionary(new Dictionary<string, object>
@@ -75,7 +77,6 @@ public class SupplyParameterFromQueryValueProviderTest
 
         Assert.NotNull(loadingContent);
         Assert.Equal(42, loadingContent.Value);
-        Assert.Equal("1", scenario.Root.Value);
     }
 
     [Fact]
@@ -104,17 +105,6 @@ public class SupplyParameterFromQueryValueProviderTest
         });
         await destinationRendered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await scenario.Renderer.Dispatcher.InvokeAsync(() => Assert.Equal("A", child.Value));
-    }
-
-    [Fact]
-    public async Task RemovingBlockingRouterPublishesQueryAfterDisposingItsDescendants()
-    {
-        await using var scenario = new GatedNavigationScenario();
-        await scenario.StartAsync();
-
-        await scenario.Renderer.Dispatcher.InvokeAsync(() => scenario.Renderer.RemoveRootComponent(scenario.RouterId));
-
-        Assert.Equal("A", scenario.Root.Value);
     }
 
     private sealed class GatedNavigationScenario : IAsyncDisposable
@@ -183,7 +173,6 @@ public class SupplyParameterFromQueryValueProviderTest
             }));
             await Renderer.Dispatcher.InvokeAsync(() => Navigation.NotifyLocationChanged($"http://localhost/test?value={PendingQueryValue}", false));
             await _navigationStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.Equal("1", Root.Value);
         }
 
         public async ValueTask DisposeAsync()

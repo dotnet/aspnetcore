@@ -119,9 +119,6 @@ public readonly struct RenderHandle
         _renderer.AddToRenderQueue(_componentId, renderFragment, afterRenderTreeUpdated);
     }
 
-    internal void RunAfterRenderTreeUpdated(Action callback)
-        => _renderer?.RunAfterRenderTreeUpdated(callback);
-
     /// <summary>
     /// Dispatches an <see cref="Exception"/> to the <see cref="Renderer"/>.
     /// </summary>

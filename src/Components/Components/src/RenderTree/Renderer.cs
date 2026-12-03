@@ -35,7 +35,6 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
     private readonly Dictionary<int, ComponentState> _componentStateById = new Dictionary<int, ComponentState>();
     private readonly Dictionary<IComponent, ComponentState> _componentStateByComponent = new Dictionary<IComponent, ComponentState>();
     private readonly RenderBatchBuilder _batchBuilder = new RenderBatchBuilder();
-    private Queue<Action>? _renderTreeUpdatedCallbacks;
     private readonly Dictionary<ulong, (int RenderedByComponentId, EventCallback Callback, string? attributeName)> _eventBindings = new();
     private readonly Dictionary<ulong, ulong> _eventHandlerIdReplacements = new Dictionary<ulong, ulong>();
     private readonly ILogger _logger;
@@ -779,24 +778,6 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
         }
     }
 
-    internal void RunAfterRenderTreeUpdated(Action callback)
-    {
-        if (_rendererIsDisposed)
-        {
-            return;
-        }
-
-        Dispatcher.AssertAccess();
-        if (_isBatchInProgress)
-        {
-            (_renderTreeUpdatedCallbacks ??= new()).Enqueue(callback);
-        }
-        else
-        {
-            callback();
-        }
-    }
-
     internal void TrackReplacedEventHandlerId(ulong oldEventHandlerId, ulong newEventHandlerId)
     {
         // Tracking the chain of old->new replacements allows us to interpret incoming EventFieldInfo
@@ -890,6 +871,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
                 }
             }
 
+            Queue<Action>? renderTreeUpdatedCallbacks = null;
             do
             {
                 while (_batchBuilder.ComponentRenderQueue.Count > 0)
@@ -897,17 +879,17 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
                     var nextToRender = _batchBuilder.ComponentRenderQueue.Dequeue();
                     if (RenderInExistingBatch(nextToRender) && nextToRender.AfterRenderTreeUpdated is { } callback)
                     {
-                        RunAfterRenderTreeUpdated(callback);
+                        (renderTreeUpdatedCallbacks ??= new()).Enqueue(callback);
                     }
                 }
 
                 // Descendants may be rendered or disposed by later entries in the same queue.
-                if (_renderTreeUpdatedCallbacks is not null && _renderTreeUpdatedCallbacks.TryDequeue(out var renderTreeUpdated))
+                if (renderTreeUpdatedCallbacks is not null && renderTreeUpdatedCallbacks.TryDequeue(out var renderTreeUpdated))
                 {
                     renderTreeUpdated();
                 }
             }
-            while (_batchBuilder.ComponentRenderQueue.Count > 0 || _renderTreeUpdatedCallbacks is { Count: > 0 });
+            while (_batchBuilder.ComponentRenderQueue.Count > 0 || renderTreeUpdatedCallbacks is { Count: > 0 });
 
             var batch = _batchBuilder.ToBatch();
             updateDisplayTask = UpdateDisplayAsync(batch);
@@ -935,7 +917,6 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
         finally
         {
             RemoveEventHandlerIds(_batchBuilder.DisposedEventHandlerIds.ToRange(), updateDisplayTask);
-            _renderTreeUpdatedCallbacks?.Clear();
             _batchBuilder.ClearStateForCurrentBatch();
             _isBatchInProgress = false;
         }
