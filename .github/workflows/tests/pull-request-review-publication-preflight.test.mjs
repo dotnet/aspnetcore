@@ -4,9 +4,18 @@ import os from 'node:os';
 import path from 'node:path';
 
 const repositoryRoot = path.resolve(import.meta.dirname, '../../..');
+const reviewSkill = path.join(repositoryRoot, '.github/skills/code-review/SKILL.md');
 const workflowSource = path.join(repositoryRoot, '.github/workflows/pull-request-review.md');
 const workflowLock = path.join(repositoryRoot, '.github/workflows/pull-request-review.lock.yml');
 const stepName = 'Reject incomplete or partial publication sets';
+
+const skill = fs.readFileSync(reviewSkill, 'utf8');
+assert.match(skill, /Read any `AGENTS\.md`/);
+assert.match(skill, /Do not assess vulnerabilities\./);
+assert.match(skill, /present it as a question, not as a verified defect/);
+assert.match(skill, /Omit candidates that the evidence disproves\./);
+assert.match(skill, /If the caller provides earlier feedback, do not repeat it as a new finding\./);
+assert.match(skill, /Describe any feedback coverage neutrally/);
 
 const source = fs.readFileSync(workflowSource, 'utf8');
 assert.match(source, /`path` set to `"single-reviewer"` and arrays `newFindings`,\s+`existingFeedbackCoverage`, and `unresolved`\./);

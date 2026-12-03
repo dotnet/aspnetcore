@@ -557,8 +557,8 @@ First line: exactly `STATUS: FINDINGS`, `STATUS: NO_FINDINGS`, `STATUS: BLOCKED`
 Then emit one strict JSON object with `path` set to `"single-reviewer"` and arrays `newFindings`,
 `existingFeedbackCoverage`, and `unresolved`. `FINDINGS` requires at least one entry in
 `newFindings`, each with `path`, `severity`, `confidence` (`verified` or `question`),
-`claim`, and `body` explaining the mechanism, effect, and suggested fix. Include a positive integer
-`line` on an added or modified RIGHT-side line for each inline finding. Set `summaryOnly: true` when
+`claim`, and `body` explaining the mechanism, effect, and suggested fix or clarifying question.
+Include a positive integer `line` on an added or modified RIGHT-side line for each inline finding. Set `summaryOnly: true` when
 there is no certain inline anchor or the inline limit is reached; keep `path`, and include `line`
 when it is known. There is no cap on `newFindings`. `NO_FINDINGS` requires an empty `newFindings` array.
 Encode the skill's clarifying questions as `confidence: question`. Put unresolved candidates
