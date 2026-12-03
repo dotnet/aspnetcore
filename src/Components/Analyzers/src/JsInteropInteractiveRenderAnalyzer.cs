@@ -98,6 +98,14 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
+            if (context.Compilation.GetTypeByMetadataName(ComponentsApi.WebViewManager.MetadataName) is not null)
+            {
+                // Blazor Hybrid components render only in a WebViewRenderer, which is always interactive and never prerenders.
+                return;
+            }
+
+            var renderModeFacts = new ComponentRenderModeFacts(context.Compilation);
+
             var immediateDelegateInvokers = new Dictionary<INamedTypeSymbol, string[]?>(SymbolEqualityComparer.Default);
             foreach (var (typeMetadataName, methodNames) in ImmediateDelegateInvokers)
             {
@@ -111,7 +119,8 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
             {
                 if (context.OwningSymbol is IMethodSymbol owningMethod
                     && (IsImplementationOfNotSafeMethod(owningMethod, availableTypes)
-                        || ComponentFacts.IsBuildRenderTree(owningMethod, availableTypes[ComponentsApi.ComponentBase.MetadataName])))
+                        || ComponentFacts.IsBuildRenderTree(owningMethod, availableTypes[ComponentsApi.ComponentBase.MetadataName]))
+                    && !renderModeFacts.NeverPrerenders(owningMethod.ContainingType, context.CancellationToken))
                 {
                     foreach (var childBlock in context.OperationBlocks)
                     {

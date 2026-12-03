@@ -98,6 +98,31 @@ internal static class ComponentsApi
     {
         public const string FullTypeName = "Microsoft.AspNetCore.Components.RenderModeAttribute";
         public const string MetadataName = FullTypeName;
+        public const string Mode = "Mode";
+    }
+
+    public static class InteractiveServerRenderMode
+    {
+        public const string FullTypeName = "Microsoft.AspNetCore.Components.Web.InteractiveServerRenderMode";
+        public const string MetadataName = FullTypeName;
+    }
+
+    public static class InteractiveWebAssemblyRenderMode
+    {
+        public const string FullTypeName = "Microsoft.AspNetCore.Components.Web.InteractiveWebAssemblyRenderMode";
+        public const string MetadataName = FullTypeName;
+    }
+
+    public static class InteractiveAutoRenderMode
+    {
+        public const string FullTypeName = "Microsoft.AspNetCore.Components.Web.InteractiveAutoRenderMode";
+        public const string MetadataName = FullTypeName;
+    }
+
+    public static class WebViewManager
+    {
+        public const string FullTypeName = "Microsoft.AspNetCore.Components.WebView.WebViewManager";
+        public const string MetadataName = FullTypeName;
     }
 
     public static class JSInteropRuntime
@@ -109,18 +134,6 @@ internal static class ComponentsApi
     public static class JSObjectReference
     {
         public const string FullTypeName = "Microsoft.JSInterop.IJSObjectReference";
-        public const string MetadataName = FullTypeName;
-    }
-
-    public static class WebAssembly
-    {
-        public const string FullTypeName = "Microsoft.AspNetCore.Components.WebAssembly";
-        public const string MetadataName = FullTypeName;
-    }
-
-    public static class WebAssemblyServer
-    {
-        public const string FullTypeName = "Microsoft.AspNetCore.Components.WebAssembly.Server";
         public const string MetadataName = FullTypeName;
     }
 }

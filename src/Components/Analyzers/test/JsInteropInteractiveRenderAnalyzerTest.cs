@@ -2340,4 +2340,219 @@ namespace ConsoleApplication1
     {
         VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(statements));
     }
+
+    // Mirrors the shipping render mode contracts, including the private nested attribute that Razor emits for @rendermode.
+    private static readonly string RenderModeDeclarations = @"
+namespace Microsoft.AspNetCore.Components
+{
+    using System;
+
+    public interface IComponentRenderMode { }
+
+    [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = true)]
+    public abstract class RenderModeAttribute : Attribute
+    {
+        public abstract IComponentRenderMode Mode { get; }
+    }
+}
+
+namespace Microsoft.AspNetCore.Components.Web
+{
+    public class InteractiveServerRenderMode : IComponentRenderMode
+    {
+        public InteractiveServerRenderMode() : this(true) { }
+        public InteractiveServerRenderMode(bool prerender) => Prerender = prerender;
+        public bool Prerender { get; }
+    }
+
+    public class InteractiveWebAssemblyRenderMode : IComponentRenderMode
+    {
+        public InteractiveWebAssemblyRenderMode() : this(true) { }
+        public InteractiveWebAssemblyRenderMode(bool prerender) => Prerender = prerender;
+        public bool Prerender { get; }
+    }
+
+    public class InteractiveAutoRenderMode : IComponentRenderMode
+    {
+        public InteractiveAutoRenderMode() : this(true) { }
+        public InteractiveAutoRenderMode(bool prerender) => Prerender = prerender;
+        public bool Prerender { get; }
+    }
+
+    public static class RenderMode
+    {
+        public static InteractiveServerRenderMode InteractiveServer { get; } = new();
+        public static InteractiveWebAssemblyRenderMode InteractiveWebAssembly { get; } = new();
+        public static InteractiveAutoRenderMode InteractiveAuto { get; } = new();
+    }
+}
+";
+
+    private static string CreateRenderModeTest(string renderMode)
+    {
+        return @"
+namespace ConsoleApplication1
+{
+    using System.Threading.Tasks;
+    using Microsoft.AspNetCore.Components;
+    using Microsoft.AspNetCore.Components.Web;
+    using Microsoft.JSInterop;
+
+    static class AppRenderModes
+    {
+        public static readonly IComponentRenderMode ServerWithoutPrerendering = new InteractiveServerRenderMode(prerender: false);
+        public static readonly InteractiveServerRenderMode TargetTypedServerWithoutPrerendering = new(prerender: false);
+        public static IComponentRenderMode Reassignable = new InteractiveServerRenderMode(prerender: false);
+    }
+
+    [TestComponent.__PrivateComponentRenderModeAttribute]
+    class TestComponent : ComponentBase
+    {
+        private IJSRuntime JS = default!;
+
+        protected override async Task OnInitializedAsync()
+        {
+            await JS.InvokeVoidAsync(""getValue"");
+        }
+
+        private sealed class __PrivateComponentRenderModeAttribute : RenderModeAttribute
+        {
+            private static IComponentRenderMode ModeImpl => " + renderMode + @";
+            public override IComponentRenderMode Mode => ModeImpl;
+        }
+    }
+}" + BaseComponentDeclarations + RenderModeDeclarations;
+    }
+
+    [Theory]
+    [InlineData("new InteractiveServerRenderMode(prerender: false)")]
+    [InlineData("new InteractiveWebAssemblyRenderMode(false)")]
+    [InlineData("new InteractiveAutoRenderMode(prerender: false)")]
+    [InlineData("AppRenderModes.ServerWithoutPrerendering")]
+    [InlineData("AppRenderModes.TargetTypedServerWithoutPrerendering")]
+    public void JSInvokeInComponentWithRenderModeWithoutPrerenderingShouldNotThrowWarning(string renderMode)
+    {
+        VerifyCSharpDiagnostic(CreateRenderModeTest(renderMode));
+    }
+
+    [Theory]
+    [InlineData("new InteractiveServerRenderMode(prerender: true)")]
+    [InlineData("new InteractiveWebAssemblyRenderMode()")]
+    [InlineData("RenderMode.InteractiveAuto")]
+    [InlineData("AppRenderModes.Reassignable")]
+    public void JSInvokeInComponentWithRenderModeThatMayPrerenderShouldThrowWarning(string renderMode)
+    {
+        VerifyCSharpDiagnostic(CreateRenderModeTest(renderMode),
+            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 23, 19) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
+        );
+    }
+
+    [Fact]
+    public void JSInvokeInComponentInheritingRenderModeWithoutPrerenderingShouldNotThrowWarning()
+    {
+        var test = @"
+namespace ConsoleApplication1
+{
+    using System.Threading.Tasks;
+    using Microsoft.AspNetCore.Components;
+    using Microsoft.AspNetCore.Components.Web;
+    using Microsoft.JSInterop;
+
+    class ServerWithoutPrerenderingAttribute : RenderModeAttribute
+    {
+        private static IComponentRenderMode ModeImpl => new InteractiveServerRenderMode(prerender: false);
+        public override IComponentRenderMode Mode => ModeImpl;
+    }
+
+    [ServerWithoutPrerendering]
+    abstract class AppComponentBase : ComponentBase
+    {
+    }
+
+    class TestComponent : AppComponentBase
+    {
+        private IJSRuntime JS = default!;
+
+        protected override async Task OnInitializedAsync()
+        {
+            await JS.InvokeVoidAsync(""getValue"");
+        }
+    }
+}" + BaseComponentDeclarations + RenderModeDeclarations;
+
+        VerifyCSharpDiagnostic(test);
+    }
+
+    private static string CreateRenderModeChildOfParentTest(string parentRenderModeAttribute)
+    {
+        return @"
+namespace ConsoleApplication1
+{
+    using System.Threading.Tasks;
+    using Microsoft.AspNetCore.Components;
+    using Microsoft.AspNetCore.Components.Rendering;
+    using Microsoft.AspNetCore.Components.Web;
+    using Microsoft.JSInterop;
+
+    class ServerAttribute : RenderModeAttribute
+    {
+        public override IComponentRenderMode Mode => RenderMode.InteractiveServer;
+    }
+
+    class ServerWithoutPrerenderingAttribute : RenderModeAttribute
+    {
+        public override IComponentRenderMode Mode => new InteractiveServerRenderMode(prerender: false);
+    }
+
+    " + parentRenderModeAttribute + @"
+    class ParentComponent : ComponentBase
+    {
+        protected override void BuildRenderTree(RenderTreeBuilder __builder)
+        {
+            __builder.OpenComponent<TestComponent>(0);
+            __builder.CloseComponent();
+        }
+    }
+
+    [ServerWithoutPrerendering]
+    class TestComponent : ComponentBase
+    {
+        private IJSRuntime JS = default!;
+
+        protected override async Task OnInitializedAsync()
+        {
+            await JS.InvokeVoidAsync(""getValue"");
+        }
+    }
+}" + BaseComponentDeclarations + RenderModeDeclarations;
+    }
+
+    [Fact]
+    public void JSInvokeInComponentWithoutPrerenderingRenderedByPrerenderingParentShouldThrowWarning()
+    {
+        // The parent's render mode is the outermost one, so the child's prerender: false is ignored.
+        VerifyCSharpDiagnostic(CreateRenderModeChildOfParentTest("[Server]"),
+            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 37, 19) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
+        );
+    }
+
+    [Fact]
+    public void JSInvokeInComponentWithoutPrerenderingRenderedByParentWithoutRenderModeShouldNotThrowWarning()
+    {
+        VerifyCSharpDiagnostic(CreateRenderModeChildOfParentTest(""));
+    }
+
+    [Fact]
+    public void JSInvokeInBlazorHybridProjectShouldNotThrowWarning()
+    {
+        var test = CreateOnInitializedAsyncTest("await JS.InvokeVoidAsync(Identifier);") + @"
+namespace Microsoft.AspNetCore.Components.WebView
+{
+    public abstract class WebViewManager
+    {
+    }
+}";
+
+        VerifyCSharpDiagnostic(test);
+    }
 }
