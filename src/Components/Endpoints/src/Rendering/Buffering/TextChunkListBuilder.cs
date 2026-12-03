@@ -60,7 +60,7 @@ internal class TextChunkListBuilder(int pageLength)
     {
         if (_openSegmentStart >= 0)
         {
-            AddCore(TextChunk.ForCharArraySegment(_charPageIndex, _openSegmentStart, _charPagePosition - _openSegmentStart));
+            AddCore(new TextChunk(_charPageIndex, _openSegmentStart, _charPagePosition - _openSegmentStart));
             _openSegmentStart = -1;
         }
     }

@@ -165,6 +165,25 @@ public class BufferedTextWriterTest
     }
 
     [Fact]
+    public async Task CopiesStringsUpToTheMaximumLength()
+    {
+        var underlying = new CountingTextWriter();
+        var writer = new BufferedTextWriter(underlying);
+        var maxLengthString = new string('x', 128);
+        var longerString = new string('y', 129);
+
+        writer.Write("a");
+        writer.Write(maxLengthString);
+        writer.Write("b");
+        writer.Write(longerString);
+        writer.Write("c");
+        await writer.FlushAsync();
+
+        Assert.Equal("a" + maxLengthString + "b" + longerString + "c", underlying.ToString());
+        Assert.Equal(3, underlying.WriteCount);
+    }
+
+    [Fact]
     public async Task NegativeIntsUseCultureAtFlushTime()
     {
         var originalCulture = CultureInfo.CurrentCulture;

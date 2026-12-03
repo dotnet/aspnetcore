@@ -15,7 +15,6 @@ internal readonly struct TextChunk
     // value/reference types can share the same memory slots, discriminated
     // by _type. That will reduce memory usage and improve locality.
     private readonly string? _stringValue;
-    private readonly char _charValue;
     private readonly int _charArraySegmentPage;
     private readonly int _charArraySegmentStart;
     private readonly int _charArraySegmentLength;
@@ -27,24 +26,15 @@ internal readonly struct TextChunk
         _stringValue = value;
     }
 
-    public TextChunk(char value)
-    {
-        _type = TextChunkType.Char;
-        _charValue = value;
-    }
-
-    private TextChunk(int charArraySegmentPage, int charArraySegmentStart, int charArraySegmentLength)
+    // Represents a range within one of the char pages that are supplied to WriteToAsync. This avoids
+    // storing a reference to caller-supplied char arrays, which may be mutated after the write.
+    public TextChunk(int charArraySegmentPage, int charArraySegmentStart, int charArraySegmentLength)
     {
         _type = TextChunkType.CharArraySegment;
         _charArraySegmentPage = charArraySegmentPage;
         _charArraySegmentStart = charArraySegmentStart;
         _charArraySegmentLength = charArraySegmentLength;
     }
-
-    // Represents a range within one of the char pages that are supplied to WriteToAsync. This avoids
-    // storing a reference to caller-supplied char arrays, which may be mutated after the write.
-    public static TextChunk ForCharArraySegment(int page, int start, int length)
-        => new TextChunk(page, start, length);
 
     public TextChunk(int value)
     {
@@ -58,8 +48,6 @@ internal readonly struct TextChunk
         {
             case TextChunkType.String:
                 return writer.WriteAsync(_stringValue);
-            case TextChunkType.Char:
-                return writer.WriteAsync(_charValue);
             case TextChunkType.CharArraySegment:
                 return writer.WriteAsync(charPages[_charArraySegmentPage].AsMemory(_charArraySegmentStart, _charArraySegmentLength));
             case TextChunkType.Int:
@@ -74,5 +62,5 @@ internal readonly struct TextChunk
         }
     }
 
-    private enum TextChunkType { Int, String, Char, CharArraySegment };
+    private enum TextChunkType { Int, String, CharArraySegment };
 }

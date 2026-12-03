@@ -1,7 +1,9 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Text;
 using BenchmarkDotNet.Attributes;
+using Microsoft.AspNetCore.Components.Endpoints.Rendering;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -18,28 +20,14 @@ public class HtmlRendererBenchmark
     public void Setup()
     {
         _renderer = new HtmlRenderer(new EmptyServiceProvider(), NullLoggerFactory.Instance);
-        _writer = new StringWriter(new System.Text.StringBuilder(256 * 1024));
+        _writer = new StringWriter(new StringBuilder(256 * 1024));
         _rendered = _renderer.Dispatcher.InvokeAsync(() => _renderer.RenderComponentAsync<TablePage>()).GetAwaiter().GetResult();
     }
 
     [GlobalCleanup]
     public void Cleanup() => _renderer.Dispose();
 
-    [Benchmark]
-    public int RenderAndWriteHtml()
-    {
-        // A new renderer per operation, like EndpointHtmlRenderer per request
-        using var renderer = new HtmlRenderer(new EmptyServiceProvider(), NullLoggerFactory.Instance);
-        return renderer.Dispatcher.InvokeAsync(async () =>
-        {
-            var output = await renderer.RenderComponentAsync<TablePage>();
-            _writer.GetStringBuilder().Clear();
-            output.WriteHtmlTo(_writer);
-            return _writer.GetStringBuilder().Length;
-        }).GetAwaiter().GetResult();
-    }
-
-    [Benchmark]
+    [Benchmark(Baseline = true)]
     public int WriteHtmlOnly()
     {
         return _renderer.Dispatcher.InvokeAsync(() =>
@@ -55,7 +43,7 @@ public class HtmlRendererBenchmark
     {
         return _renderer.Dispatcher.InvokeAsync(async () =>
         {
-            using var writer = new Microsoft.AspNetCore.Components.Endpoints.Rendering.BufferedTextWriter(TextWriter.Null);
+            using var writer = new BufferedTextWriter(TextWriter.Null);
             _rendered.WriteHtmlTo(writer);
             await writer.FlushAsync();
         });

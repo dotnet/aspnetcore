@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Text;
+
 namespace Microsoft.AspNetCore.Components.Endpoints.Rendering;
 
 public class TextChunkListBuilderTest
@@ -51,7 +53,7 @@ public class TextChunkListBuilderTest
         // The copied text must not be affected by later changes to the source buffer
         chars[0] = 'X';
 
-        var writer = new CountingStringWriter();
+        var writer = new CountingTextWriter();
         await builder.WriteToAsync(writer);
         Assert.Equal("abcdeFgh", writer.ToString());
         Assert.Equal(3, writer.WriteCount);
@@ -61,7 +63,7 @@ public class TextChunkListBuilderTest
     public async Task CanGrowCopiedTextBuffer()
     {
         var builder = new TextChunkListBuilder(pageLength: 2);
-        var expected = new System.Text.StringBuilder();
+        var expected = new StringBuilder();
         for (var i = 0; i < 1000; i++)
         {
             var value = $"[{i}]";
@@ -82,32 +84,15 @@ public class TextChunkListBuilderTest
         var large = new string('L', 5000);
         builder.Add(large.AsSpan());
         expected.Append(large);
-        var writer3 = new StringWriter();
-        await builder.WriteToAsync(writer3);
-        Assert.Equal(expected.ToString(), writer3.ToString());
+        var writer2 = new StringWriter();
+        await builder.WriteToAsync(writer2);
+        Assert.Equal(expected.ToString(), writer2.ToString());
 
         // Can reuse after clearing
         builder.Clear();
         builder.Add("reused".AsSpan());
-        var writer2 = new StringWriter();
-        await builder.WriteToAsync(writer2);
-        Assert.Equal("reused", writer2.ToString());
-    }
-
-    private sealed class CountingStringWriter : StringWriter
-    {
-        public int WriteCount { get; private set; }
-
-        public override Task WriteAsync(string value)
-        {
-            WriteCount++;
-            return base.WriteAsync(value);
-        }
-
-        public override Task WriteAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default)
-        {
-            WriteCount++;
-            return base.WriteAsync(buffer, cancellationToken);
-        }
+        var writer3 = new StringWriter();
+        await builder.WriteToAsync(writer3);
+        Assert.Equal("reused", writer3.ToString());
     }
 }
