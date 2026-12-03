@@ -690,11 +690,12 @@ internal sealed class OpenApiDocumentService(
         }
 
         name = ModelNames.CreatePropertyModelName(parameter.BindingInfo?.BinderModelName,
-            string.IsNullOrEmpty(metadata.BinderModelName) ? metadata.Name : metadata.BinderModelName);
+            metadata.BinderModelName ?? metadata.Name);
 
         // Only promote requirements for fields MVC can bind. Validation of an unbindable
         // property's initialized value does not imply that a client must supply that field.
         var canBind = parameterMetadata.IsBindingAllowed && metadata.IsBindingAllowed &&
+            parameterMetadata.BinderType is null && parameter.BindingInfo?.BinderType is null && metadata.BinderType is null &&
             metadata.ModelType != typeof(IFormCollection) &&
             containerMetadata?.PropertyFilterProvider?.PropertyFilter(metadata) != false &&
             parameter.BindingInfo?.PropertyFilterProvider?.PropertyFilter(metadata) != false &&
@@ -782,7 +783,7 @@ internal sealed class OpenApiDocumentService(
         {
             var endpointMetadata = description.ActionDescriptor.EndpointMetadata;
             return await GetFormRequestBody(document, description.SupportedRequestFormats, formParameters, endpointMetadata, scopedServiceProvider, schemaTransformers, cancellationToken,
-                isMvc: description.ActionDescriptor is ControllerActionDescriptor);
+                controllerAction: description.ActionDescriptor as ControllerActionDescriptor);
         }
         return null;
     }
@@ -795,7 +796,7 @@ internal sealed class OpenApiDocumentService(
         IServiceProvider scopedServiceProvider,
         IOpenApiSchemaTransformer[] schemaTransformers,
         CancellationToken cancellationToken,
-        bool isMvc)
+        ControllerActionDescriptor? controllerAction)
     {
         if (supportedRequestFormats.Count == 0)
         {
@@ -926,7 +927,7 @@ internal sealed class OpenApiDocumentService(
             {
                 var parameterDescriptor = parameter.First().ParameterDescriptor;
                 ModelMetadata? parameterMetadata = null;
-                if (isMvc)
+                if (controllerAction is not null)
                 {
                     var modelMetadataProvider = scopedServiceProvider.GetRequiredService<IModelMetadataProvider>();
                     parameterMetadata = parameterDescriptor switch
@@ -934,7 +935,7 @@ internal sealed class OpenApiDocumentService(
                         IParameterInfoParameterDescriptor parameterInfoDescriptor when modelMetadataProvider is ModelMetadataProvider provider
                             => provider.GetMetadataForParameter(parameterInfoDescriptor.ParameterInfo),
                         IPropertyInfoParameterDescriptor propertyInfoDescriptor
-                            => modelMetadataProvider.GetMetadataForProperty(propertyInfoDescriptor.PropertyInfo.DeclaringType!, propertyInfoDescriptor.PropertyInfo.Name),
+                            => modelMetadataProvider.GetMetadataForProperty(controllerAction.ControllerTypeInfo.AsType(), propertyInfoDescriptor.PropertyInfo.Name),
                         _ => modelMetadataProvider.GetMetadataForType(parameterDescriptor.ParameterType)
                     };
                 }

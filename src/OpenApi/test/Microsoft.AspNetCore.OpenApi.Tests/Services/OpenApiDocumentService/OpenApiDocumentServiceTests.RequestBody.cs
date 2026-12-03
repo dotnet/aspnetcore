@@ -70,6 +70,44 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task GetOpenApiRequestBody_InheritedControllerPropertyBindingRestrictions(bool bindingAllowed)
+    {
+        var controllerType = bindingAllowed ? typeof(AllowedInheritedFormController) : typeof(ExcludedInheritedFormController);
+        var action = CreateActionDescriptor(nameof(InheritedFormController.Post), controllerType);
+        var property = controllerType.GetProperty(nameof(InheritedFormController.Input));
+        action.BoundProperties = [new Microsoft.AspNetCore.Mvc.Controllers.ControllerBoundPropertyDescriptor
+        {
+            Name = property.Name,
+            ParameterType = property.PropertyType,
+            PropertyInfo = property,
+            BindingInfo = BindingInfo.GetBindingInfo(property.GetCustomAttributes(inherit: true))
+        }];
+        await VerifyOpenApiDocument(action, document =>
+        {
+            var schema = document.Paths.Values.Single().Operations[HttpMethod.Post].RequestBody.Content["multipart/form-data"].Schema;
+            Assert.Equal(bindingAllowed ? new[] { "input.Id", "input.Name" } : [],
+                (schema.Required ?? new HashSet<string>()).Order(StringComparer.Ordinal));
+        });
+    }
+
+    private class InheritedFormController
+    {
+        [FromForm(Name = "input")]
+        public RequiredRecord Input { get; set; }
+
+        [HttpPost("/inherited-form")]
+        [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
+        public void Post() { }
+    }
+
+    private class AllowedInheritedFormController : InheritedFormController;
+
+    [BindNever]
+    private class ExcludedInheritedFormController : InheritedFormController;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task GetOpenApiRequestBody_UsesParameterChildValidation(bool suppress)
     {
         var action = CreateActionDescriptor(suppress ? nameof(ActionWithSuppressedRecordValidation) : nameof(ActionWithRequiredRecord));
@@ -1274,6 +1312,8 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
     [InlineData(nameof(ActionWithHeaderRecord), "File,Note", "Note")]
     [InlineData(nameof(ActionWithQueryRecord), "File,Note", "Note")]
     [InlineData(nameof(ActionWithCustomBinderRecord), "File,Name", "")]
+    [InlineData(nameof(ActionWithExplicitFormBinderRecord), "File,Name", "")]
+    [InlineData(nameof(ActionWithEmptyAliasForm), "payload,payload.File", "payload")]
     public async Task GetOpenApiRequestBody_UsesConstructorFormAlias_MvcAction(string actionName, string properties, string required)
     {
         foreach (var withAdditionalParameter in new[] { false, true })
@@ -1325,6 +1365,43 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
     [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
     [HttpPost("/record-custom-binder")]
     private void ActionWithCustomBinderRecord([FromForm] CustomBinderRecord model, [FromForm] string additional) { }
+
+    [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
+    [HttpPost("/record-explicit-form-binder")]
+    private void ActionWithExplicitFormBinderRecord([FromForm] ExplicitFormBinderRecord model, [FromForm] string additional) { }
+
+    [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
+    [HttpPost("/empty-alias-form")]
+    private void ActionWithEmptyAliasForm([FromForm(Name = "payload")] EmptyAliasForm model, [FromForm] string additional) { }
+
+    private class EmptyAliasForm
+    {
+        [FromForm(Name = ""), BindRequired]
+        public string Name { get; set; }
+        public IFormFile File { get; set; }
+    }
+
+    private sealed class DefaultFormBinderAttribute : ModelBinderAttribute
+    {
+        public DefaultFormBinderAttribute() : base(typeof(DefaultFormBinder))
+        {
+            BindingSource = BindingSource.Form;
+        }
+    }
+
+    private sealed class DefaultFormBinder : IModelBinder
+    {
+        public Task BindModelAsync(ModelBindingContext bindingContext)
+        {
+            bindingContext.Result = ModelBindingResult.Success("default");
+            return Task.CompletedTask;
+        }
+    }
+
+    private record ExplicitFormBinderRecord([DefaultFormBinder, BindRequired, Required] string Name)
+    {
+        public IFormFile File { get; init; }
+    }
 
     private record CustomBinderRecord([ModelBinder(typeof(FormNameBinder)), BindRequired] string Name)
     {
