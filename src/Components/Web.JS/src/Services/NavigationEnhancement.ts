@@ -210,7 +210,12 @@ function onDocumentSubmit(event: SubmitEvent) {
   }
 }
 
-export async function performEnhancedPageLoad(internalDestinationHref: string, interceptedLink: boolean, fetchOptions?: RequestInit, treatAsRedirectionFromMethod?: 'get' | 'post', changeUrl = true) {
+export function refreshPageForHotReload() {
+  // A fresh GET avoids resubmitting a form, and merging the result can retain interactive roots.
+  return performEnhancedPageLoad(location.href, /* interceptedLink */ false, { cache: 'no-store' }, undefined, /* changeUrl */ true, /* preserveDomForHotReload */ true);
+}
+
+export async function performEnhancedPageLoad(internalDestinationHref: string, interceptedLink: boolean, fetchOptions?: RequestInit, treatAsRedirectionFromMethod?: 'get' | 'post', changeUrl = true, preserveDomForHotReload = false) {
   performingEnhancedPageLoad = true;
 
   // First, stop any preceding enhanced page load
@@ -324,7 +329,7 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
         // For HTML responses, regardless of the status code, display it
         const parsedHtml = new DOMParser().parseFromString(initialContent, 'text/html');
         navigationEnhancementCallbacks.beforeDomUpdate(parsedHtml);
-        if (navigationEnhancementCallbacks.isDomPreservationDisabled()) {
+        if (!preserveDomForHotReload && navigationEnhancementCallbacks.isDomPreservationDisabled()) {
           if (isGetRequest) {
             retryEnhancedNavAsFullPageLoad(internalDestinationHref, /* warn */ false);
             return;

@@ -16,7 +16,7 @@ import { Blazor } from './GlobalExports';
 import { WebStartOptions } from './Platform/WebStartOptions';
 import { attachStreamingRenderingListener } from './Rendering/StreamingRendering';
 import { resetScrollIfNeeded, ScrollResetSchedule } from './Rendering/Renderer';
-import { NavigationEnhancementCallbacks, attachProgressivelyEnhancedNavigationListener, updateProgrammaticEnhancedNavigationHandler } from './Services/NavigationEnhancement';
+import { NavigationEnhancementCallbacks, attachProgressivelyEnhancedNavigationListener, refreshPageForHotReload, updateProgrammaticEnhancedNavigationHandler } from './Services/NavigationEnhancement';
 import { WebRootComponentManager } from './Services/WebRootComponentManager';
 import { hasProgrammaticEnhancedNavigationHandler, performProgrammaticEnhancedNavigation } from './Services/NavigationUtils';
 import { attachComponentDescriptorHandler, registerAllComponentDescriptors } from './Rendering/DomMerging/DomSync';
@@ -61,20 +61,18 @@ function boot(options?: Partial<WebStartOptions>) : Promise<void> {
   options.ssr ??= {};
   Blazor._internal.isBlazorWeb = true;
 
+  // Defined here to avoid inadvertently imported enhanced navigation
+  // related APIs in WebAssembly or Blazor Server contexts.
+  Blazor._internal.hotReloadApplied = () => {
+    if (hasProgrammaticEnhancedNavigationHandler()) {
+      performProgrammaticEnhancedNavigation(location.href, true);
+    } else {
+      refreshPageForHotReload();
+    }
+  };
+
   const jsEventRegistry = JSEventRegistry.create(Blazor);
   rootComponentManager = new WebRootComponentManager(() => options.ssr, jsEventRegistry);
-
-  Object.defineProperty(Blazor._internal, 'hotReloadApplied', {
-    get(): (() => void) | undefined {
-      if (hasProgrammaticEnhancedNavigationHandler()) {
-        return () => performProgrammaticEnhancedNavigation(location.href, true);
-      }
-
-      // Without enhanced navigation, let dotnet watch show its notification directly
-      // on interactive pages rather than reloading and losing their state.
-      return rootComponentManager.hasExistingOrPendingInteractiveComponents() ? undefined : () => location.reload();
-    },
-  });
 
   const navigationEnhancementCallbacks: NavigationEnhancementCallbacks = {
     enhancedNavigationStarted: () => {
