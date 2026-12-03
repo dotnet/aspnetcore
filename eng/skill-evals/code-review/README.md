@@ -152,24 +152,47 @@ Historical Run A caught 7 of 23 cases in all three trials, 6 in some trials,
 and 10 in none. The 10 completed controls produced two findings. One control
 was blocked. Run A used different inputs and is not a comparison baseline.
 
+## Run known misses
+
+`case-37`, `case-38`, `case-40`, and `case-41` are tuning cases with six
+rubrics across four pinned PR revisions.
+They are not a population estimate or part of the quarterly fresh batch.
+`--full` excludes them. Select their IDs with `--runs 3` for 12 trials:
+
+```bash
+node "$runner" prepare "$scratch/known-miss" case-37 case-38 case-40 case-41 --runs 3
+```
+
+The separate `known-miss` group in
+`summary.json` reports head catches (all rubrics matched in the same trial)
+and each rubric's outcomes and counts: caught, missed, unfinished, or
+unjudged. Run-wide status and usage totals still cover all selected trials.
+
+Record a `fixCommit` only when verified. Only `case-38` lacks a verified
+fix commit. A fix pin does not create a paired fix-state case; these trials
+still review the original pinned heads.
+
 ## Tune from production misses
 
 Each case pins one commit. Each trial reviews that commit in isolation,
-even if the PR had multiple review rounds. A follow-up will pair must-find
-cases with cases at their fix commits, where the fixed issue must not be
-raised again.
+even if the PR had multiple review rounds. When a fix commit is verified,
+a follow-up will pair the must-find case with a case at that commit, where
+the fixed issue must not be raised again.
 
 1. Start with a bug a maintainer flagged that `/review` missed, or a comment a
    maintainer explicitly called wrong. Declined or resolved is not enough.
    The maintainer's statement is the ruling. An agent collects the quote
    and a person spot-checks it. Add one rule after two misses of the same
    kind on different PRs, or one explicitly wrong claim.
-   When a case leads to a rule, relabel it `added for a rule`; it no longer counts toward the fresh group.
+   When a `fresh batch` case leads to a rule, relabel it `added for a rule`;
+   it no longer counts toward the fresh group. Known-miss tuning cases keep
+   the `known-miss` label.
 2. Admit a case only after verifying the maintainer's claim on the exact
    reviewed head and checking that it concerns changed code. Pin that head,
-   the base tip and the merge base. For a missed bug, pin the fix
-   commit in `fixCommit` and verify that it addresses the same
-   mechanism and material effect. Record the effect in the catch rubric.
+   the base tip and the merge base. For a must-find case in the full corpus,
+   pin the fix commit in `fixCommit` and verify that it addresses the same
+   mechanism and material effect. A known-miss tuning case may omit the
+   pin if no fix is verified. Record the effect in the catch rubric.
    For a wrong claim, record it in `mustNotRaise` and verify from frozen
    source why it is wrong. The score reports a match as a forbidden finding. Other
    findings on that case count as control findings.
