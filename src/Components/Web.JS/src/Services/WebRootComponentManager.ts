@@ -92,6 +92,11 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
     this.rootComponentsMayRequireRefresh();
   }
 
+  public hasExistingOrPendingInteractiveComponents(): boolean {
+    return this.rendererHasExistingOrPendingComponents(WebRendererId.Server, 'server', 'auto')
+      || this.rendererHasExistingOrPendingComponents(WebRendererId.WebAssembly, 'webassembly');
+  }
+
   public onEnhancedNavigationCompleted() {
     // Root components may now be ready for activation if they had been previously
     // skipped for activation due to an enhanced navigation being underway.
