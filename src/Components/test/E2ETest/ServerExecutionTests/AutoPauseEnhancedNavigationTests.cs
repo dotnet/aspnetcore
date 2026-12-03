@@ -360,6 +360,90 @@ public class AutoPauseEnhancedNavigationTests : AutoPauseTestBase<App>
     }
 
     [Fact]
+    public void CircuitReplacement_ContinuesWhenActivityListenerThrowsDuringRetirement()
+    {
+        Navigate("/subdir/persistent-state/auto-pause-jsinterop?suppress-autostart");
+        var htmlElement = Browser.Exists(By.TagName("html"));
+        var js = (IJavaScriptExecutor)Browser;
+        js.ExecuteScript("""
+            window.retirementProbe = { busy: false, armed: false, threw: false, stopped: false, closed: false, disconnectStatus: 0 };
+            const originalFetch = window.fetch;
+            window.fetch = (...args) => {
+                const request = originalFetch(...args);
+                if (String(args[0]).includes('/autopause-test/js-gate/')) {
+                    retirementProbe.gateEntered = true;
+                }
+                if (args[0] === '_blazor/disconnect') {
+                    return request.then(response => {
+                        retirementProbe.disconnectStatus = response.status;
+                        return response;
+                    });
+                }
+                return request;
+            };
+            const listener = event => {
+                retirementProbe.busy = event.busy;
+                if (!event.busy && retirementProbe.armed) {
+                    retirementProbe.threw = true;
+                    Blazor.removeEventListener('circuitactivitychanged', listener);
+                    throw new Error('retirement activity listener failed');
+                }
+            };
+            Blazor.start({
+                ssr: { circuitInactivityTimeoutMs: 200 },
+                circuit: {
+                    circuitHandlers: [{ onCircuitClosed: () => retirementProbe.closed = true }],
+                    configureSignalR: builder => {
+                        const build = builder.build.bind(builder);
+                        builder.build = () => {
+                            const connection = build();
+                            const stop = connection.stop.bind(connection);
+                            connection.stop = () => {
+                                retirementProbe.stopped = true;
+                                return stop();
+                            };
+                            return connection;
+                        };
+                    }
+                }
+            });
+            Blazor.addEventListener('circuitactivitychanged', listener);
+            """);
+        Browser.Exists(By.Id("render-mode-interactive"));
+        var token = Browser.Exists(By.Id("dotnet-to-js-button")).GetAttribute("data-token");
+        Browser.GetBrowserLogs(LogLevel.Severe);
+
+        try
+        {
+            Browser.Exists(By.Id("dotnet-to-js-button")).Click();
+            Browser.True(() => (bool)js.ExecuteScript("return retirementProbe.gateEntered && retirementProbe.busy;"));
+            js.ExecuteScript("""
+                retirementProbe.armed = true;
+                Blazor.navigateTo('persistent-state/auto-pause-enhanced-navigation-landing');
+                """);
+            Browser.Equal("static", () => Browser.Exists(By.Id("execution-mode")).Text);
+            Browser.True(() => (bool)js.ExecuteScript("return retirementProbe.threw && retirementProbe.stopped && retirementProbe.closed;"));
+            Browser.Equal(200L, () => js.ExecuteScript("return retirementProbe.disconnectStatus;"));
+            Assert.Contains(Browser.GetBrowserLogs(LogLevel.Severe),
+                entry => entry.Message.Contains("Failed to notify circuit activity listeners during retirement: Error: retirement activity listener failed", StringComparison.Ordinal));
+
+            Browser.Exists(By.Id("navigate-to-auto-pause")).Click();
+            Browser.NotEqual("", () => Browser.Exists(By.Id("circuit-id")).Text);
+            Browser.Exists(By.Id("increment-persistent-counter-count")).Click();
+            Browser.Equal("1", () => Browser.Exists(By.Id("persistent-counter-count")).Text);
+            Browser.False(() => htmlElement.IsStale());
+        }
+        finally
+        {
+            Assert.True((bool)js.ExecuteAsyncScript("""
+                const callback = arguments[arguments.length - 1];
+                fetch(`/subdir/autopause-test/release/${arguments[0]}`, { method: 'POST' })
+                    .then(response => callback(response.ok), () => callback(false));
+                """, token));
+        }
+    }
+
+    [Fact]
     public void CircuitReplacement_DisconnectsResumedCircuitWhenCompletionArrivesAfterRetirement()
     {
         Navigate("/subdir/persistent-state/server-pause?suppress-autostart");
@@ -387,7 +471,32 @@ public class AutoPauseEnhancedNavigationTests : AutoPauseTestBase<App>
                         const build = builder.build.bind(builder);
                         builder.build = () => {
                             const connection = build();
-                            if (++resumeProbe.connections === 2) {
+                            if (++resumeProbe.connections === 1) {
+                                const savedState = Promise.withResolvers();
+                                const on = connection.on.bind(connection);
+                                connection.on = (method, handler) => {
+                                    if (method === 'JS.SavePersistedState') {
+                                        on(method, (...args) => {
+                                            const result = handler(...args);
+                                            if (result === true) {
+                                                resumeProbe.stateSaved = true;
+                                                savedState.resolve();
+                                            }
+                                            return result;
+                                        });
+                                    } else {
+                                        on(method, handler);
+                                    }
+                                };
+                                const invoke = connection.invoke.bind(connection);
+                                connection.invoke = async (method, ...args) => {
+                                    const result = await invoke(method, ...args);
+                                    if (method === 'PauseCircuit' && result) {
+                                        await savedState.promise;
+                                    }
+                                    return result;
+                                };
+                            } else if (resumeProbe.connections === 2) {
                                 const start = connection.start.bind(connection);
                                 connection.start = async () => {
                                     await start();
@@ -439,6 +548,7 @@ public class AutoPauseEnhancedNavigationTests : AutoPauseTestBase<App>
             const callback = arguments[arguments.length - 1];
             Blazor.pauseCircuit().then(callback);
             """));
+        Assert.True((bool)js.ExecuteScript("return resumeProbe.stateSaved;"));
         js.ExecuteScript("Blazor.resumeCircuit();");
         Browser.True(() => (bool)js.ExecuteScript("return resumeProbe.held && !!resumeProbe.circuitId;"));
         Browser.True(() => (bool)js.ExecuteScript("return resumeProbe.disposed;"));

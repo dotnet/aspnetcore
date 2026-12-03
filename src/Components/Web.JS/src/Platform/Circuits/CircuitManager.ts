@@ -822,7 +822,11 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       detachWebRendererInterop(WebRendererId.Server);
     }
     this._interopMethodsForReconnection = undefined;
-    this.handleConnectionDown();
+    try {
+      this.handleConnectionDown();
+    } catch (error) {
+      this._logger.log(LogLevel.Error, `Failed to notify circuit activity listeners during retirement: ${error}`);
+    }
     this.abortPauseDeferrals('circuit disposed');
 
     this._disposed = true;
