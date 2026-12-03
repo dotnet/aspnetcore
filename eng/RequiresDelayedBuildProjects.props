@@ -18,8 +18,6 @@
     <RequiresDelayedBuild Include="$(RepoRoot)src/Grpc/JsonTranscoding/test/Microsoft.AspNetCore.Grpc.JsonTranscoding.Tests/Microsoft.AspNetCore.Grpc.JsonTranscoding.Tests.csproj" />
     <RequiresDelayedBuild Include="$(RepoRoot)src/Grpc/JsonTranscoding/test/testassets/IntegrationTestsWebsite/IntegrationTestsWebsite.csproj" />
     <RequiresDelayedBuild Include="$(RepoRoot)src/Grpc/JsonTranscoding/test/testassets/Sandbox/Sandbox.csproj" />
-    <RequiresDelayedBuild Include="$(RepoRoot)src/Components/Components/test/Microsoft.AspNetCore.Components.NativeAotTests/Microsoft.AspNetCore.Components.NativeAotTests.proj" />
-    <RequiresDelayedBuild Include="$(RepoRoot)src/Components/Components/test/Microsoft.AspNetCore.Components.TrimmingTests/Microsoft.AspNetCore.Components.TrimmingTests.proj" />
     <RequiresDelayedBuild Include="$(RepoRoot)src/OpenApi/test/Microsoft.AspNetCore.OpenApi.NativeAotTests/Microsoft.AspNetCore.OpenApi.NativeAotTests.proj" />
     <RequiresDelayedBuild Include="$(RepoRoot)src/OpenApi/test/Microsoft.AspNetCore.OpenApi.TrimmingTests/Microsoft.AspNetCore.OpenApi.TrimmingTests.proj" />
     <RequiresDelayedBuild Include="$(RepoRoot)src/ProjectTemplates/test/Templates.Blazor.Tests/Templates.Blazor.Tests.csproj" />
