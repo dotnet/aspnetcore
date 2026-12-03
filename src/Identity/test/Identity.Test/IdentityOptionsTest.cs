@@ -976,4 +976,39 @@ public class IdentityOptionsTest
         Assert.Contains(tenantBCompleteContext.Response.Headers.SetCookie,
             header => header.StartsWith("TenantB.Passkey=;", StringComparison.Ordinal));
     }
+
+     [Fact]
+    public void PasskeyCookiePreservesSharedConfigurationOrderForTwoFactorCallbacks()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.ConfigureAll<CookieAuthenticationOptions>(options =>
+        {
+            options.CookieManager = new ChunkingCookieManager();
+            options.ExpireTimeSpan = TimeSpan.FromMinutes(5);
+            options.Cookie.Path = "/shared/";
+        });
+        services.AddAuthentication().AddTwoFactorUserIdCookie()
+            .Configure(options =>
+            {
+                ((ChunkingCookieManager)options.CookieManager!).ChunkSize = 1024;
+                options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
+            })
+            .PostConfigure(options =>
+            {
+                options.Cookie.Path = options.Cookie.Path!.TrimEnd('/');
+            });
+
+        using var provider = services.BuildServiceProvider();
+        var monitor = provider.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>();
+        var twoFactor = monitor.Get(IdentityConstants.TwoFactorUserIdScheme);
+        var passkey = monitor.Get(IdentityConstants.PasskeyScheme);
+
+        Assert.Equal(1024, Assert.IsType<ChunkingCookieManager>(twoFactor.CookieManager).ChunkSize);
+        Assert.Equal(1024, Assert.IsType<ChunkingCookieManager>(passkey.CookieManager).ChunkSize);
+        Assert.Equal(TimeSpan.FromMinutes(30), twoFactor.ExpireTimeSpan);
+        Assert.Equal(TimeSpan.FromMinutes(30), passkey.ExpireTimeSpan);
+        Assert.Equal("/shared", twoFactor.Cookie.Path);
+        Assert.Equal("/shared", passkey.Cookie.Path);
+    }
 }
