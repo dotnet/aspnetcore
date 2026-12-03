@@ -426,6 +426,67 @@ public class RazorComponentResultTest
     }
 
     [Fact]
+    public async Task StreamingSectionUpdate_FinalMismatchCannotRecoverThroughNonStreamingBoundary()
+    {
+        var release = new TaskCompletionSource();
+        var context = GetTestHttpContext();
+        context.SetEndpoint(new Endpoint(_ => Task.CompletedTask, EndpointMetadataCollection.Empty, "final-section-validation"));
+        var body = new MemoryStream();
+        context.Response.Body = body;
+        var completion = new RazorComponentResult(typeof(FinalSectionMismatchHost), new { Release = release.Task }).ExecuteAsync(context);
+        await WaitForContentWrittenAsync(body);
+
+        release.SetResult();
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => completion.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Contains("render mode", exception.Message);
+        Assert.Contains("type=\"error\"", GetStringContent(body));
+        Assert.DoesNotContain("Hidden fallback", GetStringContent(body));
+        Assert.DoesNotContain("Final mismatched content", GetStringContent(body));
+    }
+
+    [Fact]
+    public async Task FirstFlushSectionRecovery_WaitsForProviderAcrossNonStreamingSiblingCompletion()
+    {
+        var releaseProvider = new TaskCompletionSource();
+        var releaseSibling = new TaskCompletionSource();
+        var providerStarted = new TaskCompletionSource();
+        var siblingStarted = new TaskCompletionSource();
+        var context = GetTestHttpContext();
+        context.SetEndpoint(new Endpoint(_ => Task.CompletedTask, EndpointMetadataCollection.Empty, "deferred-section-validation"));
+        var body = new MemoryStream();
+        context.Response.Body = body;
+        var completion = new RazorComponentResult(typeof(DeferredSectionRecoveryHost), new
+        {
+            ReleaseProvider = releaseProvider.Task,
+            ReleaseSibling = releaseSibling.Task,
+            ProviderStarted = providerStarted,
+            SiblingStarted = siblingStarted,
+        }).ExecuteAsync(context);
+        try
+        {
+            await providerStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await siblingStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var renderer = context.RequestServices.GetRequiredService<EndpointHtmlRenderer>();
+            await renderer.Dispatcher.InvokeAsync(() => releaseSibling.SetResult());
+            Assert.False(completion.IsCompleted);
+            Assert.Equal(0, body.Length);
+            Assert.False(releaseProvider.Task.IsCompleted);
+
+            await renderer.Dispatcher.InvokeAsync(() => releaseProvider.SetResult());
+            await completion.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Contains("Compatible recovered content", GetStringContent(body));
+            Assert.DoesNotContain("Nested fallback", GetStringContent(body));
+            Assert.DoesNotContain("Temporary recovered content", GetStringContent(body));
+        }
+        finally
+        {
+            releaseSibling.TrySetResult();
+            releaseProvider.TrySetResult();
+            await completion.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    [Fact]
     public async Task StreamingSectionUpdate_ValidatesMismatchBeforeLaterCompatibleProvider()
     {
         var releaseMismatch = new TaskCompletionSource();
@@ -939,7 +1000,7 @@ public class RazorComponentResultTest
         httpContext.Features.Set<IExceptionHandlerFeature>(new ExceptionHandlerFeature { Error = exception });
         var responseBody = new MemoryStream();
         httpContext.Response.Body = responseBody;
-        await new RazorComponentResult(typeof(PlainErrorEndpoint)).ExecuteAsync(httpContext);
+        await new RazorComponentResult(typeof(SectionErrorEndpoint)).ExecuteAsync(httpContext);
 
         Assert.Equal("Error endpoint rendered", GetStringContent(responseBody));
     }
@@ -1458,6 +1519,126 @@ public class RazorComponentResultTest
     }
 
     [StreamRendering]
+    private sealed class FinalSectionMismatchHost : ComponentBase
+    {
+        [Parameter] public Task Release { get; set; }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<FinalSectionMismatchOutlet>(0);
+            builder.CloseComponent();
+            builder.OpenComponent<GatedSectionProvider>(1);
+            builder.AddComponentParameter(2, nameof(GatedSectionProvider.Release), Release);
+            builder.AddComponentParameter(3, nameof(GatedSectionProvider.Content), "Final mismatched content");
+            builder.AddComponentParameter(4, nameof(GatedSectionProvider.NonStreamingContent), true);
+            builder.CloseComponent();
+        }
+    }
+
+    [StreamRendering(false)]
+    private sealed class FinalSectionMismatchOutlet : ComponentBase
+    {
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<ErrorBoundary>(0);
+            builder.AddComponentParameter(1, nameof(ErrorBoundary.ErrorContent), (RenderFragment<Exception>)(_ => content => content.AddContent(0, "Hidden fallback")));
+            builder.AddComponentParameter(2, nameof(ErrorBoundary.ChildContent), (RenderFragment)(child =>
+            {
+                child.OpenComponent<SectionOutlet>(0);
+                child.AddComponentParameter(1, nameof(SectionOutlet.SectionName), "streamed-section");
+                child.AddComponentRenderMode(RenderMode.InteractiveServer);
+                child.CloseComponent();
+            }));
+            builder.CloseComponent();
+        }
+    }
+
+    private sealed class DeferredSectionRecoveryHost : ComponentBase
+    {
+        [Parameter] public Task ReleaseProvider { get; set; }
+        [Parameter] public Task ReleaseSibling { get; set; }
+        [Parameter] public TaskCompletionSource ProviderStarted { get; set; }
+        [Parameter] public TaskCompletionSource SiblingStarted { get; set; }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<ErrorBoundary>(0);
+            builder.AddComponentParameter(1, nameof(ErrorBoundary.ChildContent), (RenderFragment)(child =>
+            {
+                child.OpenComponent<SectionOutlet>(0);
+                child.AddComponentParameter(1, nameof(SectionOutlet.SectionName), "initial-section");
+                child.AddComponentRenderMode(RenderMode.InteractiveServer);
+                child.CloseComponent();
+            }));
+            builder.AddComponentParameter(2, nameof(ErrorBoundary.ErrorContent), (RenderFragment<Exception>)(_ => fallback =>
+            {
+                fallback.OpenComponent<DeferredSectionProvider>(0);
+                fallback.AddComponentParameter(1, nameof(DeferredSectionProvider.Release), ReleaseProvider);
+                fallback.AddComponentParameter(2, nameof(DeferredSectionProvider.Started), ProviderStarted);
+                fallback.CloseComponent();
+                fallback.OpenComponent<AsyncErrorEndpoint>(3);
+                fallback.AddComponentParameter(4, nameof(AsyncErrorEndpoint.Release), ReleaseSibling);
+                fallback.AddComponentParameter(5, nameof(AsyncErrorEndpoint.Started), SiblingStarted);
+                fallback.CloseComponent();
+            }));
+            builder.CloseComponent();
+            builder.OpenComponent<SectionContent>(3);
+            builder.AddComponentParameter(4, nameof(SectionContent.SectionName), "initial-section");
+            builder.AddComponentParameter(5, nameof(SectionContent.ChildContent), (RenderFragment)(content => content.AddContent(0, "Initial mismatch")));
+            builder.CloseComponent();
+        }
+    }
+
+    [StreamRendering]
+    private sealed class DeferredSectionProvider : ComponentBase
+    {
+        private bool _loaded;
+        [Parameter] public Task Release { get; set; }
+        [Parameter] public TaskCompletionSource Started { get; set; }
+
+        protected override async Task OnInitializedAsync()
+        {
+            Started.SetResult();
+            await Release;
+            _loaded = true;
+        }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<DeferredSectionOutlet>(0);
+            builder.CloseComponent();
+            builder.OpenComponent<NonStreamingSectionProvider>(1);
+            builder.AddComponentParameter(2, nameof(NonStreamingSectionProvider.Content), "Temporary recovered content");
+            builder.CloseComponent();
+            if (_loaded)
+            {
+                builder.OpenComponent<NonStreamingSectionProvider>(3);
+                builder.AddComponentParameter(4, nameof(NonStreamingSectionProvider.Content), "Compatible recovered content");
+                builder.AddComponentRenderMode(RenderMode.InteractiveServer);
+                builder.CloseComponent();
+            }
+        }
+    }
+
+    [StreamRendering(false)]
+    private sealed class DeferredSectionOutlet : ComponentBase
+    {
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<ErrorBoundary>(0);
+            builder.AddComponentParameter(1, nameof(ErrorBoundary.ErrorContent), (RenderFragment<Exception>)(_ => content => content.AddContent(0, "Nested fallback")));
+            builder.AddComponentParameter(2, nameof(ErrorBoundary.ChildContent), (RenderFragment)(child =>
+            {
+                child.OpenComponent<SectionOutlet>(0);
+                child.AddComponentParameter(1, nameof(SectionOutlet.SectionName), "streamed-section");
+                child.AddComponentRenderMode(RenderMode.InteractiveServer);
+                child.CloseComponent();
+            }));
+            builder.CloseComponent();
+        }
+    }
+
+    [StreamRendering]
     private sealed class StreamingProviderReplacementHost : ComponentBase
     {
         [Parameter] public Task ReleaseMismatch { get; set; }
@@ -1951,6 +2132,20 @@ public class RazorComponentResultTest
     {
         protected override void BuildRenderTree(RenderTreeBuilder builder)
             => builder.AddContent(0, "Error endpoint rendered");
+    }
+
+    private sealed class SectionErrorEndpoint : ComponentBase
+    {
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<SectionOutlet>(0);
+            builder.AddComponentParameter(1, nameof(SectionOutlet.SectionName), "section-one");
+            builder.CloseComponent();
+            builder.OpenComponent<SectionContent>(2);
+            builder.AddComponentParameter(3, nameof(SectionContent.SectionName), "section-one");
+            builder.AddComponentParameter(4, nameof(SectionContent.ChildContent), (RenderFragment)(content => content.AddContent(0, "Error endpoint rendered")));
+            builder.CloseComponent();
+        }
     }
 
     private sealed class TestErrorBoundaryLogger : IErrorBoundaryLogger

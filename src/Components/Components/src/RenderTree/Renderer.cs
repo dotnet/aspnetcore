@@ -54,6 +54,8 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
     private ulong _lastEventHandlerId;
     private List<Task>? _pendingTasks;
     private List<(ComponentState ComponentState, Task Task)>? _sectionValidationPendingTasks;
+    private Dictionary<SectionOutlet, List<Task>>? _deferredSectionValidations;
+    private bool _isValidatingSectionsAtQuiescence;
     private Exception? _unhandledSectionValidationException;
     private List<Task>? _pendingDisposalTasks;
     private Task? _disposeTask;
@@ -348,15 +350,17 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
         try
         {
             componentState.SetDirectParameters(initialParameters);
+            await WaitForQuiescence();
         }
         catch
         {
-            // An initial render can redirect before entering the quiescence loop.
-            _sectionRegistry?.InvalidatePendingValidations();
+            if (ReferenceEquals(_pendingTasks, pendingTasks) || _pendingTasks is null)
+            {
+                RetireFailedRoot(componentState);
+            }
             throw;
         }
 
-        await WaitForQuiescence();
         Debug.Assert(!ReferenceEquals(_pendingTasks, pendingTasks));
     }
 
@@ -421,6 +425,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
             if (ReferenceEquals(_pendingTasks, pendingTasks))
             {
                 _sectionRegistry?.InvalidatePendingValidations();
+                _deferredSectionValidations?.Clear();
             }
             throw;
         }
@@ -460,7 +465,15 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
 
                 // Async initialization can replace a temporary provider after the first synchronous pass.
                 // Validation can also start asynchronous error-boundary fallback rendering.
-                ValidatePendingSections();
+                _isValidatingSectionsAtQuiescence = true;
+                try
+                {
+                    ValidatePendingSectionsBeforeDisplay();
+                }
+                finally
+                {
+                    _isValidatingSectionsAtQuiescence = false;
+                }
             }
             while (_pendingTasks?.Count > 0);
         }
@@ -950,6 +963,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
             if (_pendingTasks is null)
             {
                 _sectionRegistry?.InvalidatePendingValidations();
+                _deferredSectionValidations?.Clear();
             }
 
             // Ensure we catch errors while running the render functions of the components.
@@ -1100,7 +1114,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
     /// </remarks>
     protected virtual void ValidatePendingSectionsBeforeDisplay()
     {
-        if (_pendingTasks is null && _ongoingQuiescenceTask is null)
+        if ((_isValidatingSectionsAtQuiescence && !_isBatchInProgress) || (_pendingTasks is null && _ongoingQuiescenceTask is null))
         {
             ValidatePendingSections();
         }
@@ -1124,6 +1138,10 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
             {
                 var state = _componentStateByComponent[outlet];
                 validationSource = state;
+                if (_isValidatingSectionsAtQuiescence && !_isBatchInProgress)
+                {
+                    return true;
+                }
                 if (_isBatchInProgress)
                 {
                     // Streaming output follows physical projection ancestry, not the provider's logical ancestry.
@@ -1177,11 +1195,12 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
                 }
 
                 return false;
-            }, canHandleException: _isBatchInProgress ? CanPublishReplacement : null);
+            }, canHandleException: _isBatchInProgress || _isValidatingSectionsAtQuiescence ? CanPublishReplacement : null);
         }
         catch
         {
             _sectionRegistry?.InvalidatePendingValidations();
+            _deferredSectionValidations?.Clear();
             // A first-flush failure discards the response without waiting for streaming initializers.
             // A same-scope error response must start its own quiescence rather than join that work.
             _pendingTasks = null;
@@ -1193,16 +1212,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
                     validationSource = parent;
                 }
 
-                // Late initialization must not render more sections into a replacement error response.
-                if (_isBatchInProgress)
-                {
-                    QueueRootComponentForDisposal(validationSource.ComponentId);
-                    ProcessDisposalQueueInExistingBatch();
-                }
-                else
-                {
-                    RemoveRootComponent(validationSource.ComponentId);
-                }
+                RetireFailedRoot(validationSource);
             }
             throw;
         }
@@ -1236,12 +1246,54 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
 
     private void ValidatePendingSections() => ValidatePendingSectionsCore(null);
 
+    private void RetireFailedRoot(ComponentState root)
+    {
+        _sectionRegistry?.InvalidatePendingValidations();
+        _deferredSectionValidations?.Clear();
+        _pendingTasks = null;
+        _ongoingQuiescenceTask = null;
+        if (!_componentStateById.ContainsKey(root.ComponentId))
+        {
+            return;
+        }
+
+        try
+        {
+            // Late initialization must not render more sections into a replacement error response.
+            if (_isBatchInProgress)
+            {
+                QueueRootComponentForDisposal(root.ComponentId);
+                ProcessDisposalQueueInExistingBatch();
+            }
+            else
+            {
+                RemoveRootComponent(root.ComponentId);
+            }
+        }
+        catch (Exception cleanupException)
+        {
+            // Preserve the rendering failure while retaining cleanup failures for renderer teardown.
+            (_pendingDisposalTasks ??= new()).Add(Task.FromException(cleanupException));
+        }
+    }
+
     private void ValidatePendingSectionsCore(Func<SectionOutlet, bool>? shouldValidate, Func<ComponentState, bool>? canHandleException = null)
     {
-        HashSet<SectionOutlet>? deferredValidations = null;
+        if (_deferredSectionValidations is not null)
+        {
+            foreach (var (outlet, tasks) in _deferredSectionValidations.ToArray())
+            {
+                tasks.RemoveAll(static task => task.IsCompleted);
+                if (tasks.Count == 0 || !_componentStateByComponent.ContainsKey(outlet))
+                {
+                    _deferredSectionValidations.Remove(outlet);
+                }
+            }
+        }
+
         while (true)
         {
-            var sectionOutlet = _sectionRegistry?.TakePendingValidation(deferredValidations is null ? shouldValidate : CanValidate);
+            var sectionOutlet = _sectionRegistry?.TakePendingValidation(CanValidate);
             if (sectionOutlet is null)
             {
                 break;
@@ -1287,8 +1339,15 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
                     {
                         if (!task.IsCompleted && (IsAncestor(componentState, outletState) || IsAncestor(componentState, providerState)))
                         {
-                            (deferredValidations ??= new()).Add(pendingOutlet);
-                            break;
+                            var deferred = _deferredSectionValidations ??= new();
+                            if (!deferred.TryGetValue(pendingOutlet, out var tasks))
+                            {
+                                deferred.Add(pendingOutlet, tasks = new());
+                            }
+                            tasks.Add(task);
+                            // Readiness must await the provider on behalf of this outlet, even if
+                            // the provider itself streams and would not normally delay first flush.
+                            AddPendingTask(outletState, task);
                         }
                     }
                 }
@@ -1296,7 +1355,8 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
         }
 
         bool CanValidate(SectionOutlet outlet)
-            => !deferredValidations!.Contains(outlet) && (shouldValidate is null || shouldValidate(outlet));
+            => (_deferredSectionValidations is null || !_deferredSectionValidations.ContainsKey(outlet))
+                && (shouldValidate is null || shouldValidate(outlet));
 
         static bool IsAncestor(ComponentState ancestor, ComponentState? state)
         {
@@ -1381,6 +1441,10 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
 
             _componentStateById.Remove(disposeComponentId);
             _componentStateByComponent.Remove(disposeComponentState.Component);
+            if (disposeComponentState.Component is SectionOutlet outlet)
+            {
+                _deferredSectionValidations?.Remove(outlet);
+            }
             _batchBuilder.DisposedComponentIds.Append(disposeComponentId);
         }
 
@@ -1624,6 +1688,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
 
         _componentStateById.Clear(); // So we know they were all disposed
         _componentStateByComponent.Clear();
+        _deferredSectionValidations?.Clear();
         _batchBuilder.Dispose();
 
         NotifyExceptions(exceptions);
