@@ -198,6 +198,65 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
     }
 
     [Fact]
+    public void ReconnectedCircuitRetriesRemovalLostAfterWebSocketSend()
+    {
+        Navigate($"{ServerPathBase}/nav/element-reference-disposal?testServerOnly=true");
+        Browser.Equal("True", () => Browser.Exists(By.Id("element-reference-disposal-initialized-server")).Text);
+        var originalDocument = Browser.Exists(By.TagName("html"));
+
+        try
+        {
+            Browser.ExecuteJavaScript("window.elementReferenceDisposalTest.dropNextWebSocketRemoval();");
+            Browser.Click(By.Id("element-reference-disposal-navigation"));
+            Browser.Equal("Other", () => Browser.Exists(By.TagName("h1")).Text);
+            Browser.Equal(1L, () => Browser.ExecuteJavaScript<long>("return window.elementReferenceDisposalTest.droppedWebSocketRemovals"));
+            Assert.False(Browser.ExecuteJavaScript<bool>("return window.elementReferenceDisposalTest.referencesReleased()"));
+
+            Assert.True((bool)((IJavaScriptExecutor)Browser).ExecuteAsyncScript(
+                "const done = arguments[0]; Blazor._internal.forceCloseConnection().then(() => Blazor.reconnect()).then(done);"));
+            Browser.Equal("true", () => Browser.ExecuteJavaScript<string>(
+                "return sessionStorage.getItem('element-reference-disposal-pending-server')"));
+            Browser.ExecuteJavaScript(
+                "import('./_content/TestContentPackage/ElementReferenceDisposal.razor.js').then(module => module.releaseAllDisposals());");
+            Browser.True(() => Browser.ExecuteJavaScript<bool>("return window.elementReferenceDisposalTest.referencesReleased()"));
+            Assert.Equal(originalDocument, Browser.FindElement(By.TagName("html")));
+        }
+        finally
+        {
+            Browser.ExecuteJavaScript(
+                "import('./_content/TestContentPackage/ElementReferenceDisposal.razor.js').then(module => module.releaseAllDisposals());");
+        }
+    }
+
+    [Fact]
+    public void PausingCircuitReleasesReferencesFromPendingServerRemovals()
+    {
+        Navigate($"{ServerPathBase}/nav/element-reference-disposal?testServerOnly=true");
+        Browser.Equal("True", () => Browser.Exists(By.Id("element-reference-disposal-initialized-server")).Text);
+
+        try
+        {
+            Browser.Click(By.Id("element-reference-disposal-navigation"));
+            Browser.Equal("Other", () => Browser.Exists(By.TagName("h1")).Text);
+            Browser.True(() => Browser.ExecuteJavaScript<long>(
+                "return window.elementReferenceDisposalTest.appliedServerRootRemovals") > 0);
+            Browser.Equal("true", () => Browser.ExecuteJavaScript<string>(
+                "return sessionStorage.getItem('element-reference-disposal-pending-server')"));
+            Assert.False(Browser.ExecuteJavaScript<bool>("return window.elementReferenceDisposalTest.referencesReleased()"));
+
+            Assert.True((bool)((IJavaScriptExecutor)Browser).ExecuteAsyncScript(
+                "const done = arguments[0]; Blazor.pauseCircuit().then(done);"));
+            Browser.True(() => Browser.ExecuteJavaScript<bool>("return window.elementReferenceDisposalTest.referencesReleased()"));
+            Assert.Equal(1L, Browser.ExecuteJavaScript<long>("return window.elementReferenceDisposalTest.serverConnections"));
+        }
+        finally
+        {
+            Browser.ExecuteJavaScript(
+                "import('./_content/TestContentPackage/ElementReferenceDisposal.razor.js').then(module => module.releaseAllDisposals());");
+        }
+    }
+
+    [Fact]
     public void ReconnectedCircuitReplaysMissedRootDisposalCompletion()
     {
         Navigate($"{ServerPathBase}/nav/other");

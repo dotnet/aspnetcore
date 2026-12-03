@@ -61,7 +61,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _isFirstRender = true;
 
-  private _failedRootComponentRemovals = new Map<number, string>();
+  private _unacknowledgedRootComponentRemovals = new Map<number, { payload: string; originalConnection?: HubConnection }>();
 
   private _rootComponentRemovalRetryConnection?: HubConnection;
 
@@ -109,16 +109,25 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       applicationState = this._applicationState;
     }
 
-    const failedRemovals = this._failedRootComponentRemovals;
-    this._connection?.send('UpdateRootComponents', JSON.stringify(batch), applicationState).catch(error => {
+    const connection = this._connection;
+    const pendingRemovals = this._unacknowledgedRootComponentRemovals;
+    const removals = batch.operations.filter(operation => operation.type === 'remove');
+    if (removals.length > 0) {
+      pendingRemovals.set(batch.batchId, {
+        payload: JSON.stringify({ batchId: batch.batchId, operations: removals }),
+        originalConnection: connection,
+      });
+    }
+
+    connection?.send('UpdateRootComponents', JSON.stringify(batch), applicationState).catch(error => {
       this._logger.log(LogLevel.Debug, `Failed to send root component update '${batch.batchId}': ${error}`);
-      if (failedRemovals !== this._failedRootComponentRemovals || this.isDisposedOrDisposing() || this._renderingFailed) {
+      if (pendingRemovals !== this._unacknowledgedRootComponentRemovals || this.isDisposedOrDisposing() || this._renderingFailed) {
         return;
       }
 
-      const removals = batch.operations.filter(operation => operation.type === 'remove');
-      if (removals.length > 0) {
-        failedRemovals.set(batch.batchId, JSON.stringify({ batchId: batch.batchId, operations: removals }));
+      const removal = pendingRemovals.get(batch.batchId);
+      if (removal) {
+        removal.originalConnection = undefined;
         void this.retryRootComponentRemovals();
       }
     });
@@ -134,27 +143,38 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     try {
       while (!this.isDisposedOrDisposing() && !this._renderingFailed) {
         const connection = this._rootComponentRemovalRetryConnection;
-        const failedRemovals = this._failedRootComponentRemovals;
-        const next = failedRemovals.entries().next();
-        if (connection?.state !== HubConnectionState.Connected || next.done) {
+        if (connection?.state !== HubConnectionState.Connected) {
           break;
         }
 
-        const [batchId, removals] = next.value;
+        const pendingRemovals = this._unacknowledgedRootComponentRemovals;
+        let next;
+        for (const entry of pendingRemovals) {
+          // Don't retry a healthy send on its original connection unless it fails.
+          if (entry[1].originalConnection !== connection) {
+            next = entry;
+            break;
+          }
+        }
+        if (!next) {
+          break;
+        }
+
+        const [batchId, removals] = next;
         try {
           // Don't resend adds, parameter updates, or persisted state: the original POST may have reached the server.
-          await connection.send('RetryRootComponentRemovals', removals);
+          await connection.send('RetryRootComponentRemovals', removals.payload);
         } catch (error) {
           this._logger.log(LogLevel.Debug, `Failed to retry root component removals from update '${batchId}': ${error}`);
         }
 
         // A successful transport send does not mean the circuit processed the removal.
-        if (failedRemovals === this._failedRootComponentRemovals && failedRemovals.has(batchId)) {
+        if (pendingRemovals === this._unacknowledgedRootComponentRemovals && pendingRemovals.has(batchId)) {
           await new Promise<void>(resolve => {
             setTimeout(resolve, retryDelayMs);
           });
         }
-        retryDelayMs = failedRemovals.has(batchId) ? Math.min(retryDelayMs * 2, 5000) : 250;
+        retryDelayMs = pendingRemovals.has(batchId) ? Math.min(retryDelayMs * 2, 5000) : 250;
       }
     } finally {
       this._retryingRootComponentRemovals = false;
@@ -256,7 +276,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
     connection.on('JS.EndUpdateRootComponents', (batchId: number) => {
       if (connection === this._rootComponentRemovalRetryConnection) {
-        this._failedRootComponentRemovals.delete(batchId);
+        this._unacknowledgedRootComponentRemovals.delete(batchId);
       }
       this._componentManager.onAfterUpdateRootComponents?.(batchId);
     });
@@ -395,7 +415,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
         this._interopMethodsForReconnection = detachWebRendererInterop(WebRendererId.Server);
       }
       // The old circuit cannot complete these disposals, but live roots may still be resumed.
-      this._failedRootComponentRemovals = new Map();
+      this._unacknowledgedRootComponentRemovals = new Map();
       this._componentManager.onPendingRootComponentDisposalsAbandoned?.(WebRendererId.Server);
       return false;
     }
@@ -483,6 +503,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
     this._pausingState.reset();
     const pausingPromise = this._pausingState.currentProgress();
+    let paused = false;
 
     try {
       this._logger.log(LogLevel.Trace, 'Pausing the circuit...');
@@ -493,7 +514,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
       // Indicate to the server that we want to pause the circuit.
       // The server will initiate the pause on the circuit associated with the current connection.
-      const paused = await this._connection!.invoke<boolean>('PauseCircuit')!;
+      paused = await this._connection!.invoke<boolean>('PauseCircuit')!;
       this._pausingState.complete(paused);
     } catch (error) {
       this._logger.log(LogLevel.Error, `Failed to pause the circuit: ${error}`);
@@ -501,6 +522,12 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     }
 
     await this.disconnect();
+
+    if (paused) {
+      // The retired circuit can no longer finish these disposals over this connection.
+      this._unacknowledgedRootComponentRemovals = new Map();
+      this._componentManager.onPendingRootComponentDisposalsAbandoned?.(WebRendererId.Server);
+    }
 
     return pausingPromise;
   }
@@ -564,7 +591,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
         persistedCircuitState?.applicationState ?? '',
       );
       if (!newCircuitId) {
-        this._failedRootComponentRemovals = new Map();
+        this._unacknowledgedRootComponentRemovals = new Map();
         this._componentManager.onPendingRootComponentDisposalsAbandoned?.(WebRendererId.Server);
         this._resumingState.complete(false);
         return resumingPromise;
@@ -574,7 +601,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this._resumingState.complete(true);
 
       this._circuitId = newCircuitId;
-      this._failedRootComponentRemovals = new Map();
+      this._unacknowledgedRootComponentRemovals = new Map();
       this._rootComponentRemovalRetryConnection = this._connection;
       this._renderQueue = new RenderQueue(this._logger);
       for (const handler of this._options.circuitHandlers) {

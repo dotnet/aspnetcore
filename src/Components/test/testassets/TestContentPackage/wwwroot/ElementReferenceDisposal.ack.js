@@ -10,6 +10,7 @@ window.elementReferenceDisposalTest = {
   droppedDisposalCompletions: 0,
   failedServerRemovalRequests: 0,
   failedServerAddRequests: 0,
+  droppedWebSocketRemovals: 0,
   droppedServerRemovalRetryAcknowledgements: 0,
   acknowledgedServerRemovalRetries: 0,
   serverConnections: 0,
@@ -137,6 +138,20 @@ window.elementReferenceDisposalTest = {
   },
   referencesReleased() {
     return [...this.captures.values()].every(id => this.referenceIsMissing(id));
+  },
+  dropNextWebSocketRemoval() {
+    const send = WebSocket.prototype.send;
+    const test = this;
+    WebSocket.prototype.send = function (data) {
+      const message = typeof data === 'string' ? data : new TextDecoder().decode(data);
+      if (message.includes('UpdateRootComponents') && message.includes('"type":"remove"')) {
+        WebSocket.prototype.send = send;
+        test.droppedWebSocketRemovals++;
+        return;
+      }
+
+      send.call(this, data);
+    };
   },
 };
 
