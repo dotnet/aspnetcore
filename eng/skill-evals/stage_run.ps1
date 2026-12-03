@@ -115,7 +115,7 @@ function Find-ForbiddenEvalField {
     param($Node)
 
     if ($Node -is [System.Collections.IDictionary]) {
-        foreach ($environmentKey in 'environment', 'agent_environment') {
+        foreach ($environmentKey in 'environment', 'agent_environment', 'grading_environment') {
             $environmentBlock = $Node[$environmentKey]
             if ($environmentBlock -is [System.Collections.IDictionary]) {
                 if ($environmentBlock.Contains('commands')) {
@@ -126,7 +126,6 @@ function Find-ForbiddenEvalField {
                 }
             }
         }
-
         $executorBlock = $Node['executor']
         if ($executorBlock -is [System.Collections.IDictionary]) {
             $executorConfig = $executorBlock['config']
@@ -136,7 +135,7 @@ function Find-ForbiddenEvalField {
             }
         }
 
-        foreach ($value in $Node.Values) {
+        foreach ($value in $Node.PSBase.Values) {
             $found = Find-ForbiddenEvalField $value
             if ($found) {
                 return $found
@@ -242,8 +241,7 @@ try {
     }
 
     $skillTarget = Join-Path $destinationPath ".github/skills/$EvalName"
-    New-Item -ItemType Directory -Path (Split-Path $skillTarget -Parent) -Force |
-        Out-Null
+    New-Item -ItemType Directory -Path (Split-Path $skillTarget -Parent) -Force | Out-Null
     Copy-Item $candidateSkill $skillTarget -Recurse -Force
 
     $evalTargetRoot = Join-Path $destinationPath "eng/skill-evals/$EvalName"
