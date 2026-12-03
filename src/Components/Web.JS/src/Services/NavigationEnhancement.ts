@@ -221,7 +221,6 @@ function onDocumentSubmit(event: SubmitEvent) {
 
 export async function performEnhancedPageLoad(internalDestinationHref: string, interceptedLink: boolean, fetchOptions?: RequestInit, treatAsRedirectionFromMethod?: 'get' | 'post', changeUrl = true, suppressErrorIfSuperseded = false) {
   performingEnhancedPageLoad = true;
-  rootComponentActivationAllowed = false;
 
   // First, stop any preceding enhanced page load
   currentEnhancedNavigationAbortController?.abort();
@@ -352,6 +351,7 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
         // For HTML responses, regardless of the status code, display it
         const parsedHtml = new DOMParser().parseFromString(initialContent, 'text/html');
         navigationEnhancementCallbacks.beforeDomUpdate(parsedHtml);
+        rootComponentActivationAllowed = false;
         if (navigationEnhancementCallbacks.isDomPreservationDisabled()) {
           if (isGetRequest) {
             retryEnhancedNavAsFullPageLoad(internalDestinationHref, /* warn */ false);
@@ -386,6 +386,7 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
       }
     },
     (streamingElementMarkup) => {
+      rootComponentActivationAllowed = false;
       const fragment = document.createRange().createContextualFragment(streamingElementMarkup);
       while (fragment.firstChild) {
         document.body.appendChild(fragment.firstChild);
@@ -474,7 +475,7 @@ function handleEnhancedNavigationFailure(ex: unknown, internalDestinationHref: s
   if (currentEnhancedNavigationAbortController === abortController) {
     performingEnhancedPageLoad = false;
     try {
-      navigationEnhancementCallbacks.enhancedNavigationCompleted(false);
+      navigationEnhancementCallbacks.enhancedNavigationCompleted(rootComponentActivationAllowed);
     } catch {
       // A completion listener must not replace the original failure.
       throw ex;

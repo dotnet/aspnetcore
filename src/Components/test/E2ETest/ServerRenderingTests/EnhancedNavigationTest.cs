@@ -286,17 +286,7 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
                     window.truncatedPostFailure.errors++;
                     originalConsoleError(...args);
                 };
-                const form = document.createElement('form');
-                form.action = new URL('nav/truncated-post', document.baseURI);
-                form.method = 'post';
-                form.dataset.enhance = '';
-                const redirect = document.createElement('input');
-                redirect.name = 'redirectUrl';
-                redirect.value = arguments[0];
-                const submit = document.createElement('button');
-                submit.id = 'truncated-post-submit';
-                form.append(redirect, submit);
-                document.body.appendChild(form);
+                document.querySelector('#truncated-post-form [name="redirectUrl"]').value = arguments[0];
                 """, redirectUrl);
 
             Browser.Exists(By.Id("truncated-post-submit")).Click();
