@@ -154,7 +154,7 @@ was blocked. Run A used different inputs and is not a comparison baseline.
 
 ## Run known misses
 
-`case-37`, `case-38`, `case-40`, and `case-41` are tuning cases with five
+`case-37`, `case-38`, `case-40`, and `case-41` are tuning cases with six
 rubrics across four pinned PR revisions.
 They are not a population estimate or part of the quarterly fresh batch.
 `--full` excludes them. Select their IDs with `--runs 3` for 12 trials:
