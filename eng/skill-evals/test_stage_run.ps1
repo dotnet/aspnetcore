@@ -13,6 +13,7 @@ $destination = Join-Path $testRoot 'staged'
 $trustedMarker = 'TRUSTED_CONTROL_MARKER'
 $candidateControlMarker = 'CANDIDATE_CONTROL_CANARY_MUST_NOT_APPEAR'
 $candidateDataMarker = 'CANDIDATE_DATA_MARKER'
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 
 function Assert-True {
     param([bool]$Condition, [string]$Message)
@@ -39,6 +40,23 @@ function Assert-Throws {
     }
 }
 
+function Assert-Rejected {
+    param(
+        [scriptblock]$Action,
+        [string]$Scenario
+    )
+
+    $rejected = $false
+    try {
+        & $Action
+    } catch {
+        $rejected = $true
+    }
+    if (-not $rejected) {
+        throw "$Scenario was accepted."
+    }
+}
+
 function Write-ControlPlane {
     param(
         [string]$Root,
@@ -51,6 +69,17 @@ function Write-ControlPlane {
     Set-Content (Join-Path $evalRoot 'assert_results.ps1') $Marker
     Set-Content (Join-Path $evalRoot 'skills-vs-baseline.experiment.yaml') $Marker
     Set-Content (Join-Path $evalRoot 'skills-smoke.experiment.yaml') $Marker
+}
+
+foreach ($relativePath in @(
+    'eng/skill-evals/run.ps1'
+    'eng/skill-evals/assert_results.ps1'
+    'eng/skill-evals/skills-vs-baseline.experiment.yaml'
+    'eng/skill-evals/skills-smoke.experiment.yaml'
+)) {
+    Assert-True (Test-Path (Join-Path $repoRoot $relativePath) -PathType Leaf) (
+        "Real trusted control-plane file '$relativePath' is missing."
+    )
 }
 
 New-Item -ItemType Directory -Path $trustedRoot, $candidateRoot | Out-Null
@@ -221,6 +250,21 @@ stimuli:
             -Destination (Join-Path $testRoot 'restricted-agent-environment')
     } "forbidden 'agent_environment.commands' field"
 
+    New-RestrictedCandidate 'restricted-values-shadow' @'
+Values: []
+stimuli:
+  - agent_environment:
+      commands:
+        - candidate-command
+'@
+    Assert-Throws {
+        & $stageRun `
+            -TrustedRoot $trustedRoot `
+            -CandidateRoot $candidateRoot `
+            -EvalName restricted-values-shadow `
+            -Destination (Join-Path $testRoot 'restricted-values-shadow')
+    } "forbidden 'agent_environment.commands' field"
+
     New-RestrictedCandidate 'restricted-flow-mapping' @'
 stimuli:
   - environment: { commands: ["chmod +x .eval-gh/gh"] }
@@ -272,6 +316,29 @@ stimuli:
         -CandidateRoot $candidateRoot `
         -EvalName allowed-executor `
         -Destination (Join-Path $testRoot 'allowed-executor')
+
+    New-RestrictedCandidate 'allowed-generic-graders' @'
+grading_environment:
+  files:
+    - src: candidate-grader.py
+      dest: custom/grader.py
+stimuli:
+  - name: generic-case
+    graders:
+      - type: program
+        name: generic-program
+        config:
+          program: python
+          args:
+            - custom/grader.py
+          env:
+            GENERIC_MODE: flexible
+'@
+    & $stageRun `
+        -TrustedRoot $trustedRoot `
+        -CandidateRoot $candidateRoot `
+        -EvalName allowed-generic-graders `
+        -Destination (Join-Path $testRoot 'allowed-generic-graders')
 
     # A prompt mentioning "commands:"-looking lines is plain text, not YAML
     # mapping keys; staging must not misread it as a forbidden field.
