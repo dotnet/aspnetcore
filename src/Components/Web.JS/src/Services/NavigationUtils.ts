@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 import { WebRendererId } from '../Rendering/WebRendererId';
+import { runWithoutRetainedHeadStylesheets } from '../Rendering/HeadStylesheetTransition';
 
 let interactiveRouterRendererId: WebRendererId | undefined = undefined;
 let programmaticEnhancedNavigationHandler: typeof performProgrammaticEnhancedNavigation | undefined;
@@ -73,11 +74,14 @@ export function performScrollToElementOnTheSamePage(absoluteHref : string): void
   }
 
   const identifier = absoluteHref.substring(hashIndex + 1);
-  scrollToElement(identifier);
+  document.getElementById(identifier)?.scrollIntoView();
 }
 
 export function scrollToElement(identifier: string): void {
-  document.getElementById(identifier)?.scrollIntoView();
+  const element = document.getElementById(identifier);
+  if (element) {
+    runWithoutRetainedHeadStylesheets(() => element.scrollIntoView());
+  }
 }
 
 export function attachEnhancedNavigationListener(listener: typeof enhancedNavigationListener) {
