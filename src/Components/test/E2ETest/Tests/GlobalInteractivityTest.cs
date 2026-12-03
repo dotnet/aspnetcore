@@ -21,6 +21,47 @@ public class GlobalInteractivityTest(
     : ServerTestBase<BasicTestAppServerSiteFixture<RazorComponentEndpointsStartup<GlobalInteractivityApp>>>(browserFixture, serverFixture, output)
 {
 
+    [Fact]
+    public void NavigationLock_IsRemovedAfterNavigatingAwayFromResumedCircuit()
+    {
+        Navigate("/subdir/globally-interactive/navigation-lock/true");
+        Browser.Equal("interactive server", () => Browser.Exists(By.Id("execution-mode")).Text);
+        Browser.Click(By.Id("navigation-lock-increment"));
+        Browser.Equal("1", () => Browser.Exists(By.Id("navigation-lock-count")).Text);
+
+        var javascript = (IJavaScriptExecutor)Browser;
+        bool IsNavigationPromptEnabled() => (bool)javascript.ExecuteScript("""
+            const event = new Event('beforeunload', { cancelable: true });
+            window.dispatchEvent(event);
+            return event.defaultPrevented;
+            """);
+
+        Browser.True(IsNavigationPromptEnabled);
+        var originalInstance = Browser.Exists(By.Id("navigation-lock-instance")).Text;
+
+        Assert.Equal(true, javascript.ExecuteAsyncScript("""
+            const callback = arguments[0];
+            Blazor.pauseCircuit().then(callback, error => callback(error.toString()));
+            """));
+        Assert.Equal(true, javascript.ExecuteAsyncScript("""
+            const callback = arguments[0];
+            Blazor.resumeCircuit().then(callback, error => callback(error.toString()));
+            """));
+
+        Browser.True(() => Browser.Exists(By.Id("navigation-lock-instance")).Text != originalInstance);
+        Browser.Equal("interactive server", () => Browser.Exists(By.Id("execution-mode")).Text);
+        Browser.Equal("0", () => Browser.Exists(By.Id("navigation-lock-count")).Text);
+        Browser.Click(By.Id("navigation-lock-increment"));
+        Browser.Equal("1", () => Browser.Exists(By.Id("navigation-lock-count")).Text);
+        Browser.True(IsNavigationPromptEnabled);
+
+        Browser.Click(By.Id("navigation-lock-leave"));
+        Browser.Equal("False", () => Browser.Exists(By.Id("navigation-lock-enabled")).Text);
+        Browser.Click(By.Id("navigation-lock-increment"));
+        Browser.Equal("2", () => Browser.Exists(By.Id("navigation-lock-count")).Text);
+        Browser.False(IsNavigationPromptEnabled);
+    }
+
     [Theory]
     [InlineData("server", false)]
     [InlineData("webassembly", false)]

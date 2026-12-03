@@ -1,0 +1,24 @@
+@page "/globally-interactive/navigation-lock/{LockEnabled:bool}"
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Components.Web
+
+<ShowExecutionMode />
+
+@if (LockEnabled)
+{
+    <NavigationLock ConfirmExternalNavigation="true" />
+}
+
+<p id="navigation-lock-enabled">@LockEnabled</p>
+<p id="navigation-lock-instance">@instanceId</p>
+<p id="navigation-lock-count">@count</p>
+<button id="navigation-lock-increment" @onclick="() => count++">Increment</button>
+<a id="navigation-lock-leave" href="globally-interactive/navigation-lock/false">Leave the locked page</a>
+
+@code {
+    private readonly string instanceId = Guid.NewGuid().ToString("N");
+    private int count;
+
+    [Parameter]
+    public bool LockEnabled { get; set; }
+}
