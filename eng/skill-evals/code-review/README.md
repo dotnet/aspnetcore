@@ -56,8 +56,9 @@ Before the CLI starts, hosted `/review` restores `.github` and the root
 The eval measures candidate guidance from the harness checkout's
 committed `HEAD`, without changing the historical review diff.
 Each reviewer session starts in a separate, Git-less directory with candidate
-`.github`, `.agents`, `AGENTS.md` files, and docs referenced by review
-instructions. The manifest in `plan.json` records each staged file's SHA-256
+`.github`, `.agents`, `AGENTS.md` files, docs referenced by review
+instructions, and linked Markdown guidance under `src/`. The manifest in
+`plan.json` records each staged file's SHA-256
 and is part of the review profile hash. Uncommitted guidance is not measured.
 The session checks its instruction sources before sending any prompt. A
 repo-root `CLAUDE.md` in an archived PR can otherwise load even with config

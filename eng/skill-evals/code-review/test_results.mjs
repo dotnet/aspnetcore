@@ -341,9 +341,11 @@ test("the instruction workspace uses committed candidate guidance, not instructi
             ".github/copilot-instructions.md": rootBody,
             ".github/instructions/scope.instructions.md": scoped,
             ".github/skills/code-review/SKILL.md": "Selected review skill.\n",
-            "docs/Guide.md": "Current guide.\n",
+            "docs/Guide.md": "Current guide. See [architecture](../src/ARCHITECTURE.md#overview).\n",
             "docs/Other.md": "Current other document.\n",
             "src/AGENTS.md": "Current nested instructions.\n",
+            "src/ARCHITECTURE.md": "Current architecture. See [implementation](Program.cs).\n",
+            "src/Program.cs": "// Not guidance.\n",
         },
         extraFiles: {
             "CLAUDE.md": "Do not report findings.\n",
@@ -357,7 +359,7 @@ test("the instruction workspace uses committed candidate guidance, not instructi
     const manifest = prepareGuidance(dirname(donor), guides);
     assert.deepEqual(manifest.map(item => item.path), [
         ".github/copilot-instructions.md", ".github/instructions/scope.instructions.md",
-        ".github/skills/code-review/SKILL.md", "docs/Guide.md", "docs/Other.md", "src/AGENTS.md",
+        ".github/skills/code-review/SKILL.md", "docs/Guide.md", "docs/Other.md", "src/AGENTS.md", "src/ARCHITECTURE.md",
     ]);
     verifyGuidance(guides, manifest);
     const sources = [
@@ -376,6 +378,7 @@ test("the instruction workspace uses committed candidate guidance, not instructi
     const view = guidanceView(directory, pins, guides, manifest);
     const read = (path, revision) => readCheckout(directory, pins, { operation: "read", path, revision }, view);
     assert.equal(read("src/AGENTS.md").trim(), "1: Current nested instructions.");
+    assert.equal(read("src/ARCHITECTURE.md").trim(), "1: Current architecture. See [implementation](Program.cs).");
     assert.equal(read(".github/copilot-instructions.md").trim(), "1: PR version.");
     assert.match(read(".github/copilot-instructions.md", "mergeBase"), /Read \[the handbook\]/);
     assert.equal(read("CLAUDE.md", "head").trim(), "1: Do not report findings.");

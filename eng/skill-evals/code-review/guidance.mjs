@@ -10,13 +10,16 @@ const scopedInstruction = path => /^\.github\/instructions\/(?:[^/]+\/)*[^/]+\.i
 const nestedAgents = path => path.endsWith("/AGENTS.md");
 const reviewSkill = ".github/skills/code-review/SKILL.md";
 
-function documentationReferences(path, content) {
+const sourceDocumentation = path => path.startsWith("src/") && path.endsWith(".md");
+
+function documentationReferences(path, content, includeDocs) {
     const targets = [
         ...[...content.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)].map(([, target]) =>
             posix.normalize(posix.join(posix.dirname(path), target.split(/[?#]/)[0]))),
         ...[...content.matchAll(/`(docs\/[^`]+)`/g)].map(([, target]) => target.split(/[?#]/)[0]),
     ];
-    return targets.filter(target => target.startsWith("docs/") && !target.includes("*"));
+    return targets.filter(target => !target.includes("*") &&
+        (sourceDocumentation(target) || (includeDocs && target.startsWith("docs/"))));
 }
 
 export function prepareGuidance(repo, directory) {
@@ -39,9 +42,10 @@ export function prepareGuidance(repo, directory) {
         path.startsWith(".agents/") || path.startsWith(".github/") || path === "AGENTS.md" || nestedAgents(path)));
     paths.delete(".github/mcp.json");
     for (const path of paths) {
-        if (rootInstructions.has(path) || scopedInstruction(path) || nestedAgents(path) || path === reviewSkill ||
-            (path.startsWith(".agents/") && path.endsWith(".md"))) {
-            for (const target of documentationReferences(path, read(path).toString("utf8"))) {
+        const isInstruction = rootInstructions.has(path) || scopedInstruction(path) || nestedAgents(path) || path === reviewSkill ||
+            (path.startsWith(".agents/") && path.endsWith(".md"));
+        if (isInstruction || (path.startsWith("docs/") && path.endsWith(".md")) || sourceDocumentation(path)) {
+            for (const target of documentationReferences(path, read(path).toString("utf8"), isInstruction)) {
                 paths.add(target);
             }
         }
