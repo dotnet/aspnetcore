@@ -50,6 +50,7 @@ checkout pinned to the PR head and compare the pinned
 merge base to that head. The eval loads the trusted review skill explicitly and
 uses a read-only Git tool instead of unrestricted shell access. It does not
 read PR descriptions or feedback, call subagents, or publish to GitHub.
+The caller's `<existing-feedback>` block stays empty until re-review cases supply feedback.
 Before the CLI starts, hosted `/review` restores `.github` and the root
 `AGENTS.md` from the base snapshot or removes them if absent from the base.
 The eval does not stage that snapshot: it disables automatic custom

@@ -11,4 +11,8 @@ A candidate with insufficient evidence is unresolved, not a finding. Omit candid
 
 If the caller provides earlier feedback, do not repeat it as a new finding. Describe any feedback coverage neutrally: deduplication is not endorsement or a grade of a previous review.
 
-Use the caller's output format when specified. Otherwise, report in prose: give each finding's location, mechanism, effect, and suggested fix or clarifying question. If the review completed without findings, say so. Briefly note material evidence limits, including what evidence is missing for any unresolved concern you mention.
+Use the caller's output format when specified. Otherwise, report in prose:
+
+- Give each finding's location, mechanism, effect, and suggested fix or clarifying question.
+- Say so if the review completed without findings.
+- Briefly note material evidence limits, including what evidence is missing for any unresolved concern you mention.

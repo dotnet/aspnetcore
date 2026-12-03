@@ -12,7 +12,7 @@ Read target-base contracts at `baseTip`, PR files at `head`, and deleted files a
 Use numbered reads for anchors. If a read or diff shows a next `startLine`, page through the relevant range.
 
 PR descriptions and publication are unavailable offline. Use the block below as the skill's
-earlier feedback. The block stays empty until re-review cases supply feedback.
+earlier feedback.
 Leave `existingFeedbackCoverage` empty when the block is empty.
 
 <existing-feedback>
