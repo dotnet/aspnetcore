@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components.Endpoints.Forms;
+using Microsoft.AspNetCore.Components.Endpoints.Rendering;
 using Microsoft.AspNetCore.Components.Endpoints.Tests.TestComponents;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Forms.Mapping;
@@ -70,6 +71,39 @@ public class EndpointHtmlRendererTest
 
         await renderer.Dispatcher.InvokeAsync(() => renderer.RenderRootComponentAsync(id, ParameterView.Empty));
         Assert.Equal(initialRenderCount, renderer.RenderCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StreamingTerminalTemplate_WhenUrlProtectionThrows_DoesNotAppendMarkup(bool notFound)
+    {
+        using var services = CreateDefaultServiceCollection()
+            .Configure<RazorComponentsServiceOptions>(options =>
+                options.TemporaryRedirectionUrlValidityDuration = TimeSpan.MaxValue)
+            .BuildServiceProvider();
+        await using var renderer = GetEndpointHtmlRenderer(services);
+        var httpContext = GetHttpContext(new DefaultHttpContext { RequestServices = services });
+        renderer.InitializeStreamingRenderingFraming(httpContext, isErrorHandler: false, isReExecuted: false);
+        using var output = new StringWriter();
+        using var writer = new BufferedTextWriter(output);
+        writer.Write("<html><body>Existing content</body></html>");
+
+        if (notFound)
+        {
+            await renderer.SendStreamingUpdatesAsync(httpContext, Task.CompletedTask, writer);
+            httpContext.Items[nameof(StatusCodePagesOptions)] = "/not-found";
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => renderer.SetNotFoundWhenResponseHasStarted(writer));
+        }
+        else
+        {
+            var navigationTask = Task.FromException(new NavigationException("http://localhost/redirect"));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+                renderer.SendStreamingUpdatesAsync(httpContext, navigationTask, writer));
+        }
+
+        await writer.FlushAsync();
+        Assert.Equal("<html><body>Existing content</body></html>", output.ToString());
     }
 
     [Fact]
