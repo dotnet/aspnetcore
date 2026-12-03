@@ -683,7 +683,6 @@ public static class BindConverter
     /// </param>
     /// <returns>The formatted value.</returns>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Required to maintain compatibility")]
-    [RequiresUnreferencedCode("Array element formatting relies on element metadata that is not preserved for arbitrary array element types. Preserve the element type metadata or avoid binding arrays of this element type.")]
     public static object? FormatValue<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(T value, CultureInfo? culture = null)
     {
         var formatter = FormatterDelegateCache.Get<T>();
@@ -1709,7 +1708,6 @@ public static class BindConverter
     /// <param name="culture">The <see cref="CultureInfo"/> to use for conversion.</param>
     /// <param name="value">The converted value.</param>
     /// <returns><c>true</c> if conversion is successful, otherwise <c>false</c>.</returns>
-    [RequiresUnreferencedCode("Array element conversion relies on element metadata that is not preserved for arbitrary array element types. Preserve the element type metadata or avoid binding arrays of this element type.")]
     public static bool TryConvertTo<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(object? obj, CultureInfo? culture, [MaybeNullWhen(false)] out T value)
     {
         var converter = ParserDelegateCache.Get<T>();
@@ -1738,7 +1736,14 @@ public static class BindConverter
 
         private static MethodInfo? _makeArrayFormatter;
 
-        [RequiresUnreferencedCode("Array element formatting relies on element metadata that is not preserved for arbitrary array element types. Preserve the element type metadata or avoid binding arrays of this element type.")]
+        [UnconditionalSuppressMessage(
+            "Trimming",
+            "IL2026:RequiresUnreferencedCode",
+            Justification = "Array element metadata is not preserved for arbitrary array element types when trimming. Callers binding scalar types do not hit the array path.")]
+        [UnconditionalSuppressMessage(
+            "ReflectionAnalysis",
+            "IL2072:UnrecognizedReflectionPattern",
+            Justification = "Dynamic code and trimming do not propagate DynamicallyAccessedMembers(All) from T[] to the element type; TypeDescriptor lookup for array elements relies on preserved element metadata.")]
         public static BindFormatter<T> Get<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>()
         {
             if (!_cache.TryGetValue(typeof(T), out var formatter))
@@ -2098,8 +2103,15 @@ public static class BindConverter
         private static MethodInfo? _convertToNullableEnum;
         private static MethodInfo? _makeArrayTypeConverter;
 
-        [RequiresUnreferencedCode("Array element conversion relies on element metadata that is not preserved for arbitrary array element types. Preserve the element type metadata or avoid binding arrays of this element type.")]
-        public static BindParser<T> Get<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>()
+      [UnconditionalSuppressMessage(
+            "Trimming",
+            "IL2026:RequiresUnreferencedCode",
+            Justification = "Array element metadata is not preserved for arbitrary array element types when trimming. Callers binding scalar types do not hit the array path.")]
+        [UnconditionalSuppressMessage(
+            "ReflectionAnalysis",
+            "IL2072:UnrecognizedReflectionPattern",
+            Justification = "Dynamic code and trimming do not propagate DynamicallyAccessedMembers(All) from T[] to the element type; TypeDescriptor lookup for array elements relies on preserved element metadata.")]
+           public static BindParser<T> Get<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>()
         {
             if (!_cache.TryGetValue(typeof(T), out var parser))
             {

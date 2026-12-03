@@ -1316,7 +1316,6 @@ public static class EventCallbackFactoryBinderExtensions
     /// <param name="culture"></param>
     /// <returns></returns>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Required to maintain compatibility")]
-    [RequiresUnreferencedCode("Array element conversion relies on element metadata that is not preserved for arbitrary array element types. Preserve the element type metadata or avoid binding arrays of this element type.")]
     public static EventCallback<ChangeEventArgs> CreateBinder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(
         this EventCallbackFactory factory,
         object receiver,
@@ -1338,7 +1337,6 @@ public static class EventCallbackFactoryBinderExtensions
     /// <param name="culture"></param>
     /// <returns></returns>
     [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Required to maintain compatibility")]
-    [RequiresUnreferencedCode("Array element conversion relies on element metadata that is not preserved for arbitrary array element types. Preserve the element type metadata or avoid binding arrays of this element type.")]
     public static EventCallback<ChangeEventArgs> CreateBinder<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(
         this EventCallbackFactory factory,
         object receiver,

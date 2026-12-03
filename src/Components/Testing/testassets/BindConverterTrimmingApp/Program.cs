@@ -31,6 +31,8 @@ public static class P
     static bool Parse<[System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.All)] T>(object? o, out T v) => BindConverter.TryConvertTo<T>(o, CultureInfo.InvariantCulture, out v!);
     public static int Main()
     {
+        Check("int ok", Parse<int>("42", out var i) && i == 42);
+        Check("fmt int", (string?)BindConverter.FormatValue(42, CultureInfo.InvariantCulture) == "42");
         Check("int[] ok", Parse<int[]>(new[] { "1", "2" }, out var ia) && ia.SequenceEqual(new[] { 1, 2 }));
         Check("int[] bad", !Parse<int[]>(new[] { "1", "x" }, out _));
         Check("Color[] ok", Parse<Color[]>(new[] { "Red", "Green" }, out var ca) && ca.SequenceEqual(new[] { Color.Red, Color.Green }));
