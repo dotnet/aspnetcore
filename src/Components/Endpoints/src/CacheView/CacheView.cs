@@ -18,6 +18,7 @@ namespace Microsoft.AspNetCore.Components;
 public sealed class CacheView : IComponent, IDisposable
 {
     private RenderHandle _renderHandle;
+    private long _parameterUpdateVersion;
 
     /// <summary>
     /// Gets or sets the content to be cached.
@@ -118,6 +119,8 @@ public sealed class CacheView : IComponent, IDisposable
     // for this render; the renderer reads it to drive capture.
     internal CacheViewRenderState? RenderState { get; private set; }
 
+    internal CacheViewRenderState? PreparationState { get; set; }
+
     /// <inheritdoc/>
     void IComponent.Attach(RenderHandle renderHandle)
     {
@@ -127,12 +130,19 @@ public sealed class CacheView : IComponent, IDisposable
     /// <inheritdoc/>
     async Task IComponent.SetParametersAsync(ParameterView parameters)
     {
+        var parameterUpdateVersion = ++_parameterUpdateVersion;
         parameters.SetParameterProperties(this);
 
-        RenderState = HttpContext is { } httpContext && CacheService is { } cacheService
+        var state = HttpContext is { } httpContext && CacheService is { } cacheService
             ? await cacheService.PrepareAsync(this, httpContext)
             : null;
 
+        if (parameterUpdateVersion != _parameterUpdateVersion)
+        {
+            return;
+        }
+
+        RenderState = state;
         _renderHandle.Render(BuildRenderTree);
     }
 
@@ -145,6 +155,14 @@ public sealed class CacheView : IComponent, IDisposable
     /// <inheritdoc/>
     public void Dispose()
     {
+        _parameterUpdateVersion++;
+        var preparationState = PreparationState;
+        PreparationState = null;
+        if (preparationState is not null && !ReferenceEquals(preparationState, RenderState))
+        {
+            CacheService?.OnCacheViewDisposed(preparationState);
+        }
+
         if (RenderState is { } state)
         {
             CacheService?.OnCacheViewDisposed(state);

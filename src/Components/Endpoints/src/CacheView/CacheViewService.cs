@@ -83,30 +83,26 @@ internal sealed partial class CacheViewService : IDisposable
 
     public async Task<CacheViewRenderState?> PrepareAsync(CacheView cacheView, HttpContext httpContext)
     {
+        var previousState = cacheView.PreparationState ?? cacheView.RenderState;
         // Rendering inside a streaming render context is not supported yet.
         if (!cacheView.Enabled || !IsCacheableRequestMethod(httpContext.Request.Method) || cacheView.IsInStreamingContext)
         {
+            cacheView.PreparationState = null;
+            if (previousState is not null)
+            {
+                AbandonCapture(previousState, httpContext);
+            }
+
             return null;
         }
 
         var key = CacheViewKeyResolver.ComputeKey(cacheView, httpContext);
         var resolutions = GetInFlightResolutions(httpContext);
-        if (cacheView.RenderState is { } previousState && previousState.Key != key)
+        if (previousState is not null && previousState.Key != key)
         {
-            var abandonedCapture = previousState.PendingStoreTask;
             // The previous key will no longer reach EndCapture when this state is replaced.
-            OnCacheViewDisposed(previousState);
-            if (abandonedCapture is not null)
-            {
-                var previousResolution = resolutions[previousState.Key];
-                resolutions[previousState.Key] = (previousResolution.Owner, previousResolution.Task, abandonedCapture);
-            }
+            AbandonCapture(previousState, httpContext);
         }
-
-        var state = new CacheViewRenderState(key, GetVaryBy(cacheView))
-        {
-            Content = cacheView.ChildContent,
-        };
 
         if (resolutions.TryGetValue(key, out var existing))
         {
@@ -118,35 +114,92 @@ internal sealed partial class CacheViewService : IDisposable
                     $"Set a unique {nameof(CacheView.CacheKey)} on each CacheView so every CacheView on the page has a distinct cache key.");
             }
 
-            if (cacheView.RenderState is { CaptureCompletion: not null } pendingCapture && pendingCapture.Key == key)
+            if (previousState is { PreparationTask: { IsCompleted: false } preparationTask } preparingState && preparingState.Key == key)
+            {
+                if (!preparingState.IsCacheHit)
+                {
+                    preparingState.Content = cacheView.ChildContent;
+                }
+
+                await preparationTask;
+                return preparingState;
+            }
+
+            if (previousState is { CaptureCompletion: not null } pendingCapture && pendingCapture.Key == key)
             {
                 // The creator's capture must survive re-renders until HTML is emitted.
                 pendingCapture.Content = cacheView.ChildContent;
                 return pendingCapture;
             }
-
-            if (existing.AbandonedCapture is null)
-            {
-                await ApplyDuplicateResolutionAsync(state, key, existing.Task);
-                return state;
-            }
-
-            try
-            {
-                // The old store operation must release its key before this component can refill it.
-                await existing.AbandonedCapture.WaitAsync(httpContext.RequestAborted);
-            }
-            catch (OperationCanceledException) when (!httpContext.RequestAborted.IsCancellationRequested)
-            {
-                // Cancellation is expected for an abandoned capture, but not for this request.
-            }
         }
 
-        var resolution = new TaskCompletionSource<SerializedRenderFragment?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        resolutions[key] = (cacheView, resolution.Task, null);
-
-        await ResolveOrBeginCreateAsync(cacheView, state, resolution, httpContext.RequestAborted);
+        var state = new CacheViewRenderState(key, GetVaryBy(cacheView))
+        {
+            Content = cacheView.ChildContent,
+        };
+        cacheView.PreparationState = state;
+        state.PreparationTask = PrepareStateAsync(cacheView, state, existing.Task, existing.AbandonedCapture, httpContext);
+        await state.PreparationTask;
         return state;
+    }
+
+    private async Task PrepareStateAsync(
+        CacheView cacheView,
+        CacheViewRenderState state,
+        Task<SerializedRenderFragment?>? existingResolution,
+        Task? abandonedCapture,
+        HttpContext httpContext)
+    {
+        try
+        {
+            if (existingResolution is not null)
+            {
+                if (abandonedCapture is null)
+                {
+                    await ApplyDuplicateResolutionAsync(state, state.Key, existingResolution);
+                    return;
+                }
+
+                try
+                {
+                    // The old store operation must release its key before this component can refill it.
+                    await abandonedCapture.WaitAsync(httpContext.RequestAborted);
+                }
+                catch (OperationCanceledException) when (!httpContext.RequestAborted.IsCancellationRequested)
+                {
+                    // Cancellation is expected for an abandoned capture, but not for this request.
+                }
+            }
+
+            if (!ReferenceEquals(cacheView.PreparationState, state))
+            {
+                return;
+            }
+
+            var resolution = new TaskCompletionSource<SerializedRenderFragment?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            GetInFlightResolutions(httpContext)[state.Key] = (cacheView, resolution.Task, null);
+
+            await ResolveOrBeginCreateAsync(cacheView, state, resolution, httpContext.RequestAborted);
+        }
+        finally
+        {
+            if (!ReferenceEquals(cacheView.PreparationState, state))
+            {
+                OnCacheViewDisposed(state);
+            }
+        }
+    }
+
+    private void AbandonCapture(CacheViewRenderState state, HttpContext httpContext)
+    {
+        var abandonedCapture = state.PendingStoreTask;
+        OnCacheViewDisposed(state);
+        if (abandonedCapture is not null)
+        {
+            var resolutions = GetInFlightResolutions(httpContext);
+            var previousResolution = resolutions[state.Key];
+            resolutions[state.Key] = (previousResolution.Owner, previousResolution.Task, abandonedCapture);
+        }
     }
 
     public static void ThrowIfNestedInsideCapturingCacheView(TextWriter output)
