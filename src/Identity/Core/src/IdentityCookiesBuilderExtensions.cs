@@ -162,78 +162,59 @@ public static class IdentityCookieAuthenticationBuilderExtensions
     /// <returns>The <see cref="OptionsBuilder{TOptions}"/> which can be used to configure the cookie authentication.</returns>
     internal static OptionsBuilder<CookieAuthenticationOptions> AddPasskeyCookie(this AuthenticationBuilder builder)
     {
-        builder.AddCookie(IdentityConstants.PasskeyScheme, o =>
+        builder.AddCookie(IdentityConstants.PasskeyScheme);
+
+        // Inherit before any direct passkey configuration registered before Identity, while staying after earlier ConfigureAll defaults.
+        var passkeyConfigureDescriptor = ServiceDescriptor.Singleton<IConfigureOptions<CookieAuthenticationOptions>>(
+            services => new PasskeyCookieConfigureOptions(services));
+        var insertIndex = -1;
+        for (var i = 0; i < builder.Services.Count; i++)
         {
-            o.Events = new CookieAuthenticationEvents
+            var descriptor = builder.Services[i];
+            if (descriptor.ServiceType == typeof(IConfigureOptions<CookieAuthenticationOptions>) &&
+                descriptor.ImplementationInstance is ConfigureNamedOptions<CookieAuthenticationOptions> named &&
+                named.Name == IdentityConstants.PasskeyScheme)
             {
-                OnRedirectToReturnUrl = _ => Task.CompletedTask
-            };
-        });
+                insertIndex = i;
+                break;
+            }
+        }
+        if (insertIndex >= 0)
+        {
+            builder.Services.Insert(insertIndex, passkeyConfigureDescriptor);
+        }
+        else
+        {
+            builder.Services.Add(passkeyConfigureDescriptor);
+        }
 
-        // Inherit before any direct or shared passkey configuration, including registrations made before Identity.
-        return builder.Services.AddOptions<CookieAuthenticationOptions>(IdentityConstants.PasskeyScheme)
-            .Configure<IServiceProvider>((options, services) =>
-            {
-                var twoFactor = CreateTwoFactorOptions(services);
-
-                options.ExpireTimeSpan = twoFactor.ExpireTimeSpan;
-                options.SlidingExpiration = twoFactor.SlidingExpiration;
-                options.TimeProvider ??= twoFactor.TimeProvider;
-                options.DataProtectionProvider ??= twoFactor.DataProtectionProvider;
-                options.SessionStore ??= twoFactor.SessionStore;
-                options.CookieManager ??= twoFactor.CookieManager;
-
-                options.Cookie = new PasskeyCookieBuilder(twoFactor.Cookie);
-                options.Cookie.Name = twoFactor.Cookie.Name == IdentityConstants.TwoFactorUserIdScheme
-                    ? IdentityConstants.PasskeyScheme
-                    : twoFactor.Cookie.Name + ".Passkey";
-
-                options.Cookie.Path = twoFactor.Cookie.Path;
-                options.Cookie.Domain = twoFactor.Cookie.Domain;
-                options.Cookie.HttpOnly = twoFactor.Cookie.HttpOnly;
-                options.Cookie.SameSite = twoFactor.Cookie.SameSite;
-                options.Cookie.SecurePolicy = twoFactor.Cookie.SecurePolicy;
-                options.Cookie.IsEssential = twoFactor.Cookie.IsEssential;
-                options.Cookie.MaxAge = twoFactor.Cookie.MaxAge;
-                options.Cookie.Expiration = twoFactor.Cookie.Expiration;
-
-                options.Cookie.Extensions.Clear();
-                foreach (var extension in twoFactor.Cookie.Extensions)
-                {
-                    options.Cookie.Extensions.Add(extension);
-                }
-            });
+        return new OptionsBuilder<CookieAuthenticationOptions>(builder.Services, IdentityConstants.PasskeyScheme);
     }
-    // Replays only the two-factor scheme's named configuration, seeded from the current passkey options
-    // so earlier shared ConfigureAll defaults are visible without re-running shared callbacks twice.
-    private static CookieAuthenticationOptions CreateTwoFactorOptions(IServiceProvider services, CookieAuthenticationOptions passkeyOptions)
+
+    // Replays the two-factor scheme's configuration, skipping shared ConfigureAll callbacks registered
+    // after passkey inheritance and all shared PostConfigureAll callbacks so they run only once on passkey options.
+    private static CookieAuthenticationOptions CreateTwoFactorOptions(
+        IServiceProvider services,
+        IConfigureOptions<CookieAuthenticationOptions> passkeyConfigure)
     {
         var name = IdentityConstants.TwoFactorUserIdScheme;
-        var options = new CookieAuthenticationOptions
-        {
-            ExpireTimeSpan = passkeyOptions.ExpireTimeSpan,
-            SlidingExpiration = passkeyOptions.SlidingExpiration,
-            TimeProvider = passkeyOptions.TimeProvider,
-            DataProtectionProvider = passkeyOptions.DataProtectionProvider,
-            SessionStore = passkeyOptions.SessionStore,
-            CookieManager = passkeyOptions.CookieManager,
-        };
-        options.Cookie.Path = passkeyOptions.Cookie.Path;
-        options.Cookie.Domain = passkeyOptions.Cookie.Domain;
-        options.Cookie.HttpOnly = passkeyOptions.Cookie.HttpOnly;
-        options.Cookie.SameSite = passkeyOptions.Cookie.SameSite;
-        options.Cookie.SecurePolicy = passkeyOptions.Cookie.SecurePolicy;
-        options.Cookie.IsEssential = passkeyOptions.Cookie.IsEssential;
-        options.Cookie.MaxAge = passkeyOptions.Cookie.MaxAge;
-        options.Cookie.Expiration = passkeyOptions.Cookie.Expiration;
-        foreach (var extension in passkeyOptions.Cookie.Extensions)
-        {
-            options.Cookie.Extensions.Add(extension);
-        }
+        var options = new CookieAuthenticationOptions();
+        var seenPasskeyConfigure = false;
         foreach (var configure in services.GetServices<IConfigureOptions<CookieAuthenticationOptions>>())
         {
+            if (ReferenceEquals(configure, passkeyConfigure))
+            {
+                seenPasskeyConfigure = true;
+                continue;
+            }
+
             if (configure is IConfigureNamedOptions<CookieAuthenticationOptions> named)
             {
+                if (seenPasskeyConfigure && configure is ConfigureNamedOptions<CookieAuthenticationOptions> { Name: null })
+                {
+                    continue;
+                }
+
                 named.Configure(name, options);
             }
         }
@@ -241,12 +222,58 @@ public static class IdentityCookieAuthenticationBuilderExtensions
         {
             if (postConfigure is PostConfigureCookieAuthenticationOptions ||
                 postConfigure is PostConfigureOptions<CookieAuthenticationOptions> configured &&
-                (configured.Name == null || configured.Name == name))
+                configured.Name == name)
             {
                 postConfigure.PostConfigure(name, options);
             }
         }
         return options;
+    }
+
+    private sealed class PasskeyCookieConfigureOptions(IServiceProvider services) : IConfigureNamedOptions<CookieAuthenticationOptions>
+    {
+        public void Configure(string? name, CookieAuthenticationOptions options)
+        {
+            if (name != IdentityConstants.PasskeyScheme)
+            {
+                return;
+            }
+
+            var twoFactor = CreateTwoFactorOptions(services, this);
+
+            options.Events = new CookieAuthenticationEvents
+            {
+                OnRedirectToReturnUrl = _ => Task.CompletedTask
+            };
+            options.ExpireTimeSpan = twoFactor.ExpireTimeSpan;
+            options.SlidingExpiration = twoFactor.SlidingExpiration;
+            options.TimeProvider = twoFactor.TimeProvider;
+            options.DataProtectionProvider = twoFactor.DataProtectionProvider;
+            options.SessionStore = twoFactor.SessionStore;
+            options.CookieManager = twoFactor.CookieManager;
+
+            options.Cookie = new PasskeyCookieBuilder(twoFactor.Cookie);
+            options.Cookie.Name = twoFactor.Cookie.Name == IdentityConstants.TwoFactorUserIdScheme
+                ? IdentityConstants.PasskeyScheme
+                : twoFactor.Cookie.Name + ".Passkey";
+
+            options.Cookie.Path = twoFactor.Cookie.Path;
+            options.Cookie.Domain = twoFactor.Cookie.Domain;
+            options.Cookie.HttpOnly = twoFactor.Cookie.HttpOnly;
+            options.Cookie.SameSite = twoFactor.Cookie.SameSite;
+            options.Cookie.SecurePolicy = twoFactor.Cookie.SecurePolicy;
+            options.Cookie.IsEssential = twoFactor.Cookie.IsEssential;
+            options.Cookie.MaxAge = twoFactor.Cookie.MaxAge;
+            options.Cookie.Expiration = twoFactor.Cookie.Expiration;
+
+            options.Cookie.Extensions.Clear();
+            foreach (var extension in twoFactor.Cookie.Extensions)
+            {
+                options.Cookie.Extensions.Add(extension);
+            }
+        }
+
+        public void Configure(CookieAuthenticationOptions options) => Configure(Options.DefaultName, options);
     }
 
     private sealed class PasskeyCookieBuilder(CookieBuilder twoFactorCookie) : CookieBuilder
