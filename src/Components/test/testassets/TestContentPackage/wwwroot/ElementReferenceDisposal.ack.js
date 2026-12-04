@@ -8,6 +8,7 @@ window.elementReferenceDisposalTest = {
   failedDisposalAcknowledgements: 0,
   successfulDisposalAcknowledgements: 0,
   droppedDisposalCompletions: 0,
+  droppedDisposalPollResponses: 0,
   failedServerRemovalRequests: 0,
   failedServerAddRequests: 0,
   droppedWebSocketRemovals: 0,
@@ -32,7 +33,7 @@ window.elementReferenceDisposalTest = {
 
     const build = builder.build.bind(builder);
     builder.build = () => {
-      this.serverConnections++;
+      const connectionNumber = ++this.serverConnections;
       const connection = build();
       const serverRemovalBatches = new Set();
       const serverRootIds = new Set();
@@ -105,8 +106,7 @@ window.elementReferenceDisposalTest = {
         }
 
         return onWithRenderBatchObservation(method, method === 'JS.EndDisposeRootComponent' ? ssrComponentId => {
-          if (this.dropNextDisposalCompletion) {
-            this.dropNextDisposalCompletion = false;
+          if (this.dropDisposalCompletionsOnConnection === connectionNumber) {
             this.droppedDisposalCompletions++;
             return;
           }
@@ -189,6 +189,16 @@ window.fetch = async (...args) => {
   }
 
   const response = await originalFetch(...args);
+  if (test.disposalPollResponsesToDrop > 0 && options?.method === 'GET' &&
+      response.status === 200 && new URL(args[0], location.href).pathname.endsWith('/_blazor')) {
+    const body = await response.clone().arrayBuffer();
+    if (new TextDecoder().decode(body).includes('JS.EndDisposeRootComponent')) {
+      test.disposalPollResponsesToDrop--;
+      test.droppedDisposalPollResponses++;
+      // An empty successful poll is handled as a timeout without closing the connection.
+      return new Response(null);
+    }
+  }
   if (isDisposalAcknowledgement && response.ok) {
     test.successfulDisposalAcknowledgements++;
   }

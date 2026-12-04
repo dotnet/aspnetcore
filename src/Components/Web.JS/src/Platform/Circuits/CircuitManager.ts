@@ -281,20 +281,30 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this._componentManager.onAfterUpdateRootComponents?.(batchId);
     });
 
+    const pendingDisposalAcknowledgements = new Set<number>();
     connection.on('JS.EndDisposeRootComponent', async (ssrComponentId: number) => {
-      Blazor._internal.endDisposeRootComponent!(ssrComponentId);
-      let retryDelayMs = 250;
-      while (connection.state === HubConnectionState.Connected && !this._disposed && !this._renderingFailed) {
-        try {
-          await connection.send('OnRootComponentDisposalCompleted', ssrComponentId);
-          return;
-        } catch (error) {
-          this._logger.log(LogLevel.Debug, `Failed to acknowledge disposal of root component '${ssrComponentId}': ${error}`);
-        }
+      if (pendingDisposalAcknowledgements.has(ssrComponentId)) {
+        return;
+      }
 
-        // A send can fail without closing the connection. Closed connections rely on server replay.
-        await new Promise<void>(resolve => { setTimeout(resolve, retryDelayMs); });
-        retryDelayMs = Math.min(retryDelayMs * 2, 5000);
+      pendingDisposalAcknowledgements.add(ssrComponentId);
+      try {
+        Blazor._internal.endDisposeRootComponent!(ssrComponentId);
+        let retryDelayMs = 250;
+        while (connection.state === HubConnectionState.Connected && !this._disposed && !this._renderingFailed) {
+          try {
+            await connection.send('OnRootComponentDisposalCompleted', ssrComponentId);
+            return;
+          } catch (error) {
+            this._logger.log(LogLevel.Debug, `Failed to acknowledge disposal of root component '${ssrComponentId}': ${error}`);
+          }
+
+          // A send can fail without closing the connection. Closed connections rely on server replay.
+          await new Promise<void>(resolve => { setTimeout(resolve, retryDelayMs); });
+          retryDelayMs = Math.min(retryDelayMs * 2, 5000);
+        }
+      } finally {
+        pendingDisposalAcknowledgements.delete(ssrComponentId);
       }
     });
 

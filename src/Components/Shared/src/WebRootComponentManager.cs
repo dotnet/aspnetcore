@@ -57,6 +57,7 @@ internal partial class WebAssemblyRenderer
 #if COMPONENTS_SERVER
         private readonly HashSet<int> _disposingRootComponents = new();
         private readonly HashSet<int> _pendingDisposalNotifications = new();
+        private bool _retryingDisposalNotifications;
 #endif
         private Task _currentUpdateTask = Task.CompletedTask;
 
@@ -195,11 +196,12 @@ internal partial class WebAssemblyRenderer
 #if COMPONENTS_SERVER
             _disposingRootComponents.Remove(ssrComponentId);
             _pendingDisposalNotifications.Add(ssrComponentId);
-            if (!renderer._client.Connected)
+            if (renderer._disposing || !renderer._client.Connected)
             {
                 return;
             }
             await SendDisposalNotificationAsync(ssrComponentId);
+            EnsureDisposalNotificationRetries();
 #else
             await renderer._rootComponentJSRuntime.InvokeVoidAsync("Blazor._internal.endDisposeRootComponent", ssrComponentId);
 #endif
@@ -214,8 +216,55 @@ internal partial class WebAssemblyRenderer
             }
             catch (Exception exception) when (exception is IOException or ObjectDisposedException or OperationCanceledException)
             {
-                // Like render batches, failed writes remain eligible for replay on reconnect.
                 renderer._logger.LogDebug(exception, "Sending disposal notification for SSR root component {SsrComponentId} failed.", ssrComponentId);
+            }
+        }
+
+        private bool CanRetryDisposalNotifications =>
+            !renderer._disposing && renderer._client.Connected && _pendingDisposalNotifications.Count > 0;
+
+        private void EnsureDisposalNotificationRetries()
+        {
+            if (!_retryingDisposalNotifications && CanRetryDisposalNotifications)
+            {
+                renderer.ObserveRootComponentDisposal(RetryDisposalNotificationsAsync());
+            }
+        }
+
+        private async Task RetryDisposalNotificationsAsync()
+        {
+            _retryingDisposalNotifications = true;
+            var retryDelayMilliseconds = 1000;
+            try
+            {
+                while (CanRetryDisposalNotifications)
+                {
+                    await Task.Delay(retryDelayMilliseconds);
+                    if (!CanRetryDisposalNotifications)
+                    {
+                        break;
+                    }
+
+                    // A successful write can still be lost without disconnecting the client.
+                    int[] pendingNotifications = [.. _pendingDisposalNotifications];
+                    foreach (var ssrComponentId in pendingNotifications)
+                    {
+                        if (!CanRetryDisposalNotifications)
+                        {
+                            break;
+                        }
+
+                        if (_pendingDisposalNotifications.Contains(ssrComponentId))
+                        {
+                            await SendDisposalNotificationAsync(ssrComponentId);
+                        }
+                    }
+                    retryDelayMilliseconds = Math.Min(retryDelayMilliseconds * 2, 5000);
+                }
+            }
+            finally
+            {
+                _retryingDisposalNotifications = false;
             }
         }
 
@@ -228,7 +277,7 @@ internal partial class WebAssemblyRenderer
         internal void ReplayPendingDisposalNotifications()
         {
             renderer.Dispatcher.AssertAccess();
-            if (renderer._client.Connected)
+            if (CanRetryDisposalNotifications)
             {
                 // Retain notifications that may have been lost during disconnect until the client acknowledges them.
                 int[] pendingNotifications = [.. _pendingDisposalNotifications];
@@ -236,6 +285,7 @@ internal partial class WebAssemblyRenderer
                 {
                     renderer.ObserveRootComponentDisposal(SendDisposalNotificationAsync(ssrComponentId));
                 }
+                EnsureDisposalNotificationRetries();
             }
         }
 #endif
