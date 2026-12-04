@@ -73,6 +73,13 @@
     </TestContentPackage.RenderFragmentChild>
 }
 
+@if (Test == 8)
+{
+    <ConditionalRenderFragment @rendermode="renderMode">
+        <p id="conditional-fragment-content">Conditional child content</p>
+    </ConditionalRenderFragment>
+}
+
 @code {
     [Parameter, SupplyParameterFromQuery(Name = "test")]
     public int Test { get; set; }

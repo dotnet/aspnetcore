@@ -28,6 +28,8 @@ internal sealed class RenderFragmentCapture
 
     public IReadOnlyDictionary<int, RenderFragmentCapture> ChildCaptures => _childCaptures;
 
+    public bool HasCapturedFrames => _capturedFrames is not null;
+
     public void Invoke(RenderTreeBuilder builder)
     {
         var start = builder.GetFrames().Count;

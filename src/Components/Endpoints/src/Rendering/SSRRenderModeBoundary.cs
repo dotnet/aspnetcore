@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
+using System.Reflection;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Web;
@@ -250,10 +251,16 @@ internal class SSRRenderModeBoundary : IComponent
             {
                 if (_topLevelCaptures is null || !_topLevelCaptures.TryGetValue(name, out var capture))
                 {
-                    // If we didn't wrap the RenderFragment in a capture, it means prerendering is disabled.
-                    // If the capture is null, then fragment was conditionally rendered and didn't execute. In either case we can't serialize it.
                     throw new InvalidOperationException(
                         $"Cannot serialize RenderFragment parameter '{name}' for component '{_componentType.Name}', because the RenderFragment was not executed. It can be due to disabled prerendering or conditional rendering.");
+                }
+
+                if (!capture.HasCapturedFrames &&
+                    _componentType.GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase)
+                        ?.IsDefined(typeof(SerializationExecutionPolicyAttribute), inherit: true) == true)
+                {
+                    using var builder = new RenderTreeBuilder();
+                    capture.Invoke(builder);
                 }
 
                 dict[name] = new SerializedRenderFragment

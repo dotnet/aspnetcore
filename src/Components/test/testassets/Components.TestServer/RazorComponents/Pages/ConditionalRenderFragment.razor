@@ -1,0 +1,14 @@
+<span id="conditional-fragment-interactive">@RendererInfo.IsInteractive</span>
+<button id="show-conditional-fragment" @onclick="() => _showContent = true">Show content</button>
+
+@if (_showContent)
+{
+    @ChildContent
+}
+
+@code {
+    private bool _showContent;
+
+    [Parameter, SerializationExecutionPolicy]
+    public RenderFragment? ChildContent { get; set; }
+}

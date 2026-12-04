@@ -24,6 +24,16 @@ public class RenderFragmentSerializationTest : ServerTestBase<BasicTestAppServer
     public override Task InitializeAsync()
         => InitializeAsync(BrowserFixture.StreamingContext);
 
+    [Fact]
+    public void RenderFragmentCrossesBoundary_WhenSkippedDuringPrerendering()
+    {
+        Navigate($"{ServerPathBase}/render-fragment-interactive?test=8&mode=server");
+
+        Browser.Equal("True", () => Browser.FindElement(By.Id("conditional-fragment-interactive")).Text);
+        Browser.Click(By.Id("show-conditional-fragment"));
+        Browser.Equal("Conditional child content", () => Browser.FindElement(By.Id("conditional-fragment-content")).Text);
+    }
+
     [Theory]
     [InlineData("server")]
     [InlineData("wasm")]
