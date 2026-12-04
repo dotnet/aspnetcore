@@ -282,6 +282,14 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
     ignoreNextScroll(): void {
       this._ignoreNextScroll = true;
     },
+    scrollBy(delta: number): void {
+      const previousScrollTop = scrollElement.scrollTop;
+      scrollElement.scrollTop += delta;
+      // A clamped scroll produces no event to consume the ignore flag.
+      if (scrollElement.scrollTop !== previousScrollTop) {
+        this.ignoreNextScroll();
+      }
+    },
     consumeIgnoreScroll(): boolean {
       if (!this._ignoreNextScroll) {
         return false;
@@ -538,8 +546,7 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
         const containerTop = scrollContainer ? scrollContainer.getBoundingClientRect().top : 0;
         const delta = (el.getBoundingClientRect().top - containerTop) - scrollCorrectionOffset;
         if (Math.abs(delta) > 1) {
-          scrollElement.scrollTop += delta;
-          scrollActivity.ignoreNextScroll();
+          scrollActivity.scrollBy(delta);
         }
       }
     }
@@ -587,20 +594,16 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
     }
     const delta = newOffset - snapshot.anchorOffset;
 
-    // Save anchor for drift correction.
-    scrollActivity.source = ScrollSource.RestoreSnapshot;
-    scrollActivity.ignoreNextScroll();
-    if (Math.abs(delta) > 1) {
-      scrollCorrectionItemIndex = snapshot.anchorItemIndex;
-      pendingScrollCorrection = true;
-    }
-
     // End mode: only carry the at-bottom state forward if the viewport is actually at the bottom right now.
     // Don't rely on the cached wasAtBottomLastRender — it may be stale if the user scrolled away.
     const preserveWasAtBottom = anchorModeIs.end && isViewportAtBottom();
 
+    // Keep observer callbacks classified as a restore until a subsequent scroll.
+    scrollActivity.source = ScrollSource.RestoreSnapshot;
     if (Math.abs(delta) > 1) {
-      scrollElement.scrollTop += delta;
+      scrollCorrectionItemIndex = snapshot.anchorItemIndex;
+      pendingScrollCorrection = true;
+      scrollActivity.scrollBy(delta);
     }
 
     // Save anchor offset AFTER scrollTop adjustment for drift correction.
@@ -679,10 +682,63 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
     return ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', ' '].includes(key);
   }
 
+  function isEditableElement(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) {
+      return false;
+    }
+    if (target.isContentEditable) {
+      return true;
+    }
+    const tagName = target.tagName;
+    if (tagName === 'INPUT') {
+      const type = (target as HTMLInputElement).type;
+      return type !== 'button'
+        && type !== 'checkbox'
+        && type !== 'hidden'
+        && type !== 'image'
+        && type !== 'radio'
+        && type !== 'reset'
+        && type !== 'submit';
+    }
+    return tagName === 'TEXTAREA' || tagName === 'SELECT';
+  }
+
+  function isEditableTarget(e: KeyboardEvent): boolean {
+    // A keydown inside a shadow root is retargeted to the host at a document
+    // listener, so inspect the composed path. Use the first HTML element: its
+    // isContentEditable already accounts for an editable ancestor and for a
+    // contenteditable="false" island inside that ancestor.
+    const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
+    const target = path.find((node): node is HTMLElement => node instanceof HTMLElement);
+    return target !== undefined && isEditableElement(target);
+  }
+
   const keydownTarget: EventTarget = scrollContainer || document;
   function handleJumpKeys(e: Event): void {
     const ke = e as KeyboardEvent;
-    if (ke.key === 'End') {
+    if (isEditableTarget(ke)) {
+      return;
+    }
+    if (ke.key === 'End' || ke.key === 'Home') {
+      // Blazor's @onkeydown:preventDefault runs in its document-level delegate.
+      // Listen once on window, which runs after that delegate, and inspect the
+      // original event. If propagation stops first, clean the listener up on
+      // the next frame so the listener survives the current event.
+      const onKeydown = (event: KeyboardEvent) => {
+        window.removeEventListener('keydown', onKeydown);
+        if (event === ke && !ke.defaultPrevented) {
+          handleJumpKey(ke.key);
+        }
+      };
+      window.addEventListener('keydown', onKeydown, { once: true });
+      requestAnimationFrame(() => window.removeEventListener('keydown', onKeydown));
+    } else if (isUserScrollKey(ke.key)) {
+      handleUserScrollInput();
+    }
+  }
+
+  function handleJumpKey(key: string): void {
+    if (key === 'End') {
       interruptProgrammaticScroll();
       scrollActivity.source = ScrollSource.UserScroll;
       reobserveSpacers();
@@ -696,7 +752,7 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
       if (!convergence.bottom && spacerAfter.offsetHeight > 0) {
         startConvergenceObserving('bottom');
       }
-    } else if (ke.key === 'Home') {
+    } else if (key === 'Home') {
       interruptProgrammaticScroll();
       scrollActivity.source = ScrollSource.UserScroll;
       reobserveSpacers();
@@ -707,8 +763,6 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
       if (!convergence.top && spacerBefore.offsetHeight > 0) {
         startConvergenceObserving('top');
       }
-    } else if (isUserScrollKey(ke.key)) {
-      handleUserScrollInput();
     }
   }
 
@@ -740,9 +794,7 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
       return;
     }
 
-    const selfScrollInProgress = scrollActivity.source === ScrollSource.AlignToItem
-      || scrollActivity.source === ScrollSource.RestoreSnapshot;
-    if (selfScrollInProgress) {
+    if (scrollActivity.source === ScrollSource.AlignToItem) {
       return;
     }
     scrollActivity.source = ScrollSource.UserScroll;
