@@ -35,18 +35,22 @@ public class RemoteAuthenticationTest :
     }
 
     [Fact]
-    public void LoginCallback_OffersNavigationToApplicationBase()
+    public void LoginCallback_OffersNavigationToConfiguredLogin()
     {
         Navigate("/subdir/authentication/login-callback");
 
-        var recoveryLink = Browser.Exists(By.LinkText("return to the application"));
-        var applicationBaseUri = new Uri(_serverFixture.RootUri, "/subdir/").AbsoluteUri;
-        Browser.Equal(applicationBaseUri, () => recoveryLink.GetDomProperty("href"));
+        Browser.Exists(By.Id("login-callback-completed"));
+
+        var recoveryLink = Browser.Exists(By.LinkText("try logging in again"));
+        var loginUri = new Uri(_serverFixture.RootUri, "/subdir/test-remote-authentication").AbsoluteUri;
+        Browser.Equal(loginUri, () => recoveryLink.GetDomProperty("href"));
         Browser.Equal(new Uri(_serverFixture.RootUri, "/subdir/authentication/login-callback").AbsoluteUri, () => Browser.Url);
 
         recoveryLink.Click();
 
-        Browser.Equal(applicationBaseUri, () => Browser.Url);
+        var heading = Browser.Exists(By.TagName("h1"));
+        Browser.Equal("Hello, Jane Doe!", () => heading.Text);
+        Browser.Equal(loginUri, () => Browser.Url);
     }
 
     [Fact]

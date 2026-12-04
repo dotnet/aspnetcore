@@ -51,6 +51,9 @@ public partial class RemoteAuthenticatorViewCore<[DynamicallyAccessedMembers(Jso
     /// <summary>
     /// Gets or sets a <see cref="RenderFragment"/> with the UI to display while <see cref="RemoteAuthenticationActions.LogInCallback"/> is being handled.
     /// </summary>
+    /// <remarks>
+    /// The default UI includes a link to retry logging in using <see cref="RemoteAuthenticationApplicationPathsOptions.LogInPath"/>.
+    /// </remarks>
     [Parameter] public RenderFragment CompletingLoggingIn { get; set; } = DefaultLogInCallbackFragment;
 
     /// <summary>
@@ -125,6 +128,10 @@ public partial class RemoteAuthenticatorViewCore<[DynamicallyAccessedMembers(Jso
                 break;
             case RemoteAuthenticationActions.LogInCallback:
                 builder.AddContent(0, CompletingLoggingIn);
+                if (CompletingLoggingIn == (RenderFragment)DefaultLogInCallbackFragment)
+                {
+                    RenderLogInRecoveryLink(builder);
+                }
                 break;
             case RemoteAuthenticationActions.LogInFailed:
                 builder.AddContent(0, LogInFailed(Navigation.HistoryEntryState));
@@ -438,12 +445,15 @@ public partial class RemoteAuthenticatorViewCore<[DynamicallyAccessedMembers(Jso
         builder.OpenElement(0, "p");
         builder.AddContent(1, "Completing login...");
         builder.CloseElement();
+    }
 
+    private void RenderLogInRecoveryLink(RenderTreeBuilder builder)
+    {
         builder.OpenElement(2, "p");
         builder.AddContent(3, "If this page does not continue, ");
         builder.OpenElement(4, "a");
-        builder.AddAttribute(5, "href", "");
-        builder.AddContent(6, "return to the application");
+        builder.AddAttribute(5, "href", ApplicationPaths.LogInPath);
+        builder.AddContent(6, "try logging in again");
         builder.CloseElement();
         builder.AddContent(7, ".");
         builder.CloseElement();
