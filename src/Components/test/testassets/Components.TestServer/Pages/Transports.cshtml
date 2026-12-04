@@ -34,7 +34,7 @@
             configureSignalR: builder => {
                 builder.configureLogging("debug") // LogLevel.Debug
             }
-        }).then(function () {
+        }).finally(function () {
             window['__aspnetcore__testing__blazor__start__script__executed__'] = true;
         });
     }
@@ -45,7 +45,7 @@
                 builder.configureLogging("debug") // LogLevel.Debug
                     .withUrl('_blazor', 4) // Long Polling (4)
             }
-        }).then(function () {
+        }).finally(function () {
             window['__aspnetcore__testing__blazor__start__script__executed__'] = true;
         });
     }
@@ -56,7 +56,7 @@
                 builder.configureLogging("debug") // LogLevel.Debug
                     .withUrl('_blazor', 1) // Web Sockets (1)
             }
-        }).then(function () {
+        }).finally(function () {
             window['__aspnetcore__testing__blazor__start__script__executed__'] = true;
         });
     }
@@ -70,7 +70,7 @@
                         WebSocket: WebSocketNotAllowed
                     })
             }
-        }).then(function () {
+        }).finally(function () {
             window['__aspnetcore__testing__blazor__start__script__executed__'] = true;
         });
     }
