@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Microsoft.AspNetCore.Internal;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Infrastructure;
@@ -10,17 +11,34 @@ namespace Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Http;
 internal static class PathDecoder
 {
     // Callers check for percent-encoding first; these are the paths DecodePath leaves unchanged.
-    public static bool TryGetUnmodifiedPath(ReadOnlySpan<char> path, string rawTarget, int queryLength, out string? result)
+    public static bool TryGetUnmodifiedPath(ReadOnlySpan<char> path, string rawTarget, int queryLength, [NotNullWhen(true)] out string? result)
     {
-        if (!path.Contains("/.", StringComparison.Ordinal) &&
-            !path.ContainsAnyExceptInRange((char)0x20, (char)0x7E))
+        if (path.Contains("/.", StringComparison.Ordinal))
         {
-            result = queryLength == 0 ? rawTarget : path.ToString();
+            result = null;
+            return false;
+        }
+
+        if (queryLength == 0)
+        {
+            if (path.ContainsAnyExceptInRange((char)0, (char)byte.MaxValue))
+            {
+                result = null;
+                return false;
+            }
+
+            result = rawTarget;
             return true;
         }
 
-        result = null;
-        return false;
+        if (!System.Text.Ascii.IsValid(path))
+        {
+            result = null;
+            return false;
+        }
+
+        result = path.ToString();
+        return true;
     }
 
     public static string DecodePath(Span<byte> path, bool pathEncoded, string rawTarget, int queryLength)
