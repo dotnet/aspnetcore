@@ -26,11 +26,11 @@ export function trialsInPlan(groups, trials) {
 
 export function reviewGroups(cases, selection) {
     const active = cases.filter(item => !item.excluded);
-    const controls = active.filter(item => !item.rubrics.length).map(item => item.id);
     if (selection.length === 1 && selection[0] === "--full") {
+        const corpus = active.filter(item => item.label !== "known-miss");
         return [
-            { name: "code-review-must-find", runs: 3, ids: active.filter(item => item.rubrics.length).map(item => item.id) },
-            { name: "code-review-controls", runs: 1, ids: controls },
+            { name: "code-review-must-find", runs: 3, ids: corpus.filter(item => item.rubrics.length).map(item => item.id) },
+            { name: "code-review-controls", runs: 1, ids: corpus.filter(item => !item.rubrics.length).map(item => item.id) },
         ];
     }
     assert.ok(!selection.includes("--full"), "--full must be used on its own");
@@ -66,11 +66,13 @@ export function validateCohort(cases) {
             assert.match(item.diffSha256, digestPattern);
         }
         assert.ok(Array.isArray(item.rubrics) && item.rubrics.every(nonempty));
-        if (item.rubrics.length || item.fixCommit !== undefined) {
+        const knownMiss = item.label === "known-miss";
+        assert.ok(!knownMiss || item.rubrics.length > 0, `Known-miss case ${item.id} requires at least one rubric`);
+        if ((!knownMiss && item.rubrics.length) || item.fixCommit !== undefined) {
             assert.match(item.fixCommit, shaPattern, `Invalid or missing fix commit for ${item.id}`);
         }
         assert.ok(item.excluded === undefined || item.excluded === true);
-        assert.ok(["fresh batch", "added for a rule"].includes(item.label), `Invalid label for ${item.id}`);
+        assert.ok(knownMiss || ["fresh batch", "added for a rule"].includes(item.label), `Invalid label for ${item.id}`);
         assert.ok(item.mustNotRaise === undefined || (!item.rubrics.length && nonempty(item.mustNotRaise)));
     }
 }
@@ -114,6 +116,14 @@ export function rubricsFor(item) {
     return item.mustNotRaise ? [item.mustNotRaise] : item.rubrics;
 }
 
+function recordRubricOutcomes(score, id, trialStatus, matches) {
+    score.rubricResults?.forEach((result, index) => {
+        const status = matches ? (matches[index].length ? "caught" : "missed") : trialStatus;
+        result[status]++;
+        result.outcomes.push({ id, status });
+    });
+}
+
 export function scoreTrials(cases, trials, receipts) {
     const byId = new Map(cases.filter(item => !item.excluded).map(item => [item.id, item]));
     const matchesById = new Map(receipts.map(receipt => [receipt.id, receipt]));
@@ -127,13 +137,16 @@ export function scoreTrials(cases, trials, receipts) {
         assert.ok(item, `Unknown or excluded case: ${trial.caseId}`);
         const { id, label, rubrics, mustNotRaise } = item;
         const score = scores.get(id) ?? { id, label, kind: rubrics.length ? "must-find" : mustNotRaise ? "must-not-raise" : "control",
-            planned: 0, completed: 0, anchorErrors: 0, ...(rubrics.length ? { caught: 0 } : { findings: 0, forbidden: 0 }) };
+            planned: 0, completed: 0, anchorErrors: 0, ...(rubrics.length ? { caught: 0 } : { findings: 0, forbidden: 0 }),
+            ...(label === "known-miss" ? { rubricResults: rubrics.map(rubric =>
+                ({ rubric, caught: 0, missed: 0, unfinished: 0, unjudged: 0, outcomes: [] })) } : {}) };
         scores.set(id, score);
         score.planned++;
         score.anchorErrors += trial.anchorErrors ?? 0;
         if (!complete(trial)) {
             trialStatuses[trial.status] = (trialStatuses[trial.status] ?? 0) + 1;
             unfinishedTrials.push({ id: trial.id, status: trial.status, reason: trial.reason });
+            recordRubricOutcomes(score, trial.id, "unfinished");
             continue;
         }
         const targets = rubricsFor(item);
@@ -148,12 +161,14 @@ export function scoreTrials(cases, trials, receipts) {
                 unjudgedTrials.push({ id: trial.id, reason: error.message });
                 unfinishedTrials.push({ id: trial.id, status: "unjudged", reason: error.message });
                 trialStatuses.unjudged = (trialStatuses.unjudged ?? 0) + 1;
+                recordRubricOutcomes(score, trial.id, "unjudged");
                 continue;
             }
         }
         score.completed++;
         trialStatuses[trial.status] = (trialStatuses[trial.status] ?? 0) + 1;
         if (rubrics.length) {
+            recordRubricOutcomes(score, trial.id, undefined, matches);
             if (matches.every(positions => positions.length)) {
                 score.caught++;
             }
@@ -171,6 +186,10 @@ export function scoreTrials(cases, trials, receipts) {
     }
     const groups = Object.fromEntries(["fresh batch", "added for a rule"].map(label =>
         [label, [...scores.values()].filter(score => score.label === label)]));
+    const knownMisses = [...scores.values()].filter(score => score.label === "known-miss");
+    if (knownMisses.length) {
+        groups["known-miss"] = knownMisses;
+    }
     const controls = [...scores.values()].filter(score => score.kind !== "must-find");
     const controlFindings = controls.reduce((sum, score) => sum + score.findings, 0);
     const anchorErrors = [...scores.values()].reduce((sum, score) => sum + score.anchorErrors, 0);
