@@ -1697,6 +1697,61 @@ public class CircuitHostTest
     }
 
     [Fact]
+    public async Task UpdateRootComponents_QueuedKeyedUpdateRestoresStateBeforeChildInitialization()
+    {
+        await using var services = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton<IJSRuntime>(Mock.Of<IJSRuntime>())
+            .AddSingleton<ComponentStatePersistenceManager>()
+            .AddSingleton(sp => sp.GetRequiredService<ComponentStatePersistenceManager>().State)
+            .BuildServiceProvider();
+        var renderer = new TestRemoteRenderer(services, Mock.Of<ISingleClientProxy>());
+        var host = TestCircuitHost.Create(remoteRenderer: renderer, serviceScope: services.CreateAsyncScope());
+        await AddComponentAsync<StateConsumingParent>(host, 1, componentKey: "retained", store: CreateStore());
+        var queuedStore = new TestComponentApplicationStore(new());
+        var queued = host.UpdateRootComponents(new() { Operations = [] }, queuedStore, false, CancellationToken.None);
+        Task update = Task.CompletedTask;
+        var released = false;
+        try
+        {
+            await queuedStore.RestoreStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var parameters = new Dictionary<string, object> { [nameof(StateConsumingParent.ShowChild)] = true };
+            var store = CreateStore();
+            store.ExistingState.Add("token", JsonSerializer.SerializeToUtf8Bytes("incoming"));
+            update = host.UpdateRootComponents(new()
+            {
+                Operations =
+                [
+                    new()
+                    {
+                        Type = RootComponentOperationType.Update,
+                        SsrComponentId = 1,
+                        Marker = CreateMarker(typeof(StateConsumingParent), "1", parameters, "retained"),
+                        Descriptor = new(typeof(StateConsumingParent), CreateWebRootComponentParameters(parameters)),
+                    },
+                ],
+            }, store, false, CancellationToken.None);
+            await renderer.Dispatcher.InvokeAsync(() => { });
+            Assert.False(update.IsCompleted);
+
+            queuedStore.Continue();
+            released = true;
+            await Task.WhenAll(queued, update).WaitAsync(TimeSpan.FromSeconds(10));
+            await renderer.Dispatcher.InvokeAsync(() =>
+                Assert.Equal("incoming", Assert.IsType<StateConsumingChild>(renderer.GetTestComponentState(1).Component).Value));
+        }
+        finally
+        {
+            if (!released)
+            {
+                queuedStore.Continue();
+            }
+            await Task.WhenAll(queued, update).WaitAsync(TimeSpan.FromSeconds(10));
+            await host.DisposeAsync();
+        }
+    }
+
+    [Fact]
     public async Task UpdateRootComponents_SerializesInitialStateLifetimeThroughQuiescence()
     {
         var renderer = GetRemoteRenderer();
@@ -2235,6 +2290,52 @@ public class CircuitHostTest
     }
 
     [Fact]
+    public async Task UpdateRootComponents_InitialValidationFailurePreventsAcknowledgmentAndPersistence()
+    {
+        var proxy = new Mock<ISingleClientProxy>();
+        var options = new CircuitOptions();
+        options.RootComponents.MaxJSRootComponents = 1;
+        var host = TestCircuitHost.Create(clientProxy: new CircuitClientProxy(proxy.Object, "connection"), options: options);
+        var renderer = host.Renderer;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var errors = new List<object>();
+        host.UnhandledException += (_, args) => errors.Add(args.ExceptionObject);
+        var initial = host.UpdateRootComponents(new()
+        {
+            BatchId = 1,
+            Operations =
+            [
+                CreateGatedAddOperation(1, release.Task, entered, new(), disposal: release),
+                CreateAddOperation<DynamicallyAddedComponent>(2),
+            ],
+        }, CreateStore(), false, CancellationToken.None);
+        var provider = new Mock<ICircuitPersistenceProvider>();
+        var persistence = new CircuitPersistenceManager(
+            Options.Create(new CircuitOptions()),
+            new ServerComponentSerializer(_ephemeralDataProtectionProvider),
+            provider.Object,
+            _ephemeralDataProtectionProvider);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await renderer.Dispatcher.InvokeAsync(() => { });
+            await Assert.ThrowsAsync<InvalidOperationException>(() => persistence.PauseCircuitAsync(host));
+            Assert.False(release.Task.IsCompleted);
+            proxy.Verify(c => c.SendCoreAsync("JS.EndUpdateRootComponents", It.IsAny<object[]>(), It.IsAny<CancellationToken>()), Times.Never);
+            provider.Verify(p => p.PersistCircuitAsync(It.IsAny<CircuitId>(), It.IsAny<PersistedCircuitState>(), It.IsAny<CancellationToken>()), Times.Never);
+            Assert.Equal("Exceeded the maximum number of allowed server interactive root components.",
+                Assert.IsType<InvalidOperationException>(Assert.Single(errors)).Message);
+        }
+        finally
+        {
+            await host.DisposeAsync();
+            release.TrySetResult();
+            await initial.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    [Fact]
     public async Task UpdateRootComponents_ReportsDetachedAddValidationFailure()
     {
         var sink = new TestSink();
@@ -2243,7 +2344,12 @@ public class CircuitHostTest
             logger: new TestLoggerFactory(sink, enabled: true).CreateLogger<CircuitHost>());
         await AddComponentAsync<DynamicallyAddedComponent>(circuitHost, 1);
         var error = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
-        circuitHost.UnhandledException += (_, args) => error.TrySetResult(args.ExceptionObject);
+        Task pause = Task.CompletedTask;
+        circuitHost.UnhandledException += (_, args) =>
+        {
+            pause = circuitHost.Renderer.Dispatcher.InvokeAsync(() => circuitHost.PrepareForPauseAsync());
+            error.TrySetResult(args.ExceptionObject);
+        };
 
         await AddComponentAsync<DynamicallyAddedComponent>(circuitHost, 1);
 
@@ -2251,6 +2357,7 @@ public class CircuitHostTest
         Assert.Equal("A root component with SSR component ID 1 already exists.", exception.Message);
         Assert.Same(exception, Assert.Single(sink.Writes, entry => entry.EventId.Name == "UpdateRootComponentsFailed").Exception);
         Assert.DoesNotContain(sink.Writes, entry => entry.LogLevel >= LogLevel.Warning);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => pause);
     }
 
     [Theory]
@@ -2941,6 +3048,32 @@ public class CircuitHostTest
         {
             _request?.Cancel();
             _request?.Dispose();
+        }
+    }
+
+    private sealed class StateConsumingParent : ComponentBase
+    {
+        [Parameter]
+        public bool ShowChild { get; set; }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            if (ShowChild)
+            {
+                builder.OpenComponent<StateConsumingChild>(0);
+                builder.CloseComponent();
+            }
+        }
+    }
+
+    private sealed class StateConsumingChild(PersistentComponentState state) : ComponentBase
+    {
+        public string Value { get; private set; }
+
+        protected override void OnInitialized()
+        {
+            state.TryTakeFromJson<string>("token", out var value);
+            Value = value;
         }
     }
 

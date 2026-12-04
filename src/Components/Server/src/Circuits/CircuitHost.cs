@@ -33,11 +33,13 @@ internal partial class CircuitHost : IAsyncDisposable
     private bool _isFirstUpdate = true;
     private Task _rootComponentOperationsTask = Task.CompletedTask;
     private Task _rootComponentStateTask = Task.CompletedTask;
+    private Task _initialRootComponentStateTask = Task.CompletedTask;
     private Task _rootComponentParameterTask = Task.CompletedTask;
     private readonly TaskCompletionSource _rootComponentPauseRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _pausingRootComponents;
     private bool _rootComponentUpdateFailed;
     private bool _rootComponentInitializationFailureReported;
+    private Task _rootComponentInitializationFailureTask = Task.CompletedTask;
     private bool _onConnectionUpFired;
     private bool _onConnectionDownFired;
     private bool _disposed;
@@ -865,6 +867,7 @@ internal partial class CircuitHost : IAsyncDisposable
                     {
                         _isFirstUpdate = false;
                         shouldWaitForQuiescence = true;
+                        _initialRootComponentStateTask = stateCompletionSource.Task;
 
                         // Retrieve the circuit handlers at this point.
                         _circuitHandlers = [.. _scope.ServiceProvider.GetServices<CircuitHandler>().OrderBy(h => h.Order)];
@@ -882,9 +885,9 @@ internal partial class CircuitHost : IAsyncDisposable
                         }
                     }
 
-                    // Retained roots may need new parameters to end the previous state lifetime, but must
+                    // Retained roots may need new parameters to end the initial state lifetime, but must
                     // still wait for earlier parameter updates and restores before observing this batch.
-                    var parameterUpdateTask = store is null || store.IsEmpty || !previousStateTask.IsCompleted
+                    var parameterUpdateTask = store is null || store.IsEmpty || !_initialRootComponentStateTask.IsCompleted
                         ? WaitForRootComponentParametersAsync(_rootComponentParameterTask)
                         : postRemovalTask;
                     _rootComponentParameterTask = parameterUpdateTask;
@@ -937,6 +940,10 @@ internal partial class CircuitHost : IAsyncDisposable
                 if (!shouldWaitForQuiescence || !_rootComponentInitializationFailureReported)
                 {
                     await ReportRootComponentUpdateFailureAsync(ex);
+                }
+                else
+                {
+                    await _rootComponentInitializationFailureTask;
                 }
             }
         });
@@ -1029,6 +1036,7 @@ internal partial class CircuitHost : IAsyncDisposable
         var pendingTasks = shouldWaitForQuiescence
             ? new Task[operations.Length]
             : null;
+        Task failedTask = null;
 
         // The inbound activity pipeline needs to be awaited because it populates
         // the pending tasks used to wait for quiescence.
@@ -1052,6 +1060,11 @@ internal partial class CircuitHost : IAsyncDisposable
                             if (pendingTasks is not null)
                             {
                                 pendingTasks[i] = task;
+                                if ((task.IsFaulted || task.IsCanceled) && !_rootComponentInitializationFailureReported)
+                                {
+                                    _rootComponentUpdateFailed = true;
+                                    failedTask ??= task;
+                                }
                             }
                             else
                             {
@@ -1088,6 +1101,12 @@ internal partial class CircuitHost : IAsyncDisposable
         if (pendingTasks != null)
         {
             var quiescenceTask = Task.WhenAll(pendingTasks);
+            if (failedTask is not null)
+            {
+                // Observe the remaining renders without delaying a validation failure behind quiescence.
+                _ = ObserveRootComponentOperation(quiescenceTask, quiescenceTask);
+                await failedTask;
+            }
             if (await Task.WhenAny(quiescenceTask, _rootComponentPauseRequested.Task) == quiescenceTask)
             {
                 await quiescenceTask;
@@ -1120,6 +1139,7 @@ internal partial class CircuitHost : IAsyncDisposable
 
     private async Task ReportRootComponentUpdateFailureAsync(Exception exception)
     {
+        _rootComponentUpdateFailed = true;
         Log.UpdateRootComponentsFailed(_logger, exception);
         UnhandledException?.Invoke(this, new UnhandledExceptionEventArgs(exception, isTerminating: false));
         await TryNotifyClientErrorAsync(Client, GetClientErrorMessage(exception), exception);
@@ -1136,7 +1156,7 @@ internal partial class CircuitHost : IAsyncDisposable
         if (!_rootComponentInitializationFailureReported)
         {
             _rootComponentInitializationFailureReported = true;
-            _ = ReportAfterOperationDispatchAsync(exception);
+            _rootComponentInitializationFailureTask = ReportAfterOperationDispatchAsync(exception);
         }
     }
 
