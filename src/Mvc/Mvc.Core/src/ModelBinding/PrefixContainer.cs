@@ -3,19 +3,20 @@
 
 #nullable enable
 
-using System.Diagnostics;
-
 namespace Microsoft.AspNetCore.Mvc.ModelBinding;
 
 /// <summary>
-/// This is a container for prefix values. It normalizes all the values into dotted-form and then stores
-/// them in a sorted array. All queries for prefixes are also normalized to dotted-form, and searches
-/// for ContainsPrefix are done with a binary search.
+/// This is a container for prefix values. It normalizes all the values into dotted-form and stores them
+/// in an array. All queries for prefixes are also normalized to dotted-form. Small collections
+/// are searched without sorting; larger collections are sorted for binary search.
 /// </summary>
 public class PrefixContainer
 {
+    // At or below this size, values are left unsorted and searched linearly; that is cheaper than sorting them up front.
+    private const int LinearSearchThreshold = 8;
+
     private readonly ICollection<string> _originalValues;
-    private readonly string[] _sortedValues;
+    private readonly string[] _snapshot;
 
     /// <summary>
     /// Initializes a new instance of <see cref="PrefixContainer"/>.
@@ -29,13 +30,17 @@ public class PrefixContainer
 
         if (_originalValues.Count == 0)
         {
-            _sortedValues = Array.Empty<string>();
+            _snapshot = Array.Empty<string>();
         }
         else
         {
-            _sortedValues = new string[_originalValues.Count];
-            _originalValues.CopyTo(_sortedValues, 0);
-            Array.Sort(_sortedValues, StringComparer.OrdinalIgnoreCase);
+            _snapshot = new string[_originalValues.Count];
+            _originalValues.CopyTo(_snapshot, 0);
+
+            if (_snapshot.Length > LinearSearchThreshold)
+            {
+                Array.Sort(_snapshot, StringComparer.OrdinalIgnoreCase);
+            }
         }
     }
 
@@ -48,7 +53,7 @@ public class PrefixContainer
     {
         ArgumentNullException.ThrowIfNull(prefix);
 
-        if (_sortedValues.Length == 0)
+        if (_snapshot.Length == 0)
         {
             return false;
         }
@@ -58,7 +63,36 @@ public class PrefixContainer
             return true; // Empty prefix matches all elements.
         }
 
+        if (_snapshot.Length <= LinearSearchThreshold)
+        {
+            return ContainsPrefixUnsorted(prefix);
+        }
+
         return BinarySearch(prefix) > -1;
+    }
+
+    private bool ContainsPrefixUnsorted(string prefix)
+    {
+        foreach (var candidate in _snapshot)
+        {
+            if (candidate is not null && candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                if (candidate.Length == prefix.Length)
+                {
+                    // Exact match
+                    return true;
+                }
+
+                var c = candidate[prefix.Length];
+                if (c == '.' || c == '[')
+                {
+                    // Match, followed by delimiter
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -184,49 +218,16 @@ public class PrefixContainer
     private int BinarySearch(string prefix)
     {
         var start = 0;
-        var end = _sortedValues.Length - 1;
+        var end = _snapshot.Length - 1;
 
         while (start <= end)
         {
             var pivot = start + ((end - start) / 2);
-            var candidate = _sortedValues[pivot];
-            var compare = string.Compare(
-                prefix,
-                0,
-                candidate,
-                0,
-                prefix.Length,
-                StringComparison.OrdinalIgnoreCase);
+            var candidate = _snapshot[pivot];
+            var compare = StringComparer.OrdinalIgnoreCase.Compare(prefix, candidate);
             if (compare == 0)
             {
-                Debug.Assert(candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
-
-                // Okay, now we have a candidate that starts with the prefix. If the candidate is longer than
-                // the prefix, we need to look at the next character and see if it's a delimiter.
-                if (candidate.Length == prefix.Length)
-                {
-                    // Exact match
-                    return pivot;
-                }
-
-                var c = candidate[prefix.Length];
-                if (c == '.' || c == '[')
-                {
-                    // Match, followed by delimiter
-                    return pivot;
-                }
-
-                // Okay, so the candidate has some extra text. We need to keep searching.
-                //
-                // Can often assume the candidate string is greater than the prefix e.g. that works for
-                //  prefix: product
-                //  candidate: productId
-                // most of the time because "product", "product.id", etc. will sort earlier than "productId". But,
-                // the assumption isn't correct if "product[0]" is also in _sortedValues because that value will
-                // sort later than "productId".
-                //
-                // Fall back to brute force and cover all the cases.
-                return LinearSearch(prefix, start, end);
+                return pivot;
             }
 
             if (compare > 0)
@@ -239,47 +240,28 @@ public class PrefixContainer
             }
         }
 
-        return ~start;
+        return LinearSearch(prefix, start, _snapshot.Length - 1);
     }
 
     private int LinearSearch(string prefix, int start, int end)
     {
         for (; start <= end; start++)
         {
-            var candidate = _sortedValues[start];
-            var compare = string.Compare(
-                prefix,
-                0,
-                candidate,
-                0,
-                prefix.Length,
-                StringComparison.OrdinalIgnoreCase);
-            if (compare == 0)
+            var candidate = _snapshot[start];
+            if (candidate is null || !candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             {
-                Debug.Assert(candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
-
-                // Okay, now we have a candidate that starts with the prefix. If the candidate is longer than
-                // the prefix, we need to look at the next character and see if it's a delimiter.
-                if (candidate.Length == prefix.Length)
-                {
-                    // Exact match
-                    return start;
-                }
-
-                var c = candidate[prefix.Length];
-                if (c == '.' || c == '[')
-                {
-                    // Match, followed by delimiter
-                    return start;
-                }
-
-                // Keep checking until we've passed all StartsWith() matches.
+                break;
             }
 
-            if (compare < 0)
+            if (candidate.Length == prefix.Length)
             {
-                // Prefix is less than the candidate. No potential matches left.
-                break;
+                return start;
+            }
+
+            var c = candidate[prefix.Length];
+            if (c == '.' || c == '[')
+            {
+                return start;
             }
         }
 
