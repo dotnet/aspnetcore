@@ -1070,7 +1070,9 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
                 var newFirstItem = Items!.ElementAtOrDefault(_itemsBefore);
                 // Use EqualityComparer<TItem>.Default so this works for value-type TItem;
                 // ReferenceEquals would always return false due to boxing.
-                if (newFirstItem != null && !EqualityComparer<TItem>.Default.Equals(_previousFirstLoadedItem, newFirstItem))
+                if (newFirstItem != null
+                    && !EqualityComparer<TItem>.Default.Equals(_previousFirstLoadedItem, newFirstItem)
+                    && EqualityComparer<TItem>.Default.Equals(_previousFirstLoadedItem, Items!.ElementAtOrDefault(_itemsBefore + countDelta)))
                 {
                     result = await AdjustForPrependAsync(countDelta, result.TotalItemCount, cancellationToken);
                 }

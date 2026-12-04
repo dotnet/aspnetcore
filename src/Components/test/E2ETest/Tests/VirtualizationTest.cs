@@ -597,6 +597,47 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FilterGrowth_KeepsScrollPosition(bool useTable)
+    {
+        if (useTable)
+        {
+            Browser.MountTestComponent<VirtualizationFilterGrowthTable>();
+        }
+        else
+        {
+            Browser.MountTestComponent<VirtualizationFilterGrowth>();
+        }
+        var js = (IJavaScriptExecutor)Browser;
+
+        Browser.True(() => Browser.Exists(By.Id("filter-row-0")).Displayed, TimeSpan.FromSeconds(10));
+
+        Browser.Exists(By.Id("filter-input")).SendKeys("fizz");
+        Browser.Contains("334 rows", () => Browser.Exists(By.Id("visible-count")).Text);
+
+        ScrollContainerWithWheelTo(js, Browser.Exists(By.Id("filter-list")), 3000);
+        Browser.True(
+            () => (bool)js.ExecuteScript(
+                "return !document.getElementById('filter-row-0') && Array.from(document.querySelectorAll('[id^=\"filter-row-\"]')).some(el => parseInt(el.id.split('-').pop()) > 50);"),
+            TimeSpan.FromSeconds(10),
+            "The filtered window should render around row 300 before the list grows");
+        var scrollTopBeforeGrowth = (long)js.ExecuteScript("return Math.round(document.getElementById('filter-list').scrollTop)");
+
+        Browser.Exists(By.Id("clear-filter")).Click();
+        Browser.Contains("1000 rows", () => Browser.Exists(By.Id("visible-count")).Text);
+
+        Browser.True(
+            () => Browser.FindElements(By.Id("filter-row-100")).Any(element => element.Displayed),
+            TimeSpan.FromSeconds(10),
+            "Clearing the filter should keep the viewport at the same scroll offset");
+        Assert.InRange(
+            (long)js.ExecuteScript("return Math.round(document.getElementById('filter-list').scrollTop)"),
+            scrollTopBeforeGrowth - 30,
+            scrollTopBeforeGrowth + 30);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void CanLimitMaxItemsRendered(bool useAppContext)
