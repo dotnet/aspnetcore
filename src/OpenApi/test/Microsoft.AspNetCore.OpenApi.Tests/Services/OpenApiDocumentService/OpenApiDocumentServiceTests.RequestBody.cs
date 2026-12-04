@@ -16,6 +16,54 @@ using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
 
 public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBase
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetOpenApiRequestBody_RespectsConfiguredValidatorProviders(bool clearProviders)
+    {
+        var action = CreateActionDescriptor(nameof(ActionWithRequiredRecord));
+        await VerifyOpenApiDocument(action, document =>
+        {
+            var schema = document.Paths.Values.Single().Operations[HttpMethod.Post].RequestBody.Content["multipart/form-data"].Schema;
+            var modelSchema = Assert.Single(schema.AllOf, item => item.Properties.ContainsKey("Id"));
+            Assert.Equal(clearProviders ? new[] { "Id" } : new[] { "Id", "Name" }, modelSchema.Required.Order(StringComparer.Ordinal));
+        }, configureMvcOptions: options =>
+        {
+            if (clearProviders)
+            {
+                options.ModelValidatorProviders.Clear();
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetOpenApiRequestBody_RequestPredicateIsConditional(bool withPredicate)
+    {
+        var action = CreateActionDescriptor(nameof(BoundFormController.Get), typeof(BoundFormController));
+        var property = typeof(BoundFormController).GetProperty(nameof(BoundFormController.Allowed));
+        var attributes = property.GetCustomAttributes(inherit: true).ToList();
+        if (withPredicate)
+        {
+            attributes.Add(new BindPropertyAttribute());
+        }
+        action.BoundProperties = [new Microsoft.AspNetCore.Mvc.Controllers.ControllerBoundPropertyDescriptor
+        {
+            Name = property.Name,
+            ParameterType = property.PropertyType,
+            PropertyInfo = property,
+            BindingInfo = BindingInfo.GetBindingInfo(attributes)
+        }];
+        await VerifyOpenApiDocument(action, document =>
+        {
+            var schema = document.Paths.Values.Single().Operations[HttpMethod.Get].RequestBody.Content["multipart/form-data"].Schema;
+            Assert.Contains("input.Id", schema.Properties.Keys);
+            Assert.Equal(withPredicate ? [] : new[] { "input.Id", "input.Name" },
+                (schema.Required ?? new HashSet<string>()).Order(StringComparer.Ordinal));
+        });
+    }
+
     [Fact]
     public async Task GetOpenApiRequestBody_AsParametersFormWithoutMvc()
     {
@@ -65,6 +113,10 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
         [HttpPost("/bound-property")]
         [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
         public void Post() { }
+
+        [HttpGet("/bound-property")]
+        [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
+        public void Get() { }
     }
 
     [Theory]
@@ -1314,6 +1366,7 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
     [InlineData(nameof(ActionWithCustomBinderRecord), "File,Name", "")]
     [InlineData(nameof(ActionWithExplicitFormBinderRecord), "File,Name", "")]
     [InlineData(nameof(ActionWithEmptyAliasForm), "payload,payload.File", "payload")]
+    [InlineData(nameof(ActionWithPrefixCollision), "address.Address,address.File,address.Note", "address.Address")]
     public async Task GetOpenApiRequestBody_UsesConstructorFormAlias_MvcAction(string actionName, string properties, string required)
     {
         foreach (var withAdditionalParameter in new[] { false, true })
@@ -1373,6 +1426,18 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
     [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
     [HttpPost("/empty-alias-form")]
     private void ActionWithEmptyAliasForm([FromForm(Name = "payload")] EmptyAliasForm model, [FromForm] string additional) { }
+
+    [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
+    [HttpPost("/prefix-collision")]
+    private void ActionWithPrefixCollision([FromForm] PrefixCollisionForm address, [FromForm] string additional) { }
+
+    private class PrefixCollisionForm
+    {
+        [BindRequired]
+        public string Address { get; set; }
+        public IFormFile File { get; set; }
+        public string Note { get; set; }
+    }
 
     private class EmptyAliasForm
     {

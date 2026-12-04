@@ -58,12 +58,21 @@ public abstract class OpenApiDocumentServiceTestBase
             ApplicationName = nameof(OpenApiDocumentServiceTests)
         };
 
+        var mvcServices = new ServiceCollection();
+        mvcServices.AddLogging();
+        mvcServices.AddControllers();
+        using var mvcServiceProvider = mvcServices.BuildServiceProvider();
         var options = new MvcOptions
         {
             OutputFormatters = { new TestJsonOutputFormatter() }
         };
+        foreach (var validatorProvider in mvcServiceProvider.GetRequiredService<IOptions<MvcOptions>>().Value.ModelValidatorProviders)
+        {
+            options.ModelValidatorProviders.Add(validatorProvider);
+        }
         configureMvcOptions?.Invoke(options);
         var optionsAccessor = Options.Create(options);
+        ((TestServiceProvider)builder.ServiceProvider).TestMvcOptions = optionsAccessor;
 
         var constraintResolver = new Mock<IInlineConstraintResolver>();
         constraintResolver.Setup(c => c.ResolveConstraint("int"))
@@ -293,6 +302,7 @@ public abstract class OpenApiDocumentServiceTestBase
         internal OpenApiDocumentService TestDocumentService { get; set; }
         internal OpenApiSchemaService TestSchemaService { get; set; }
         internal IModelMetadataProvider TestModelMetadataProvider { get; set; }
+        internal IOptions<MvcOptions> TestMvcOptions { get; set; }
 
         public IServiceProvider ServiceProvider => this;
 
@@ -350,6 +360,10 @@ public abstract class OpenApiDocumentServiceTestBase
 
         public object GetService(Type serviceType)
         {
+            if (serviceType == typeof(IOptions<MvcOptions>))
+            {
+                return TestMvcOptions;
+            }
             if (serviceType == typeof(IModelMetadataProvider))
             {
                 return TestModelMetadataProvider;

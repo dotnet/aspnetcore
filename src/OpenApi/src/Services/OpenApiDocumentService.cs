@@ -25,6 +25,7 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
@@ -652,9 +653,10 @@ internal sealed class OpenApiDocumentService(
         return parameter.Source == BindingSource.Path || parameter.IsRequired || hasRequiredAttribute;
     }
 
-    private static bool IsRequiredFormProperty(ApiParameterDescription description, ModelMetadata? parameterMetadata, out string? name)
+    private static bool IsRequiredFormProperty(ApiParameterDescription description, ModelMetadata? parameterMetadata,
+        string? implicitPrefix, IList<IModelValidatorProvider> validatorProviders, out string? name)
     {
-        name = description.Name;
+        name = ModelNames.CreatePropertyModelName(implicitPrefix, description.Name);
         if (parameterMetadata is null)
         {
             return false;
@@ -689,12 +691,13 @@ internal sealed class OpenApiDocumentService(
             return false;
         }
 
-        name = ModelNames.CreatePropertyModelName(parameter.BindingInfo?.BinderModelName,
+        name = ModelNames.CreatePropertyModelName(parameter.BindingInfo?.BinderModelName ?? implicitPrefix,
             metadata.BinderModelName ?? metadata.Name);
 
         // Only promote requirements for fields MVC can bind. Validation of an unbindable
         // property's initialized value does not imply that a client must supply that field.
         var canBind = parameterMetadata.IsBindingAllowed && metadata.IsBindingAllowed &&
+            parameter.BindingInfo?.RequestPredicate is null &&
             parameterMetadata.BinderType is null && parameter.BindingInfo?.BinderType is null && metadata.BinderType is null &&
             metadata.ModelType != typeof(IFormCollection) &&
             containerMetadata?.PropertyFilterProvider?.PropertyFilter(metadata) != false &&
@@ -724,11 +727,24 @@ internal sealed class OpenApiDocumentService(
         // supplies a valid value when the field is omitted.
         // Validation filters can depend on the bound model and its parent. Without those values,
         // a validation requirement is conditional, even if RequiredAttribute is in the metadata.
-        return bindingRequired || (parameterMetadata.ValidateChildren && containerMetadata?.ValidateChildren != false &&
+        if (bindingRequired)
+        {
+            return true;
+        }
+
+        var validatorContext = new ModelValidatorProviderContext(metadata,
+            metadata.ValidatorMetadata.Select(item => new ValidatorItem(item)).ToList());
+        foreach (var validatorProvider in validatorProviders)
+        {
+            validatorProvider.CreateValidators(validatorContext);
+        }
+
+        return parameterMetadata.ValidateChildren && containerMetadata?.ValidateChildren != false &&
             metadata.PropertyValidationFilter is null &&
-            metadata.IsReferenceOrNullableType && metadata.ValidatorMetadata.OfType<RequiredAttribute>().Any(
-                attribute => attribute.GetType() == typeof(RequiredAttribute) &&
-                    (constructorParameter is not { HasDefaultValue: true } || !attribute.IsValid(constructorParameter.DefaultValue))));
+            metadata.IsReferenceOrNullableType && validatorContext.Results.Any(
+                item => item.Validator is not null && item.ValidatorMetadata is RequiredAttribute attribute &&
+                    attribute.GetType() == typeof(RequiredAttribute) &&
+                    (constructorParameter is not { HasDefaultValue: true } || !attribute.IsValid(constructorParameter.DefaultValue)));
     }
 
     // Apply [Description] attributes on the parameter to the top-level OpenApiParameter object and not the schema.
@@ -927,9 +943,12 @@ internal sealed class OpenApiDocumentService(
             {
                 var parameterDescriptor = parameter.First().ParameterDescriptor;
                 ModelMetadata? parameterMetadata = null;
+                IList<IModelValidatorProvider> validatorProviders = [];
+                string? implicitPrefix = null;
                 if (controllerAction is not null)
                 {
                     var modelMetadataProvider = scopedServiceProvider.GetRequiredService<IModelMetadataProvider>();
+                    validatorProviders = scopedServiceProvider.GetRequiredService<IOptions<MvcOptions>>().Value.ModelValidatorProviders;
                     parameterMetadata = parameterDescriptor switch
                     {
                         IParameterInfoParameterDescriptor parameterInfoDescriptor when modelMetadataProvider is ModelMetadataProvider provider
@@ -938,13 +957,24 @@ internal sealed class OpenApiDocumentService(
                             => modelMetadataProvider.GetMetadataForProperty(controllerAction.ControllerTypeInfo.AsType(), propertyInfoDescriptor.PropertyInfo.Name),
                         _ => modelMetadataProvider.GetMetadataForType(parameterDescriptor.ParameterType)
                     };
+                    // A matching form key makes MVC select the parameter name instead of its empty-prefix fallback.
+                    if (parameterDescriptor.BindingInfo?.BinderModelName is null && parameterMetadata.BinderModelName is null &&
+                        parameter.Any(description => description.ModelMetadata.ContainerType == parameterDescriptor.ParameterType &&
+                            description.Name == (string.IsNullOrEmpty(description.ModelMetadata.BinderModelName)
+                                ? description.ModelMetadata.PropertyName : description.ModelMetadata.BinderModelName) &&
+                            (description.Name.Equals(parameterDescriptor.Name, StringComparison.OrdinalIgnoreCase) ||
+                                description.Name.StartsWith(parameterDescriptor.Name + ".", StringComparison.OrdinalIgnoreCase) ||
+                                description.Name.StartsWith(parameterDescriptor.Name + "[", StringComparison.OrdinalIgnoreCase))))
+                    {
+                        implicitPrefix = parameterDescriptor.Name;
+                    }
                 }
                 if (hasMultipleFormParameters)
                 {
                     var propertySchema = new OpenApiSchema { Type = JsonSchemaType.Object, Properties = new Dictionary<string, IOpenApiSchema>() };
                     foreach (var description in parameter)
                     {
-                        var isRequired = IsRequiredFormProperty(description, parameterMetadata, out var propertyName);
+                        var isRequired = IsRequiredFormProperty(description, parameterMetadata, implicitPrefix, validatorProviders, out var propertyName);
                         if (propertyName is null)
                         {
                             continue;
@@ -971,7 +1001,7 @@ internal sealed class OpenApiDocumentService(
                 {
                     foreach (var description in parameter)
                     {
-                        var isRequired = IsRequiredFormProperty(description, parameterMetadata, out var propertyName);
+                        var isRequired = IsRequiredFormProperty(description, parameterMetadata, implicitPrefix, validatorProviders, out var propertyName);
                         if (propertyName is null)
                         {
                             continue;
