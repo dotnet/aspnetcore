@@ -54,6 +54,37 @@ public class RootComponentOperationTest
     }
 
     [Fact]
+    public async Task RemoveBeforeDispatch_CancelsPreparedUpdatesWithoutTombstoningLiveRoot()
+    {
+        var runtime = new DefaultWebAssemblyJSRuntime();
+        var dispatched = new List<(RootComponentOperationBatch Batch, string State)>();
+        runtime.OnUpdateRootComponents += (batch, state) => dispatched.Add((batch, state));
+        await runtime.UpdateRootComponentsAsync(Serialize(Operation(RootComponentOperationType.Add, 1)), "add-state");
+
+        var gate = new TaskCompletionSource();
+        runtime.PendingRootComponentUpdate = gate.Task;
+        var update = runtime.UpdateRootComponentsAsync(Serialize(Operation(RootComponentOperationType.Update, 1)), "update-state");
+        var queuedUpdate = runtime.UpdateRootComponentsAsync(Serialize(Operation(RootComponentOperationType.Update, 1)), "queued-update-state");
+        var remove = runtime.UpdateRootComponentsAsync(Serialize(
+            Operation(RootComponentOperationType.Remove, 1),
+            Operation(RootComponentOperationType.Add, 2)), "remove-state");
+
+        Assert.Single(dispatched);
+        gate.SetResult();
+        await Task.WhenAll(update, queuedUpdate, remove).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(["add-state", "update-state", "queued-update-state", "remove-state"], dispatched.Select(item => item.State));
+        Assert.Empty(dispatched[1].Batch.Operations);
+        Assert.Empty(dispatched[2].Batch.Operations);
+        Assert.Equal([1, 2], dispatched[3].Batch.Operations.Select(operation => operation.SsrComponentId));
+        Assert.Equal(RootComponentOperationType.Remove, dispatched[3].Batch.Operations[0].Type);
+        Assert.Equal(RootComponentOperationType.Add, dispatched[3].Batch.Operations[1].Type);
+
+        await runtime.UpdateRootComponentsAsync(Serialize(Operation(RootComponentOperationType.Add, 1)), "readd-state");
+        Assert.Equal(RootComponentOperationType.Add, Assert.Single(dispatched[4].Batch.Operations).Type);
+    }
+
+    [Fact]
     public async Task InitialAdd_RemainsCancelableUntilRegistration()
     {
         var runtime = new DefaultWebAssemblyJSRuntime();

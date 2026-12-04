@@ -24,13 +24,12 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
     private readonly RootTypeCache _rootComponentCache = new();
     private readonly LazyAssemblyLoader _lazyAssemblyLoader;
     private readonly HashSet<int> _failedRootComponentIds = new();
-    private readonly Dictionary<int, CancellationTokenSource> _pendingRootComponentAdds = new();
     private readonly Dictionary<string, Task> _pendingAssemblyLoads = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<RootComponentOperationBatch, PendingRootComponentBatch> _pendingRootComponentBatches = new();
 
     private sealed class PendingRootComponentBatch
     {
-        public Dictionary<int, CancellationTokenSource> Adds { get; } = new();
+        public Dictionary<int, CancellationTokenSource> Preloads { get; } = new();
         public HashSet<int> FailedComponentIds { get; } = new();
     }
 
@@ -160,16 +159,22 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
         _pendingRootComponentBatches.Add(batch, pendingBatch);
         foreach (var operation in batch.Operations)
         {
-            if (operation.Type == RootComponentOperationType.Add)
+            if (operation.Type is RootComponentOperationType.Add or RootComponentOperationType.Update)
             {
                 var cancellation = new CancellationTokenSource();
-                pendingBatch.Adds.Add(operation.SsrComponentId, cancellation);
-                _pendingRootComponentAdds.Add(operation.SsrComponentId, cancellation);
+                pendingBatch.Preloads.Add(operation.SsrComponentId, cancellation);
             }
-            else if (operation.Type == RootComponentOperationType.Remove
-                && _pendingRootComponentAdds.TryGetValue(operation.SsrComponentId, out var cancellation))
+            else if (operation.Type == RootComponentOperationType.Remove && _pendingRootComponentBatches.Count > 1)
             {
-                cancellation.Cancel();
+                // Cancellation can synchronously complete and remove a pending batch.
+                foreach (var pending in _pendingRootComponentBatches.ToArray())
+                {
+                    if (_pendingRootComponentBatches.ContainsKey(pending.Key)
+                        && pending.Value.Preloads.TryGetValue(operation.SsrComponentId, out var cancellation))
+                    {
+                        cancellation.Cancel();
+                    }
+                }
             }
         }
 
@@ -192,7 +197,7 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
                 throw new InvalidOperationException($"The component operation of type '{operation.Type}' requires a '{nameof(operation.Marker)}' to be specified.");
             }
 
-            _pendingRootComponentAdds.TryGetValue(operation.SsrComponentId, out var cancellation);
+            pendingBatch.Preloads.TryGetValue(operation.SsrComponentId, out var cancellation);
             cancellation?.Token.ThrowIfCancellationRequested();
             var loading = Task.WhenAll(LazyAssemblyLoader.GetRequiredAssemblyNames(operation.Marker.Value)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -258,12 +263,11 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
         foreach (var operation in batch.Operations)
         {
             var failed = pendingBatch.FailedComponentIds.Contains(operation.SsrComponentId);
-            if (pendingBatch.Adds.TryGetValue(operation.SsrComponentId, out var cancellation))
+            if (pendingBatch.Preloads.TryGetValue(operation.SsrComponentId, out var cancellation))
             {
                 failed |= cancellation.IsCancellationRequested;
-                _pendingRootComponentAdds.Remove(operation.SsrComponentId);
                 cancellation.Dispose();
-                if (failed)
+                if (failed && operation.Type == RootComponentOperationType.Add)
                 {
                     _failedRootComponentIds.Add(operation.SsrComponentId);
                 }

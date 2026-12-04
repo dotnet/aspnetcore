@@ -260,9 +260,11 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void WebAssemblyRootComponents_CanNavigateWhileLazyAssemblyIsLoading(bool prerender)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void WebAssemblyRootComponents_CanNavigateWhileLazyAssemblyIsLoading(bool prerender, bool updateExistingRoot)
     {
         Navigate($"{InteractiveCallsiteUrl(prerender, webAssemblyIncrement: 4)}&block-lazy-assembly=true");
         Browser.Exists(By.Id("call-blazor-start")).Click();
@@ -273,15 +275,39 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
 
         var javaScript = (IJavaScriptExecutor)Browser;
         javaScript.ExecuteScript("window.lazyNavigationDocument = true");
-        Browser.Click(By.Id("lazy-root"));
+        if (updateExistingRoot)
+        {
+            Browser.Click(By.Id("eager-parameter"));
+            Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("lazy-render-mode")).Text);
+            Browser.Click(By.Id("lazy-increment"));
+            Browser.Equal("1", () => Browser.FindElement(By.Id("lazy-count")).Text);
+            Browser.Click(By.Id("lazy-parameter"));
+        }
+        else
+        {
+            Browser.Click(By.Id("lazy-root"));
+        }
         Browser.Exists(By.Id("blocked-lazy-assembly"));
-        Browser.Equal("root", () => Browser.FindElement(By.Id("lazy-scenario")).Text);
+        Browser.Equal(updateExistingRoot ? "parameter" : "root", () => Browser.FindElement(By.Id("lazy-scenario")).Text);
 
-        Browser.Click(By.Id("lazy-parameter"));
+        if (updateExistingRoot)
+        {
+            Browser.Click(By.Id("refresh-lazy"));
+            Browser.True(() => Browser.FindElement(By.Id("refresh-lazy")).GetAttribute("href").Contains("revision=2"));
+        }
+        else
+        {
+            Browser.Click(By.Id("lazy-parameter"));
+        }
         Browser.Equal("parameter", () => Browser.FindElement(By.Id("lazy-scenario")).Text);
         Assert.Equal(true, javaScript.ExecuteScript("return window.lazyNavigationDocument"));
 
-        if (prerender)
+        if (updateExistingRoot)
+        {
+            Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("lazy-render-mode")).Text);
+            Browser.Equal("1", () => Browser.FindElement(By.Id("lazy-count")).Text);
+        }
+        else if (prerender)
         {
             Browser.Equal("SSR", () => Browser.FindElement(By.Id("lazy-render-mode")).Text);
         }
@@ -659,6 +685,12 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
         Browser.Click(By.Id("lazy-parameter"));
         Browser.Equal("parameter", () => Browser.FindElement(By.Id("lazy-scenario")).Text);
         javaScript.ExecuteScript("window.rejectLazyAssembly()");
+        var entries = new List<LogEntry>();
+        Browser.True(() =>
+        {
+            entries.AddRange(Browser.Manage().Logs.GetLog(LogType.Browser));
+            return entries.Any(entry => entry.Message.Contains("Error deserializing root component operations"));
+        });
         Browser.Click(By.Id("eager-control"));
         Browser.Equal("True", () => Browser.FindElement(By.Id("is-interactive-wasm")).Text);
         Browser.Equal("0", () => Browser.FindElement(By.Id("count-wasm")).Text);
@@ -667,7 +699,7 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
         Assert.Equal(true, javaScript.ExecuteScript("return window.lazyNavigationDocument"));
 
         // Expected network failures must not hide a renderer operation against a never-added root.
-        var entries = Browser.Manage().Logs.GetLog(LogType.Browser);
+        entries.AddRange(Browser.Manage().Logs.GetLog(LogType.Browser));
         Assert.Contains(entries, entry => entry.Message.Contains("Error deserializing root component operations"));
         Assert.DoesNotContain(entries, entry => entry.Level == LogLevel.Severe &&
             !entry.Message.Contains("LazyTestContentPackage") &&
