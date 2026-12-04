@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Diagnostics;
-using Microsoft.Extensions.Internal;
 using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Server.IntegrationTesting;
@@ -119,15 +118,9 @@ public abstract class ApplicationDeployer : IDisposable
             Logger.LogInformation("Attempting to cancel process {0}", hostProcess.Id);
 
             // Shutdown the host process.
-            hostProcess.KillTree();
-            if (!hostProcess.HasExited)
-            {
-                Logger.LogWarning("Unable to terminate the host process with process Id '{processId}", hostProcess.Id);
-            }
-            else
-            {
-                Logger.LogInformation("Successfully terminated host process with process Id '{processId}'", hostProcess.Id);
-            }
+            hostProcess.Kill(entireProcessTree: true);
+            hostProcess.WaitForExitStatus();
+            Logger.LogInformation("Successfully terminated host process with process Id '{processId}'", hostProcess.Id);
         }
         else
         {
