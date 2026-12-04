@@ -576,6 +576,32 @@ public class HeadModificationTest : ServerTestBase<HeadModificationTest.HeadModi
     }
 
     [Fact]
+    public async Task NavigationRetriesFocusAfterReplacementStylesheetLoads()
+    {
+        var requestId = Guid.NewGuid().ToString("N");
+        var request = _serverFixture.GetRequest(requestId);
+        Browser.Navigate(_serverFixture.RootUri, $"{ServerPathBase}/head-stylesheet-focus-start/{requestId}");
+        Browser.MountTestComponent<HeadStylesheetFocusRouter>();
+        Browser.Exists(By.CssSelector("head link[href='head-focus-outgoing.css']"));
+
+        try
+        {
+            Browser.Exists(By.Id("head-focus-navigate")).Click();
+            await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            var heading = Browser.Exists(By.Id("head-focus-heading"));
+            Browser.Equal("-1", () => heading.GetDomAttribute("tabindex"));
+            Assert.False(heading.Displayed);
+        }
+        finally
+        {
+            request.Release.TrySetResult();
+        }
+
+        Browser.True(() => Browser.Exists(By.Id("head-focus-heading")).Displayed);
+        Browser.Equal("head-focus-heading", () => Browser.SwitchTo().ActiveElement().GetDomAttribute("id"));
+    }
+
+    [Fact]
     public void HeadContentsAreAppended()
     {
         Browser.MountTestComponent<HeadModification>();
