@@ -8,7 +8,7 @@ namespace Microsoft.AspNetCore.Components.Endpoints.Rendering;
 // This behaves like a List<TextChunk>, but is more optimized for growing to larger sizes
 // since its underlying storage is pages rather than a single contiguous array. That means
 // when expanding it doesn't have to copy the old data to a new location.
-internal class TextChunkListBuilder(int pageLength)
+internal sealed class TextChunkListBuilder(int pageLength)
 {
     private const int CharPageLength = 1024;
 
