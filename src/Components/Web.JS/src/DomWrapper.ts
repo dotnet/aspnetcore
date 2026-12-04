@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 import './JSInterop/Microsoft.JSInterop';
-import { afterHeadStylesheetTransitions } from './Rendering/HeadStylesheetTransition';
 
 export const domFunctions = {
   focus,
@@ -23,10 +22,7 @@ function focus(element: HTMLOrSVGElement, preventScroll: boolean): void {
   }
 }
 
-let latestSelectorFocus = 0;
-
 function focusBySelector(selector: string) {
-  const request = ++latestSelectorFocus;
   const element = document.querySelector(selector) as HTMLElement;
   if (element) {
     // If no explicit tabindex is defined, mark it as programmatically-focusable.
@@ -36,22 +32,6 @@ function focusBySelector(selector: string) {
       element.tabIndex = -1;
     }
 
-    const activeElement = document.activeElement;
     element.focus({ preventScroll: true });
-    if (document.activeElement === activeElement && activeElement !== element) {
-      const url = location.href;
-      const cancellation = new AbortController();
-      let focusMoved = false;
-      if (afterHeadStylesheetTransitions(() => {
-        cancellation.abort();
-        if (request === latestSelectorFocus && !focusMoved && location.href === url && document.activeElement === activeElement && document.querySelector(selector) === element) {
-          element.focus({ preventScroll: true });
-        }
-      })) {
-        document.addEventListener('focusin', () => {
-          focusMoved = true;
-        }, { capture: true, once: true, signal: cancellation.signal });
-      }
-    }
   }
 }
