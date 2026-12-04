@@ -60,6 +60,11 @@ public class ServerReconnectionTest : ServerTestBase<BasicTestAppServerSiteFixtu
 
         try
         {
+            Browser.True(() => (bool)javascript.ExecuteScript("""
+                const input = document.getElementById('input-file');
+                return input?._blazorInputFileNextFileId === 0;
+                """));
+
             javascript.ExecuteScript("""
                 const handler = Blazor.defaultReconnectionHandler;
                 window.restoreInputFileReconnectionHandler = () => handler.onConnectionDown = onConnectionDown;
