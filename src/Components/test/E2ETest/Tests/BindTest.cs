@@ -155,6 +155,101 @@ public class BindTest : ServerTestBase<ToggleExecutionModeServerFixture<Program>
     }
 
     [Fact]
+    public void CanBindCheckbox_WithSplattedNativeValue()
+    {
+        var target = Browser.Exists(By.Id("checkbox-splatted-value"));
+        var boundValue = Browser.Exists(By.Id("checkbox-splatted-value-state"));
+        var invert = Browser.Exists(By.Id("checkbox-splatted-value-invert"));
+        Assert.False(target.Selected);
+        Assert.Equal("native-value", target.GetDomProperty("value"));
+
+        target.Click();
+        Browser.Equal("True", () => boundValue.Text);
+        Browser.True(() => target.Selected);
+        Assert.Equal("native-value", target.GetDomProperty("value"));
+
+        invert.Click();
+        Browser.Equal("False", () => boundValue.Text);
+        Browser.False(() => target.Selected);
+        invert.Click();
+        Browser.Equal("True", () => boundValue.Text);
+        Browser.True(() => target.Selected);
+        Assert.Equal("native-value", target.GetDomProperty("value"));
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("false")]
+    public void CanBindCheckbox_WhenNativeValueOverrideIsOmitted(string omittedValue)
+    {
+        var target = Browser.Exists(By.Id("checkbox-overrides"));
+        var boundValue = Browser.Exists(By.Id("checkbox-overrides-state"));
+        Assert.True(target.Selected);
+        Assert.Equal("native-value", target.GetDomProperty("value"));
+
+        Browser.Exists(By.Id($"checkbox-overrides-{omittedValue}")).Click();
+
+        Browser.Equal(string.Empty, () => target.GetDomProperty("value"));
+        Browser.True(() => target.Selected);
+        Assert.Equal("True", boundValue.Text);
+    }
+
+    [Fact]
+    public void CanBindCheckbox_WhenExplicitCheckedOverrideIsRemoved()
+    {
+        var target = Browser.Exists(By.Id("checkbox-overrides"));
+        var boundValue = Browser.Exists(By.Id("checkbox-overrides-state"));
+        var keys = Browser.Exists(By.Id("checkbox-overrides-keys"));
+        Assert.True(target.Selected);
+        Assert.Equal("native-value", target.GetDomProperty("value"));
+
+        Browser.Exists(By.Id("checkbox-overrides-addchecked")).Click();
+        Browser.Equal("value, checked", () => keys.Text);
+        Browser.True(() => target.Selected);
+
+        Browser.Exists(By.Id("checkbox-overrides-removechecked")).Click();
+        Browser.Equal("value", () => keys.Text);
+        Browser.True(() => target.Selected);
+        Assert.Equal("True", boundValue.Text);
+        Assert.Equal("native-value", target.GetDomProperty("value"));
+    }
+
+    [Theory]
+    [InlineData("checkbox")]
+    [InlineData("CHECKBOX")]
+    public void CanBindCheckbox_WithDynamicTypeAndNullValue_RevertsRejectedEdit(string type)
+    {
+        var target = Browser.Exists(By.Id("checkbox-dynamic-type"));
+        var boundValue = Browser.Exists(By.Id("checkbox-dynamic-type-value"));
+        var setterCount = Browser.Exists(By.Id("checkbox-dynamic-type-setter-count"));
+        var typeSelect = new SelectElement(Browser.Exists(By.Id("checkbox-dynamic-type-select")));
+        typeSelect.SelectByValue("text");
+        Browser.Equal("text", () => target.GetDomProperty("type"));
+        Browser.Equal("True", () => boundValue.Text);
+        typeSelect.SelectByValue(type);
+        Browser.Equal(type, () => target.GetDomAttribute("type"));
+        Assert.True(target.Selected);
+
+        Browser.Exists(By.Id("checkbox-dynamic-type-setnull")).Click();
+        Browser.Equal(string.Empty, () => boundValue.Text);
+        Browser.False(() => target.Selected);
+
+        target.Click();
+        Browser.Equal("1", () => setterCount.Text);
+        Browser.False(() => target.Selected);
+        Assert.Equal(string.Empty, boundValue.Text);
+
+        typeSelect.SelectByValue("text");
+        Browser.Equal("text", () => target.GetDomProperty("type"));
+        Browser.Equal(string.Empty, () => target.GetDomProperty("value"));
+        Assert.Equal(string.Empty, boundValue.Text);
+        target.SendKeys("true\t");
+        Browser.Equal(string.Empty, () => target.GetDomProperty("value"));
+        Assert.Equal("1", setterCount.Text);
+        Assert.Equal(string.Empty, boundValue.Text);
+    }
+
+    [Fact]
     public void CanBindCheckbox_InitiallyUnchecked()
     {
         var target = Browser.Exists(By.Id("checkbox-initially-unchecked"));
