@@ -690,6 +690,52 @@ describe("HttpConnection", () => {
         "Error: ServerSentEvents failed: Error: Don't allow ServerSentEvents. LongPolling failed: Error: 'LongPolling' is disabled by the client.");
     });
 
+    it("does not start a fallback transport if stopped during re-negotiate", async () => {
+        await VerifyLogger.run(async (loggerImpl) => {
+            let negotiateCount = 0;
+            const fallbackNegotiationStarted = new PromiseSource();
+            const fallbackNegotiationResponse = new PromiseSource<INegotiateResponse>();
+            const httpClient = new TestHttpClient()
+                .on("POST", () => {
+                    negotiateCount++;
+                    if (negotiateCount === 2) {
+                        fallbackNegotiationStarted.resolve();
+                        return fallbackNegotiationResponse.promise;
+                    }
+                    return defaultNegotiateResponse;
+                })
+                .on("GET", () => new HttpResponse(200))
+                .on("DELETE", () => new HttpResponse(202));
+            const options: IHttpConnectionOptions = {
+                WebSocket: TestWebSocket,
+                ...commonOptions,
+                httpClient,
+                logger: loggerImpl,
+                transport: HttpTransportType.WebSockets | HttpTransportType.LongPolling,
+            };
+
+            TestWebSocket.webSocketSet = new PromiseSource();
+
+            const connection = new HttpConnection("http://tempuri.org", options);
+            const startPromise = connection.start(TransferFormat.Text);
+
+            await TestWebSocket.webSocketSet;
+            await TestWebSocket.webSocket.closeSet;
+            TestWebSocket.webSocket.onclose(new TestEvent());
+            await fallbackNegotiationStarted;
+
+            const stopPromise = connection.stop();
+            fallbackNegotiationResponse.resolve(defaultNegotiateResponse);
+
+            await stopPromise;
+            await expect(startPromise).rejects.toBeInstanceOf(AbortError);
+            expect(negotiateCount).toBe(2);
+            expect(httpClient.sentRequests.filter((request) => request.method === "GET")).toHaveLength(0);
+        },
+        "Failed to start the transport 'WebSockets': Error: WebSocket failed to connect. The connection could not be found on the server, either the endpoint may not be a SignalR endpoint, the connection ID is not present on the server, or there is a proxy blocking WebSockets. If you have multiple servers check that sticky sessions are enabled.",
+        "Failed to start the connection: Error: The connection was stopped during negotiation.");
+    });
+
     it("failed re-negotiate fails start", async () => {
         await VerifyLogger.run(async (loggerImpl) => {
             let negotiateCount: number = 0;

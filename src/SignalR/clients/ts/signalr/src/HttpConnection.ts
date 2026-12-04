@@ -505,6 +505,11 @@ export class HttpConnection implements IConnection {
                     } catch (ex) {
                         return Promise.reject(ex);
                     }
+                    if (this._connectionState === ConnectionState.Disconnecting || this._connectionState === ConnectionState.Disconnected) {
+                        const message = "The connection was stopped during negotiation.";
+                        this._logger.log(LogLevel.Debug, message);
+                        return Promise.reject(new AbortError(message));
+                    }
                     connectUrl = this._createConnectUrl(url, negotiate.connectionToken);
                 }
                 try {
