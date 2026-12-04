@@ -53,6 +53,673 @@ public class EndpointHtmlRendererTest
     }
 
     [Fact]
+    public async Task CacheView_AsyncParentRerendersBeforeHtmlEmission_PersistsCapturedContent()
+    {
+        var services = CreateDefaultServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<ICacheViewStore, MemoryCacheViewStore>();
+        services.AddScoped<CacheViewService>();
+        services.AddScoped<EndpointHtmlRenderer>(sp => GetEndpointHtmlRenderer(sp));
+        services.AddCascadingValue(sp => sp.GetRequiredService<EndpointHtmlRenderer>().HttpContext);
+        services.AddScoped<NavigationManager, HttpNavigationManager>();
+        services.AddScoped<ComponentStatePersistenceManager>();
+        services.AddScoped(sp => sp.GetRequiredService<ComponentStatePersistenceManager>().State);
+        await using var provider = services.BuildServiceProvider();
+
+        async Task<string> RenderRequestAsync(string marker)
+        {
+            await using var scope = provider.CreateAsyncScope();
+            var requestRenderer = scope.ServiceProvider.GetRequiredService<EndpointHtmlRenderer>();
+            var context = GetHttpContext(new DefaultHttpContext { RequestServices = scope.ServiceProvider });
+            context.Request.Method = HttpMethods.Get;
+            var firstRender = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var finishInitialization = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var parameters = ParameterView.FromDictionary(new Dictionary<string, object>
+            {
+                [nameof(AsyncCacheViewParent.Marker)] = marker,
+                [nameof(AsyncCacheViewParent.FirstRender)] = firstRender,
+                [nameof(AsyncCacheViewParent.FinishInitialization)] = finishInitialization.Task,
+            });
+
+            var rendering = requestRenderer.Dispatcher.InvokeAsync(async () => await requestRenderer.PrerenderComponentAsync(
+                context, typeof(AsyncCacheViewParent), null, parameters));
+            var started = await Task.WhenAny(firstRender.Task, rendering).WaitAsync(TimeSpan.FromSeconds(10));
+            if (started == rendering)
+            {
+                await rendering;
+            }
+            await firstRender.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await requestRenderer.Dispatcher.InvokeAsync(() => finishInitialization.SetResult());
+            var result = await rendering.WaitAsync(TimeSpan.FromSeconds(10));
+            var writer = new StringWriter();
+            await requestRenderer.Dispatcher.InvokeAsync(() => result.WriteTo(writer, HtmlEncoder.Default));
+            return writer.ToString();
+        }
+
+        var firstHtml = await RenderRequestAsync("first-request-marker");
+        Assert.Equal("<p>first-request-marker</p>", firstHtml);
+
+        var secondHtml = await RenderRequestAsync("second-request-marker");
+        Assert.Equal(firstHtml, secondHtml);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CacheView_AsyncParentChangesKeyBeforeHtmlEmission_ReleasesOriginalCapture(bool varyBy)
+    {
+        var services = CreateDefaultServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<ICacheViewStore, MemoryCacheViewStore>();
+        services.AddScoped<CacheViewService>();
+        services.AddScoped<EndpointHtmlRenderer>(sp => GetEndpointHtmlRenderer(sp));
+        services.AddCascadingValue(sp => sp.GetRequiredService<EndpointHtmlRenderer>().HttpContext);
+        services.AddScoped<NavigationManager, HttpNavigationManager>();
+        services.AddScoped<ComponentStatePersistenceManager>();
+        services.AddScoped(sp => sp.GetRequiredService<ComponentStatePersistenceManager>().State);
+        await using var provider = services.BuildServiceProvider();
+
+        async Task<string> RenderRequestAsync(string initialKey, string finalKey, string marker)
+        {
+            await using var scope = provider.CreateAsyncScope();
+            var requestRenderer = scope.ServiceProvider.GetRequiredService<EndpointHtmlRenderer>();
+            var context = GetHttpContext(new DefaultHttpContext { RequestServices = scope.ServiceProvider });
+            context.Request.Method = HttpMethods.Get;
+            var firstRender = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var finishInitialization = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<SerializedRenderFragment> originalCapture = null;
+            var parameters = ParameterView.FromDictionary(new Dictionary<string, object>
+            {
+                [nameof(AsyncCacheViewParent.Marker)] = marker,
+                [nameof(AsyncCacheViewParent.FirstRender)] = firstRender,
+                [nameof(AsyncCacheViewParent.FinishInitialization)] = finishInitialization.Task,
+                [nameof(AsyncCacheViewParent.InitialKey)] = initialKey,
+                [nameof(AsyncCacheViewParent.FinalKey)] = finalKey,
+                [nameof(AsyncCacheViewParent.UseVaryBy)] = varyBy,
+                [nameof(AsyncCacheViewParent.CaptureReference)] = (Action<CacheView>)(view => originalCapture = view.RenderState?.PendingStoreTask),
+            });
+
+            var rendering = requestRenderer.Dispatcher.InvokeAsync(async () => await requestRenderer.PrerenderComponentAsync(
+                context, typeof(AsyncCacheViewParent), null, parameters));
+            var started = await Task.WhenAny(firstRender.Task, rendering).WaitAsync(TimeSpan.FromSeconds(10));
+            if (started == rendering)
+            {
+                await rendering;
+            }
+            await firstRender.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await requestRenderer.Dispatcher.InvokeAsync(() => finishInitialization.SetResult());
+            var result = await rendering.WaitAsync(TimeSpan.FromSeconds(10));
+            var writer = new StringWriter();
+            await requestRenderer.Dispatcher.InvokeAsync(() => result.WriteTo(writer, HtmlEncoder.Default));
+            if (initialKey != finalKey)
+            {
+                Assert.NotNull(originalCapture);
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => originalCapture.WaitAsync(TimeSpan.FromSeconds(10)));
+            }
+            else if (originalCapture is not null)
+            {
+                await originalCapture.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            return writer.ToString();
+        }
+
+        Assert.Equal("<p>final-marker</p>", await RenderRequestAsync("initial", "final", "final-marker"));
+        Assert.Equal("<p>original-key-marker</p>", await RenderRequestAsync("initial", "initial", "original-key-marker"));
+        Assert.Equal("<p>final-marker</p>", await RenderRequestAsync("final", "final", "must-not-render"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CacheView_AsyncParentReturnsToOriginalKeyBeforeHtmlEmission_PersistsCapturedContent(bool varyBy)
+    {
+        var services = CreateDefaultServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<ICacheViewStore, MemoryCacheViewStore>();
+        services.AddScoped<CacheViewService>();
+        services.AddScoped<EndpointHtmlRenderer>(sp => GetEndpointHtmlRenderer(sp));
+        services.AddCascadingValue(sp => sp.GetRequiredService<EndpointHtmlRenderer>().HttpContext);
+        services.AddScoped<NavigationManager, HttpNavigationManager>();
+        services.AddScoped<ComponentStatePersistenceManager>();
+        services.AddScoped(sp => sp.GetRequiredService<ComponentStatePersistenceManager>().State);
+        await using var provider = services.BuildServiceProvider();
+
+        async Task<string> RenderRequestAsync(string marker)
+        {
+            await using var scope = provider.CreateAsyncScope();
+            var requestRenderer = scope.ServiceProvider.GetRequiredService<EndpointHtmlRenderer>();
+            var context = GetHttpContext(new DefaultHttpContext { RequestServices = scope.ServiceProvider });
+            context.Request.Method = HttpMethods.Get;
+            var firstRender = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var middleRender = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var changeKey = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var finishInitialization = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            CacheView cacheView = null;
+            var parameters = ParameterView.FromDictionary(new Dictionary<string, object>
+            {
+                [nameof(RoundTripCacheViewParent.Marker)] = marker,
+                [nameof(RoundTripCacheViewParent.UseVaryBy)] = varyBy,
+                [nameof(RoundTripCacheViewParent.FirstRender)] = firstRender,
+                [nameof(RoundTripCacheViewParent.MiddleRender)] = middleRender,
+                [nameof(RoundTripCacheViewParent.ChangeKey)] = changeKey.Task,
+                [nameof(RoundTripCacheViewParent.FinishInitialization)] = finishInitialization.Task,
+                [nameof(RoundTripCacheViewParent.CaptureReference)] = (Action<CacheView>)(view => cacheView = view),
+            });
+
+            var rendering = requestRenderer.Dispatcher.InvokeAsync(async () => await requestRenderer.PrerenderComponentAsync(
+                context, typeof(RoundTripCacheViewParent), null, parameters));
+            await firstRender.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var originalKey = await requestRenderer.Dispatcher.InvokeAsync(() => cacheView.RenderState.Key);
+            await requestRenderer.Dispatcher.InvokeAsync(() => changeKey.SetResult());
+            await middleRender.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await requestRenderer.Dispatcher.InvokeAsync(async () =>
+            {
+                Assert.NotEqual(originalKey, cacheView.RenderState.Key);
+                var duplicate = new CacheView
+                {
+                    CacheKey = varyBy ? null : "A",
+                    VaryBy = varyBy ? "A" : null,
+                    TreePositionKeyFactory = () => cacheView.TreePositionKey,
+                };
+                var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+                    () => scope.ServiceProvider.GetRequiredService<CacheViewService>().PrepareAsync(duplicate, context));
+                Assert.Contains("distinct cache key", exception.Message);
+                finishInitialization.SetResult();
+            });
+            var result = await rendering.WaitAsync(TimeSpan.FromSeconds(10));
+            var writer = new StringWriter();
+            await requestRenderer.Dispatcher.InvokeAsync(() =>
+            {
+                Assert.Equal(originalKey, cacheView.RenderState.Key);
+                result.WriteTo(writer, HtmlEncoder.Default);
+            });
+
+            return writer.ToString();
+        }
+
+        Assert.Equal("<p>final-marker</p>", await RenderRequestAsync("final-marker"));
+        Assert.Equal("<p>final-marker</p>", await RenderRequestAsync("must-not-render"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task CacheView_AbandonedCapture_RendersWaitingRequestFresh(bool varyBy)
+        => AssertAbandonedCaptureAsync(varyBy, abortWaiter: false);
+
+    [Fact]
+    public Task CacheView_AbandonedCapture_DoesNotIgnoreWaitingRequestAbort()
+        => AssertAbandonedCaptureAsync(varyBy: false, abortWaiter: true);
+
+    private async Task AssertAbandonedCaptureAsync(bool varyBy, bool abortWaiter)
+    {
+        var services = CreateDefaultServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<MemoryCacheViewStore>();
+        services.AddSingleton<JoiningCacheViewStore>();
+        services.AddSingleton<ICacheViewStore>(sp => sp.GetRequiredService<JoiningCacheViewStore>());
+        services.AddScoped<CacheViewService>();
+        services.AddScoped<EndpointHtmlRenderer>(sp => GetEndpointHtmlRenderer(sp));
+        services.AddCascadingValue(sp => sp.GetRequiredService<EndpointHtmlRenderer>().HttpContext);
+        services.AddScoped<NavigationManager, HttpNavigationManager>();
+        services.AddScoped<ComponentStatePersistenceManager>();
+        services.AddScoped(sp => sp.GetRequiredService<ComponentStatePersistenceManager>().State);
+        await using var provider = services.BuildServiceProvider();
+        var store = provider.GetRequiredService<JoiningCacheViewStore>();
+        var finishCreator = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var waiterAbort = new CancellationTokenSource();
+
+        async Task<string> RenderAsync(string initialKey, string finalKey, string marker, Task initialization, CancellationToken cancellationToken = default)
+        {
+            await using var scope = provider.CreateAsyncScope();
+            var requestRenderer = scope.ServiceProvider.GetRequiredService<EndpointHtmlRenderer>();
+            var context = GetHttpContext(new DefaultHttpContext { RequestServices = scope.ServiceProvider });
+            context.Request.Method = HttpMethods.Get;
+            context.RequestAborted = cancellationToken;
+            var parameters = ParameterView.FromDictionary(new Dictionary<string, object>
+            {
+                [nameof(AsyncCacheViewParent.Marker)] = marker,
+                [nameof(AsyncCacheViewParent.FirstRender)] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+                [nameof(AsyncCacheViewParent.FinishInitialization)] = initialization,
+                [nameof(AsyncCacheViewParent.InitialKey)] = initialKey,
+                [nameof(AsyncCacheViewParent.FinalKey)] = finalKey,
+                [nameof(AsyncCacheViewParent.UseVaryBy)] = varyBy,
+            });
+            return await requestRenderer.Dispatcher.InvokeAsync(async () =>
+            {
+                var result = await requestRenderer.PrerenderComponentAsync(context, typeof(AsyncCacheViewParent), null, parameters);
+                var writer = new StringWriter();
+                result.WriteTo(writer, HtmlEncoder.Default);
+                return writer.ToString();
+            });
+        }
+
+        var creator = RenderAsync("original", "final", "creator-final", finishCreator.Task);
+        await store.CreatorStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var waiter = RenderAsync("original", "original", "waiter", Task.CompletedTask, waiterAbort.Token);
+        await store.WaiterJoined.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(waiter.IsCompleted);
+        if (abortWaiter)
+        {
+            waiterAbort.Cancel();
+            await store.WaiterFinished.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finishCreator.SetResult();
+        Assert.Equal("<p>creator-final</p>", await creator.WaitAsync(TimeSpan.FromSeconds(10)));
+        var waiterHtml = await waiter.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(abortWaiter ? "" : "<p>waiter</p>", waiterHtml);
+
+        Assert.Equal("<p>original-fresh</p>", await RenderAsync("original", "original", "original-fresh", Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal("<p>original-fresh</p>", await RenderAsync("original", "original", "must-not-render", Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal("<p>creator-final</p>", await RenderAsync("final", "final", "must-not-render", Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(10)));
+    }
+
+    [Theory]
+    [InlineData("A")]
+    [InlineData("C")]
+    public async Task CacheView_OverlappingPreparations_PersistsLatestContent(string finalKey)
+    {
+        var services = CreateDefaultServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<MemoryCacheViewStore>();
+        services.AddSingleton<DelayedAbandonmentCacheViewStore>();
+        services.AddSingleton<ICacheViewStore>(
+            sp => sp.GetRequiredService<DelayedAbandonmentCacheViewStore>());
+        services.AddScoped<CacheViewService>();
+        services.AddScoped<EndpointHtmlRenderer>(sp => GetEndpointHtmlRenderer(sp));
+        services.AddCascadingValue(
+            sp => sp.GetRequiredService<EndpointHtmlRenderer>().HttpContext);
+        services.AddScoped<NavigationManager, HttpNavigationManager>();
+        services.AddScoped<ComponentStatePersistenceManager>();
+        services.AddScoped(sp => sp.GetRequiredService<ComponentStatePersistenceManager>().State);
+        await using var provider = services.BuildServiceProvider();
+
+        var store = provider.GetRequiredService<DelayedAbandonmentCacheViewStore>();
+        var finishInitialization =
+            new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstRender =
+            new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await using var scope = provider.CreateAsyncScope();
+        var requestRenderer = scope.ServiceProvider.GetRequiredService<EndpointHtmlRenderer>();
+        var context = GetHttpContext(
+            new DefaultHttpContext { RequestServices = scope.ServiceProvider });
+        context.Request.Method = HttpMethods.Get;
+
+        OverlappingCacheViewParent parent = null;
+        var parameters = ParameterView.FromDictionary(new Dictionary<string, object>
+        {
+            [nameof(OverlappingCacheViewParent.Key)] = "A",
+            [nameof(OverlappingCacheViewParent.Marker)] = "initial-marker",
+            [nameof(OverlappingCacheViewParent.Initialization)] = finishInitialization.Task,
+            [nameof(OverlappingCacheViewParent.FirstRender)] = firstRender,
+            [nameof(OverlappingCacheViewParent.CaptureParent)] =
+                (Action<OverlappingCacheViewParent>)(component => parent = component),
+        });
+
+        var rendering = requestRenderer.Dispatcher.InvokeAsync(
+            async () => await requestRenderer.PrerenderComponentAsync(
+                context, typeof(OverlappingCacheViewParent), null, parameters));
+
+        try
+        {
+            await firstRender.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            await requestRenderer.Dispatcher.InvokeAsync(
+                () => parent.Update("B", "middle-marker"));
+
+            await store.CleanupStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            await requestRenderer.Dispatcher.InvokeAsync(
+                () => parent.Update("A", "returning-marker"));
+
+            // Submit another parent render while returning A still awaits cleanup.
+            await requestRenderer.Dispatcher.InvokeAsync(
+                () => parent.Update(finalKey, "latest-marker"));
+
+            await requestRenderer.Dispatcher.InvokeAsync(() =>
+            {
+                Assert.Equal(4, parent.RenderCount);
+                Assert.False(rendering.IsCompleted);
+                finishInitialization.SetResult();
+            });
+
+            store.ReleaseCleanup.TrySetResult();
+
+            var result = await rendering.WaitAsync(TimeSpan.FromSeconds(10));
+            var writer = new StringWriter();
+            await requestRenderer.Dispatcher.InvokeAsync(
+                () => result.WriteTo(writer, HtmlEncoder.Default));
+
+            Assert.Equal("<p>latest-marker</p>", writer.ToString());
+
+            await using var replayScope = provider.CreateAsyncScope();
+            var replayRenderer =
+                replayScope.ServiceProvider.GetRequiredService<EndpointHtmlRenderer>();
+            var replayContext = GetHttpContext(
+                new DefaultHttpContext { RequestServices = replayScope.ServiceProvider });
+            replayContext.Request.Method = HttpMethods.Get;
+
+            var replayParameters = ParameterView.FromDictionary(new Dictionary<string, object>
+            {
+                [nameof(OverlappingCacheViewParent.Key)] = finalKey,
+                [nameof(OverlappingCacheViewParent.Marker)] = "must-not-render",
+                [nameof(OverlappingCacheViewParent.Initialization)] = Task.CompletedTask,
+            });
+
+            var replayHtml = await replayRenderer.Dispatcher.InvokeAsync(async () =>
+            {
+                var replayResult = await replayRenderer.PrerenderComponentAsync(
+                    replayContext, typeof(OverlappingCacheViewParent), null, replayParameters);
+                var replayWriter = new StringWriter();
+                replayResult.WriteTo(replayWriter, HtmlEncoder.Default);
+
+                return replayWriter.ToString();
+            }).WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.Equal("<p>latest-marker</p>", replayHtml);
+        }
+        finally
+        {
+            finishInitialization.TrySetResult();
+            store.ReleaseCleanup.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task CacheView_ReenabledBeforeFactoryElection_PersistsLatestContent()
+    {
+        var services = CreateDefaultServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<MemoryCacheViewStore>();
+        services.AddSingleton<DelayedElectionCacheViewStore>();
+        services.AddSingleton<ICacheViewStore>(sp => sp.GetRequiredService<DelayedElectionCacheViewStore>());
+        services.AddScoped<CacheViewService>();
+        services.AddScoped<EndpointHtmlRenderer>(sp => GetEndpointHtmlRenderer(sp));
+        services.AddCascadingValue(sp => sp.GetRequiredService<EndpointHtmlRenderer>().HttpContext);
+        services.AddScoped<NavigationManager, HttpNavigationManager>();
+        services.AddScoped<ComponentStatePersistenceManager>();
+        services.AddScoped(sp => sp.GetRequiredService<ComponentStatePersistenceManager>().State);
+        await using var provider = services.BuildServiceProvider();
+        var store = provider.GetRequiredService<DelayedElectionCacheViewStore>();
+        var finishInitialization = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async Task<string> RenderRequestAsync(bool toggleEnabled)
+        {
+            await using var scope = provider.CreateAsyncScope();
+            var requestRenderer = scope.ServiceProvider.GetRequiredService<EndpointHtmlRenderer>();
+            var context = GetHttpContext(new DefaultHttpContext { RequestServices = scope.ServiceProvider });
+            context.Request.Method = HttpMethods.Get;
+            OverlappingCacheViewParent parent = null;
+            var parameters = ParameterView.FromDictionary(new Dictionary<string, object>
+            {
+                [nameof(OverlappingCacheViewParent.Key)] = "A",
+                [nameof(OverlappingCacheViewParent.Marker)] = toggleEnabled ? "initial-marker" : "must-not-render",
+                [nameof(OverlappingCacheViewParent.Initialization)] = toggleEnabled ? finishInitialization.Task : Task.CompletedTask,
+                [nameof(OverlappingCacheViewParent.CaptureParent)] = (Action<OverlappingCacheViewParent>)(component => parent = component),
+            });
+            var rendering = requestRenderer.Dispatcher.InvokeAsync(async () => await requestRenderer.PrerenderComponentAsync(
+                context, typeof(OverlappingCacheViewParent), null, parameters));
+            if (toggleEnabled)
+            {
+                await store.LookupStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                await requestRenderer.Dispatcher.InvokeAsync(() => parent.SetEnabled(false, "disabled-marker"));
+                await requestRenderer.Dispatcher.InvokeAsync(() => parent.SetEnabled(true, "latest-marker"));
+                Assert.False(rendering.IsCompleted);
+                store.ReleaseLookup.TrySetResult();
+                await requestRenderer.Dispatcher.InvokeAsync(() => finishInitialization.TrySetResult());
+            }
+
+            var result = await rendering.WaitAsync(TimeSpan.FromSeconds(10));
+            var writer = new StringWriter();
+            await requestRenderer.Dispatcher.InvokeAsync(() => result.WriteTo(writer, HtmlEncoder.Default));
+
+            return writer.ToString();
+        }
+
+        try
+        {
+            Assert.Equal("<p>latest-marker</p>", await RenderRequestAsync(toggleEnabled: true));
+            Assert.Equal("<p>latest-marker</p>", await RenderRequestAsync(toggleEnabled: false));
+        }
+        finally
+        {
+            store.ReleaseLookup.TrySetResult();
+            finishInitialization.TrySetResult();
+        }
+    }
+
+    private sealed class DelayedElectionCacheViewStore(MemoryCacheViewStore inner) : ICacheViewStore
+    {
+        private int _calls;
+
+        public TaskCompletionSource LookupStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseLookup { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async ValueTask<SerializedRenderFragment> GetOrCreateAsync(
+            string key,
+            Func<CancellationToken, ValueTask<SerializedRenderFragment>> factory,
+            CacheStoreOptions options,
+            CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref _calls) == 1)
+            {
+                LookupStarted.TrySetResult();
+                await ReleaseLookup.Task.WaitAsync(cancellationToken);
+            }
+
+            return await inner.GetOrCreateAsync(key, factory, options, cancellationToken);
+        }
+
+        public void Dispose() { }
+    }
+
+    private sealed class DelayedAbandonmentCacheViewStore(MemoryCacheViewStore inner)
+        : ICacheViewStore
+    {
+        private int _calls;
+
+        public TaskCompletionSource CleanupStarted { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource ReleaseCleanup { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async ValueTask<SerializedRenderFragment> GetOrCreateAsync(
+            string key,
+            Func<CancellationToken, ValueTask<SerializedRenderFragment>> factory,
+            CacheStoreOptions options,
+            CancellationToken cancellationToken)
+        {
+            var delayAbandonment = Interlocked.Increment(ref _calls) == 1;
+
+            try
+            {
+                return await inner.GetOrCreateAsync(
+                    key, factory, options, cancellationToken);
+            }
+            catch (OperationCanceledException) when (
+                delayAbandonment && !cancellationToken.IsCancellationRequested)
+            {
+                // Hold the original creator's returned operation, not a waiter.
+                CleanupStarted.TrySetResult();
+                await ReleaseCleanup.Task;
+                throw;
+            }
+        }
+
+        public void Dispose() { }
+    }
+
+    private sealed class OverlappingCacheViewParent : ComponentBase
+    {
+        private bool _enabled = true;
+
+        [Parameter] public string Key { get; set; }
+        [Parameter] public string Marker { get; set; }
+        [Parameter] public Task Initialization { get; set; }
+        [Parameter] public TaskCompletionSource FirstRender { get; set; }
+        [Parameter] public Action<OverlappingCacheViewParent> CaptureParent { get; set; }
+
+        public int RenderCount { get; private set; }
+
+        protected override async Task OnInitializedAsync()
+        {
+            await Initialization;
+        }
+
+        public void Update(string key, string marker)
+        {
+            Key = key;
+            Marker = marker;
+            StateHasChanged();
+        }
+
+        public void SetEnabled(bool enabled, string marker)
+        {
+            _enabled = enabled;
+            Marker = marker;
+            StateHasChanged();
+        }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            var renderedMarker = Marker;
+
+            builder.OpenComponent<CacheView>(0);
+            builder.AddComponentParameter(1, nameof(CacheView.CacheKey), Key);
+            builder.AddComponentParameter(
+                2, nameof(CacheView.ChildContent), (RenderFragment)(content =>
+                {
+                    content.OpenElement(0, "p");
+                    content.AddContent(1, renderedMarker);
+                    content.CloseElement();
+                }));
+            builder.AddComponentParameter(3, nameof(CacheView.Enabled), _enabled);
+            builder.CloseComponent();
+
+            RenderCount++;
+            CaptureParent?.Invoke(this);
+            FirstRender?.TrySetResult();
+        }
+    }
+
+    private sealed class JoiningCacheViewStore(MemoryCacheViewStore inner) : ICacheViewStore
+    {
+        public TaskCompletionSource CreatorStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource WaiterJoined { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource WaiterFinished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async ValueTask<SerializedRenderFragment> GetOrCreateAsync(string key, Func<CancellationToken, ValueTask<SerializedRenderFragment>> factory, CacheStoreOptions options, CancellationToken cancellationToken)
+        {
+            var factoryStarted = false;
+            var pending = inner.GetOrCreateAsync(key, ct =>
+            {
+                factoryStarted = true;
+                CreatorStarted.TrySetResult();
+                return factory(ct);
+            }, options, cancellationToken);
+            // MemoryCacheViewStore invokes the elected factory synchronously before its first await.
+            var joined = !factoryStarted && !pending.IsCompleted;
+            if (joined)
+            {
+                WaiterJoined.TrySetResult();
+            }
+            try
+            {
+                return await pending;
+            }
+            finally
+            {
+                if (joined)
+                {
+                    WaiterFinished.TrySetResult();
+                }
+            }
+        }
+
+        public void Dispose() { }
+    }
+
+    private sealed class RoundTripCacheViewParent : ComponentBase
+    {
+        private int _stage;
+
+        [Parameter] public string Marker { get; set; }
+        [Parameter] public bool UseVaryBy { get; set; }
+        [Parameter] public TaskCompletionSource FirstRender { get; set; }
+        [Parameter] public TaskCompletionSource MiddleRender { get; set; }
+        [Parameter] public Task ChangeKey { get; set; }
+        [Parameter] public Task FinishInitialization { get; set; }
+        [Parameter] public Action<CacheView> CaptureReference { get; set; }
+
+        protected override async Task OnInitializedAsync()
+        {
+            await ChangeKey;
+            _stage = 1;
+            StateHasChanged();
+            await FinishInitialization;
+            _stage = 2;
+        }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<CacheView>(0);
+            builder.AddComponentParameter(1, UseVaryBy ? nameof(CacheView.VaryBy) : nameof(CacheView.CacheKey), _stage == 1 ? "B" : "A");
+            builder.AddComponentParameter(2, nameof(CacheView.ChildContent), (RenderFragment)(content =>
+            {
+                content.OpenElement(0, "p");
+                content.AddContent(1, _stage == 2 ? Marker : "initializing");
+                content.CloseElement();
+            }));
+            builder.AddComponentReferenceCapture(3, instance => CaptureReference((CacheView)instance));
+            builder.CloseComponent();
+            if (_stage == 0)
+            {
+                FirstRender.TrySetResult();
+            }
+            else if (_stage == 1)
+            {
+                MiddleRender.TrySetResult();
+            }
+        }
+    }
+
+    private sealed class AsyncCacheViewParent : ComponentBase
+    {
+        private bool _initialized;
+
+        [Parameter] public string Marker { get; set; }
+        [Parameter] public TaskCompletionSource FirstRender { get; set; }
+        [Parameter] public Task FinishInitialization { get; set; }
+        [Parameter] public string InitialKey { get; set; }
+        [Parameter] public string FinalKey { get; set; }
+        [Parameter] public bool UseVaryBy { get; set; }
+        [Parameter] public Action<CacheView> CaptureReference { get; set; }
+
+        protected override async Task OnInitializedAsync()
+        {
+            await FinishInitialization;
+            _initialized = true;
+        }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<CacheView>(0);
+            builder.AddComponentParameter(1, nameof(CacheView.ChildContent), (RenderFragment)(content =>
+            {
+                content.OpenElement(0, "p");
+                content.AddContent(1, _initialized ? Marker : "initializing");
+                content.CloseElement();
+            }));
+            builder.AddComponentParameter(2, UseVaryBy ? nameof(CacheView.VaryBy) : nameof(CacheView.CacheKey), _initialized ? FinalKey : InitialKey);
+            builder.AddComponentReferenceCapture(3, instance => CaptureReference?.Invoke((CacheView)instance));
+            builder.CloseComponent();
+            FirstRender.TrySetResult();
+        }
+    }
+
+    [Fact]
     public async Task DoesNotRenderAfterRendererStopped()
     {
         var httpContext = GetHttpContext();
