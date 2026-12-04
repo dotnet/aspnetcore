@@ -7,6 +7,11 @@ namespace Microsoft.AspNetCore.Components;
 /// Allows a <see cref="RenderFragment"/> parameter passed directly across an interactive render
 /// mode boundary to execute for serialization if it was not invoked during prerendering.
 /// </summary>
+/// <remarks>
+/// Requires prerendering to be enabled. If serialization executes the fragment, it also executes
+/// its nested fragments to capture their output. These delegates run outside component rendering,
+/// so they should not rely on rendering context or perform side effects.
+/// </remarks>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class SerializationExecutionPolicyAttribute : Attribute
 {

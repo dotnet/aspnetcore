@@ -256,11 +256,10 @@ internal class SSRRenderModeBoundary : IComponent
                 }
 
                 if (!capture.HasCapturedFrames &&
-                    _componentType.GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase)
-                        ?.IsDefined(typeof(SerializationExecutionPolicyAttribute), inherit: true) == true)
+                    _componentType.GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase) is { } property &&
+                    Attribute.IsDefined(property, typeof(SerializationExecutionPolicyAttribute), inherit: true))
                 {
-                    using var builder = new RenderTreeBuilder();
-                    capture.Invoke(builder);
+                    capture.CaptureForSerialization();
                 }
 
                 dict[name] = new SerializedRenderFragment

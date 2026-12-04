@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Net;
+using System.Net.Http;
 using Components.TestServer.RazorComponents;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure.ServerFixtures;
@@ -24,14 +26,25 @@ public class RenderFragmentSerializationTest : ServerTestBase<BasicTestAppServer
     public override Task InitializeAsync()
         => InitializeAsync(BrowserFixture.StreamingContext);
 
-    [Fact]
-    public void RenderFragmentCrossesBoundary_WhenSkippedDuringPrerendering()
+    [Theory]
+    [InlineData("server")]
+    [InlineData("wasm")]
+    public void RenderFragmentCrossesBoundary_WhenSkippedDuringPrerendering(string mode)
     {
-        Navigate($"{ServerPathBase}/render-fragment-interactive?test=8&mode=server");
+        Navigate($"{ServerPathBase}/render-fragment-interactive?test=8&mode={mode}");
 
         Browser.Equal("True", () => Browser.FindElement(By.Id("conditional-fragment-interactive")).Text);
         Browser.Click(By.Id("show-conditional-fragment"));
         Browser.Equal("Conditional child content", () => Browser.FindElement(By.Id("conditional-fragment-content")).Text);
+    }
+
+    [Fact]
+    public async Task UnannotatedRenderFragmentFailsWhenSkippedDuringPrerendering()
+    {
+        using var client = new HttpClient();
+        using var response = await client.GetAsync(new Uri(_serverFixture.RootUri, $"{ServerPathBase}/render-fragment-interactive?test=9&mode=server"));
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
     }
 
     [Theory]

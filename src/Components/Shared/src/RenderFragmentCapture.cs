@@ -30,6 +30,20 @@ internal sealed class RenderFragmentCapture
 
     public bool HasCapturedFrames => _capturedFrames is not null;
 
+    public void CaptureForSerialization()
+    {
+        if (!HasCapturedFrames)
+        {
+            using var builder = new RenderTreeBuilder();
+            Invoke(builder);
+        }
+
+        foreach (var child in _childCaptures.Values)
+        {
+            child.CaptureForSerialization();
+        }
+    }
+
     public void Invoke(RenderTreeBuilder builder)
     {
         var start = builder.GetFrames().Count;
