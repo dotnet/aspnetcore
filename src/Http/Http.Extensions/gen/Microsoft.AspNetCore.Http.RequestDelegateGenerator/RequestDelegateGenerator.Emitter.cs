@@ -5,16 +5,26 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using Microsoft.AspNetCore.Analyzers.Infrastructure;
 using Microsoft.AspNetCore.Http.RequestDelegateGenerator.StaticRouteHandlerModel;
 using Microsoft.AspNetCore.Http.RequestDelegateGenerator.StaticRouteHandlerModel.Emitters;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Microsoft.AspNetCore.Http.RequestDelegateGenerator;
 
 public sealed partial class RequestDelegateGenerator : IIncrementalGenerator
 {
+    private static readonly SourceText UnionResultClassifierSource = LoadUnionResultClassifierSource();
+
+    private static SourceText LoadUnionResultClassifierSource()
+    {
+        using var stream = typeof(RequestDelegateGenerator).Assembly.GetManifestResourceStream("UnionResultClassifier.cs")!;
+        return SourceText.From(stream, Encoding.UTF8);
+    }
+
     internal static string EmitInterceptorDefinition((Endpoint Source, int Index, ImmutableArray<InterceptableLocation> Elements) endpointWithLocations)
     {
         var endpoint = endpointWithLocations.Source;
@@ -254,6 +264,7 @@ public sealed partial class RequestDelegateGenerator : IIncrementalGenerator
             helperTypes: helperTypes ?? string.Empty,
             verbs: httpVerbs);
 
+        context.AddSource("UnionResultClassifier.g.cs", UnionResultClassifierSource);
         context.AddSource("GeneratedRouteBuilderExtensions.g.cs", code);
     }
 }
