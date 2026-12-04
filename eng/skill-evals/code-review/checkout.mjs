@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { join, posix } from "node:path";
 
 const publicRepo = "https://github.com/dotnet/aspnetcore.git";
 const oid = /^[0-9a-f]{40}$/;
@@ -44,6 +44,13 @@ export function verifyCheckout(directory, item) {
     }
 }
 
+export function readOnlyPermission(request, reviewEnabled) {
+    return {
+        kind: reviewEnabled && request.kind === "custom-tool" && request.toolName === "review_git"
+            ? "approve-once" : "reject",
+    };
+}
+
 export function prepareCheckout(cache, directory, item, { fetchMissing }) {
     const { head, baseTip, mergeBase } = pinsOf(item);
     for (const pin of new Set([head, baseTip, mergeBase])) {
@@ -80,6 +87,23 @@ function splitLines(text) {
 function frozenDiff(directory, { mergeBase, head }, options, paths = []) {
     return git(directory, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-relative",
         ...options, mergeBase, head, "--", ...paths);
+}
+
+export function canaryScopeMatches(directory, item, applyTo) {
+    assert.ok(typeof applyTo === "string" && applyTo.length > 0, "A canary applyTo glob is required");
+    return frozenDiff(directory, pinsOf(item), ["--name-only", "-z", "--no-renames"]).split("\0")
+        .filter(path => path && posix.matchesGlob(path, applyTo));
+}
+
+export function assertNegativeCanary(directory, item, applyTo) {
+    const matches = canaryScopeMatches(directory, item, applyTo);
+    assert.deepEqual(matches, [], `Negative canary ${item.id} changes files matching ${applyTo}`);
+}
+
+export function guidanceView(directory, item, guidanceDirectory, manifest) {
+    const changed = new Set(frozenDiff(directory, pinsOf(item), ["--name-only", "-z", "--no-renames"]).split("\0"));
+    return new Map(manifest.filter(({ path }) => !changed.has(path))
+        .map(({ path }) => [path, () => readFileSync(join(guidanceDirectory, path), "utf8")]));
 }
 
 function treeEntry(directory, pin, path) {
@@ -158,8 +182,10 @@ function linePage(output, startLine, endLine, numbered) {
     return nextLine <= Math.min(endLine, lines.length) ? `${text}[Next page: startLine: ${nextLine}]\n` : text;
 }
 
-export function readCheckout(directory, item, { operation, revision = "head", path, query, startLine, endLine, ignoreCase }) {
+export function readCheckout(directory, item, { operation, revision, path, query, startLine, endLine, ignoreCase }, guidance) {
     const pins = pinsOf(item);
+    const useGuidance = operation === "read" && revision === undefined && guidance?.has(path);
+    revision = revision === undefined ? "head" : revision;
     assert.ok(Object.hasOwn(pins, revision), "Revision must be head, baseTip, or mergeBase");
     if (path !== undefined) {
         assert.ok(typeof path === "string" && path.length && !/^[/:]|[\\\0]/.test(path) &&
@@ -180,6 +206,9 @@ export function readCheckout(directory, item, { operation, revision = "head", pa
         return operation === "diff" ? linePage(output, startLine, endLine, false) : output;
     }
     if (operation === "read" || operation === "list") {
+        if (useGuidance) {
+            return linePage(guidance.get(path)(), startLine, endLine, true);
+        }
         if (operation === "list" && path === undefined) {
             return git(directory, "ls-tree", "--name-only", pins[revision]);
         }
