@@ -23,6 +23,13 @@ export interface InputElement extends HTMLInputElement {
   _blazorFilesById: { [id: number]: BrowserFile };
 }
 
+interface PendingChange {
+  files: unknown[];
+  filesById: InputElement['_blazorFilesById'];
+}
+
+const pendingChanges = new WeakMap<InputElement, PendingChange>();
+
 function init(callbackWrapper: DotNetObject, elem: InputElement): void {
   elem._blazorInputFileNextFileId = 0;
 
@@ -65,18 +72,36 @@ function init(callbackWrapper: DotNetObject, elem: InputElement): void {
   });
 }
 
-async function notifyChange(callbackWrapper: DotNetObject, elem: InputElement, files: unknown[]): Promise<void> {
-  const filesById = elem._blazorFilesById;
-  const connection = callbackWrapper._waitForConnection();
-  if (connection) {
-    // The native picker can return before the retained server circuit reconnects.
-    await connection;
-    if (!elem.isConnected || elem._blazorFilesById !== filesById) {
-      return;
-    }
+function notifyChange(callbackWrapper: DotNetObject, elem: InputElement, files: unknown[]): Promise<void> {
+  const pending = pendingChanges.get(elem);
+  if (pending) {
+    pending.files = files;
+    pending.filesById = elem._blazorFilesById;
+    return Promise.resolve();
   }
 
-  await callbackWrapper.invokeMethodAsync('NotifyChange', files);
+  const connection = callbackWrapper._waitForConnection();
+  if (connection) {
+    const change = { files, filesById: elem._blazorFilesById };
+    pendingChanges.set(elem, change);
+    return notifyChangeAfterConnection(callbackWrapper, elem, change, connection);
+  }
+
+  return callbackWrapper.invokeMethodAsync('NotifyChange', files);
+}
+
+async function notifyChangeAfterConnection(callbackWrapper: DotNetObject, elem: InputElement, change: PendingChange, connection: Promise<void>): Promise<void> {
+  try {
+    await connection;
+  } finally {
+    pendingChanges.delete(elem);
+  }
+
+  if (!elem.isConnected || elem._blazorFilesById !== change.filesById) {
+    return;
+  }
+
+  await callbackWrapper.invokeMethodAsync('NotifyChange', change.files);
 }
 
 async function toImageFile(elem: InputElement, fileId: number, format: string, maxWidth: number, maxHeight: number): Promise<BrowserFile> {
