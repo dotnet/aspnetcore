@@ -1736,14 +1736,6 @@ public static class BindConverter
 
         private static MethodInfo? _makeArrayFormatter;
 
-        [UnconditionalSuppressMessage(
-            "Trimming",
-            "IL2026:RequiresUnreferencedCode",
-            Justification = "Array element metadata is not preserved for arbitrary array element types when trimming. Callers binding scalar types do not hit the array path.")]
-        [UnconditionalSuppressMessage(
-            "ReflectionAnalysis",
-            "IL2072:UnrecognizedReflectionPattern",
-            Justification = "Dynamic code and trimming do not propagate DynamicallyAccessedMembers(All) from T[] to the element type; TypeDescriptor lookup for array elements relies on preserved element metadata.")]
         public static BindFormatter<T> Get<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>()
         {
             if (!_cache.TryGetValue(typeof(T), out var formatter))
@@ -2103,15 +2095,7 @@ public static class BindConverter
         private static MethodInfo? _convertToNullableEnum;
         private static MethodInfo? _makeArrayTypeConverter;
 
-      [UnconditionalSuppressMessage(
-            "Trimming",
-            "IL2026:RequiresUnreferencedCode",
-            Justification = "Array element metadata is not preserved for arbitrary array element types when trimming. Callers binding scalar types do not hit the array path.")]
-        [UnconditionalSuppressMessage(
-            "ReflectionAnalysis",
-            "IL2072:UnrecognizedReflectionPattern",
-            Justification = "Dynamic code and trimming do not propagate DynamicallyAccessedMembers(All) from T[] to the element type; TypeDescriptor lookup for array elements relies on preserved element metadata.")]
-           public static BindParser<T> Get<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>()
+        public static BindParser<T> Get<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>()
         {
             if (!_cache.TryGetValue(typeof(T), out var parser))
             {
