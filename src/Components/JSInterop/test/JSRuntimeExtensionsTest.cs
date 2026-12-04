@@ -110,6 +110,119 @@ public class JSRuntimeExtensionsTest
     }
 
     [Fact]
+    public async Task InvokeAsync_WithTimeout_DoesNotWrapUnrelatedCancellation()
+    {
+        using var otherCancellation = new CancellationTokenSource();
+        CancellationTokenSource? linkedCancellation = null;
+        var callStarted = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var jsRuntime = new Mock<IJSRuntime>(MockBehavior.Strict);
+        jsRuntime.Setup(s => s.InvokeAsync<string>("someMethod", It.IsAny<CancellationToken>(), It.IsAny<object[]>()))
+            .Returns((string identifier, CancellationToken token, object[] args) =>
+            {
+                linkedCancellation = CancellationTokenSource.CreateLinkedTokenSource(token, otherCancellation.Token);
+                var linkedToken = linkedCancellation.Token;
+                var completion = new TaskCompletionSource<string>();
+                linkedToken.Register(() => completion.TrySetCanceled(linkedToken));
+                callStarted.TrySetResult(linkedToken);
+                return new ValueTask<string>(completion.Task);
+            });
+
+        try
+        {
+            var operation = jsRuntime.Object.InvokeAsync<string>("someMethod", TimeSpan.FromSeconds(10), Array.Empty<object>());
+            var linkedToken = await callStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            otherCancellation.Cancel();
+
+            var exception = await Assert.ThrowsAsync<TaskCanceledException>(async () => await operation);
+            Assert.Equal(linkedToken, exception.CancellationToken);
+        }
+        finally
+        {
+            linkedCancellation?.Dispose();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InvokeAsync_WithTimeout_WrapsCancellationFromLinkedToken(bool invokeVoid)
+    {
+        using var runtimeLifetime = new CancellationTokenSource();
+        CancellationTokenSource? linkedCancellation = null;
+        CancellationToken linkedToken = default;
+        var jsRuntime = new Mock<IJSRuntime>(MockBehavior.Strict);
+        jsRuntime.Setup(s => s.InvokeAsync<string>("someMethod", It.IsAny<CancellationToken>(), It.IsAny<object[]>()))
+            .Returns((string identifier, CancellationToken token, object[] args) => InvokeWithLinkedToken<string>(token));
+        jsRuntime.Setup(s => s.InvokeAsync<IJSVoidResult>("someMethod", It.IsAny<CancellationToken>(), It.IsAny<object[]>()))
+            .Returns((string identifier, CancellationToken token, object[] args) => InvokeWithLinkedToken<IJSVoidResult>(token));
+
+        try
+        {
+            var timeout = TimeSpan.FromMilliseconds(100);
+            Func<Task> invoke = invokeVoid
+                ? () => jsRuntime.Object.InvokeVoidAsync("someMethod", timeout, Array.Empty<object>()).AsTask()
+                : async () => await jsRuntime.Object.InvokeAsync<string>("someMethod", timeout, Array.Empty<object>());
+
+            var exception = await Assert.ThrowsAsync<JSException>(invoke);
+
+            Assert.Equal("The JS interop call 'someMethod' timed out after 100ms.", exception.Message);
+            Assert.Equal(linkedToken, Assert.IsType<TaskCanceledException>(exception.InnerException).CancellationToken);
+        }
+        finally
+        {
+            linkedCancellation?.Dispose();
+        }
+
+        ValueTask<T> InvokeWithLinkedToken<T>(CancellationToken timeoutToken)
+        {
+            linkedCancellation = CancellationTokenSource.CreateLinkedTokenSource(timeoutToken, runtimeLifetime.Token);
+            linkedToken = linkedCancellation.Token;
+            var completion = new TaskCompletionSource<T>();
+            linkedToken.Register(() => completion.TrySetCanceled(linkedToken));
+            return new ValueTask<T>(completion.Task);
+        }
+    }
+
+    [Theory]
+    [InlineData("Get")]
+    [InlineData("Set")]
+    public void Timeout_WrapsSynchronousCancellation(string operation)
+    {
+        var jsRuntime = new Mock<IJSRuntime>(MockBehavior.Strict);
+        jsRuntime.Setup(s => s.GetValueAsync<object>("someProperty", It.IsAny<CancellationToken>()))
+            .Returns((string identifier, CancellationToken token) =>
+            {
+                WaitForCancellation(token);
+                token.ThrowIfCancellationRequested();
+                return new ValueTask<object>(new object());
+            });
+        jsRuntime.Setup(s => s.SetValueAsync("someProperty", "value", It.IsAny<CancellationToken>()))
+            .Returns((string identifier, string value, CancellationToken token) =>
+            {
+                WaitForCancellation(token);
+                token.ThrowIfCancellationRequested();
+                return ValueTask.CompletedTask;
+            });
+
+        var timeout = TimeSpan.FromMilliseconds(100);
+        Action invoke = operation switch
+        {
+            "Get" => () => jsRuntime.Object.GetValueAsync<object>("someProperty", timeout),
+            "Set" => () => jsRuntime.Object.SetValueAsync("someProperty", "value", timeout),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation)),
+        };
+
+        var exception = Assert.Throws<JSException>(invoke);
+        Assert.Equal("The JS interop call 'someProperty' timed out after 100ms.", exception.Message);
+        Assert.IsType<OperationCanceledException>(exception.InnerException);
+
+        static void WaitForCancellation(CancellationToken token)
+        {
+            Assert.True(token.WaitHandle.WaitOne(TimeSpan.FromSeconds(5)));
+        }
+    }
+
+    [Fact]
     public async Task InvokeAsync_WithInfiniteTimeout()
     {
         // Arrange
