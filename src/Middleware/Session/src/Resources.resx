@@ -123,14 +123,8 @@
   <data name="Exception_InvalidSessionEstablishment" xml:space="preserve">
     <value>The session cannot be established after the response has started.</value>
   </data>
-  <data name="Exception_InvalidToSerializeIn2Bytes" xml:space="preserve">
-    <value>The value cannot be serialized in two bytes.</value>
-  </data>
   <data name="Exception_InvalidToSerializeIn3Bytes" xml:space="preserve">
     <value>The value cannot be serialized in three bytes.</value>
-  </data>
-  <data name="Exception_NumberShouldNotBeNegative" xml:space="preserve">
-    <value>The value cannot be negative.</value>
   </data>
   <data name="ArgumentCannotBeNullOrEmpty" xml:space="preserve">
     <value>Argument cannot be null or empty string.</value>
