@@ -38,5 +38,5 @@ Blazor.start = boot;
 window['DotNet'] = DotNet;
 
 if (shouldAutoStart()) {
-  boot().catch(error => console.error(error));
+  boot();
 }
