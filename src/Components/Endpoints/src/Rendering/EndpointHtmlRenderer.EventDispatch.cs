@@ -34,6 +34,15 @@ internal partial class EndpointHtmlRenderer
 
         if (!_namedSubmitEventsByScopeQualifiedName.TryGetValue(handlerName, out var locationsForName) || locationsForName.Count == 0)
         {
+            // A handled rendering error can hide the submitted form, so preserve the rendered content
+            // while returning a bad request for the unmatched handler.
+            if (HasHandledError)
+            {
+                _httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+                isBadRequest = false;
+                return Task.CompletedTask;
+            }
+
             // This may happen if you deploy an app update and someone still on the old page submits a form,
             // or if you're dynamically building the UI and the submitted form doesn't exist the next time
             // the page is rendered
