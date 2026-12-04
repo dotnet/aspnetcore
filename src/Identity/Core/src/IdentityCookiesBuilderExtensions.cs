@@ -204,11 +204,32 @@ public static class IdentityCookieAuthenticationBuilderExtensions
                 }
             });
     }
-    // Replays the two-factor scheme's configuration in order without applying shared PostConfigureAll callbacks twice.
-    private static CookieAuthenticationOptions CreateTwoFactorOptions(IServiceProvider services)
+    // Replays only the two-factor scheme's named configuration, seeded from the current passkey options
+    // so earlier shared ConfigureAll defaults are visible without re-running shared callbacks twice.
+    private static CookieAuthenticationOptions CreateTwoFactorOptions(IServiceProvider services, CookieAuthenticationOptions passkeyOptions)
     {
         var name = IdentityConstants.TwoFactorUserIdScheme;
-        var options = new CookieAuthenticationOptions();
+        var options = new CookieAuthenticationOptions
+        {
+            ExpireTimeSpan = passkeyOptions.ExpireTimeSpan,
+            SlidingExpiration = passkeyOptions.SlidingExpiration,
+            TimeProvider = passkeyOptions.TimeProvider,
+            DataProtectionProvider = passkeyOptions.DataProtectionProvider,
+            SessionStore = passkeyOptions.SessionStore,
+            CookieManager = passkeyOptions.CookieManager,
+        };
+        options.Cookie.Path = passkeyOptions.Cookie.Path;
+        options.Cookie.Domain = passkeyOptions.Cookie.Domain;
+        options.Cookie.HttpOnly = passkeyOptions.Cookie.HttpOnly;
+        options.Cookie.SameSite = passkeyOptions.Cookie.SameSite;
+        options.Cookie.SecurePolicy = passkeyOptions.Cookie.SecurePolicy;
+        options.Cookie.IsEssential = passkeyOptions.Cookie.IsEssential;
+        options.Cookie.MaxAge = passkeyOptions.Cookie.MaxAge;
+        options.Cookie.Expiration = passkeyOptions.Cookie.Expiration;
+        foreach (var extension in passkeyOptions.Cookie.Extensions)
+        {
+            options.Cookie.Extensions.Add(extension);
+        }
         foreach (var configure in services.GetServices<IConfigureOptions<CookieAuthenticationOptions>>())
         {
             if (configure is IConfigureNamedOptions<CookieAuthenticationOptions> named)
@@ -233,8 +254,8 @@ public static class IdentityCookieAuthenticationBuilderExtensions
         public override CookieOptions Build(HttpContext context, DateTimeOffset expiresFrom)
         {
             var options = base.Build(context, expiresFrom);
-            // Preserve request-dependent paths without mutating the two-factor builder.
-            options.Path = Path ?? twoFactorCookie.Build(context, expiresFrom).Path;
+            // Preserve request-dependent paths (including empty string normalized to '/') without mutating the two-factor builder.
+            options.Path = string.IsNullOrEmpty(Path) ? twoFactorCookie.Build(context, expiresFrom).Path : Path;
             return options;
         }
     }

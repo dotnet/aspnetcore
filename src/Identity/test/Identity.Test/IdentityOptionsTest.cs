@@ -977,7 +977,7 @@ public class IdentityOptionsTest
             header => header.StartsWith("TenantB.Passkey=;", StringComparison.Ordinal));
     }
 
-     [Fact]
+    [Fact]
     public void PasskeyCookiePreservesSharedConfigurationOrderForTwoFactorCallbacks()
     {
         var services = new ServiceCollection();
@@ -1010,5 +1010,54 @@ public class IdentityOptionsTest
         Assert.Equal(TimeSpan.FromMinutes(30), passkey.ExpireTimeSpan);
         Assert.Equal("/shared", twoFactor.Cookie.Path);
         Assert.Equal("/shared", passkey.Cookie.Path);
+    }
+
+    [Fact]
+    public async Task PasskeyCookiePreservesRootScopingForExplicitlyEmptyCookiePath()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddIdentityCore<PocoUser>().AddSignInManager();
+        services.AddSingleton(Mock.Of<IUserStore<PocoUser>>());
+        var passkeyHandler = new Mock<IPasskeyHandler<PocoUser>>();
+        passkeyHandler.Setup(handler => handler.MakeRequestOptionsAsync(null, It.IsAny<HttpContext>()))
+            .ReturnsAsync(new PasskeyRequestOptionsResult
+            {
+                RequestOptionsJson = "{}",
+                AssertionState = "state",
+            });
+        passkeyHandler.Setup(handler => handler.PerformAssertionAsync(It.IsAny<PasskeyAssertionContext>()))
+            .ReturnsAsync(PasskeyAssertionResult.Success(
+                new UserPasskeyInfo(
+                    credentialId: [1, 2, 3], publicKey: [4, 5, 6], createdAt: DateTimeOffset.UtcNow,
+                    signCount: 0, transports: [], isUserVerified: true, isBackupEligible: true,
+                    isBackedUp: true, attestationObject: [7, 8, 9], clientDataJson: [10, 11, 12]),
+                new PocoUser { UserName = "hao" }));
+        services.AddSingleton(passkeyHandler.Object);
+        services.AddAuthentication().AddTwoFactorUserIdCookie()
+            .Configure(options => options.Cookie.Path = "");
+
+        using var provider = services.BuildServiceProvider();
+
+        using var startScope = provider.CreateScope();
+        var startContext = new DefaultHttpContext { RequestServices = startScope.ServiceProvider };
+        startContext.Request.Path = "/Account/Manage/PasskeyCreationOptions";
+        var startSignIn = startScope.ServiceProvider.GetRequiredService<SignInManager<PocoUser>>();
+        startSignIn.Context = startContext;
+        Assert.Equal("{}", await startSignIn.MakePasskeyRequestOptionsAsync(null));
+        var setCookie = Assert.Single(startContext.Response.Headers.SetCookie);
+        Assert.Contains("path=/;", setCookie, StringComparison.OrdinalIgnoreCase);
+
+        using var logoutScope = provider.CreateScope();
+        var logoutContext = new DefaultHttpContext { RequestServices = logoutScope.ServiceProvider };
+        logoutContext.Request.Path = "/Account/Logout";
+        logoutContext.Request.Headers.Cookie = setCookie.Split(';')[0];
+        var logoutSignIn = logoutScope.ServiceProvider.GetRequiredService<SignInManager<PocoUser>>();
+        logoutSignIn.Context = logoutContext;
+        var result = await logoutSignIn.PerformPasskeyAssertionAsync("{}");
+        Assert.True(result.Succeeded);
+        var deleteCookie = Assert.Single(logoutContext.Response.Headers.SetCookie);
+        Assert.StartsWith(IdentityConstants.PasskeyScheme + "=;", deleteCookie, StringComparison.Ordinal);
+        Assert.Contains("path=/;", deleteCookie, StringComparison.OrdinalIgnoreCase);
     }
 }
