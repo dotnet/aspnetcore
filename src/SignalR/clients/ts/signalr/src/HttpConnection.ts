@@ -320,7 +320,8 @@ export class HttpConnection implements IConnection {
             // This is the only case startInternal can exit in neither the connected nor disconnected state because stopConnection()
             // will transition to the disconnected state. start() will wait for the transition using the stopPromise.
         } catch (e) {
-            this._logger.log(stoppedDuringNegotiation ? LogLevel.Debug : LogLevel.Error, "Failed to start the connection: " + e);
+            const stopped = stoppedDuringNegotiation || this._connectionState === ConnectionState.Disconnecting || this._connectionState === ConnectionState.Disconnected;
+            this._logger.log(stopped ? LogLevel.Debug : LogLevel.Error, "Failed to start the connection: " + e);
             this._connectionState = ConnectionState.Disconnected;
             this.transport = undefined;
 

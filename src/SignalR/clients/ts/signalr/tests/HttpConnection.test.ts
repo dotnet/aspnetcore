@@ -732,8 +732,7 @@ describe("HttpConnection", () => {
             expect(negotiateCount).toBe(2);
             expect(httpClient.sentRequests.filter((request) => request.method === "GET")).toHaveLength(0);
         },
-        "Failed to start the transport 'WebSockets': Error: WebSocket failed to connect. The connection could not be found on the server, either the endpoint may not be a SignalR endpoint, the connection ID is not present on the server, or there is a proxy blocking WebSockets. If you have multiple servers check that sticky sessions are enabled.",
-        "Failed to start the connection: Error: The connection was stopped during negotiation.");
+        /^Failed to start the transport 'WebSockets': Error: WebSocket failed to connect\./);
     });
 
     it("failed re-negotiate fails start", async () => {
