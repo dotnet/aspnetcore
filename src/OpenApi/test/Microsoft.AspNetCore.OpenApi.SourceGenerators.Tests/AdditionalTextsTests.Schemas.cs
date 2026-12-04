@@ -121,6 +121,8 @@ public class TodoWithDescription
     public string Description { get; set; }
 }
 
+/// <example>{ "stringType": "First example" }</example>
+/// <example>{ "stringType": "Second example" }</example>
 public class TypeWithExamples
 {
     /// <example>true</example>
@@ -138,6 +140,7 @@ public class TypeWithExamples
     /// <example>2022-01-01</example>
     public DateOnly DateOnlyType { get; set; }
     /// <example>Hello, World!</example>
+    /// <example>Goodbye, World!</example>
     public string StringType { get; set; }
     /// <example>2d8f1eac-b5c6-4e29-8c62-4d9d75ef3d3d</example>
     public Guid GuidType { get; set; }
@@ -220,6 +223,10 @@ public static class Endpoints
             path = document.Paths["/type-with-examples"].Operations[HttpMethod.Post];
             var typeWithExamples = path.RequestBody.Content["application/json"].Schema;
 
+            Assert.Equal(2, typeWithExamples.Examples!.Count);
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{ "stringType": "First example" }"""), typeWithExamples.Examples![0]));
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{ "stringType": "Second example" }"""), typeWithExamples.Examples![1]));
+
             var booleanTypeExample = Assert.IsAssignableFrom<JsonNode>(typeWithExamples.Properties["booleanType"].Examples![0]);
             Assert.True(booleanTypeExample.GetValue<bool>());
 
@@ -243,6 +250,9 @@ public static class Endpoints
 
             var stringTypeExample = Assert.IsAssignableFrom<JsonNode>(typeWithExamples.Properties["stringType"].Examples![0]);
             Assert.Equal("Hello, World!", stringTypeExample.GetValue<string>());
+            Assert.Equal(2, typeWithExamples.Properties["stringType"].Examples!.Count);
+            var secondStringTypeExample = Assert.IsAssignableFrom<JsonNode>(typeWithExamples.Properties["stringType"].Examples![1]);
+            Assert.Equal("Goodbye, World!", secondStringTypeExample.GetValue<string>());
 
             var guidTypeExample = Assert.IsAssignableFrom<JsonNode>(typeWithExamples.Properties["guidType"].Examples![0]);
             Assert.Equal("2d8f1eac-b5c6-4e29-8c62-4d9d75ef3d3d", guidTypeExample.GetValue<string>());
