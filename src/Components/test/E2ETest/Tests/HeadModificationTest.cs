@@ -582,7 +582,9 @@ public class HeadModificationTest : ServerTestBase<HeadModificationTest.HeadModi
         var request = _serverFixture.GetRequest(requestId);
         Browser.Navigate(_serverFixture.RootUri, $"{ServerPathBase}/head-stylesheet-focus-start/{requestId}");
         Browser.MountTestComponent<HeadStylesheetFocusRouter>();
-        Browser.Exists(By.CssSelector("head link[href='head-focus-outgoing.css']"));
+        var outgoingLink = Browser.Exists(By.CssSelector("head link[href='head-focus-outgoing.css']"));
+        var js = (IJavaScriptExecutor)Browser;
+        Browser.True(() => (bool)js.ExecuteScript("return arguments[0].sheet !== null;", outgoingLink));
 
         try
         {
