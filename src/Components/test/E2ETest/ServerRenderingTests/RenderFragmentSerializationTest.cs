@@ -41,10 +41,18 @@ public class RenderFragmentSerializationTest : ServerTestBase<BasicTestAppServer
     [Fact]
     public async Task UnannotatedRenderFragmentFailsWhenSkippedDuringPrerendering()
     {
+        await using var server = new BasicTestAppServerSiteFixture<RazorComponentEndpointsStartup<App>>
+        {
+            Environment = AspNetEnvironment.Development,
+        };
         using var client = new HttpClient();
-        using var response = await client.GetAsync(new Uri(_serverFixture.RootUri, $"{ServerPathBase}/render-fragment-interactive?test=9&mode=server"));
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(server.RootUri, $"{ServerPathBase}/render-fragment-interactive?test=9&mode=server"));
+        request.Headers.Accept.ParseAdd("text/plain");
+        using var response = await client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Contains("System.InvalidOperationException: Cannot retrieve captured frames because the RenderFragment was not invoked during rendering.",
+            await response.Content.ReadAsStringAsync());
     }
 
     [Theory]

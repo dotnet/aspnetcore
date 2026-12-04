@@ -26,6 +26,27 @@ public class RenderFragmentSerializerTest
     }
 
     [Fact]
+    public void CaptureForSerialization_RecursiveChildContent_ThrowsBeforeReinvokingFragment()
+    {
+        var invoked = false;
+        RenderFragment fragment = CreateFragment;
+        var capture = new RenderFragmentCapture(fragment);
+
+        var exception = Assert.Throws<InvalidOperationException>(capture.CaptureForSerialization);
+
+        Assert.Equal("Cannot serialize a RenderFragment that recursively references itself through component parameters.", exception.Message);
+
+        void CreateFragment(RenderTreeBuilder builder)
+        {
+            Assert.False(invoked);
+            invoked = true;
+            builder.OpenComponent<TestComponent>(0);
+            builder.AddComponentParameter(1, "ChildContent", (RenderFragment)CreateFragment);
+            builder.CloseComponent();
+        }
+    }
+
+    [Fact]
     public void Serialize_EmptyFragment_ReturnsEmptyList()
     {
         RenderFragment fragment = builder => { };
