@@ -10,6 +10,48 @@
 
 export const deferredValuePropname = '_blazorDeferredValue';
 
+const dispatchedInputValues = new WeakMap<Element, string[]>();
+const maxTrackedInputValues = 512;
+
+export function recordDispatchedInputValue(element: Element) {
+  if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement)) {
+    return;
+  }
+
+  let values = dispatchedInputValues.get(element);
+  if (!values) {
+    values = [];
+    dispatchedInputValues.set(element, values);
+  }
+
+  if (values[values.length - 1] !== element.value) {
+    values.push(element.value);
+    if (values.length > maxTrackedInputValues) {
+      values.shift();
+    }
+  }
+}
+
+function isStaleEchoOfTypedValue(element: Element, value: string | null) {
+  const values = dispatchedInputValues.get(element);
+  if (!values || value === null) {
+    return false;
+  }
+
+  const index = values.lastIndexOf(value);
+  if (index === -1) {
+    return false;
+  }
+
+  if (index === values.length - 1) {
+    dispatchedInputValues.delete(element);
+    return false;
+  }
+
+  values.splice(0, index + 1);
+  return true;
+}
+
 export function tryApplySpecialProperty(element: Element, name: string, value: string | null) {
   switch (name) {
     case 'value':
@@ -80,10 +122,15 @@ function tryApplyValueProperty(element: Element, value: string | null): boolean 
         value = JSON.parse(value);
       }
 
+      if (isStaleEchoOfTypedValue(element, value)) {
+        return true;
+      }
+
       setDeferredElementValue(element, value);
       if (value === null) {
         // The 'value' frame was removed, so there's no explicit value to track anymore.
         delete element[deferredValuePropname];
+        dispatchedInputValues.delete(element);
       } else {
         element[deferredValuePropname] = value;
       }
