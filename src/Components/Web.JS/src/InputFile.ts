@@ -25,7 +25,6 @@ export interface InputElement extends HTMLInputElement {
 
 interface PendingChange {
   files: unknown[];
-  filesById: InputElement['_blazorFilesById'];
 }
 
 const pendingChanges = new WeakMap<InputElement, PendingChange>();
@@ -76,13 +75,12 @@ function notifyChange(callbackWrapper: DotNetObject, elem: InputElement, files: 
   const pending = pendingChanges.get(elem);
   if (pending) {
     pending.files = files;
-    pending.filesById = elem._blazorFilesById;
     return Promise.resolve();
   }
 
   const connection = callbackWrapper._waitForConnection();
   if (connection) {
-    const change = { files, filesById: elem._blazorFilesById };
+    const change = { files };
     pendingChanges.set(elem, change);
     return notifyChangeAfterConnection(callbackWrapper, elem, change, connection);
   }
@@ -97,7 +95,7 @@ async function notifyChangeAfterConnection(callbackWrapper: DotNetObject, elem: 
     pendingChanges.delete(elem);
   }
 
-  if (!elem.isConnected || elem._blazorFilesById !== change.filesById) {
+  if (!elem.isConnected) {
     return;
   }
 
