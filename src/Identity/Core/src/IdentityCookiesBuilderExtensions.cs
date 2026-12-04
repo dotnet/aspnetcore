@@ -281,8 +281,13 @@ public static class IdentityCookieAuthenticationBuilderExtensions
         public override CookieOptions Build(HttpContext context, DateTimeOffset expiresFrom)
         {
             var options = base.Build(context, expiresFrom);
-            // Preserve request-dependent paths (including empty string normalized to '/') without mutating the two-factor builder.
-            options.Path = string.IsNullOrEmpty(Path) ? twoFactorCookie.Build(context, expiresFrom).Path : Path;
+            // Preserve request-dependent paths when Path is unset, and normalize an explicit empty ("") override to '/'.
+            options.Path = Path switch
+            {
+                null => twoFactorCookie.Build(context, expiresFrom).Path,
+                "" => "/",
+                _ => Path,
+            };
             return options;
         }
     }
