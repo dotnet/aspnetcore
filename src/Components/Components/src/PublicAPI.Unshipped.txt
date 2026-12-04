@@ -1,1 +1,3 @@
 #nullable enable
+Microsoft.AspNetCore.Components.SerializationExecutionPolicyAttribute
+Microsoft.AspNetCore.Components.SerializationExecutionPolicyAttribute.SerializationExecutionPolicyAttribute() -> void

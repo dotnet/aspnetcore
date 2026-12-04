@@ -28,6 +28,32 @@ internal sealed class RenderFragmentCapture
 
     public IReadOnlyDictionary<int, RenderFragmentCapture> ChildCaptures => _childCaptures;
 
+    public bool HasCapturedFrames => _capturedFrames is not null;
+
+    public void CaptureForSerialization()
+        => CaptureForSerialization(new HashSet<RenderFragment>());
+
+    private void CaptureForSerialization(HashSet<RenderFragment> activeFragments)
+    {
+        if (!activeFragments.Add(_original))
+        {
+            throw new InvalidOperationException("Cannot serialize a RenderFragment that recursively references itself through component parameters.");
+        }
+
+        if (!HasCapturedFrames)
+        {
+            using var builder = new RenderTreeBuilder();
+            Invoke(builder);
+        }
+
+        foreach (var child in _childCaptures.Values)
+        {
+            child.CaptureForSerialization(activeFragments);
+        }
+
+        activeFragments.Remove(_original);
+    }
+
     public void Invoke(RenderTreeBuilder builder)
     {
         var start = builder.GetFrames().Count;

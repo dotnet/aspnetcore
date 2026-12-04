@@ -73,6 +73,22 @@
     </TestContentPackage.RenderFragmentChild>
 }
 
+@if (Test == 8)
+{
+    <TestContentPackage.ConditionalRenderFragment @rendermode="renderMode">
+        <TestContentPackage.RenderFragmentChild IdSuffix="conditional-inner">
+            <p id="conditional-fragment-content">Conditional child content</p>
+        </TestContentPackage.RenderFragmentChild>
+    </TestContentPackage.ConditionalRenderFragment>
+}
+
+@if (Test == 9)
+{
+    <TestContentPackage.ConditionalRenderFragment @rendermode="renderMode">
+        <UnannotatedContent>Unannotated child content</UnannotatedContent>
+    </TestContentPackage.ConditionalRenderFragment>
+}
+
 @code {
     [Parameter, SupplyParameterFromQuery(Name = "test")]
     public int Test { get; set; }

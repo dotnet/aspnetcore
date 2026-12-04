@@ -1,0 +1,20 @@
+@inherits ConditionalRenderFragmentBase
+
+<span id="conditional-fragment-interactive">@RendererInfo.IsInteractive</span>
+<button id="show-conditional-fragment" @onclick="() => _showContent = true">Show content</button>
+
+@if (_showContent)
+{
+    @ChildContent
+}
+
+@code {
+#nullable enable
+    private bool _showContent;
+
+    [Parameter]
+    public override RenderFragment? ChildContent { get; set; }
+
+    [Parameter]
+    public RenderFragment? UnannotatedContent { get; set; }
+}
