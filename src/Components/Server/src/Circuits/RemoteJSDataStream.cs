@@ -10,7 +10,7 @@ internal enum RemoteJSDataStreamResult
 {
     StreamDisposed,
     ChunkAccepted,
-    ChunkRejectedDueToBackpressure,
+    StreamPaused,
 }
 
 internal sealed class RemoteJSDataStream : Stream
@@ -21,6 +21,7 @@ internal sealed class RemoteJSDataStream : Stream
     private readonly int _chunkSize;
     private readonly TimeSpan _jsInteropDefaultCallTimeout;
     private readonly CancellationToken _streamCancellationToken;
+    private readonly CancellationTokenSource _streamCancellationTokenSource;
     private readonly CancellationTokenSource _timeoutCancellationTokenSource = new();
     private readonly Stream _pipeReaderStream;
     private readonly Pipe _pipe;
@@ -28,7 +29,9 @@ internal sealed class RemoteJSDataStream : Stream
     private long _expectedChunkId;
     private DateTimeOffset _lastDataReceivedTime;
     private Task<FlushResult>? _pendingFlushTask;
+    private Task? _resumeTask;
     private bool _backpressureObserved;
+    private int _pipeCompleted;
     private bool _disposed;
 
     public static async Task<RemoteJSDataStreamResult> ReceiveData(RemoteJSRuntime runtime, long streamId, long chunkId, byte[] chunk, string error)
@@ -64,7 +67,7 @@ internal sealed class RemoteJSDataStream : Stream
 
         try
         {
-            await runtime.InvokeVoidAsync("Blazor._internal.sendJSDataStream", jsStreamReference, streamId, chunkSize, jsInteropDefaultCallTimeout.TotalMilliseconds);
+            await runtime.InvokeVoidAsync("Blazor._internal.sendJSDataStream", jsStreamReference, streamId, chunkSize);
             return remoteJSDataStream;
         }
         catch
@@ -87,7 +90,8 @@ internal sealed class RemoteJSDataStream : Stream
         _totalLength = totalLength;
         _chunkSize = chunkSize;
         _jsInteropDefaultCallTimeout = jsInteropDefaultCallTimeout;
-        _streamCancellationToken = cancellationToken;
+        _streamCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _streamCancellationToken = _streamCancellationTokenSource.Token;
 
         _lastDataReceivedTime = DateTimeOffset.UtcNow;
 
@@ -116,7 +120,7 @@ internal sealed class RemoteJSDataStream : Stream
             if (_backpressureObserved && chunkId > _expectedChunkId)
             {
                 _lastDataReceivedTime = DateTimeOffset.UtcNow;
-                return RemoteJSDataStreamResult.ChunkRejectedDueToBackpressure;
+                return RemoteJSDataStreamResult.StreamPaused;
             }
 
             if (chunkId != _expectedChunkId)
@@ -130,11 +134,13 @@ internal sealed class RemoteJSDataStream : Stream
                 {
                     _backpressureObserved = true;
                     _lastDataReceivedTime = DateTimeOffset.UtcNow;
-                    return RemoteJSDataStreamResult.ChunkRejectedDueToBackpressure;
+                    _resumeTask ??= ResumeAfterFlushAsync(_pendingFlushTask);
+                    return RemoteJSDataStreamResult.StreamPaused;
                 }
 
                 await _pendingFlushTask;
                 _pendingFlushTask = null;
+                _resumeTask = null;
             }
 
             _backpressureObserved = false;
@@ -217,6 +223,31 @@ internal sealed class RemoteJSDataStream : Stream
         await CompletePipeAndDisposeStream(exception);
     }
 
+    private async Task ResumeAfterFlushAsync(Task<FlushResult> pendingFlushTask)
+    {
+        try
+        {
+            await pendingFlushTask;
+        }
+        catch (Exception)
+        {
+            // The retried chunk observes the pending flush failure and completes the pipe.
+        }
+
+        _lastDataReceivedTime = DateTimeOffset.UtcNow;
+        try
+        {
+            await _runtime.ResumeJSDataStreamAsync(_streamId);
+        }
+        catch (Exception ex)
+        {
+            if (!_disposed)
+            {
+                await CompletePipeAndDisposeStream(ex);
+            }
+        }
+    }
+
     public override bool CanRead => true;
 
     public override bool CanSeek => false;
@@ -281,6 +312,12 @@ internal sealed class RemoteJSDataStream : Stream
                     return;
                 }
 
+                if (_backpressureObserved && _resumeTask is { IsCompleted: false })
+                {
+                    await _resumeTask.WaitAsync(_timeoutCancellationTokenSource.Token);
+                    continue;
+                }
+
                 var remainingTime = _lastDataReceivedTime.Add(_jsInteropDefaultCallTimeout) - DateTimeOffset.UtcNow;
                 if (remainingTime > TimeSpan.Zero)
                 {
@@ -316,7 +353,11 @@ internal sealed class RemoteJSDataStream : Stream
 
     private async Task CompletePipeAndDisposeStream(Exception? ex = null)
     {
-        await _pipe.Writer.CompleteAsync(ex);
+        if (Interlocked.Exchange(ref _pipeCompleted, 1) == 0)
+        {
+            await _pipe.Writer.CompleteAsync(ex);
+        }
+
         Dispose(true);
     }
 
@@ -332,6 +373,18 @@ internal sealed class RemoteJSDataStream : Stream
         if (disposing)
         {
             _runtime.RemoteJSDataStreamInstances.Remove(_streamId);
+            if (_pendingFlushTask is { IsCompleted: false })
+            {
+                _streamCancellationTokenSource.Cancel();
+            }
+
+            _streamCancellationTokenSource.Dispose();
+
+            if (Interlocked.Exchange(ref _pipeCompleted, 1) == 0)
+            {
+                _pipe.Writer.Complete();
+            }
+
             _timeoutCancellationTokenSource.Cancel();
         }
     }
