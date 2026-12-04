@@ -6517,6 +6517,33 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
             $"but its offset was {targetTopOffset}px (scrollTop={GetScrollTop(js, container)}).");
     }
 
+    private void AssertProviderRequestsSettle(IWebElement container, IJavaScriptExecutor js)
+    {
+        WaitForRenderToSettle(container, js, trackScrollHeight: true);
+        var lastRequestCount = -1;
+        var quietPeriod = System.Diagnostics.Stopwatch.StartNew();
+
+        Browser.True(() =>
+        {
+            var requestCount = int.Parse(
+                Browser.Exists(By.Id("provider-request-count")).GetDomAttribute("data-value"),
+                CultureInfo.InvariantCulture);
+            if (requestCount != lastRequestCount)
+            {
+                lastRequestCount = requestCount;
+                quietPeriod.Restart();
+            }
+
+            if (!ViewportEdgeCoveredByRealItem(js, "bottom"))
+            {
+                quietPeriod.Restart();
+                return false;
+            }
+
+            return requestCount > 0 && quietPeriod.Elapsed >= TimeSpan.FromSeconds(2);
+        }, TimeSpan.FromSeconds(15), "Provider requests did not settle after the viewport was filled.");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -6547,6 +6574,11 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         Browser.True(() => ViewportEdgeCoveredByRealItem(js, "bottom"),
             $"Viewport bottom should be covered by a real item, but a gap was found " +
             $"(top={GetTopRenderedIndex(js)}, scrollTop={GetScrollTop(js, container)}).");
+
+        if (useProvider)
+        {
+            AssertProviderRequestsSettle(container, js);
+        }
     }
 
     [Theory]
@@ -6579,6 +6611,11 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         Browser.True(() => ViewportEdgeCoveredByRealItem(js, "bottom"),
             $"Viewport bottom should be covered by a real item, but a gap was found " +
             $"(top={GetTopRenderedIndex(js)}, scrollTop={GetScrollTop(js, container)}).");
+
+        if (useProvider)
+        {
+            AssertProviderRequestsSettle(container, js);
+        }
     }
 
     [Theory]
@@ -6614,6 +6651,11 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         Browser.True(() => ViewportEdgeCoveredByRealItem(js, "bottom"),
             $"Viewport bottom should be covered by a real item, but a gap was found " +
             $"(top={GetTopRenderedIndex(js)}, scrollTop={GetScrollTop(js, container)}).");
+
+        if (useProvider)
+        {
+            AssertProviderRequestsSettle(container, js);
+        }
     }
 
     [Fact]
@@ -6641,6 +6683,8 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         Assert.True(ViewportEdgeCoveredByRealItem(js, "bottom"),
             $"Viewport bottom should be covered by a real item, but a gap was found " +
             $"(top={GetTopRenderedIndex(js)}, scrollTop={GetScrollTop(js, container)}).");
+
+        AssertProviderRequestsSettle(container, js);
     }
 
     [Theory]
@@ -6676,6 +6720,11 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         Browser.True(() => ViewportEdgeCoveredByRealItem(js, "bottom"),
             $"Viewport bottom should be covered by a real item, but a gap was found " +
             $"(top={GetTopRenderedIndex(js)}, scrollTop={GetScrollTop(js, container)}).");
+
+        if (useProvider)
+        {
+            AssertProviderRequestsSettle(container, js);
+        }
     }
 
     [Theory]
