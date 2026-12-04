@@ -660,29 +660,28 @@ public class HeadModificationTest : ServerTestBase<HeadModificationTest.HeadModi
     }
 
     [Fact]
-    public async Task NavigationIgnoresOutgoingScrollMarginWhileReplacementStylesheetLoads()
+    public async Task NavigationRetriesFocusAfterReplacementStylesheetLoads()
     {
-        var js = (IJavaScriptExecutor)Browser;
         var requestId = Guid.NewGuid().ToString("N");
         var request = _serverFixture.GetRequest(requestId);
-        Browser.Navigate(_serverFixture.RootUri, $"{ServerPathBase}/head-stylesheet-scroll/outgoing/{requestId}");
+        Browser.Navigate(_serverFixture.RootUri, $"{ServerPathBase}/head-stylesheet-focus-start/{requestId}");
         Browser.MountTestComponent<HeadStylesheetScrollRouter>();
         Browser.Equal("smooth", () => Browser.FindElement(By.TagName("html")).GetCssValue("scroll-behavior"));
 
-        js.ExecuteScript("document.documentElement.style.scrollBehavior = 'auto';");
-
         try
         {
-            Browser.Exists(By.Id("head-scroll-navigate-to-fragment")).Click();
+            Browser.Exists(By.Id("head-scroll-navigate")).Click();
             await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
-            var target = Browser.Exists(By.Id("head-scroll-details"));
-            Browser.Equal(0L, () => (long)js.ExecuteScript("return Math.round(arguments[0].getBoundingClientRect().top);", target));
-            Assert.Equal("120px", target.GetCssValue("scroll-margin-top"));
+            var heading = Browser.Exists(By.Id("head-scroll-heading"));
+            Browser.Equal("-1", () => heading.GetDomAttribute("tabindex"));
+            Assert.False(heading.Displayed);
         }
         finally
         {
             request.Release.TrySetResult();
         }
+
+        Browser.Equal("head-scroll-heading", () => Browser.SwitchTo().ActiveElement().GetDomAttribute("id"));
     }
 
     [Fact]

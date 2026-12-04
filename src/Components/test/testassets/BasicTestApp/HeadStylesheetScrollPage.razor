@@ -1,6 +1,5 @@
 @page "/head-stylesheet-scroll/{Page}"
 @page "/head-stylesheet-scroll/{Page}/{RequestId}"
-@inject NavigationManager Navigation
 
 <HeadContent>
     @if (Page == "outgoing")
@@ -20,20 +19,13 @@
 <div style="height: 4000px">
     <p id="head-scroll-page">@Page</p>
     <a id="head-scroll-navigate" href="@($"head-stylesheet-scroll/incoming/{RequestId}")" style="position: fixed; top: 0; right: 0">Navigate</a>
-    @if (Page == "outgoing" && RequestId is not null)
-    {
-        <button id="head-scroll-navigate-to-fragment" @onclick="NavigateToDetails">Navigate to details</button>
-    }
     @if (Page == "incoming")
     {
-        <div id="head-scroll-details" style="margin-top: 1000px">Details</div>
+        <h1 id="head-scroll-heading">Incoming</h1>
     }
 </div>
 
 @code {
     [Parameter] public string Page { get; set; }
     [Parameter] public string RequestId { get; set; }
-
-    private void NavigateToDetails()
-        => Navigation.NavigateTo($"head-stylesheet-scroll/incoming/{RequestId}#head-scroll-details");
 }

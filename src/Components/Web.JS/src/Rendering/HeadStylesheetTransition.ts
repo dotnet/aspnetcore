@@ -15,6 +15,29 @@ type PendingTransition = {
   previousMediaQueryListener?: () => void;
 };
 const pending = new Map<HTMLLinkElement, PendingTransition>();
+const settlementCallbacks = new Set<() => void>();
+
+export function afterHeadStylesheetTransitions(action: () => void): boolean {
+  if (!pending.size) {
+    return false;
+  }
+
+  settlementCallbacks.add(action);
+  return true;
+}
+
+function notifySettlement(): void {
+  if (!pending.size && settlementCallbacks.size) {
+    // Let the current render batch register any successor transitions before notifying.
+    queueMicrotask(() => {
+      if (!pending.size) {
+        const callbacks = Array.from(settlementCallbacks);
+        settlementCallbacks.clear();
+        callbacks.forEach(callback => callback());
+      }
+    });
+  }
+}
 
 export function runWithoutRetainedHeadStylesheets(action: () => void): void {
   const suspended: CSSStyleSheet[] = [];
@@ -107,6 +130,7 @@ export function endHeadStylesheetTransition(): void {
           }
           if (pending.delete(replacement)) {
             previous.remove();
+            notifySettlement();
           }
         },
       };
@@ -136,6 +160,7 @@ export function endHeadStylesheetTransition(): void {
     } else {
       updateMediaQueryListener(replacement, transition);
     }
+    notifySettlement();
   }
 }
 

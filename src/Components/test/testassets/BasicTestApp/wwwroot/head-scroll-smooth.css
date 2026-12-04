@@ -2,6 +2,6 @@ html {
     scroll-behavior: smooth;
 }
 
-#head-scroll-details {
-    scroll-margin-top: 120px;
+#head-scroll-heading {
+    display: none;
 }

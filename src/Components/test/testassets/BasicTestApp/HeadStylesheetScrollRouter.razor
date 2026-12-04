@@ -3,5 +3,6 @@
 <Router AppAssembly="@typeof(Program).Assembly">
     <Found Context="routeData">
         <RouteView RouteData="@routeData" />
+        <FocusOnNavigate RouteData="@routeData" Selector="#head-scroll-heading" />
     </Found>
 </Router>

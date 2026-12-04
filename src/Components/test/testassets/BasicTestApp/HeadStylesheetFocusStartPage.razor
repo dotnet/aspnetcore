@@ -1,0 +1,7 @@
+@page "/head-stylesheet-focus-start/{RequestId}"
+
+<HeadStylesheetScrollPage Page="outgoing" RequestId="@RequestId" />
+
+@code {
+    [Parameter] public string RequestId { get; set; }
+}
