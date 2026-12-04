@@ -385,6 +385,9 @@ internal sealed partial class CacheViewService : IDisposable
                 options,
                 cancellationToken).AsTask();
 
+            // Abandonment must retain the operation even before the store elects a creator.
+            state.PendingStoreTask = inflight;
+
             // Wait for whichever happens first: the cached value is available or our factory got invoked (we're the creator).
             var firstFinished = await Task.WhenAny(inflight, factoryStarted.Task);
             if (firstFinished == inflight)
@@ -392,6 +395,7 @@ internal sealed partial class CacheViewService : IDisposable
                 // Cache hit: we are not the creator, so clear the capture reservation so TryBeginWrite does
                 // not capture this cacheView's output.
                 state.CaptureCompletion = null;
+                state.PendingStoreTask = null;
                 SerializedRenderFragment cachedPayload;
                 try
                 {
@@ -415,9 +419,7 @@ internal sealed partial class CacheViewService : IDisposable
             }
             else
             {
-                // We are the creator: record the in-flight store task so a re-render of this same cacheView
-                // reuses the result instead of creating a second entry.
-                state.PendingStoreTask = inflight;
+                // We are the creator: re-renders reuse the pending capture.
                 resolution.TrySetResult(null);
             }
         }

@@ -426,6 +426,94 @@ public class EndpointHtmlRendererTest
         }
     }
 
+    [Fact]
+    public async Task CacheView_ReenabledBeforeFactoryElection_PersistsLatestContent()
+    {
+        var services = CreateDefaultServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<MemoryCacheViewStore>();
+        services.AddSingleton<DelayedElectionCacheViewStore>();
+        services.AddSingleton<ICacheViewStore>(sp => sp.GetRequiredService<DelayedElectionCacheViewStore>());
+        services.AddScoped<CacheViewService>();
+        services.AddScoped<EndpointHtmlRenderer>(sp => GetEndpointHtmlRenderer(sp));
+        services.AddCascadingValue(sp => sp.GetRequiredService<EndpointHtmlRenderer>().HttpContext);
+        services.AddScoped<NavigationManager, HttpNavigationManager>();
+        services.AddScoped<ComponentStatePersistenceManager>();
+        services.AddScoped(sp => sp.GetRequiredService<ComponentStatePersistenceManager>().State);
+        await using var provider = services.BuildServiceProvider();
+        var store = provider.GetRequiredService<DelayedElectionCacheViewStore>();
+        var finishInitialization = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async Task<string> RenderRequestAsync(bool toggleEnabled)
+        {
+            await using var scope = provider.CreateAsyncScope();
+            var requestRenderer = scope.ServiceProvider.GetRequiredService<EndpointHtmlRenderer>();
+            var context = GetHttpContext(new DefaultHttpContext { RequestServices = scope.ServiceProvider });
+            context.Request.Method = HttpMethods.Get;
+            OverlappingCacheViewParent parent = null;
+            var parameters = ParameterView.FromDictionary(new Dictionary<string, object>
+            {
+                [nameof(OverlappingCacheViewParent.Key)] = "A",
+                [nameof(OverlappingCacheViewParent.Marker)] = toggleEnabled ? "initial-marker" : "must-not-render",
+                [nameof(OverlappingCacheViewParent.Initialization)] = toggleEnabled ? finishInitialization.Task : Task.CompletedTask,
+                [nameof(OverlappingCacheViewParent.CaptureParent)] = (Action<OverlappingCacheViewParent>)(component => parent = component),
+            });
+            var rendering = requestRenderer.Dispatcher.InvokeAsync(async () => await requestRenderer.PrerenderComponentAsync(
+                context, typeof(OverlappingCacheViewParent), null, parameters));
+            if (toggleEnabled)
+            {
+                await store.LookupStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                await requestRenderer.Dispatcher.InvokeAsync(() => parent.SetEnabled(false, "disabled-marker"));
+                await requestRenderer.Dispatcher.InvokeAsync(() => parent.SetEnabled(true, "latest-marker"));
+                Assert.False(rendering.IsCompleted);
+                store.ReleaseLookup.TrySetResult();
+                await requestRenderer.Dispatcher.InvokeAsync(() => finishInitialization.TrySetResult());
+            }
+
+            var result = await rendering.WaitAsync(TimeSpan.FromSeconds(10));
+            var writer = new StringWriter();
+            await requestRenderer.Dispatcher.InvokeAsync(() => result.WriteTo(writer, HtmlEncoder.Default));
+
+            return writer.ToString();
+        }
+
+        try
+        {
+            Assert.Equal("<p>latest-marker</p>", await RenderRequestAsync(toggleEnabled: true));
+            Assert.Equal("<p>latest-marker</p>", await RenderRequestAsync(toggleEnabled: false));
+        }
+        finally
+        {
+            store.ReleaseLookup.TrySetResult();
+            finishInitialization.TrySetResult();
+        }
+    }
+
+    private sealed class DelayedElectionCacheViewStore(MemoryCacheViewStore inner) : ICacheViewStore
+    {
+        private int _calls;
+
+        public TaskCompletionSource LookupStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseLookup { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async ValueTask<SerializedRenderFragment> GetOrCreateAsync(
+            string key,
+            Func<CancellationToken, ValueTask<SerializedRenderFragment>> factory,
+            CacheStoreOptions options,
+            CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref _calls) == 1)
+            {
+                LookupStarted.TrySetResult();
+                await ReleaseLookup.Task.WaitAsync(cancellationToken);
+            }
+
+            return await inner.GetOrCreateAsync(key, factory, options, cancellationToken);
+        }
+
+        public void Dispose() { }
+    }
+
     private sealed class DelayedAbandonmentCacheViewStore(MemoryCacheViewStore inner)
         : ICacheViewStore
     {
@@ -465,6 +553,8 @@ public class EndpointHtmlRendererTest
 
     private sealed class OverlappingCacheViewParent : ComponentBase
     {
+        private bool _enabled = true;
+
         [Parameter] public string Key { get; set; }
         [Parameter] public string Marker { get; set; }
         [Parameter] public Task Initialization { get; set; }
@@ -485,6 +575,13 @@ public class EndpointHtmlRendererTest
             StateHasChanged();
         }
 
+        public void SetEnabled(bool enabled, string marker)
+        {
+            _enabled = enabled;
+            Marker = marker;
+            StateHasChanged();
+        }
+
         protected override void BuildRenderTree(RenderTreeBuilder builder)
         {
             var renderedMarker = Marker;
@@ -498,6 +595,7 @@ public class EndpointHtmlRendererTest
                     content.AddContent(1, renderedMarker);
                     content.CloseElement();
                 }));
+            builder.AddComponentParameter(3, nameof(CacheView.Enabled), _enabled);
             builder.CloseComponent();
 
             RenderCount++;
