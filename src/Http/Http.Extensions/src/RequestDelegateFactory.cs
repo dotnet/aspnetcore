@@ -42,11 +42,13 @@ public static partial class RequestDelegateFactory
     private static readonly MethodInfo ExecuteValueTaskWithEmptyResultMethod = typeof(RequestDelegateFactory).GetMethod(nameof(ExecuteValueTaskWithEmptyResult), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo ExecuteTaskOfTMethod = typeof(RequestDelegateFactory).GetMethod(nameof(ExecuteTaskOfT), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo ExecuteTaskOfTFastMethod = typeof(RequestDelegateFactory).GetMethod(nameof(ExecuteTaskOfTFast), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo ExecuteTaskOfUnionMethod = typeof(RequestDelegateFactory).GetMethod(nameof(ExecuteTaskOfUnion), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo ExecuteTaskOfObjectMethod = typeof(RequestDelegateFactory).GetMethod(nameof(ExecuteTaskOfObject), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo ExecuteValueTaskOfObjectMethod = typeof(RequestDelegateFactory).GetMethod(nameof(ExecuteValueTaskOfObject), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo ExecuteTaskOfStringMethod = typeof(RequestDelegateFactory).GetMethod(nameof(ExecuteTaskOfString), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo ExecuteValueTaskOfTMethod = typeof(RequestDelegateFactory).GetMethod(nameof(ExecuteValueTaskOfT), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo ExecuteValueTaskOfTFastMethod = typeof(RequestDelegateFactory).GetMethod(nameof(ExecuteValueTaskOfTFast), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo ExecuteValueTaskOfUnionMethod = typeof(RequestDelegateFactory).GetMethod(nameof(ExecuteValueTaskOfUnion), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo ExecuteValueTaskMethod = typeof(RequestDelegateFactory).GetMethod(nameof(ExecuteValueTask), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo ExecuteValueTaskOfStringMethod = typeof(RequestDelegateFactory).GetMethod(nameof(ExecuteValueTaskOfString), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo ExecuteTaskResultOfTMethod = typeof(RequestDelegateFactory).GetMethod(nameof(ExecuteTaskResult), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -73,6 +75,7 @@ public static partial class RequestDelegateFactory
 
     private static readonly MethodInfo JsonResultWriteResponseOfTFastAsyncMethod = typeof(RequestDelegateFactory).GetMethod(nameof(WriteJsonResponseFast), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo JsonResultWriteResponseOfTAsyncMethod = typeof(RequestDelegateFactory).GetMethod(nameof(WriteJsonResponse), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo UnionResultWriteResponseAsyncMethod = typeof(RequestDelegateFactory).GetMethod(nameof(WriteUnionResponse), BindingFlags.NonPublic | BindingFlags.Static)!;
 
     private static readonly MethodInfo LogParameterBindingFailedMethod = GetMethodInfo<Action<HttpContext, string, string, string, bool>>((httpContext, parameterType, parameterName, sourceValue, shouldThrow) =>
         Log.ParameterBindingFailed(httpContext, parameterType, parameterName, sourceValue, shouldThrow));
@@ -1047,7 +1050,7 @@ public static partial class RequestDelegateFactory
         // All-result unions also get metadata from their cases instead of an inferred JSON response.
         if (returnType == typeof(void) ||
             typeof(IResult).IsAssignableFrom(returnType) ||
-            EndpointMetadataPopulator.TryGetUnionResultCaseTypes(returnType, out _))
+            UnionResultClassifier.GetCaseTypes(returnType) is not null)
         {
             return;
         }
@@ -1150,6 +1153,10 @@ public static partial class RequestDelegateFactory
                         HttpContextExpr,
                         Expression.Constant(factoryContext.JsonSerializerOptions.GetReadOnlyTypeInfo(typeof(object)), typeof(JsonTypeInfo<object>)));
                 }
+                else if (UnionResultClassifier.GetCaseTypes(typeArg) is not null)
+                {
+                    return CreateUnionResponseWritingCall(ExecuteTaskOfUnionMethod, typeArg, methodCall, factoryContext);
+                }
                 else
                 {
                     var jsonTypeInfo = factoryContext.JsonSerializerOptions.GetReadOnlyTypeInfo(typeArg);
@@ -1198,6 +1205,10 @@ public static partial class RequestDelegateFactory
                         HttpContextExpr,
                         Expression.Constant(factoryContext.JsonSerializerOptions.GetReadOnlyTypeInfo(typeof(object)), typeof(JsonTypeInfo<object>)));
                 }
+                else if (UnionResultClassifier.GetCaseTypes(typeArg) is not null)
+                {
+                    return CreateUnionResponseWritingCall(ExecuteValueTaskOfUnionMethod, typeArg, methodCall, factoryContext);
+                }
                 else
                 {
                     var jsonTypeInfo = factoryContext.JsonSerializerOptions.GetReadOnlyTypeInfo(typeArg);
@@ -1241,6 +1252,10 @@ public static partial class RequestDelegateFactory
         {
             throw GetUnsupportedReturnTypeException(returnType);
         }
+        else if (UnionResultClassifier.GetCaseTypes(returnType) is not null)
+        {
+            return CreateUnionResponseWritingCall(UnionResultWriteResponseAsyncMethod, returnType, methodCall, factoryContext);
+        }
         else
         {
             var jsonTypeInfo = factoryContext.JsonSerializerOptions.GetReadOnlyTypeInfo(returnType);
@@ -1261,6 +1276,13 @@ public static partial class RequestDelegateFactory
                 methodCall,
                 Expression.Constant(jsonTypeInfo, typeof(JsonTypeInfo<>).MakeGenericType(returnType)));
         }
+    }
+
+    private static Expression CreateUnionResponseWritingCall(MethodInfo method, Type unionType, Expression methodCall, RequestDelegateFactoryContext factoryContext)
+    {
+        var jsonSerializerOptions = factoryContext.JsonSerializerOptions;
+        jsonSerializerOptions.MakeReadOnly();
+        return Expression.Call(method.MakeGenericMethod(unionType), methodCall, HttpContextExpr, Expression.Constant(jsonSerializerOptions));
     }
 
     private static Func<object?, HttpContext, Task> HandleRequestBodyAndCompileRequestDelegate(Expression responseWritingMethodCall, RequestDelegateFactoryContext factoryContext)
@@ -2504,7 +2526,41 @@ public static partial class RequestDelegateFactory
 
     private static Task ExecuteAwaitedReturn(object obj, HttpContext httpContext, JsonTypeInfo<object> jsonTypeInfo)
     {
-        return ExecuteHandlerHelper.ExecuteReturnAsync(obj, httpContext, jsonTypeInfo, IsUnionResult);
+        return ExecuteHandlerHelper.ExecuteReturnAsync(obj, httpContext, jsonTypeInfo);
+    }
+
+    private static Task ExecuteTaskOfUnion<T>(Task<T> task, HttpContext httpContext, JsonSerializerOptions jsonSerializerOptions)
+    {
+        EnsureRequestTaskNotNull(task);
+        return ExecuteValueTaskOfUnion(new ValueTask<T>(task), httpContext, jsonSerializerOptions);
+    }
+
+    private static Task ExecuteValueTaskOfUnion<T>(ValueTask<T> task, HttpContext httpContext, JsonSerializerOptions jsonSerializerOptions)
+    {
+        if (task.IsCompletedSuccessfully)
+        {
+            return WriteUnionResponse(task.GetAwaiter().GetResult(), httpContext, jsonSerializerOptions);
+        }
+
+        return ExecuteAwaited(task, httpContext, jsonSerializerOptions);
+
+        static async Task ExecuteAwaited(ValueTask<T> task, HttpContext httpContext, JsonSerializerOptions jsonSerializerOptions)
+        {
+            await WriteUnionResponse(await task, httpContext, jsonSerializerOptions);
+        }
+    }
+
+    private static Task WriteUnionResponse<T>(T value, HttpContext httpContext, JsonSerializerOptions jsonSerializerOptions)
+    {
+        if (value is IUnion { Value: IResult result } &&
+            (typeof(T).IsValueType || typeof(T).IsSealed || value.GetType() == typeof(T) ||
+                UnionResultClassifier.GetCaseTypes(value.GetType()) is not null))
+        {
+            return result.ExecuteAsync(httpContext);
+        }
+
+        var jsonTypeInfo = (JsonTypeInfo<T>)jsonSerializerOptions.GetTypeInfo(typeof(T));
+        return WriteJsonResponse(httpContext.Response, value, jsonTypeInfo);
     }
 
     private static Task ExecuteTaskOfTFast<T>(Task<T> task, HttpContext httpContext, JsonTypeInfo<T> jsonTypeInfo)
@@ -2693,7 +2749,7 @@ public static partial class RequestDelegateFactory
     private static Task WriteJsonResponseFast<T>(HttpResponse response, T value, JsonTypeInfo<T> jsonTypeInfo)
     {
         if (value is IUnion { Value: IResult result } &&
-            IsUnionResult(value.GetType()))
+            UnionResultClassifier.GetCaseTypes(value.GetType()) is not null)
         {
             return result.ExecuteAsync(response.HttpContext);
         }
@@ -2703,11 +2759,8 @@ public static partial class RequestDelegateFactory
 
     private static Task WriteJsonResponse<T>(HttpResponse response, T? value, JsonTypeInfo<T> jsonTypeInfo)
     {
-        return ExecuteHandlerHelper.WriteJsonResponseAsync(response, value, jsonTypeInfo, IsUnionResult);
+        return ExecuteHandlerHelper.WriteJsonResponseAsync(response, value, jsonTypeInfo);
     }
-
-    private static bool IsUnionResult(Type type)
-        => EndpointMetadataPopulator.TryGetUnionResultCaseTypes(type, out _);
 
     private static NotSupportedException GetUnsupportedReturnTypeException(Type returnType)
     {

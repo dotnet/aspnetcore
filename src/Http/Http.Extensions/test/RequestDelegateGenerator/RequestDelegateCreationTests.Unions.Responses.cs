@@ -13,6 +13,12 @@ namespace Microsoft.AspNetCore.Http.Generators.Tests;
 
 public union TestUnionIntString(int, string);
 public union TestUnionStatusResult(NoContent, NotFound);
+public union TestUnionTextResult(ContentHttpResult, NotFound);
+
+[JsonSerializable(typeof(object))]
+internal partial class UnionResponseJsonContext : JsonSerializerContext
+{
+}
 
 public abstract partial class RequestDelegateCreationTests : RequestDelegateCreationTestBase
 {
@@ -36,6 +42,113 @@ public abstract partial class RequestDelegateCreationTests : RequestDelegateCrea
 
         Assert.Equal(statusCode, context.Response.StatusCode);
         Assert.Empty(await GetResponseBodyAsync(context));
+    }
+
+    [Theory]
+    [InlineData("object")]
+    [InlineData("filter")]
+    [InlineData("request-delegate-filter")]
+    public async Task MapAction_ReturnsRuntimeUnionOfIResultCases_ExecutesDespiteCustomConverter(string returnStyle)
+    {
+        const string value = "new TestUnionStatusResult(TypedResults.NoContent())";
+        var source = returnStyle switch
+        {
+            "object" => $"app.MapGet(\"/result\", object () => {value});",
+            "filter" => $"app.MapGet(\"/result\", () => \"handler\").AddEndpointFilter((context, next) => ValueTask.FromResult<object?>({value}));",
+            "request-delegate-filter" => $"app.MapGet(\"/result\", (RequestDelegate)(_ => throw new InvalidOperationException())).AddEndpointFilter((context, next) => ValueTask.FromResult<object?>({value}));",
+            _ => throw new InvalidOperationException(returnStyle)
+        };
+        var (_, compilation) = await RunGeneratorAsync(source);
+        using var serviceProvider = CreateServiceProvider(services =>
+            services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new UnionStatusResultConverter())));
+        var endpoint = GetEndpointFromCompilation(compilation, expectGeneratedCodeOverride: returnStyle != "request-delegate-filter", serviceProvider: serviceProvider);
+        var context = CreateHttpContext(serviceProvider);
+
+        await endpoint.RequestDelegate(context);
+
+        Assert.Equal(204, context.Response.StatusCode);
+        Assert.Empty(await GetResponseBodyAsync(context));
+    }
+
+    [Theory]
+    [InlineData("sync")]
+    [InlineData("task")]
+    [InlineData("valuetask")]
+    [InlineData("nullable")]
+    public async Task MapAction_ReturnsUnionOfIResultCases_ExecutesWithoutUnionJsonMetadata(string returnStyle)
+    {
+        const string value = "new TestUnionStatusResult(TypedResults.NotFound())";
+        var handler = returnStyle switch
+        {
+            "sync" => $"() => {value}",
+            "task" => $"() => Task.FromResult({value})",
+            "valuetask" => $"() => ValueTask.FromResult({value})",
+            "nullable" => $"() => (TestUnionStatusResult?){value}",
+            _ => throw new InvalidOperationException(returnStyle)
+        };
+        var (_, compilation) = await RunGeneratorAsync($"app.MapGet(\"/result\", {handler});");
+        using var serviceProvider = CreateServiceProvider(services =>
+            services.ConfigureHttpJsonOptions(options => options.SerializerOptions.TypeInfoResolver = UnionResponseJsonContext.Default));
+        var endpoint = GetEndpointFromCompilation(compilation, serviceProvider: serviceProvider);
+        var context = CreateHttpContext(serviceProvider);
+
+        await endpoint.RequestDelegate(context);
+
+        Assert.Equal(404, context.Response.StatusCode);
+        Assert.Empty(await GetResponseBodyAsync(context));
+    }
+
+    [Fact]
+    public async Task MapAction_ReturnsBoxedUnionOfIResultCases_UsesResultContentType()
+    {
+        var source = """
+            app.MapGet("/result", object () => new TestUnionTextResult(TypedResults.Text("hello")));
+            """;
+        var (_, compilation) = await RunGeneratorAsync(source);
+        var endpoint = GetEndpointFromCompilation(compilation);
+        var context = CreateHttpContext();
+
+        await endpoint.RequestDelegate(context);
+
+        Assert.Equal(200, context.Response.StatusCode);
+        Assert.Equal("text/plain; charset=utf-8", context.Response.ContentType);
+        await VerifyResponseBodyAsync(context, "hello");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MapAction_ReturnsBoxedMixedUnion_UsesObjectConverterWithoutUnionJsonMetadata(bool resultCase)
+    {
+        var source = """
+            app.MapGet("/result", object (bool resultCase) => resultCase
+                ? new UnionResultOrData(TypedResults.Ok(new Todo()))
+                : new UnionResultOrData("plain"));
+            """;
+        var (_, compilation) = await RunGeneratorAsync(source);
+        using var serviceProvider = CreateServiceProvider(services => services.ConfigureHttpJsonOptions(options =>
+        {
+            options.SerializerOptions.TypeInfoResolver = UnionResponseJsonContext.Default;
+            options.SerializerOptions.Converters.Add(new UnionObjectConverter());
+        }));
+        var endpoint = GetEndpointFromCompilation(compilation, serviceProvider: serviceProvider);
+        var context = CreateHttpContext(serviceProvider);
+        context.Request.QueryString = new QueryString($"?resultCase={resultCase}");
+
+        await endpoint.RequestDelegate(context);
+
+        Assert.Equal(200, context.Response.StatusCode);
+        Assert.Equal("application/json; charset=utf-8", context.Response.ContentType);
+        await VerifyResponseBodyAsync(context, "\"serialized as object\"");
+    }
+
+    private sealed class UnionObjectConverter : JsonConverter<object>
+    {
+        public override object Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => throw new NotSupportedException();
+
+        public override void Write(Utf8JsonWriter writer, object value, JsonSerializerOptions options)
+            => writer.WriteStringValue("serialized as object");
     }
 
     private sealed class UnionStatusResultConverter : JsonConverter<TestUnionStatusResult>

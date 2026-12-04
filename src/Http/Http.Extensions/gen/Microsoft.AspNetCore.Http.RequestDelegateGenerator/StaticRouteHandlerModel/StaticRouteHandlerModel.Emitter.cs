@@ -126,10 +126,13 @@ internal static class StaticRouteHandlerModelEmitter
             codeWriter.StartBlock();
             codeWriter.WriteLine($@"httpContext.Response.ContentType ??= ""text/plain; charset=utf-8"";");
             codeWriter.EndBlock();
-            codeWriter.WriteLine("else");
-            codeWriter.StartBlock();
-            codeWriter.WriteLine($@"httpContext.Response.ContentType ??= ""application/json; charset=utf-8"";");
-            codeWriter.EndBlock();
+            if (responseType.SpecialType == SpecialType.System_String)
+            {
+                codeWriter.WriteLine("else");
+                codeWriter.StartBlock();
+                codeWriter.WriteLine($@"httpContext.Response.ContentType ??= ""application/json; charset=utf-8"";");
+                codeWriter.EndBlock();
+            }
         }
     }
 
@@ -202,8 +205,12 @@ internal static class StaticRouteHandlerModelEmitter
     {
         if (response is { IsUnionResult: true })
         {
-            var unionType = response.GetUnionType()!.ToDisplayString(EmitterConstants.DisplayFormatWithoutNullability);
-            return $"(result is {unionType} unionResult && ((global::System.Runtime.CompilerServices.IUnion)unionResult).Value is IResult activeResult ? activeResult.ExecuteAsync(httpContext) : {fallback})";
+            var unionType = response.GetUnionType()!;
+            var typeName = unionType.ToDisplayString(EmitterConstants.DisplayFormatWithoutNullability);
+            var runtimeTypeCheck = unionType.IsValueType || unionType.IsSealed
+                ? ""
+                : $" && (unionResult.GetType() == typeof({typeName}) || global::Microsoft.AspNetCore.Internal.UnionResultClassifier.GetCaseTypes(unionResult.GetType()) is not null)";
+            return $"(result is {typeName} unionResult && ((global::System.Runtime.CompilerServices.IUnion)unionResult).Value is IResult activeResult{runtimeTypeCheck} ? activeResult.ExecuteAsync(httpContext) : {fallback})";
         }
 
         return fallback;

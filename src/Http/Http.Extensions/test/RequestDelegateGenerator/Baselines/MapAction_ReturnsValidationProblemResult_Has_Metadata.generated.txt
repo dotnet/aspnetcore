@@ -203,8 +203,7 @@ namespace Microsoft.AspNetCore.Http.Generated
         private static Task WriteJsonResponseAsync<T>(HttpResponse response, T? value, JsonTypeInfo<T?> jsonTypeInfo)
         {
             if (value is global::System.Runtime.CompilerServices.IUnion { Value: IResult result } &&
-                jsonTypeInfo.Options.GetTypeInfo(value.GetType()) is { Kind: JsonTypeInfoKind.Union, UnionCases: { Count: > 0 } cases } &&
-                cases.All(static unionCase => typeof(IResult).IsAssignableFrom(unionCase.CaseType)))
+                global::Microsoft.AspNetCore.Internal.UnionResultClassifier.GetCaseTypes(value.GetType()) is not null)
             {
                 return result.ExecuteAsync(response.HttpContext);
             }
