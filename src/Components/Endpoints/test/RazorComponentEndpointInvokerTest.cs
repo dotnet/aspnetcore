@@ -317,7 +317,7 @@ public class RazorComponentEndpointInvokerTest
 
         await invoker.Render(context);
 
-        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+        Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
         Assert.Equal("text/html; charset=utf-8", context.Response.ContentType);
         Assert.Contains("""<p id="fallback">The error boundary handled the form rendering error.</p>""", await ReadBody(context));
     }
@@ -337,7 +337,7 @@ public class RazorComponentEndpointInvokerTest
 
         await invoker.Render(context);
 
-        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+        Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
         Assert.Equal("text/html; charset=utf-8", context.Response.ContentType);
         Assert.Contains("""<p id="fallback">The error boundary handled the form rendering error.</p>""", await ReadBody(context));
         Assert.IsType<InvalidOperationException>(errorBoundaryLogger.Exception);
@@ -357,9 +357,40 @@ public class RazorComponentEndpointInvokerTest
 
         await invoker.Render(context);
 
-        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+        Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
         Assert.Equal("text/html; charset=utf-8", context.Response.ContentType);
         Assert.Contains("""<p id="fallback">The custom error boundary handled the form rendering error.</p>""", await ReadBody(context));
+    }
+
+    [Fact]
+    public async Task Invoker_PostPreservesErrorBoundaryContent_WhenAnotherNamedFormRenders()
+    {
+        var getServices = CreateServices();
+        var getInvoker = new RazorComponentEndpointInvoker(
+            getServices.GetRequiredService<EndpointHtmlRenderer>(),
+            NullLogger<RazorComponentEndpointInvoker>.Instance);
+        var getContext = BuildPostContext(getServices, "", typeof(NamedFormWithUnrelatedErrorBoundaryComponent));
+        getContext.Request.Method = "GET";
+
+        await getInvoker.Render(getContext);
+
+        var getBody = await ReadBody(getContext);
+        Assert.Equal(StatusCodes.Status200OK, getContext.Response.StatusCode);
+        Assert.Contains("""value="Known" """, getBody);
+        Assert.Contains("""value="RiskyForm" """, getBody);
+
+        var postServices = CreateServices();
+        var postInvoker = new RazorComponentEndpointInvoker(
+            postServices.GetRequiredService<EndpointHtmlRenderer>(),
+            NullLogger<RazorComponentEndpointInvoker>.Instance);
+        var postContext = BuildPostContext(postServices, "_handler=RiskyForm", typeof(NamedFormWithUnrelatedErrorBoundaryComponent));
+        postContext.Features.Set<IAntiforgeryValidationFeature>(new ValidAntiforgeryValidationFeature());
+
+        await postInvoker.Render(postContext);
+
+        Assert.Contains("""<p id="fallback">The error boundary handled an unrelated rendering error.</p>""", await ReadBody(postContext));
+        Assert.Equal(StatusCodes.Status400BadRequest, postContext.Response.StatusCode);
+        Assert.Equal("text/html; charset=utf-8", postContext.Response.ContentType);
     }
 
     [Fact]
@@ -368,7 +399,7 @@ public class RazorComponentEndpointInvokerTest
         var services = CreateServices();
 
         var invoker = new RazorComponentEndpointInvoker(
-            new EndpointHtmlRenderer(services, NullLoggerFactory.Instance),
+            services.GetRequiredService<EndpointHtmlRenderer>(),
             NullLogger<RazorComponentEndpointInvoker>.Instance);
 
         var context = BuildPostContext(services, "_handler=Unknown", typeof(NamedFormWithUnrelatedErrorBoundaryComponent));
@@ -377,8 +408,27 @@ public class RazorComponentEndpointInvokerTest
         await invoker.Render(context);
 
         Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
-        Assert.Equal("text/plain", context.Response.ContentType);
-        Assert.DoesNotContain("""<p id="fallback">""", await ReadBody(context));
+        Assert.Equal("text/html; charset=utf-8", context.Response.ContentType);
+        Assert.Contains("""<p id="fallback">""", await ReadBody(context));
+    }
+
+    [Fact]
+    public async Task Invoker_PostReturns400_WhenUnknownHandlerIsSubmittedAndNoNamedFormsRender()
+    {
+        var services = CreateServices();
+
+        var invoker = new RazorComponentEndpointInvoker(
+            new EndpointHtmlRenderer(services, NullLoggerFactory.Instance),
+            NullLogger<RazorComponentEndpointInvoker>.Instance);
+
+        var context = BuildPostContext(services, "_handler=Unknown", typeof(NamedFormErrorBoundaryComponent));
+        context.Features.Set<IAntiforgeryValidationFeature>(new ValidAntiforgeryValidationFeature());
+
+        await invoker.Render(context);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+        Assert.Equal("text/html; charset=utf-8", context.Response.ContentType);
+        Assert.Contains("""<p id="fallback">""", await ReadBody(context));
     }
 
     private static ServiceProvider CreateServices(Action<IServiceCollection>? configure = null)
@@ -386,7 +436,8 @@ public class RazorComponentEndpointInvokerTest
         var services = new ServiceCollection().AddRazorComponents()
                        .Services.AddAntiforgery()
                        .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
-                       .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment());
+                       .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
+                       .AddSingleton<IHostEnvironment>(sp => sp.GetRequiredService<IWebHostEnvironment>());
         configure?.Invoke(services);
 
         return services.BuildServiceProvider();

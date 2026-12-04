@@ -34,10 +34,11 @@ internal partial class EndpointHtmlRenderer
 
         if (!_namedSubmitEventsByScopeQualifiedName.TryGetValue(handlerName, out var locationsForName) || locationsForName.Count == 0)
         {
-            // An unmatched handler remains invalid if rendering discovered any named forms,
-            // even when an unrelated error boundary handled an exception.
-            if (HasHandledError && _namedSubmitEventsByScopeQualifiedName.Count == 0)
+            // A handled rendering error can hide the submitted form, so preserve the rendered content
+            // while returning a bad request for the unmatched handler.
+            if (HasHandledError)
             {
+                _httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
                 isBadRequest = false;
                 return Task.CompletedTask;
             }
