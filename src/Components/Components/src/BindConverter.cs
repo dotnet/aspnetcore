@@ -1714,14 +1714,6 @@ public static class BindConverter
         return converter(obj, culture, out value);
     }
 
-    // Dynamic code and trimming do not propagate DynamicallyAccessedMembers(All) from T[] to the element type.
-    // The TypeDescriptor lookup for array element conversion only requires metadata for the type converter itself,
-    // not every member on the element type, so callers must opt into the remaining trimming limitation instead of
-    // pretending that All is preserved for an arbitrary element type.
-    [RequiresUnreferencedCode("Array element conversion relies on element metadata that is not preserved for arbitrary array element types. Preserve the element type metadata or avoid binding arrays of this element type.")]
-    private static Type GetArrayElementType(Type arrayType)
-        => arrayType.GetElementType()!;
-
     private static class FormatterDelegateCache
     {
         private static readonly ConcurrentDictionary<Type, Delegate> _cache = new ConcurrentDictionary<Type, Delegate>();
@@ -1841,7 +1833,7 @@ public static class BindConverter
                 else if (typeof(T).IsArray)
                 {
                     formatter = RuntimeFeature.IsDynamicCodeSupported
-                        ? MakeArrayFormatterForElementType(GetArrayElementType(typeof(T)))
+                        ? MakeArrayFormatterForElementType(typeof(T).GetElementType()!)
                         : MakeArrayFormatterWithoutDynamicCode<T>();
                 }
                 else
@@ -1855,14 +1847,20 @@ public static class BindConverter
             return (BindFormatter<T>)formatter;
         }
 
-        [RequiresUnreferencedCode("Array element formatting relies on element metadata that is not preserved for arbitrary array element types. Preserve the element type metadata or avoid binding arrays of this element type.")]
-        private static Delegate MakeArrayFormatterForElementType([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type elementType)
+        [UnconditionalSuppressMessage(
+            "ReflectionAnalysis",
+            "IL2060:MakeGenericMethod",
+            Justification = "DynamicallyAccessedMembers on T[] does not flow to the element type. Built-in and enum element types need no extra metadata; custom TypeConverter element types rely on application code retaining the element type and its converter.")]
+        [UnconditionalSuppressMessage(
+            "ReflectionAnalysis",
+            "IL2071:UnrecognizedReflectionPattern",
+            Justification = "DynamicallyAccessedMembers on T[] does not flow to the element type. Built-in and enum element types need no extra metadata; custom TypeConverter element types rely on application code retaining the element type and its converter.")]
+        private static Delegate MakeArrayFormatterForElementType(Type elementType)
         {
             var method = _makeArrayFormatter ??= typeof(FormatterDelegateCache).GetMethod(nameof(MakeArrayFormatter), BindingFlags.NonPublic | BindingFlags.Static)!;
             return (Delegate)method.MakeGenericMethod(elementType).Invoke(null, null)!;
         }
 
-        [RequiresUnreferencedCode("Array element formatting relies on element metadata that is not preserved for arbitrary array element types. Preserve the element type metadata or avoid binding arrays of this element type.")]
         private static BindFormatter<T[]> MakeArrayFormatter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>()
         {
             var elementFormatter = Get<T>();
@@ -1896,19 +1894,16 @@ public static class BindConverter
         private delegate object? BoxedBindFormatter(object? value, CultureInfo? culture);
 
         // Used when dynamic code is unavailable (Native AOT), where MakeGenericMethod over value-type elements cannot work.
-        // The element type reaches the TypeDescriptor lookup only through annotated parameters and GetArrayElementType.
-        [RequiresUnreferencedCode("Array element formatting relies on element metadata that is not preserved for arbitrary array element types. Preserve the element type metadata or avoid binding arrays of this element type.")]
         private static BindFormatter<T> MakeArrayFormatterWithoutDynamicCode<T>()
         {
-            var elementFormatter = GetBoxedFormatter(GetArrayElementType(typeof(T)));
+            var elementFormatter = GetBoxedFormatter(typeof(T).GetElementType()!);
             return FormatArrayValue;
 
             string? FormatArrayValue(T value, CultureInfo? culture)
                 => FormatBoxedArray((Array)(object)value!, culture, elementFormatter);
         }
 
-        [RequiresUnreferencedCode("Array element formatting relies on element metadata that is not preserved for arbitrary array element types. Preserve the element type metadata or avoid binding arrays of this element type.")]
-        private static BoxedBindFormatter GetBoxedFormatter([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type)
+        private static BoxedBindFormatter GetBoxedFormatter(Type type)
         {
             if (type == typeof(string))
             {
@@ -2009,7 +2004,7 @@ public static class BindConverter
 
             if (type.IsArray)
             {
-                var elementFormatter = GetBoxedFormatter(GetArrayElementType(type));
+                var elementFormatter = GetBoxedFormatter(type.GetElementType()!);
                 return (value, culture) => FormatBoxedArray((Array)value!, culture, elementFormatter);
             }
 
@@ -2042,8 +2037,9 @@ public static class BindConverter
             return builder.ToString();
         }
 
-        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "We expect unknown underlying types are configured by application code to be retained.")]
-        private static BoxedBindFormatter MakeTypeConverterBoxedFormatter([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type)
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "DynamicallyAccessedMembers on T[] does not flow to the element type. We expect unknown underlying types are configured by application code to be retained.")]
+        [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "DynamicallyAccessedMembers on T[] does not flow to the element type. We expect unknown underlying types are configured by application code to be retained.")]
+        private static BoxedBindFormatter MakeTypeConverterBoxedFormatter(Type type)
         {
             var typeConverter = TypeDescriptor.GetConverter(type);
             if (typeConverter == null || !typeConverter.CanConvertTo(typeof(string)))
@@ -2228,7 +2224,7 @@ public static class BindConverter
                 else if (typeof(T).IsArray)
                 {
                     parser = RuntimeFeature.IsDynamicCodeSupported
-                        ? MakeArrayParserForElementType(GetArrayElementType(typeof(T)))
+                        ? MakeArrayParserForElementType(typeof(T).GetElementType()!)
                         : MakeArrayParserWithoutDynamicCode<T>();
                 }
                 else
@@ -2258,14 +2254,20 @@ public static class BindConverter
             return method.MakeGenericMethod(enumType).CreateDelegate(typeof(BindParser<T>), target: null);
         }
 
-        [RequiresUnreferencedCode("Array element conversion relies on element metadata that is not preserved for arbitrary array element types. Preserve the element type metadata or avoid binding arrays of this element type.")]
-        private static Delegate MakeArrayParserForElementType([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type elementType)
+        [UnconditionalSuppressMessage(
+            "ReflectionAnalysis",
+            "IL2060:MakeGenericMethod",
+            Justification = "DynamicallyAccessedMembers on T[] does not flow to the element type. Built-in and enum element types need no extra metadata; custom TypeConverter element types rely on application code retaining the element type and its converter.")]
+        [UnconditionalSuppressMessage(
+            "ReflectionAnalysis",
+            "IL2071:UnrecognizedReflectionPattern",
+            Justification = "DynamicallyAccessedMembers on T[] does not flow to the element type. Built-in and enum element types need no extra metadata; custom TypeConverter element types rely on application code retaining the element type and its converter.")]
+        private static Delegate MakeArrayParserForElementType(Type elementType)
         {
             var method = _makeArrayTypeConverter ??= typeof(ParserDelegateCache).GetMethod(nameof(MakeArrayTypeConverter), BindingFlags.NonPublic | BindingFlags.Static)!;
             return (Delegate)method.MakeGenericMethod(elementType).Invoke(null, null)!;
         }
 
-        [RequiresUnreferencedCode("Array element conversion relies on element metadata that is not preserved for arbitrary array element types. Preserve the element type metadata or avoid binding arrays of this element type.")]
         private static BindParser<T[]?> MakeArrayTypeConverter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>()
         {
             var elementParser = Get<T>();
@@ -2299,11 +2301,9 @@ public static class BindConverter
         private delegate bool BoxedBindParser(object? obj, CultureInfo? culture, out object? value);
 
         // Used when dynamic code is unavailable (Native AOT), where MakeGenericMethod over value-type elements cannot work.
-        // The element type reaches the TypeDescriptor lookup only through annotated parameters and GetArrayElementType.
-        [RequiresUnreferencedCode("Array element conversion relies on element metadata that is not preserved for arbitrary array element types. Preserve the element type metadata or avoid binding arrays of this element type.")]
         private static BindParser<T> MakeArrayParserWithoutDynamicCode<T>()
         {
-            var elementType = GetArrayElementType(typeof(T));
+            var elementType = typeof(T).GetElementType()!;
             var elementParser = GetBoxedParser(elementType);
 
             return ConvertToArray;
@@ -2350,8 +2350,7 @@ public static class BindConverter
             return true;
         }
 
-        [RequiresUnreferencedCode("Array element conversion relies on element metadata that is not preserved for arbitrary array element types. Preserve the element type metadata or avoid binding arrays of this element type.")]
-        private static BoxedBindParser GetBoxedParser([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type)
+        private static BoxedBindParser GetBoxedParser(Type type)
         {
             if (type == typeof(string))
             {
@@ -2465,7 +2464,7 @@ public static class BindConverter
 
             if (type.IsArray)
             {
-                var elementType = GetArrayElementType(type);
+                var elementType = type.GetElementType()!;
                 var elementParser = GetBoxedParser(elementType);
                 return (object? obj, CultureInfo? culture, out object? value) =>
                 {
@@ -2508,8 +2507,9 @@ public static class BindConverter
             return true;
         }
 
-        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "We expect unknown underlying types are configured by application code to be retained.")]
-        private static BoxedBindParser MakeTypeConverterBoxedParser([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type)
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "DynamicallyAccessedMembers on T[] does not flow to the element type. We expect unknown underlying types are configured by application code to be retained.")]
+        [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "DynamicallyAccessedMembers on T[] does not flow to the element type. We expect unknown underlying types are configured by application code to be retained.")]
+        private static BoxedBindParser MakeTypeConverterBoxedParser(Type type)
         {
             var typeConverter = TypeDescriptor.GetConverter(type);
             if (typeConverter == null || !typeConverter.CanConvertFrom(typeof(string)))
