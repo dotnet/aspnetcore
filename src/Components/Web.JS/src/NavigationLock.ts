@@ -1,7 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-const registeredLocks = new Set<string>();
+const registeredLocks = new Map<string, string>();
 
 export const NavigationLock = {
   enableNavigationPrompt,
@@ -16,12 +16,12 @@ function onBeforeUnload(event: BeforeUnloadEvent) {
   event.returnValue = true;
 }
 
-function enableNavigationPrompt(id: string) {
+function enableNavigationPrompt(id: string, rendererName: string) {
   if (registeredLocks.size === 0) {
     window.addEventListener('beforeunload', onBeforeUnload);
   }
 
-  registeredLocks.add(id);
+  registeredLocks.set(id, rendererName);
 }
 
 function disableNavigationPrompt(id: string) {
@@ -29,5 +29,13 @@ function disableNavigationPrompt(id: string) {
 
   if (registeredLocks.size === 0) {
     window.removeEventListener('beforeunload', onBeforeUnload);
+  }
+}
+
+export function clearNavigationPrompts(rendererName: string) {
+  for (const [id, registeredRendererName] of registeredLocks) {
+    if (registeredRendererName === rendererName) {
+      disableNavigationPrompt(id);
+    }
   }
 }

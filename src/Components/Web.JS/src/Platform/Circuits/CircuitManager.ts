@@ -19,6 +19,7 @@ import { Blazor } from '../../GlobalExports';
 import { showErrorNotification } from '../../BootErrors';
 import { attachWebRendererInterop, detachWebRendererInterop, isRendererAttached } from '../../Rendering/WebRendererInteropMethods';
 import { sendJSDataStream } from './CircuitStreamingInterop';
+import { clearNavigationPrompts } from '../../NavigationLock';
 
 export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
@@ -465,6 +466,9 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
       const persistedCircuitState = this._persistedCircuitState;
       this._persistedCircuitState = undefined;
+
+      // Remove the old circuit's locks before the resumed components can register new ones.
+      clearNavigationPrompts('Server');
 
       const newCircuitId = await this._connection!.invoke<string>(
         'ResumeCircuit',
