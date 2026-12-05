@@ -102,10 +102,14 @@ internal sealed class Tokenizer
     // If this is a perf/memory problem, discuss later.
     private static void RemoveQuotesAndEscapeCharacters(IList<string> tokens)
     {
+        var isRewriteRule = tokens.Count >= 3 &&
+                            string.Equals(tokens[0], "RewriteRule", StringComparison.OrdinalIgnoreCase);
+
         for (var i = 0; i < tokens.Count; i++)
         {
             var token = tokens[i];
             var trimmed = token.Trim(Quote);
+            var isSubstitution = isRewriteRule && i == 2;
 
             var sb = new StringBuilder(trimmed.Length);
             for (var j = 0; j < trimmed.Length; j++)
@@ -114,7 +118,7 @@ internal sealed class Tokenizer
                 if (current is Escape && (uint)(j + 1) < trimmed.Length)
                 {
                     var next = trimmed[j + 1];
-                    if (next is Space or Quote)
+                    if (isSubstitution || next is Space or Quote)
                     {
                         sb.Append(next);
                         j++;

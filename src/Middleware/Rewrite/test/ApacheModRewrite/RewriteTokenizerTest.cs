@@ -99,4 +99,15 @@ public class RewriteTokenizerTest
             new[] { "RewriteRule", @"^/(\d+)$", "/item.aspx?id=$1", "[L]" },
             tokens);
     }
+
+    [Fact]
+    public void Tokenize_PreservesRegexShorthandInPatternAndUnescapesSubstitution()
+    {
+        var testString = @"RewriteRule ^/(\d+)$ /foo\.bar [L]";
+        var tokens = Tokenizer.Tokenize(testString);
+
+        Assert.Equal(
+            new[] { "RewriteRule", @"^/(\d+)$", "/foo.bar", "[L]" },
+            tokens);
+    }
 }
