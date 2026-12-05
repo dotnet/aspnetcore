@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Microsoft.AspNetCore.Rewrite.ApacheModRewrite;
 
@@ -97,19 +98,55 @@ internal sealed class Tokenizer
         return tokens;
     }
 
+    // Identifies tokens compiled as regular expressions so regex shorthands (such as \d)
+    // are not passed to Regex.Unescape, while non-regex operands keep legacy unescaping.
+    private static bool IsRegexOperand(IList<string> tokens, int index, string trimmedToken)
+    {
+        if (tokens.Count < 3)
+        {
+            return false;
+        }
+
+        if (string.Equals(tokens[0], "RewriteRule", StringComparison.OrdinalIgnoreCase))
+        {
+            return index == 1;
+        }
+
+        if (!string.Equals(tokens[0], "RewriteCond", StringComparison.OrdinalIgnoreCase) || index != 2)
+        {
+            return false;
+        }
+
+        var pattern = trimmedToken;
+        // Skip a leading negation ('!') and exclude string/numeric/test operators (=, <, >, -x).
+        if (pattern.Length > 1 && pattern[0] == '!')
+        {
+            pattern = pattern[1..];
+        }
+
+        if (pattern.Length == 0)
+        {
+            return false;
+        }
+
+        return pattern[0] is not ('=' or '<' or '>' or '-');
+    }
+
     // Need to remove leading and trailing slashes if they exist.
     // This is on start-up, so more forgivening towards substrings/ new strings
     // If this is a perf/memory problem, discuss later.
     private static void RemoveQuotesAndEscapeCharacters(IList<string> tokens)
     {
-        var isRewriteRule = tokens.Count >= 3 &&
-                            string.Equals(tokens[0], "RewriteRule", StringComparison.OrdinalIgnoreCase);
-
         for (var i = 0; i < tokens.Count; i++)
         {
-            var token = tokens[i];
-            var trimmed = token.Trim(Quote);
-            var isSubstitution = isRewriteRule && i == 2;
+            var trimmed = tokens[i].Trim(Quote);
+
+            if (!IsRegexOperand(tokens, i, trimmed))
+            {
+                // Preserve legacy Regex.Unescape behavior for substitutions and literal/operator operands.
+                tokens[i] = Regex.Unescape(trimmed);
+                continue;
+            }
 
             var sb = new StringBuilder(trimmed.Length);
             for (var j = 0; j < trimmed.Length; j++)
@@ -118,7 +155,15 @@ internal sealed class Tokenizer
                 if (current is Escape && (uint)(j + 1) < trimmed.Length)
                 {
                     var next = trimmed[j + 1];
-                    if (isSubstitution || next is Space or Quote)
+                    // Collapse \\ to \ for legacy doubled-backslash rules while keeping \d, \w, \s intact.
+                    if (next is Escape)
+                    {
+                        sb.Append(Escape);
+                        j++;
+                        continue;
+                    }
+
+                    if (next is Space or Quote)
                     {
                         sb.Append(next);
                         j++;

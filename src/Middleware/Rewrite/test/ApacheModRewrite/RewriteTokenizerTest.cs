@@ -110,4 +110,31 @@ public class RewriteTokenizerTest
             new[] { "RewriteRule", @"^/(\d+)$", "/foo.bar", "[L]" },
             tokens);
     }
+
+    [Theory]
+    [InlineData(@"RewriteRule ^/(\d+)$ /item/$1 [L]", @"^/(\d+)$", "/item/$1")]
+    [InlineData(@"RewriteRule ^/(\\d+)$ /item/$1 [L]", @"^/(\d+)$", "/item/$1")]
+    [InlineData(@"RewriteRule ^/old$ /foo\.bar", @"^/old$", "/foo.bar")]
+    [InlineData(@"RewriteRule ^/old$ /foo\x2Ebar", @"^/old$", "/foo.bar")]
+    public void Tokenize_RewriteRule_HandlesRegexAndSubstitutionEscapes(
+        string rule,
+        string expectedPattern,
+        string expectedSubstitution)
+    {
+        var tokens = Tokenizer.Tokenize(rule);
+
+        Assert.NotNull(tokens);
+        Assert.Equal(expectedPattern, tokens[1]);
+        Assert.Equal(expectedSubstitution, tokens[2]);
+    }
+
+    [Fact]
+    public void Tokenize_RewriteCond_PreservesLegacyUnescapingForLiteralComparison()
+    {
+        var rule = @"RewriteCond %{REQUEST_URI} =/foo\.bar";
+        var tokens = Tokenizer.Tokenize(rule);
+
+        Assert.NotNull(tokens);
+        Assert.Equal("=/foo.bar", tokens[2]);
+    }
 }
