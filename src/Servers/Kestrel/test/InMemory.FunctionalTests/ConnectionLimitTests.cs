@@ -274,10 +274,14 @@ public class ConnectionLimitTests : LoggedTest
         }
     }
 
-    private TestServer CreateServerWithMaxConnections(RequestDelegate app, long max, IMeterFactory meterFactory = null)
+    private TestServer CreateServerWithMaxConnections(RequestDelegate app, long max, long? maxUpgraded = null, IMeterFactory meterFactory = null)
     {
         var serviceContext = new TestServiceContext(LoggerFactory, metrics: new KestrelMetrics(meterFactory ?? new TestMeterFactory()));
         serviceContext.ServerOptions.Limits.MaxConcurrentConnections = max;
+        if (maxUpgraded.HasValue)
+        {
+            serviceContext.ServerOptions.Limits.MaxConcurrentUpgradedConnections = maxUpgraded;
+        }
         return new TestServer(app, serviceContext);
     }
 
