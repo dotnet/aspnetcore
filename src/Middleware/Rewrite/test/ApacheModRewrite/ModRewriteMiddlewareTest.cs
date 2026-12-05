@@ -519,4 +519,30 @@ RewriteRule (.*) http://localhost:80/home/report/%1 [R=301,L,QSD]"));
 
         Assert.Equal("http://localhost:80/home/report/123", response.Headers.Location.OriginalString);
     }
+
+    [Fact]
+    public async Task Invoke_RewriteRule_UnescapesSubstitutionBackslash()
+    {
+        var options = new RewriteOptions().AddApacheModRewrite(new StringReader(@"RewriteRule ^/old$ /foo\.bar"));
+        using var host = new HostBuilder()
+            .ConfigureWebHost(webHostBuilder =>
+            {
+                webHostBuilder
+                    .UseTestServer()
+                    .Configure(app =>
+                    {
+                        app.UseRewriter(options);
+                        app.Run(context => context.Response.WriteAsync(context.Request.Path.Value + "|" + context.Request.Path));
+                    });
+            }).Build();
+
+        await host.StartAsync();
+
+        var server = host.GetTestServer();
+
+        var response = await server.CreateClient().GetStringAsync("/old");
+
+        Assert.Equal("/foo.bar|/foo.bar", response);
+        Assert.DoesNotContain("%5C", response);
+    }
 }
