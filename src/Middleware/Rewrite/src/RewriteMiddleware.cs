@@ -87,21 +87,31 @@ public class RewriteMiddleware
 
     static void RunRules(RewriteContext rewriteContext, RewriteOptions options, HttpContext httpContext, ILogger logger)
     {
-        foreach (var rule in options.Rules)
+        // Rules is initialized to a List<IRule>; enumerate it without boxing the enumerator.
+        foreach (var rule in (List<IRule>)options.Rules)
         {
             rule.ApplyRule(rewriteContext);
             switch (rewriteContext.Result)
             {
                 case RuleResult.ContinueRules:
-                    logger.RewriteMiddlewareRequestContinueResults(httpContext.Request.GetEncodedUrl());
+                    if (logger.IsEnabled(LogLevel.Debug))
+                    {
+                        logger.RewriteMiddlewareRequestContinueResults(httpContext.Request.GetEncodedUrl());
+                    }
                     break;
                 case RuleResult.EndResponse:
-                    logger.RewriteMiddlewareRequestResponseComplete(
-                        httpContext.Response.Headers.Location.ToString(),
-                        httpContext.Response.StatusCode);
+                    if (logger.IsEnabled(LogLevel.Debug))
+                    {
+                        logger.RewriteMiddlewareRequestResponseComplete(
+                            httpContext.Response.Headers.Location.ToString(),
+                            httpContext.Response.StatusCode);
+                    }
                     return;
                 case RuleResult.SkipRemainingRules:
-                    logger.RewriteMiddlewareRequestStopRules(httpContext.Request.GetEncodedUrl());
+                    if (logger.IsEnabled(LogLevel.Debug))
+                    {
+                        logger.RewriteMiddlewareRequestStopRules(httpContext.Request.GetEncodedUrl());
+                    }
                     return;
                 default:
                     throw new ArgumentOutOfRangeException($"Invalid rule termination {rewriteContext.Result}");

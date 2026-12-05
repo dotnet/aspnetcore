@@ -5,9 +5,15 @@ using System.Globalization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Options;
 
 namespace Microsoft.AspNetCore.Rewrite.Tests.CodeRules;
 
@@ -1087,5 +1093,93 @@ public class MiddlewareTests
         var response = await server.CreateClient().GetStringAsync("foo");
 
         Assert.Equal("http://example.com/g", response);
+    }
+
+    [Fact]
+    public async Task ContinueRules_LogsCurrentEncodedUrlAtDebug()
+    {
+        var sink = await RunAsync(new RewriteOptions().AddRewrite("^foo/(.*)$", "bar/$1", skipRemainingRules: false));
+
+        var write = Assert.Single(sink.Writes, w => w.EventId.Name == "RequestContinueResults");
+        Assert.Equal(LogLevel.Debug, write.LogLevel);
+        Assert.Equal("Request is continuing in applying rules. Current url is http://example.com/base/bar/a%20b?q=1", write.Message);
+    }
+
+    [Fact]
+    public async Task SkipRemainingRules_LogsRewrittenEncodedUrlAtDebug()
+    {
+        var sink = await RunAsync(new RewriteOptions().AddRewrite("^foo/(.*)$", "bar/$1", skipRemainingRules: true));
+
+        var write = Assert.Single(sink.Writes, w => w.EventId.Name == "RequestStopRules");
+        Assert.Equal("Request is done applying rules. Url was rewritten to http://example.com/base/bar/a%20b?q=1", write.Message);
+    }
+
+    [Fact]
+    public async Task EndResponse_LogsLocationAndStatusCodeAtDebug()
+    {
+        var sink = await RunAsync(new RewriteOptions().AddRedirect("^foo/(.*)$", "bar/$1", 301));
+
+        var write = Assert.Single(sink.Writes, w => w.EventId.Name == "RequestResponseComplete");
+        Assert.Equal("Request is done processing. Location header '/base/bar/a%20b?q=1' with status code '301'.", write.Message);
+    }
+
+    [Fact]
+    public async Task DebugDisabled_DoesNotReadEncodedUrlForContinueRules()
+    {
+        var options = new RewriteOptions().AddRewrite("^not-found$", "replacement", skipRemainingRules: false);
+        var nextCalled = false;
+        var middleware = new RewriteMiddleware(_ =>
+        {
+            nextCalled = true;
+            return Task.CompletedTask;
+        }, new TestWebHostEnvironment(), NullLoggerFactory.Instance, Options.Create(options));
+        var context = new DefaultHttpContext();
+        context.Features.Set<IHttpRequestFeature>(new ThrowingSchemeRequestFeature { Path = "/foo" });
+
+        await middleware.Invoke(context);
+
+        Assert.True(nextCalled);
+    }
+
+    private static async Task<TestSink> RunAsync(RewriteOptions options)
+    {
+        var sink = new TestSink(_ => true, _ => true);
+        var loggerFactory = new TestLoggerFactory(sink, enabled: true);
+        var middleware = new RewriteMiddleware(_ => Task.CompletedTask, new TestWebHostEnvironment(), loggerFactory, Options.Create(options));
+
+        var context = new DefaultHttpContext();
+        context.Request.Scheme = "http";
+        context.Request.Host = new HostString("example.com");
+        context.Request.PathBase = "/base";
+        context.Request.Path = "/foo/a b";
+        context.Request.QueryString = new QueryString("?q=1");
+
+        await middleware.Invoke(context);
+        return sink;
+    }
+
+    private sealed class ThrowingSchemeRequestFeature : IHttpRequestFeature
+    {
+        private readonly HttpRequestFeature _inner = new();
+
+        public string Scheme { get => throw new InvalidOperationException("The encoded URL should not be read."); set => throw new InvalidOperationException(); }
+        public string Protocol { get => _inner.Protocol; set => _inner.Protocol = value; }
+        public string Method { get => _inner.Method; set => _inner.Method = value; }
+        public string PathBase { get => _inner.PathBase; set => _inner.PathBase = value; }
+        public string Path { get => _inner.Path; set => _inner.Path = value; }
+        public string QueryString { get => _inner.QueryString; set => _inner.QueryString = value; }
+        public string RawTarget { get => _inner.RawTarget; set => _inner.RawTarget = value; }
+        public IHeaderDictionary Headers { get => _inner.Headers; set => _inner.Headers = value; }
+        public Stream Body { get => _inner.Body; set => _inner.Body = value; }
+    }
+
+    private sealed class TestWebHostEnvironment : IWebHostEnvironment
+    {
+        public string WebRootPath { get; set; } = string.Empty;
+        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
+        public string ApplicationName { get; set; } = "Test";
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+        public string ContentRootPath { get; set; } = string.Empty;
+        public string EnvironmentName { get; set; } = "Test";
     }
 }
