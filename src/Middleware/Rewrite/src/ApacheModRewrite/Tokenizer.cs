@@ -111,10 +111,10 @@ internal sealed class Tokenizer
             for (var j = 0; j < trimmed.Length; j++)
             {
                 var current = trimmed[j];
-                if (current == Escape && j + 1 < trimmed.Length)
+                if (current is Escape && (uint)(j + 1) < trimmed.Length)
                 {
                     var next = trimmed[j + 1];
-                    if (next == Space || next == Quote)
+                    if (next is Space or Quote)
                     {
                         sb.Append(next);
                         j++;
