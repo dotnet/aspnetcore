@@ -284,7 +284,20 @@ internal partial class HttpProtocol
         ReasonPhrase = "Switching Protocols";
         ResponseHeaders.Connection = HeaderNames.Upgrade;
 
-        await FlushAsync();
+        try
+        {
+            await FlushAsync();
+        }
+        catch
+        {
+            IsUpgraded = false;
+
+            KestrelEventSource.Log.RequestUpgradedStop(this);
+            ServiceContext.Metrics.RequestUpgradedStop(_context.MetricsContext);
+            ServiceContext.ConnectionManager.UpgradedConnectionCount.ReleaseOne();
+
+            throw;
+        }
 
         return _bodyControl!.Upgrade();
     }
