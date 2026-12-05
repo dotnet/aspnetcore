@@ -1,7 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System.Text.RegularExpressions;
+using System.Text;
 
 namespace Microsoft.AspNetCore.Rewrite.ApacheModRewrite;
 
@@ -105,8 +105,27 @@ internal sealed class Tokenizer
         for (var i = 0; i < tokens.Count; i++)
         {
             var token = tokens[i];
-            var trimmed = token.Trim('\"');
-            tokens[i] = Regex.Unescape(trimmed);
+            var trimmed = token.Trim(Quote);
+
+            var sb = new StringBuilder(trimmed.Length);
+            for (var j = 0; j < trimmed.Length; j++)
+            {
+                var current = trimmed[j];
+                if (current == Escape && j + 1 < trimmed.Length)
+                {
+                    var next = trimmed[j + 1];
+                    if (next == Space || next == Quote)
+                    {
+                        sb.Append(next);
+                        j++;
+                        continue;
+                    }
+                }
+
+                sb.Append(current);
+            }
+
+            tokens[i] = sb.ToString();
         }
     }
 }

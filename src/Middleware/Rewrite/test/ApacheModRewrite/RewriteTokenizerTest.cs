@@ -88,4 +88,15 @@ public class RewriteTokenizerTest
         var ex = Assert.Throws<FormatException>(() => Tokenizer.Tokenize("\""));
         Assert.Equal("Mismatched number of quotes: \"", ex.Message);
     }
+
+    [Fact]
+    public void Tokenize_PreservesRegexShorthandCharacterClasses()
+    {
+        var testString = @"RewriteRule ^/(\d+)$ /item.aspx?id=$1 [L]";
+        var tokens = Tokenizer.Tokenize(testString);
+
+        Assert.Equal(
+            new[] { "RewriteRule", @"^/(\d+)$", "/item.aspx?id=$1", "[L]" },
+            tokens);
+    }
 }
