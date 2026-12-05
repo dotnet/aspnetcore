@@ -3,10 +3,11 @@
 
 import { RenderBatch, ArrayBuilderSegment, RenderTreeEdit, RenderTreeFrame, EditType, FrameType, ArrayValues } from './RenderBatch/RenderBatch';
 import { EventDelegator } from './Events/EventDelegator';
-import { LogicalElement, PermutationListEntry, toLogicalElement, insertLogicalChild, removeLogicalChild, getLogicalParent, getLogicalChild, createAndInsertLogicalContainer, isSvgElement, isMathMLElement, permuteLogicalChildren, getClosestDomElement, emptyLogicalElement, getLogicalChildrenArray, depthFirstNodeTreeTraversal } from './LogicalElements';
+import { LogicalElement, PermutationListEntry, toLogicalElement, insertLogicalChild, removeLogicalChild, getLogicalParent, getLogicalChild, createAndInsertLogicalContainer, isSvgElement, isMathMLElement, permuteLogicalChildren, getClosestDomElement, emptyLogicalElement, getLogicalChildrenArray, depthFirstNodeTreeTraversal, removeOrphanedLogicalChildren } from './LogicalElements';
 import { applyCaptureIdToElement } from './ElementReferenceCapture';
 import { attachToEventDelegator as attachNavigationManagerToEventDelegator } from '../Services/NavigationManager';
 import { applyAnyDeferredValue, deferredValuePropname, tryApplySpecialProperty } from './DomSpecialPropertyUtil';
+import { captureNavigationFocus, PendingNavigationFocus } from './FocusOnNavigate';
 const sharedTemplateElemForParsing = document.createElement('template');
 const sharedSvgElemForParsing = document.createElementNS('http://www.w3.org/2000/svg', 'g');
 const sharedMathMLElemForParsing = document.createElementNS('http://www.w3.org/1998/Math/MathML', 'mrow');
@@ -56,14 +57,17 @@ export class BrowserRenderer {
     elementsToClearOnRootComponentRender.add(element);
   }
 
-  public updateComponent(batch: RenderBatch, componentId: number, edits: ArrayBuilderSegment<RenderTreeEdit>, referenceFrames: ArrayValues<RenderTreeFrame>): void {
+  public updateComponent(batch: RenderBatch, componentId: number, edits: ArrayBuilderSegment<RenderTreeEdit>, referenceFrames: ArrayValues<RenderTreeFrame>): PendingNavigationFocus | null {
     const element = this.childComponentLocations[componentId];
     if (!element) {
       throw new Error(`No element is currently associated with component ${componentId}`);
     }
 
+    let pendingFocus: PendingNavigationFocus | null = null;
+
     // On the first render for each root component, clear any existing content (e.g., prerendered)
     if (elementsToClearOnRootComponentRender.delete(element)) {
+      pendingFocus = captureNavigationFocus(element);
       this.detachEventHandlersFromElement(element);
       emptyLogicalElement(element);
 
@@ -83,6 +87,8 @@ export class BrowserRenderer {
     if ((activeElementBefore instanceof HTMLElement) && ownerDocument && ownerDocument.activeElement !== activeElementBefore) {
       activeElementBefore.focus();
     }
+
+    return pendingFocus;
   }
 
   public disposeComponent(componentId: number): void {
@@ -351,9 +357,13 @@ export class BrowserRenderer {
     const markupContent = batch.frameReader.markupContent(markupFrame);
     const parsedMarkup = parseMarkup(markupContent, isSvgElement(parent), isMathMLElement(parent));
     let logicalSiblingIndex = 0;
+    // The container is new, so each node is appended after the container's existing DOM content
+    // without consulting earlier siblings. Scripts and custom elements can detach earlier siblings
+    // synchronously; remove those once at the end instead of rescanning before every insertion.
     while (parsedMarkup.firstChild) {
-      insertLogicalChild(parsedMarkup.firstChild, markupContainer, logicalSiblingIndex++);
+      insertLogicalChild(parsedMarkup.firstChild, markupContainer, logicalSiblingIndex++, false);
     }
+    removeOrphanedLogicalChildren(markupContainer);
   }
 
   private applyAttribute(batch: RenderBatch, componentId: number, toDomElement: Element, attributeFrame: RenderTreeFrame) {
