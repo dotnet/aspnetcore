@@ -1,7 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Microsoft.AspNetCore.Rewrite.ApacheModRewrite;
@@ -98,38 +97,16 @@ internal sealed class Tokenizer
         return tokens;
     }
 
-    // Identifies tokens compiled as regular expressions so regex shorthands (such as \d)
-    // are not passed to Regex.Unescape, while non-regex operands keep legacy unescaping.
-    private static bool IsRegexOperand(IList<string> tokens, int index, string trimmedToken)
+    // The RewriteRule pattern and the RewriteCond pattern are regexes. Everything else keeps the old unescaping.
+    private static bool IsRegexOperand(IList<string> tokens, int index, string token)
     {
-        if (tokens.Count < 3)
+        return tokens[0] switch
         {
-            return false;
-        }
-
-        if (string.Equals(tokens[0], "RewriteRule", StringComparison.OrdinalIgnoreCase))
-        {
-            return index == 1;
-        }
-
-        if (!string.Equals(tokens[0], "RewriteCond", StringComparison.OrdinalIgnoreCase) || index != 2)
-        {
-            return false;
-        }
-
-        var pattern = trimmedToken;
-        // Skip a leading negation ('!') and exclude string/numeric/test operators (=, <, >, -x).
-        if (pattern.Length > 1 && pattern[0] == '!')
-        {
-            pattern = pattern[1..];
-        }
-
-        if (pattern.Length == 0)
-        {
-            return false;
-        }
-
-        return pattern[0] is not ('=' or '<' or '>' or '-');
+            "RewriteRule" => index == 1,
+            // =, <, >, -x are string/file operators, not regexes (see ConditionPatternParser).
+            "RewriteCond" => index == 2 && token.TrimStart('!') is not ['=' or '<' or '>' or '-', ..],
+            _ => false,
+        };
     }
 
     // Need to remove leading and trailing slashes if they exist.
@@ -139,42 +116,12 @@ internal sealed class Tokenizer
     {
         for (var i = 0; i < tokens.Count; i++)
         {
-            var trimmed = tokens[i].Trim(Quote);
-
-            if (!IsRegexOperand(tokens, i, trimmed))
-            {
-                // Preserve legacy Regex.Unescape behavior for substitutions and literal/operator operands.
-                tokens[i] = Regex.Unescape(trimmed);
-                continue;
-            }
-
-            var sb = new StringBuilder(trimmed.Length);
-            for (var j = 0; j < trimmed.Length; j++)
-            {
-                var current = trimmed[j];
-                if (current is Escape && (uint)(j + 1) < trimmed.Length)
-                {
-                    var next = trimmed[j + 1];
-                    // Collapse \\ to \ for legacy doubled-backslash rules while keeping \d, \w, \s intact.
-                    if (next is Escape)
-                    {
-                        sb.Append(Escape);
-                        j++;
-                        continue;
-                    }
-
-                    if (next is Space or Quote)
-                    {
-                        sb.Append(next);
-                        j++;
-                        continue;
-                    }
-                }
-
-                sb.Append(current);
-            }
-
-            tokens[i] = sb.ToString();
+            var token = tokens[i];
+            var trimmed = token.Trim('\"');
+            tokens[i] = IsRegexOperand(tokens, i, trimmed)
+                // Keep \d, \w, \s intact; unescape only what the tokenizer itself treats as escapes (\\, \", \<space>).
+                ? Regex.Replace(trimmed, @"\\([\\ ""])", "$1")
+                : Regex.Unescape(trimmed);
         }
     }
 }

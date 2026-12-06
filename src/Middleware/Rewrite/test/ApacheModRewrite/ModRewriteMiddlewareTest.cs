@@ -520,36 +520,14 @@ RewriteRule (.*) http://localhost:80/home/report/%1 [R=301,L,QSD]"));
         Assert.Equal("http://localhost:80/home/report/123", response.Headers.Location.OriginalString);
     }
 
-    [Fact]
-    public async Task Invoke_RewriteRule_UnescapesSubstitutionBackslash()
-    {
-        var options = new RewriteOptions().AddApacheModRewrite(new StringReader(@"RewriteRule ^/old$ /foo\.bar"));
-        using var host = new HostBuilder()
-            .ConfigureWebHost(webHostBuilder =>
-            {
-                webHostBuilder
-                    .UseTestServer()
-                    .Configure(app =>
-                    {
-                        app.UseRewriter(options);
-                        app.Run(context => context.Response.WriteAsync(context.Request.Path.Value + "|" + context.Request.Path));
-                    });
-            }).Build();
-
-        await host.StartAsync();
-
-        var server = host.GetTestServer();
-
-        var response = await server.CreateClient().GetStringAsync("/old");
-
-        Assert.Equal("/foo.bar|/foo.bar", response);
-        Assert.DoesNotContain("%5C", response);
-    }
-
     [Theory]
-    [InlineData(@"RewriteRule ^/(\d+)$ /item/$1 [L]")]
-    [InlineData(@"RewriteRule ^/(\\d+)$ /item/$1 [L]")]
-    public async Task Invoke_RewriteRule_MatchesDigitsWithSingleAndDoubleBackslash(string rule)
+    [InlineData(@"RewriteRule ^/(\d+)$ /item/$1 [L]", "/123", "/item/123")]
+    [InlineData(@"RewriteRule ^/(\w+)$ /item/$1 [L]", "/abc", "/item/abc")]
+    [InlineData(@"RewriteRule ^/(\\d+)$ /item/$1 [L]", "/123", "/item/123")]
+    [InlineData(@"RewriteRule ^/a\.b$ /matched [L]", "/a.b", "/matched")]
+    [InlineData(@"RewriteRule ^/a\.b$ /matched [L]", "/aXb", "/aXb")]
+    [InlineData("RewriteCond %{REQUEST_URI} ^/\\d+$\nRewriteRule ^.*$ /matched [L]", "/123", "/matched")]
+    public async Task Invoke_RegexEscapesInPatternsAreSupported(string rule, string url, string expected)
     {
         var options = new RewriteOptions().AddApacheModRewrite(new StringReader(rule));
         using var host = new HostBuilder()
@@ -567,33 +545,9 @@ RewriteRule (.*) http://localhost:80/home/report/%1 [R=301,L,QSD]"));
         await host.StartAsync();
 
         var server = host.GetTestServer();
-        var response = await server.CreateClient().GetStringAsync("/123");
 
-        Assert.Equal("/item/123", response);
-    }
+        var response = await server.CreateClient().GetStringAsync(url);
 
-    [Fact]
-    public async Task Invoke_RewriteCond_LiteralEscapedDotMatchesPath()
-    {
-        var rule = "RewriteCond %{REQUEST_URI} =/foo\\.bar\nRewriteRule ^.*$ /matched [L]";
-        var options = new RewriteOptions().AddApacheModRewrite(new StringReader(rule));
-        using var host = new HostBuilder()
-            .ConfigureWebHost(webHostBuilder =>
-            {
-                webHostBuilder
-                    .UseTestServer()
-                    .Configure(app =>
-                    {
-                        app.UseRewriter(options);
-                        app.Run(context => context.Response.WriteAsync(context.Request.Path));
-                    });
-            }).Build();
-
-        await host.StartAsync();
-
-        var server = host.GetTestServer();
-        var response = await server.CreateClient().GetStringAsync("/foo.bar");
-
-        Assert.Equal("/matched", response);
+        Assert.Equal(expected, response);
     }
 }

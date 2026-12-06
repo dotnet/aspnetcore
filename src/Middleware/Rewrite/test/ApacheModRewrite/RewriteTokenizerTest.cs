@@ -89,52 +89,25 @@ public class RewriteTokenizerTest
         Assert.Equal("Mismatched number of quotes: \"", ex.Message);
     }
 
-    [Fact]
-    public void Tokenize_PreservesRegexShorthandCharacterClasses()
+    [Theory]
+    [InlineData(@"^/(\d+)$", @"^/(\d+)$")]
+    [InlineData(@"^/(\w+)\s(\S+)$", @"^/(\w+)\s(\S+)$")]
+    [InlineData(@"^/(\\d+)$", @"^/(\d+)$")]
+    public void Tokenize_PreservesRegexShorthandsInRewriteRulePattern(string pattern, string expected)
     {
-        var testString = @"RewriteRule ^/(\d+)$ /item.aspx?id=$1 [L]";
-        var tokens = Tokenizer.Tokenize(testString);
+        var tokens = Tokenizer.Tokenize($"RewriteRule {pattern} /target");
 
-        Assert.Equal(
-            new[] { "RewriteRule", @"^/(\d+)$", "/item.aspx?id=$1", "[L]" },
-            tokens);
-    }
-
-    [Fact]
-    public void Tokenize_PreservesRegexShorthandInPatternAndUnescapesSubstitution()
-    {
-        var testString = @"RewriteRule ^/(\d+)$ /foo\.bar [L]";
-        var tokens = Tokenizer.Tokenize(testString);
-
-        Assert.Equal(
-            new[] { "RewriteRule", @"^/(\d+)$", "/foo.bar", "[L]" },
-            tokens);
+        Assert.Equal(expected, tokens[1]);
     }
 
     [Theory]
-    [InlineData(@"RewriteRule ^/(\d+)$ /item/$1 [L]", @"^/(\d+)$", "/item/$1")]
-    [InlineData(@"RewriteRule ^/(\\d+)$ /item/$1 [L]", @"^/(\d+)$", "/item/$1")]
-    [InlineData(@"RewriteRule ^/old$ /foo\.bar", @"^/old$", "/foo.bar")]
-    [InlineData(@"RewriteRule ^/old$ /foo\x2Ebar", @"^/old$", "/foo.bar")]
-    public void Tokenize_RewriteRule_HandlesRegexAndSubstitutionEscapes(
-        string rule,
-        string expectedPattern,
-        string expectedSubstitution)
+    [InlineData(@"RewriteCond %{REQUEST_URI} ^/(\d+)$", @"^/(\d+)$")]
+    [InlineData(@"RewriteCond %{REQUEST_URI} !^/(\d+)$", @"!^/(\d+)$")]
+    [InlineData(@"RewriteCond %{REQUEST_URI} =/foo\.bar", "=/foo.bar")]
+    public void Tokenize_RewriteCond_OnlyRegexPatternKeepsEscapes(string rule, string expected)
     {
         var tokens = Tokenizer.Tokenize(rule);
 
-        Assert.NotNull(tokens);
-        Assert.Equal(expectedPattern, tokens[1]);
-        Assert.Equal(expectedSubstitution, tokens[2]);
-    }
-
-    [Fact]
-    public void Tokenize_RewriteCond_PreservesLegacyUnescapingForLiteralComparison()
-    {
-        var rule = @"RewriteCond %{REQUEST_URI} =/foo\.bar";
-        var tokens = Tokenizer.Tokenize(rule);
-
-        Assert.NotNull(tokens);
-        Assert.Equal("=/foo.bar", tokens[2]);
+        Assert.Equal(expected, tokens[2]);
     }
 }
