@@ -3,6 +3,7 @@
 
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Microsoft.AspNetCore.Mvc.FunctionalTests;
 
@@ -12,54 +13,67 @@ public class WebApplicationFactoryDisposalTest
     public async Task FailedChildDisposal_StaysTracked_AndParentRetriesIt()
     {
         var parent = new ThrowingFactory();
-        var child = (ThrowingFactory)parent.WithWebHostBuilder(_ => { });
-        _ = child.Server; // forces the host to be created
-        child.Host.ThrowOnStop = true;
+        var child = parent.WithWebHostBuilder(_ => { });
+        _ = child.Server; // forces the child's host to be created
+
+        var childHost = parent.Hosts[0];
+        childHost.ThrowOnStop = true;
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => child.DisposeAsync().AsTask());
-        Assert.False(child.Host.Disposed); // failed, so not cleaned up
+        Assert.False(childHost.Disposed); // failed, so not cleaned up
 
-        await parent.DisposeAsync(); // retry succeeds because the child stayed attached
+        await parent.DisposeAsync(); // retry works because the child stayed attached
 
-        Assert.True(child.Host.Disposed);
+        Assert.True(childHost.Disposed);
     }
 
     [Fact]
     public async Task ParentTeardown_WhenFirstChildThrows_KeepsUnprocessedChildTracked()
     {
         var parent = new ThrowingFactory();
-        var first = (ThrowingFactory)parent.WithWebHostBuilder(_ => { });
-        var second = (ThrowingFactory)parent.WithWebHostBuilder(_ => { });
+        var first = parent.WithWebHostBuilder(_ => { });
+        var second = parent.WithWebHostBuilder(_ => { });
         _ = first.Server;
         _ = second.Server;
-        first.Host.ThrowOnStop = true;
+
+        var firstHost = parent.Hosts[0];
+        var secondHost = parent.Hosts[1];
+        firstHost.ThrowOnStop = true;
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => parent.DisposeAsync().AsTask());
-        Assert.False(second.Host.Disposed); // never reached
+        Assert.False(secondHost.Disposed); // never reached
 
         await parent.DisposeAsync(); // retry: both children are still tracked
 
-        Assert.True(first.Host.Disposed);
-        Assert.True(second.Host.Disposed);
+        Assert.True(firstHost.Disposed);
+        Assert.True(secondHost.Disposed);
     }
 
-    private class ThrowingFactory : WebApplicationFactory<BasicWebSite.Startup>
+    private class ThrowingFactory : MvcTestFixture<BasicWebSite.Startup>
     {
-        public ThrowingHost Host { get; private set; }
+        public ThrowingFactory() : base(NullLoggerFactory.Instance)
+        {
+        }
+
+        // Child factories reuse the parent's CreateHost, so every host ends up here.
+        public List<ThrowingHost> Hosts { get; } = new();
 
         protected override IHost CreateHost(IHostBuilder builder)
-            => Host = new ThrowingHost(base.CreateHost(builder));
-
-        protected override WebApplicationFactory<BasicWebSite.Startup> CreateWebApplicationFactory()
-            => new ThrowingFactory();
+        {
+            var host = new ThrowingHost(base.CreateHost(builder));
+            Hosts.Add(host);
+            return host;
+        }
     }
 
     private class ThrowingHost : IHost
     {
         private readonly IHost _inner;
+
         public ThrowingHost(IHost inner) => _inner = inner;
 
         public bool ThrowOnStop { get; set; }
+
         public bool Disposed { get; private set; }
 
         public IServiceProvider Services => _inner.Services;
@@ -70,7 +84,7 @@ public class WebApplicationFactoryDisposalTest
         {
             if (ThrowOnStop)
             {
-                ThrowOnStop = false; // fail once, then succeed on retry
+                ThrowOnStop = false; // fail once, succeed on retry
                 throw new InvalidOperationException("Stop failed");
             }
             return _inner.StopAsync(cancellationToken);
