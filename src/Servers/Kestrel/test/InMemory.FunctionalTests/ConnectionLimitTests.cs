@@ -100,6 +100,57 @@ public class ConnectionLimitTests : LoggedTest
     }
 
     [Fact]
+    public async Task FailedUpgradeReleasesUpgradedConnectionSlot()
+    {
+        var failFirstUpgrade = true;
+
+        await using (var server = CreateServerWithMaxConnections(async context =>
+        {
+            var feature = context.Features.Get<IHttpUpgradeFeature>();
+            if (feature.IsUpgradableRequest)
+            {
+                if (failFirstUpgrade)
+                {
+                    failFirstUpgrade = false;
+                    context.Response.OnStarting(() => throw new InvalidOperationException("boom"));
+
+                    try
+                    {
+                        await feature.UpgradeAsync();
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // expected: the upgrade failed before the response started
+                    }
+                    return;
+                }
+
+                await feature.UpgradeAsync();
+                while (!context.RequestAborted.IsCancellationRequested)
+                {
+                    await Task.Delay(100);
+                }
+            }
+        }, max: 10, maxUpgraded: 1))
+        {
+            using (var disposables = new DisposableStack<InMemoryConnection>())
+            {
+                var failed = server.CreateConnection();
+                disposables.Push(failed);
+                await failed.SendEmptyGetWithUpgrade();
+                // The throwing OnStarting makes Kestrel write a 500. Keep this connection OPEN.
+                await failed.ReceiveStartsWith("HTTP/1.1 500 Internal Server Error");
+
+                // Second upgrade must succeed, because the slot was released even though 'failed' is still open
+                var upgraded = server.CreateConnection();
+                disposables.Push(upgraded);
+                await upgraded.SendEmptyGetWithUpgrade();
+                await upgraded.ReceiveStartsWith("HTTP/1.1 101 Switching Protocols");
+            }
+        }
+    }
+
+    [Fact]
     public async Task RejectsConnectionsWhenLimitReached()
     {
         var testMeterFactory = new TestMeterFactory();
@@ -223,10 +274,14 @@ public class ConnectionLimitTests : LoggedTest
         }
     }
 
-    private TestServer CreateServerWithMaxConnections(RequestDelegate app, long max, IMeterFactory meterFactory = null)
+    private TestServer CreateServerWithMaxConnections(RequestDelegate app, long max, IMeterFactory meterFactory = null, long? maxUpgraded = null)
     {
         var serviceContext = new TestServiceContext(LoggerFactory, metrics: new KestrelMetrics(meterFactory ?? new TestMeterFactory()));
         serviceContext.ServerOptions.Limits.MaxConcurrentConnections = max;
+        if (maxUpgraded.HasValue)
+        {
+            serviceContext.ServerOptions.Limits.MaxConcurrentUpgradedConnections = maxUpgraded;
+        }
         return new TestServer(app, serviceContext);
     }
 
