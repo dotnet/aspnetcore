@@ -11,7 +11,7 @@ import { JsonHubProtocol } from "../src/JsonHubProtocol";
 
 import { VerifyLogger } from "./Common";
 import { TestConnection } from "./TestConnection";
-import { PromiseSource } from "./Utils";
+import { delayUntil, PromiseSource } from "./Utils";
 import { TestHttpClient } from "./TestHttpClient";
 import { TestWebSocket, TestEvent, TestMessageEvent } from "./TestWebSocket";
 
@@ -877,5 +877,93 @@ describe("auto reconnect", () => {
         },
         "Failed to complete negotiation with the server: Error with negotiate",
         "Failed to start the connection: Error: Failed to complete negotiation with the server: Error with negotiate");
+    });
+
+    it("logs an error if async onreconnecting or onreconnected callbacks reject", async () => {
+        let reconnectingErrorLogged = false;
+        let reconnectedErrorLogged = false;
+        await VerifyLogger.run(async (logger) => {
+            const reconnectedPromise = new PromiseSource();
+
+            const connection = new TestConnection();
+            const hubConnection = HubConnection.create(connection, logger, new JsonHubProtocol(), {
+                nextRetryDelayInMilliseconds() {
+                    return 0;
+                },
+            });
+
+            hubConnection.onreconnecting(async () => {
+                await Promise.resolve();
+                throw new Error("from onreconnecting");
+            });
+
+            hubConnection.onreconnected(async () => {
+                reconnectedPromise.resolve();
+                await Promise.resolve();
+                throw new Error("from onreconnected");
+            });
+
+            await hubConnection.start();
+
+            // Typically this would be called by the transport
+            connection.onclose!(new Error("Connection lost"));
+
+            await reconnectedPromise;
+            await delayUntil(1000, () => reconnectingErrorLogged && reconnectedErrorLogged);
+
+            expect(hubConnection.state).toBe(HubConnectionState.Connected);
+
+            await hubConnection.stop();
+        }, (message) => {
+            if (message === "An onreconnecting callback called with error 'Error: Connection lost' threw error 'Error: from onreconnecting'.") {
+                reconnectingErrorLogged = true;
+                return true;
+            }
+            return false;
+        }, (message) => {
+            if (/^An onreconnected callback called with connectionId '.*; threw error 'Error: from onreconnected'\.$/.test(message)) {
+                reconnectedErrorLogged = true;
+                return true;
+            }
+            return false;
+        });
+    });
+
+    it("can be stopped from an async onreconnecting callback", async () => {
+        await VerifyLogger.run(async (logger) => {
+            const closePromise = new PromiseSource();
+            let onreconnectedCount = 0;
+
+            const connection = new TestConnection();
+            const hubConnection = HubConnection.create(connection, logger, new JsonHubProtocol(), {
+                nextRetryDelayInMilliseconds() {
+                    return 0;
+                },
+            });
+
+            hubConnection.onreconnecting(async () => {
+                await hubConnection.stop();
+            });
+
+            hubConnection.onreconnected(() => {
+                onreconnectedCount++;
+            });
+
+            hubConnection.onclose(() => {
+                closePromise.resolve();
+            });
+
+            await hubConnection.start();
+
+            // Typically this would be called by the transport
+            connection.onclose!(new Error("Connection lost"));
+
+            await closePromise;
+            // Give a reconnect attempt the chance to run if one was (incorrectly) scheduled.
+            await delayUntil(50);
+
+            expect(hubConnection.state).toBe(HubConnectionState.Disconnected);
+            expect(onreconnectedCount).toBe(0);
+        });
     });
 });

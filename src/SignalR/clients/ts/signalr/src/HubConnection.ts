@@ -55,9 +55,9 @@ export class HubConnection {
     private _invocationId: number;
     private _messageBuffer?: MessageBuffer;
 
-    private _closedCallbacks: ((error?: Error) => void)[];
-    private _reconnectingCallbacks: ((error?: Error) => void)[];
-    private _reconnectedCallbacks: ((connectionId?: string) => void)[];
+    private _closedCallbacks: ((error?: Error) => void | Promise<void>)[];
+    private _reconnectingCallbacks: ((error?: Error) => void | Promise<void>)[];
+    private _reconnectedCallbacks: ((connectionId?: string) => void | Promise<void>)[];
     private _authenticationRefreshedCallbacks: ((context: AuthenticationRefreshedContext) => void)[];
     private _authenticationRefreshFailedCallbacks: ((context: AuthenticationRefreshFailedContext) => void)[];
 
@@ -588,8 +588,15 @@ export class HubConnection {
     /** Registers a handler that will be invoked when the connection is closed.
      *
      * @param {Function} callback The handler that will be invoked when the connection is closed. Optionally receives a single argument containing the error that caused the connection to close (if any).
+     * The handler may return a Promise. The Promise is not awaited, but if it rejects the error is logged.
      */
-    public onclose(callback: (error?: Error) => void): void {
+    public onclose(callback: (error?: Error) => Promise<void>): void;
+    /** Registers a handler that will be invoked when the connection is closed.
+     *
+     * @param {Function} callback The handler that will be invoked when the connection is closed. Optionally receives a single argument containing the error that caused the connection to close (if any).
+     */
+    public onclose(callback: (error?: Error) => void): void;
+    public onclose(callback: (error?: Error) => void | Promise<void>): void {
         if (callback) {
             this._closedCallbacks.push(callback);
         }
@@ -598,8 +605,15 @@ export class HubConnection {
     /** Registers a handler that will be invoked when the connection starts reconnecting.
      *
      * @param {Function} callback The handler that will be invoked when the connection starts reconnecting. Optionally receives a single argument containing the error that caused the connection to start reconnecting (if any).
+     * The handler may return a Promise. The Promise is not awaited, but if it rejects the error is logged.
      */
-    public onreconnecting(callback: (error?: Error) => void): void {
+    public onreconnecting(callback: (error?: Error) => Promise<void>): void;
+    /** Registers a handler that will be invoked when the connection starts reconnecting.
+     *
+     * @param {Function} callback The handler that will be invoked when the connection starts reconnecting. Optionally receives a single argument containing the error that caused the connection to start reconnecting (if any).
+     */
+    public onreconnecting(callback: (error?: Error) => void): void;
+    public onreconnecting(callback: (error?: Error) => void | Promise<void>): void {
         if (callback) {
             this._reconnectingCallbacks.push(callback);
         }
@@ -608,8 +622,15 @@ export class HubConnection {
     /** Registers a handler that will be invoked when the connection successfully reconnects.
      *
      * @param {Function} callback The handler that will be invoked when the connection successfully reconnects.
+     * The handler may return a Promise. The Promise is not awaited, but if it rejects the error is logged.
      */
-    public onreconnected(callback: (connectionId?: string) => void): void {
+    public onreconnected(callback: (connectionId?: string) => Promise<void>): void;
+    /** Registers a handler that will be invoked when the connection successfully reconnects.
+     *
+     * @param {Function} callback The handler that will be invoked when the connection successfully reconnects.
+     */
+    public onreconnected(callback: (connectionId?: string) => void): void;
+    public onreconnected(callback: (connectionId?: string) => void | Promise<void>): void {
         if (callback) {
             this._reconnectedCallbacks.push(callback);
         }
@@ -937,11 +958,21 @@ export class HubConnection {
                 window.document.removeEventListener("freeze", this._freezeEventListener);
             }
 
+            const logCallbackError = (e: any) => this._logger.log(LogLevel.Error, `An onclose callback called with error '${error}' threw error '${e}'.`);
             try {
-                this._closedCallbacks.forEach((c) => c.apply(this, [error]));
+                this._closedCallbacks.forEach((c) => this._observeCallbackResult(c.apply(this, [error]), logCallbackError));
             } catch (e) {
-                this._logger.log(LogLevel.Error, `An onclose callback called with error '${error}' threw error '${e}'.`);
+                logCallbackError(e);
             }
+        }
+    }
+
+    // onclose/onreconnecting/onreconnected handlers may return a Promise. It is not awaited, so handlers still run in order
+    // without delaying the state transition (the same fire-and-forget behavior as the .NET client), but a rejection is
+    // passed to onError instead of becoming an unhandled rejection.
+    private _observeCallbackResult(result: void | Promise<void>, onError: (e: any) => void): void {
+        if (result && typeof (result as Promise<void>).then === "function") {
+            (result as Promise<void>).then(undefined, onError);
         }
     }
 
@@ -967,10 +998,11 @@ export class HubConnection {
         }
 
         if (this._reconnectingCallbacks.length !== 0) {
+            const logCallbackError = (e: any) => this._logger.log(LogLevel.Error, `An onreconnecting callback called with error '${error}' threw error '${e}'.`);
             try {
-                this._reconnectingCallbacks.forEach((c) => c.apply(this, [error]));
+                this._reconnectingCallbacks.forEach((c) => this._observeCallbackResult(c.apply(this, [error]), logCallbackError));
             } catch (e) {
-                this._logger.log(LogLevel.Error, `An onreconnecting callback called with error '${error}' threw error '${e}'.`);
+                logCallbackError(e);
             }
 
             // Exit early if an onreconnecting callback called connection.stop().
@@ -1000,10 +1032,12 @@ export class HubConnection {
                 this._logger.log(LogLevel.Information, "HubConnection reconnected successfully.");
 
                 if (this._reconnectedCallbacks.length !== 0) {
+                    const connectionId = this.connection.connectionId;
+                    const logCallbackError = (e: any) => this._logger.log(LogLevel.Error, `An onreconnected callback called with connectionId '${connectionId}; threw error '${e}'.`);
                     try {
-                        this._reconnectedCallbacks.forEach((c) => c.apply(this, [this.connection.connectionId]));
+                        this._reconnectedCallbacks.forEach((c) => this._observeCallbackResult(c.apply(this, [connectionId]), logCallbackError));
                     } catch (e) {
-                        this._logger.log(LogLevel.Error, `An onreconnected callback called with connectionId '${this.connection.connectionId}; threw error '${e}'.`);
+                        logCallbackError(e);
                     }
                 }
 
