@@ -131,21 +131,21 @@ public class ConnectionLimitTests : LoggedTest
                     await Task.Delay(100);
                 }
             }
-        }, max: 10, maxUpgraded: 1))   // maxUpgraded: see Step 1
+        }, max: 10, maxUpgraded: 1))
         {
             using (var disposables = new DisposableStack<InMemoryConnection>())
             {
-                // First upgrade fails
                 var failed = server.CreateConnection();
                 disposables.Push(failed);
                 await failed.SendEmptyGetWithUpgrade();
-                await failed.WaitForConnectionClose();
+                // The throwing OnStarting makes Kestrel write a 500. Keep this connection OPEN.
+                await failed.ReceiveStartsWith("HTTP/1.1 500 Internal Server Error");
 
-                // Second upgrade must succeed, because the slot was released
+                // Second upgrade must succeed, because the slot was released even though 'failed' is still open
                 var upgraded = server.CreateConnection();
                 disposables.Push(upgraded);
                 await upgraded.SendEmptyGetWithUpgrade();
-                await upgraded.Receive("HTTP/1.1 101");
+                await upgraded.ReceiveStartsWith("HTTP/1.1 101 Switching Protocols");
             }
         }
     }
@@ -274,7 +274,7 @@ public class ConnectionLimitTests : LoggedTest
         }
     }
 
-    private TestServer CreateServerWithMaxConnections(RequestDelegate app, long max, long? maxUpgraded = null, IMeterFactory meterFactory = null)
+    private TestServer CreateServerWithMaxConnections(RequestDelegate app, long max, IMeterFactory meterFactory = null, long? maxUpgraded = null)
     {
         var serviceContext = new TestServiceContext(LoggerFactory, metrics: new KestrelMetrics(meterFactory ?? new TestMeterFactory()));
         serviceContext.ServerOptions.Limits.MaxConcurrentConnections = max;
