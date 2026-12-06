@@ -908,7 +908,6 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
         lock (_derivedFactories)
         {
             derived = _derivedFactories.ToArray();
-            _derivedFactories.Clear();
         }
 
         foreach (var factory in derived)
@@ -916,20 +915,15 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
             await ((IAsyncDisposable)factory).DisposeAsync().ConfigureAwait(false);
         }
 
-        try
-        {
-            _server?.Dispose();
+        _server?.Dispose();
 
-            if (_host != null)
-            {
-                await _host.StopAsync().ConfigureAwait(false);
-                _host?.Dispose();
-            }
-        }
-        finally
+        if (_host != null)
         {
-            RemoveFromParent();
+            await _host.StopAsync().ConfigureAwait(false);
+            _host?.Dispose();
         }
+
+        RemoveFromParent();
 
         _disposedAsync = true;
 
