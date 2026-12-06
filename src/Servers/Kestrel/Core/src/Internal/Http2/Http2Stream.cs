@@ -432,6 +432,12 @@ internal abstract partial class Http2Stream : HttpProtocol, IThreadPoolWorkItem,
 
         var pathEncoded = pathSegment.Contains('%');
 
+        if (!pathEncoded && PathDecoder.TryGetUnmodifiedPath(pathSegment, RawTarget!, QueryString!.Length, out var unmodifiedPath))
+        {
+            Path = unmodifiedPath;
+            return true;
+        }
+
         // Compare with Http1Connection.OnOriginFormTarget
 
         // URIs are always encoded/escaped to ASCII https://tools.ietf.org/html/rfc3986#page-11
