@@ -550,4 +550,30 @@ RewriteRule (.*) http://localhost:80/home/report/%1 [R=301,L,QSD]"));
 
         Assert.Equal(expected, response);
     }
+
+	[Fact]
+    public async Task Invoke_RewriteCond_LiteralEscapedDotMatchesPath()
+    {
+        var rule = "RewriteCond %{REQUEST_URI} =/foo\\.bar\nRewriteRule ^.*$ /matched [L]";
+        var options = new RewriteOptions().AddApacheModRewrite(new StringReader(rule));
+        using var host = new HostBuilder()
+            .ConfigureWebHost(webHostBuilder =>
+            {
+                webHostBuilder
+                .UseTestServer()
+                .Configure(app =>
+                {
+                    app.UseRewriter(options);
+                    app.Run(context => context.Response.WriteAsync(context.Request.Path));
+                });
+            }).Build();
+
+        await host.StartAsync();
+
+        var server = host.GetTestServer();
+
+        var response = await server.CreateClient().GetStringAsync("/foo.bar");
+
+        Assert.Equal("/matched", response);
+    }
 }
