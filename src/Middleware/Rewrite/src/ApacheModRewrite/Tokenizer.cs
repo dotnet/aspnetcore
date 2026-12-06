@@ -97,6 +97,18 @@ internal sealed class Tokenizer
         return tokens;
     }
 
+    // The RewriteRule pattern and the RewriteCond pattern are regexes. Everything else keeps the old unescaping.
+    private static bool IsRegexOperand(IList<string> tokens, int index, string token)
+    {
+        return tokens[0] switch
+        {
+            "RewriteRule" => index == 1,
+            // =, <, >, -x are string/file operators, not regexes (see ConditionPatternParser).
+            "RewriteCond" => index == 2 && token.TrimStart('!') is not ['=' or '<' or '>' or '-', ..],
+            _ => false,
+        };
+    }
+
     // Need to remove leading and trailing slashes if they exist.
     // This is on start-up, so more forgivening towards substrings/ new strings
     // If this is a perf/memory problem, discuss later.
@@ -106,7 +118,10 @@ internal sealed class Tokenizer
         {
             var token = tokens[i];
             var trimmed = token.Trim('\"');
-            tokens[i] = Regex.Unescape(trimmed);
+            tokens[i] = IsRegexOperand(tokens, i, trimmed)
+                // Keep \d, \w, \s intact; unescape only what the tokenizer itself treats as escapes (\\, \", \<space>).
+                ? Regex.Replace(trimmed, @"\\([\\ ""])", "$1")
+                : Regex.Unescape(trimmed);
         }
     }
 }
