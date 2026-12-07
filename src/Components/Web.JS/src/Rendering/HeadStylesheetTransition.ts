@@ -16,6 +16,7 @@ type PendingTransition = {
 };
 const pending = new Map<HTMLLinkElement, PendingTransition>();
 const settlementCallbacks = new Set<() => void>();
+let settlementNotificationQueued = false;
 
 export function afterHeadStylesheetTransitions(action: () => void): boolean {
   if (!pending.size) {
@@ -27,14 +28,14 @@ export function afterHeadStylesheetTransitions(action: () => void): boolean {
 }
 
 function notifySettlement(): void {
-  if (!pending.size && settlementCallbacks.size) {
+  if (!settlementNotificationQueued && settlementCallbacks.size) {
+    settlementNotificationQueued = true;
     // Let the current render batch register any successor transitions before notifying.
     queueMicrotask(() => {
-      if (!pending.size) {
-        const callbacks = Array.from(settlementCallbacks);
-        settlementCallbacks.clear();
-        callbacks.forEach(callback => callback());
-      }
+      settlementNotificationQueued = false;
+      const callbacks = Array.from(settlementCallbacks);
+      settlementCallbacks.clear();
+      callbacks.forEach(callback => callback());
     });
   }
 }
@@ -91,6 +92,7 @@ export function endHeadStylesheetTransition(): void {
         pending.delete(link);
         previousTransition.finish();
         link.remove();
+        notifySettlement();
       }
 
       if (!replacement || replacement.disabled || !hasStylesheetHref(replacement) || !matchesCurrentMedia(replacement) || !matchesCurrentMedia(previous) || !previous.sheet || replacement.sheet || pending.has(replacement)) {
@@ -144,7 +146,6 @@ export function endHeadStylesheetTransition(): void {
       updateMediaQueryListener(replacement, transition);
     }
   }
-  notifySettlement();
 }
 
 function hasStylesheetHref(link: HTMLLinkElement): boolean {

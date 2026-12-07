@@ -42,12 +42,16 @@ function focusBySelector(selector: string) {
       const url = location.href;
       const cancellation = new AbortController();
       let focusMoved = false;
-      if (afterHeadStylesheetTransitions(() => {
-        cancellation.abort();
+      const retryFocus = () => {
         if (request === latestSelectorFocus && !focusMoved && location.href === url && document.activeElement === activeElement && document.querySelector(selector) === element) {
           element.focus({ preventScroll: true });
+          if (document.activeElement === activeElement && afterHeadStylesheetTransitions(retryFocus)) {
+            return;
+          }
         }
-      })) {
+        cancellation.abort();
+      };
+      if (afterHeadStylesheetTransitions(retryFocus)) {
         document.addEventListener('focusin', () => {
           focusMoved = true;
         }, { capture: true, once: true, signal: cancellation.signal });

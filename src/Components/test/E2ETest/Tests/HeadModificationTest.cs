@@ -580,6 +580,7 @@ public class HeadModificationTest : ServerTestBase<HeadModificationTest.HeadModi
     {
         var requestId = Guid.NewGuid().ToString("N");
         var request = _serverFixture.GetRequest(requestId);
+        var colorRequest = _serverFixture.GetRequest($"{requestId}-color");
         Browser.Navigate(_serverFixture.RootUri, $"{ServerPathBase}/head-stylesheet-focus-start/{requestId}");
         Browser.MountTestComponent<HeadStylesheetFocusRouter>();
         var outgoingLink = Browser.Exists(By.CssSelector("head link[href='head-focus-outgoing.css']"));
@@ -590,17 +591,21 @@ public class HeadModificationTest : ServerTestBase<HeadModificationTest.HeadModi
         {
             Browser.Exists(By.Id("head-focus-navigate")).Click();
             await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            await colorRequest.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
             var heading = Browser.Exists(By.Id("head-focus-heading"));
             Browser.Equal("-1", () => heading.GetDomAttribute("tabindex"));
             Assert.False(heading.Displayed);
+
+            request.Release.TrySetResult();
+            Browser.True(() => heading.Displayed);
+            Browser.Equal("head-focus-heading", () => Browser.SwitchTo().ActiveElement().GetDomAttribute("id"));
+            Assert.Single(Browser.FindElements(By.CssSelector("head link[href='head-swap-initial.css']")));
         }
         finally
         {
             request.Release.TrySetResult();
+            colorRequest.Release.TrySetResult();
         }
-
-        Browser.True(() => Browser.Exists(By.Id("head-focus-heading")).Displayed);
-        Browser.Equal("head-focus-heading", () => Browser.SwitchTo().ActiveElement().GetDomAttribute("id"));
     }
 
     [Fact]
