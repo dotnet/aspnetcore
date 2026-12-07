@@ -18,6 +18,24 @@ namespace Microsoft.AspNetCore.Authentication;
 
 public class AuthenticationMiddlewareTests
 {
+    [Theory]
+    [InlineData("Microsoft.AspNetCore.Authentication.ISystemClock")]
+    [InlineData("Microsoft.AspNetCore.Authentication.SystemClock")]
+    public void ObsoleteSystemClockTypesAreNotExposed(string typeName)
+    {
+        Assert.Null(typeof(AuthenticationHandler<>).Assembly.GetType(typeName));
+    }
+
+    [Fact]
+    public void AddAuthenticationDoesNotRegisterObsoleteSystemClock()
+    {
+        var services = new ServiceCollection();
+
+        services.AddAuthentication();
+
+        Assert.DoesNotContain(services, service => service.ServiceType.FullName == "Microsoft.AspNetCore.Authentication.ISystemClock");
+    }
+
     [Fact]
     public async Task OnlyInvokesCanHandleRequestHandlers()
     {
