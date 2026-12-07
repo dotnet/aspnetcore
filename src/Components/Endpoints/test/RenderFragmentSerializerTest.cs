@@ -68,6 +68,16 @@ public class RenderFragmentSerializerTest
     }
 
     [Fact]
+    public void CaptureForSerialization_UnclosedComponent_Throws()
+    {
+        var capture = new RenderFragmentCapture(builder => builder.OpenComponent<TestComponent>(0));
+
+        var exception = Assert.Throws<InvalidOperationException>(capture.CaptureForSerialization);
+
+        Assert.Contains("unclosed Component frame", exception.Message);
+    }
+
+    [Fact]
     public void Serialize_EmptyFragment_ReturnsEmptyList()
     {
         RenderFragment fragment = builder => { };

@@ -51,6 +51,21 @@ internal sealed class RenderFragmentCapture
         {
             using var builder = new RenderTreeBuilder();
             Invoke(builder);
+
+            foreach (ref readonly var frame in GetCapturedFrames().AsSpan())
+            {
+                var unclosed = frame.FrameType switch
+                {
+                    RenderTreeFrameType.Component => frame.ComponentSubtreeLength == 0,
+                    RenderTreeFrameType.Element => frame.ElementSubtreeLength == 0,
+                    RenderTreeFrameType.Region => frame.RegionSubtreeLength == 0,
+                    _ => false,
+                };
+                if (unclosed)
+                {
+                    throw new InvalidOperationException($"Cannot serialize a RenderFragment with an unclosed {frame.FrameType} frame.");
+                }
+            }
         }
 
         foreach (var child in _childCaptures.Values)
