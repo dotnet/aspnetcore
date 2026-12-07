@@ -1,0 +1,9 @@
+<p id="wasm-startup-count">@Count</p>
+<button id="wasm-startup-increment" @onclick="() => Count++">Increment</button>
+
+@code {
+    [PersistentState]
+    public int? Count { get; set; }
+
+    protected override void OnInitialized() => Count ??= OperatingSystem.IsBrowser() ? -1 : 10;
+}

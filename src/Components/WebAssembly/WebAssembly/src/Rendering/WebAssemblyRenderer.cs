@@ -28,6 +28,7 @@ internal sealed partial class WebAssemblyRenderer : WebRenderer
     private readonly ResourceAssetCollection _resourceCollection;
     private readonly IInternalJSImportMethods _jsMethods;
     private readonly ComponentStatePersistenceManager _componentStatePersistenceManager;
+    private readonly PrerenderComponentApplicationStore _initialStateStore;
     private readonly bool _useOutOfProcessRendering;
 
     // Reused for every out-of-process batch. Batches are serialized one at a time on the renderer's
@@ -37,13 +38,15 @@ internal sealed partial class WebAssemblyRenderer : WebRenderer
     private static readonly RendererInfo _componentPlatform = new("WebAssembly", isInteractive: true);
     private bool _isDeferringInitialRootComponentRender;
     private TaskCompletionSource? _deferredInitialRootComponentRenderCompletionSource;
+    private Queue<(TaskCompletionSource Completion, PrerenderComponentApplicationStore? Store)>? _pendingStateUpdates;
 
-    public WebAssemblyRenderer(IServiceProvider serviceProvider, ResourceAssetCollection resourceCollection, ILoggerFactory loggerFactory, JSComponentInterop jsComponentInterop, bool useOutOfProcessRendering = false)
+    public WebAssemblyRenderer(IServiceProvider serviceProvider, ResourceAssetCollection resourceCollection, ILoggerFactory loggerFactory, JSComponentInterop jsComponentInterop, PrerenderComponentApplicationStore initialStateStore, bool useOutOfProcessRendering = false)
         : base(serviceProvider, loggerFactory, DefaultWebAssemblyJSRuntime.Instance.ReadJsonSerializerOptions(), jsComponentInterop)
     {
         _logger = loggerFactory.CreateLogger<WebAssemblyRenderer>();
         _jsMethods = serviceProvider.GetRequiredService<IInternalJSImportMethods>();
         _componentStatePersistenceManager = serviceProvider.GetRequiredService<ComponentStatePersistenceManager>();
+        _initialStateStore = initialStateStore;
 
         // if SynchronizationContext.Current is null, it means we are on the single-threaded runtime
         _dispatcher = WebAssemblyDispatcher._mainSynchronizationContext == null
@@ -64,10 +67,12 @@ internal sealed partial class WebAssemblyRenderer : WebRenderer
         TaskCompletionSource? taskCompletionSource = null;
         var stateUpdateTask = Task.CompletedTask;
         var store = !string.IsNullOrEmpty(appState) ? new PrerenderComponentApplicationStore(appState) : null;
-        if (store != null)
+        if (store is not null || _pendingStateUpdates is not null)
         {
             taskCompletionSource = new TaskCompletionSource();
-            stateUpdateTask = EnqueueRestore(taskCompletionSource.Task, _componentStatePersistenceManager, store);
+            stateUpdateTask = store is not null
+                ? EnqueueRestore(taskCompletionSource.Task, _componentStatePersistenceManager, store)
+                : taskCompletionSource.Task;
         }
 
         webRootComponentManager.SetCurrentUpdateTask(stateUpdateTask);
@@ -96,10 +101,40 @@ internal sealed partial class WebAssemblyRenderer : WebRenderer
                     break;
             }
         }
-        taskCompletionSource?.SetResult();
-        store?.ExistingState.Clear();
+        if (taskCompletionSource is not null)
+        {
+            if (_pendingStateUpdates is not null || _initialStateStore.ExistingState.Count > 0)
+            {
+                // Leave initial state available until startup renders finish. Removals still run above,
+                // since disposing a component can be what lets its initialization finish.
+                (_pendingStateUpdates ??= new()).Enqueue((taskCompletionSource, store));
+            }
+            else
+            {
+                CompleteStateUpdate(taskCompletionSource, store);
+            }
+        }
 
         NotifyEndUpdateRootComponents(batch.BatchId);
+    }
+
+    internal void ClearInitialStateAndApplyPendingUpdates()
+    {
+        _initialStateStore.ExistingState.Clear();
+        if (_pendingStateUpdates is { } updates)
+        {
+            while (updates.TryDequeue(out var update))
+            {
+                CompleteStateUpdate(update.Completion, update.Store);
+            }
+            _pendingStateUpdates = null;
+        }
+    }
+
+    private static void CompleteStateUpdate(TaskCompletionSource completion, PrerenderComponentApplicationStore? store)
+    {
+        completion.SetResult();
+        store?.ExistingState.Clear();
     }
 
     private static async Task EnqueueRestore(
