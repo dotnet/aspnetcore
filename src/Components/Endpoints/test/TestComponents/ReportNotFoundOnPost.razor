@@ -1,0 +1,15 @@
+@using Microsoft.AspNetCore.Http
+@inject NavigationManager Navigation
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    protected override void OnInitialized()
+    {
+        if (HttpMethods.IsPost(HttpContext.Request.Method))
+        {
+            Navigation.NotFound();
+        }
+    }
+}

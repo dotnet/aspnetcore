@@ -431,6 +431,65 @@ public class RazorComponentEndpointInvokerTest
         Assert.Contains("""<p id="fallback">""", await ReadBody(context));
     }
 
+    [Fact]
+    public async Task Invoker_PostPreservesErrorBoundaryContent_WhenNotFoundIsTriggered()
+    {
+        var services = CreateServices();
+        using var scope = services.CreateScope();
+        var requestServices = scope.ServiceProvider;
+        var invoker = new RazorComponentEndpointInvoker(
+            requestServices.GetRequiredService<EndpointHtmlRenderer>(),
+            NullLogger<RazorComponentEndpointInvoker>.Instance);
+
+        var context = BuildPostContext(requestServices, "_handler=RiskyForm", typeof(NamedFormWithNotFoundDuringErrorBoundaryComponent));
+        context.Features.Set<IAntiforgeryValidationFeature>(new ValidAntiforgeryValidationFeature());
+
+        await invoker.Render(context);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+        Assert.Equal("text/html; charset=utf-8", context.Response.ContentType);
+        Assert.Contains("""<p id="fallback">The error boundary handled an unrelated rendering error.</p>""", await ReadBody(context));
+    }
+
+    [Fact]
+    public async Task Invoker_PostDoesNotConsumeTempData_WhenFormIsUnmatchedAfterRenderingError()
+    {
+        var tempDataProvider = new TestTempDataProvider();
+        tempDataProvider.Values["Message"] = "preserved";
+        var services = CreateServices(serviceCollection => serviceCollection.AddSingleton<ITempDataProvider>(tempDataProvider));
+
+        using (var scope = services.CreateScope())
+        {
+            var requestServices = scope.ServiceProvider;
+            var invoker = new RazorComponentEndpointInvoker(
+                requestServices.GetRequiredService<EndpointHtmlRenderer>(),
+                NullLogger<RazorComponentEndpointInvoker>.Instance);
+
+            var context = BuildPostContext(requestServices, "_handler=RiskyForm", typeof(NamedFormWithTempDataAndErrorBoundaryComponent));
+            context.Features.Set<IAntiforgeryValidationFeature>(new ValidAntiforgeryValidationFeature());
+
+            await invoker.Render(context);
+
+            Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+            Assert.Contains("""<p id="fallback">The error boundary handled the form rendering error.</p>""", await ReadBody(context));
+            Assert.Equal(0, tempDataProvider.SaveCount);
+        }
+
+        using (var scope = services.CreateScope())
+        {
+            var requestServices = scope.ServiceProvider;
+            var invoker = new RazorComponentEndpointInvoker(
+                requestServices.GetRequiredService<EndpointHtmlRenderer>(),
+                NullLogger<RazorComponentEndpointInvoker>.Instance);
+            var context = BuildPostContext(requestServices, "", typeof(NamedFormWithTempDataAndErrorBoundaryComponent));
+            context.Request.Method = "GET";
+
+            await invoker.Render(context);
+
+            Assert.Contains("""<p id="temp-data-value">preserved</p>""", await ReadBody(context));
+        }
+    }
+
     private static ServiceProvider CreateServices(Action<IServiceCollection>? configure = null)
     {
         var services = new ServiceCollection().AddRazorComponents()
@@ -499,6 +558,26 @@ public class RazorComponentEndpointInvokerTest
         {
             Exception = exception;
             return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class TestTempDataProvider : ITempDataProvider
+    {
+        public Dictionary<string, object?> Values { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public int SaveCount { get; private set; }
+
+        public IDictionary<string, object?> LoadTempData(HttpContext context)
+            => new Dictionary<string, object?>(Values, StringComparer.OrdinalIgnoreCase);
+
+        public void SaveTempData(HttpContext context, IDictionary<string, object?> values)
+        {
+            SaveCount++;
+            Values.Clear();
+            foreach (var (key, value) in values)
+            {
+                Values[key] = value;
+            }
         }
     }
 

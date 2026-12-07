@@ -1,0 +1,8 @@
+@using Microsoft.AspNetCore.Components.Web
+
+<p id="temp-data-value">@Message</p>
+
+@code {
+    [SupplyParameterFromTempData]
+    public string Message { get; set; } = default!;
+}

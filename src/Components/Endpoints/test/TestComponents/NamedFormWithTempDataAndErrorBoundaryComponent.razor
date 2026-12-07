@@ -1,0 +1,12 @@
+@using Microsoft.AspNetCore.Components.Web
+
+<TempDataReader />
+
+<ErrorBoundary>
+    <ChildContent>
+        <ThrowBeforeNamedFormOnPost />
+    </ChildContent>
+    <ErrorContent>
+        <p id="fallback">The error boundary handled the form rendering error.</p>
+    </ErrorContent>
+</ErrorBoundary>
