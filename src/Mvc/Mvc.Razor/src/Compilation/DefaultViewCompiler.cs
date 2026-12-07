@@ -11,7 +11,7 @@ using Microsoft.Extensions.Primitives;
 namespace Microsoft.AspNetCore.Mvc.Razor.Compilation;
 
 /// <summary>
-/// Caches the result of runtime compilation of Razor files for the duration of the application lifetime.
+/// Caches compiled Razor views for the duration of the application lifetime.
 /// </summary>
 #pragma warning disable CA1852 // Seal internal types
 // This name is hardcoded in RazorRuntimeCompilationMvcCoreBuilderExtensions. Make sure it's updated if this is ever renamed.
