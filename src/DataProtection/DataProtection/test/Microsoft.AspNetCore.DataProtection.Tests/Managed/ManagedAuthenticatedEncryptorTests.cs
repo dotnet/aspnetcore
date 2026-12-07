@@ -22,6 +22,22 @@ namespace Microsoft.AspNetCore.DataProtection.Managed;
 
 public class ManagedAuthenticatedEncryptorTests
 {
+    [Fact]
+    public void Encrypt_Decrypt_RoundTripsEmptyPlaintext()
+    {
+        using var kdk = new Secret(new byte[512 / 8]);
+        using var encryptor = new ManagedAuthenticatedEncryptor(kdk,
+            symmetricAlgorithmFactory: Aes.Create,
+            symmetricAlgorithmKeySizeInBytes: 256 / 8,
+            validationAlgorithmFactory: () => new HMACSHA256());
+        var plaintext = new ArraySegment<byte>(Array.Empty<byte>());
+        var aad = new ArraySegment<byte>(Encoding.UTF8.GetBytes("aad"));
+
+        var ciphertext = encryptor.Encrypt(plaintext, aad);
+
+        Assert.Empty(encryptor.Decrypt(new ArraySegment<byte>(ciphertext), aad));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(32)]
