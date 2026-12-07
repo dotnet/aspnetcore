@@ -11,6 +11,8 @@ namespace Microsoft.AspNetCore.Components;
 // as child captures keyed by their attribute frame index inside the snapshot.
 internal sealed class RenderFragmentCapture
 {
+    private const int MaxCaptureDepth = 64;
+
     private readonly RenderFragment _original;
     private readonly Dictionary<int, RenderFragmentCapture> _childCaptures = new();
     private RenderTreeFrame[]? _capturedFrames;
@@ -38,6 +40,11 @@ internal sealed class RenderFragmentCapture
         if (!activeFragments.Add(_original))
         {
             throw new InvalidOperationException("Cannot serialize a RenderFragment that recursively references itself through component parameters.");
+        }
+
+        if (activeFragments.Count > MaxCaptureDepth)
+        {
+            throw new InvalidOperationException($"Cannot serialize a RenderFragment with more than {MaxCaptureDepth} levels of nested fragment capture.");
         }
 
         if (!HasCapturedFrames)

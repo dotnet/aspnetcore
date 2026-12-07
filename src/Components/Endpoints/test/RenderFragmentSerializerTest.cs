@@ -47,6 +47,27 @@ public class RenderFragmentSerializerTest
     }
 
     [Fact]
+    public void CaptureForSerialization_FreshClosures_RejectsDepthBeyond64()
+    {
+        new RenderFragmentCapture(CreateFragment(64)).CaptureForSerialization();
+
+        var capture = new RenderFragmentCapture(CreateFragment(65));
+        var exception = Assert.Throws<InvalidOperationException>(capture.CaptureForSerialization);
+
+        Assert.Equal("Cannot serialize a RenderFragment with more than 64 levels of nested fragment capture.", exception.Message);
+
+        static RenderFragment CreateFragment(int remaining) => builder =>
+        {
+            if (remaining > 1)
+            {
+                builder.OpenComponent<TestComponent>(0);
+                builder.AddComponentParameter(1, "ChildContent", CreateFragment(remaining - 1));
+                builder.CloseComponent();
+            }
+        };
+    }
+
+    [Fact]
     public void Serialize_EmptyFragment_ReturnsEmptyList()
     {
         RenderFragment fragment = builder => { };
