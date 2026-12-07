@@ -83,7 +83,13 @@ async function startServerCore(components: RootComponentManager<ServerComponentD
       return false;
     }
 
-    if (!(await circuit.resume())) {
+    const resumed = await circuit.resume();
+    if (resumed === 'retired') {
+      // Existing reconnect scripts interpret false as a server rejection and reload the page.
+      return true;
+    }
+
+    if (!resumed) {
       logger.log(LogLevel.Information, 'Resume attempt to the circuit was rejected by the server. This may indicate that the associated state is no longer available on the server.');
       return false;
     }

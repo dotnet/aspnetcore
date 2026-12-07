@@ -57,7 +57,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _pausingState = new CircuitState<boolean>('pausing', false, false);
 
-  private _resumingState = new CircuitState<boolean>('resuming', false, false);
+  private _resumingState = new CircuitState<boolean | 'retired'>('resuming', false, false);
 
   private _disconnectingState = new CircuitState<void>('disconnecting');
 
@@ -357,7 +357,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     }
 
     if (this._resumingState.isInprogress()) {
-      return this._resumingState.currentProgress();
+      return (await this._resumingState.currentProgress()) === true;
     }
 
     if (this._connection!.state === HubConnectionState.Connected) {
@@ -511,9 +511,9 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     return pausingPromise;
   }
 
-  public async resume(): Promise<boolean> {
+  public async resume(): Promise<boolean | 'retired'> {
     if (this.isDisposedOrDisposing()) {
-      return false;
+      return 'retired';
     }
 
     if (!this._circuitId) {
@@ -526,14 +526,14 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this._logger.log(LogLevel.Trace, 'Circuit is disconnecting, cannot resume.');
       await this._disconnectingState.currentProgress();
       if (this.isDisposedOrDisposing()) {
-        return false;
+        return 'retired';
       }
     }
 
     if (this._reconnectPromise) {
       const reconnected = await this._reconnectPromise;
       if (this.isDisposedOrDisposing()) {
-        return false;
+        return 'retired';
       }
       if (reconnected) {
         return true;
@@ -573,7 +573,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       }
 
       if (this.isDisposedOrDisposing()) {
-        this._resumingState.complete(false);
+        this._resumingState.complete('retired');
         return resumingPromise;
       }
 
@@ -584,7 +584,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
         if (handler.onCircuitClosed) {
           handler.onCircuitClosed();
           if (this.isDisposedOrDisposing()) {
-            this._resumingState.complete(false);
+            this._resumingState.complete('retired');
             return resumingPromise;
           }
         }
@@ -605,7 +605,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this._resumeInvocation = { connection, result: resuming };
       const newCircuitId = await Promise.race([resuming, aborted]);
       if (controller.signal.aborted) {
-        this._resumingState.complete(false);
+        this._resumingState.complete('retired');
         return resumingPromise;
       }
       this._resumeInvocation = undefined;
@@ -616,7 +616,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
       this._circuitId = newCircuitId;
       if (this.isDisposedOrDisposing()) {
-        this._resumingState.complete(false);
+        this._resumingState.complete('retired');
         return resumingPromise;
       }
 
@@ -626,7 +626,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
         if (handler.onCircuitOpened) {
           handler.onCircuitOpened();
           if (this.isDisposedOrDisposing()) {
-            this._resumingState.complete(false);
+            this._resumingState.complete('retired');
             return resumingPromise;
           }
         }
@@ -634,15 +634,15 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
       this._options.reconnectionHandler!.onConnectionUp();
       if (this.isDisposedOrDisposing()) {
-        this._resumingState.complete(false);
+        this._resumingState.complete('retired');
         return resumingPromise;
       }
       this._componentManager.onComponentReload?.(WebRendererId.Server);
-      this._resumingState.complete(!this.isDisposedOrDisposing());
+      this._resumingState.complete(this.isDisposedOrDisposing() ? 'retired' : true);
       return resumingPromise;
     } catch (error) {
       if (controller.signal.aborted) {
-        this._resumingState.complete(false);
+        this._resumingState.complete('retired');
         return resumingPromise;
       }
       this._logger.log(LogLevel.Error, `Failed to resume the circuit: ${error}`);

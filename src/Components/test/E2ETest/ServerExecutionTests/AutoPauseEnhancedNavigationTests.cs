@@ -278,7 +278,7 @@ public class AutoPauseEnhancedNavigationTests : AutoPauseTestBase<App>
         js.ExecuteScript("""
             const completeHandshake = arguments[0];
             const gate = Promise.withResolvers();
-            window.transportProbe = { negotiations: 0, connections: 0, entered: false, disposed: false, opened: 0, closed: false, stopped: false, release: gate.resolve };
+            window.transportProbe = { negotiations: 0, connections: 0, entered: false, disposed: false, opened: 0, closed: false, stopped: false, resumeRequests: 0, release: gate.resolve };
             const originalFetch = window.fetch;
             window.fetch = async (...args) => {
                 if (!completeHandshake && String(args[0]).includes('/_blazor/negotiate') && ++transportProbe.negotiations === 2) {
@@ -297,6 +297,13 @@ public class AutoPauseEnhancedNavigationTests : AutoPauseTestBase<App>
                         builder.build = () => {
                             const connection = build();
                             if (++transportProbe.connections === 2) {
+                                const invoke = connection.invoke.bind(connection);
+                                connection.invoke = (method, ...args) => {
+                                    if (method === 'ResumeCircuit') {
+                                        transportProbe.resumeRequests++;
+                                    }
+                                    return invoke(method, ...args);
+                                };
                                 if (completeHandshake) {
                                     const start = connection.start.bind(connection);
                                     connection.start = async () => {
@@ -333,7 +340,14 @@ public class AutoPauseEnhancedNavigationTests : AutoPauseTestBase<App>
             const callback = arguments[arguments.length - 1];
             Blazor.pauseCircuit().then(callback);
             """));
-        js.ExecuteScript("Blazor.resumeCircuit();");
+        js.ExecuteScript("""
+            Blazor.resumeCircuit().then(result => {
+                transportProbe.resumeResult = result;
+                if (!result) {
+                    location.reload();
+                }
+            });
+            """);
         Browser.True(() => (bool)js.ExecuteScript("return transportProbe.entered;"));
         Browser.True(() => (bool)js.ExecuteScript("return transportProbe.disposed;"));
         Browser.Exists(By.Id("navigate-to-auto-pause")).Click();
@@ -351,6 +365,8 @@ public class AutoPauseEnhancedNavigationTests : AutoPauseTestBase<App>
         }
 
         Browser.True(() => (bool)js.ExecuteScript("return transportProbe.stopped;"));
+        Browser.True(() => (bool)js.ExecuteScript("return transportProbe.resumeResult === true;"));
+        Assert.Equal(0L, js.ExecuteScript("return transportProbe.resumeRequests;"));
         Assert.Equal(completeHandshake, (bool)js.ExecuteScript("return transportProbe.closed;"));
         Browser.NotEqual("", () => Browser.Exists(By.Id("circuit-id")).Text);
         Browser.Exists(By.Id("increment-persistent-counter-count")).Click();

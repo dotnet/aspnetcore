@@ -247,11 +247,11 @@ describe('CircuitManager pause deferral', () => {
       await entered.promise;
       const disposal = circuit.dispose();
       onConnectionUp.mockClear();
-      let resumed: boolean;
+      let resumed: Awaited<typeof resuming>;
       try {
         await disposal;
         resumed = await resuming;
-        expect(resumed).toBe(false);
+        expect(resumed).toBe('retired');
         expect(fetch).toHaveBeenCalledTimes(1);
         expect(resumedConnection.stop).toHaveBeenCalledTimes(boundary === 'server' ? 0 : 1);
       } finally {
@@ -269,7 +269,7 @@ describe('CircuitManager pause deferral', () => {
       expect(onCircuitOpened).not.toHaveBeenCalled();
       expect(onConnectionUp).not.toHaveBeenCalled();
       expect(componentManager.onComponentReload).not.toHaveBeenCalled();
-      expect(resumed).toBe(false);
+      expect(resumed).toBe('retired');
       if (boundary === 'connection') {
         expect(resumedConnection.invoke).not.toHaveBeenCalled();
       }
@@ -294,7 +294,7 @@ describe('CircuitManager pause deferral', () => {
       jest.useFakeTimers();
       try {
         await circuit.dispose();
-        expect(await resuming).toBe(false);
+        expect(await resuming).toBe('retired');
         expect(resumedConnection.stop).not.toHaveBeenCalled();
         jest.advanceTimersByTime(29_999);
         expect(resumedConnection.stop).not.toHaveBeenCalled();
@@ -365,7 +365,7 @@ describe('CircuitManager pause deferral', () => {
 
       try {
         expect(await Promise.race([startingReplacement, timedOut])).toBe(true);
-        expect(await resuming).toEqual([{ status: 'fulfilled', value: false }]);
+        expect(await resuming).toEqual([{ status: 'fulfilled', value: 'retired' }]);
         await replacement.updateRootComponents('[]', '');
         expect(replacementConnection.send).toHaveBeenCalledWith('UpdateRootComponents', '[]', '');
         expect(onCircuitOpened).toHaveBeenCalledTimes(1);
@@ -570,7 +570,7 @@ describe('CircuitManager pause deferral', () => {
       expect(onCircuitOpened).not.toHaveBeenCalled();
       expect(onConnectionUp).not.toHaveBeenCalled();
       expect(componentManager.onComponentReload).not.toHaveBeenCalled();
-      expect(resumed).toBe(false);
+      expect(resumed).toBe('retired');
     });
 
     test.each(['rejected', 'throwing'])('a %s resume does not prevent pending disposal', async outcome => {
@@ -606,7 +606,7 @@ describe('CircuitManager pause deferral', () => {
       }
       await Promise.allSettled([response.promise]);
 
-      expect(result).toEqual([{ status: 'fulfilled', value: false }]);
+      expect(result).toEqual([{ status: 'fulfilled', value: 'retired' }]);
       expect(connection.stop).toHaveBeenCalledTimes(1);
       expect(resumedConnection.stop).toHaveBeenCalledTimes(1);
       expect(fetch).toHaveBeenCalledTimes(1);
@@ -654,7 +654,7 @@ describe('CircuitManager pause deferral', () => {
       expect(laterOpened).not.toHaveBeenCalled();
       expect(onConnectionUp).not.toHaveBeenCalled();
       expect(componentManager.onComponentReload).not.toHaveBeenCalled();
-      expect(resumed).toBe(false);
+      expect(resumed).toBe('retired');
       expect(resumedConnection.stop).toHaveBeenCalledTimes(1);
       const body = jest.mocked(fetch).mock.calls[0][1]?.body;
       expect(body instanceof FormData && body.get('circuitId')).toBe('resumed-circuit');
@@ -717,8 +717,8 @@ describe('CircuitManager pause deferral', () => {
 
       expect(connection.invoke).not.toHaveBeenCalled();
       expect(onCircuitOpened).not.toHaveBeenCalled();
-      expect(resumed).toBe(false);
-      expect(await circuit.resume()).toBe(false);
+      expect(resumed).toBe('retired');
+      expect(await circuit.resume()).toBe('retired');
       expect(connection.invoke).not.toHaveBeenCalled();
       expect(onCircuitOpened).not.toHaveBeenCalled();
     });
