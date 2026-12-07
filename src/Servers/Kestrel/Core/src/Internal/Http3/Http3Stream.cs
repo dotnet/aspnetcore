@@ -384,6 +384,7 @@ internal abstract partial class Http3Stream : HttpProtocol, IHttp3Stream, IHttpS
                         break;
                     case HeaderType.StaticAndValue:
                         UpdateHeaderParsingState(value, GetPseudoHeaderField(staticTableIndex.GetValueOrDefault()));
+                        ValidateHeaderValue(value);
 
                         // Value is new will get validated (i.e. check value doesn't contain newlines)
                         OnHeader(staticTableIndex.GetValueOrDefault(), indexOnly: false, name, value);
@@ -434,6 +435,28 @@ internal abstract partial class Http3Stream : HttpProtocol, IHttp3Stream, IHttpS
                     throw new Http3StreamErrorException(CoreStrings.HttpErrorHeaderNameUppercase, Http3ErrorCode.MessageError);
                 }
             }
+        }
+
+        // https://www.rfc-editor.org/rfc/rfc9114#section-10.3
+        // Requests or responses containing invalid field names MUST be treated as malformed. Field names must be tokens
+        // (https://www.rfc-editor.org/rfc/rfc9110#section-5.1). Pseudo-header field names were already matched against the known names.
+        if (name.IsEmpty || (name[0] != (byte)':' && HttpCharacters.IndexOfInvalidTokenChar(name) >= 0))
+        {
+            throw new Http3StreamErrorException(CoreStrings.BadRequest_InvalidCharactersInHeaderName, Http3ErrorCode.MessageError);
+        }
+
+        ValidateHeaderValue(value);
+    }
+
+    private static void ValidateHeaderValue(ReadOnlySpan<byte> value)
+    {
+        // https://www.rfc-editor.org/rfc/rfc9114#section-10.3
+        // Any request or response that contains a character not permitted in a field value MUST be treated as malformed.
+        // Field values must not contain control characters other than HTAB, nor start or end with whitespace
+        // (https://www.rfc-editor.org/rfc/rfc9110#section-5.5).
+        if (!HttpCharacters.IsValidFieldValue(value))
+        {
+            throw new Http3StreamErrorException(CoreStrings.BadRequest_MalformedRequestInvalidHeaders, Http3ErrorCode.MessageError);
         }
     }
 
@@ -1093,7 +1116,7 @@ internal abstract partial class Http3Stream : HttpProtocol, IHttp3Stream, IHttpS
             return false;
         }
 
-        if (!TryValidateAuthorityAndHost(out var hostText))
+        if (!TryValidateAuthorityAndHost(HttpRequestHeaders.HeaderScheme, out var hostText))
         {
             return false;
         }
@@ -1203,40 +1226,61 @@ internal abstract partial class Http3Stream : HttpProtocol, IHttp3Stream, IHttpS
         return true;
     }
 
-    private bool TryValidateAuthorityAndHost(out string hostText)
+    private bool TryValidateAuthorityAndHost(StringValues scheme, out string hostText)
     {
-        // :authority (optional)
-        // Prefer this over Host
-
+        // https://www.rfc-editor.org/info/rfc9114/#section-4.3.1
+        // If the :scheme pseudo-header field identifies a scheme that has a mandatory
+        // authority component (including "http" and "https"), the request MUST contain either
+        // an :authority pseudo-header field or a Host header field.
+        // If these fields are present, they MUST NOT be empty. If both fields are
+        // present, they MUST contain the same value.
+        // Malformed requests MUST be treated as a stream error of type H3_MESSAGE_ERROR (https://www.rfc-editor.org/rfc/rfc9114#section-4.1.2).
         var authority = HttpRequestHeaders.HeaderAuthority;
         var host = HttpRequestHeaders.HeaderHost;
-        if (!StringValues.IsNullOrEmpty(authority))
-        {
-            // https://tools.ietf.org/html/rfc7540#section-8.1.2.3
-            // Clients that generate HTTP/2 requests directly SHOULD use the ":authority"
-            // pseudo - header field instead of the Host header field.
-            // An intermediary that converts an HTTP/2 request to HTTP/1.1 MUST
-            // create a Host header field if one is not present in a request by
-            // copying the value of the ":authority" pseudo - header field.
+        hostText = host.ToString();
 
-            // We take this one step further, we don't want mismatched :authority
-            // and Host headers, replace Host if :authority is defined. The application
-            // will operate on the Host header.
-            HttpRequestHeaders.HeaderHost = authority;
-            host = authority;
+        // https://www.rfc-editor.org/rfc/rfc9114#section-4.4
+        // A CONNECT request omits :scheme, and its :authority pseudo-header field contains the host and port to connect to.
+        if (Method == HttpMethod.Connect && HttpRequestHeaders.HeaderProtocol.Count == 0 && authority.Count == 0)
+        {
+            Abort(new ConnectionAbortedException(CoreStrings.HttpErrorMissingMandatoryPseudoHeaderFields), Http3ErrorCode.MessageError);
+            return false;
         }
 
-        // https://tools.ietf.org/html/rfc7230#section-5.4
-        // A server MUST respond with a 400 (Bad Request) status code to any
-        // HTTP/1.1 request message that lacks a Host header field and to any
-        // request message that contains more than one Host header field or a
-        // Host header field with an invalid field-value.
-        hostText = host.ToString();
-        if (host.Count > 1 || !HttpUtilities.IsHostHeaderValid(hostText))
+        bool mustHaveHostOrAuthority = scheme.Count == 1 && (string.Equals(scheme[0], "http", StringComparison.OrdinalIgnoreCase) || string.Equals(scheme[0], "https", StringComparison.OrdinalIgnoreCase));
+        if (mustHaveHostOrAuthority && host.Count == 0 && authority.Count == 0)
+        {
+            Abort(new ConnectionAbortedException(CoreStrings.Http3MissingAuthorityOrHost), Http3ErrorCode.MessageError);
+            return false;
+        }
+
+        if (host.Count > 0 && (host.Count > 1 || !HttpUtilities.IsHostHeaderValid(hostText, disallowEmpty: true)))
         {
             // RST replaces 400
-            Abort(new ConnectionAbortedException(CoreStrings.FormatBadRequest_InvalidHostHeader_Detail(hostText)), Http3ErrorCode.ProtocolError);
+            Abort(new ConnectionAbortedException(CoreStrings.FormatBadRequest_InvalidHostHeader_Detail(hostText)), Http3ErrorCode.MessageError);
             return false;
+        }
+
+        var authorityText = authority.ToString();
+        if (authority.Count > 0 && (authority.Count > 1 || !HttpUtilities.IsHostHeaderValid(authorityText, disallowEmpty: true)))
+        {
+            // RST replaces 400
+            Abort(new ConnectionAbortedException(CoreStrings.FormatBadRequest_InvalidHostHeader_Detail(authorityText)), Http3ErrorCode.MessageError);
+            return false;
+        }
+
+        if (authority.Count == 1 &&
+            host.Count == 1 &&
+            !string.Equals(authorityText, hostText, StringComparison.Ordinal))
+        {
+            Abort(new ConnectionAbortedException(CoreStrings.FormatBadRequest_InvalidHostHeader_Detail(hostText)), Http3ErrorCode.MessageError);
+            return false;
+        }
+
+        if (authority.Count == 1)
+        {
+            HttpRequestHeaders.HeaderHost = authority;
+            hostText = authorityText;
         }
 
         return true;

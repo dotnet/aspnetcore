@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Buffers;
+using System.Text;
 
 namespace Microsoft.AspNetCore.Http;
 
@@ -43,6 +44,7 @@ internal static class HttpCharacters
 
     // Values are [0x00, 0x1F] without 0x09 (HTAB) and with 0x7F.
     private static readonly SearchValues<char> _invalidFieldChars = SearchValues.Create(ControlCharsExceptHtab);
+    private static readonly SearchValues<byte> _invalidFieldBytes = SearchValues.Create(Encoding.ASCII.GetBytes(ControlCharsExceptHtab));
 
     // The query component of a request target is a URI component, so it follows the URI generic syntax grammar:
     //   HTTP/2  ":path" = absolute-path [ "?" query ]  - https://www.rfc-editor.org/rfc/rfc9113#section-8.3.1
@@ -71,6 +73,14 @@ internal static class HttpCharacters
 
     // Follows field-value rules for chars <= 0x7F. Allows extended characters > 0x7F.
     public static int IndexOfInvalidFieldValueCharExtended(ReadOnlySpan<char> span) => span.IndexOfAny(_invalidFieldChars);
+
+    // Follows field-value rules in https://www.rfc-editor.org/rfc/rfc9110#section-5.5: disallows CTL characters
+    // other than HTAB and leading or trailing whitespace (SP or HTAB). Allows obs-text (> 0x7F).
+    public static bool IsValidFieldValue(ReadOnlySpan<byte> span)
+        => span.IsEmpty
+        || (!IsWhitespace(span[0]) && !IsWhitespace(span[^1]) && !span.ContainsAny(_invalidFieldBytes));
+
+    private static bool IsWhitespace(byte b) => b is (byte)' ' or (byte)'\t';
 
     // Rejects CTL ([0x00, 0x1F] and 0x7F, including 0x09 HTAB) and 0x20 (SP).
     public static bool ContainsInvalidQueryChar(ReadOnlySpan<char> span) => span.ContainsAny(_invalidQueryChars);

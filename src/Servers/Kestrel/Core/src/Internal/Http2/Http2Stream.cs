@@ -388,6 +388,8 @@ internal abstract partial class Http2Stream : HttpProtocol, IThreadPoolWorkItem,
 
         var authority = HttpRequestHeaders.HeaderAuthority;
         var host = HttpRequestHeaders.HeaderHost;
+        var requestHost = host;
+
         if (!StringValues.IsNullOrEmpty(authority))
         {
             // https://tools.ietf.org/html/rfc7540#section-8.1.2.3
@@ -410,11 +412,37 @@ internal abstract partial class Http2Stream : HttpProtocol, IThreadPoolWorkItem,
         // request message that contains more than one Host header field or a
         // Host header field with an invalid field-value.
         hostText = host.ToString();
-        if (host.Count > 1 || !HttpUtilities.IsHostHeaderValid(hostText))
+        if (host.Count > 1 || !HttpUtilities.IsHostHeaderValid(hostText, disallowEmpty: false))
         {
             // RST replaces 400
             ResetAndAbort(new ConnectionAbortedException(CoreStrings.FormatBadRequest_InvalidHostHeader_Detail(hostText)), Http2ErrorCode.PROTOCOL_ERROR);
             return false;
+        }
+
+        // https://www.rfc-editor.org/rfc/rfc9113#section-8.3.1
+        // Clients MUST NOT generate ":authority" when there is no authority information to convey, and "http" and "https"
+        // URIs with an empty host are invalid (https://www.rfc-editor.org/rfc/rfc9110#section-4.2.1), so an empty
+        // ":authority" is an invalid pseudo-header field (https://www.rfc-editor.org/rfc/rfc9113#section-8.3).
+        if (authority.Count > 0 && StringValues.IsNullOrEmpty(authority))
+        {
+            ResetAndAbort(new ConnectionAbortedException(CoreStrings.FormatBadRequest_InvalidHostHeader_Detail(string.Empty)), Http2ErrorCode.PROTOCOL_ERROR);
+            return false;
+        }
+
+        // https://www.rfc-editor.org/rfc/rfc9113#section-8.3.1
+        // A server SHOULD treat a request as malformed if it contains a Host header field that identifies an entity
+        // that differs from the entity in the ":authority" pseudo-header field. The values of fields need to be
+        // normalized to compare them.
+        if (authority.Count > 0 && requestHost.Count > 0)
+        {
+            var requestHostText = requestHost.ToString();
+            if (requestHost.Count > 1 ||
+                !HttpUtilities.IsHostHeaderValid(requestHostText, disallowEmpty: false) ||
+                !HttpUtilities.IsHostEquivalentToAuthority(requestHostText, authority.ToString(), HttpRequestHeaders.HeaderScheme.ToString()))
+            {
+                ResetAndAbort(new ConnectionAbortedException(CoreStrings.FormatBadRequest_InvalidHostHeader_Detail(requestHostText)), Http2ErrorCode.PROTOCOL_ERROR);
+                return false;
+            }
         }
 
         return true;

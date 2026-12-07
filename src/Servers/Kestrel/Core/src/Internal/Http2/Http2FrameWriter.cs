@@ -400,14 +400,6 @@ internal sealed class Http2FrameWriter
         return false;
     }
 
-    public void UpdateMaxHeaderTableSize(uint maxHeaderTableSize)
-    {
-        lock (_writeLock)
-        {
-            _hpackEncoder.UpdateMaxHeaderTableSize(maxHeaderTableSize);
-        }
-    }
-
     public void UpdateMaxFrameSize(int maxFrameSize)
     {
         lock (_writeLock)
@@ -939,7 +931,7 @@ internal sealed class Http2FrameWriter
     }
 
     // No payload
-    public ValueTask<FlushResult> WriteSettingsAckAsync()
+    public ValueTask<FlushResult> WriteSettingsAckAsync(uint maxHeaderTableSize)
     {
         lock (_writeLock)
         {
@@ -950,6 +942,12 @@ internal sealed class Http2FrameWriter
 
             _outgoingFrame.PrepareSettings(Http2SettingsFrameFlags.ACK);
             WriteHeaderUnsynchronized();
+
+            // https://www.rfc-editor.org/rfc/rfc9113#section-4.3.1
+            // Any change to the maximum value set using SETTINGS_HEADER_TABLE_SIZE
+            // takes effect when the endpoint acknowledges settings
+            _hpackEncoder.UpdateMaxHeaderTableSize(maxHeaderTableSize);
+
             return TimeFlushUnsynchronizedAsync();
         }
     }

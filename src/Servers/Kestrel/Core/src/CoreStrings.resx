@@ -752,4 +752,7 @@ For more information on configuring HTTPS see https://go.microsoft.com/fwlink/?l
   <data name="BadRequest_ChunkedExtensionNotAllowed" xml:space="preserve">
     <value>Parsing chunked extensions is not enabled by default. It can be enabled by using 'Microsoft.AspNetCore.Server.Kestrel.EnableChunkedExtensions' AppContext switch. This switch might be removed in a future release.</value>
   </data>
+  <data name="Http3MissingAuthorityOrHost" xml:space="preserve">
+    <value>Either the :authority pseudo-header or the Host header must be present</value>
+  </data>
 </root>

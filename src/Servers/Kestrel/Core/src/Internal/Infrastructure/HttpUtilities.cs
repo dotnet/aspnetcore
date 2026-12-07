@@ -488,12 +488,14 @@ internal static partial class HttpUtilities
         };
     }
 
-    public static bool IsHostHeaderValid(string hostText)
+    public static bool IsHostHeaderValid(string hostText, bool disallowEmpty)
     {
         if (string.IsNullOrEmpty(hostText))
         {
-            // The spec allows empty values
-            return true;
+            // This is a shared helper for all HTTP versions.
+            // This rule differs per HTTP version so the caller
+            // is responsible for enforcing non-empty value if needed.
+            return !disallowEmpty;
         }
 
         var firstChar = hostText[0];
@@ -571,6 +573,34 @@ internal static partial class HttpUtilities
         }
 
         return true;
+    }
+
+    // Compares a Host header with an :authority pseudo-header using syntax-based and scheme-based normalization
+    // (https://www.rfc-editor.org/rfc/rfc3986#section-6.2.2 and https://www.rfc-editor.org/rfc/rfc3986#section-6.2.3):
+    // the host is case-insensitive, and an empty port or the default port of the "http" or "https" scheme is ignored.
+    public static bool IsHostEquivalentToAuthority(string host, string authority, string scheme)
+    {
+        var defaultPort = scheme.Equals("https", StringComparison.OrdinalIgnoreCase) ? "443"
+            : scheme.Equals("http", StringComparison.OrdinalIgnoreCase) ? "80"
+            : null;
+
+        return RemoveEmptyOrDefaultPort(host, defaultPort).Equals(RemoveEmptyOrDefaultPort(authority, defaultPort), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static ReadOnlySpan<char> RemoveEmptyOrDefaultPort(ReadOnlySpan<char> hostText, string? defaultPort)
+    {
+        // The port follows the last ':', unless that ':' is part of an IPv6 literal such as [::1].
+        var portSeparator = hostText.LastIndexOf(':');
+        if (portSeparator > hostText.LastIndexOf(']'))
+        {
+            var port = hostText.Slice(portSeparator + 1);
+            if (port.IsEmpty || port.SequenceEqual(defaultPort))
+            {
+                return hostText.Slice(0, portSeparator);
+            }
+        }
+
+        return hostText;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
