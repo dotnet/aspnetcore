@@ -63,6 +63,6 @@ public static class Program
             Check("NoConverter[] parse throws InvalidOperation", true);
         }
 
-        return _failures == 0 ? 100 : _failures;
+        return _failures;
     }
 }
