@@ -55,6 +55,11 @@ internal sealed partial class MemoryCacheViewStore : ICacheViewStore
             tcs.SetResult(payload);
             return payload;
         }
+        catch (OperationCanceledException ex)
+        {
+            tcs.SetCanceled(ex.CancellationToken);
+            throw;
+        }
         catch (Exception ex)
         {
             tcs.SetException(ex);

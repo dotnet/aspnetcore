@@ -11,6 +11,31 @@ namespace Microsoft.AspNetCore.Components.Endpoints;
 public class MemoryCacheViewStoreTest
 {
     [Fact]
+    public async Task GetOrCreateAsync_CanceledFactory_CancelsSharedTaskAndAllowsRefill()
+    {
+        using var store = CreateStore();
+        var options = new CacheStoreOptions();
+        var capture = new TaskCompletionSource<SerializedRenderFragment>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var creator = store.GetOrCreateAsync("key", _ => new ValueTask<SerializedRenderFragment>(capture.Task), options, default).AsTask();
+
+        // The creator's returned task is distinct from the task published to waiters.
+        var pendingField = typeof(MemoryCacheViewStore).GetField("_pending", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var pending = (System.Collections.Concurrent.ConcurrentDictionary<string, Task<SerializedRenderFragment>>)pendingField.GetValue(store)!;
+        var sharedTask = pending["key"];
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        capture.SetCanceled(cancellation.Token);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => creator.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.True(sharedTask.IsCanceled);
+        Assert.False(pending.ContainsKey("key"));
+
+        var value = new SerializedRenderFragment { Nodes = [new RenderTreeNode { Type = "markup", Content = "refilled" }] };
+        Assert.Same(value, await store.GetOrCreateAsync("key", _ => ValueTask.FromResult(value), options, default));
+        Assert.Same(value, await store.GetOrCreateAsync("key", _ => throw new InvalidOperationException("Must replay cached content."), options, default));
+    }
+
+    [Fact]
     public async Task GetOrCreateAsync_ConcurrentCallersForSameKey_InvokeFactoryOnce()
     {
         var store = CreateStore();

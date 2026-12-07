@@ -309,6 +309,7 @@ public class EndpointHtmlRendererTest
         var waiterHtml = await waiter.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(abortWaiter ? "" : "<p>waiter</p>", waiterHtml);
 
+        await store.CreatorFinished.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal("<p>original-fresh</p>", await RenderAsync("original", "original", "original-fresh", Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Equal("<p>original-fresh</p>", await RenderAsync("original", "original", "must-not-render", Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Equal("<p>creator-final</p>", await RenderAsync("final", "final", "must-not-render", Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(10)));
@@ -606,16 +607,21 @@ public class EndpointHtmlRendererTest
 
     private sealed class JoiningCacheViewStore(MemoryCacheViewStore inner) : ICacheViewStore
     {
+        private int _creatorCount;
+
         public TaskCompletionSource CreatorStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource CreatorFinished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource WaiterJoined { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource WaiterFinished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public async ValueTask<SerializedRenderFragment> GetOrCreateAsync(string key, Func<CancellationToken, ValueTask<SerializedRenderFragment>> factory, CacheStoreOptions options, CancellationToken cancellationToken)
         {
             var factoryStarted = false;
+            var originalCreator = false;
             var pending = inner.GetOrCreateAsync(key, ct =>
             {
                 factoryStarted = true;
+                originalCreator = Interlocked.Increment(ref _creatorCount) == 1;
                 CreatorStarted.TrySetResult();
                 return factory(ct);
             }, options, cancellationToken);
@@ -634,6 +640,10 @@ public class EndpointHtmlRendererTest
                 if (joined)
                 {
                     WaiterFinished.TrySetResult();
+                }
+                else if (originalCreator)
+                {
+                    CreatorFinished.TrySetResult();
                 }
             }
         }
