@@ -17,9 +17,15 @@ internal sealed class RenderedFieldRegistry
     /// <summary>Gets the registered fields keyed by identifier, valued by rendered HTML name.</summary>
     public IReadOnlyDictionary<FieldIdentifier, string> Fields => _fields;
 
+    /// <summary>Notifies the validation carrier when an input registers its field.</summary>
+    public event Action? OnFieldRegistered;
+
     /// <summary>Records that an input rendered for the field, with the HTML name it posts under.</summary>
     public void Register(in FieldIdentifier fieldIdentifier, string renderedName)
-        => _fields[fieldIdentifier] = renderedName;
+    {
+        _fields[fieldIdentifier] = renderedName;
+        OnFieldRegistered?.Invoke();
+    }
 
     /// <summary>Gets the registry for the context, creating and storing one if absent.</summary>
     public static RenderedFieldRegistry GetOrCreate(EditContext editContext)

@@ -103,6 +103,56 @@ public class ClientValidationTest : ClientValidationTestBase
     }
 
     [Fact]
+    public void ChildComponents_EmitRules_BlockInvalidSubmit_AndClearErrorsOnInput()
+    {
+        NavigateToClientValidationPage(
+            "child-components-validation",
+            expectTrackedForm: false,
+            interceptSubmit: false);
+
+        Assert.Equal(2, Browser.FindElements(By.CssSelector("form blazor-client-validation-data")).Count);
+
+        using var wrappedDocument = JsonDocument.Parse(
+            Browser.Exists(By.CssSelector("#wrapped-only blazor-client-validation-data")).GetAttribute("data-rules"));
+        var wrappedField = Assert.Single(wrappedDocument.RootElement.GetProperty("fields").EnumerateArray());
+        Assert.Equal("Wrapped.Name", wrappedField.GetProperty("name").GetString());
+        Assert.Equal("required", Assert.Single(wrappedField.GetProperty("rules").EnumerateArray()).GetProperty("name").GetString());
+
+        using var mixedDocument = JsonDocument.Parse(
+            Browser.Exists(By.CssSelector("#mixed blazor-client-validation-data")).GetAttribute("data-rules"));
+        var mixedFields = mixedDocument.RootElement.GetProperty("fields").EnumerateArray().ToArray();
+        Assert.Equal(
+            new[] { "Mixed.DirectName", "Mixed.WrappedName" },
+            mixedFields.Select(field => field.GetProperty("name").GetString()).OrderBy(name => name, StringComparer.Ordinal).ToArray());
+        Assert.All(mixedFields, field =>
+            Assert.Equal("required", Assert.Single(field.GetProperty("rules").EnumerateArray()).GetProperty("name").GetString()));
+
+        Browser.Exists(By.Id("submit-wrapped")).Click();
+        Browser.Equal("wrapped-only:valid:false;errors:1", () => Browser.Exists(By.Id("event-log")).Text);
+        Browser.Equal("Name is required.", () => FieldMessage("Wrapped.Name"));
+        Assert.Equal("No submit.", Browser.Exists(By.Id("server-result")).Text);
+
+        Browser.Exists(By.Id("wrapped-name")).SendKeys("Alice");
+        Browser.Equal("", () => FieldMessage("Wrapped.Name"));
+
+        Browser.Exists(By.Id("submit-mixed")).Click();
+        Browser.Equal("mixed:valid:false;errors:2", () => Browser.Exists(By.Id("event-log")).Text);
+        Browser.Equal("Direct name is required.", () => FieldMessage("Mixed.DirectName"));
+        Browser.Equal("Wrapped name is required.", () => FieldMessage("Mixed.WrappedName"));
+        Assert.Equal("No submit.", Browser.Exists(By.Id("server-result")).Text);
+
+        Browser.Exists(By.Id("direct-name")).SendKeys("Direct");
+        Browser.Exists(By.Id("mixed-wrapped-name")).SendKeys("Alice");
+        Browser.Equal("", () => FieldMessage("Mixed.DirectName"));
+        Browser.Equal("", () => FieldMessage("Mixed.WrappedName"));
+
+        Browser.Exists(By.Id("submit-mixed")).Click();
+        Browser.Equal("Valid submit.", () => Browser.Exists(By.Id("server-result")).Text);
+        Assert.Equal("Direct", Browser.Exists(By.Id("direct-name")).GetAttribute("value"));
+        Assert.Equal("Alice", Browser.Exists(By.Id("mixed-wrapped-name")).GetAttribute("value"));
+    }
+
+    [Fact]
     public void CarrierElement_IsRenderedInsideForm_WithExpectedJsonShape()
     {
         NavigateToClientValidationPage("basic-validation");
