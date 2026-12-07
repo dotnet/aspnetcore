@@ -934,7 +934,8 @@ public sealed class RenderTreeBuilder : IDisposable
 
         if (isCheckbox && hasValueBinding && !hasCheckedAttribute)
         {
-            if (valueIndex >= 0 && isBooleanValue)
+            // A later native form value, or a true value for a false binding, is not the bound value.
+            if (valueIndex >= 0 && valueIndex < bindingIndex && isBooleanValue && boundValue)
             {
                 checkedIndex = valueIndex;
                 buffer[checkedIndex].AttributeNameField = "checked";
@@ -958,10 +959,11 @@ public sealed class RenderTreeBuilder : IDisposable
             }
         }
 
-        if (isCheckbox && hasValueBinding && checkedIndex >= 0)
+        if (hasValueBinding && checkedIndex >= 0)
         {
-            // Authored and synthesized checked attributes must match across override changes.
+            // Authored and synthesized checked attributes must match across override and input-type changes.
             var checkedAttribute = buffer[checkedIndex];
+            checkedAttribute.AttributeNameField = "checked";
             checkedAttribute.SequenceField = bindingSequence;
             if (checkedIndex < bindingIndex)
             {

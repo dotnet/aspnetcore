@@ -1,9 +1,27 @@
 ﻿@page "/authentication/{action}"
 
 @using Microsoft.AspNetCore.Components.WebAssembly.Authentication
+@inherits RemoteAuthenticatorView
 
-<RemoteAuthenticatorView Action="@Action" />
+@{
+    base.BuildRenderTree(__builder);
+}
+
+@if (_loginCallbackCompleted)
+{
+    <span id="login-callback-completed"></span>
+}
 
 @code {
-    [Parameter] public string? Action { get; set; }
+    private bool _loginCallbackCompleted;
+    private int _pendingParameterSets;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _loginCallbackCompleted = false;
+        _pendingParameterSets++;
+        await base.OnParametersSetAsync();
+        _pendingParameterSets--;
+        _loginCallbackCompleted = _pendingParameterSets == 0 && Action == RemoteAuthenticationActions.LogInCallback;
+    }
 }

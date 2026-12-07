@@ -1800,10 +1800,39 @@ public class RenderTreeDiffBuilderTest : IDisposable
         }
     }
 
+    [Fact]
+    public void InputTypeChange_WithExplicitChecked_PreservesCheckedAttribute()
+    {
+        var retainedHandler = EventCallback.Factory.CreateBinder<bool>(this, _ => { }, false);
+        BuildInput(oldTree, "checkbox");
+        BuildInput(newTree, "radio");
+
+        var (result, referenceFrames) = GetSingleUpdatedComponent(initializeFromFrames: true);
+
+        var edit = Assert.Single(result.Edits);
+        AssertEdit(edit, RenderTreeEditType.SetAttribute, 0);
+        AssertFrame.Attribute(referenceFrames[edit.ReferenceFrameIndex], "type", "radio", 2);
+        Assert.Equal(true, Assert.Single(newTree.GetFrames().AsEnumerable(),
+            frame => frame.AttributeName == "checked").AttributeValue);
+
+        void BuildInput(RenderTreeBuilder builder, string type)
+        {
+            builder.OpenElement(0, "input");
+            builder.AddAttribute(1, "checked", true);
+            builder.AddAttribute(2, "type", type);
+            builder.AddAttribute(3, "value", false);
+            builder.AddAttribute(4, "onchange", retainedHandler);
+            builder.SetUpdatesAttributeName("value");
+            builder.CloseElement();
+        }
+    }
+
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void InputBooleanBinding_ChangingExplicitCheckedOverride_PreservesCheckedState(bool addExplicitChecked)
+    [InlineData(false, "checked")]
+    [InlineData(true, "checked")]
+    [InlineData(false, "ChEcKeD")]
+    [InlineData(true, "ChEcKeD")]
+    public void InputBooleanBinding_ChangingExplicitCheckedOverride_PreservesCheckedState(bool addExplicitChecked, string checkedName)
     {
         var retainedHandler = EventCallback.Factory.CreateBinder<bool>(this, _ => { }, true);
         BuildInput(oldTree, hasExplicitChecked: !addExplicitChecked);
@@ -1834,7 +1863,7 @@ public class RenderTreeDiffBuilderTest : IDisposable
             builder.AddAttribute(3, "onchange", retainedHandler);
             builder.SetUpdatesAttributeName("value");
             builder.AddMultipleAttributes(4, hasExplicitChecked
-                ? new Dictionary<string, object> { ["checked"] = true }
+                ? new Dictionary<string, object> { [checkedName] = true }
                 : Array.Empty<KeyValuePair<string, object>>());
             builder.CloseElement();
         }

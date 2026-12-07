@@ -288,6 +288,7 @@
     @CheckboxWithNativeValue("checkbox-splatted-value", checkboxSplattedValue, value => checkboxSplattedValue = value, checkboxNativeValue)
     <span id="checkbox-splatted-value-state">@checkboxSplattedValue</span>
     <button id="checkbox-splatted-value-invert" @onclick="() => checkboxSplattedValue = !checkboxSplattedValue">Invert</button>
+    <button id="checkbox-splatted-value-boolean" @onclick='() => checkboxNativeValue["value"] = true'>Use Boolean native value</button>
 </p>
 <p>
     Changing native overrides:
@@ -296,8 +297,8 @@
     <span id="checkbox-overrides-keys">@string.Join(", ", checkboxOverrides.Keys)</span>
     <button id="checkbox-overrides-null" @onclick='() => checkboxOverrides["value"] = null'>Omit native value with null</button>
     <button id="checkbox-overrides-false" @onclick='() => checkboxOverrides["value"] = false'>Omit native value with false</button>
-    <button id="checkbox-overrides-addchecked" @onclick='() => checkboxOverrides["checked"] = true'>Add checked override</button>
-    <button id="checkbox-overrides-removechecked" @onclick='() => checkboxOverrides.Remove("checked")'>Remove checked override</button>
+    <button id="checkbox-overrides-addchecked" @onclick='() => checkboxOverrides["ChEcKeD"] = true'>Add checked override</button>
+    <button id="checkbox-overrides-removechecked" @onclick='() => checkboxOverrides.Remove("ChEcKeD")'>Remove checked override</button>
 </p>
 <p>
     Dynamic type:
@@ -305,11 +306,17 @@
         <option value="text">text</option>
         <option value="checkbox">checkbox</option>
         <option value="CHECKBOX">CHECKBOX</option>
+        <option value="radio">radio</option>
     </select>
     <input id="checkbox-dynamic-type" type="@checkboxDynamicType" @bind:get="checkboxDynamicTypeValue" @bind:set="RejectDynamicCheckboxEdit" />
     <span id="checkbox-dynamic-type-value">@checkboxDynamicTypeValue</span>
     <span id="checkbox-dynamic-type-setter-count">@checkboxDynamicTypeSetterCount</span>
     <button id="checkbox-dynamic-type-setnull" @onclick="() => checkboxDynamicTypeValue = null">Set null</button>
+</p>
+<p>
+    Authored checked state:
+    <input id="checkbox-authored-checked" checked type="@checkboxDynamicType" @bind="checkboxAuthoredCheckedValue" />
+    <span id="checkbox-authored-checked-state">@checkboxAuthoredCheckedValue</span>
 </p>
 <p>
     Initially null:
@@ -517,6 +524,7 @@
     string checkboxDynamicType = "checkbox";
     bool? checkboxDynamicTypeValue = true;
     int checkboxDynamicTypeSetterCount;
+    bool checkboxAuthoredCheckedValue;
 
     int textboxIntValue = -42;
     int? textboxNullableIntValue = null;

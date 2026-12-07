@@ -175,6 +175,19 @@ public class BindTest : ServerTestBase<ToggleExecutionModeServerFixture<Program>
         Browser.Equal("True", () => boundValue.Text);
         Browser.True(() => target.Selected);
         Assert.Equal("native-value", target.GetDomProperty("value"));
+
+        invert.Click();
+        Browser.Equal("False", () => boundValue.Text);
+        Browser.False(() => target.Selected);
+        Browser.Exists(By.Id("checkbox-splatted-value-boolean")).Click();
+        Browser.Equal(string.Empty, () => target.GetDomAttribute("value"));
+        Browser.False(() => target.Selected);
+        Assert.Equal("False", boundValue.Text);
+
+        target.Click();
+        Browser.Equal("True", () => boundValue.Text);
+        Browser.True(() => target.Selected);
+        Assert.Equal(string.Empty, target.GetDomAttribute("value"));
     }
 
     [Theory]
@@ -204,7 +217,7 @@ public class BindTest : ServerTestBase<ToggleExecutionModeServerFixture<Program>
         Assert.Equal("native-value", target.GetDomProperty("value"));
 
         Browser.Exists(By.Id("checkbox-overrides-addchecked")).Click();
-        Browser.Equal("value, checked", () => keys.Text);
+        Browser.Equal("value, ChEcKeD", () => keys.Text);
         Browser.True(() => target.Selected);
 
         Browser.Exists(By.Id("checkbox-overrides-removechecked")).Click();
@@ -214,12 +227,33 @@ public class BindTest : ServerTestBase<ToggleExecutionModeServerFixture<Program>
         Assert.Equal("native-value", target.GetDomProperty("value"));
     }
 
+    [Fact]
+    public void CanBindCheckbox_WithExplicitChecked_PreservesCheckedWhenTypeChanges()
+    {
+        var target = Browser.Exists(By.Id("checkbox-authored-checked"));
+        var boundValue = Browser.Exists(By.Id("checkbox-authored-checked-state"));
+        var typeSelect = new SelectElement(Browser.Exists(By.Id("checkbox-dynamic-type-select")));
+        Assert.True(target.Selected);
+        Assert.Equal("False", boundValue.Text);
+
+        typeSelect.SelectByValue("radio");
+        Browser.Equal("radio", () => target.GetDomProperty("type"));
+        Browser.True(() => target.Selected);
+        Assert.Equal("False", boundValue.Text);
+
+        typeSelect.SelectByValue("checkbox");
+        Browser.Equal("checkbox", () => target.GetDomProperty("type"));
+        Browser.True(() => target.Selected);
+        Assert.Equal("False", boundValue.Text);
+    }
+
     [Theory]
     [InlineData("checkbox")]
     [InlineData("CHECKBOX")]
     public void CanBindCheckbox_WithDynamicTypeAndNullValue_RevertsRejectedEdit(string type)
     {
         var target = Browser.Exists(By.Id("checkbox-dynamic-type"));
+        Assert.True(target.Selected);
         var boundValue = Browser.Exists(By.Id("checkbox-dynamic-type-value"));
         var setterCount = Browser.Exists(By.Id("checkbox-dynamic-type-setter-count"));
         var typeSelect = new SelectElement(Browser.Exists(By.Id("checkbox-dynamic-type-select")));

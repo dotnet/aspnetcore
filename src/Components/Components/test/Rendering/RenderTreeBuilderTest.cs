@@ -1414,6 +1414,44 @@ public class RenderTreeBuilderTest
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AddMultipleAttributes_InputBooleanBinding_PreservesNativeBooleanValue(bool value, bool nativeValueBeforeBinding)
+    {
+        using var builder = new RenderTreeBuilder();
+        var nativeValue = new Dictionary<string, object> { ["value"] = true };
+        builder.OpenElement(0, "input");
+        builder.AddAttribute(1, "type", "checkbox");
+        builder.AddAttribute(2, "value", BindConverter.FormatValue(value));
+        if (nativeValueBeforeBinding)
+        {
+            builder.AddMultipleAttributes(3, nativeValue);
+        }
+
+        builder.AddAttribute(4, "onchange", EventCallback.Factory.CreateBinder<bool>(builder, _ => { }, value));
+        builder.SetUpdatesAttributeName("value");
+        if (!nativeValueBeforeBinding)
+        {
+            builder.AddMultipleAttributes(5, nativeValue);
+        }
+
+        builder.CloseElement();
+
+        var attributes = builder.GetFrames().AsEnumerable().Skip(1).ToArray();
+        AssertFrame.Attribute(Assert.Single(attributes, frame => frame.AttributeName == "value"), "value", true, nativeValueBeforeBinding ? 3 : 5);
+        Assert.Equal("checked", Assert.Single(attributes, frame => frame.AttributeName == "onchange").AttributeEventUpdatesAttributeName);
+        if (value)
+        {
+            AssertFrame.Attribute(Assert.Single(attributes, frame => frame.AttributeName == "checked"), "checked", true, 4);
+        }
+        else
+        {
+            Assert.DoesNotContain(attributes, frame => frame.AttributeName == "checked");
+        }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void AddMultipleAttributes_InputBooleanBinding_UsesEffectiveType(bool value)
