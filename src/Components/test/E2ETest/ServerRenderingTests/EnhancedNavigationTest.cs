@@ -565,12 +565,30 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
             var originalUrl = Browser.Url;
             var originalDocument = Browser.Exists(By.TagName("html"));
             ObserveNetworkFailureNavigation();
+            var javascript = (IJavaScriptExecutor)Browser;
+            javascript.ExecuteScript("""
+                const listenerError = new Error('POST completion listener failed');
+                const originalConsoleError = console.error;
+                window.postFailureErrors = { listener: false, transport: false };
+                window.restorePostFailureConsole = () => console.error = originalConsoleError;
+                console.error = (error, ...args) => {
+                    window.postFailureErrors.listener ||= error === listenerError;
+                    window.postFailureErrors.transport ||= error instanceof TypeError;
+                    originalConsoleError(error, ...args);
+                };
+                Blazor.addEventListener('enhancednavigationend', () => {
+                    if (!window.postFailureErrors.listener) {
+                        throw listenerError;
+                    }
+                });
+                """);
             Browser.Exists(By.Id("failed-post")).Click();
             WaitForNetworkFailureRequest(state);
             Browser.Equal(true, () => ReadNetworkFailureNavigation("loading"));
             state.Release();
 
             Browser.True(() => Browser.Exists(By.Id("blazor-error-ui")).Displayed);
+            Browser.Equal(true, () => javascript.ExecuteScript("return window.postFailureErrors.listener && window.postFailureErrors.transport;"));
             Browser.Equal(false, () => ReadNetworkFailureNavigation("loading"));
             Browser.Equal(1L, () => ReadNetworkFailureNavigation("ended"));
             Assert.True(state.PostRequests > 0);
@@ -588,6 +606,7 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
         }
         finally
         {
+            ((IJavaScriptExecutor)Browser).ExecuteScript("window.restorePostFailureConsole?.();");
             state.Release();
             NetworkFailures.Remove(id);
         }

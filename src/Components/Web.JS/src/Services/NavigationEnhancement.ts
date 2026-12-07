@@ -434,7 +434,9 @@ function handleEnhancedNavigationFailure(ex: unknown, internalDestinationHref: s
     return;
   }
 
-  if (isResponseReadFailure && isGetRequest && currentEnhancedNavigationAbortController === abortController) {
+  const contentOnlyRetryKey = changeUrl ? undefined : JSON.stringify([location.href, internalDestinationHref]);
+  if (isResponseReadFailure && isGetRequest && currentEnhancedNavigationAbortController === abortController
+      && (contentOnlyRetryKey === undefined || history.state?._enhancedNavigationRetry !== contentOnlyRetryKey)) {
     const locationBeforeCompletion = location.href;
     let nativeNavigationStarted = false;
     const onBeforeUnload = () => {
@@ -463,6 +465,9 @@ function handleEnhancedNavigationFailure(ex: unknown, internalDestinationHref: s
             history.pushState(null, '', internalDestinationHref);
           }
 
+          if (contentOnlyRetryKey !== undefined) {
+            history.replaceState({ ...history.state, _enhancedNavigationRetry: contentOnlyRetryKey }, '', location.href);
+          }
           retryEnhancedNavAsFullPageLoad(internalDestinationHref, /* warn */ true, changeUrl);
         }
       };
@@ -474,10 +479,15 @@ function handleEnhancedNavigationFailure(ex: unknown, internalDestinationHref: s
 
   if (currentEnhancedNavigationAbortController === abortController) {
     performingEnhancedPageLoad = false;
+    if (isResponseReadFailure && isGetRequest && contentOnlyRetryKey !== undefined) {
+      // The streamed not-found content could not be recovered by reloading this history entry.
+      rootComponentActivationAllowed = false;
+    }
     try {
       navigationEnhancementCallbacks.enhancedNavigationCompleted(rootComponentActivationAllowed);
-    } catch {
+    } catch (completionError) {
       // A completion listener must not replace the original failure.
+      console.error(completionError);
       throw ex;
     }
     if (isResponseReadFailure && suppressErrorIfSuperseded && currentEnhancedNavigationAbortController !== abortController) {
