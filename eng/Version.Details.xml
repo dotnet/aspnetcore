@@ -8,7 +8,7 @@
   See https://github.com/dotnet/arcade/blob/master/Documentation/Darc.md for instructions on using darc.
 -->
 <Dependencies>
-  <Source Uri="https://github.com/dotnet/dotnet" Mapping="aspnetcore" Sha="0306f968a89b65e12593712eb984c952934cc869" BarId="343549" />
+  <Source Uri="https://github.com/dotnet/dotnet" Mapping="aspnetcore" Sha="0306f968a89b65e12593712eb984c952934cc869" BarId="343671" />
   <ProductDependencies>
     <Dependency Name="dotnet-ef" Version="11.0.2">
       <Uri>https://github.com/dotnet/dotnet</Uri>
@@ -123,7 +123,7 @@
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>0306f968a89b65e12593712eb984c952934cc869</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.Extensions.HostFactoryResolver.Sources" Version="11.0.2-servicing.26577.113">
+    <Dependency Name="Microsoft.Extensions.HostFactoryResolver.Sources" Version="11.0.2-servicing.26579.107">
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>0306f968a89b65e12593712eb984c952934cc869</Sha>
     </Dependency>
@@ -187,7 +187,7 @@
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>0306f968a89b65e12593712eb984c952934cc869</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.Internal.Runtime.AspNetCore.Transport" Version="11.0.2-servicing.26577.113">
+    <Dependency Name="Microsoft.Internal.Runtime.AspNetCore.Transport" Version="11.0.2-servicing.26579.107">
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>0306f968a89b65e12593712eb984c952934cc869</Sha>
     </Dependency>
@@ -324,7 +324,7 @@
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>0306f968a89b65e12593712eb984c952934cc869</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.NETCore.BrowserDebugHost.Transport" Version="11.0.2-servicing.26577.113">
+    <Dependency Name="Microsoft.NETCore.BrowserDebugHost.Transport" Version="11.0.2-servicing.26579.107">
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>0306f968a89b65e12593712eb984c952934cc869</Sha>
     </Dependency>
@@ -362,39 +362,39 @@
   </ProductDependencies>
   <ToolsetDependencies>
     <!-- Listed explicitly to workaround https://github.com/dotnet/cli/issues/10528 -->
-    <Dependency Name="Microsoft.NETCore.Platforms" Version="11.0.2-servicing.26577.113">
+    <Dependency Name="Microsoft.NETCore.Platforms" Version="11.0.2-servicing.26579.107">
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>0306f968a89b65e12593712eb984c952934cc869</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Arcade.Sdk" Version="11.0.0-beta.26577.113">
+    <Dependency Name="Microsoft.DotNet.Arcade.Sdk" Version="11.0.0-beta.26579.107">
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>0306f968a89b65e12593712eb984c952934cc869</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Build.Tasks.Archives" Version="11.0.0-beta.26577.113">
+    <Dependency Name="Microsoft.DotNet.Build.Tasks.Archives" Version="11.0.0-beta.26579.107">
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>0306f968a89b65e12593712eb984c952934cc869</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Build.Tasks.Installers" Version="11.0.0-beta.26577.113">
+    <Dependency Name="Microsoft.DotNet.Build.Tasks.Installers" Version="11.0.0-beta.26579.107">
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>0306f968a89b65e12593712eb984c952934cc869</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Build.Tasks.Templating" Version="11.0.0-beta.26577.113">
+    <Dependency Name="Microsoft.DotNet.Build.Tasks.Templating" Version="11.0.0-beta.26579.107">
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>0306f968a89b65e12593712eb984c952934cc869</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Helix.Sdk" Version="11.0.0-beta.26577.113">
+    <Dependency Name="Microsoft.DotNet.Helix.Sdk" Version="11.0.0-beta.26579.107">
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>0306f968a89b65e12593712eb984c952934cc869</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.Helix.JobMonitor" Version="11.0.0-beta.26577.113">
+    <Dependency Name="Microsoft.DotNet.Helix.JobMonitor" Version="11.0.0-beta.26579.107">
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>0306f968a89b65e12593712eb984c952934cc869</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.RemoteExecutor" Version="11.0.0-beta.26577.113">
+    <Dependency Name="Microsoft.DotNet.RemoteExecutor" Version="11.0.0-beta.26579.107">
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>0306f968a89b65e12593712eb984c952934cc869</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.DotNet.SharedFramework.Sdk" Version="11.0.0-beta.26577.113">
+    <Dependency Name="Microsoft.DotNet.SharedFramework.Sdk" Version="11.0.0-beta.26579.107">
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>0306f968a89b65e12593712eb984c952934cc869</Sha>
     </Dependency>
@@ -456,15 +456,15 @@
       <Uri>https://github.com/dotnet/msbuild</Uri>
       <Sha>d1cce8d7cc03c23a4f1bad8e9240714fd9d199a3</Sha>
     </Dependency>
-    <Dependency Name="NuGet.Frameworks" Version="8.0.0-rc.57913" Label="Manual">
+    <Dependency Name="NuGet.Frameworks" Version="8.0.0-rc.58107" Label="Manual">
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>0306f968a89b65e12593712eb984c952934cc869</Sha>
     </Dependency>
-    <Dependency Name="NuGet.Packaging" Version="8.0.0-rc.57913" Label="Manual">
+    <Dependency Name="NuGet.Packaging" Version="8.0.0-rc.58107" Label="Manual">
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>0306f968a89b65e12593712eb984c952934cc869</Sha>
     </Dependency>
-    <Dependency Name="NuGet.Versioning" Version="8.0.0-rc.57913" Label="Manual">
+    <Dependency Name="NuGet.Versioning" Version="8.0.0-rc.58107" Label="Manual">
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>0306f968a89b65e12593712eb984c952934cc869</Sha>
     </Dependency>
