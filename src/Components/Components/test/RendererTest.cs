@@ -2737,7 +2737,17 @@ public class RendererTest
     public async Task DoesNotDispatchEventsAfterOwnerComponentIsDisposed()
     {
         // Arrange
-        var renderer = new TestRenderer();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == ComponentsActivitySource.Name,
+            Sample = (ref ActivityCreationOptions<ActivityContext> options) => ActivitySamplingResult.AllData,
+        };
+        ActivitySource.AddActivityListener(listener);
+        var activitySource = new ComponentsActivitySource();
+        activitySource.Init(new ComponentsActivityLinkStore(null));
+        var services = new TestServiceProvider();
+        services.AddService(activitySource);
+        using var renderer = new TestRenderer(services);
         var eventCount = 0;
         Action<EventArgs> origEventHandler = args => { eventCount++; };
         var component = new ConditionalParentComponent<EventComponent>
@@ -2779,7 +2789,13 @@ public class RendererTest
         component.TriggerRender();
 
         // Act/Assert 2: Can no longer fire the original event. It's not an error but the delegate was not invoked.
-        await renderer.DispatchEventAsync(eventHandlerId, args: null);
+        await renderer.Dispatcher.InvokeAsync(() =>
+        {
+            using var parentActivity = new Activity("Dispatch late event").Start();
+            var lateEventTask = renderer.DispatchEventAsync(eventHandlerId, args: null);
+            Assert.Same(parentActivity, Activity.Current);
+            return lateEventTask;
+        });
         Assert.Equal(1, eventCount);
     }
 

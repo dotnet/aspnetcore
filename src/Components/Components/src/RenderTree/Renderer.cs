@@ -494,19 +494,6 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
 
         var (renderedByComponentId, callback, attributeName) = GetRequiredEventBindingEntry(eventHandlerId);
 
-        // collect trace
-        ComponentsActivityHandle activityHandle = default;
-        string receiverName = null;
-        string methodName = null;
-        if (ComponentsActivitySource.IsSupported && ComponentActivitySource != null)
-        {
-            receiverName ??= (callback.Receiver?.GetType() ?? callback.Delegate?.Target?.GetType())?.FullName;
-            methodName ??= callback.Delegate?.Method?.Name;
-            activityHandle = ComponentsActivitySource.StartHandleEventActivity(receiverName, methodName, attributeName);
-        }
-
-        var eventStartTimestamp = ComponentsMetrics.IsSupported && ComponentMetrics != null && ComponentMetrics.IsEventEnabled ? Stopwatch.GetTimestamp() : 0;
-
         // If this event attribute was rendered by a component that's since been disposed, don't dispatch the event at all.
         // This can occur because event handler disposal is deferred, so event handler IDs can outlive their components.
         // The reason the following check is based on "which component rendered this frame" and not on "which component
@@ -520,6 +507,19 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
             Log.SkippingEventOnDisposedComponent(_logger, renderedByComponentId, eventHandlerId, eventArgs);
             return Task.CompletedTask;
         }
+
+        // collect trace
+        ComponentsActivityHandle activityHandle = default;
+        string receiverName = null;
+        string methodName = null;
+        if (ComponentsActivitySource.IsSupported && ComponentActivitySource != null)
+        {
+            receiverName ??= (callback.Receiver?.GetType() ?? callback.Delegate?.Target?.GetType())?.FullName;
+            methodName ??= callback.Delegate?.Method?.Name;
+            activityHandle = ComponentsActivitySource.StartHandleEventActivity(receiverName, methodName, attributeName);
+        }
+
+        var eventStartTimestamp = ComponentsMetrics.IsSupported && ComponentMetrics != null && ComponentMetrics.IsEventEnabled ? Stopwatch.GetTimestamp() : 0;
 
         Log.HandlingEvent(_logger, eventHandlerId, eventArgs);
 
