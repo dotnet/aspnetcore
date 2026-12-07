@@ -36,6 +36,37 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
         });
     }
 
+    [Fact]
+    public async Task GetOpenApiRequestBody_ReplacementRequiredValidatorIsConditional()
+    {
+        var action = CreateActionDescriptor(nameof(ActionWithRequiredRecord));
+        await VerifyOpenApiDocument(action, document =>
+        {
+            var schema = document.Paths.Values.Single().Operations[HttpMethod.Post].RequestBody.Content["multipart/form-data"].Schema;
+            var modelSchema = Assert.Single(schema.AllOf, item => item.Properties.ContainsKey("Id"));
+            Assert.Equal(new[] { "Id" }, modelSchema.Required.Order(StringComparer.Ordinal));
+        }, configureMvcOptions: options => options.ModelValidatorProviders.Insert(0, new ReplacementRequiredProvider()));
+    }
+
+    private sealed class ReplacementRequiredProvider : IModelValidatorProvider
+    {
+        public void CreateValidators(ModelValidatorProviderContext context)
+        {
+            foreach (var item in context.Results)
+            {
+                if (item.ValidatorMetadata is RequiredAttribute)
+                {
+                    item.Validator = new OptionalValidator();
+                }
+            }
+        }
+    }
+
+    private sealed class OptionalValidator : IModelValidator
+    {
+        public IEnumerable<ModelValidationResult> Validate(ModelValidationContext context) => [];
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -1367,6 +1398,10 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
     [InlineData(nameof(ActionWithExplicitFormBinderRecord), "File,Name", "")]
     [InlineData(nameof(ActionWithEmptyAliasForm), "payload,payload.File", "payload")]
     [InlineData(nameof(ActionWithPrefixCollision), "address.Address,address.File,address.Note", "address.Address")]
+    [InlineData(nameof(ActionWithAliasPrefixCollision), "model.File,model.model", "model.model")]
+    [InlineData(nameof(ActionWithDottedAliasPrefixCollision), "model.File,model.model.name", "model.model.name")]
+    [InlineData(nameof(ActionWithSiblingPrefixCollision), "address.File,address.Zip", "address.Zip")]
+    [InlineData(nameof(ActionWithFilePrefixCollision), "upload", "upload")]
     public async Task GetOpenApiRequestBody_UsesConstructorFormAlias_MvcAction(string actionName, string properties, string required)
     {
         foreach (var withAdditionalParameter in new[] { false, true })
@@ -1383,8 +1418,12 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
                 {
                     var schema = operation.RequestBody.Content[contentType].Schema;
                     var modelSchema = withAdditionalParameter ? Assert.Single(schema.AllOf, item => item.Properties.ContainsKey(properties.Split(',')[0])) : schema;
-                    Assert.Equal(properties.Split(','), modelSchema.Properties.Keys.Order(StringComparer.Ordinal));
-                    Assert.Equal(required.Length == 0 ? Array.Empty<string>() : required.Split(','),
+                    var expectedProperties = actionName == nameof(ActionWithSiblingPrefixCollision) && !withAdditionalParameter
+                        ? "File,Zip" : properties;
+                    var expectedRequired = actionName == nameof(ActionWithSiblingPrefixCollision) && !withAdditionalParameter
+                        ? "Zip" : required;
+                    Assert.Equal(expectedProperties.Split(','), modelSchema.Properties.Keys.Order(StringComparer.Ordinal));
+                    Assert.Equal(expectedRequired.Length == 0 ? Array.Empty<string>() : expectedRequired.Split(','),
                         (modelSchema.Required ?? new HashSet<string>()).Order(StringComparer.Ordinal));
                 }
             });
@@ -1430,6 +1469,44 @@ public partial class OpenApiDocumentServiceTests : OpenApiDocumentServiceTestBas
     [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
     [HttpPost("/prefix-collision")]
     private void ActionWithPrefixCollision([FromForm] PrefixCollisionForm address, [FromForm] string additional) { }
+
+    [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
+    [HttpPost("/alias-prefix-collision")]
+    private void ActionWithAliasPrefixCollision([FromForm] AliasPrefixForm model, [FromForm] string additional) { }
+
+    [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
+    [HttpPost("/dotted-alias-prefix-collision")]
+    private void ActionWithDottedAliasPrefixCollision([FromForm] DottedAliasPrefixForm model, [FromForm] string additional) { }
+
+    [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
+    [HttpPost("/sibling-prefix-collision")]
+    private void ActionWithSiblingPrefixCollision([FromForm] SiblingPrefixForm address, [FromForm(Name = "address")] string additional) { }
+
+    [Consumes("application/x-www-form-urlencoded", "multipart/form-data")]
+    [HttpPost("/file-prefix-collision")]
+    private void ActionWithFilePrefixCollision([FromForm] FilePrefixForm upload, [FromForm] string additional) { }
+
+    private record AliasPrefixForm([FromForm(Name = "model"), BindRequired] string Name)
+    {
+        public IFormFile File { get; init; }
+    }
+
+    private record DottedAliasPrefixForm([FromForm(Name = "model.name"), BindRequired] string Name)
+    {
+        public IFormFile File { get; init; }
+    }
+
+    private class SiblingPrefixForm
+    {
+        [BindRequired] public string Zip { get; set; }
+        public IFormFile File { get; set; }
+    }
+
+    private class FilePrefixForm
+    {
+        [FromForm(Name = "upload"), BindRequired]
+        public IFormFile File { get; set; }
+    }
 
     private class PrefixCollisionForm
     {

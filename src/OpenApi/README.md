@@ -14,9 +14,11 @@ requirements, including binders with an explicit form source. Inherited controll
 the concrete controller's metadata, and empty form aliases are preserved in emitted field names.
 MVC metadata lookup does not apply to Minimal API form endpoints.
 Models controlled by a binding request predicate retain documented fields without unconditional
-requirements. Validation-derived requirements use the configured MVC validator providers.
-When a direct form key would trigger MVC's implicit parameter-name prefix, all fields for that
-model are emitted with that prefix.
+requirements. Validation-derived requirements use the configured MVC validator providers and
+do not treat replacement application validators as the built-in `[Required]` validator.
+When a form key would trigger MVC's implicit parameter-name prefix, all fields for that
+model are emitted with that prefix. Prefix detection uses effective constructor aliases and
+sibling form parameters, but excludes file-only keys from the form value provider.
 Arbitrary property initializer values are not evaluated during document generation, so bindable
 `[Required]` properties without constructor defaults retain attribute-based requiredness.
 

@@ -22,6 +22,7 @@ using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.AspNetCore.Mvc.DataAnnotations;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
@@ -676,8 +677,7 @@ internal sealed class OpenApiDocumentService(
         var containerMetadata = metadata.ContainerMetadata;
         // ApiExplorer describes record properties, but MVC binds and validates their matching
         // constructor parameters. In particular, inferred [Required] respects parameter defaults.
-        metadata = containerMetadata?.BoundConstructor?.BoundConstructorParameters?.FirstOrDefault(
-            candidate => candidate.ParameterName == metadata.PropertyName && candidate.ModelType == metadata.ModelType) ?? metadata;
+        metadata = GetEffectiveFormMetadata(metadata);
 
         if (metadata.BindingSource is { } source &&
             !source.CanAcceptDataFrom(BindingSource.Form) && !source.CanAcceptDataFrom(BindingSource.FormFile))
@@ -742,9 +742,37 @@ internal sealed class OpenApiDocumentService(
         return parameterMetadata.ValidateChildren && containerMetadata?.ValidateChildren != false &&
             metadata.PropertyValidationFilter is null &&
             metadata.IsReferenceOrNullableType && validatorContext.Results.Any(
-                item => item.Validator is not null && item.ValidatorMetadata is RequiredAttribute attribute &&
+                item => item.Validator is not null &&
+                    item.Validator.GetType().Assembly == typeof(MvcDataAnnotationsLocalizationOptions).Assembly &&
+                    item.ValidatorMetadata is RequiredAttribute attribute &&
                     attribute.GetType() == typeof(RequiredAttribute) &&
                     (constructorParameter is not { HasDefaultValue: true } || !attribute.IsValid(constructorParameter.DefaultValue)));
+    }
+
+    private static ModelMetadata GetEffectiveFormMetadata(ModelMetadata metadata)
+        => metadata.ContainerMetadata?.BoundConstructor?.BoundConstructorParameters?.FirstOrDefault(
+            candidate => candidate.ParameterName == metadata.PropertyName && candidate.ModelType == metadata.ModelType) ?? metadata;
+
+    private static string? GetFormPrefixEvidenceName(ApiParameterDescription description)
+    {
+        var metadata = GetEffectiveFormMetadata(description.ModelMetadata);
+        var source = metadata.BindingSource ?? description.Source;
+        if (!source.CanAcceptDataFrom(BindingSource.Form) || metadata.BinderType is not null)
+        {
+            return null;
+        }
+
+        var propertyMetadata = description.ModelMetadata;
+        var parameter = description.ParameterDescriptor;
+        var propertyName = ModelNames.CreatePropertyModelName(parameter.BindingInfo?.BinderModelName,
+            string.IsNullOrEmpty(propertyMetadata.BinderModelName) ? propertyMetadata.PropertyName : propertyMetadata.BinderModelName);
+        if (propertyMetadata.ContainerType != parameter.ParameterType || description.Name != propertyName)
+        {
+            return description.Name;
+        }
+
+        return ModelNames.CreatePropertyModelName(parameter.BindingInfo?.BinderModelName,
+            metadata.BinderModelName ?? metadata.Name);
     }
 
     // Apply [Description] attributes on the parameter to the top-level OpenApiParameter object and not the schema.
@@ -959,12 +987,10 @@ internal sealed class OpenApiDocumentService(
                     };
                     // A matching form key makes MVC select the parameter name instead of its empty-prefix fallback.
                     if (parameterDescriptor.BindingInfo?.BinderModelName is null && parameterMetadata.BinderModelName is null &&
-                        parameter.Any(description => description.ModelMetadata.ContainerType == parameterDescriptor.ParameterType &&
-                            description.Name == (string.IsNullOrEmpty(description.ModelMetadata.BinderModelName)
-                                ? description.ModelMetadata.PropertyName : description.ModelMetadata.BinderModelName) &&
-                            (description.Name.Equals(parameterDescriptor.Name, StringComparison.OrdinalIgnoreCase) ||
-                                description.Name.StartsWith(parameterDescriptor.Name + ".", StringComparison.OrdinalIgnoreCase) ||
-                                description.Name.StartsWith(parameterDescriptor.Name + "[", StringComparison.OrdinalIgnoreCase))))
+                        formParameters.Any(description => GetFormPrefixEvidenceName(description) is { } fieldName &&
+                            (fieldName.Equals(parameterDescriptor.Name, StringComparison.OrdinalIgnoreCase) ||
+                                fieldName.StartsWith(parameterDescriptor.Name + ".", StringComparison.OrdinalIgnoreCase) ||
+                                fieldName.StartsWith(parameterDescriptor.Name + "[", StringComparison.OrdinalIgnoreCase))))
                     {
                         implicitPrefix = parameterDescriptor.Name;
                     }
