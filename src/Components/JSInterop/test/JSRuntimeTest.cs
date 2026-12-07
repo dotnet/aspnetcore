@@ -108,6 +108,35 @@ public class JSRuntimeTest
         Assert.Single(runtime.BeginInvokeCalls);
     }
 
+    [Theory]
+    [InlineData("TimedOutConstructor")]
+    [InlineData("CanceledStreamReference")]
+    public async Task EndInvokeJS_ReleasesReferenceReturnedAfterCallStoppedWaiting(string operation)
+    {
+        using var cts = new CancellationTokenSource();
+        var runtime = new TestJSRuntime();
+        IJSRuntime jsRuntime = runtime;
+        (Task Task, string ResponseJson) call = operation switch
+        {
+            "TimedOutConstructor" => (
+                jsRuntime.InvokeConstructorAsync("SomeClass", TimeSpan.FromMilliseconds(100), Array.Empty<object>()).AsTask(),
+                "{\"__jsObjectId\":7}"),
+            "CanceledStreamReference" => (
+                jsRuntime.InvokeAsync<IJSStreamReference>("getStream", cts.Token, Array.Empty<object>()).AsTask(),
+                "{\"__jsObjectId\":7,\"__jsStreamReferenceLength\":10}"),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation)),
+        };
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<Exception>(() => call.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+        var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(call.ResponseJson));
+
+        Assert.False(runtime.EndInvokeJS(runtime.BeginInvokeCalls[0].AsyncHandle, succeeded: true, ref reader));
+
+        var release = Assert.Single(runtime.BeginInvokeCalls.Skip(1));
+        Assert.Equal("DotNet.disposeJSObjectReferenceById", release.Identifier);
+        Assert.Equal("[7]", release.ArgsJson);
+    }
+
     [Fact]
     public void InvokeAsync_CompletesSuccessfullyBeforeTimeout()
     {

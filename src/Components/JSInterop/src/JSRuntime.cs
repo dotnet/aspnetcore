@@ -23,6 +23,7 @@ public abstract partial class JSRuntime : IJSRuntime, IDisposable
     private readonly ConcurrentDictionary<long, IPendingAsyncCall> _pendingTasks = new();
     private readonly ConcurrentDictionary<long, IDotNetObjectReference> _trackedRefsById = new();
     private readonly ConcurrentDictionary<long, CancellationTokenRegistration> _cancellationRegistrations = new();
+    private readonly ConcurrentDictionary<long, JSCallResultType> _abandonedReferenceCalls = new();
 
     internal readonly ArrayBuilder<byte[]> ByteArraysToBeRevived = new();
 
@@ -157,7 +158,11 @@ public abstract partial class JSRuntime : IJSRuntime, IDisposable
         {
             _cancellationRegistrations[taskId] = cancellationToken.Register(() =>
             {
-                pendingCall.Cancel(cancellationToken);
+                if (AbandonPendingCall(taskId, JSCallResultTypeHelper.FromGeneric<TValue>()))
+                {
+                    pendingCall.Cancel(cancellationToken);
+                }
+
                 CleanupTasksAndRegistrations(taskId);
             });
         }
@@ -193,6 +198,60 @@ public abstract partial class JSRuntime : IJSRuntime, IDisposable
         {
             CleanupTasksAndRegistrations(taskId);
             throw;
+        }
+    }
+
+    private bool AbandonPendingCall(long taskId, JSCallResultType resultType)
+    {
+        // JS caches object and stream references before it responds, so a response that arrives
+        // after cancellation must release the reference. Track the call before removing it so
+        // that EndInvokeJS observes either the pending call or the abandoned call.
+        var returnsReference = resultType is JSCallResultType.JSObjectReference or JSCallResultType.JSStreamReference;
+        if (returnsReference)
+        {
+            _abandonedReferenceCalls[taskId] = resultType;
+        }
+
+        if (_pendingTasks.TryRemove(taskId, out _))
+        {
+            return true;
+        }
+
+        if (returnsReference)
+        {
+            _abandonedReferenceCalls.TryRemove(taskId, out _);
+        }
+
+        return false;
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "IJSObjectReference and IJSStreamReference are deserialized by JSInterop converters.")]
+    private void ReleaseAbandonedReference(JSCallResultType resultType, ref Utf8JsonReader jsonReader)
+    {
+        try
+        {
+            var referenceType = resultType == JSCallResultType.JSStreamReference ? typeof(IJSStreamReference) : typeof(IJSObjectReference);
+            var reference = (IAsyncDisposable?)JsonSerializer.Deserialize(ref jsonReader, JsonSerializerOptions.GetTypeInfo(referenceType));
+            if (reference is not null)
+            {
+                _ = DisposeAbandonedReferenceAsync(reference);
+            }
+        }
+        catch (JsonException)
+        {
+            // The response is ignored because no caller is waiting for it.
+        }
+    }
+
+    private static async Task DisposeAbandonedReferenceAsync(IAsyncDisposable reference)
+    {
+        try
+        {
+            await reference.DisposeAsync();
+        }
+        catch (Exception)
+        {
+            // Releasing an abandoned reference is best effort because no caller can observe the failure.
         }
     }
 
@@ -300,6 +359,11 @@ public abstract partial class JSRuntime : IJSRuntime, IDisposable
         {
             // We should simply return if we can't find an id for the invocation.
             // This likely means that the method that initiated the call defined a timeout and stopped waiting.
+            if (_abandonedReferenceCalls.TryRemove(taskId, out var resultType) && succeeded)
+            {
+                ReleaseAbandonedReference(resultType, ref jsonReader);
+            }
+
             return false;
         }
 
