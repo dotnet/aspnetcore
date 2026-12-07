@@ -23,6 +23,12 @@ public class Startup
         });
     }
 
+    public static void Main(string[] args)
+    {
+        using var host = CreateHostBuilder(args).Build();
+        host.Run();
+    }
+
     public static IHostBuilder CreateHostBuilder(string[] args) =>
         new HostBuilder()
             .ConfigureWebHost(webHostBuilder =>

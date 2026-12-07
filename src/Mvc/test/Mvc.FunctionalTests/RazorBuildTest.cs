@@ -42,27 +42,27 @@ public class RazorBuildTest : LoggedTest
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("Hello from buildtime-compiled rzc view!", responseBody.Trim());
-        [Fact]
-        public async Task BuildTimeCompilation_WithFallbackPage_Works()
-        {
-            var response = await Client.GetAsync("Fallback");
-
-            await response.AssertStatusCodeAsync(HttpStatusCode.OK);
-            var responseBody = await response.Content.ReadAsStringAsync();
-            Assert.Equal("Hello from fallback page!", responseBody.Trim());
-        }
-
-        [Theory]
-        [InlineData("/Rzc/Page", "Hello from build-time compiled page!")]
-        [InlineData("/Rzc/View", "Hello from build-time compiled view!")]
-        public async Task LocalRazorFiles_AreCompiledAtBuildTime(string path, string expected)
-        {
-            var response = await Client.GetAsync(path);
-
-            await response.AssertStatusCodeAsync(HttpStatusCode.OK);
-            var responseBody = await response.Content.ReadAsStringAsync();
-            Assert.Equal(expected, responseBody.Trim());
-        }
     }
 
+    [Fact]
+    public async Task BuildTimeCompilation_WithFallbackPage_Works()
+    {
+        var response = await Client.GetAsync("Fallback");
+
+        await response.AssertStatusCodeAsync(HttpStatusCode.OK);
+        var responseBody = await response.Content.ReadAsStringAsync();
+        Assert.Equal("Hello from fallback page!", responseBody.Trim());
+    }
+
+    [Theory]
+    [InlineData("/Rzc/Page", "Hello from build-time compiled page!")]
+    [InlineData("/Rzc/View", "Hello from build-time compiled view!")]
+    public async Task LocalRazorFiles_AreCompiledAtBuildTime(string path, string expected)
+    {
+        var response = await Client.GetAsync(path);
+
+        await response.AssertStatusCodeAsync(HttpStatusCode.OK);
+        var responseBody = await response.Content.ReadAsStringAsync();
+        Assert.Equal(expected, responseBody.Trim());
+    }
 }
