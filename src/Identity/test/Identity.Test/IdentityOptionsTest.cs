@@ -1011,7 +1011,36 @@ public class IdentityOptionsTest
         Assert.Equal("/shared", twoFactor.Cookie.Path);
         Assert.Equal("/shared", passkey.Cookie.Path);
     }
+    [Fact]
+    public void PasskeyCookiePreservesConfigureAllAndPostConfigureAllOrderAfterIdentity()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAuthentication().AddTwoFactorUserIdCookie();
+        services.ConfigureAll<CookieAuthenticationOptions>(options =>
+        {
+            options.Cookie.Path = "/shared/";
+        });
+        services.PostConfigureAll<CookieAuthenticationOptions>(options =>
+        {
+            options.ExpireTimeSpan = TimeSpan.FromMinutes(5);
+        });
+        services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.TwoFactorUserIdScheme, options =>
+        {
+            options.Cookie.Path = options.Cookie.Path!.TrimEnd('/');
+            options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
+        });
 
+        using var provider = services.BuildServiceProvider();
+        var monitor = provider.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>();
+        var twoFactor = monitor.Get(IdentityConstants.TwoFactorUserIdScheme);
+        var passkey = monitor.Get(IdentityConstants.PasskeyScheme);
+
+        Assert.Equal("/shared", twoFactor.Cookie.Path);
+        Assert.Equal("/shared", passkey.Cookie.Path);
+        Assert.Equal(TimeSpan.FromMinutes(30), twoFactor.ExpireTimeSpan);
+        Assert.Equal(TimeSpan.FromMinutes(30), passkey.ExpireTimeSpan);
+    }
     [Fact]
     public async Task PasskeyCookiePreservesRootScopingForExplicitlyEmptyCookiePath()
     {

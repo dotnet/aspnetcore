@@ -187,7 +187,10 @@ public static class IdentityCookieAuthenticationBuilderExtensions
         {
             builder.Services.Add(passkeyConfigureDescriptor);
         }
-
+        // Re-apply named TwoFactorUserIdScheme PostConfigure callbacks after any PostConfigureAll registered
+        // before them, so that PostConfigureAll does not overwrite named TwoFactorUserIdScheme settings on PasskeyScheme.
+        builder.Services.AddSingleton<IPostConfigureOptions<CookieAuthenticationOptions>>(
+            services => new PasskeyCookiePostConfigureOptions(services));
         return new OptionsBuilder<CookieAuthenticationOptions>(builder.Services, IdentityConstants.PasskeyScheme);
     }
 
@@ -200,6 +203,16 @@ public static class IdentityCookieAuthenticationBuilderExtensions
         var name = IdentityConstants.TwoFactorUserIdScheme;
         var options = new CookieAuthenticationOptions();
         var seenPasskeyConfigure = false;
+        var hasNamedTwoFactorPostConfigure = false;
+        foreach (var postConfigure in services.GetServices<IPostConfigureOptions<CookieAuthenticationOptions>>())
+        {
+            if (postConfigure is PostConfigureOptions<CookieAuthenticationOptions> { Name: var postName } &&
+                postName == name)
+            {
+                hasNamedTwoFactorPostConfigure = true;
+                break;
+            }
+        }
         foreach (var configure in services.GetServices<IConfigureOptions<CookieAuthenticationOptions>>())
         {
             if (ReferenceEquals(configure, passkeyConfigure))
@@ -210,7 +223,11 @@ public static class IdentityCookieAuthenticationBuilderExtensions
 
             if (configure is IConfigureNamedOptions<CookieAuthenticationOptions> named)
             {
-                if (seenPasskeyConfigure && configure is ConfigureNamedOptions<CookieAuthenticationOptions> { Name: null })
+                // Skip ConfigureAll callbacks registered after passkey inheritance unless a named two-factor
+                // PostConfigure depends on them (in which case they must run before the PostConfigure).
+                if (seenPasskeyConfigure &&
+                    !hasNamedTwoFactorPostConfigure &&
+                    configure is ConfigureNamedOptions<CookieAuthenticationOptions> { Name: null })
                 {
                     continue;
                 }
@@ -229,7 +246,31 @@ public static class IdentityCookieAuthenticationBuilderExtensions
         }
         return options;
     }
+    private sealed class PasskeyCookiePostConfigureOptions(IServiceProvider services) : IPostConfigureOptions<CookieAuthenticationOptions>
+    {
+        public void PostConfigure(string? name, CookieAuthenticationOptions options)
+        {
+            if (name != IdentityConstants.PasskeyScheme)
+            {
+                return;
+            }
 
+            var twoFactorName = IdentityConstants.TwoFactorUserIdScheme;
+            foreach (var postConfigure in services.GetServices<IPostConfigureOptions<CookieAuthenticationOptions>>())
+            {
+                if (ReferenceEquals(postConfigure, this))
+                {
+                    continue;
+                }
+
+                if (postConfigure is PostConfigureOptions<CookieAuthenticationOptions> configured &&
+                    configured.Name == twoFactorName)
+                {
+                    postConfigure.PostConfigure(twoFactorName, options);
+                }
+            }
+        }
+    }
     private sealed class PasskeyCookieConfigureOptions(IServiceProvider services) : IConfigureNamedOptions<CookieAuthenticationOptions>
     {
         public void Configure(string? name, CookieAuthenticationOptions options)
