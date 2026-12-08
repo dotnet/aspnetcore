@@ -32,10 +32,19 @@ function disableNavigationPrompt(id: string) {
   }
 }
 
-export function clearNavigationPrompts(rendererName: string) {
+export function getNavigationPromptIds(rendererName: string): string[] {
+  const ids: string[] = [];
   for (const [id, registeredRendererName] of registeredLocks) {
     if (registeredRendererName === rendererName) {
-      disableNavigationPrompt(id);
+      ids.push(id);
     }
+  }
+
+  return ids;
+}
+
+export function clearNavigationPrompts(ids: string[]) {
+  for (const id of ids) {
+    disableNavigationPrompt(id);
   }
 }
