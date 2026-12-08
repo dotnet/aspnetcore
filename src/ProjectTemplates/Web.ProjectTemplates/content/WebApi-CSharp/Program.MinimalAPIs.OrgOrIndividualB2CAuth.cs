@@ -62,7 +62,11 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 #endif
 
+#if (OrganizationalAuth)
 var scopeRequiredByApi = app.Configuration["AzureAd:Scopes"] ?? "";
+#elif (IndividualB2CAuth)
+var scopeRequiredByApi = app.Configuration["AzureAdB2C:Scopes"] ?? "";
+#endif
 var summaries = new[]
 {
     "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
