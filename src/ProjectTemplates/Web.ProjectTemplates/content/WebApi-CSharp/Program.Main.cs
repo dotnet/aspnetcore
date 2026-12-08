@@ -91,8 +91,10 @@ public class Program
         app.UseAuthorization();
 
         #if (UsingMinimalAPIs)
-        #if (OrganizationalAuth || IndividualB2CAuth)
+        #if (OrganizationalAuth)
         var scopeRequiredByApi = app.Configuration["AzureAd:Scopes"] ?? "";
+        #elif (IndividualB2CAuth)
+        var scopeRequiredByApi = app.Configuration["AzureAdB2C:Scopes"] ?? "";
         #endif
         var summaries = new[]
         {
