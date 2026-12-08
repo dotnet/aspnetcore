@@ -1,7 +1,9 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Globalization;
 using BlazorE2E.Scenarios;
+using BlazorE2E.Scenarios.Globalization;
 using BlazorE2E.Shared;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.FileProviders;
@@ -18,6 +20,12 @@ public class Program
     public static void Main(string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
+
+        // Tests choose the culture of the app's .NET code. Each culture runs in its own app process.
+        if (builder.Configuration[GlobalizationBindCases.CultureConfigurationKey] is { Length: > 0 } culture)
+        {
+            CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo(culture);
+        }
 
         var app = builder.Build();
 

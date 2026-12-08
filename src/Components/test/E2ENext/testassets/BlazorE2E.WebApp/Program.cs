@@ -1,7 +1,9 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Globalization;
 using BlazorE2E.Scenarios;
+using BlazorE2E.Scenarios.Globalization;
 using BlazorE2E.Scenarios.MixedRenderModes;
 using BlazorE2E.Scenarios.Redirections;
 using BlazorE2E.Scenarios.Streaming;
@@ -18,6 +20,12 @@ builder.Services.AddSingleton(renderMode);
 
 builder.Services.AddSingleton(new ExternalNavigationTarget(
     builder.Configuration[ExternalNavigationTarget.ConfigurationKey] is { } externalNavigationTargetUri ? new Uri(externalNavigationTargetUri) : null));
+
+// Tests choose the culture of the app's .NET code. Each culture runs in its own app process.
+if (builder.Configuration[GlobalizationBindCases.CultureConfigurationKey] is { Length: > 0 } culture)
+{
+    CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo(culture);
+}
 
 // Tests replace it to control the streaming scenarios.
 builder.Services.AddScoped<IStreamingControl, StreamingControl>();
