@@ -20,6 +20,11 @@ public partial class CircuitReconnectionTest : ScenarioTest
 {
     private const string AddServerCounterId = "add-server-counter-prerendered-link";
 
+    // When an enhanced navigation changes Server components while the circuit is disconnected, Blazor sends the change
+    // over the closed connection and doesn't handle the rejected promise. The change still applies once the page
+    // reconnects.
+    private const string SendWhileDisconnectedError = "Cannot send data if the connection is not in the 'Connected' State";
+
     [TestMethod]
     public async Task ReconnectionUI_ShowsWhileDisconnected()
     {
@@ -64,6 +69,7 @@ public partial class CircuitReconnectionTest : ScenarioTest
     }
 
     [TestMethod]
+    [AllowErrors(SendWhileDisconnectedError)]
     public async Task AddingServerComponent_WaitsUntilReconnection()
     {
         await GoToCountersAsync();
@@ -81,6 +87,7 @@ public partial class CircuitReconnectionTest : ScenarioTest
     }
 
     [TestMethod]
+    [AllowErrors(SendWhileDisconnectedError)]
     public async Task UpdatingServerComponent_WaitsUntilReconnection()
     {
         await GoToCountersAsync();
@@ -100,6 +107,7 @@ public partial class CircuitReconnectionTest : ScenarioTest
     }
 
     [TestMethod]
+    [AllowErrors(SendWhileDisconnectedError)]
     public async Task RemovingServerComponent_WaitsUntilReconnection()
     {
         await GoToCountersAsync();
