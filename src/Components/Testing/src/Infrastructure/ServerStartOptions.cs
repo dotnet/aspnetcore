@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Linq;
 using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
@@ -12,11 +13,22 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// </summary>
 public class ServerStartOptions
 {
+    private const int DefaultReadinessTimeoutMs = 60_000;
+
     /// <summary>
     /// Additional environment variables to pass to the app process.
     /// Applied on top of manifest-defined variables (overrides them).
     /// </summary>
     public Dictionary<string, string> EnvironmentVariables { get; } = new();
+
+    /// <summary>
+    /// Configuration values for the app, by configuration key (for example <c>Section:Key</c>).
+    /// </summary>
+    /// <remarks>
+    /// The app reads them through its environment variables configuration source, so they override the values in the
+    /// app's <c>appsettings.json</c> files.
+    /// </remarks>
+    public Dictionary<string, string> Configuration { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// <see cref="AppContext"/> switches to set in the app process before its entry point runs.
@@ -74,7 +86,7 @@ public class ServerStartOptions
     /// Readiness timeout in milliseconds. Default 60s covers WASM apps
     /// that need to download the .NET runtime on first load.
     /// </summary>
-    public int ReadinessTimeoutMs { get; set; } = 60_000;
+    public int ReadinessTimeoutMs { get; set; } = DefaultReadinessTimeoutMs;
 
     internal string? ServiceOverrideTypeName { get; private set; }
 
@@ -100,4 +112,73 @@ public class ServerStartOptions
     /// <typeparam name="T">The type containing the static override method.</typeparam>
     /// <param name="methodName">The name of the static method.</param>
     public void ConfigureServices<T>(string methodName) => ConfigureServices(typeof(T), methodName);
+
+    internal bool IsEmpty
+        => EnvironmentVariables.Count == 0 && Configuration.Count == 0 && AppContextSwitches.Count == 0 &&
+            ServerLogLevels.Count == 0 && !Dedicated && ServiceOverrideTypeName is null &&
+            ReadinessTimeoutMs == DefaultReadinessTimeoutMs;
+
+    // Copies the options that other sets, replacing values with the same key.
+    internal void Override(ServerStartOptions other)
+    {
+        foreach (var (key, value) in other.EnvironmentVariables)
+        {
+            EnvironmentVariables[key] = value;
+        }
+
+        foreach (var (key, value) in other.Configuration)
+        {
+            Configuration[key] = value;
+        }
+
+        foreach (var (name, isEnabled) in other.AppContextSwitches)
+        {
+            AppContextSwitches[name] = isEnabled;
+        }
+
+        foreach (var (category, level) in other.ServerLogLevels)
+        {
+            ServerLogLevels[category] = level;
+        }
+
+        Dedicated |= other.Dedicated;
+        DedicatedTestSession ??= other.DedicatedTestSession;
+        if (other.ServiceOverrideTypeName is not null)
+        {
+            ServiceOverrideTypeName = other.ServiceOverrideTypeName;
+            ServiceOverrideMethodName = other.ServiceOverrideMethodName;
+        }
+
+        if (other.ReadinessTimeoutMs != DefaultReadinessTimeoutMs)
+        {
+            ReadinessTimeoutMs = other.ReadinessTimeoutMs;
+        }
+    }
+
+    // Identifies each option that is set, to detect an option that two declarations set.
+    internal IEnumerable<string> GetKeys()
+        => EnvironmentVariables.Keys.Select(name => $"environment variable '{name}'")
+            .Concat(Configuration.Keys.Select(key => $"app configuration value '{key}'"))
+            .Concat(AppContextSwitches.Keys.Select(name => $"AppContext switch '{name}'"))
+            .Concat(ServerLogLevels.Keys.Select(category => $"server log level of '{category}'"))
+            .Concat(Dedicated ? ["dedicated app"] : [])
+            .Concat(ServiceOverrideTypeName is not null ? ["service override"] : [])
+            .Concat(ReadinessTimeoutMs != DefaultReadinessTimeoutMs ? ["readiness timeout"] : []);
+
+    /// <inheritdoc/>
+    public override string ToString()
+        => string.Join(", ", EnvironmentVariables
+            .OrderBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(entry => $"environment variable {entry.Key}={entry.Value}")
+            .Concat(Configuration
+                .OrderBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(entry => $"{entry.Key}={entry.Value}"))
+            .Concat(AppContextSwitches
+                .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+                .Select(entry => $"AppContext switch {entry.Key}={(entry.Value ? "true" : "false")}"))
+            .Concat(ServerLogLevels
+                .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+                .Select(entry => $"server log level {entry.Key}={entry.Value}"))
+            .Concat(Dedicated ? ["dedicated app"] : [])
+            .Concat(ServiceOverrideTypeName is not null ? [$"service override {ServiceOverrideMethodName}"] : []));
 }

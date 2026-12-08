@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,63 +38,10 @@ public abstract class ServerFactory : IAsyncDisposable
     ValueTask IAsyncDisposable.DisposeAsync() => DisposeAsyncCore();
 }
 
-/// <summary>
-/// Factory + registry that manages the full E2E test lifecycle:
-/// loads the E2E manifest, runs a YARP reverse proxy on a dynamic port,
-/// and starts app instances on demand through
-/// <see cref="Microsoft.AspNetCore.Components.Testing.Playwright.UITest"/>.
-/// <para>
-/// One instance per test assembly. Owned by the consumer (typically a static field
-/// populated from an <c>[AssemblyInitialize]</c> method and disposed from
-/// <c>[AssemblyCleanup]</c>).
-/// </para>
-/// </summary>
-/// <typeparam name="TTestAssembly">
-/// A marker type defined in the test project (e.g., <c>public class E2ETestAssembly;</c>).
-/// Used to locate the test assembly, which determines the manifest filename
-/// and the assembly path for <c>DOTNET_STARTUP_HOOKS</c> and <c>ASPNETCORE_HOSTINGSTARTUPASSEMBLIES</c>.
-/// </typeparam>
-/// <remarks>
-/// <para>
-/// Tests derive from <see cref="Microsoft.AspNetCore.Components.Testing.Playwright.UITest"/>
-/// and use its server-start helper. Starting the same app with the same options is idempotent.
-/// </para>
-/// <para>
-/// Usage:
-/// <code>
-/// public class E2ETestAssembly;
-///
-/// public static class TestRoot
-/// {
-///     public static ServerFactory&lt;E2ETestAssembly&gt; Servers { get; private set; } = null!;
-///
-///     [AssemblyInitialize]
-///     public static async Task Init(TestContext _)
-///     {
-///         Servers = new ServerFactory&lt;E2ETestAssembly&gt;();
-///         await Servers.InitializeAsync();
-///     }
-///
-///     [AssemblyCleanup]
-///     public static Task Cleanup() =&gt; Servers.DisposeAsync().AsTask();
-/// }
-///
-/// [UITest]
-/// public partial class MyTests : Microsoft.AspNetCore.Components.Testing.Playwright.PageTest
-/// {
-///     private ServerInstance _server = null!;
-///
-///     protected override async Task InitializeCoreAsync()
-///     {
-///         await base.InitializeCoreAsync();
-///         _server = await StartServerAsync&lt;App&gt;(TestRoot.Servers);
-///     }
-/// }
-/// </code>
-/// </para>
-/// </remarks>
-public sealed class ServerFactory<TTestAssembly> : ServerFactory where TTestAssembly : class
+// Starts the apps of one test assembly, from its manifest, behind a proxy that routes each browser context to its app.
+internal sealed class TestAssemblyServerFactory : ServerFactory
 {
+    private readonly Assembly _testAssembly;
     private WebApplication? _proxyApp;
     private InMemoryConfigProvider? _configProvider;
     private readonly ConcurrentDictionary<string, ServerInstance> _instances = new();
@@ -102,18 +50,18 @@ public sealed class ServerFactory<TTestAssembly> : ServerFactory where TTestAsse
     private string _testAssemblyLocation = "";
     private string _testAssemblyName = "";
 
+    public TestAssemblyServerFactory(Assembly testAssembly)
+    {
+        _testAssembly = testAssembly;
+    }
+
     internal E2EManifest Manifest { get; private set; } = default!;
 
-    /// <summary>
-    /// Base URL of the YARP reverse proxy (e.g., <c>http://localhost:12345</c>).
-    /// </summary>
     public string ProxyUrl { get; private set; } = "";
 
-    /// <inheritdoc/>
     public async ValueTask InitializeAsync()
     {
-        // Resolve test assembly info via the TTestAssembly marker type
-        var assembly = typeof(TTestAssembly).Assembly;
+        var assembly = _testAssembly;
         _testAssemblyName = assembly.GetName().Name!;
         _testAssemblyLocation = assembly.Location;
 
@@ -269,7 +217,6 @@ public sealed class ServerFactory<TTestAssembly> : ServerFactory where TTestAsse
         }
     }
 
-    /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
         // Dispose all running instances
@@ -350,5 +297,98 @@ public sealed class ServerFactory<TTestAssembly> : ServerFactory where TTestAsse
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         listener.Stop();
         return port;
+    }
+}
+
+/// <summary>
+/// Factory + registry that manages the full E2E test lifecycle:
+/// loads the E2E manifest, runs a YARP reverse proxy on a dynamic port,
+/// and starts app instances on demand through
+/// <see cref="Microsoft.AspNetCore.Components.Testing.Playwright.UITest"/>.
+/// </summary>
+/// <typeparam name="TTestAssembly">
+/// A type defined in the test project. Used to locate the test assembly, which determines the manifest filename
+/// and the assembly path for <c>DOTNET_STARTUP_HOOKS</c> and <c>ASPNETCORE_HOSTINGSTARTUPASSEMBLIES</c>.
+/// </typeparam>
+/// <remarks>
+/// <para>
+/// Tests usually don't need a factory of their own: <see cref="Microsoft.AspNetCore.Components.Testing.Playwright.PageTest{TApp}"/>,
+/// <see cref="Microsoft.AspNetCore.Components.Testing.Playwright.ContextTest{TApp}"/>, and the overloads of
+/// <c>UITest.StartServerAsync</c> without a factory use one that the test assembly shares, which starts with the first
+/// app and stops when the test process exits. Create a factory to control its lifetime, for example from
+/// <c>[AssemblyInitialize]</c> and <c>[AssemblyCleanup]</c>, and pass it to <c>UITest.StartServerAsync</c>.
+/// Starting the same app with the same options is idempotent.
+/// </para>
+/// <code>
+/// public static class TestRoot
+/// {
+///     public static ServerFactory&lt;MyTests&gt; Servers { get; private set; } = null!;
+///
+///     [AssemblyInitialize]
+///     public static async Task Init(TestContext _)
+///     {
+///         Servers = new ServerFactory&lt;MyTests&gt;();
+///         await Servers.InitializeAsync();
+///     }
+///
+///     [AssemblyCleanup]
+///     public static Task Cleanup() =&gt; Servers.DisposeAsync().AsTask();
+/// }
+/// </code>
+/// </remarks>
+public sealed class ServerFactory<TTestAssembly> : ServerFactory where TTestAssembly : class
+{
+    private readonly TestAssemblyServerFactory _factory = new(typeof(TTestAssembly).Assembly);
+
+    /// <summary>
+    /// Base URL of the YARP reverse proxy (e.g., <c>http://localhost:12345</c>).
+    /// </summary>
+    public string ProxyUrl => _factory.ProxyUrl;
+
+    /// <summary>
+    /// Loads the test assembly's manifest and starts the proxy.
+    /// </summary>
+    public ValueTask InitializeAsync() => _factory.InitializeAsync();
+
+    /// <summary>
+    /// Stops the apps that the factory started, and the proxy.
+    /// </summary>
+    public ValueTask DisposeAsync() => _factory.DisposeAsync();
+
+    internal override Task<ServerInstance> StartServerAsync(
+        string appName,
+        Action<ServerStartOptions>? configure,
+        ITestArtifactManager? artifactManager)
+        => _factory.StartServerAsync(appName, configure, artifactManager);
+
+    internal override ValueTask DisposeAsyncCore() => DisposeAsync();
+}
+
+// The factory that each test assembly shares when tests don't pass one of their own. It starts with the first app that
+// a test starts, and stops when the test process exits; apps also stop when they see that the test process has exited.
+internal static class DefaultServerFactories
+{
+    private static readonly ConcurrentDictionary<Assembly, Lazy<Task<TestAssemblyServerFactory>>> s_factories = new();
+
+    internal static Task<TestAssemblyServerFactory> GetAsync(Assembly testAssembly)
+        => s_factories.GetOrAdd(testAssembly, assembly => new(() => CreateAsync(assembly))).Value;
+
+    private static async Task<TestAssemblyServerFactory> CreateAsync(Assembly testAssembly)
+    {
+        var factory = new TestAssemblyServerFactory(testAssembly);
+        await factory.InitializeAsync().ConfigureAwait(false);
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            try
+            {
+                factory.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(10));
+            }
+            catch
+            {
+                // Best effort while the process exits.
+            }
+        };
+
+        return factory;
     }
 }

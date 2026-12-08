@@ -43,9 +43,11 @@ Tests declare what they need instead of listing configurations:
 
 ## Options per test
 
-Some tests need more than the run's configuration, such as a configuration value, an AppContext switch, or a `Blazor.start` option. Tests declare these options with attributes (all derive from `TestOptionAttribute`):
+`ScenarioTest` derives from Components.Testing's `PageTest<TApp>`, which starts the test's app, creates its browser context and page, and exposes them as `App`, `Context` and `Page`. The run's `TestConfiguration` chooses the app (`ScenarioTest.StartAppAsync`). The page's base URL is the app, so tests navigate with relative URLs.
 
-- Put the attributes on a test class to apply them to every test in it, or on a test method. Method attributes override class attributes with the same key, and a class or method can't set the same option twice.
+Some tests need more than the run's configuration, such as a configuration value, an AppContext switch, or a `Blazor.start` option. Tests declare these options with the attributes of Components.Testing (all derive from `TestOptionAttribute`):
+
+- Put the attributes on a test method, on a test class to apply them to every test in it, or on the assembly. Method attributes override class attributes with the same key, which override assembly attributes, and one of them can't set the same option twice.
 - For data-driven tests, take the value from a test argument: `[AppContextSwitch(FrameworkSwitches.DisableThrowNavigationException, FromParameter = nameof(disableThrowNavigationException))]`. Each data row then runs with the options it needs.
 
 ### App options
@@ -56,7 +58,7 @@ Each distinct set of app options runs in its own app instance, which every test 
 - `[AppContextSwitch("Switch.Name", true)]` sets an AppContext switch in the app process before the app starts, so it also works for switches that the framework caches the first time it reads them. `FrameworkSwitches` has the names of framework switches.
 - `[ServerLogLevel("Category", LogLevel.Debug)]` makes the app record a log category's entries from that level on for the server log (see [Server log](#server-log)).
 - `[DedicatedApp]` gives the test an app instance of its own, which starts for the test and stops after it (see [Server log](#server-log)). It costs an app start, so use it only for tests that observe the whole app process.
-- For values only known at run time, such as the URL of another app, override `ScenarioTest.ConfigureAppAsync`. `StartAppAsync(new AppOptions())` returns the run's app without options, for example to use as another origin.
+- For values only known at run time, such as the URL of another app, override `ConfigureAppAsync(TestOptions options)` and set `options.App`. `StartAppAsync(new ServerStartOptions())` returns the run's app without options, for example to use as another origin.
 
 The options apply to the app's .NET process, not to WebAssembly code in the browser. `AppOptionsTest` checks that they reach the app.
 
@@ -89,7 +91,7 @@ Each test also records what the app logs while the test runs (`ScenarioTest.Serv
 - To check that something doesn't happen, make the server finish a later operation first, then read the log or call `ServerLog.AssertNoUnexpectedErrorsAsync()`. Reads include everything that the app logged before it handled them.
 - The app records what its logging configuration allows, usually `Information` and above. For debug events, raise a category's level with `[ServerLogLevel]`.
 
-Some outcomes happen outside of any request. For example, when a task faults and nothing observes its exception, the runtime reports the exception when it finalizes the task, and the server log records it as an error. To test them, give the test an app of its own with `[DedicatedApp]`: everything that the app logs then belongs to the test. Call `Server.CollectGarbageAsync()` to collect the garbage and run the finalizers once the operation under test has finished. The end-of-test check of a dedicated app also collects the garbage first, so its result doesn't depend on when the runtime collects garbage.
+Some outcomes happen outside of any request. For example, when a task faults and nothing observes its exception, the runtime reports the exception when it finalizes the task, and the server log records it as an error. To test them, give the test an app of its own with `[DedicatedApp]`: everything that the app logs then belongs to the test. Call `App.CollectGarbageAsync()` to collect the garbage and run the finalizers once the operation under test has finished. The end-of-test check of a dedicated app also collects the garbage first, so its result doesn't depend on when the runtime collects garbage.
 
 Failed tests keep everything that the app logged since the test started in `{App}-{Id}.server-log.txt`, with the test's own entries marked.
 

@@ -84,27 +84,29 @@ public static class PlaywrightExtensions
     /// <see cref="TracedContext"/> that wraps the context and tracing session.
     /// </summary>
     /// <param name="browser">The Playwright browser to create the context on.</param>
-    /// <param name="server">The server instance to route traffic to.</param>
+    /// <param name="server">The server instance to route traffic to, or <see langword="null"/> for a context without routing.</param>
     /// <param name="artifactDir">The directory to store trace artifacts in.</param>
     /// <param name="artifactManager">Determines whether artifacts are retained and publishes retained files.</param>
     /// <param name="options">Optional browser context options. If <c>null</c>, defaults are used.</param>
     /// <returns>A <see cref="TracedContext"/> wrapping the browser context and tracing session.</returns>
     internal static async Task<TracedContext> NewTracedContextAsync(
         IBrowser browser,
-        ServerInstance server,
+        ServerInstance? server,
         string artifactDir,
         ITestArtifactManager artifactManager,
         BrowserNewContextOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(browser);
-        ArgumentNullException.ThrowIfNull(server);
         ArgumentNullException.ThrowIfNull(artifactDir);
         ArgumentNullException.ThrowIfNull(artifactManager);
 
         options ??= new BrowserNewContextOptions();
-        options = options
-            .WithServerRouting(server)
-            .WithArtifacts(artifactDir);
+        if (server is not null)
+        {
+            options = options.WithServerRouting(server);
+        }
+
+        options = options.WithArtifacts(artifactDir);
 
         var context = await browser.NewContextAsync(options).ConfigureAwait(false);
         var session = await TracingSession.StartAsync(context, artifactDir, s_recordVideo, artifactManager)

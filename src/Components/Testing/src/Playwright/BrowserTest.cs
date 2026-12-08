@@ -110,7 +110,12 @@ public abstract class BrowserTest : PlaywrightTest
         BrowserNewContextOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(server);
+        return await NewTracedContextCoreAsync(server, options).ConfigureAwait(false);
+    }
 
+    // Creates a traced browser context, routed to server when the test has one, and tracks it like NewContext does.
+    internal async Task<IBrowserContext> NewTracedContextCoreAsync(ServerInstance? server, BrowserNewContextOptions? options)
+    {
         var directory = ArtifactManager.CreateArtifactDirectory("browser");
         options = WithTestSession(options ?? new());
         var tracedContext = await Infrastructure.PlaywrightExtensions.NewTracedContextAsync(

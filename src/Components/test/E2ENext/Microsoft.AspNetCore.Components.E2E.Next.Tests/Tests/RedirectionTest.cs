@@ -24,11 +24,11 @@ public partial class RedirectionTest : ScenarioTest
 
     // External redirections need another origin. The run's app without options serves the target page there, reached
     // directly rather than through the proxy, which this app uses.
-    protected override async Task ConfigureAppAsync(AppOptions options)
+    protected override async Task ConfigureAppAsync(TestOptions options)
     {
-        var otherOrigin = await StartAppAsync(new AppOptions());
+        var otherOrigin = await StartAppAsync(new ServerStartOptions());
         _externalNavigationTarget = $"{otherOrigin.AppUrl}/external-navigation-target";
-        options.Configuration[ExternalNavigationTarget.ConfigurationKey] = _externalNavigationTarget;
+        options.App.Configuration[ExternalNavigationTarget.ConfigurationKey] = _externalNavigationTarget;
     }
 
     [TestMethod]
@@ -222,10 +222,10 @@ public partial class RedirectionTest : ScenarioTest
     [DataRow(true)]
     public async Task NavigationException_InAsyncContext_DoesNotBecomeUnobservedTaskException(bool disableThrowNavigationException)
     {
-        await Page.GotoAsync(GetScenarioUrl("redirect/get"));
+        await Page.GotoAsync("redirect/get");
         await Expect(Page.Locator("h1")).ToHaveTextAsync("Scroll to hash");
 
-        await Server.CollectGarbageAsync();
+        await App.CollectGarbageAsync();
         await ServerLog.AssertNoUnexpectedErrorsAsync();
     }
 

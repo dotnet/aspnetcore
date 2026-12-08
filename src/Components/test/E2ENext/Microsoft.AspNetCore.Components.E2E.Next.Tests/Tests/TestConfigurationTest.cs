@@ -33,7 +33,7 @@ public partial class TestConfigurationTest : ScenarioTest
     [TestMethod]
     public async Task AppRendersOnServerOnlyWhenConfigured()
     {
-        await using var blazorScript = await GoToWithBlazorScriptHeldAsync(GetScenarioUrl("/"));
+        await using var blazorScript = await GoToWithBlazorScriptHeldAsync("/");
 
         // Before Blazor starts, only static server-side rendering or prerendering can have rendered the page.
         await Expect(Page.Locator("#e2e-renderer")).ToHaveCountAsync(TestRoot.Configuration.RendersOnServer ? 1 : 0);

@@ -38,6 +38,9 @@ app.MapGet("/_test/appcontext-switch/{name}", (string name)
 // Reports the host of the request as the app sees it, for tests of the proxy.
 app.MapGet("/_test/request-host", (HttpRequest request) => request.Host.Value);
 
+// Reports a configuration value as the app sees it, for tests of the options that tests declare for their app.
+app.MapGet("/_test/configuration/{key}", (string key, IConfiguration configuration) => configuration[key] ?? "unset");
+
 // Logs a message on request, for tests of the server log. The server log doesn't record the requests under /_test/.
 app.MapGet("/logging/{level}", (LogLevel level, string message, ILogger<App> logger) =>
 {

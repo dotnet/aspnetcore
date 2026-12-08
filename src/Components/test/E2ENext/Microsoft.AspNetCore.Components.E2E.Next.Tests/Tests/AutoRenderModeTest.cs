@@ -81,7 +81,7 @@ public partial class AutoRenderModeTest : ScenarioTest
         await Page.ReloadAsync();
         await ExpectInteractiveCounterAsync(0, "WebAssembly");
 
-        await Context.PrepareAutoRenderModeVisitAsync(Server, AutoRenderModeVisit.ReturningVisitAfterAppUpdate);
+        await Context.PrepareAutoRenderModeVisitAsync(App, AutoRenderModeVisit.ReturningVisitAfterAppUpdate);
 
         await Page.ReloadAsync();
         await ExpectInteractiveCounterAsync(0, "Server");
@@ -126,7 +126,7 @@ public partial class AutoRenderModeTest : ScenarioTest
     [TestMethod]
     public async Task AutoRenderMode_CanUseBlazorWebAssembly_WhenMultipleAutoComponentsAreAddedAtTheSameTime()
     {
-        await Context.PrepareAutoRenderModeVisitAsync(Server, AutoRenderModeVisit.ReturningVisit);
+        await Context.PrepareAutoRenderModeVisitAsync(App, AutoRenderModeVisit.ReturningVisit);
         await GoToCountersAsync();
         await StartStreamingAsync();
 
@@ -160,7 +160,7 @@ public partial class AutoRenderModeTest : ScenarioTest
     [TestMethod]
     public async Task AutoRenderMode_UsesBlazorServer_WhenOnlyServerComponentsExist_EvenAfterWebAssemblyResourcesLoad()
     {
-        await Context.PrepareAutoRenderModeVisitAsync(Server, AutoRenderModeVisit.ReturningVisit);
+        await Context.PrepareAutoRenderModeVisitAsync(App, AutoRenderModeVisit.ReturningVisit);
         await GoToCountersAsync();
 
         await ClickAsync(AddServerPrerenderedId);
@@ -222,7 +222,7 @@ public partial class AutoRenderModeTest : ScenarioTest
     }
     private async Task GoToCountersAsync()
     {
-        await Page.GotoAsync(GetScenarioUrl("/mixed-render-modes/streaming-interactivity"));
+        await Page.GotoAsync("/mixed-render-modes/streaming-interactivity");
         await Expect(Page.Locator("#status")).ToHaveTextAsync("Not streaming");
     }
 

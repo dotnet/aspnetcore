@@ -218,6 +218,11 @@ public class ServerInstance : IAsyncDisposable
             sb.Append('|').Append(kvp.Key).Append('=').Append(kvp.Value);
         }
 
+        foreach (var (key, value) in GetConfigurationVariables(options).OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            sb.Append('|').Append(key).Append('=').Append(value);
+        }
+
         if (options.AppContextSwitches.Count > 0)
         {
             sb.Append('|').Append(AppContextSwitchesVariable).Append('=').Append(FormatAppContextSwitches(options.AppContextSwitches));
@@ -242,6 +247,10 @@ public class ServerInstance : IAsyncDisposable
         => options.ServerLogLevels.Select(entry => new KeyValuePair<string, string>(
             $"Logging__{ServerLogProvider.Alias}__LogLevel__{entry.Key}",
             entry.Value.ToString()));
+
+    // ServerStartOptions.Configuration as environment variables, which the app's default configuration reads.
+    internal static IEnumerable<KeyValuePair<string, string>> GetConfigurationVariables(ServerStartOptions options)
+        => options.Configuration.Select(entry => new KeyValuePair<string, string>(entry.Key.Replace(":", "__"), entry.Value));
 
     // The startup hook that StartupHookGenerator emits reads this variable, so the format is shared with it:
     // 'name=true;name=false', sorted by name.
@@ -335,6 +344,11 @@ public class ServerInstance : IAsyncDisposable
         }
 
         foreach (var (key, value) in options.EnvironmentVariables)
+        {
+            environment[key] = value;
+        }
+
+        foreach (var (key, value) in GetConfigurationVariables(options))
         {
             environment[key] = value;
         }

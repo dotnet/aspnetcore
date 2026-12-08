@@ -19,25 +19,25 @@ public partial class AppOptionsTest : ScenarioTest
     private const string ComputedValueKey = "AppOptionsTest:ComputedValue";
     private const string TestSwitch = "BlazorE2E.AppOptionsTest.Switch";
 
-    protected override Task ConfigureAppAsync(AppOptions options)
+    protected override Task ConfigureAppAsync(TestOptions options)
     {
-        options.Configuration[ComputedValueKey] = "computed";
+        options.App.Configuration[ComputedValueKey] = "computed";
         return Task.CompletedTask;
     }
 
     [TestMethod]
     public async Task ClassAndComputedOptionsApplyToEveryTest()
     {
-        Assert.AreEqual("from class", await GetConfigurationAsync(Server, ClassValueKey));
-        Assert.AreEqual("computed", await GetConfigurationAsync(Server, ComputedValueKey));
-        Assert.AreEqual("unset", await GetAppContextSwitchAsync(Server, TestSwitch));
+        Assert.AreEqual("from class", await GetConfigurationAsync(App, ClassValueKey));
+        Assert.AreEqual("computed", await GetConfigurationAsync(App, ComputedValueKey));
+        Assert.AreEqual("unset", await GetAppContextSwitchAsync(App, TestSwitch));
     }
 
     [TestMethod]
     [AppConfiguration(ClassValueKey, "from method")]
     public async Task MethodOptionsOverrideClassOptions()
     {
-        Assert.AreEqual("from method", await GetConfigurationAsync(Server, ClassValueKey));
+        Assert.AreEqual("from method", await GetConfigurationAsync(App, ClassValueKey));
     }
 
     [TestMethod]
@@ -46,17 +46,17 @@ public partial class AppOptionsTest : ScenarioTest
     [AppContextSwitch(TestSwitch, FromParameter = nameof(isEnabled))]
     public async Task OptionsCanComeFromTestArguments(bool isEnabled)
     {
-        Assert.AreEqual(isEnabled ? "true" : "false", await GetAppContextSwitchAsync(Server, TestSwitch));
+        Assert.AreEqual(isEnabled ? "true" : "false", await GetAppContextSwitchAsync(App, TestSwitch));
     }
 
     [TestMethod]
     [AppContextSwitch(TestSwitch, true)]
     public async Task TestsWithDifferentOptionsUseDifferentApps()
     {
-        var appWithoutOptions = await StartAppAsync(new AppOptions());
+        var appWithoutOptions = await StartAppAsync(new ServerStartOptions());
 
-        Assert.AreNotEqual(appWithoutOptions.Id, Server.Id);
-        Assert.AreEqual("true", await GetAppContextSwitchAsync(Server, TestSwitch));
+        Assert.AreNotEqual(appWithoutOptions.Id, App.Id);
+        Assert.AreEqual("true", await GetAppContextSwitchAsync(App, TestSwitch));
         Assert.AreEqual("unset", await GetAppContextSwitchAsync(appWithoutOptions, TestSwitch));
     }
 

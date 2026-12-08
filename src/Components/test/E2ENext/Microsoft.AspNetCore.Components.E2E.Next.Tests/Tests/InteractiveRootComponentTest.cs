@@ -105,7 +105,7 @@ public partial class InteractiveRootComponentTest : ScenarioTest
 
     private async Task GoToCountersAsync()
     {
-        await Page.GotoAsync(GetScenarioUrl("/mixed-render-modes/streaming-interactivity"));
+        await Page.GotoAsync("/mixed-render-modes/streaming-interactivity");
         await Expect(Page.Locator("#status")).ToHaveTextAsync("Not streaming");
     }
 

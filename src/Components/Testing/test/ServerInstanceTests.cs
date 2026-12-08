@@ -233,6 +233,24 @@ public class ServerInstanceTests
         Assert.Equal("A.Switch=true;B.Switch=false", environment["E2E_APPCONTEXT_SWITCHES"]);
     }
 
+    [Fact]
+    public void Configuration_IsPassedAsEnvironmentVariablesAndIsPartOfTheKey()
+    {
+        var options = new ServerStartOptions();
+        options.Configuration["Features:NewCheckout"] = "true";
+
+        var environment = ServerInstance.BuildProcessEnvironment(
+            new E2EAppEntry(),
+            options,
+            "http://localhost:5006",
+            "C:/tests/TestAssembly.dll",
+            "TestAssembly",
+            "http://localhost:6006/_ready/token");
+
+        Assert.Equal("true", environment["Features__NewCheckout"]);
+        Assert.NotEqual(ServerInstance.ComputeKey("App", new ServerStartOptions()), ServerInstance.ComputeKey("App", options));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("A;B")]

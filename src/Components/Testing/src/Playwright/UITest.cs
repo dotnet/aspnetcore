@@ -103,11 +103,47 @@ public abstract class UITest : IAsyncDisposable
     /// <param name="factory">The assembly-scoped server factory.</param>
     /// <param name="configure">Optional server-start configuration.</param>
     /// <returns>The running server instance.</returns>
-    protected async Task<ServerInstance> StartServerAsync<TApp>(
+    protected Task<ServerInstance> StartServerAsync<TApp>(
         ServerFactory factory,
         Action<ServerStartOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(factory);
+        return StartServerCoreAsync<TApp>(factory, configure);
+    }
+
+    /// <summary>
+    /// Starts an application server with the server factory that the test assembly shares, and automatically captures
+    /// its output when startup or the test fails.
+    /// </summary>
+    /// <remarks>
+    /// Tests with the same options share an instance, unless the options ask for one that is dedicated to the test
+    /// (<see cref="ServerStartOptions.Dedicated"/>), which stops when the test ends. The shared factory starts with the
+    /// first app and stops when the test process exits.
+    /// </remarks>
+    /// <typeparam name="TApp">Any public type from the application assembly.</typeparam>
+    /// <param name="configure">Optional server-start configuration.</param>
+    /// <returns>The running server instance.</returns>
+    protected Task<ServerInstance> StartServerAsync<TApp>(Action<ServerStartOptions>? configure = null)
+        => StartServerCoreAsync<TApp>(factory: null, configure);
+
+    /// <summary>
+    /// Starts an application server with <paramref name="options"/> and the server factory that the test assembly
+    /// shares, and automatically captures its output when startup or the test fails.
+    /// </summary>
+    /// <typeparam name="TApp">Any public type from the application assembly.</typeparam>
+    /// <param name="options">The options to start the app with.</param>
+    /// <returns>The running server instance.</returns>
+    protected Task<ServerInstance> StartServerAsync<TApp>(ServerStartOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return StartServerCoreAsync<TApp>(factory: null, target => target.Override(options));
+    }
+
+    private async Task<ServerInstance> StartServerCoreAsync<TApp>(
+        ServerFactory? factory,
+        Action<ServerStartOptions>? configure)
+    {
+        factory ??= await DefaultServerFactories.GetAsync(GetType().Assembly).ConfigureAwait(false);
 
         var appName = typeof(TApp).Assembly.GetName().Name
             ?? throw new InvalidOperationException(
@@ -142,7 +178,7 @@ public abstract class UITest : IAsyncDisposable
     /// Gets what <paramref name="server"/> logged while the test ran.
     /// </summary>
     /// <remarks>
-    /// The log starts when the test starts the app with <see cref="StartServerAsync{TApp}"/>, or gets the instance that
+    /// The log starts when the test starts the app with <c>StartServerAsync</c>, or gets the instance that
     /// already runs. The test fails if the app logs an error for the test's requests that the test doesn't expect (see
     /// <see cref="AllowErrorsAttribute"/>).
     /// </remarks>

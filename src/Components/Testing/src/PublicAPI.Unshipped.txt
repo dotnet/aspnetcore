@@ -97,3 +97,62 @@ Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorReadinessExtensions
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorReadinessExtensions.RunAndWaitForBlazorNavigationAsync(this Microsoft.Playwright.IPage! page, System.Func<System.Threading.Tasks.Task!>! action, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorNavigation!>!
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorReadinessExtensions.WaitForBlazorReadyAsync(this Microsoft.Playwright.IPage! page, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorReadinessExtensions.WaitForInteractiveAsync(this Microsoft.Playwright.ILocator! locator, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions.Configuration.get -> System.Collections.Generic.Dictionary<string!, string!>!
+override Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions.ToString() -> string!
+Microsoft.AspNetCore.Components.Testing.Playwright.AppConfigurationAttribute
+Microsoft.AspNetCore.Components.Testing.Playwright.AppConfigurationAttribute.AppConfigurationAttribute(string! key) -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.AppConfigurationAttribute.AppConfigurationAttribute(string! key, string! value) -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.AppConfigurationAttribute.Key.get -> string!
+override Microsoft.AspNetCore.Components.Testing.Playwright.AppConfigurationAttribute.Apply(Microsoft.AspNetCore.Components.Testing.Playwright.TestOptions! options, Microsoft.AspNetCore.Components.Testing.Playwright.UITestCase! testCase) -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.AppContextSwitchAttribute
+Microsoft.AspNetCore.Components.Testing.Playwright.AppContextSwitchAttribute.AppContextSwitchAttribute(string! switchName) -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.AppContextSwitchAttribute.AppContextSwitchAttribute(string! switchName, bool isEnabled) -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.AppContextSwitchAttribute.SwitchName.get -> string!
+override Microsoft.AspNetCore.Components.Testing.Playwright.AppContextSwitchAttribute.Apply(Microsoft.AspNetCore.Components.Testing.Playwright.TestOptions! options, Microsoft.AspNetCore.Components.Testing.Playwright.UITestCase! testCase) -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.BlazorStartOptionAttribute
+Microsoft.AspNetCore.Components.Testing.Playwright.BlazorStartOptionAttribute.BlazorStartOptionAttribute(string! path) -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.BlazorStartOptionAttribute.BlazorStartOptionAttribute(string! path, bool value) -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.BlazorStartOptionAttribute.BlazorStartOptionAttribute(string! path, int value) -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.BlazorStartOptionAttribute.BlazorStartOptionAttribute(string! path, string! value) -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.BlazorStartOptionAttribute.Path.get -> string!
+override Microsoft.AspNetCore.Components.Testing.Playwright.BlazorStartOptionAttribute.Apply(Microsoft.AspNetCore.Components.Testing.Playwright.TestOptions! options, Microsoft.AspNetCore.Components.Testing.Playwright.UITestCase! testCase) -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.BlazorStartOptions
+Microsoft.AspNetCore.Components.Testing.Playwright.BlazorStartOptions.BlazorStartOptions() -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.BlazorStartOptions.IsEmpty.get -> bool
+Microsoft.AspNetCore.Components.Testing.Playwright.BlazorStartOptions.ToJsonObject() -> System.Text.Json.Nodes.JsonObject!
+Microsoft.AspNetCore.Components.Testing.Playwright.BlazorStartOptions.Values.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.Nodes.JsonNode?>!
+override Microsoft.AspNetCore.Components.Testing.Playwright.BlazorStartOptions.ToString() -> string!
+Microsoft.AspNetCore.Components.Testing.Playwright.ContextTest<TApp>
+Microsoft.AspNetCore.Components.Testing.Playwright.ContextTest<TApp>.App.get -> Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance!
+Microsoft.AspNetCore.Components.Testing.Playwright.ContextTest<TApp>.ContextTest() -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.ContextTest<TApp>.NewAppContextAsync(Microsoft.Playwright.BrowserNewContextOptions? options = null) -> System.Threading.Tasks.Task<Microsoft.Playwright.IBrowserContext!>!
+Microsoft.AspNetCore.Components.Testing.Playwright.ContextTest<TApp>.Options.get -> Microsoft.AspNetCore.Components.Testing.Playwright.TestOptions!
+Microsoft.AspNetCore.Components.Testing.Playwright.ContextTest<TApp>.ServerLog.get -> Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLog!
+virtual Microsoft.AspNetCore.Components.Testing.Playwright.ContextTest<TApp>.ConfigureAppAsync(Microsoft.AspNetCore.Components.Testing.Playwright.TestOptions! options) -> System.Threading.Tasks.Task!
+virtual Microsoft.AspNetCore.Components.Testing.Playwright.ContextTest<TApp>.StartAppAsync(Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions! options) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance!>!
+virtual Microsoft.AspNetCore.Components.Testing.Playwright.ContextTest.ConfigureContextAsync(Microsoft.Playwright.IBrowserContext! context) -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.Playwright.DedicatedAppAttribute
+Microsoft.AspNetCore.Components.Testing.Playwright.DedicatedAppAttribute.DedicatedAppAttribute() -> void
+override Microsoft.AspNetCore.Components.Testing.Playwright.DedicatedAppAttribute.Apply(Microsoft.AspNetCore.Components.Testing.Playwright.TestOptions! options, Microsoft.AspNetCore.Components.Testing.Playwright.UITestCase! testCase) -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.PageTest<TApp>
+Microsoft.AspNetCore.Components.Testing.Playwright.PageTest<TApp>.Page.get -> Microsoft.Playwright.IPage!
+Microsoft.AspNetCore.Components.Testing.Playwright.PageTest<TApp>.PageTest() -> void
+override Microsoft.AspNetCore.Components.Testing.Playwright.PageTest<TApp>.InitializeCoreAsync() -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.Playwright.ServerLogLevelAttribute
+Microsoft.AspNetCore.Components.Testing.Playwright.ServerLogLevelAttribute.Category.get -> string!
+Microsoft.AspNetCore.Components.Testing.Playwright.ServerLogLevelAttribute.Level.get -> Microsoft.Extensions.Logging.LogLevel
+Microsoft.AspNetCore.Components.Testing.Playwright.ServerLogLevelAttribute.ServerLogLevelAttribute(string! category, Microsoft.Extensions.Logging.LogLevel level) -> void
+override Microsoft.AspNetCore.Components.Testing.Playwright.ServerLogLevelAttribute.Apply(Microsoft.AspNetCore.Components.Testing.Playwright.TestOptions! options, Microsoft.AspNetCore.Components.Testing.Playwright.UITestCase! testCase) -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.TestOptionAttribute
+Microsoft.AspNetCore.Components.Testing.Playwright.TestOptionAttribute.FromParameter.get -> string?
+Microsoft.AspNetCore.Components.Testing.Playwright.TestOptionAttribute.FromParameter.set -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.TestOptionAttribute.GetValue(object? value, Microsoft.AspNetCore.Components.Testing.Playwright.UITestCase! testCase, string! description) -> object!
+Microsoft.AspNetCore.Components.Testing.Playwright.TestOptionAttribute.TestOptionAttribute() -> void
+abstract Microsoft.AspNetCore.Components.Testing.Playwright.TestOptionAttribute.Apply(Microsoft.AspNetCore.Components.Testing.Playwright.TestOptions! options, Microsoft.AspNetCore.Components.Testing.Playwright.UITestCase! testCase) -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.TestOptions
+Microsoft.AspNetCore.Components.Testing.Playwright.TestOptions.App.get -> Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions!
+Microsoft.AspNetCore.Components.Testing.Playwright.TestOptions.BlazorStart.get -> Microsoft.AspNetCore.Components.Testing.Playwright.BlazorStartOptions!
+Microsoft.AspNetCore.Components.Testing.Playwright.TestOptions.TestOptions() -> void
+override Microsoft.AspNetCore.Components.Testing.Playwright.TestOptions.ToString() -> string!
+Microsoft.AspNetCore.Components.Testing.Playwright.UITest.StartServerAsync<TApp>(Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions! options) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance!>!
+Microsoft.AspNetCore.Components.Testing.Playwright.UITest.StartServerAsync<TApp>(System.Action<Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions!>? configure = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance!>!

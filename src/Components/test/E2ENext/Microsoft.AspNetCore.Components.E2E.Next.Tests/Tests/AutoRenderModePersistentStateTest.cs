@@ -92,7 +92,7 @@ public partial class AutoRenderModePersistentStateTest : ScenarioTest
 
     private async Task GoToScenarioAsync(AutoRenderModeVisit visit, string relativeUrl)
     {
-        await Context.PrepareAutoRenderModeVisitAsync(Server, visit);
-        await Page.GotoAsync(GetScenarioUrl(relativeUrl));
+        await Context.PrepareAutoRenderModeVisitAsync(App, visit);
+        await Page.GotoAsync(relativeUrl);
     }
 }
