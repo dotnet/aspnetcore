@@ -5,22 +5,37 @@
 @inject IStreamingControl Control
 
 @*
-    A statically rendered page that streams, with a Server counter. Blazor activates interactive components only once
-    the page has loaded, which is when the response ends.
+    A statically rendered page with a Server counter, which starts the circuit. Its link navigates, with enhanced
+    navigation, to the page's streaming state, which adds a second Server counter while the response streams. Blazor
+    activates the new counter only once the response ends, but the circuit keeps handling the first one.
 *@
 
 <h1>Streaming with an interactive counter</h1>
 
-<RenderModeCounter @rendermode="RenderMode.InteractiveServer" IdSuffix="0" IncrementAmount="1" />
+<RenderModeCounter @rendermode="RenderMode.InteractiveServer" IdSuffix="circuit" IncrementAmount="1" />
 
-<p id="status">@(finished ? "Finished" : "Waiting for more...")</p>
+@if (Stream)
+{
+    <RenderModeCounter @rendermode="RenderMode.InteractiveServer" IdSuffix="0" IncrementAmount="1" />
+
+    <p id="status">@(finished ? "Finished" : "Waiting for more...")</p>
+}
+else
+{
+    <a href="streaming/interactive-counter?stream=true">Stream a second counter</a>
+}
 
 @code {
     private bool finished;
 
+    [SupplyParameterFromQuery] public bool Stream { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
-        await Control.WaitForEndAsync();
-        finished = true;
+        if (Stream)
+        {
+            await Control.WaitForEndAsync();
+            finished = true;
+        }
     }
 }
