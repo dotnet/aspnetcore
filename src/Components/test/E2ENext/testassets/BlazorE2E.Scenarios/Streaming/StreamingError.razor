@@ -1,0 +1,17 @@
+@page "/streaming/error"
+@attribute [StreamRendering]
+@inject IStreamingControl Control
+
+<h1>Streaming error</h1>
+
+<p>Please wait...</p>
+
+@code {
+    public const string ExceptionMessage = "This is an exception while streaming";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Control.WaitForErrorAsync();
+        throw new InvalidTimeZoneException(ExceptionMessage);
+    }
+}

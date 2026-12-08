@@ -4,6 +4,7 @@
 using BlazorE2E.Scenarios;
 using BlazorE2E.Scenarios.MixedRenderModes;
 using BlazorE2E.Scenarios.Redirections;
+using BlazorE2E.Scenarios.Streaming;
 using BlazorE2E.Shared;
 using BlazorE2E.WebApp;
 using BlazorE2E.WebApp.Components;
@@ -17,6 +18,9 @@ builder.Services.AddSingleton(renderMode);
 
 builder.Services.AddSingleton(new ExternalNavigationTarget(
     builder.Configuration[ExternalNavigationTarget.ConfigurationKey] is { } externalNavigationTargetUri ? new Uri(externalNavigationTargetUri) : null));
+
+// Tests replace it to control the streaming scenarios.
+builder.Services.AddScoped<IStreamingControl, StreamingControl>();
 
 var razorComponents = builder.Services.AddRazorComponents();
 if (renderMode.UsesServer)

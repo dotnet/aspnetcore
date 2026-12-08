@@ -1,0 +1,36 @@
+@page "/streaming/items"
+@attribute [StreamRendering]
+@inject IStreamingControl Control
+
+@* Streams an item each time the control continues, until it finishes. *@
+
+<h1>Streaming rendering</h1>
+
+<StreamingNav />
+
+<ul>
+    @foreach (var item in items)
+    {
+        <li>@item</li>
+    }
+</ul>
+
+<p id="status">@(finished ? "Finished" : "Waiting for more...")</p>
+
+@code {
+    private readonly List<string> items = new();
+    private bool finished;
+
+    [SupplyParameterFromQuery] public bool Large { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        for (var number = 1; await Control.WaitForNextItemAsync(number); number++)
+        {
+            items.Add(Large ? $"Large item {number} {new string('*', 5000)}" : $"Item {number}");
+            StateHasChanged();
+        }
+
+        finished = true;
+    }
+}
