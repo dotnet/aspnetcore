@@ -1,1 +1,99 @@
 #nullable enable
+Microsoft.AspNetCore.Components.Testing.Infrastructure.AutoRenderModeExtensions
+Microsoft.AspNetCore.Components.Testing.Infrastructure.AutoRenderModeVisit
+Microsoft.AspNetCore.Components.Testing.Infrastructure.AutoRenderModeVisit.FirstVisit = 0 -> Microsoft.AspNetCore.Components.Testing.Infrastructure.AutoRenderModeVisit
+Microsoft.AspNetCore.Components.Testing.Infrastructure.AutoRenderModeVisit.ReturningVisit = 1 -> Microsoft.AspNetCore.Components.Testing.Infrastructure.AutoRenderModeVisit
+Microsoft.AspNetCore.Components.Testing.Infrastructure.AutoRenderModeVisit.ReturningVisitAfterAppUpdate = 2 -> Microsoft.AspNetCore.Components.Testing.Infrastructure.AutoRenderModeVisit
+Microsoft.AspNetCore.Components.Testing.Infrastructure.WebAssemblyDownloadLock
+Microsoft.AspNetCore.Components.Testing.Infrastructure.WebAssemblyDownloadLock.DisposeAsync() -> System.Threading.Tasks.ValueTask
+Microsoft.AspNetCore.Components.Testing.Infrastructure.WebAssemblyDownloadLock.ReleaseAsync() -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.WebAssemblyDownloadLock.WaitForDownloadRequestAsync() -> System.Threading.Tasks.Task!
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.AutoRenderModeExtensions.PrepareAutoRenderModeVisitAsync(this Microsoft.Playwright.IBrowserContext! context, Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance! server, Microsoft.AspNetCore.Components.Testing.Infrastructure.AutoRenderModeVisit visit, string! warmUpRelativeUrl = "/") -> System.Threading.Tasks.Task!
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.AutoRenderModeExtensions.WaitForAutoRenderModeResourcesCachedAsync(this Microsoft.Playwright.IPage! page) -> System.Threading.Tasks.Task!
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.WebAssemblyDownloadLock.CreateAsync(Microsoft.Playwright.IPage! page) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.WebAssemblyDownloadLock!>!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions.AppContextSwitches.get -> System.Collections.Generic.Dictionary<string!, bool>!
+Microsoft.AspNetCore.Components.Testing.Playwright.UITest.SetTestCase(string! testMethodName, object?[]? arguments) -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.UITest.TestCase.get -> Microsoft.AspNetCore.Components.Testing.Playwright.UITestCase!
+Microsoft.AspNetCore.Components.Testing.Playwright.UITestCase
+Microsoft.AspNetCore.Components.Testing.Playwright.UITestCase.Arguments.get -> System.Collections.Generic.IReadOnlyList<object?>!
+Microsoft.AspNetCore.Components.Testing.Playwright.UITestCase.GetArgument<T>(string! parameterName) -> T
+Microsoft.AspNetCore.Components.Testing.Playwright.UITestCase.Method.get -> System.Reflection.MethodInfo!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorStartExtensions
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorStartExtensions.ConfigureBlazorStartAsync(this Microsoft.Playwright.IBrowserContext! context, System.Text.Json.Nodes.JsonObject? options = null, bool startManually = false) -> System.Threading.Tasks.Task!
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorStartExtensions.StartBlazorAsync(this Microsoft.Playwright.IPage! page) -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsole
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsole.AllowErrors(string! text) -> void
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsole.AllowErrors(System.Func<Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleMessage!, bool>! predicate) -> void
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsole.AllowErrors(System.Text.RegularExpressions.Regex! text) -> void
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsole.AssertNoUnexpectedErrorsAsync() -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsole.ClearAsync() -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsole.GetMessagesAsync() -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleMessage!>!>!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsole.WaitForErrorAsync(string! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleMessage!>!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsole.WaitForErrorAsync(System.Text.RegularExpressions.Regex! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleMessage!>!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsole.WaitForMessageAsync(string! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleMessage!>!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsole.WaitForMessageAsync(System.Func<Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleMessage!, bool>! predicate, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleMessage!>!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsole.WaitForMessageAsync(System.Text.RegularExpressions.Regex! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleMessage!>!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleExtensions
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleExtensions.GetBrowserConsole(this Microsoft.Playwright.IBrowserContext! context) -> Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsole!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleLevel
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleLevel.Error = 3 -> Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleLevel
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleLevel.Info = 1 -> Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleLevel
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleLevel.Verbose = 0 -> Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleLevel
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleLevel.Warning = 2 -> Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleLevel
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleMessage
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleMessage.IsUncaughtException.get -> bool
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleMessage.Level.get -> Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleLevel
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleMessage.Location.get -> string?
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleMessage.Page.get -> Microsoft.Playwright.IPage?
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleMessage.Text.get -> string!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleMessage.Type.get -> string!
+override Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsoleMessage.ToString() -> string!
+Microsoft.AspNetCore.Components.Testing.Playwright.ContextTest.BrowserConsole.get -> Microsoft.AspNetCore.Components.Testing.Infrastructure.BrowserConsole!
+Microsoft.AspNetCore.Components.Testing.Playwright.UITest.SetTestMethodOutcome(bool passed) -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.AllowErrorsAttribute
+Microsoft.AspNetCore.Components.Testing.Playwright.AllowErrorsAttribute.AllowErrorsAttribute() -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.AllowErrorsAttribute.AllowErrorsAttribute(string! text) -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.AllowErrorsAttribute.Text.get -> string?
+Microsoft.AspNetCore.Components.Testing.Playwright.UITest.GetServerLog(Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance! server, Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogScope scope = Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogScope.Test) -> Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLog!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions.ServerLogLevels.get -> System.Collections.Generic.Dictionary<string!, Microsoft.Extensions.Logging.LogLevel>!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLog
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLog.AllowErrors(string! text) -> void
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLog.AllowErrors(System.Func<Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogEntry!, bool>! predicate) -> void
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLog.AssertNoUnexpectedErrorsAsync() -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLog.ClearAsync() -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLog.GetEntriesAsync() -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogEntry!>!>!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLog.Scope.get -> Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogScope
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLog.WaitForEntryAsync(string! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogEntry!>!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLog.WaitForEntryAsync(System.Func<Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogEntry!, bool>! predicate, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogEntry!>!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLog.WaitForErrorAsync(string! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogEntry!>!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLog.WaitForEventAsync(string! eventName, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogEntry!>!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogEntry
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogEntry.Category.get -> string!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogEntry.EventId.get -> Microsoft.Extensions.Logging.EventId
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogEntry.Exception.get -> string?
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogEntry.IsFromTest.get -> bool
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogEntry.Level.get -> Microsoft.Extensions.Logging.LogLevel
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogEntry.Message.get -> string!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogEntry.Properties.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string?>!
+override Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogEntry.ToString() -> string!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogScope
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogScope.App = 1 -> Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogScope
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogScope.Test = 0 -> Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogScope
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance.CollectGarbageAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions.Dedicated.get -> bool
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions.Dedicated.set -> void
+*REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.PlaywrightExtensions.WaitForBlazorAsync(this Microsoft.Playwright.IPage! page) -> System.Threading.Tasks.Task!
+*REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.PlaywrightExtensions.WaitForEnhancedNavigationAsync(this Microsoft.Playwright.IPage! page, System.Func<System.Threading.Tasks.Task!>! navigationAction) -> System.Threading.Tasks.Task!
+*REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.PlaywrightExtensions.WaitForEnhancedNavigationAsync(this Microsoft.Playwright.IPage! page) -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorNavigation
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorNavigation.Kind.get -> Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorNavigationKind
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorNavigation.Url.get -> string!
+override Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorNavigation.ToString() -> string!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorNavigationKind
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorNavigationKind.Enhanced = 0 -> Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorNavigationKind
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorNavigationKind.FullPageLoad = 1 -> Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorNavigationKind
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorNavigationKind.SameDocument = 2 -> Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorNavigationKind
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorReadinessExtensions
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorReadinessExtensions.RunAndWaitForBlazorNavigationAsync(this Microsoft.Playwright.IPage! page, System.Func<System.Threading.Tasks.Task!>! action, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorNavigation!>!
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorReadinessExtensions.WaitForBlazorReadyAsync(this Microsoft.Playwright.IPage! page, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorReadinessExtensions.WaitForInteractiveAsync(this Microsoft.Playwright.ILocator! locator, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!

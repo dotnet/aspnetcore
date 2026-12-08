@@ -1,9 +1,11 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.ComponentModel;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.Playwright;
 using System.Linq;
+using System.Reflection;
 
 namespace Microsoft.AspNetCore.Components.Testing.Playwright;
 
@@ -33,6 +35,46 @@ public abstract class UITest : IAsyncDisposable
     private readonly object _disposablesLock = new();
     private readonly List<IAsyncDisposable> _disposables = new();
     private readonly List<ServerInstance> _diagnosticServers = new();
+    private readonly HashSet<ServerInstance> _dedicatedServers = new();
+    private readonly Dictionary<ServerInstance, ServerLogs?> _serverLogs = new();
+    private UITestCase? _testCase;
+
+    /// <summary>
+    /// Gets the test method that is running and its arguments. The test framework binding sets it before
+    /// <see cref="InitializeCoreAsync"/> runs, so base classes can set up a test from its attributes and arguments.
+    /// </summary>
+    protected UITestCase TestCase => _testCase ?? throw new InvalidOperationException(
+        $"The running test isn't known yet. It's available from {nameof(InitializeCoreAsync)} on, in classes annotated with {nameof(UITestAttribute)}.");
+
+    /// <summary>
+    /// Records the running test for <see cref="TestCase"/>. The test framework binding that
+    /// <see cref="UITestAttribute"/> generates calls it; tests don't need to.
+    /// </summary>
+    /// <param name="testMethodName">The name of the test method.</param>
+    /// <param name="arguments">The arguments of a data-driven test, or <see langword="null"/>.</param>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    protected void SetTestCase(string testMethodName, object?[]? arguments)
+    {
+        ArgumentNullException.ThrowIfNull(testMethodName);
+        _testCase = UITestCase.Resolve(GetType(), testMethodName, arguments);
+    }
+
+    /// <summary>
+    /// Records whether the test method passed, before <see cref="CleanupCoreAsync"/> runs. The test framework binding
+    /// that <see cref="UITestAttribute"/> generates calls it; tests don't need to.
+    /// </summary>
+    /// <param name="passed"><see langword="true"/> if the test method passed.</param>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    protected void SetTestMethodOutcome(bool passed) => TestMethodPassed = passed;
+
+    internal UITestCase? CurrentTestCase => _testCase;
+
+    // Identifies the test's requests to the apps, so that they attribute what they log for them to the test.
+    internal string TestSessionId { get; } = Guid.NewGuid().ToString("N");
+
+    // Whether the test method passed, as far as known. Cleanup checks that would fail a passing test only report when
+    // the test method has already failed, so they don't hide the original failure.
+    internal bool TestMethodPassed { get; private set; } = true;
 
     internal ITestArtifactManager ArtifactManager
         => this as ITestArtifactManager
@@ -53,6 +95,10 @@ public abstract class UITest : IAsyncDisposable
     /// <summary>
     /// Starts an application server and automatically captures its output when startup or the test fails.
     /// </summary>
+    /// <remarks>
+    /// Tests with the same options share an instance, unless the options ask for one that is dedicated to the test
+    /// (<see cref="ServerStartOptions.Dedicated"/>), which stops when the test ends.
+    /// </remarks>
     /// <typeparam name="TApp">Any public type from the application assembly.</typeparam>
     /// <param name="factory">The assembly-scoped server factory.</param>
     /// <param name="configure">Optional server-start configuration.</param>
@@ -66,13 +112,122 @@ public abstract class UITest : IAsyncDisposable
         var appName = typeof(TApp).Assembly.GetName().Name
             ?? throw new InvalidOperationException(
                 $"Could not determine assembly name for type '{typeof(TApp).FullName}'.");
-        var server = await factory.StartServerAsync(appName, configure, ArtifactManager).ConfigureAwait(false);
+        var server = await factory.StartServerAsync(appName, options =>
+        {
+            configure?.Invoke(options);
+            if (options.Dedicated)
+            {
+                options.DedicatedTestSession = TestSessionId;
+            }
+        }, ArtifactManager).ConfigureAwait(false);
+
+        bool isNewDedicatedServer;
         lock (_disposablesLock)
         {
             _diagnosticServers.Add(server);
+            isNewDedicatedServer = server.IsDedicated && _dedicatedServers.Add(server);
         }
 
+        if (isNewDedicatedServer)
+        {
+            // Stops after the artifacts of a failed test include its output and log.
+            RegisterForDisposal(server);
+        }
+
+        await StartServerLogAsync(server).ConfigureAwait(false);
         return server;
+    }
+
+    /// <summary>
+    /// Gets what <paramref name="server"/> logged while the test ran.
+    /// </summary>
+    /// <remarks>
+    /// The log starts when the test starts the app with <see cref="StartServerAsync{TApp}"/>, or gets the instance that
+    /// already runs. The test fails if the app logs an error for the test's requests that the test doesn't expect (see
+    /// <see cref="AllowErrorsAttribute"/>).
+    /// </remarks>
+    /// <param name="server">An app that the test started.</param>
+    /// <param name="scope">
+    /// Which entries to read: by default, what the app logged for the test's requests and circuits.
+    /// </param>
+    /// <returns>The log.</returns>
+    protected ServerLog GetServerLog(ServerInstance server, ServerLogScope scope = ServerLogScope.Test)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+
+        ServerLogs? logs;
+        lock (_disposablesLock)
+        {
+            if (!_serverLogs.TryGetValue(server, out logs))
+            {
+                throw new InvalidOperationException(
+                    $"The test didn't start the app '{server.AppName}'. Start it with {nameof(StartServerAsync)} in the test to read its log.");
+            }
+        }
+
+        if (logs is null)
+        {
+            throw new ServerLogUnavailableException(
+                $"The app '{server.AppName}' doesn't record a server log. The test infrastructure records it only in apps that " +
+                "load its hosting startup, which apps that use WebApplication.CreateSlimBuilder and compiled (Native AOT) harnesses don't.");
+        }
+
+        return scope is ServerLogScope.App ? logs.App : logs.Test;
+    }
+
+    // Starts the test's view of what the app logs, from now on. Apps without the test infrastructure have no log.
+    private async Task StartServerLogAsync(ServerInstance server)
+    {
+        lock (_disposablesLock)
+        {
+            if (_serverLogs.ContainsKey(server))
+            {
+                return;
+            }
+        }
+
+        var source = new HttpServerLogSource(server);
+        ServerLogs? logs = null;
+        try
+        {
+            using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var cursor = await source.GetCursorAsync(cancellation.Token).ConfigureAwait(false);
+            logs = new ServerLogs(
+                new ServerLog(source, TestSessionId, ServerLogScope.Test, cursor),
+                new ServerLog(source, TestSessionId, ServerLogScope.App, cursor));
+            foreach (var attribute in GetAllowErrorsAttributes())
+            {
+                foreach (var log in new[] { logs.Test, logs.App })
+                {
+                    if (attribute.Text is { } text)
+                    {
+                        log.AllowErrors(text);
+                    }
+                    else
+                    {
+                        log.AllowAllErrors();
+                    }
+                }
+            }
+        }
+        catch (ServerLogUnavailableException)
+        {
+        }
+
+        lock (_disposablesLock)
+        {
+            _serverLogs.TryAdd(server, logs);
+        }
+    }
+
+    internal IEnumerable<AllowErrorsAttribute> GetAllowErrorsAttributes()
+    {
+        var testClass = GetType();
+        var attributes = testClass.Assembly.GetCustomAttributes<AllowErrorsAttribute>()
+            .Concat(testClass.GetCustomAttributes<AllowErrorsAttribute>(inherit: true));
+        return CurrentTestCase is { } testCase
+            ? attributes.Concat(testCase.Method.GetCustomAttributes<AllowErrorsAttribute>(inherit: true))
+            : attributes;
     }
 
     /// <summary>
@@ -97,7 +252,54 @@ public abstract class UITest : IAsyncDisposable
     /// <summary>
     /// Per-test cleanup. Override to perform teardown; the base chain runs last.
     /// </summary>
-    protected internal virtual Task CleanupCoreAsync() => Task.CompletedTask;
+    /// <remarks>
+    /// The base implementation fails the test if the browser or an app that the test started logged an error that the
+    /// test doesn't expect (see <see cref="AllowErrorsAttribute"/>). If the test already failed, it writes the errors to
+    /// the test's output instead.
+    /// </remarks>
+    protected internal virtual async Task CleanupCoreAsync()
+    {
+        var reports = new List<string>();
+        await CollectUnexpectedErrorsAsync(reports).ConfigureAwait(false);
+        await UnexpectedErrors.ReportAsync(reports, TestMethodPassed, Console.Out).ConfigureAwait(false);
+    }
+
+    // Adds the errors that the test doesn't expect to the reports. Base classes add their own sources.
+    internal virtual async Task CollectUnexpectedErrorsAsync(List<string> reports)
+    {
+        (ServerInstance Server, ServerLog Log)[] logs;
+        lock (_disposablesLock)
+        {
+            logs = _serverLogs
+                .Where(entry => entry.Value is not null)
+                .Select(entry => (entry.Key, entry.Value!.Test))
+                .ToArray();
+        }
+
+        foreach (var (server, log) in logs)
+        {
+            try
+            {
+                if (server.IsDedicated)
+                {
+                    // What finalizers log belongs to the test of a dedicated app, so it mustn't depend on when the
+                    // runtime collects garbage.
+                    await server.CollectGarbageAsync().ConfigureAwait(false);
+                }
+
+                var errors = await log.GetUnexpectedErrorsAsync().ConfigureAwait(false);
+                if (errors.Count > 0)
+                {
+                    reports.Add(ServerLog.FormatUnexpectedErrors(log.AppName, errors));
+                }
+            }
+            catch (Exception exception) when (!TestMethodPassed)
+            {
+                // The test already failed, maybe because the app stopped, so don't hide its failure.
+                reports.Add($"Couldn't read the server log of the app '{log.AppName}': {exception.Message}");
+            }
+        }
+    }
 
     /// <inheritdoc/>
     async ValueTask IAsyncDisposable.DisposeAsync()
@@ -122,7 +324,8 @@ public abstract class UITest : IAsyncDisposable
                     var directory = ArtifactManager.CreateArtifactDirectory("server-output");
                     var paths = diagnosticServers
                         .SelectMany(server => server.WriteCapturedOutputTo(directory))
-                        .ToArray();
+                        .ToList();
+                    paths.AddRange(await WriteServerLogsAsync(directory).ConfigureAwait(false));
                     ArtifactManager.AddArtifacts(paths);
                 }
                 catch (Exception exception)
@@ -155,4 +358,39 @@ public abstract class UITest : IAsyncDisposable
             throw new AggregateException(exceptions);
         }
     }
+
+    // Saves what each app logged since the test started, with the test's own entries marked, for a failed test.
+    private async Task<List<string>> WriteServerLogsAsync(string directory)
+    {
+        KeyValuePair<ServerInstance, ServerLogs>[] logs;
+        lock (_disposablesLock)
+        {
+            logs = _serverLogs
+                .Where(entry => entry.Value is not null)
+                .Select(entry => new KeyValuePair<ServerInstance, ServerLogs>(entry.Key, entry.Value!))
+                .ToArray();
+        }
+
+        var paths = new List<string>();
+        foreach (var (server, log) in logs)
+        {
+            string text;
+            try
+            {
+                text = await log.App.FormatAllAsync().ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                text = $"Couldn't read the server log: {exception.Message}";
+            }
+
+            var path = Path.Combine(directory, $"{server.AppName}-{server.Id}.server-log.txt");
+            await File.WriteAllTextAsync(path, text).ConfigureAwait(false);
+            paths.Add(path);
+        }
+
+        return paths;
+    }
+
+    private sealed record ServerLogs(ServerLog Test, ServerLog App);
 }

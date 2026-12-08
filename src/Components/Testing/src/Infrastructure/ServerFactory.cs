@@ -17,6 +17,12 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// </summary>
 public abstract class ServerFactory : IAsyncDisposable
 {
+    // The proxy routes each request to an app instance by this header, which the browser contexts send.
+    internal const string BackendHeader = "X-Test-Backend";
+
+    // The same, for requests that the browser sends without the contexts' extra HTTP headers.
+    internal const string BackendCookie = "e2e-test-backend";
+
     private protected ServerFactory()
     {
     }
@@ -124,6 +130,20 @@ public sealed class ServerFactory<TTestAssembly> : ServerFactory where TTestAsse
 
         _proxyApp = builder.Build();
 
+        // Routes requests that the browser sends without the context's extra HTTP headers, such as the beacons that a page
+        // sends while it unloads, by the cookie that the test base classes add to their browser contexts.
+        _proxyApp.Use((context, next) =>
+        {
+            if (!context.Request.Headers.ContainsKey(BackendHeader) &&
+                context.Request.Cookies.TryGetValue(BackendCookie, out var backend))
+            {
+                context.Request.Headers[BackendHeader] = backend;
+            }
+
+            return next(context);
+        });
+        _proxyApp.UseRouting();
+
         // Readiness callback endpoint: app processes POST here when they're ready.
         // Each token maps to a TaskCompletionSource created in StartServerAsync.
         _proxyApp.MapPost("/_ready/{token}", (string token) =>
@@ -151,6 +171,10 @@ public sealed class ServerFactory<TTestAssembly> : ServerFactory where TTestAsse
     {
         var options = new ServerStartOptions();
         configure?.Invoke(options);
+        if (options.Dedicated)
+        {
+            options.DedicatedTestSession ??= Guid.NewGuid().ToString("N");
+        }
 
         var key = ServerInstance.ComputeKey(appName, options);
 
@@ -177,7 +201,10 @@ public sealed class ServerFactory<TTestAssembly> : ServerFactory where TTestAsse
             {
                 _instances.TryRemove(instanceKey, out _);
                 UpdateProxyConfig();
-            });
+            })
+            {
+                IsDedicated = options.Dedicated,
+            };
 
             // Create a readiness signal: the app will POST to /_ready/{token}
             // when it is listening, completing this TCS.
@@ -295,7 +322,13 @@ public sealed class ServerFactory<TTestAssembly> : ServerFactory where TTestAsse
                         Mode = HeaderMatchMode.ExactHeader,
                     }
                 ]
-            }
+            },
+            // Pass the proxy's host to the app, so that the URLs the app generates (redirections, NavigationManager
+            // URIs during server-side rendering) are on the origin that the browser uses.
+            Transforms =
+            [
+                new Dictionary<string, string> { ["RequestHeaderOriginalHost"] = "true" },
+            ],
         }).ToArray();
 
         var clusters = _instances.Values.Select(i => new ClusterConfig

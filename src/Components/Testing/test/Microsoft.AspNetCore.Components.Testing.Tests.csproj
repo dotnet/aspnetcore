@@ -25,7 +25,6 @@
   <ItemGroup>
     <ProjectReference Remove="$(RepoRoot)src\Testing\src\Microsoft.AspNetCore.InternalTesting.csproj" />
 
-    <PackageReference Remove="Moq" />
     <Compile Remove="$(SharedSourceRoot)test\SuccessfulTests.cs" />
   </ItemGroup>
 

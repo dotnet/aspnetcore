@@ -104,11 +104,15 @@ internal sealed class UITestGenerator : IIncrementalGenerator
         sb.AppendLine();
         sb.AppendLine("    [TestInitialize]");
         sb.AppendLine("    public global::System.Threading.Tasks.Task __UITestInitializeAsync()");
-        sb.AppendLine("        => InitializeCoreAsync();");
+        sb.AppendLine("    {");
+        sb.AppendLine("        SetTestCase(TestContext.TestName ?? string.Empty, TestContext.TestData);");
+        sb.AppendLine("        return InitializeCoreAsync();");
+        sb.AppendLine("    }");
         sb.AppendLine();
         sb.AppendLine("    [TestCleanup]");
         sb.AppendLine("    public async global::System.Threading.Tasks.Task __UITestCleanupAsync()");
         sb.AppendLine("    {");
+        sb.AppendLine("        SetTestMethodOutcome(TestContext.CurrentTestOutcome is UnitTestOutcome.Passed);");
         sb.AppendLine("        try");
         sb.AppendLine("        {");
         sb.AppendLine("            await CleanupCoreAsync().ConfigureAwait(false);");

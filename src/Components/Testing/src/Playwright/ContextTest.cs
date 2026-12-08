@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.Playwright;
 
 namespace Microsoft.AspNetCore.Components.Testing.Playwright;
@@ -18,6 +19,12 @@ public abstract class ContextTest : BrowserTest
 {
     /// <summary>The browser context for the current test.</summary>
     public IBrowserContext Context { get; private set; } = null!;
+
+    /// <summary>
+    /// The console of <see cref="Context"/>. The test fails if it logs an error that the test doesn't expect (see
+    /// <see cref="AllowErrorsAttribute"/>).
+    /// </summary>
+    public BrowserConsole BrowserConsole => Context.GetBrowserConsole();
 
     /// <summary>
     /// Override to customize the <see cref="BrowserNewContextOptions"/> used to create

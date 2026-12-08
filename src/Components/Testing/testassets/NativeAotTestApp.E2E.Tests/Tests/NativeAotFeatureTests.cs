@@ -212,9 +212,7 @@ public partial class NativeAotFeatureTests : BrowserTest
         await _page.Locator("#history-increment").ClickAsync();
         await Expect(_page.Locator("#history-clicks")).ToHaveTextAsync("1");
 
-        var nextNavigation = _page.WaitForEnhancedNavigationAsync();
-        await _page.Locator("#history-next").ClickAsync();
-        await nextNavigation;
+        await _page.RunAndWaitForBlazorNavigationAsync(() => _page.Locator("#history-next").ClickAsync());
         await WaitForNativeCircuitAsync();
         await _page.WaitForInteractiveAsync("#history-increment");
         await Expect(_page.Locator("#history-count")).ToHaveTextAsync("11");
@@ -222,18 +220,14 @@ public partial class NativeAotFeatureTests : BrowserTest
         await _page.Locator("#history-increment").ClickAsync();
         await Expect(_page.Locator("#history-clicks")).ToHaveTextAsync("2");
 
-        var backNavigation = _page.WaitForEnhancedNavigationAsync();
-        await _page.GoBackAsync();
-        await backNavigation;
+        await _page.RunAndWaitForBlazorNavigationAsync(() => _page.GoBackAsync());
         await WaitForNativeCircuitAsync();
         await _page.WaitForInteractiveAsync("#history-increment");
         await Expect(_page.Locator("#history-count")).ToHaveTextAsync("7");
         await _page.Locator("#history-increment").ClickAsync();
         await Expect(_page.Locator("#history-clicks")).ToHaveTextAsync("3");
 
-        var forwardNavigation = _page.WaitForEnhancedNavigationAsync();
-        await _page.GoForwardAsync();
-        await forwardNavigation;
+        await _page.RunAndWaitForBlazorNavigationAsync(() => _page.GoForwardAsync());
         await WaitForNativeCircuitAsync();
         await _page.WaitForInteractiveAsync("#history-increment");
         await Expect(_page.Locator("#history-count")).ToHaveTextAsync("11");
@@ -255,7 +249,7 @@ public partial class NativeAotFeatureTests : BrowserTest
 
     private async Task WaitForNativeCircuitAsync()
     {
-        await _page.WaitForBlazorAsync();
+        await _page.WaitForBlazorReadyAsync();
         await Expect(_page.Locator("#runtime-mode"))
             .ToHaveAttributeAsync("data-dynamic-code-supported", "false");
         await Expect(_page.Locator("#runtime-mode"))

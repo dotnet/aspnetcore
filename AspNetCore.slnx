@@ -121,6 +121,17 @@
   <Folder Name="/src/Components/test/">
     <Project Path="src/Components/test/E2ETest/Microsoft.AspNetCore.Components.E2ETests.csproj" />
   </Folder>
+  <Folder Name="/src/Components/test/E2ENext/">
+    <Project Path="src/Components/test/E2ENext/Microsoft.AspNetCore.Components.E2E.Next.Tests/Microsoft.AspNetCore.Components.E2E.Next.Tests.csproj" />
+  </Folder>
+  <Folder Name="/src/Components/test/E2ENext/testassets/">
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.Scenarios/BlazorE2E.Scenarios.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.StandaloneApp/BlazorE2E.StandaloneApp.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.StandaloneHost/BlazorE2E.StandaloneHost.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.WebApp.Client/BlazorE2E.WebApp.Client.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.WebApp/BlazorE2E.WebApp.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.WebViewHost/BlazorE2E.WebViewHost.csproj" />
+  </Folder>
   <Folder Name="/src/Components/test/testassets/">
     <Project Path="src/Components/test/testassets/BasicTestApp/BasicTestApp.csproj" />
     <Project Path="src/Components/test/testassets/Components.TestServer/Components.TestServer.csproj" />

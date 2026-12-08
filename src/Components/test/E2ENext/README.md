@@ -1,0 +1,137 @@
+# Components E2E tests (Components.Testing)
+
+Playwright-based end-to-end tests for Blazor that use `Microsoft.AspNetCore.Components.Testing`. Tests are being migrated here from the Selenium suite in `src/Components/test/E2ETest` (see [#70051](https://github.com/dotnet/aspnetcore/issues/70051)). This suite doesn't share test apps with the Selenium suite.
+
+## Layout
+
+| Project | Purpose |
+|---|---|
+| `Microsoft.AspNetCore.Components.E2E.Next.Tests` | The tests |
+| `testassets/BlazorE2E.Scenarios` | Razor class library with the test scenarios, their routes, and the shared layout. All hosts render these components. |
+| `testassets/BlazorE2E.WebApp` (+ `.Client`) | Blazor Web App host. Its render mode, interactivity location, and prerendering come from the `E2EApp:*` configuration values. |
+| `testassets/BlazorE2E.StandaloneApp` | Standalone Blazor WebAssembly app |
+| `testassets/BlazorE2E.StandaloneHost` | Serves the standalone app as static files |
+| `testassets/BlazorE2E.WebViewHost` | Blazor Hybrid host. A browser page stands in for the native web view: each page gets its own `WebViewManager`, which serves the app's files and exchanges messages with `blazor.webview.js` over a WebSocket. It covers the WebView renderer, IPC, JS interop, and navigation in this repo, but not the native WinForms, WPF, or MAUI controls, which live in dotnet/maui. |
+| `testassets/Shared` | Code that every host app compiles in, such as the endpoints that report the app options a test declared. |
+
+The host apps set `IsE2EHostApp`, which makes them reference every project of the shared framework (`Directory.Build.targets`), so they run on the ASP.NET Core that this repo builds. The shared framework that comes with the SDK doesn't contain the repo's changes.
+
+## Test configurations
+
+Each test run targets one configuration, set with environment variables. Tests don't subclass per configuration.
+
+| Variable | Values | Applies to |
+|---|---|---|
+| `E2E_HOSTING_MODEL` | `WebApp` (default), `StandaloneWebAssembly`, `WebView` | All runs |
+| `E2E_RENDER_MODE` | `Static`, `Server` (default), `WebAssembly`, `Auto` | Blazor Web App |
+| `E2E_INTERACTIVITY` | `Global` (default), `PerPage` | Interactive Blazor Web App |
+| `E2E_PRERENDER` | `true` (default), `false` | Interactive Blazor Web App |
+| `E2E_AUTO_VISIT` | `FirstVisit` (default), `ReturningVisit` | `Auto` render mode |
+
+Setting a variable that doesn't apply to the rest of the configuration fails the run, so differently configured runs never test the same thing. All valid combinations make 19 configurations: `Static`; `Server` and `WebAssembly` with each interactivity and prerendering option (8); `Auto` with each visit, interactivity, and prerendering option (8); `StandaloneWebAssembly`; and `WebView`.
+
+- `PerPage` renders the router and layout statically and makes each scenario page interactive, like a Blazor Web App created with per-page interactivity.
+- `E2E_AUTO_VISIT` sets what each test's browser remembers from earlier visits, which decides whether `Auto` renders with Server (`FirstVisit`) or WebAssembly (`ReturningVisit`). It uses `PrepareAutoRenderModeVisitAsync` from Components.Testing.
+
+Tests declare what they need instead of listing configurations:
+
+- `[RequiresInteractivity]` skips the test when the app is static.
+- `[RequiresServerSideRendering]` skips the test unless the server renders the page's HTML, with static rendering or prerendering.
+- `[RequiresMixedRenderModes]` runs the test only with `E2E_RENDER_MODE=Auto` and default options for the rest. These tests put components with their own render modes on statically rendered pages (`[ExcludeFromInteractiveRouting]`), for example to test how `Auto` chooses between Server and WebAssembly, so the other options don't affect them.
+- `[RequiresStaticRendering]` runs the test only with `E2E_RENDER_MODE=Static`, for what only static server-side rendering does, such as handling form posts and redirections on the server.
+- `[RequiresCircuit]` runs the test only when the scenario pages run interactively on the server: with `Server`, or with `Auto` on a first visit.
+
+## Options per test
+
+Some tests need more than the run's configuration, such as a configuration value, an AppContext switch, or a `Blazor.start` option. Tests declare these options with attributes (all derive from `TestOptionAttribute`):
+
+- Put the attributes on a test class to apply them to every test in it, or on a test method. Method attributes override class attributes with the same key, and a class or method can't set the same option twice.
+- For data-driven tests, take the value from a test argument: `[AppContextSwitch(FrameworkSwitches.DisableThrowNavigationException, FromParameter = nameof(disableThrowNavigationException))]`. Each data row then runs with the options it needs.
+
+### App options
+
+Each distinct set of app options runs in its own app instance, which every test with the same options shares. Tests never change an app that other tests use, so they don't depend on the order they run in.
+
+- `[AppConfiguration("Section:Key", "value")]` sets a configuration value. Keys under `E2EApp:` are reserved for the run's configuration.
+- `[AppContextSwitch("Switch.Name", true)]` sets an AppContext switch in the app process before the app starts, so it also works for switches that the framework caches the first time it reads them. `FrameworkSwitches` has the names of framework switches.
+- `[ServerLogLevel("Category", LogLevel.Debug)]` makes the app record a log category's entries from that level on for the server log (see [Server log](#server-log)).
+- `[DedicatedApp]` gives the test an app instance of its own, which starts for the test and stops after it (see [Server log](#server-log)). It costs an app start, so use it only for tests that observe the whole app process.
+- For values only known at run time, such as the URL of another app, override `ScenarioTest.ConfigureAppAsync`. `StartAppAsync(new AppOptions())` returns the run's app without options, for example to use as another origin.
+
+The options apply to the app's .NET process, not to WebAssembly code in the browser. `AppOptionsTest` checks that they reach the app.
+
+### Blazor start options
+
+`[BlazorStartOption("ssr.disableDomPreservation", true)]` makes the test's pages start Blazor with `Blazor.start({ ssr: { disableDomPreservation: true } })` instead of the default start. The path is relative to the options object of the app's Blazor script, and the value can be a bool, a number, or a string. The options apply to the test's browser context (`ConfigureBlazorStartAsync` in Components.Testing), so the hosts need no code for them, and tests with different start options share the app.
+
+The options depend on the Blazor script: `blazor.webassembly.js` ignores the `ssr` and `circuit` options of `blazor.web.js`, and `blazor.webview.js` ignores all options. Use conditions or `TestConfiguration` (for example `UsesEnhancedNavigation`) for what to expect in each configuration.
+
+`TestConfigurationTest` checks that the app really runs in the selected configuration.
+
+## Browser console
+
+Each test records the browser console from the start (`ScenarioTest.BrowserConsole`, from Components.Testing): console messages of every page and worker, and uncaught exceptions. Blazor logs its unhandled exceptions, and the exceptions that error boundaries catch, as errors.
+
+- **A test fails if the browser logs an error that it doesn't expect.** The check runs at the end of the test, before the browser context closes. If the test already failed, the errors only appear in its output.
+- To expect an error that the test causes, wait for it: `await BrowserConsole.WaitForErrorAsync("text")`. Every error that contains the text is then expected.
+- To expect errors without requiring them, for example errors that a whole class causes on purpose, use `[AllowErrors("text")]` on the test method, the class, or the assembly. `[AllowErrors]` without a text expects any error. The attribute covers both the browser console and the server log.
+- To wait for other messages, use `WaitForMessageAsync`. `ClearAsync` limits later waits and checks to what the console logs afterwards; the end-of-test check still covers the whole test.
+- `AssertNoUnexpectedErrorsAsync` checks at a point in the test. It covers what the pages logged before the call, so wait until the operation under test has finished first.
+
+Reads and checks never miss a message that the page logged before them, and waits don't poll, so none of these depend on timing. A Server app's messages reach the console only when the circuit delivers them, though, so check for them with a wait rather than relying on the end-of-test check. Failed tests also keep everything the console logged in `browser-console.txt`.
+
+## Server log
+
+Each test also records what the app logs while the test runs (`ScenarioTest.ServerLog`, from Components.Testing): framework events, the app's own logging, and errors. The app process records the entries and attributes each one to the test whose request or circuit logged it, so other tests and the app's background work don't affect a test's log.
+
+- **A test fails if the app logs an error for it that the test doesn't expect.** Like the browser console, the check runs at the end of the test, and `[AllowErrors]` and `ServerLog.WaitForErrorAsync("text")` expect errors.
+- To wait for what the server does, wait for its log: `await ServerLog.WaitForEventAsync("CircuitTerminatedGracefully")`, `WaitForEntryAsync`. Waits don't poll; the app answers as soon as it logs a matching entry.
+- To check that something doesn't happen, make the server finish a later operation first, then read the log or call `ServerLog.AssertNoUnexpectedErrorsAsync()`. Reads include everything that the app logged before it handled them.
+- The app records what its logging configuration allows, usually `Information` and above. For debug events, raise a category's level with `[ServerLogLevel]`.
+
+Some outcomes happen outside of any request. For example, when a task faults and nothing observes its exception, the runtime reports the exception when it finalizes the task, and the server log records it as an error. To test them, give the test an app of its own with `[DedicatedApp]`: everything that the app logs then belongs to the test. Call `Server.CollectGarbageAsync()` to collect the garbage and run the finalizers once the operation under test has finished. The end-of-test check of a dedicated app also collects the garbage first, so its result doesn't depend on when the runtime collects garbage.
+
+Failed tests keep everything that the app logged since the test started in `{App}-{Id}.server-log.txt`, with the test's own entries marked.
+
+## Waiting for the page
+
+Blazor ignores the events of a prerendered element until its interactive renderer has rendered it, so tests wait for readiness from Components.Testing instead of markers or timeouts. Blazor reports what it still has to do (loading, an enhanced navigation, or interactive components that haven't rendered or whose renderer isn't connected), so the waits don't depend on timing.
+
+- `NavigateToScenarioAsync` waits until the page is ready (`Page.WaitForBlazorReadyAsync()`).
+- For an action that navigates, use `Page.RunAndWaitForBlazorNavigationAsync(() => link.ClickAsync())`. It waits until the new page is ready, and reports whether the navigation was `Enhanced`, a `FullPageLoad`, or `SameDocument` (an interactive router or a fragment), so tests don't mark the document to tell them apart.
+- To wait for one element while the rest of the page isn't ready, for example while the WebAssembly runtime is held, use `locator.WaitForInteractiveAsync()`.
+- After an interaction, assert on its result with Playwright's assertions, which wait for it.
+
+When a wait times out, its message lists what Blazor still had to do, and the last errors in the browser console.
+
+## Build
+
+From the repository root, after the initial setup in `src/Components/AGENTS.md`:
+
+```powershell
+.\eng\build.cmd -noBuildNative -noBuildJava -noBuildInstallers -projects "$PWD\src\Components\test\E2ENext\Microsoft.AspNetCore.Components.E2E.Next.Tests\Microsoft.AspNetCore.Components.E2E.Next.Tests.csproj" /p:UseIisNativeAssets=false
+```
+
+Don't pass `-noBuildNodeJS`. It sets `BuildNodeJS=false`, which removes the Blazor JavaScript files from the test apps' static web assets.
+
+## Run
+
+The test project is a Microsoft.Testing.Platform executable. Run it once per configuration:
+
+```powershell
+$env:E2E_RENDER_MODE = "WebAssembly"
+$env:E2E_INTERACTIVITY = "PerPage"
+dotnet run --project src/Components/test/E2ENext/Microsoft.AspNetCore.Components.E2E.Next.Tests/Microsoft.AspNetCore.Components.E2E.Next.Tests.csproj --no-build -- --filter "FullyQualifiedName~PrerenderingTest"
+```
+
+Failed tests keep a Playwright trace, the browser console, the app's output, and its server log under `test-artifacts` in the test output directory.
+
+## Known failures
+
+Don't skip or quarantine a failing test in code. Every test runs, and in CI a known failure is filtered by a known-error issue (`Known Build Error`) that matches its failure message. So a test that fails because of a product bug must fail deterministically, with a message that identifies the failure without paths, ports, or other values that change between runs. The test's comment links the bug, as `RedirectionTest.NavigationException_InAsyncContext_DoesNotBecomeUnobservedTaskException` does.
+
+## Adding a scenario
+
+Add the components to `BlazorE2E.Scenarios` with an `@page` route, then derive the test class from `ScenarioTest` and call `NavigateToScenarioAsync` with that route. It waits until the page is ready for interaction in the run's configuration, including the switch from prerendered to interactive rendering. To check the HTML that the server rendered before the page became interactive, pass assertions as the second argument; they run only in configurations that render on the server.
+
+Scenario pages are rendered by type name so they can become interactive individually. They can't take route parameters; use query strings instead.

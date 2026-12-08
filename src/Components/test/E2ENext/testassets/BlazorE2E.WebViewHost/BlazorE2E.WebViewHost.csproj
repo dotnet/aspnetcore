@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>$(DefaultNetCoreTargetFramework)</TargetFramework>
+    <Nullable>enable</Nullable>
+    <!-- Runs on the ASP.NET Core that this repo builds (see Directory.Build.targets). -->
+    <IsE2EHostApp>true</IsE2EHostApp>
+    <!-- This app intentionally references projects whose names match shared-framework packages. -->
+    <NoWarn>$(NoWarn);NU1511</NoWarn>
+  </PropertyGroup>
+
+  <!-- A package reference imports this file automatically; a project reference has to import it. -->
+  <Import Project="$(RepoRoot)src\Components\WebView\WebView\src\StaticWebAssets.Groups.targets" />
+
+  <ItemGroup>
+    <ProjectReference Include="$(RepoRoot)src\Components\WebView\WebView\src\Microsoft.AspNetCore.Components.WebView.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BlazorE2E.Scenarios\BlazorE2E.Scenarios.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\AppOptionsEndpoints.cs" Link="Shared\AppOptionsEndpoints.cs" />
+  </ItemGroup>
+
+</Project>

@@ -161,55 +161,12 @@ public static class PlaywrightExtensions
     }
 
     /// <summary>
-    /// Waits for the Blazor framework to load on the page by checking that the
-    /// global <c>Blazor</c> object exists.
-    /// </summary>
-    /// <param name="page">The page to wait on.</param>
-    public static Task WaitForBlazorAsync(this IPage page)
-        => page.WaitForFunctionAsync("() => typeof Blazor !== 'undefined'");
-
-    /// <summary>
-    /// Waits for a Blazor component to become interactive by detecting event handler
-    /// registrations on the element matching the CSS selector. Blazor's EventDelegator
-    /// stores handler info as an expando property (<c>_blazorEvents_{id}</c>) on DOM
-    /// elements when <c>@onclick</c>, <c>@onchange</c>, etc. are registered.
+    /// Waits until Blazor dispatches the events of the first element that matches <paramref name="selector"/> (see
+    /// <see cref="BlazorReadinessExtensions.WaitForInteractiveAsync(ILocator, TimeSpan?)"/>).
     /// </summary>
     /// <param name="page">The page to wait on.</param>
     /// <param name="selector">CSS selector identifying the element to check.</param>
     public static Task WaitForInteractiveAsync(this IPage page, string selector)
-        => page.WaitForFunctionAsync("""
-            (selector) => {
-                const el = document.querySelector(selector);
-                return el && Object.getOwnPropertyNames(el)
-                    .some(k => k.startsWith('_blazorEvents_'));
-            }
-            """, selector);
-
-    /// <summary>
-    /// Registers a one-shot listener for the Blazor <c>enhancedload</c> event
-    /// and returns a task that completes when the event fires. Enhanced navigation
-    /// patches the DOM instead of doing a full page reload.
-    /// Call before the action that triggers navigation, then await the returned task.
-    /// </summary>
-    /// <param name="page">The page to listen on.</param>
-    /// <returns>A task that completes when enhanced navigation finishes.</returns>
-    public static async Task WaitForEnhancedNavigationAsync(this IPage page)
-    {
-        await using var handle = await page.EvaluateHandleAsync(
-            "() => new Promise(resolve => Blazor.addEventListener('enhancedload', () => resolve(true), { once: true }))").ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Installs a one-shot <c>enhancedload</c> listener, executes the navigation action,
-    /// and waits for the enhanced navigation to complete.
-    /// </summary>
-    /// <param name="page">The page to listen on.</param>
-    /// <param name="navigationAction">The async action that triggers enhanced navigation (e.g., clicking a link).</param>
-    public static async Task WaitForEnhancedNavigationAsync(this IPage page, Func<Task> navigationAction)
-    {
-        var navTask = page.WaitForEnhancedNavigationAsync();
-        await navigationAction().ConfigureAwait(false);
-        await navTask.ConfigureAwait(false);
-    }
+        => page.Locator(selector).First.WaitForInteractiveAsync();
 
 }

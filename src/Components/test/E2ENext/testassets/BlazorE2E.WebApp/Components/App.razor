@@ -1,0 +1,38 @@
+@using Microsoft.AspNetCore.Components.Routing
+@inject AppRenderMode AppRenderMode
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="/" />
+    <ImportMap />
+    <HeadOutlet @rendermode="GlobalRenderMode" />
+</head>
+
+<body>
+    @if (PageRenderMode is { } pageRenderMode)
+    {
+        <Routes PageRenderMode="pageRenderMode" />
+    }
+    else
+    {
+        <Routes @rendermode="GlobalRenderMode" />
+    }
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+</body>
+
+</html>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    // Pages with [ExcludeFromInteractiveRouting] render statically, so they can render components with their own
+    // render modes.
+    private IComponentRenderMode? GlobalRenderMode
+        => HttpContext.AcceptsInteractiveRouting() ? AppRenderMode.GlobalRenderMode : null;
+
+    private IComponentRenderMode? PageRenderMode
+        => HttpContext.AcceptsInteractiveRouting() ? AppRenderMode.PageRenderMode : null;
+}

@@ -1,0 +1,88 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using BlazorE2E.Scenarios;
+using BlazorE2E.Scenarios.MixedRenderModes;
+using BlazorE2E.Scenarios.Redirections;
+using BlazorE2E.Shared;
+using BlazorE2E.WebApp;
+using BlazorE2E.WebApp.Components;
+using Microsoft.AspNetCore.Components.Web;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// The E2E tests choose how this app renders for each test run.
+var renderMode = AppRenderMode.FromConfiguration(builder.Configuration);
+builder.Services.AddSingleton(renderMode);
+
+builder.Services.AddSingleton(new ExternalNavigationTarget(
+    builder.Configuration[ExternalNavigationTarget.ConfigurationKey] is { } externalNavigationTargetUri ? new Uri(externalNavigationTargetUri) : null));
+
+var razorComponents = builder.Services.AddRazorComponents();
+if (renderMode.UsesServer)
+{
+    razorComponents.AddInteractiveServerComponents();
+}
+
+if (renderMode.UsesWebAssembly)
+{
+    razorComponents.AddInteractiveWebAssemblyComponents();
+}
+
+if (renderMode.UsesServer && renderMode.UsesWebAssembly)
+{
+    // The mixed render mode scenarios need both Server and WebAssembly.
+    razorComponents
+        .RegisterPersistentService<InteractiveServerService>(RenderMode.InteractiveServer)
+        .RegisterPersistentService<InteractiveAutoService>(RenderMode.InteractiveAuto)
+        .RegisterPersistentService<InteractiveWebAssemblyService>(RenderMode.InteractiveWebAssembly);
+    builder.Services.AddScoped<InteractiveServerService>();
+    builder.Services.AddScoped<InteractiveWebAssemblyService>();
+    builder.Services.AddScoped<InteractiveAutoService>();
+}
+
+var app = builder.Build();
+
+app.UseAntiforgery();
+app.MapStaticAssets();
+app.MapAppOptionsEndpoints();
+
+app.MapGet(StreamingInteractivityPage.UpdateStatePath, (string state) => StreamingInteractivityPage.UpdateStreamingState(state));
+app.MapGet(StreamingInteractivityPage.EndResponsePath, StreamingInteractivityPage.EndStreamingResponse);
+
+// Redirection scenarios: endpoints outside Blazor that redirect, and the page that external redirections reach when
+// this app is the other origin.
+app.MapGet("redirect/nonblazor/get", PerformRedirection);
+app.MapPost("redirect/nonblazor/post", PerformRedirection);
+app.MapGet("external-navigation-target", () => Results.Content(
+    """
+    <!DOCTYPE html>
+    <html>
+    <body>
+        <h1 id="external-navigation-target">External navigation target</h1>
+    </body>
+    </html>
+    """,
+    "text/html"));
+
+// A file download, which the browser handles without leaving the page.
+app.MapGet("download", () => Results.File("The quick brown fox jumped over the lazy dog."u8.ToArray(), "text/plain", "test.txt"));
+
+var components = app.MapRazorComponents<App>()
+    .AddAdditionalAssemblies(typeof(Routes).Assembly);
+if (renderMode.UsesServer)
+{
+    components.AddInteractiveServerRenderMode();
+}
+
+if (renderMode.UsesWebAssembly)
+{
+    components.AddInteractiveWebAssemblyRenderMode();
+}
+
+app.Run();
+
+static void PerformRedirection(HttpRequest request, HttpResponse response, ExternalNavigationTarget externalNavigationTarget)
+    => response.Redirect(request.Query["external"] == "true"
+        ? externalNavigationTarget.Uri.AbsoluteUri
+        : $"{request.PathBase}/nav/scroll-to-hash#some-content");

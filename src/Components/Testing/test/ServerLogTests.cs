@@ -1,0 +1,241 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using Microsoft.AspNetCore.Components.Testing.Infrastructure;
+using Microsoft.Extensions.Logging;
+
+namespace Microsoft.AspNetCore.Components.Testing.Tests;
+
+public class ServerLogTests
+{
+    private static readonly TimeSpan ShortTimeout = TimeSpan.FromMilliseconds(100);
+
+    [Fact]
+    public async Task GetEntriesAsync_ReturnsTheEntriesThatTheAppLoggedAfterTheTestStarted()
+    {
+        var source = new FakeSource();
+        source.Log(LogLevel.Information, "Before the test");
+        var log = await source.CreateLogAsync();
+
+        source.Log(LogLevel.Information, "During the test", eventName: "SomethingHappened", properties: new() { ["Id"] = "42" });
+
+        var entry = Assert.Single(await log.GetEntriesAsync());
+        Assert.Equal("During the test", entry.Message);
+        Assert.Equal("SomethingHappened", entry.EventId.Name);
+        Assert.Equal("42", entry.Properties["Id"]);
+        Assert.True(entry.IsFromTest);
+    }
+
+    [Fact]
+    public async Task WaitForEventAsync_ReturnsAnEventThatWasLoggedBeforeTheWait()
+    {
+        var source = new FakeSource();
+        var log = await source.CreateLogAsync();
+        source.Log(LogLevel.Debug, "Terminated", eventName: "CircuitTerminatedGracefully");
+
+        var entry = await log.WaitForEventAsync("CircuitTerminatedGracefully", ShortTimeout);
+
+        Assert.Equal("Terminated", entry.Message);
+    }
+
+    [Fact]
+    public async Task WaitForEventAsync_WaitsForAnEventThatIsLoggedLater()
+    {
+        var source = new FakeSource();
+        var log = await source.CreateLogAsync();
+
+        var wait = log.WaitForEventAsync("CircuitTerminatedGracefully");
+        Assert.False(wait.IsCompleted);
+        source.Log(LogLevel.Debug, "Something else", eventName: "Other");
+        source.Log(LogLevel.Debug, "Terminated", eventName: "CircuitTerminatedGracefully");
+
+        Assert.Equal("Terminated", (await wait).Message);
+    }
+
+    [Fact]
+    public async Task WaitForEntryAsync_ListsTheRecentEntriesWhenItTimesOut()
+    {
+        var source = new FakeSource();
+        var log = await source.CreateLogAsync();
+        source.Log(LogLevel.Information, "Connected");
+
+        var exception = await Assert.ThrowsAsync<TimeoutException>(() => log.WaitForEntryAsync("Disconnected", ShortTimeout));
+
+        Assert.Contains("didn't log an entry containing \"Disconnected\"", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("[Information] Test.Category[0] Connected", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ClearAsync_HidesEarlierEntriesFromReadsAndWaits()
+    {
+        var source = new FakeSource();
+        var log = await source.CreateLogAsync();
+        source.Log(LogLevel.Information, "Disconnected");
+
+        await log.ClearAsync();
+
+        Assert.Empty(await log.GetEntriesAsync());
+        await Assert.ThrowsAsync<TimeoutException>(() => log.WaitForEntryAsync("Disconnected", ShortTimeout));
+    }
+
+    [Fact]
+    public async Task ErrorsForTheTestAreUnexpectedUnlessTheTestAllowsThem()
+    {
+        var source = new FakeSource();
+        var log = await source.CreateLogAsync();
+        source.Log(LogLevel.Error, "Unhandled exception in circuit", exception: "System.InvalidOperationException: Boom");
+        source.Log(LogLevel.Critical, "Expected failure");
+        source.Log(LogLevel.Error, "Another test's error", isFromTest: false);
+        source.Log(LogLevel.Warning, "Not an error");
+
+        log.AllowErrors("Expected failure");
+
+        var error = Assert.Single(await log.GetUnexpectedErrorsAsync());
+        Assert.Equal("Unhandled exception in circuit", error.Message);
+        log.AllowErrors("InvalidOperationException");
+        Assert.Empty(await log.GetUnexpectedErrorsAsync());
+    }
+
+    [Fact]
+    public async Task WaitForErrorAsync_ExpectsEveryMatchingError()
+    {
+        var source = new FakeSource();
+        var log = await source.CreateLogAsync();
+        source.Log(LogLevel.Error, "The circuit failed");
+
+        await log.WaitForErrorAsync("The circuit", ShortTimeout);
+        source.Log(LogLevel.Error, "The circuit failed again");
+
+        Assert.Empty(await log.GetUnexpectedErrorsAsync());
+    }
+
+    [Fact]
+    public async Task WaitForEntryAsync_DoesNotExpectTheErrorThatItFinds()
+    {
+        var source = new FakeSource();
+        var log = await source.CreateLogAsync();
+        source.Log(LogLevel.Error, "The circuit failed");
+
+        await log.WaitForEntryAsync("The circuit", ShortTimeout);
+
+        Assert.Single(await log.GetUnexpectedErrorsAsync());
+    }
+
+    [Fact]
+    public async Task AssertNoUnexpectedErrorsAsync_ChecksSinceTheLastClear_TheEndOfTestCheckChecksEverything()
+    {
+        var source = new FakeSource();
+        var log = await source.CreateLogAsync();
+        source.Log(LogLevel.Error, "Before clear");
+        await log.ClearAsync();
+        source.Log(LogLevel.Information, "After clear");
+
+        await log.AssertNoUnexpectedErrorsAsync();
+        Assert.Equal("Before clear", Assert.Single(await log.GetUnexpectedErrorsAsync()).Message);
+
+        source.Log(LogLevel.Error, "After clear");
+        var exception = await Assert.ThrowsAnyAsync<Exception>(() => log.AssertNoUnexpectedErrorsAsync());
+        Assert.Contains("The app 'TestApp' logged 1 unexpected error for the test:", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("[Error] Test.Category[0] After clear", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Before clear", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task UnexpectedErrors_FailAPassingTest_AndAreOnlyWrittenForAFailedTest()
+    {
+        var output = new StringWriter();
+
+        var exception = await Assert.ThrowsAnyAsync<Exception>(() => UnexpectedErrors.ReportAsync(["browser errors", "server errors"], testMethodPassed: true, output));
+        await UnexpectedErrors.ReportAsync(["server errors"], testMethodPassed: false, output);
+        await UnexpectedErrors.ReportAsync([], testMethodPassed: true, output);
+
+        Assert.Equal($"browser errors{Environment.NewLine}{Environment.NewLine}server errors", exception.Message);
+        Assert.Equal($"server errors{Environment.NewLine}", output.ToString());
+    }
+
+    // Stands in for the app: it answers reads like ServerLogRecorder, including waits that end when the app logs.
+    private sealed class FakeSource : IServerLogSource
+    {
+        private readonly object _lock = new();
+        private readonly List<(ServerLogEntry Entry, bool IsFromTest)> _entries = new();
+        private TaskCompletionSource _logged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public string AppName => "TestApp";
+
+        public async Task<ServerLog> CreateLogAsync(ServerLogScope scope = ServerLogScope.Test)
+            => new(this, "session", scope, await GetCursorAsync(CancellationToken.None));
+
+        public void Log(
+            LogLevel level,
+            string message,
+            string eventName = null,
+            string exception = null,
+            bool isFromTest = true,
+            Dictionary<string, string> properties = null)
+        {
+            TaskCompletionSource logged;
+            lock (_lock)
+            {
+                var entry = new ServerLogEntry(
+                    _entries.Count + 1,
+                    level,
+                    "Test.Category",
+                    new EventId(0, eventName),
+                    message,
+                    exception,
+                    isFromTest,
+                    properties ?? new Dictionary<string, string>());
+                _entries.Add((entry, isFromTest));
+                logged = _logged;
+                _logged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+
+            logged.TrySetResult();
+        }
+
+        public Task<long> GetCursorAsync(CancellationToken cancellationToken)
+        {
+            lock (_lock)
+            {
+                return Task.FromResult((long)_entries.Count);
+            }
+        }
+
+        public async Task<ServerLogPage> ReadAsync(long after, string session, ServerLogScope scope, TimeSpan wait, CancellationToken cancellationToken)
+        {
+            var deadline = DateTime.UtcNow + wait;
+            while (true)
+            {
+                Task logged;
+                List<ServerLogEntry> matches;
+                long next;
+                lock (_lock)
+                {
+                    matches = _entries
+                        .Skip((int)after)
+                        .Where(entry => scope is ServerLogScope.App || entry.IsFromTest)
+                        .Select(entry => entry.Entry)
+                        .ToList();
+                    next = _entries.Count;
+                    logged = _logged.Task;
+                }
+
+                var remaining = deadline - DateTime.UtcNow;
+                if (matches.Count > 0 || remaining <= TimeSpan.Zero)
+                {
+                    return new ServerLogPage(next, matches);
+                }
+
+                try
+                {
+                    await logged.WaitAsync(remaining, cancellationToken);
+                }
+                catch (TimeoutException)
+                {
+                }
+
+                after = next;
+            }
+        }
+    }
+}

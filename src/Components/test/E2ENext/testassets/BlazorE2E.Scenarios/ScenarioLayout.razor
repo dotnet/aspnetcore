@@ -1,0 +1,12 @@
+@inherits LayoutComponentBase
+
+@* Shows whether the layout is interactive, which differs between global and per-page interactivity. *@
+<div id="e2e-layout-renderer" data-renderer="@RendererInfo.Name" data-interactive="@(RendererInfo.IsInteractive ? "true" : "false")"></div>
+
+@Body
+
+<div id="blazor-error-ui" style="display: none;">
+    An unhandled error has occurred.
+    <a href="" class="reload">Reload</a>
+    <span class="dismiss">🗙</span>
+</div>

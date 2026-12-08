@@ -11,11 +11,16 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 // IStartupFilter that injects E2E test middleware into the app pipeline.
 // Registered by TestReadinessHostingStartup so it runs in every E2E app process.
 //
-// Adds two behaviors early in the pipeline:
+// Adds these behaviors early in the pipeline:
 //   1. Cookie middleware: reads "test-session-id" cookie → TestSessionContext.Id
-//   2. Lock release endpoint: POST /_test/lock/release?key=... → completes the TCS
+//   2. Server log attribution: maps a request with an X-Test-Session header to that test (see ServerLogRecorder)
+//   3. Lock release endpoint: POST /_test/lock/release?key=... → completes the TCS
+//   4. Server log endpoint: GET /_test/log → the entries that ServerLogRecorder recorded
+//   5. Garbage collection endpoint: POST /_test/gc → collects garbage and runs the finalizers (see ServerInstance.CollectGarbageAsync)
 internal class TestInfrastructureStartupFilter : IStartupFilter
 {
+    public const string GarbageCollectionPath = "/_test/gc";
+
     public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
     {
         return app =>
@@ -28,6 +33,31 @@ internal class TestInfrastructureStartupFilter : IStartupFilter
                     var sessionContext = context.RequestServices
                         .GetRequiredService<TestSessionContext>();
                     sessionContext.Id = sessionId;
+                }
+
+                var serverLog = context.RequestServices.GetRequiredService<ServerLogRecorder>();
+                if (GetTestSession(context) is { } testSessionId)
+                {
+                    serverLog.SetRequestSession(context.TraceIdentifier, testSessionId);
+                }
+
+                if (context.Request.Path.Equals(ServerLogRecorder.EndpointPath, StringComparison.OrdinalIgnoreCase)
+                    && HttpMethods.IsGet(context.Request.Method))
+                {
+                    await serverLog.HandleReadAsync(context).ConfigureAwait(false);
+                    return;
+                }
+
+                if (context.Request.Path.Equals(GarbageCollectionPath, StringComparison.OrdinalIgnoreCase)
+                    && HttpMethods.IsPost(context.Request.Method))
+                {
+                    // The second round collects what the finalizers of the first one released.
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    context.Response.StatusCode = StatusCodes.Status204NoContent;
+                    return;
                 }
 
                 // Lock release endpoint
@@ -56,4 +86,13 @@ internal class TestInfrastructureStartupFilter : IStartupFilter
             next(app);
         };
     }
+
+    // The test that sent the request: from the header that browser contexts send, or from the cookie for requests that
+    // the browser sends without the contexts' extra HTTP headers, such as beacons.
+    private static string? GetTestSession(HttpContext context)
+        => context.Request.Headers.TryGetValue(ServerLogRecorder.SessionHeader, out var header) && header.ToString() is { Length: > 0 } fromHeader
+            ? fromHeader
+            : context.Request.Cookies.TryGetValue(ServerLogRecorder.SessionCookie, out var fromCookie) && fromCookie.Length > 0
+                ? fromCookie
+                : null;
 }

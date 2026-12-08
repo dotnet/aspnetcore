@@ -37,8 +37,67 @@ public class UITestTests
         Assert.IsType<InvalidOperationException>(Assert.Single(exception.InnerExceptions));
     }
 
+    [Fact]
+    public void SetTestCase_ResolvesTheTestMethodAndItsArguments()
+    {
+        var test = new TestUITest();
+
+        test.SetRunningTest(nameof(TestUITest.DataDrivenTest), [true, "row"]);
+
+        Assert.Equal(nameof(TestUITest.DataDrivenTest), test.RunningTest.Method.Name);
+        Assert.True(test.RunningTest.GetArgument<bool>("isEnabled"));
+        Assert.Equal("row", test.RunningTest.GetArgument<string>("name"));
+    }
+
+    [Fact]
+    public void SetTestCase_WithOverloads_ResolvesTheOneMatchingTheArgumentCount()
+    {
+        var test = new TestUITest();
+
+        test.SetRunningTest(nameof(TestUITest.OverloadedTest), [1]);
+
+        Assert.Single(test.RunningTest.Method.GetParameters());
+    }
+
+    [Fact]
+    public void GetArgument_UnknownParameter_FailsClearly()
+    {
+        var test = new TestUITest();
+        test.SetRunningTest(nameof(TestUITest.DataDrivenTest), [true, "row"]);
+
+        var exception = Assert.Throws<InvalidOperationException>(() => test.RunningTest.GetArgument<bool>("unknown"));
+
+        Assert.Contains("has no parameter named 'unknown'", exception.Message);
+    }
+
+    [Fact]
+    public void TestCase_BeforeTheBindingSetsIt_FailsClearly()
+    {
+        var test = new TestUITest();
+
+        var exception = Assert.Throws<InvalidOperationException>(() => test.RunningTest);
+
+        Assert.Contains("isn't known yet", exception.Message);
+    }
+
     private sealed class TestUITest : UITest, ITestArtifactManager
     {
+        public UITestCase RunningTest => TestCase;
+
+        public void SetRunningTest(string testMethodName, object[] arguments) => SetTestCase(testMethodName, arguments);
+
+        public void DataDrivenTest(bool isEnabled, string name)
+        {
+        }
+
+        public void OverloadedTest()
+        {
+        }
+
+        public void OverloadedTest(int value)
+        {
+        }
+
         public T Register<T>(T disposable) where T : IAsyncDisposable
             => RegisterForDisposal(disposable);
 

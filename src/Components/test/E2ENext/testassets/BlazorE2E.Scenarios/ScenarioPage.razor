@@ -1,0 +1,16 @@
+@* Renders a routed scenario page. It is the page's interactive root with per-page interactivity. *@
+
+@* Tests wait on this marker to know which renderer produced the page and whether it is interactive yet. *@
+<div id="e2e-renderer" data-renderer="@RendererInfo.Name" data-interactive="@(RendererInfo.IsInteractive ? "true" : "false")"></div>
+
+<DynamicComponent Type="pageType" />
+
+@code {
+    private Type pageType;
+
+    // The type name, rather than the Type, so the parameter can cross a render mode boundary.
+    [Parameter, EditorRequired] public string PageType { get; set; }
+
+    protected override void OnParametersSet()
+        => pageType = Type.GetType(PageType, throwOnError: true);
+}

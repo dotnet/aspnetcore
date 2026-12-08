@@ -225,6 +225,21 @@ internal class StartupHookGenerator : IIncrementalGenerator
         {
             public static void Initialize()
             {
+                // Set the AppContext switches that the test requested for this app before any app or framework code
+                // runs, because the framework caches some switches the first time it reads them.
+                // ServerStartOptions.AppContextSwitches formats them as 'name=true;name=false'.
+                var appContextSwitches = Environment.GetEnvironmentVariable("E2E_APPCONTEXT_SWITCHES");
+                if (!string.IsNullOrEmpty(appContextSwitches))
+                {
+                    foreach (var appContextSwitch in appContextSwitches.Split(';', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        var separatorIndex = appContextSwitch.LastIndexOf('=');
+                        AppContext.SetSwitch(
+                            appContextSwitch.Substring(0, separatorIndex),
+                            bool.Parse(appContextSwitch.Substring(separatorIndex + 1)));
+                    }
+                }
+
                 var startupHookAssembly = Assembly.GetExecutingAssembly();
                 var testBinDirectory = Path.GetDirectoryName(startupHookAssembly.Location);
 

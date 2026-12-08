@@ -1,0 +1,49 @@
+﻿@inherits ErrorBoundary
+@implements IDisposable
+@if (CurrentException is null)
+{
+    @ChildContent
+}
+else if (ErrorContent is not null)
+{
+    @ErrorContent(CurrentException)
+}
+else
+{
+    <div style="background-color: yellow; border: 2px dashed black; white-space: pre; font-family: consolas, monospace;">
+        @foreach (var exception in receivedExceptions)
+        {
+            <div class="received-exception" style="background-color: rgba(255,255,255,0.3); margin: 0.5rem; padding: 0.5rem;">
+                @exception.Message
+            </div>
+        }
+    </div>
+}
+
+@code {
+    List<Exception> receivedExceptions = new();
+    bool isDisposed;
+
+    // Lets tests observe exceptions that are delivered after this boundary was removed from the UI.
+    [Parameter] public EventCallback<Exception> OnErrorAfterDisposal { get; set; }
+
+    protected override async Task OnErrorAsync(Exception exception)
+    {
+        receivedExceptions.Add(exception);
+
+        if (isDisposed)
+        {
+            await OnErrorAfterDisposal.InvokeAsync(exception);
+        }
+
+        await base.OnErrorAsync(exception);
+    }
+
+    public new void Recover()
+    {
+        receivedExceptions.Clear();
+        base.Recover();
+    }
+
+    void IDisposable.Dispose() => isDisposed = true;
+}

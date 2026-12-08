@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
 
@@ -56,6 +57,37 @@ public class ServerInstance : IAsyncDisposable
     public string TestUrl => _proxyUrl;
 
     internal string Key { get; }
+
+    // Whether the instance belongs to a single test (ServerStartOptions.Dedicated), which stops it when it ends.
+    internal bool IsDedicated { get; init; }
+
+    /// <summary>
+    /// Runs a full garbage collection in the app process and waits until the finalizers of the collected objects have run.
+    /// </summary>
+    /// <remarks>
+    /// Some outcomes only show when the runtime collects the app's objects. For example, when a task faults and nothing
+    /// observes its exception, the runtime reports the exception when it finalizes the task, and the server log records it
+    /// as an error. The runtime collects garbage whenever it decides to, so call this method to observe such outcomes
+    /// deterministically. It collects what is unreachable when the app handles the call, so call it once the operation
+    /// under test has finished. The app's background work and other tests leave garbage too, so to own what the
+    /// finalizers log, the test needs a dedicated instance (see <see cref="ServerStartOptions.Dedicated"/>).
+    /// </remarks>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    public async Task CollectGarbageAsync(CancellationToken cancellationToken = default)
+    {
+        using var response = await s_testInfrastructureClient
+            .PostAsync($"{AppUrl}{TestInfrastructureStartupFilter.GarbageCollectionPath}", content: null, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (response.StatusCode is not HttpStatusCode.NoContent)
+        {
+            throw new InvalidOperationException(
+                $"The app '{AppName}' didn't collect garbage ({(int)response.StatusCode}). The test infrastructure does it only in apps " +
+                "that load its hosting startup, which apps that use WebApplication.CreateSlimBuilder and compiled (Native AOT) harnesses don't.");
+        }
+    }
+
+    private static readonly HttpClient s_testInfrastructureClient = new();
 
     internal ServerInstance(string appName, string key, string proxyUrl, Action<string>? onDisposed)
     {
@@ -186,7 +218,49 @@ public class ServerInstance : IAsyncDisposable
             sb.Append('|').Append(kvp.Key).Append('=').Append(kvp.Value);
         }
 
+        if (options.AppContextSwitches.Count > 0)
+        {
+            sb.Append('|').Append(AppContextSwitchesVariable).Append('=').Append(FormatAppContextSwitches(options.AppContextSwitches));
+        }
+
+        foreach (var (key, value) in GetServerLogLevelVariables(options).OrderBy(x => x.Key, StringComparer.Ordinal))
+        {
+            sb.Append('|').Append(key).Append('=').Append(value);
+        }
+
+        if (options.Dedicated)
+        {
+            sb.Append('|').Append(ServerLogRecorder.DedicatedTestSessionVariable).Append('=').Append(options.DedicatedTestSession);
+        }
+
         return sb.ToString();
+    }
+
+    // ServerStartOptions.ServerLogLevels as the configuration of the server log's logger provider, which the standard
+    // logging configuration applies to that provider only.
+    internal static IEnumerable<KeyValuePair<string, string>> GetServerLogLevelVariables(ServerStartOptions options)
+        => options.ServerLogLevels.Select(entry => new KeyValuePair<string, string>(
+            $"Logging__{ServerLogProvider.Alias}__LogLevel__{entry.Key}",
+            entry.Value.ToString()));
+
+    // The startup hook that StartupHookGenerator emits reads this variable, so the format is shared with it:
+    // 'name=true;name=false', sorted by name.
+    internal const string AppContextSwitchesVariable = "E2E_APPCONTEXT_SWITCHES";
+
+    internal static string FormatAppContextSwitches(IReadOnlyDictionary<string, bool> switches)
+    {
+        foreach (var name in switches.Keys)
+        {
+            if (string.IsNullOrWhiteSpace(name) || name.Contains(';') || name.Contains('='))
+            {
+                throw new InvalidOperationException(
+                    $"'{name}' isn't a valid AppContext switch name for an E2E app. Names can't be empty or contain ';' or '='.");
+            }
+        }
+
+        return string.Join(';', switches
+            .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+            .Select(entry => $"{entry.Key}={(entry.Value ? "true" : "false")}"));
     }
 
     internal static IReadOnlyDictionary<string, string> BuildProcessEnvironment(
@@ -209,6 +283,19 @@ public class ServerInstance : IAsyncDisposable
             throw new InvalidOperationException(
                 "ServerStartOptions.ConfigureServices cannot be used with a compiled E2E harness. " +
                 "The override method lives in the managed test assembly and cannot be loaded by a Native AOT app.");
+        }
+
+        if (isCompiledHarness && options.AppContextSwitches.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "ServerStartOptions.AppContextSwitches cannot be used with a compiled E2E harness. " +
+                "The switches are set by the startup hook in the managed test assembly, which a Native AOT app doesn't load.");
+        }
+
+        if (isCompiledHarness && options.ServerLogLevels.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "ServerStartOptions.ServerLogLevels cannot be used with a compiled E2E harness, which doesn't record the server log.");
         }
 
         // Build unified environment: infrastructure, then manifest, then options.
@@ -250,6 +337,22 @@ public class ServerInstance : IAsyncDisposable
         foreach (var (key, value) in options.EnvironmentVariables)
         {
             environment[key] = value;
+        }
+
+        if (options.AppContextSwitches.Count > 0)
+        {
+            environment[AppContextSwitchesVariable] = FormatAppContextSwitches(options.AppContextSwitches);
+        }
+
+        foreach (var (key, value) in GetServerLogLevelVariables(options))
+        {
+            environment[key] = value;
+        }
+
+        if (options.Dedicated)
+        {
+            environment[ServerLogRecorder.DedicatedTestSessionVariable] = options.DedicatedTestSession
+                ?? throw new InvalidOperationException("A dedicated app instance needs the session of its test.");
         }
 
         if (isCompiledHarness)

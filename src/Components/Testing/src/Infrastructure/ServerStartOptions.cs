@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using Microsoft.Extensions.Logging;
+
 namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
 /// <summary>
@@ -15,6 +17,58 @@ public class ServerStartOptions
     /// Applied on top of manifest-defined variables (overrides them).
     /// </summary>
     public Dictionary<string, string> EnvironmentVariables { get; } = new();
+
+    /// <summary>
+    /// <see cref="AppContext"/> switches to set in the app process before its entry point runs.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The startup hook that the test infrastructure adds to the app process sets the switches, so they take effect
+    /// before any framework code reads them. That matters for switches that the framework caches the first time it
+    /// reads them. Each app process has its own switches, so tests that need different values get different instances
+    /// and never affect each other.
+    /// </para>
+    /// <para>
+    /// Settings that the runtime reads before managed code starts, such as garbage collector settings, need the app's
+    /// <c>runtimeconfig.json</c> instead. A compiled (Native AOT) harness doesn't support this option.
+    /// </para>
+    /// </remarks>
+    public Dictionary<string, bool> AppContextSwitches { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The minimum levels of the entries that the app records for <see cref="ServerLog"/>, by log category. The key
+    /// <c>Default</c> applies to every category without its own level.
+    /// </summary>
+    /// <remarks>
+    /// Without levels here, the server log records what the app's general log levels allow, usually
+    /// <see cref="LogLevel.Information"/> and above. Raise the level of a category to observe its debug events, for
+    /// example <c>ServerLogLevels["Microsoft.AspNetCore.Components.Server"] = LogLevel.Debug</c>. The levels only affect
+    /// the server log, not the app's other logging. A compiled (Native AOT) harness doesn't support this option.
+    /// </remarks>
+    public Dictionary<string, LogLevel> ServerLogLevels { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Gets or sets whether the test gets an instance of the app that no other test uses. The instance starts for the
+    /// test and stops when the test ends.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Use a dedicated instance for a test that observes the app process as a whole: what the app logs outside of the
+    /// test's requests, such as in background work or finalizers, or what happens when the app collects garbage (see
+    /// <see cref="ServerInstance.CollectGarbageAsync(CancellationToken)"/>). Everything that a dedicated instance logs
+    /// belongs to its test, so the test's <see cref="ServerLog"/> contains it, and the check for unexpected errors at the
+    /// end of the test covers it. That check runs after a garbage collection, so its result doesn't depend on when the
+    /// runtime collects garbage.
+    /// </para>
+    /// <para>
+    /// Each dedicated instance costs an app start, so shared instances are the default.
+    /// </para>
+    /// </remarks>
+    public bool Dedicated { get; set; }
+
+    // The test session that a dedicated instance attributes everything it logs to. Part of the deduplication key, so
+    // that each test gets its own instance.
+    internal string? DedicatedTestSession { get; set; }
 
     /// <summary>
     /// Readiness timeout in milliseconds. Default 60s covers WASM apps

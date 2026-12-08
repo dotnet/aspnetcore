@@ -1,0 +1,56 @@
+@page "/mixed-render-modes/persist-state"
+@attribute [ExcludeFromInteractiveRouting]
+
+<h1>Persist state components</h1>
+
+@if (Server)
+{
+    <strong>Server persist state component</strong>
+    @if (Declarative)
+    {
+        <DeclarativePersistStateComponent InitialValue="restored" KeyName="server" @rendermode="RenderMode.InteractiveServer" />
+    }
+    else
+    {
+        <PersistStateComponent KeyName="server" @rendermode="RenderMode.InteractiveServer" />
+    }
+    <hr />
+}
+
+@if (WebAssembly)
+{
+    <strong>WebAssembly persist state component</strong>
+    @if (Declarative)
+    {
+        <DeclarativePersistStateComponent InitialValue="restored" KeyName="wasm" @rendermode="RenderMode.InteractiveWebAssembly" />
+    }
+    else
+    {
+        <PersistStateComponent KeyName="wasm" @rendermode="RenderMode.InteractiveWebAssembly" />
+    }
+    <hr />
+}
+
+@if (Auto)
+{
+    <strong>Auto persist state component</strong>
+    @if (Declarative)
+    {
+        <DeclarativePersistStateComponent InitialValue="restored" KeyName="auto" @rendermode="RenderMode.InteractiveAuto" />
+    }
+    else
+    {
+        <PersistStateComponent KeyName="auto" @rendermode="RenderMode.InteractiveAuto" />
+    }
+    <hr />
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "server")] public bool Server { get; set; }
+
+    [SupplyParameterFromQuery(Name = "wasm")] public bool WebAssembly { get; set; }
+
+    [SupplyParameterFromQuery(Name = "auto")] public bool Auto { get; set; }
+
+    [SupplyParameterFromQuery(Name = "declarative")] public bool Declarative { get; set; }
+}

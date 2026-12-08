@@ -1,0 +1,14 @@
+<Router AppAssembly="typeof(Routes).Assembly">
+    <Found Context="routeData">
+        <LayoutView Layout="typeof(ScenarioLayout)">
+            <ScenarioPage PageType="@routeData.PageType.AssemblyQualifiedName" @rendermode="PageRenderMode" />
+        </LayoutView>
+    </Found>
+</Router>
+
+@code {
+    /// <summary>
+    /// The render mode of each page when the host renders the router statically with per-page interactivity.
+    /// </summary>
+    [Parameter] public IComponentRenderMode PageRenderMode { get; set; }
+}

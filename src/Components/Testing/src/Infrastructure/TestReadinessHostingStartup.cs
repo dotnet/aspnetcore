@@ -5,6 +5,8 @@ using System.Diagnostics;
 using System.Reflection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
@@ -19,6 +21,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 ///   <item>Readiness notification service that POSTs to the test harness when the app starts</item>
 ///   <item>Parent PID watcher for auto-termination on test crash</item>
 ///   <item><see cref="TestSessionContext"/> + <see cref="TestLockProvider"/> + middleware for deterministic async state control</item>
+///   <item>The server log that tests read with <see cref="ServerLog"/>, which includes unobserved task exceptions</item>
 ///   <item>Static method service overrides (when <c>E2E_TEST_SERVICES_TYPE</c> + <c>E2E_TEST_SERVICES_METHOD</c> are set)</item>
 /// </list>
 /// <para>
@@ -41,6 +44,13 @@ public class TestReadinessHostingStartup : IHostingStartup
             services.AddScoped<TestSessionContext>();
             services.AddSingleton<TestLockProvider>();
             services.AddTransient<IStartupFilter, TestInfrastructureStartupFilter>();
+
+            // The server log that tests read (see ServerLog). An app instance that is dedicated to a test attributes
+            // everything it logs to that test.
+            services.AddSingleton(_ => new ServerLogRecorder(
+                Environment.GetEnvironmentVariable(ServerLogRecorder.DedicatedTestSessionVariable)));
+            services.TryAddEnumerable(ServiceDescriptor.Singleton<ILoggerProvider, ServerLogProvider>());
+            services.AddHostedService<UnobservedTaskExceptionLogger>();
         });
 
         // Wire up service overrides if the env vars are set

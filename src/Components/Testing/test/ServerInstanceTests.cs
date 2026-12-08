@@ -3,6 +3,7 @@
 
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Components.Testing.Tests;
 
@@ -192,6 +193,141 @@ public class ServerInstanceTests
 
         Assert.Contains("ConfigureServices cannot be used with a compiled E2E harness", exception.Message);
         Assert.Contains("Native AOT app", exception.Message);
+    }
+
+    [Fact]
+    public void ComputeKey_WithAppContextSwitches_DependsOnValuesButNotOnOrder()
+    {
+        var enabled = new ServerStartOptions();
+        enabled.AppContextSwitches["B.Switch"] = true;
+        enabled.AppContextSwitches["A.Switch"] = false;
+
+        var sameInOtherOrder = new ServerStartOptions();
+        sameInOtherOrder.AppContextSwitches["A.Switch"] = false;
+        sameInOtherOrder.AppContextSwitches["B.Switch"] = true;
+
+        var disabled = new ServerStartOptions();
+        disabled.AppContextSwitches["A.Switch"] = false;
+        disabled.AppContextSwitches["B.Switch"] = false;
+
+        Assert.Equal(ServerInstance.ComputeKey("App", enabled), ServerInstance.ComputeKey("App", sameInOtherOrder));
+        Assert.NotEqual(ServerInstance.ComputeKey("App", enabled), ServerInstance.ComputeKey("App", disabled));
+        Assert.NotEqual(ServerInstance.ComputeKey("App", new ServerStartOptions()), ServerInstance.ComputeKey("App", disabled));
+    }
+
+    [Fact]
+    public void BuildProcessEnvironment_WithAppContextSwitches_PassesThemToTheStartupHook()
+    {
+        var options = new ServerStartOptions();
+        options.AppContextSwitches["B.Switch"] = false;
+        options.AppContextSwitches["A.Switch"] = true;
+
+        var environment = ServerInstance.BuildProcessEnvironment(
+            new E2EAppEntry(),
+            options,
+            "http://localhost:5006",
+            "C:/tests/TestAssembly.dll",
+            "TestAssembly",
+            "http://localhost:6006/_ready/token");
+
+        Assert.Equal("A.Switch=true;B.Switch=false", environment["E2E_APPCONTEXT_SWITCHES"]);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("A;B")]
+    [InlineData("A=B")]
+    public void BuildProcessEnvironment_InvalidAppContextSwitchName_FailsClearly(string name)
+    {
+        var options = new ServerStartOptions();
+        options.AppContextSwitches[name] = true;
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            ServerInstance.BuildProcessEnvironment(
+                new E2EAppEntry(),
+                options,
+                "http://localhost:5007",
+                "C:/tests/TestAssembly.dll",
+                "TestAssembly",
+                "http://localhost:6007/_ready/token"));
+
+        Assert.Contains("isn't a valid AppContext switch name", exception.Message);
+    }
+
+    [Fact]
+    public void BuildProcessEnvironment_CompiledHarnessWithAppContextSwitches_FailsClearly()
+    {
+        var entry = new E2EAppEntry { HarnessMode = E2EAppEntry.CompiledHarnessMode };
+        var options = new ServerStartOptions();
+        options.AppContextSwitches["A.Switch"] = true;
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            ServerInstance.BuildProcessEnvironment(
+                entry,
+                options,
+                "http://localhost:5008",
+                "C:/tests/TestAssembly.dll",
+                "TestAssembly",
+                "http://localhost:6008/_ready/token"));
+
+        Assert.Contains("AppContextSwitches cannot be used with a compiled E2E harness", exception.Message);
+    }
+
+    [Fact]
+    public void BuildProcessEnvironment_WithServerLogLevels_ConfiguresTheServerLogProviderOnly()
+    {
+        var options = new ServerStartOptions();
+        options.ServerLogLevels["Microsoft.AspNetCore.Components.Server"] = LogLevel.Debug;
+        options.ServerLogLevels["Default"] = LogLevel.Warning;
+
+        var environment = ServerInstance.BuildProcessEnvironment(
+            new E2EAppEntry(),
+            options,
+            "http://localhost:5009",
+            "C:/tests/TestAssembly.dll",
+            "TestAssembly",
+            "http://localhost:6009/_ready/token");
+
+        Assert.Equal("Debug", environment["Logging__ComponentsTesting__LogLevel__Microsoft.AspNetCore.Components.Server"]);
+        Assert.Equal("Warning", environment["Logging__ComponentsTesting__LogLevel__Default"]);
+        Assert.NotEqual(ServerInstance.ComputeKey("App", new ServerStartOptions()), ServerInstance.ComputeKey("App", options));
+    }
+
+    [Fact]
+    public void BuildProcessEnvironment_CompiledHarnessWithServerLogLevels_FailsClearly()
+    {
+        var entry = new E2EAppEntry { HarnessMode = E2EAppEntry.CompiledHarnessMode };
+        var options = new ServerStartOptions();
+        options.ServerLogLevels["Default"] = LogLevel.Debug;
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            ServerInstance.BuildProcessEnvironment(
+                entry,
+                options,
+                "http://localhost:5010",
+                "C:/tests/TestAssembly.dll",
+                "TestAssembly",
+                "http://localhost:6010/_ready/token"));
+
+        Assert.Contains("ServerLogLevels cannot be used with a compiled E2E harness", exception.Message);
+    }
+
+    [Fact]
+    public void DedicatedInstance_BelongsToItsTestsSession()
+    {
+        static ServerStartOptions Dedicated(string session) => new() { Dedicated = true, DedicatedTestSession = session };
+
+        var environment = ServerInstance.BuildProcessEnvironment(
+            new E2EAppEntry(),
+            Dedicated("test-a"),
+            "http://localhost:5011",
+            "C:/tests/TestAssembly.dll",
+            "TestAssembly",
+            "http://localhost:6011/_ready/token");
+
+        Assert.Equal("test-a", environment["E2E_DEDICATED_TEST_SESSION"]);
+        Assert.NotEqual(ServerInstance.ComputeKey("App", new ServerStartOptions()), ServerInstance.ComputeKey("App", Dedicated("test-a")));
+        Assert.NotEqual(ServerInstance.ComputeKey("App", Dedicated("test-a")), ServerInstance.ComputeKey("App", Dedicated("test-b")));
     }
 
     [Fact]

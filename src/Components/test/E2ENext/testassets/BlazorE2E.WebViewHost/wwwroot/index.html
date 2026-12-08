@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BlazorE2E.WebViewHost</title>
+    <base href="/" />
+</head>
+
+<body>
+    <div id="app"></div>
+
+    <script>
+        // Stands in for the bridge that a native web view host defines before blazor.webview.js runs. Messages between
+        // blazor.webview.js and the host's WebViewManager go over a WebSocket instead of the web view's native channel.
+        (() => {
+            const navigateMessagePrefix = '__e2e:navigate:';
+            const receiveCallbacks = [];
+            const pendingMessages = [];
+            const socketUrl = new URL('_e2e/webview-ipc', document.baseURI);
+            socketUrl.protocol = socketUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+            const socket = new WebSocket(socketUrl);
+
+            socket.addEventListener('open', () => {
+                for (const message of pendingMessages.splice(0)) {
+                    socket.send(message);
+                }
+            });
+
+            socket.addEventListener('message', event => {
+                if (event.data.startsWith(navigateMessagePrefix)) {
+                    // WebViewManager.Navigate, which loads a new page in the web view.
+                    location.href = new URL(event.data.substring(navigateMessagePrefix.length), document.baseURI).href;
+                    return;
+                }
+
+                for (const callback of receiveCallbacks) {
+                    callback(event.data);
+                }
+            });
+
+            window.external = {
+                sendMessage: message => {
+                    if (socket.readyState === WebSocket.OPEN) {
+                        socket.send(message);
+                    } else {
+                        pendingMessages.push(message);
+                    }
+                },
+                receiveMessage: callback => receiveCallbacks.push(callback),
+            };
+        })();
+    </script>
+    <script src="_framework/blazor.webview.js"></script>
+</body>
+
+</html>

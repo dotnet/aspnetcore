@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Linq;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.Playwright;
 using Microsoft.Playwright.TestAdapter;
@@ -29,6 +30,8 @@ public abstract class BrowserTest : PlaywrightTest
 {
     private static BrowserState? s_browserState;
     private static readonly SemaphoreSlim s_browserInitLock = new(1, 1);
+
+    private readonly List<BrowserConsole> _consoles = new();
 
     /// <summary>The shared <see cref="IBrowser"/>. Initialized on first use by <see cref="EnsureBrowserAsync"/>.</summary>
     public IBrowser Browser =>
@@ -86,8 +89,12 @@ public abstract class BrowserTest : PlaywrightTest
     public async Task<IBrowserContext> NewContext(BrowserNewContextOptions? options = null)
     {
         await EnsureBrowserAsync().ConfigureAwait(false);
+        options = WithTestSession(options ?? new());
         var ctx = await Browser.NewContextAsync(options).ConfigureAwait(false);
-        return RegisterForDisposal(ctx);
+        RegisterForDisposal(ctx);
+        await AddTestCookiesAsync(ctx, options).ConfigureAwait(false);
+        RecordBrowserConsole(ctx);
+        return ctx;
     }
 
     /// <summary>
@@ -104,9 +111,12 @@ public abstract class BrowserTest : PlaywrightTest
         ArgumentNullException.ThrowIfNull(server);
 
         var directory = ArtifactManager.CreateArtifactDirectory("browser");
+        options = WithTestSession(options ?? new());
         var tracedContext = await Infrastructure.PlaywrightExtensions.NewTracedContextAsync(
             Browser, server, directory, ArtifactManager, options).ConfigureAwait(false);
         RegisterForDisposal(tracedContext);
+        await AddTestCookiesAsync(tracedContext.Context, options).ConfigureAwait(false);
+        RecordBrowserConsole(tracedContext.Context);
         return tracedContext.Context;
     }
 
@@ -117,5 +127,104 @@ public abstract class BrowserTest : PlaywrightTest
         await EnsureBrowserAsync().ConfigureAwait(false);
     }
 
+    // Adds the errors that the consoles of the test's browser contexts logged and the test doesn't expect.
+    internal override async Task CollectUnexpectedErrorsAsync(List<string> reports)
+    {
+        BrowserConsole[] consoles;
+        lock (_consoles)
+        {
+            consoles = _consoles.ToArray();
+        }
+
+        var errors = new List<BrowserConsoleMessage>();
+        foreach (var console in consoles)
+        {
+            // When the test method has failed, a page might not respond anymore, so only report what has arrived.
+            errors.AddRange(TestMethodPassed
+                ? await console.GetUnexpectedErrorsAsync().ConfigureAwait(false)
+                : console.GetReceivedUnexpectedErrors());
+        }
+
+        if (errors.Count > 0)
+        {
+            reports.Add(BrowserConsole.FormatUnexpectedErrors(errors));
+        }
+
+        await base.CollectUnexpectedErrorsAsync(reports).ConfigureAwait(false);
+    }
+
+    // The requests of every context that the test creates carry the test's session, so that the apps attribute what
+    // they log for these requests to the test (see ServerLog).
+    private BrowserNewContextOptions WithTestSession(BrowserNewContextOptions options)
+    {
+        var headers = options.ExtraHTTPHeaders?.ToDictionary(header => header.Key, header => header.Value)
+            ?? new Dictionary<string, string>();
+        headers[ServerLogRecorder.SessionHeader] = TestSessionId;
+        options.ExtraHTTPHeaders = headers;
+        return options;
+    }
+
+    // Browsers send some requests without the context's extra HTTP headers, such as the beacons that a page sends while
+    // it unloads. Cookies carry the same routing and session for them. The apps run on localhost, and cookies don't
+    // depend on the port, so the cookies reach every app instance.
+    private async Task AddTestCookiesAsync(IBrowserContext context, BrowserNewContextOptions options)
+    {
+        var cookies = new List<Cookie>
+        {
+            new() { Name = ServerLogRecorder.SessionCookie, Value = TestSessionId, Url = "http://localhost", HttpOnly = true },
+        };
+
+        if (options.ExtraHTTPHeaders?.FirstOrDefault(header => header.Key == ServerFactory.BackendHeader).Value is { } backend)
+        {
+            cookies.Add(new() { Name = ServerFactory.BackendCookie, Value = backend, Url = "http://localhost", HttpOnly = true });
+        }
+
+        await context.AddCookiesAsync(cookies).ConfigureAwait(false);
+    }
+
+    // Records the console of a context that the test created, with the errors that the test's attributes expect, so
+    // that the test can't miss an error and the console is saved when the test fails.
+    private void RecordBrowserConsole(IBrowserContext context)
+    {
+        var console = context.GetBrowserConsole();
+        foreach (var attribute in GetAllowErrorsAttributes())
+        {
+            if (attribute.Text is { } text)
+            {
+                console.AllowErrors(text);
+            }
+            else
+            {
+                console.AllowAllErrors();
+            }
+        }
+
+        lock (_consoles)
+        {
+            _consoles.Add(console);
+        }
+
+        RegisterForDisposal(new BrowserConsoleArtifact(console, ArtifactManager));
+    }
+
     private sealed record BrowserState(IBrowser Browser, string BrowserName);
+
+    // Saves everything that a context's console logged when the test fails. It runs at disposal, once the test's
+    // outcome is final, like the trace.
+    private sealed class BrowserConsoleArtifact(BrowserConsole console, ITestArtifactManager artifactManager) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            if (!artifactManager.ShouldSaveArtifacts())
+            {
+                return;
+            }
+
+            var directory = artifactManager.CreateArtifactDirectory("browser-console");
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, "browser-console.txt");
+            await File.WriteAllTextAsync(path, console.FormatAll()).ConfigureAwait(false);
+            artifactManager.AddArtifacts([path]);
+        }
+    }
 }

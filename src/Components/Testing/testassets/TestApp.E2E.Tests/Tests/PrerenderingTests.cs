@@ -44,11 +44,10 @@ public partial class PrerenderingTests : BrowserTest
 
         await blazorScript.ReleaseAsync();
 
-        await page.WaitForBlazorAsync();
+        await page.WaitForBlazorReadyAsync();
 
-        var enhancedNav = page.WaitForEnhancedNavigationAsync();
-        await counterLink.ClickAsync();
-        await enhancedNav;
+        var navigation = await page.RunAndWaitForBlazorNavigationAsync(() => counterLink.ClickAsync());
+        Assert.AreEqual(BlazorNavigationKind.Enhanced, navigation.Kind);
         await page.WaitForURLAsync("**/counter");
 
         await page.WaitForInteractiveAsync("button.btn-primary");

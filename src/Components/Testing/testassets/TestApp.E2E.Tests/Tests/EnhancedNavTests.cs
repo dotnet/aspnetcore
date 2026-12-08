@@ -10,7 +10,7 @@ using TestApp.E2E.Tests.Fixtures;
 
 namespace TestApp.E2E.Tests.Tests;
 
-// Detecting enhanced navigation (DOM patching) via the Blazor 'enhancedload' event.
+// Detecting enhanced navigation (DOM patching), which the readiness waits report.
 [UITest]
 public partial class EnhancedNavTests : BrowserTest
 {
@@ -29,11 +29,10 @@ public partial class EnhancedNavTests : BrowserTest
     public async Task NavLink_TriggersEnhancedNavigation_ToCounterPage()
     {
         await _page.GotoAsync(_server.TestUrl);
-        await _page.WaitForBlazorAsync();
+        await _page.WaitForBlazorReadyAsync();
 
-        var enhancedNav = _page.WaitForEnhancedNavigationAsync();
-        await _page.GetByRole(AriaRole.Link, new() { Name = "Counter", Exact = true }).ClickAsync();
-        await enhancedNav;
+        var enhancedNav = await _page.RunAndWaitForBlazorNavigationAsync(() => _page.GetByRole(AriaRole.Link, new() { Name = "Counter", Exact = true }).ClickAsync());
+        Assert.AreEqual(BlazorNavigationKind.Enhanced, enhancedNav.Kind);
 
         var heading = _page.Locator("h1");
         await Expect(heading).ToHaveTextAsync("Counter");
@@ -45,11 +44,10 @@ public partial class EnhancedNavTests : BrowserTest
     public async Task NavLink_TriggersEnhancedNavigation_ToWeatherPage()
     {
         await _page.GotoAsync(_server.TestUrl);
-        await _page.WaitForBlazorAsync();
+        await _page.WaitForBlazorReadyAsync();
 
-        var enhancedNav = _page.WaitForEnhancedNavigationAsync();
-        await _page.GetByRole(AriaRole.Link, new() { Name = "Weather" }).ClickAsync();
-        await enhancedNav;
+        var enhancedNav = await _page.RunAndWaitForBlazorNavigationAsync(() => _page.GetByRole(AriaRole.Link, new() { Name = "Weather" }).ClickAsync());
+        Assert.AreEqual(BlazorNavigationKind.Enhanced, enhancedNav.Kind);
 
         var heading = _page.Locator("h1");
         await Expect(heading).ToHaveTextAsync("Weather");
@@ -61,23 +59,20 @@ public partial class EnhancedNavTests : BrowserTest
     public async Task SequentialEnhancedNav_PatchesDOMMultipleTimes()
     {
         await _page.GotoAsync(_server.TestUrl);
-        await _page.WaitForBlazorAsync();
+        await _page.WaitForBlazorReadyAsync();
 
-        var nav1 = _page.WaitForEnhancedNavigationAsync();
-        await _page.GetByRole(AriaRole.Link, new() { Name = "Counter", Exact = true }).ClickAsync();
-        await nav1;
+        var nav1 = await _page.RunAndWaitForBlazorNavigationAsync(() => _page.GetByRole(AriaRole.Link, new() { Name = "Counter", Exact = true }).ClickAsync());
+        Assert.AreEqual(BlazorNavigationKind.Enhanced, nav1.Kind);
 
         await Expect(_page.Locator("h1")).ToHaveTextAsync("Counter");
 
-        var nav2 = _page.WaitForEnhancedNavigationAsync();
-        await _page.GetByRole(AriaRole.Link, new() { Name = "Weather" }).ClickAsync();
-        await nav2;
+        var nav2 = await _page.RunAndWaitForBlazorNavigationAsync(() => _page.GetByRole(AriaRole.Link, new() { Name = "Weather" }).ClickAsync());
+        Assert.AreEqual(BlazorNavigationKind.Enhanced, nav2.Kind);
 
         await Expect(_page.Locator("h1")).ToHaveTextAsync("Weather");
 
-        var nav3 = _page.WaitForEnhancedNavigationAsync();
-        await _page.GetByRole(AriaRole.Link, new() { Name = "Home" }).ClickAsync();
-        await nav3;
+        var nav3 = await _page.RunAndWaitForBlazorNavigationAsync(() => _page.GetByRole(AriaRole.Link, new() { Name = "Home" }).ClickAsync());
+        Assert.AreEqual(BlazorNavigationKind.Enhanced, nav3.Kind);
 
         await Expect(_page.Locator("h1")).ToHaveTextAsync("Hello, world!");
     }

@@ -30,6 +30,38 @@ if (app.Environment.IsDevelopment())
 app.UseAntiforgery();
 
 app.MapStaticAssets();
+
+// Reports an AppContext switch as the app process sees it, for tests of ServerStartOptions.AppContextSwitches.
+app.MapGet("/_test/appcontext-switch/{name}", (string name)
+    => AppContext.TryGetSwitch(name, out var isEnabled) ? (isEnabled ? "true" : "false") : "unset");
+
+// Reports the host of the request as the app sees it, for tests of the proxy.
+app.MapGet("/_test/request-host", (HttpRequest request) => request.Host.Value);
+
+// Logs a message on request, for tests of the server log. The server log doesn't record the requests under /_test/.
+app.MapGet("/logging/{level}", (LogLevel level, string message, ILogger<App> logger) =>
+{
+    logger.Log(level, "Logged on request: {Message}", message);
+    return "Logged";
+});
+
+// Leaves a faulted task that nothing observes, for tests of unobserved task exceptions. WhenAny doesn't observe the
+// exception, so the runtime reports it when it finalizes the task.
+app.MapGet("/leak-faulted-task", async (string message) =>
+{
+    await Task.WhenAny(FailAsync(message));
+    return "Leaked";
+
+    static async Task FailAsync(string message)
+    {
+        await Task.Yield();
+        throw new InvalidOperationException(message);
+    }
+});
+
+// A file that the browser downloads, for tests of links that don't load a page.
+app.MapGet("/download", () => Results.File("Downloaded"u8.ToArray(), "text/plain", "downloaded.txt"));
+
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .AddInteractiveWebAssemblyRenderMode()
