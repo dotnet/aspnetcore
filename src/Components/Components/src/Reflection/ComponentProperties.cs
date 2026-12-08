@@ -175,7 +175,8 @@ internal static class ComponentProperties
             }
             else if (parentSuppliedDirectParameters && !isCaptureUnmatchedValuesParameterSetExplicitly)
             {
-                SetProperty(target, writers.CaptureUnmatchedValuesWriter, writers.CaptureUnmatchedValuesPropertyName!, (object)null!);
+                // Components may rely on a non-null capture collection when enumerating attributes.
+                SetProperty(target, writers.CaptureUnmatchedValuesWriter, writers.CaptureUnmatchedValuesPropertyName!, new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase));
             }
         }
 

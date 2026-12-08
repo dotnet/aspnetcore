@@ -2181,6 +2181,77 @@ public class RendererTest
         AssertFrame.Attribute(renderer.Batches[1].ReferenceFrames[0], "class", "second");
     }
 
+    [Fact]
+    public void CanRenderWithInitializedCaptureUnmatchedValuesWhenNoUnmatchedValuesAreSupplied()
+    {
+        var renderer = new TestRenderer();
+        var component = new ComponentWithInitializedCaptureUnmatchedValues();
+        var componentId = renderer.AssignRootComponentId(component);
+        var parameters = ParameterView.FromDictionary(new Dictionary<string, object>
+        {
+            [nameof(ComponentWithInitializedCaptureUnmatchedValues.Text)] = "Initial",
+        });
+
+        renderer.RenderRootComponent(componentId, parameters);
+
+        Assert.Empty(component.Attributes);
+        AssertFrame.Text(renderer.Batches.Single().ReferenceFrames[1], "Initial");
+
+        parameters = ParameterView.FromDictionary(new Dictionary<string, object>
+        {
+            [nameof(ComponentWithInitializedCaptureUnmatchedValues.Text)] = "Updated",
+        });
+        renderer.RenderRootComponent(componentId, parameters);
+
+        Assert.Empty(component.Attributes);
+        var edit = renderer.Batches[1].DiffsByComponentId[componentId].Single().Edits.Single(edit => edit.Type == RenderTreeEditType.UpdateText);
+        AssertFrame.Text(renderer.Batches[1].ReferenceFrames[edit.ReferenceFrameIndex], "Updated");
+    }
+
+    [Fact]
+    public void RemovesUnmatchedAttributesWhenOmittedOnSubsequentRender()
+    {
+        var renderer = new TestRenderer();
+        var includeAttributes = true;
+        var component = new TestComponent(builder =>
+        {
+            builder.OpenComponent<ComponentWithInitializedCaptureUnmatchedValues>(0);
+            builder.AddComponentParameter(1, nameof(ComponentWithInitializedCaptureUnmatchedValues.Text), "Hello");
+            if (includeAttributes)
+            {
+                builder.AddComponentParameter(2, "class", "example-class");
+                builder.AddComponentParameter(3, "disabled", true);
+            }
+            builder.CloseComponent();
+        });
+        renderer.AssignRootComponentId(component);
+        component.TriggerRender();
+
+        var childFrame = renderer.Batches.Single().ReferenceFrames.Single(frame => frame.FrameType == RenderTreeFrameType.Component);
+        var child = Assert.IsType<ComponentWithInitializedCaptureUnmatchedValues>(childFrame.Component);
+        var capturedAttributes = child.Attributes;
+        Assert.Equal("example-class", capturedAttributes["class"]);
+        Assert.Equal(true, capturedAttributes["disabled"]);
+
+        includeAttributes = false;
+        component.TriggerRender();
+
+        Assert.Empty(child.Attributes);
+        Assert.Equal(2, capturedAttributes.Count);
+        var edits = renderer.Batches[1].DiffsByComponentId[childFrame.ComponentId].Single().Edits;
+        Assert.Collection(edits,
+            edit =>
+            {
+                Assert.Equal(RenderTreeEditType.RemoveAttribute, edit.Type);
+                Assert.Equal("class", edit.RemovedAttributeName);
+            },
+            edit =>
+            {
+                Assert.Equal(RenderTreeEditType.RemoveAttribute, edit.Type);
+                Assert.Equal("disabled", edit.RemovedAttributeName);
+            });
+    }
+
     // This is a sanity check that diffs of "unmatched" values *just work* without any specialized
     // code in the renderer to handle it. All of the data that's used in the diff is contained in
     // the render tree, and the diff process does not need to inspect the state of the component.
@@ -5483,6 +5554,24 @@ public class RendererTest
         {
             builder.OpenElement(0, "strong");
             builder.AddMultipleAttributes(1, Attributes);
+            builder.AddContent(2, Text);
+            builder.CloseElement();
+        }
+    }
+
+    private class ComponentWithInitializedCaptureUnmatchedValues : AutoRenderComponent
+    {
+        [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object> Attributes { get; set; } = new();
+
+        [Parameter] public string Text { get; set; }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenElement(0, "strong");
+            foreach (var attribute in Attributes)
+            {
+                builder.AddAttribute(1, attribute.Key, attribute.Value);
+            }
             builder.AddContent(2, Text);
             builder.CloseElement();
         }
