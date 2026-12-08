@@ -95,7 +95,7 @@ Failed tests keep everything that the app logged since the test started in `{App
 
 ## Waiting for the page
 
-Blazor ignores the events of a prerendered element until its interactive renderer has rendered it, so tests wait for readiness from Components.Testing instead of markers or timeouts. Blazor reports what it still has to do (loading, an enhanced navigation, or interactive components that haven't rendered or whose renderer isn't connected), so the waits don't depend on timing.
+Blazor ignores the events of a prerendered element until its interactive renderer has rendered it, so tests wait for readiness from Components.Testing instead of markers or timeouts. The library observes what Blazor does in the page (loading, an enhanced navigation, interactive components that haven't rendered, or a disconnected circuit), so the waits don't depend on timing.
 
 - `NavigateToScenarioAsync` waits until the page is ready (`Page.WaitForBlazorReadyAsync()`).
 - For an action that navigates, use `Page.RunAndWaitForBlazorNavigationAsync(() => link.ClickAsync())`. It waits until the new page is ready, and reports whether the navigation was `Enhanced`, a `FullPageLoad`, or `SameDocument` (an interactive router or a fragment), so tests don't mark the document to tell them apart.

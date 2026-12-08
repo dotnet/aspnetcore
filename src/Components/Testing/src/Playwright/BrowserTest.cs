@@ -94,6 +94,7 @@ public abstract class BrowserTest : PlaywrightTest
         RegisterForDisposal(ctx);
         await AddTestCookiesAsync(ctx, options).ConfigureAwait(false);
         RecordBrowserConsole(ctx);
+        await BlazorReadinessExtensions.InstallAsync(ctx).ConfigureAwait(false);
         return ctx;
     }
 
@@ -117,6 +118,7 @@ public abstract class BrowserTest : PlaywrightTest
         RegisterForDisposal(tracedContext);
         await AddTestCookiesAsync(tracedContext.Context, options).ConfigureAwait(false);
         RecordBrowserConsole(tracedContext.Context);
+        await BlazorReadinessExtensions.InstallAsync(tracedContext.Context).ConfigureAwait(false);
         return tracedContext.Context;
     }
 

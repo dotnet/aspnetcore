@@ -37,7 +37,7 @@ public partial class ReadinessTests : BrowserTest
         await negotiation.WaitForRequestAsync();
 
         var exception = await Assert.ThrowsExactlyAsync<TimeoutException>(() => _page.WaitForBlazorReadyAsync(NotReadyTimeout));
-        StringAssert.Contains(exception.Message, "Server component is waiting for the Server renderer to start.");
+        StringAssert.Contains(exception.Message, "The Server component hasn't rendered interactively.");
 
         await negotiation.ReleaseAsync();
         await _page.WaitForBlazorReadyAsync();
@@ -53,12 +53,29 @@ public partial class ReadinessTests : BrowserTest
         await download.WaitForDownloadRequestAsync();
 
         var exception = await Assert.ThrowsExactlyAsync<TimeoutException>(() => _page.WaitForBlazorReadyAsync(NotReadyTimeout));
-        StringAssert.Contains(exception.Message, "WebAssembly component 'TestApp.Client.Pages.WasmCounter' is waiting for the WebAssembly renderer to start.");
+        StringAssert.Contains(exception.Message, "The WebAssembly component 'TestApp.Client.Pages.WasmCounter' hasn't rendered interactively.");
 
         await download.ReleaseAsync();
         await _page.WaitForBlazorReadyAsync();
         await _page.GetByRole(AriaRole.Button, new() { Name = "Click me" }).ClickAsync();
         await Expect(_page.Locator("p[role='status']")).ToHaveTextAsync("Current count: 1");
+    }
+
+    [TestMethod]
+    public async Task WaitForBlazorReadyAsync_WaitsForBlazorToStart()
+    {
+        // The page has no interactive components, so only Blazor's start makes its links enhanced.
+        await _page.Context.ConfigureBlazorStartAsync(startManually: true);
+        await _page.GotoAsync($"{_server.TestUrl}/static-info");
+
+        var exception = await Assert.ThrowsExactlyAsync<TimeoutException>(() => _page.WaitForBlazorReadyAsync(NotReadyTimeout));
+        StringAssert.Contains(exception.Message, "Blazor hasn't started.");
+
+        await _page.StartBlazorAsync();
+        await _page.WaitForBlazorReadyAsync();
+        var navigation = await _page.RunAndWaitForBlazorNavigationAsync(
+            () => _page.GetByRole(AriaRole.Link, new() { Name = "Counter", Exact = true }).ClickAsync());
+        Assert.AreEqual(BlazorNavigationKind.Enhanced, navigation.Kind);
     }
 
     [TestMethod]
@@ -75,7 +92,7 @@ public partial class ReadinessTests : BrowserTest
         await reconnection.WaitForRequestAsync();
 
         var exception = await Assert.ThrowsExactlyAsync<TimeoutException>(() => _page.WaitForBlazorReadyAsync(NotReadyTimeout));
-        StringAssert.Contains(exception.Message, "is waiting for the Server renderer to connect.");
+        StringAssert.Contains(exception.Message, "The circuit is disconnected, and Blazor shows its reconnection UI");
         await Assert.ThrowsExactlyAsync<TimeoutException>(() => button.WaitForInteractiveAsync(NotReadyTimeout));
 
         await reconnection.ReleaseAsync();

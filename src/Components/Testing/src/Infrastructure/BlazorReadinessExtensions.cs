@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Playwright;
@@ -17,14 +18,17 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// <para>
 /// A server can render a page, for example with prerendering, before Blazor makes it interactive. Until the interactive
 /// renderer has rendered a component, Blazor ignores the clicks and other events of its elements, so a test that
-/// interacts with them too early fails at random. These methods wait for what Blazor reports about the page, so they
-/// don't depend on timing.
+/// interacts with them too early fails at random. These methods observe what Blazor does in the page, so they don't
+/// depend on timing. They observe each document of the browser contexts that <see cref="Playwright.BrowserTest"/>
+/// creates from its start. In other contexts, they start with the documents that load after the first wait.
 /// </para>
 /// <para>
 /// A page is ready when it has loaded, including the content that the server streams, Blazor has started, no
 /// enhanced navigation is in progress, and the interactive renderer of every interactive component on the page has
-/// rendered it and is connected. A page without Blazor is ready once it has loaded. Readiness doesn't wait for what
-/// components do after they render, such as loading data, so assert on that content with Playwright's assertions.
+/// rendered it and is connected. A standalone WebAssembly or WebView app attaches its root components to elements one
+/// at a time, so its page is ready once Blazor has rendered the root components that it has attached so far. A page
+/// without Blazor is ready once it has loaded. Readiness doesn't wait for what components do after they render, such as
+/// loading data, so assert on that content with Playwright's assertions.
 /// </para>
 /// </remarks>
 /// <example>
@@ -44,36 +48,354 @@ public static class BlazorReadinessExtensions
 
     private const int MaxConsoleErrorsInExceptions = 5;
 
-    // Installed lazily in each document. The waits run when Blazor reports that its pending work changed, or the
-    // document or the location changes, so they don't poll.
+    private static readonly ConditionalWeakTable<IBrowserContext, Task> s_installations = new();
+
+    // Observes Blazor in a document, through what Blazor's scripts already do in the page. The library adds it to each
+    // document of the browser contexts that it creates, before the page's scripts run, so it sees everything that Blazor
+    // does; the waits also add it to a document that doesn't have it. The waits run when the document, the location, or
+    // what the helper observes changes, so they don't poll. The tests of this library check the behavior it relies on.
     private const string HelperScript = """
         (globalThis.__componentsTestingReadiness ??= (() => {
-          const blazorScript = /\/_framework\/blazor\.(?:web|webassembly|server|webview)(?:\.[^/?]+)?\.js(?:\?.*)?$/;
-          const navigation = { enhancedStarted: 0, subscribedTo: null };
+          const blazorScript = /\/_framework\/blazor\.(web|webassembly|server|webview)(?:\.[^/?]+)?\.js(?:\?.*)?$/;
+          // The start comment of an interactive root component, before Blazor has found it ('Blazor:{...}') and after
+          // ('bl-root'). Blazor replaces its text with '!' when its renderer renders the component for the first time.
+          const unrenderedRootComment = /^(?:bl-root|\s*Blazor:\s*\{.*"type"\s*:.*)$/s;
+          const reconnectionClasses = [
+            'components-reconnect-show', 'components-reconnect-retrying', 'components-reconnect-failed',
+            'components-reconnect-paused', 'components-reconnect-resume-failed', 'components-reconnect-rejected',
+          ];
+          const componentKinds = { server: 'Server', webassembly: 'WebAssembly', auto: 'Auto' };
+          const listeners = new Set();
+          const observed = new WeakSet();
+          let isNotificationQueued = false;
 
-          function subscribeToNavigation() {
-            const blazor = window.Blazor;
-            if (blazor?.addEventListener && navigation.subscribedTo !== blazor) {
-              navigation.subscribedTo = blazor;
-              blazor.addEventListener('enhancednavigationstart', () => navigation.enhancedStarted++);
+          // Only a helper that runs before Blazor's script sees the root components that Blazor attaches to elements.
+          const isTrackingFromStart = window.Blazor === undefined;
+          const state = {
+            enhancedNavigationsStarted: 0,
+            isEnhancedNavigationInProgress: false,
+            canEnhancedResponseReplaceDocument: true,
+            isReplacingDocument: false,
+            // The root components that Blazor attached to the elements that selectors find (standalone WebAssembly and
+            // WebView), and whether Blazor has applied a render batch since, which renders them.
+            selectorRoots: new Map(),
+          };
+
+          function notify() {
+            if (listeners.size === 0 || isNotificationQueued) {
+              return;
+            }
+
+            isNotificationQueued = true;
+            queueMicrotask(() => {
+              isNotificationQueued = false;
+              for (const listener of Array.from(listeners)) {
+                listener();
+              }
+            });
+          }
+
+          // Calls onValue with the value of the property, and with each value that the page assigns to it later.
+          function observeProperty(target, name, onValue) {
+            let value = target[name];
+            try {
+              Object.defineProperty(target, name, {
+                configurable: true,
+                enumerable: true,
+                get: () => value,
+                set: newValue => {
+                  value = newValue;
+                  onValue(newValue);
+                },
+              });
+            } catch {
+              // Only the current value can be observed.
+            }
+
+            if (value !== undefined) {
+              onValue(value);
             }
           }
 
-          // The descriptions of what keeps the page from being ready, or null if Blazor doesn't report it.
+          // Replaces the function that the property holds, and each function that the page assigns to it later.
+          function interceptFunction(target, name, intercept) {
+            const replace = fn => {
+              if (typeof fn !== 'function' || observed.has(fn)) {
+                return fn;
+              }
+
+              const replacement = intercept(fn);
+              observed.add(replacement);
+              return replacement;
+            };
+
+            let current = replace(target[name]);
+            try {
+              Object.defineProperty(target, name, {
+                configurable: true,
+                enumerable: true,
+                get: () => current,
+                set: fn => {
+                  current = replace(fn);
+                },
+              });
+            } catch {
+              try {
+                target[name] = current;
+              } catch {
+                // The function can't be observed.
+              }
+            }
+          }
+
+          // Calls after with the arguments of each call of the function that the property holds, once it returns.
+          function observeCalls(target, name, after) {
+            interceptFunction(target, name, fn => function (...args) {
+              const result = fn.apply(this, args);
+              after(...args);
+              return result;
+            });
+          }
+
+          function addSelectorRoot(key, selector) {
+            state.selectorRoots.set(key, { selector, isRendered: false });
+            notify();
+          }
+
+          function markSelectorRootsRendered() {
+            let changed = false;
+            for (const root of state.selectorRoots.values()) {
+              changed ||= !root.isRendered;
+              root.isRendered = true;
+            }
+
+            if (changed) {
+              notify();
+            }
+          }
+
+          function observeBlazor(blazor) {
+            if (!blazor || typeof blazor !== 'object' || observed.has(blazor)) {
+              return;
+            }
+
+            observed.add(blazor);
+
+            // Blazor defines its event registry when it starts.
+            observeProperty(blazor, 'addEventListener', addEventListener => {
+              if (typeof addEventListener !== 'function' || observed.has(addEventListener)) {
+                return;
+              }
+
+              observed.add(addEventListener);
+              addEventListener('enhancednavigationstart', () => {
+                state.enhancedNavigationsStarted++;
+                state.isEnhancedNavigationInProgress = true;
+                state.canEnhancedResponseReplaceDocument = true;
+                state.isReplacingDocument = false;
+                notify();
+              });
+
+              // Blazor doesn't complete an enhanced navigation that a later one aborted.
+              addEventListener('enhancednavigationend', () => {
+                state.isEnhancedNavigationInProgress = false;
+                notify();
+              });
+            });
+
+            const internal = blazor._internal;
+            if (internal && typeof internal === 'object') {
+              observeProperty(internal, 'isBlazorWeb', notify);
+
+              // Standalone WebAssembly attaches its root components to elements, and renders each in the next batch.
+              observeCalls(internal, 'attachRootComponentToElement', (selector, componentId, rendererId) =>
+                addSelectorRoot(`${rendererId}:${componentId}`, selector));
+              observeCalls(internal, 'renderBatch', markSelectorRootsRendered);
+              observeCalls(internal, 'renderBatchOutOfProcess', markSelectorRootsRendered);
+            }
+
+            notify();
+          }
+
+          // A WebView host passes the messages of its WebViewManager to the callback that Blazor's script registers.
+          function observeWebView(external) {
+            if (!external || typeof external !== 'object' || observed.has(external)) {
+              return;
+            }
+
+            observed.add(external);
+            interceptFunction(external, 'receiveMessage', receiveMessage => function (callback) {
+              return receiveMessage.call(this, function (message) {
+                const result = callback.apply(this, arguments);
+                observeWebViewMessage(message);
+                return result;
+              });
+            });
+          }
+
+          function observeWebViewMessage(message) {
+            if (typeof message !== 'string') {
+              return;
+            }
+
+            if (message.startsWith('__bwv:["AttachToDocument",')) {
+              try {
+                const [, componentId, selector] = JSON.parse(message.substring('__bwv:'.length));
+                addSelectorRoot(`webview:${componentId}`, selector);
+              } catch {
+                // Not a message of Blazor's script.
+              }
+            } else if (message.startsWith('__bwv:["RenderBatch",')) {
+              markSelectorRootsRendered();
+            }
+          }
+
+          function isEnhancedNavigationRequest(input, init) {
+            try {
+              const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+              return headers.get('accept')?.includes('blazor-enhanced-nav=on') === true;
+            } catch {
+              return false;
+            }
+          }
+
+          function* getComments() {
+            const walker = document.createTreeWalker(document, NodeFilter.SHOW_COMMENT);
+            for (let comment = walker.nextNode(); comment; comment = walker.nextNode()) {
+              yield comment;
+            }
+          }
+
+          // Blazor keeps the descriptor of a root component in the text of its start comment until it finds the
+          // component, and in a property of the comment after.
+          function getDescriptor(comment) {
+            const text = comment.textContent;
+            if (/^\s*Blazor:/.test(text)) {
+              try {
+                return JSON.parse(text.substring(text.indexOf('{')));
+              } catch {
+                return null;
+              }
+            }
+
+            for (const symbol of Object.getOwnPropertySymbols(comment)) {
+              const value = comment[symbol];
+              if (value && typeof value === 'object' && value.start === comment && typeof value.type === 'string') {
+                return value;
+              }
+            }
+
+            return null;
+          }
+
+          function describeRootComponent(comment) {
+            const descriptor = getDescriptor(comment);
+            const kind = componentKinds[descriptor?.type];
+            const name = descriptor?.typeName ? ` '${descriptor.typeName}'` : '';
+            return kind
+              ? `The ${kind} component${name} hasn't rendered interactively.`
+              : 'An interactive root component hasn\'t rendered.';
+          }
+
+          function hasRootComments() {
+            for (const comment of getComments()) {
+              const text = comment.textContent;
+              if (unrenderedRootComment.test(text) || (text === '!' && getDescriptor(comment))) {
+                return true;
+              }
+            }
+
+            return false;
+          }
+
+          function getHost() {
+            for (const script of document.scripts) {
+              const match = blazorScript.exec(script.src);
+              if (match) {
+                return match[1];
+              }
+            }
+
+            return null;
+          }
+
+          // While the circuit is disconnected, Blazor shows its reconnection UI and ignores the events of the components
+          // that the circuit renders. The UI has this ID unless the app configures another one.
+          function getReconnectionState() {
+            const display = document.getElementById('components-reconnect-modal');
+            if (!display) {
+              return null;
+            }
+
+            return reconnectionClasses.find(name => display.classList.contains(name)) ??
+              (display.shadowRoot?.querySelector('.components-reconnect-visible') ? 'components-reconnect-visible' : null);
+          }
+
+          // What keeps the page from being ready, or null if the helper can't tell.
           function getPendingWork() {
             if (document.readyState === 'loading') {
               return ['The page is loading.'];
             }
 
+            const host = getHost();
             const blazor = window.Blazor;
             if (!blazor) {
-              return Array.from(document.scripts).some(script => blazorScript.test(script.src))
-                ? ['The Blazor script hasn\'t run.']
-                : [];
+              return host ? ['The Blazor script hasn\'t run.'] : [];
             }
 
-            const readiness = blazor._internal?.readiness;
-            return readiness ? readiness.getPendingWork().map(work => work.description) : null;
+            const pending = [];
+            if (state.isReplacingDocument) {
+              pending.push('An enhanced navigation is loading the page in full.');
+            } else if (state.isEnhancedNavigationInProgress) {
+              pending.push('An enhanced navigation is in progress.');
+            }
+
+            if (host === 'web' && blazor._internal?.isBlazorWeb !== true) {
+              pending.push('Blazor hasn\'t started.');
+            }
+
+            for (const comment of getComments()) {
+              if (unrenderedRootComment.test(comment.textContent)) {
+                pending.push(describeRootComponent(comment));
+              }
+            }
+
+            if ((host === 'webassembly' || host === 'webview') && state.selectorRoots.size === 0 && !hasRootComments()) {
+              if (!isTrackingFromStart) {
+                return null;
+              }
+
+              pending.push('Blazor hasn\'t attached its root components.');
+            }
+
+            for (const root of state.selectorRoots.values()) {
+              if (!root.isRendered) {
+                pending.push(`The root component of '${root.selector}' hasn't rendered.`);
+              }
+            }
+
+            const reconnection = getReconnectionState();
+            if (reconnection) {
+              pending.push(`The circuit is disconnected, and Blazor shows its reconnection UI (${reconnection}).`);
+            }
+
+            return pending;
+          }
+
+          // Blazor dispatches an event to the handlers that an interactive renderer added to the element and its
+          // ancestors, which it keeps in a property of each element.
+          function isInteractive(element) {
+            if (getReconnectionState()) {
+              return false;
+            }
+
+            for (let node = element; node; node = node.parentNode ?? node.host) {
+              if (Object.keys(node).some(key => key.startsWith('_blazorEvents_'))) {
+                return true;
+              }
+            }
+
+            return false;
           }
 
           function describePendingWork() {
@@ -89,16 +411,17 @@ public static class BlazorReadinessExtensions
           // Runs the check whenever its result can change, until it returns a result or the time is up.
           function waitFor(check, timeoutMs, onTimeout) {
             return new Promise(resolve => {
-              let readiness = null;
               let done = false;
               const scripts = Array.from(document.scripts).filter(script => blazorScript.test(script.src));
               const events = [[document, 'DOMContentLoaded'], [window, 'load'], [window, 'hashchange'], [window, 'popstate']];
+              const observer = new MutationObserver(() => run());
               const finish = result => {
                 done = true;
                 clearTimeout(timer);
+                observer.disconnect();
+                listeners.delete(run);
                 events.forEach(([target, name]) => target.removeEventListener(name, run));
                 scripts.forEach(script => script.removeEventListener('load', run));
-                readiness?.removeListener(run);
                 resolve(result);
               };
               const run = () => {
@@ -106,20 +429,15 @@ public static class BlazorReadinessExtensions
                   return;
                 }
 
-                const current = window.Blazor?._internal?.readiness ?? null;
-                if (current && current !== readiness) {
-                  readiness?.removeListener(run);
-                  readiness = current;
-                  readiness.addListener(run);
-                }
-
-                subscribeToNavigation();
                 const result = check();
                 if (result) {
                   finish(result);
                 }
               };
 
+              // Rendering, discovering root components, and the reconnection UI change the document.
+              observer.observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'style'] });
+              listeners.add(run);
               events.forEach(([target, name]) => target.addEventListener(name, run));
               scripts.forEach(script => script.addEventListener('load', run));
               const timer = setTimeout(() => finish(onTimeout()), timeoutMs);
@@ -129,40 +447,55 @@ public static class BlazorReadinessExtensions
 
           const timedOut = () => ({ status: 'timeout', pending: describePendingWork() });
 
+          observeProperty(window, 'Blazor', observeBlazor);
+          observeProperty(window, 'external', observeWebView);
+
+          // Blazor loads the page in full when an enhanced navigation can't update the document, and still completes
+          // the enhanced navigation on this document.
+          globalThis.navigation?.addEventListener?.('navigate', event => {
+            if (!event.destination.sameDocument && state.isEnhancedNavigationInProgress && state.canEnhancedResponseReplaceDocument) {
+              state.isReplacingDocument = true;
+              notify();
+            }
+          });
+
+          // The browser downloads an attachment, and keeps the document for a response without content, instead of
+          // loading it in full.
+          interceptFunction(globalThis, 'fetch', fetch => function (input, init) {
+            const response = fetch.apply(this, arguments);
+            if (isEnhancedNavigationRequest(input, init)) {
+              response.then(value => {
+                state.canEnhancedResponseReplaceDocument = value.status !== 204 && value.status !== 205 &&
+                  !value.headers.get('content-disposition')?.trim().toLowerCase().startsWith('attachment');
+              }, () => {});
+            }
+
+            return response;
+          });
+
           return {
             waitUntilReady: timeoutMs => waitFor(() => {
               const pending = getPendingWork();
-              return pending === null ? { status: 'unsupported' } : pending.length === 0 ? { status: 'ready' } : null;
+              return pending === null ? { status: 'untracked' } : pending.length === 0 ? { status: 'ready' } : null;
             }, timeoutMs, timedOut),
 
-            waitUntilInteractive: (element, timeoutMs) => waitFor(() => {
-              if (!element.isConnected) {
-                return { status: 'detached' };
-              }
+            waitUntilInteractive: (element, timeoutMs) => waitFor(
+              () => !element.isConnected ? { status: 'detached' } : isInteractive(element) ? { status: 'interactive' } : null,
+              timeoutMs,
+              timedOut),
 
-              const blazor = window.Blazor;
-              if (blazor && !blazor._internal?.readiness) {
-                return { status: 'unsupported' };
-              }
-
-              return blazor?._internal.readiness.isInteractive(element) ? { status: 'interactive' } : null;
-            }, timeoutMs, timedOut),
-
-            startNavigation: () => {
-              subscribeToNavigation();
-              return { timeOrigin: performance.timeOrigin, url: location.href, enhancedStarted: navigation.enhancedStarted };
-            },
+            startNavigation: () => ({ timeOrigin: performance.timeOrigin, url: location.href, enhancedStarted: state.enhancedNavigationsStarted }),
 
             waitForNavigation: (start, timeoutMs) => {
               const isNewDocument = performance.timeOrigin !== start.timeOrigin;
               const getKind = () => isNewDocument ? 'FullPageLoad'
-                : navigation.enhancedStarted > start.enhancedStarted ? 'Enhanced'
+                : state.enhancedNavigationsStarted > start.enhancedStarted ? 'Enhanced'
                 : location.href !== start.url ? 'SameDocument'
                 : null;
               return waitFor(() => {
                 const pending = getPendingWork();
                 if (pending === null) {
-                  return { status: 'unsupported' };
+                  return { status: 'untracked' };
                 }
 
                 const kind = getKind();
@@ -172,6 +505,10 @@ public static class BlazorReadinessExtensions
           };
         })())
         """;
+
+    // Adds the helper to the documents that the context loads from now on.
+    internal static Task InstallAsync(IBrowserContext context)
+        => s_installations.GetValue(context, context => context.AddInitScriptAsync(HelperScript + ";"));
 
     /// <summary>
     /// Waits until the page that <paramref name="page"/> shows is ready for interaction.
@@ -184,10 +521,14 @@ public static class BlazorReadinessExtensions
     /// <param name="page">The page.</param>
     /// <param name="timeout">How long to wait. The default is 30 seconds.</param>
     /// <exception cref="TimeoutException">The page isn't ready in time. The message lists what Blazor still has to do.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The page is a standalone WebAssembly or WebView app, which started before the methods could observe it.
+    /// </exception>
     public static async Task WaitForBlazorReadyAsync(this IPage page, TimeSpan? timeout = null)
     {
         ArgumentNullException.ThrowIfNull(page);
 
+        await InstallAsync(page.Context).ConfigureAwait(false);
         var actualTimeout = timeout ?? DefaultTimeout;
         var result = await EvaluateUntilDoneAsync(
             remaining => page.EvaluateAsync<JsonElement>(
@@ -215,11 +556,15 @@ public static class BlazorReadinessExtensions
     /// <param name="timeout">How long to wait for the navigation and the page. The default is 30 seconds.</param>
     /// <returns>The navigation.</returns>
     /// <exception cref="TimeoutException">The action didn't navigate, or the page isn't ready in time.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The page is a standalone WebAssembly or WebView app, which started before the methods could observe it.
+    /// </exception>
     public static async Task<BlazorNavigation> RunAndWaitForBlazorNavigationAsync(this IPage page, Func<Task> action, TimeSpan? timeout = null)
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(action);
 
+        await InstallAsync(page.Context).ConfigureAwait(false);
         var actualTimeout = timeout ?? DefaultTimeout;
         var start = await page.EvaluateAsync<string>($"() => JSON.stringify({HelperScript}.startNavigation())").ConfigureAwait(false);
         await action().ConfigureAwait(false);
@@ -248,13 +593,14 @@ public static class BlazorReadinessExtensions
 
     /// <summary>
     /// Waits until Blazor dispatches the events of the element that <paramref name="locator"/> finds: an interactive
-    /// component on the page has rendered it, and its renderer is connected.
+    /// component on the page has rendered it with an event handler on the element or one of its ancestors, and the
+    /// circuit, if the page has one, is connected.
     /// </summary>
     /// <remarks>
     /// Use it when only part of the page has to be interactive, for example while another component still waits for
     /// the WebAssembly runtime. The first interactive render can replace the element that the server rendered, so the
-    /// method finds the element again until it's interactive. It doesn't check whether the element itself handles an
-    /// event or is enabled.
+    /// method finds the element again until it's interactive. It doesn't check whether the element is enabled. While
+    /// the circuit reconnects, no element is interactive.
     /// </remarks>
     /// <param name="locator">The locator of one element.</param>
     /// <param name="timeout">How long to wait. The default is 30 seconds.</param>
@@ -263,6 +609,7 @@ public static class BlazorReadinessExtensions
     {
         ArgumentNullException.ThrowIfNull(locator);
 
+        await InstallAsync(locator.Page.Context).ConfigureAwait(false);
         var actualTimeout = timeout ?? DefaultTimeout;
         var deadline = Stopwatch.GetTimestamp() + (long)(actualTimeout.TotalSeconds * Stopwatch.Frequency);
         while (true)
@@ -321,10 +668,11 @@ public static class BlazorReadinessExtensions
 
     private static async Task<Exception> CreateExceptionAsync(IPage page, JsonElement result, string message)
     {
-        if (GetStatus(result) == "unsupported")
+        if (GetStatus(result) == "untracked")
         {
-            return new NotSupportedException(
-                "The page's Blazor doesn't report when it's ready for interaction. Use a version of Blazor that matches the version of Microsoft.AspNetCore.Components.Testing.");
+            return new InvalidOperationException(
+                "Blazor attached the root components of the page before Microsoft.AspNetCore.Components.Testing could observe it. " +
+                "Create the browser context with BrowserTest, or load the page again, which the library now observes from its start.");
         }
 
         var builder = new StringBuilder(message);
