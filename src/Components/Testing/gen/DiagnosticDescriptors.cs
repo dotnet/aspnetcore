@@ -62,4 +62,28 @@ internal static class DiagnosticDescriptors
         "Microsoft.AspNetCore.Components.Testing",
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor FromParameterNotFound = new(
+        "E2E008",
+        "Test option takes its value from a parameter that the test doesn't have",
+        "[{0}] takes its value from parameter '{1}', but test method '{2}' has no parameter with that name",
+        "Microsoft.AspNetCore.Components.Testing",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor TestOptionValueSource = new(
+        "E2E009",
+        "Test option needs either a value or FromParameter",
+        "[{0}] needs either a value or FromParameter, but not both",
+        "Microsoft.AspNetCore.Components.Testing",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor FromParameterTypeMismatch = new(
+        "E2E010",
+        "Test option takes its value from a parameter of the wrong type",
+        "[{0}] needs a {1} value, but parameter '{2}' of test method '{3}' is a {4}",
+        "Microsoft.AspNetCore.Components.Testing",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
 }
