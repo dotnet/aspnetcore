@@ -38,8 +38,13 @@ public class StatePersistenceTest : ServerTestBase<BasicTestAppServerSiteFixture
         Browser.Click(By.Id("wasm-startup-confirm"));
         Browser.Exists(By.Id("wasm-startup-release"));
 
+        Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("render-mode-wasm-startup-outgoing")).Text);
+
         Browser.Click(By.Id("wasm-startup-navigate"));
         Browser.Exists(By.Id("wasm-startup-destination"));
+        // The outgoing root's disposal confirms that WebAssembly has started processing the navigation batch.
+        Browser.True(() => Browser.GetBrowserLogs(LogLevel.Info)
+            .Any(entry => entry.Message.Contains("WebAssembly startup outgoing root disposed", StringComparison.Ordinal)));
         Browser.Click(By.Id("wasm-startup-release"));
 
         Browser.Equal("Restored initial state", () => Browser.FindElement(By.Id("wasm-startup-initial-state")).Text);
@@ -118,11 +123,9 @@ public class StatePersistenceTest : ServerTestBase<BasicTestAppServerSiteFixture
         }
         else
         {
+            // For auto mode, the WebAssembly resource load is blocked on the destination page right before
+            // Blazor starts. The page loaded here auto-starts Blazor, which would consume the one-shot block flag.
             EnhancedNavigationTestUtil.SuppressEnhancedNavigation(this, true);
-            if (mode == "auto")
-            {
-                BlockWebAssemblyResourceLoad();
-            }
         }
 
         if (mode != "auto")
@@ -453,6 +456,11 @@ public class StatePersistenceTest : ServerTestBase<BasicTestAppServerSiteFixture
                 streamingId: streaming,
                 streamingCompleted: false,
                 interactiveRuntime: interactiveRuntime);
+
+            if (mode == "auto" && interactiveRuntime == "server")
+            {
+                BlockWebAssemblyResourceLoad();
+            }
 
             Browser.Click(By.Id("call-blazor-start"));
         }

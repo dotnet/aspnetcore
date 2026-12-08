@@ -10,6 +10,7 @@
 }
 else
 {
+    <TestContentPackage.Counter @rendermode="@(new InteractiveWebAssemblyRenderMode(prerender: false))" IncrementAmount="1" IdSuffix="wasm-startup-outgoing" DisposeBrowserConsoleMessage="WebAssembly startup outgoing root disposed" />
     <a id="wasm-startup-navigate" href="persistent-state/wasm-startup?destination=true">Go to destination</a>
 }
 
