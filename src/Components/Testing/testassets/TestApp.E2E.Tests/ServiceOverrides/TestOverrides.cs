@@ -15,10 +15,4 @@ class TestOverrides
     {
         services.AddSingleton<IWeatherService, FakeWeatherService>();
     }
-
-    // Replaces IWeatherService with a test-controlled lockable version for async state tests
-    public static void LockableWeather(IServiceCollection services)
-    {
-        services.AddScoped<IWeatherService, LockableWeatherService>();
-    }
 }

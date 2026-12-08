@@ -125,4 +125,17 @@ public class TestLockProviderTests
         await Task.WhenAll(tasks);
         Assert.All(tasks, t => Assert.True(t.IsCompleted));
     }
+
+    [Fact]
+    public async Task WaitUntilReachedAsync_CompletesWhenTheAppWaitsOnTheLock()
+    {
+        var provider = new TestLockProvider();
+        var reached = provider.WaitUntilReachedAsync("reached");
+        Assert.False(reached.IsCompleted);
+
+        _ = provider.WaitOn("reached");
+
+        await reached;
+        Assert.False(provider.WaitUntilReachedAsync("other").IsCompleted);
+    }
 }

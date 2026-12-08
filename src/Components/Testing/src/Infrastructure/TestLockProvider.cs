@@ -5,51 +5,33 @@ using System.Collections.Concurrent;
 
 namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
-// Singleton service that provides test-controlled async gates.
-// A service override calls WaitOn("key") to get a Task that blocks until the
-// test releases it via POST /_test/lock/release?key=... through the YARP proxy.
-//
-// Typical lock key convention: "{sessionId}:{lockName}" where sessionId
-// comes from TestSessionContext and lockName is chosen by the test class.
-//
-// Always registered by the hosting startup. No-op if never called.
-/// <summary>
-/// Singleton service that provides test-controlled async gates.
-/// A service override calls <see cref="WaitOn"/> to get a <see cref="Task"/> that blocks until the
-/// test releases it via <c>POST /_test/lock/release?key=...</c> through the YARP proxy.
-/// </summary>
-/// <remarks>
-/// Typical lock key convention: <c>{sessionId}:{lockName}</c> where sessionId
-/// comes from <see cref="TestSessionContext"/> and lockName is chosen by the test class.
-/// Always registered by the hosting startup. No-op if never called.
-/// </remarks>
-public class TestLockProvider
+// The locks that tests hold on code in the app (see ServerLock and TestSessionContext.WaitForLockAsync). Every lock is
+// held until a test releases it through POST /_test/lock/release?key=..., which also works before the app's code reaches
+// the lock. A key is "{test session}:{lock name}", so tests that share the app have their own locks.
+internal sealed class TestLockProvider
 {
-    private readonly ConcurrentDictionary<string, TaskCompletionSource> _locks = new();
+    private readonly ConcurrentDictionary<string, LockState> _locks = new(StringComparer.Ordinal);
 
-    /// <summary>
-    /// Returns a <see cref="Task"/> that completes when <see cref="Release"/> is called with the same key.
-    /// Calling with the same key multiple times returns the same <see cref="Task"/>.
-    /// </summary>
-    /// <param name="key">The lock key, typically <c>{sessionId}:{lockName}</c>.</param>
+    // Returns a task that completes when a test releases the lock. Calls with the same key return the same task.
     public Task WaitOn(string key)
     {
-        var tcs = _locks.GetOrAdd(key,
-            _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
-        return tcs.Task;
+        var state = GetState(key);
+        state.Reached.TrySetResult();
+        return state.Released.Task;
     }
 
-    /// <summary>
-    /// Completes the <see cref="Task"/> returned by <see cref="WaitOn"/>.
-    /// If <see cref="WaitOn"/> hasn't been called yet, pre-creates a completed TCS so
-    /// the subsequent call returns immediately (race-safe).
-    /// </summary>
-    /// <param name="key">The lock key to release.</param>
-    /// <returns><c>true</c> if the TCS was newly completed by this call.</returns>
-    public bool Release(string key)
+    // Releases the lock. Returns true if the lock was held.
+    public bool Release(string key) => GetState(key).Released.TrySetResult();
+
+    // Completes when the app's code first waits on the lock.
+    public Task WaitUntilReachedAsync(string key) => GetState(key).Reached.Task;
+
+    private LockState GetState(string key) => _locks.GetOrAdd(key, static _ => new LockState());
+
+    private sealed class LockState
     {
-        var tcs = _locks.GetOrAdd(key,
-            _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
-        return tcs.TrySetResult();
+        public TaskCompletionSource Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }

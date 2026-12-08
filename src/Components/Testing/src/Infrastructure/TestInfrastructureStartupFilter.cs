@@ -12,14 +12,17 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 // Registered by TestReadinessHostingStartup so it runs in every E2E app process.
 //
 // Adds these behaviors early in the pipeline:
-//   1. Cookie middleware: reads "test-session-id" cookie → TestSessionContext.Id
-//   2. Server log attribution: maps a request with an X-Test-Session header to that test (see ServerLogRecorder)
-//   3. Lock release endpoint: POST /_test/lock/release?key=... → completes the TCS
-//   4. Server log endpoint: GET /_test/log → the entries that ServerLogRecorder recorded
-//   5. Garbage collection endpoint: POST /_test/gc → collects garbage and runs the finalizers (see ServerInstance.CollectGarbageAsync)
+//   1. Test session: the test that sent the request, from its X-Test-Session header or e2e-test-session cookie, for the
+//      server log (ServerLogRecorder) and for TestSessionContext, also in the circuits that the request carries
+//   2. Lock endpoints: POST /_test/lock/release?key=... releases a lock; GET /_test/lock/reached?key=...&timeoutMs=...
+//      reports when the app's code reaches it (see ServerLock)
+//   3. Server log endpoint: GET /_test/log → the entries that ServerLogRecorder recorded
+//   4. Garbage collection endpoint: POST /_test/gc → collects garbage and runs the finalizers (see ServerInstance.CollectGarbageAsync)
 internal class TestInfrastructureStartupFilter : IStartupFilter
 {
     public const string GarbageCollectionPath = "/_test/gc";
+    public const string LockReleasePath = "/_test/lock/release";
+    public const string LockReachedPath = "/_test/lock/reached";
 
     public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
     {
@@ -27,16 +30,11 @@ internal class TestInfrastructureStartupFilter : IStartupFilter
         {
             app.Use(async (context, nextMiddleware) =>
             {
-                // Populate TestSessionContext from cookie (every request)
-                if (context.Request.Cookies.TryGetValue("test-session-id", out var sessionId))
-                {
-                    var sessionContext = context.RequestServices
-                        .GetRequiredService<TestSessionContext>();
-                    sessionContext.Id = sessionId;
-                }
+                var testSessionId = GetTestSession(context);
+                TestSessionContext.CurrentSession = testSessionId;
 
                 var serverLog = context.RequestServices.GetRequiredService<ServerLogRecorder>();
-                if (GetTestSession(context) is { } testSessionId)
+                if (testSessionId is not null)
                 {
                     serverLog.SetRequestSession(context.TraceIdentifier, testSessionId);
                 }
@@ -60,23 +58,34 @@ internal class TestInfrastructureStartupFilter : IStartupFilter
                     return;
                 }
 
-                // Lock release endpoint
-                if (context.Request.Path.StartsWithSegments("/_test/lock/release")
-                    && context.Request.Method == "POST")
+                if (context.Request.Path.Equals(LockReleasePath, StringComparison.OrdinalIgnoreCase)
+                    && HttpMethods.IsPost(context.Request.Method))
                 {
-                    var key = context.Request.Query["key"].ToString();
-                    if (string.IsNullOrEmpty(key))
+                    if (GetLockKey(context) is { } releasedKey)
                     {
-                        context.Response.StatusCode = 400;
-                        await context.Response.WriteAsync("Missing 'key' query parameter.").ConfigureAwait(false);
-                        return;
+                        context.RequestServices.GetRequiredService<TestLockProvider>().Release(releasedKey);
                     }
 
-                    var lockProvider = context.RequestServices
-                        .GetRequiredService<TestLockProvider>();
-                    var released = lockProvider.Release(key);
+                    return;
+                }
 
-                    context.Response.StatusCode = released ? 200 : 404;
+                if (context.Request.Path.Equals(LockReachedPath, StringComparison.OrdinalIgnoreCase)
+                    && HttpMethods.IsGet(context.Request.Method))
+                {
+                    if (GetLockKey(context) is { } reachedKey)
+                    {
+                        var timeout = TimeSpan.FromMilliseconds(long.TryParse(context.Request.Query["timeoutMs"], out var timeoutMs) ? timeoutMs : 30_000);
+                        var reached = context.RequestServices.GetRequiredService<TestLockProvider>().WaitUntilReachedAsync(reachedKey);
+                        try
+                        {
+                            await reached.WaitAsync(timeout, context.RequestAborted).ConfigureAwait(false);
+                        }
+                        catch (TimeoutException)
+                        {
+                            context.Response.StatusCode = StatusCodes.Status408RequestTimeout;
+                        }
+                    }
+
                     return;
                 }
 
@@ -85,6 +94,18 @@ internal class TestInfrastructureStartupFilter : IStartupFilter
 
             next(app);
         };
+    }
+
+    private static string? GetLockKey(HttpContext context)
+    {
+        var key = context.Request.Query["key"].ToString();
+        if (string.IsNullOrEmpty(key))
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            return null;
+        }
+
+        return key;
     }
 
     // The test that sent the request: from the header that browser contexts send, or from the cookie for requests that

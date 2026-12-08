@@ -119,6 +119,14 @@ public abstract class ContextTest<TApp> : ContextTest
     public TestOptions Options => _options ?? throw NotInitialized(nameof(Options));
 
     /// <summary>
+    /// Gets the lock named <paramref name="name"/> that the test holds on the code of <see cref="App"/> (see
+    /// <see cref="UITest.GetServerLock(ServerInstance, string)"/>).
+    /// </summary>
+    /// <param name="name">The name of the lock that the app's code waits for.</param>
+    /// <returns>The lock.</returns>
+    protected ServerLock GetServerLock(string name) => GetServerLock(App, name);
+
+    /// <summary>
     /// Override to add options that are only known at run time, such as the URL of another app. Runs after the options
     /// that <see cref="TestOptionAttribute"/> attributes declare, before the app starts.
     /// </summary>

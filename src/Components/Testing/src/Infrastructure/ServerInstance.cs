@@ -89,6 +89,39 @@ public class ServerInstance : IAsyncDisposable
 
     private static readonly HttpClient s_testInfrastructureClient = new();
 
+    internal async Task ReleaseLockAsync(string key)
+    {
+        using var response = await s_testInfrastructureClient
+            .PostAsync($"{AppUrl}{TestInfrastructureStartupFilter.LockReleasePath}?key={Uri.EscapeDataString(key)}", content: null)
+            .ConfigureAwait(false);
+        EnsureTestInfrastructureResponse(response, "release the lock");
+    }
+
+    // Returns false if the app's code didn't reach the lock within the timeout.
+    internal async Task<bool> WaitUntilLockReachedAsync(string key, TimeSpan timeout)
+    {
+        var url = $"{AppUrl}{TestInfrastructureStartupFilter.LockReachedPath}?key={Uri.EscapeDataString(key)}" +
+            $"&timeoutMs={(long)timeout.TotalMilliseconds}";
+        using var response = await s_testInfrastructureClient.GetAsync(url).ConfigureAwait(false);
+        if (response.StatusCode is HttpStatusCode.RequestTimeout)
+        {
+            return false;
+        }
+
+        EnsureTestInfrastructureResponse(response, "report the lock");
+        return true;
+    }
+
+    private void EnsureTestInfrastructureResponse(HttpResponseMessage response, string action)
+    {
+        if (response.StatusCode is not HttpStatusCode.OK)
+        {
+            throw new InvalidOperationException(
+                $"The app '{AppName}' didn't {action} ({(int)response.StatusCode}). The test infrastructure provides locks only in apps " +
+                "that load its hosting startup, which apps that use WebApplication.CreateSlimBuilder and compiled (Native AOT) harnesses don't.");
+        }
+    }
+
     internal ServerInstance(string appName, string key, string proxyUrl, Action<string>? onDisposed)
     {
         AppName = appName;

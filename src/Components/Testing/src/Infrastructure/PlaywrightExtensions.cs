@@ -141,28 +141,6 @@ public static class PlaywrightExtensions
     }
 
     /// <summary>
-    /// Sets the <c>test-session-id</c> cookie on a browser context. The cookie targets
-    /// the proxy URL so YARP forwards it to the app, where the test infrastructure
-    /// reads it into <see cref="TestSessionContext.Id"/>.
-    /// </summary>
-    /// <param name="context">The browser context to add the cookie to.</param>
-    /// <param name="server">The server instance providing the proxy URL.</param>
-    /// <param name="sessionId">The session identifier value.</param>
-    public static async Task SetTestSession(
-        this IBrowserContext context, ServerInstance server, string sessionId)
-    {
-        await context.AddCookiesAsync(
-        [
-            new Cookie
-            {
-                Name = "test-session-id",
-                Value = sessionId,
-                Url = server.TestUrl
-            }
-        ]).ConfigureAwait(false);
-    }
-
-    /// <summary>
     /// Waits until Blazor dispatches the events of the first element that matches <paramref name="selector"/> (see
     /// <see cref="BlazorReadinessExtensions.WaitForInteractiveAsync(ILocator, TimeSpan?)"/>).
     /// </summary>

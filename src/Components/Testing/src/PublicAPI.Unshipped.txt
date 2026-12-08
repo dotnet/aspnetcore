@@ -158,3 +158,24 @@ Microsoft.AspNetCore.Components.Testing.Playwright.TestOptions.TestOptions() -> 
 override Microsoft.AspNetCore.Components.Testing.Playwright.TestOptions.ToString() -> string!
 Microsoft.AspNetCore.Components.Testing.Playwright.UITest.StartServerAsync<TApp>(Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions! options) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance!>!
 Microsoft.AspNetCore.Components.Testing.Playwright.UITest.StartServerAsync<TApp>(System.Action<Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions!>? configure = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance!>!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLock
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLock.DisposeAsync() -> System.Threading.Tasks.ValueTask
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLock.Name.get -> string!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLock.ReleaseAsync() -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLock.WaitUntilReachedAsync(System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.TestSessionContext.WaitForLockAsync(string! name, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.Playwright.ContextTest<TApp>.GetServerLock(string! name) -> Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLock!
+Microsoft.AspNetCore.Components.Testing.Playwright.UITest.GetServerLock(Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance! server, string! name) -> Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLock!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.RemoteLock
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.RemoteLock.DisposeAsync() -> System.Threading.Tasks.ValueTask
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.RemoteLock.ReleaseAsync() -> System.Threading.Tasks.Task!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockClient
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockClient.Lock(string! name) -> Microsoft.AspNetCore.Components.Testing.Infrastructure.RemoteLock!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockProvider
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockProvider.Release(string! key) -> bool
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockProvider.TestLockProvider() -> void
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockProvider.WaitOn(string! key) -> System.Threading.Tasks.Task!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestSessionContext.Id.set -> void
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestSessionContext.TestSessionContext() -> void
+*REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.PlaywrightExtensions.SetTestSession(this Microsoft.Playwright.IBrowserContext! context, Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance! server, string! sessionId) -> System.Threading.Tasks.Task!
+*REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockClient.CreateAsync(Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance! server, Microsoft.Playwright.IBrowserContext! context) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockClient!>!

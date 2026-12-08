@@ -4,19 +4,69 @@
 namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
 /// <summary>
-/// Scoped service populated by the test infrastructure middleware.
-/// Reads the <c>test-session-id</c> cookie from the request and exposes it to
-/// any service in the request's DI scope (e.g., a test service override
-/// that uses <see cref="TestLockProvider"/> with session-scoped lock keys).
+/// The test that the app's current work is for: the test that sent the request, or whose page the circuit belongs to.
+/// Inject it into the services that a test overrides (see <see cref="ServerStartOptions.ConfigureServices(Action{Microsoft.Extensions.DependencyInjection.IServiceCollection})"/>)
+/// to let the test control them.
 /// </summary>
 /// <remarks>
-/// Always registered by the hosting startup; no-op when the cookie is absent.
+/// The service is scoped. It's available in every app that loads the test infrastructure's hosting startup. The browser
+/// contexts that the test infrastructure creates identify the test on every request, so a request scope and a circuit
+/// scope both know their test. Work that no test sent, such as the app's background work, has no test.
 /// </remarks>
-public class TestSessionContext
+/// <example>
+/// <code>
+/// sealed class GatedCatalog(TestSessionContext test) : IProductCatalog
+/// {
+///     public async Task&lt;IReadOnlyList&lt;Product&gt;&gt; GetProductsAsync()
+///     {
+///         await test.WaitForLockAsync("products");
+///         return [new("Test product", 1m)];
+///     }
+/// }
+/// </code>
+/// </example>
+public sealed class TestSessionContext
 {
+    // The test of the request that the middleware handles, which flows to the circuits that the request carries.
+    private static readonly AsyncLocal<string?> s_currentSession = new();
+
+    private readonly TestLockProvider _locks;
+
+    internal TestSessionContext(string? id, TestLockProvider locks)
+    {
+        Id = id;
+        _locks = locks;
+    }
+
     /// <summary>
-    /// Gets or sets the test session identifier from the <c>test-session-id</c> cookie.
-    /// <c>null</c> when no test session cookie is present on the request.
+    /// Gets the identifier of the test, or <see langword="null"/> if no test sent the work.
     /// </summary>
-    public string? Id { get; set; }
+    public string? Id { get; }
+
+    internal static string? CurrentSession
+    {
+        get => s_currentSession.Value;
+        set => s_currentSession.Value = value;
+    }
+
+    /// <summary>
+    /// Waits until the test releases the lock named <paramref name="name"/>. The test holds each of its locks until it
+    /// releases it (see <see cref="ServerLock"/>), so the code after the wait runs when the test says so.
+    /// </summary>
+    /// <remarks>
+    /// Returns a completed task if no test sent the work. Each test has its own locks, so tests that share the app
+    /// don't release each other's code.
+    /// </remarks>
+    /// <param name="name">The name of the lock, which the test uses to release it.</param>
+    /// <param name="cancellationToken">Stops waiting.</param>
+    public Task WaitForLockAsync(string name, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+
+        return Id is null
+            ? Task.CompletedTask
+            : _locks.WaitOn(GetLockKey(Id, name)).WaitAsync(cancellationToken);
+    }
+
+    internal static string GetLockKey(string session, string name) => $"{session}:{name}";
 }

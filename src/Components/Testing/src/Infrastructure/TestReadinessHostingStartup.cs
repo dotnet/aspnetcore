@@ -20,7 +20,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// <list type="bullet">
 ///   <item>Readiness notification service that POSTs to the test harness when the app starts</item>
 ///   <item>Parent PID watcher for auto-termination on test crash</item>
-///   <item><see cref="TestSessionContext"/> + <see cref="TestLockProvider"/> + middleware for deterministic async state control</item>
+///   <item><see cref="TestSessionContext"/>, the locks that tests hold on the app's code (see <see cref="ServerLock"/>), and the middleware that identifies the test of each request</item>
 ///   <item>The server log that tests read with <see cref="ServerLog"/>, which includes unobserved task exceptions</item>
 ///   <item>Static method service overrides (when <c>E2E_TEST_SERVICES_TYPE</c> + <c>E2E_TEST_SERVICES_METHOD</c> are set)</item>
 /// </list>
@@ -40,8 +40,10 @@ public class TestReadinessHostingStartup : IHostingStartup
             services.AddHostedService<ParentProcessWatcher>();
 
             // Test infrastructure: session context, lock provider, and middleware.
-            // Always registered; no-op when tests don't use them.
-            services.AddScoped<TestSessionContext>();
+            // Always registered; no-op when tests don't use them. A scope belongs to the test of the request that creates
+            // it, which for a circuit is the request that carries the circuit.
+            services.AddScoped(services => new TestSessionContext(
+                TestSessionContext.CurrentSession, services.GetRequiredService<TestLockProvider>()));
             services.AddSingleton<TestLockProvider>();
             services.AddTransient<IStartupFilter, TestInfrastructureStartupFilter>();
 

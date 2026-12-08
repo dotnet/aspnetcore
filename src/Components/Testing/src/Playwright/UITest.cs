@@ -175,6 +175,27 @@ public abstract class UITest : IAsyncDisposable
     }
 
     /// <summary>
+    /// Gets the lock named <paramref name="name"/> that the test holds on the code of <paramref name="server"/>: the
+    /// app's code that waits for it with <see cref="TestSessionContext.WaitForLockAsync(string, CancellationToken)"/>
+    /// runs when the test releases it.
+    /// </summary>
+    /// <remarks>
+    /// The test holds each of its locks from its start, and releases them when it ends. The browser contexts that the
+    /// test infrastructure creates identify the test, so the lock applies to the app's code for the test's requests
+    /// and circuits.
+    /// </remarks>
+    /// <param name="server">An app that the test started.</param>
+    /// <param name="name">The name of the lock that the app's code waits for.</param>
+    /// <returns>The lock.</returns>
+    protected ServerLock GetServerLock(ServerInstance server, string name)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        ArgumentException.ThrowIfNullOrEmpty(name);
+
+        return RegisterForDisposal(new ServerLock(server, TestSessionId, name));
+    }
+
+    /// <summary>
     /// Gets what <paramref name="server"/> logged while the test ran.
     /// </summary>
     /// <remarks>
