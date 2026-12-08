@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Microsoft.AspNetCore.Components.Testing.Tests;
 
@@ -62,6 +63,41 @@ public class ServerStartOptionsTests
     }
 
     [Fact]
+    public void ConfigureServices_StatelessDelegate_RecordsTheMethodThatTheAppCalls()
+    {
+        var options = new ServerStartOptions();
+        Action<IServiceCollection> lambda = static services => services.AddSingleton("lambda");
+
+        options.ConfigureServices(lambda);
+
+        Assert.Equal(lambda.Method.DeclaringType.AssemblyQualifiedName, options.ServiceOverrideTypeName);
+        Assert.Equal(lambda.Method.Name, options.ServiceOverrideMethodName);
+
+        options.ConfigureServices(UseFakes);
+
+        Assert.Equal(typeof(ServerStartOptionsTests).AssemblyQualifiedName, options.ServiceOverrideTypeName);
+        Assert.Equal(nameof(UseFakes), options.ServiceOverrideMethodName);
+    }
+
+    [Fact]
+    public void ConfigureServices_DelegateThatCapturesState_FailsClearly()
+    {
+        var options = new ServerStartOptions();
+        var name = "local";
+
+        var capturesLocal = Assert.Throws<ArgumentException>(() => options.ConfigureServices(services => services.AddSingleton(name)));
+        var capturesThis = Assert.Throws<ArgumentException>(() => options.ConfigureServices(services => services.AddSingleton(_name)));
+        var instanceMethod = Assert.Throws<ArgumentException>(() => options.ConfigureServices(Configure));
+
+        Assert.StartsWith("The service override captures ", capturesLocal.Message);
+        Assert.Contains("'name'", capturesLocal.Message);
+        Assert.Contains("but it runs in the app's process", capturesLocal.Message);
+        Assert.Contains("'this'", capturesThis.Message);
+        Assert.StartsWith($"The service override captures an instance of {nameof(ServerStartOptionsTests)}, but", instanceMethod.Message);
+        Assert.Null(options.ServiceOverrideTypeName);
+    }
+
+    [Fact]
     public void EnvironmentVariables_IsEmptyByDefault()
     {
         // Arrange & Act
@@ -110,4 +146,10 @@ public class ServerStartOptionsTests
         // Assert
         Assert.Equal(120_000, options.ReadinessTimeoutMs);
     }
+
+    private readonly string _name = "field";
+
+    private void Configure(IServiceCollection services) => services.AddSingleton(_name);
+
+    private static void UseFakes(IServiceCollection services) => services.AddSingleton("fake");
 }

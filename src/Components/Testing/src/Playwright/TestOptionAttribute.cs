@@ -11,8 +11,9 @@ namespace Microsoft.AspNetCore.Components.Testing.Playwright;
 /// <remarks>
 /// <para>
 /// Apply the attribute to a test method, to a test class to apply it to every test in the class, or to the test assembly
-/// to apply it to every test. Method attributes override class attributes with the same key, which override assembly
-/// attributes. An assembly, a class, or a method can't set the same option twice.
+/// to apply it to every test. Tests without an app ignore the assembly's options for an app. Method attributes override
+/// class attributes with the same key, which override assembly attributes. An assembly, a class, or a method can't set the
+/// same option twice.
 /// </para>
 /// <para>
 /// For data-driven tests, an option can take its value from a test argument (<see cref="FromParameter"/>), so each data

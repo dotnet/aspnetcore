@@ -98,6 +98,7 @@ static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorReadinessExt
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorReadinessExtensions.WaitForBlazorReadyAsync(this Microsoft.Playwright.IPage! page, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorReadinessExtensions.WaitForInteractiveAsync(this Microsoft.Playwright.ILocator! locator, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
 Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions.Configuration.get -> System.Collections.Generic.Dictionary<string!, string!>!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions.ConfigureServices(System.Action<Microsoft.Extensions.DependencyInjection.IServiceCollection!>! configureServices) -> void
 override Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions.ToString() -> string!
 Microsoft.AspNetCore.Components.Testing.Playwright.AppConfigurationAttribute
 Microsoft.AspNetCore.Components.Testing.Playwright.AppConfigurationAttribute.AppConfigurationAttribute(string! key) -> void

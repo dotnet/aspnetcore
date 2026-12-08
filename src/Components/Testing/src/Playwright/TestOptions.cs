@@ -37,14 +37,24 @@ public sealed class TestOptions
     internal IEnumerable<string> GetKeys() => App.GetKeys().Concat(BlazorStart.GetKeys());
 
     // The options that the attributes of the test's assembly, class and method declare. The class's options override the
-    // assembly's, and the method's override the class's. One of them can't set the same option twice.
-    internal static TestOptions Resolve(Type testClass, UITestCase testCase)
+    // assembly's, and the method's override the class's. One of them can't set the same option twice. A test without an
+    // app leaves out the app options of the assembly, which are for the assembly's tests with an app.
+    internal static TestOptions Resolve(Type testClass, UITestCase testCase, bool withAssemblyAppOptions = true)
     {
         var options = new TestOptions();
-        options.Override(Collect(
+        var assemblyOptions = Collect(
             testClass.Assembly.GetCustomAttributes<TestOptionAttribute>(),
             testCase,
-            $"Assembly '{testClass.Assembly.GetName().Name}'"));
+            $"Assembly '{testClass.Assembly.GetName().Name}'");
+        if (withAssemblyAppOptions)
+        {
+            options.Override(assemblyOptions);
+        }
+        else
+        {
+            options.BlazorStart.Override(assemblyOptions.BlazorStart);
+        }
+
         options.Override(Collect(testClass.GetCustomAttributes<TestOptionAttribute>(inherit: true), testCase, testClass.Name));
         options.Override(Collect(
             testCase.Method.GetCustomAttributes<TestOptionAttribute>(inherit: true),

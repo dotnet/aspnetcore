@@ -30,4 +30,36 @@ internal static class DiagnosticDescriptors
         "Microsoft.AspNetCore.Components.Testing",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor ServiceOverrideCapturesState = new(
+        "E2E004",
+        "Service override captures state",
+        "The service override captures {0}, but it runs in the app's process, which can't use the test's state. Use a static lambda or a static method.",
+        "Microsoft.AspNetCore.Components.Testing",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor TestClassNotAnnotated = new(
+        "E2E005",
+        "Test class isn't annotated with [UITest]",
+        "'{0}' has test methods, but without [UITest] they don't run with the test infrastructure. Annotate the class with [UITest] and make it partial, or make it abstract.",
+        "Microsoft.AspNetCore.Components.Testing",
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor AppOptionWithoutApp = new(
+        "E2E006",
+        "App option on a test without an app",
+        "[{0}] configures the test's app, but '{1}' has no app that the test infrastructure starts. Derive from ContextTest<TApp> or PageTest<TApp>.",
+        "Microsoft.AspNetCore.Components.Testing",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor TestOptionHasNoEffect = new(
+        "E2E007",
+        "Test option has no effect",
+        "[{0}] has no effect on '{1}', because only ContextTest and PageTest apply the options that tests declare. Derive from one of them, or set the option in code.",
+        "Microsoft.AspNetCore.Components.Testing",
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
 }

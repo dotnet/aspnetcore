@@ -61,10 +61,11 @@ public abstract class ContextTest : BrowserTest
         return context;
     }
 
-    // A test without an app can declare options for its browser contexts, but not for an app.
+    // A test without an app can declare options for its browser contexts, but not for an app. The assembly's app options
+    // are for its tests with an app.
     internal static TestOptions ResolveOptionsWithoutApp(Type testClass, UITestCase testCase)
     {
-        var options = TestOptions.Resolve(testClass, testCase);
+        var options = TestOptions.Resolve(testClass, testCase, withAssemblyAppOptions: false);
         if (!options.App.IsEmpty)
         {
             throw new InvalidOperationException(

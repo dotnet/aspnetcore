@@ -407,6 +407,72 @@ public class StartupHookGeneratorTests
         Assert.Equal(1, count);
     }
 
+    [Fact]
+    public void Generator_ResolvesStaticMethodGroups_AndLeavesLambdasToReflection()
+    {
+        var source = """
+            using Microsoft.AspNetCore.Components.Testing.Infrastructure;
+            using Microsoft.Extensions.DependencyInjection;
+
+            namespace TestApp;
+
+            static class TestOverrides
+            {
+                public static void FakeWeather(IServiceCollection services) { }
+            }
+
+            class MyTest
+            {
+                void Setup(ServerStartOptions options)
+                {
+                    options.ConfigureServices(TestOverrides.FakeWeather);
+                    options.ConfigureServices(static services => services.Clear());
+                }
+            }
+            """;
+
+        var result = RunGenerator(CreateCompilationWithLibrary(source));
+
+        var resolverSource = result.GeneratedTrees
+            .Single(t => t.FilePath.EndsWith("ServiceOverrideResolver.g.cs"))
+            .GetText(TestContext.Current.CancellationToken)
+            .ToString();
+        Assert.Contains("\"FakeWeather\" => global::TestApp.TestOverrides.FakeWeather,", resolverSource);
+        Assert.Single(resolverSource.Split('\n'), line => line.Contains(" => global::", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Generator_LeavesInaccessibleMethodsToReflection()
+    {
+        var source = """
+            using Microsoft.AspNetCore.Components.Testing.Infrastructure;
+            using Microsoft.Extensions.DependencyInjection;
+
+            namespace TestApp;
+
+            class MyTest
+            {
+                void Setup(ServerStartOptions options)
+                {
+                    options.ConfigureServices(UseFakes);
+                    options.ConfigureServices<MyTest>(nameof(UseFakes));
+                }
+
+                private static void UseFakes(IServiceCollection services) { }
+            }
+            """;
+
+        var compilation = CreateCompilationWithLibrary(source);
+        var driver = CSharpGeneratorDriver.Create(new StartupHookGenerator())
+            .RunGeneratorsAndUpdateCompilation(compilation, out var output, out _, TestContext.Current.CancellationToken);
+
+        var resolverErrors = output.GetDiagnostics(TestContext.Current.CancellationToken).Where(diagnostic =>
+            diagnostic.Severity == DiagnosticSeverity.Error &&
+            diagnostic.Location.SourceTree?.FilePath.EndsWith("ServiceOverrideResolver.g.cs", StringComparison.Ordinal) == true);
+        Assert.Empty(resolverErrors);
+        Assert.DoesNotContain(driver.GetRunResult().GeneratedTrees, tree => tree.ToString().Contains("UseFakes", StringComparison.Ordinal));
+    }
+
     internal static GeneratorDriverRunResult RunGenerator(CSharpCompilation compilation)
     {
         var generator = new StartupHookGenerator();
@@ -469,5 +535,32 @@ public class StartupHookGeneratorTests
             trees,
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+    }
+
+    private static readonly Lazy<MetadataReference[]> _platformReferences = new(() =>
+        ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))
+            .Split(Path.PathSeparator)
+            .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
+            .ToArray());
+
+    // Compiles test code against the real library, and the MSTest attributes that the analyzers look for.
+    internal static CSharpCompilation CreateCompilationWithLibrary(string userSource)
+    {
+        var msTestSource = """
+            namespace Microsoft.VisualStudio.TestTools.UnitTesting
+            {
+                public class TestMethodAttribute : System.Attribute { }
+                public class DataTestMethodAttribute : TestMethodAttribute { }
+            }
+            """;
+
+        var compilation = CSharpCompilation.Create(
+            "TestAssembly",
+            [CSharpSyntaxTree.ParseText(msTestSource), CSharpSyntaxTree.ParseText(userSource)],
+            _platformReferences.Value,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        Assert.Empty(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        return compilation;
     }
 }

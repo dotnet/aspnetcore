@@ -70,6 +70,17 @@ public class TestOptionsTests
         Assert.Contains("Derive from ContextTest<TApp> or PageTest<TApp>", exception.Message);
     }
 
+    [Fact]
+    public void ResolveOptionsWithoutApp_LeavesOutTheAppOptionsOfTheAssembly()
+    {
+        var options = ContextTest.ResolveOptionsWithoutApp(
+            typeof(OptionsWithoutAppTests),
+            UITestCase.Resolve(typeof(OptionsWithoutAppTests), nameof(OptionsWithoutAppTests.StartsBlazor), []));
+
+        Assert.True(options.App.IsEmpty);
+        Assert.False(options.BlazorStart.IsEmpty);
+    }
+
     private static TestOptions Resolve<TTest>(string methodName, params object[] arguments)
         => TestOptions.Resolve(typeof(TTest), UITestCase.Resolve(typeof(TTest), methodName, arguments));
 
@@ -104,6 +115,14 @@ public class TestOptionsTests
 
         [BlazorStartOption("ssr.disableDomPreservation", true)]
         [BlazorStartOption("circuit.reconnectionOptions.maxRetries", 3)]
+        public void StartsBlazor()
+        {
+        }
+    }
+
+    private sealed class OptionsWithoutAppTests
+    {
+        [BlazorStartOption("ssr.disableDomPreservation", true)]
         public void StartsBlazor()
         {
         }

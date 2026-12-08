@@ -70,15 +70,18 @@ public class TestReadinessHostingStartup : IHostingStartup
                         $"Could not resolve service override type '{overrideTypeName}'. " +
                         "Ensure the type name is assembly-qualified and the assembly is loadable.");
 
+                // A static method, or the method that a lambda that captures nothing compiles to, which is an instance
+                // method of a stateless class that the compiler emits.
                 var method = type.GetMethod(overrideMethodName,
-                        BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
+                        BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
                         null, [typeof(IServiceCollection)], null)
                     ?? throw new InvalidOperationException(
-                        $"Could not find static method '{overrideMethodName}(IServiceCollection)' on type '{type.FullName}'.");
+                        $"Could not find method '{overrideMethodName}(IServiceCollection)' on type '{type.FullName}'.");
+                var target = method.IsStatic ? null : Activator.CreateInstance(type, nonPublic: true);
 
                 configureServices = services =>
                 {
-                    method.Invoke(null, [services]);
+                    method.Invoke(target, [services]);
                 };
             }
 
