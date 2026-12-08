@@ -101,18 +101,24 @@ public partial class ReadinessTests : BrowserTest
         await button.ClickAsync();
         await Expect(_page.Locator("p[role='status']")).ToHaveTextAsync("Current count: 1");
 
-        await using var reconnection = await ResourceLock.CreateAsync(_page, new Regex("/_blazor/negotiate"));
-        await _page.EvaluateAsync("() => Blazor._internal.forceCloseConnection()");
-        await reconnection.WaitForRequestAsync();
+        await using var disconnection = await _page.DisconnectCircuitAsync();
 
         var exception = await Assert.ThrowsExactlyAsync<TimeoutException>(() => _page.WaitForBlazorReadyAsync(NotReadyTimeout));
         StringAssert.Contains(exception.Message, "The circuit is disconnected, and Blazor shows its reconnection UI");
         await Assert.ThrowsExactlyAsync<TimeoutException>(() => button.WaitForInteractiveAsync(NotReadyTimeout));
 
-        await reconnection.ReleaseAsync();
-        await _page.WaitForBlazorReadyAsync();
+        await disconnection.ReconnectAsync();
         await button.ClickAsync();
         await Expect(_page.Locator("p[role='status']")).ToHaveTextAsync("Current count: 2");
+    }
+
+    [TestMethod]
+    public async Task DisconnectCircuitAsync_FailsWhenThePageHasNoCircuit()
+    {
+        await _page.GotoAndWaitForBlazorReadyAsync($"{_server.TestUrl}/static-info");
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => _page.DisconnectCircuitAsync(NotReadyTimeout));
+        StringAssert.Contains(exception.Message, "The page hasn't started a circuit.");
     }
 
     [TestMethod]

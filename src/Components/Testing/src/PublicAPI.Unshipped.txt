@@ -179,3 +179,8 @@ Microsoft.AspNetCore.Components.Testing.Playwright.UITest.GetServerLock(Microsof
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestSessionContext.TestSessionContext() -> void
 *REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.PlaywrightExtensions.SetTestSession(this Microsoft.Playwright.IBrowserContext! context, Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance! server, string! sessionId) -> System.Threading.Tasks.Task!
 *REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockClient.CreateAsync(Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance! server, Microsoft.Playwright.IBrowserContext! context) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockClient!>!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorCircuitExtensions
+Microsoft.AspNetCore.Components.Testing.Infrastructure.CircuitDisconnection
+Microsoft.AspNetCore.Components.Testing.Infrastructure.CircuitDisconnection.DisposeAsync() -> System.Threading.Tasks.ValueTask
+Microsoft.AspNetCore.Components.Testing.Infrastructure.CircuitDisconnection.ReconnectAsync(System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorCircuitExtensions.DisconnectCircuitAsync(this Microsoft.Playwright.IPage! page, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.CircuitDisconnection!>!
