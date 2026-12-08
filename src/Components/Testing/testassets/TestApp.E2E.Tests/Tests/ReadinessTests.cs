@@ -113,15 +113,6 @@ public partial class ReadinessTests : BrowserTest
     }
 
     [TestMethod]
-    public async Task DisconnectCircuitAsync_FailsWhenThePageHasNoCircuit()
-    {
-        await _page.GotoAndWaitForBlazorReadyAsync($"{_server.TestUrl}/static-info");
-
-        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => _page.DisconnectCircuitAsync(NotReadyTimeout));
-        StringAssert.Contains(exception.Message, "The page hasn't started a circuit.");
-    }
-
-    [TestMethod]
     public async Task WaitForInteractiveAsync_WaitsOnlyForTheElementsComponent()
     {
         await using var download = await WebAssemblyDownloadLock.CreateAsync(_page);

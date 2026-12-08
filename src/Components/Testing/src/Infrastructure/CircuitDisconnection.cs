@@ -12,14 +12,15 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// and the test holds that attempt, so the page stays disconnected until the test calls <see cref="ReconnectAsync"/>.
 /// </summary>
 /// <remarks>
-/// While the page is disconnected, it shows Blazor's reconnection UI, and its Server components don't handle events.
+/// While the page is disconnected, it shows Blazor's reconnection UI (see
+/// <see cref="BlazorCircuitExtensions.GetReconnectionUI(IPage, string)"/>), and its Server components don't handle events.
 /// Changes that need the circuit, such as adding a Server component during an enhanced navigation, wait until the page
 /// reconnects. Disposing the disconnection lets the page reconnect without waiting for it.
 /// </remarks>
 /// <example>
 /// <code>
 /// await using var disconnection = await Page.DisconnectCircuitAsync();
-/// await Expect(Page.Locator("#components-reconnect-modal")).ToBeVisibleAsync();
+/// await Expect(Page.GetReconnectionUI()).ToBeVisibleAsync();
 ///
 /// await disconnection.ReconnectAsync();
 /// await Page.GetByRole(AriaRole.Button, new() { Name = "Click me" }).ClickAsync();

@@ -1,0 +1,21 @@
+@page "/custom-reconnection"
+
+<PageTitle>Custom Reconnection</PageTitle>
+
+<h1>Custom Reconnection</h1>
+
+@* The app's own reconnection UI, which Blazor shows instead of its default UI by setting classes on it. *@
+<div id="components-reconnect-modal">Reconnecting to the server...</div>
+
+<style>
+    #components-reconnect-modal {
+        display: none;
+    }
+
+    #components-reconnect-modal.components-reconnect-show,
+    #components-reconnect-modal.components-reconnect-retrying {
+        display: block;
+    }
+</style>
+
+<Counter />

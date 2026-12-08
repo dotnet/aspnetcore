@@ -25,4 +25,46 @@ public static class BlazorCircuitExtensions
 
         return CircuitDisconnection.CreateAsync(page, timeout);
     }
+
+    /// <summary>
+    /// Gets a locator for the reconnection UI that Blazor shows while the page's circuit is disconnected. Assert on its
+    /// visibility with Playwright's assertions.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// If the page has an element with the reconnection dialog's ID, Blazor shows the app's own UI: it sets classes on
+    /// the element, such as <c>components-reconnect-show</c>, and the app's styles decide whether it's visible. The
+    /// locator finds that element. Otherwise, Blazor adds its default UI, which draws in a shadow root whose host
+    /// element has no size. The locator finds the default UI's dialog, the part that users see.
+    /// </para>
+    /// <para>
+    /// An enhanced navigation can remove the default UI from the page while Blazor reconnects, so the UI doesn't show
+    /// then.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// await using var disconnection = await Page.DisconnectCircuitAsync();
+    /// await Expect(Page.GetReconnectionUI()).ToBeVisibleAsync();
+    ///
+    /// await disconnection.ReconnectAsync();
+    /// await Expect(Page.GetReconnectionUI()).ToBeHiddenAsync();
+    /// </code>
+    /// </example>
+    /// <param name="page">The page.</param>
+    /// <param name="dialogId">
+    /// The ID of the reconnection dialog, if the app sets one in Blazor's reconnection options. The default is Blazor's.
+    /// </param>
+    /// <returns>The locator.</returns>
+    public static ILocator GetReconnectionUI(this IPage page, string dialogId = DefaultReconnectionDialogId)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentException.ThrowIfNullOrEmpty(dialogId);
+
+        // The default UI's host has no light DOM children, and Playwright's CSS reaches into open shadow roots.
+        var host = $"[id=\"{dialogId.Replace("\"", "\\\"", StringComparison.Ordinal)}\"]";
+        return page.Locator($"{host}:empty .components-reconnect-dialog, {host}:not(:empty)");
+    }
+
+    private const string DefaultReconnectionDialogId = "components-reconnect-modal";
 }

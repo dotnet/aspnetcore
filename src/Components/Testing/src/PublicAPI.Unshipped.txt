@@ -184,3 +184,4 @@ Microsoft.AspNetCore.Components.Testing.Infrastructure.CircuitDisconnection
 Microsoft.AspNetCore.Components.Testing.Infrastructure.CircuitDisconnection.DisposeAsync() -> System.Threading.Tasks.ValueTask
 Microsoft.AspNetCore.Components.Testing.Infrastructure.CircuitDisconnection.ReconnectAsync(System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorCircuitExtensions.DisconnectCircuitAsync(this Microsoft.Playwright.IPage! page, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.CircuitDisconnection!>!
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorCircuitExtensions.GetReconnectionUI(this Microsoft.Playwright.IPage! page, string! dialogId = "components-reconnect-modal") -> Microsoft.Playwright.ILocator!

@@ -27,10 +27,10 @@ public partial class CircuitReconnectionTest : ScenarioTest
         await AddServerCounterAsync(0);
 
         await using var disconnection = await Page.DisconnectCircuitAsync();
-        await ExpectReconnectionUIAsync(shown: true);
+        await Expect(Page.GetReconnectionUI()).ToBeVisibleAsync();
 
         await disconnection.ReconnectAsync();
-        await ExpectReconnectionUIAsync(shown: false);
+        await Expect(Page.GetReconnectionUI()).ToBeHiddenAsync();
         await IncrementAsync(0, expectedCount: "1");
     }
 
@@ -42,11 +42,11 @@ public partial class CircuitReconnectionTest : ScenarioTest
 
         await using (var disconnection = await Page.DisconnectCircuitAsync())
         {
-            await ExpectReconnectionUIAsync(shown: true);
+            await Expect(Page.GetReconnectionUI()).ToBeVisibleAsync();
             await disconnection.ReconnectAsync();
         }
 
-        await ExpectReconnectionUIAsync(shown: false);
+        await Expect(Page.GetReconnectionUI()).ToBeHiddenAsync();
         await IncrementAsync(0, expectedCount: "1");
 
         // An enhanced navigation updates the counter's parameters.
@@ -55,11 +55,11 @@ public partial class CircuitReconnectionTest : ScenarioTest
 
         await using (var disconnection = await Page.DisconnectCircuitAsync())
         {
-            await ExpectReconnectionUIAsync(shown: true);
+            await Expect(Page.GetReconnectionUI()).ToBeVisibleAsync();
             await disconnection.ReconnectAsync();
         }
 
-        await ExpectReconnectionUIAsync(shown: false);
+        await Expect(Page.GetReconnectionUI()).ToBeHiddenAsync();
         await IncrementAsync(0, expectedCount: "3");
     }
 
@@ -70,7 +70,7 @@ public partial class CircuitReconnectionTest : ScenarioTest
         await AddServerCounterAsync(0);
         await using var disconnection = await Page.DisconnectCircuitAsync();
 
-        await ExpectReconnectionUIAsync(shown: true);
+        await Expect(Page.GetReconnectionUI()).ToBeVisibleAsync();
         await ClickUnderReconnectionUIAsync(AddServerCounterId);
 
         // The page shows the prerendered counter, which becomes interactive once the circuit is back.
@@ -116,11 +116,6 @@ public partial class CircuitReconnectionTest : ScenarioTest
         await disconnection.ReconnectAsync();
         await BrowserConsole.WaitForMessageAsync("Counter 1 was disposed");
     }
-
-    // Blazor's default reconnection UI draws in a shadow root, so its host element has no size. Its display style shows
-    // whether the UI is shown.
-    private Task ExpectReconnectionUIAsync(bool shown)
-        => Expect(Page.Locator("#components-reconnect-modal")).ToHaveCSSAsync("display", shown ? "block" : "none");
 
     private async Task GoToCountersAsync()
     {
