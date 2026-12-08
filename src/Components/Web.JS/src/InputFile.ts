@@ -88,9 +88,11 @@ function notifyChange(callbackWrapper: DotNetObject, elem: InputElement, files: 
   return callbackWrapper.invokeMethodAsync('NotifyChange', files);
 }
 
-async function notifyChangeAfterConnection(callbackWrapper: DotNetObject, elem: InputElement, change: PendingChange, connection: Promise<void>): Promise<void> {
+async function notifyChangeAfterConnection(callbackWrapper: DotNetObject, elem: InputElement, change: PendingChange, connection: Promise<boolean>): Promise<void> {
   try {
-    await connection;
+    if (!await connection) {
+      return;
+    }
   } finally {
     pendingChanges.delete(elem);
   }

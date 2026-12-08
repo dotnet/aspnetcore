@@ -68,7 +68,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _circuitUnavailable = false;
 
-  private _connectionReady?: ReturnType<typeof Promise.withResolvers<void>>;
+  private _connectionReady?: ReturnType<typeof Promise.withResolvers<boolean>>;
 
   private _activePauseDeferral?: AbortController;
 
@@ -232,7 +232,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     });
     connection.on('JS.Error', error => {
       this._renderingFailed = true;
-      this.rejectConnectionWaiters();
+      this.cancelConnectionWaiters();
       this.unhandledError(error);
       showErrorNotification();
     });
@@ -317,7 +317,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
     if (!await this._connection!.invoke<boolean>('ConnectCircuit', this._circuitId)) {
       this._circuitUnavailable = true;
-      this.rejectConnectionWaiters();
+      this.cancelConnectionWaiters();
       if (isRendererAttached(WebRendererId.Server)) {
         this._interopMethodsForReconnection = detachWebRendererInterop(WebRendererId.Server);
       }
@@ -470,7 +470,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       // Signal that we are about to start a new circuit so that
       // any existing handlers can perform the necessary cleanup.
       this._circuitUnavailable = true;
-      this.rejectConnectionWaiters();
+      this.cancelConnectionWaiters();
       for (const handler of this._options.circuitHandlers) {
         if (handler.onCircuitClosed) {
           handler.onCircuitClosed();
@@ -517,29 +517,28 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
   }
 
   // Implements DotNet.DotNetCallDispatcher
-  public waitForConnection(): Promise<void> | undefined {
-    this.throwIfDispatchingWhenDisposed();
-    if (this._renderingFailed || this._circuitUnavailable) {
-      throw new Error('The circuit associated with this dispatcher is no longer available.');
+  public waitForConnection(): Promise<boolean> | undefined {
+    if (this._disposed || this._renderingFailed || this._circuitUnavailable) {
+      return Promise.resolve(false);
     }
 
     if (this._circuitConnected && this._connection?.state === HubConnectionState.Connected) {
       return undefined;
     }
 
-    this._connectionReady ??= Promise.withResolvers<void>();
+    this._connectionReady ??= Promise.withResolvers<boolean>();
     return this._connectionReady.promise;
   }
 
   private completeConnectionWaiters(): void {
     this._circuitConnected = true;
-    this._connectionReady?.resolve();
+    this._connectionReady?.resolve(true);
     this._connectionReady = undefined;
   }
 
-  private rejectConnectionWaiters(): void {
+  private cancelConnectionWaiters(): void {
     this._circuitConnected = false;
-    this._connectionReady?.reject(new Error('The circuit associated with this dispatcher is no longer available.'));
+    this._connectionReady?.resolve(false);
     this._connectionReady = undefined;
   }
 
@@ -669,7 +668,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     const data = this.getDisconnectFormData();
     this._disposed = navigator.sendBeacon('_blazor/disconnect', data);
     if (this._disposed) {
-      this.rejectConnectionWaiters();
+      this.cancelConnectionWaiters();
     }
   }
 
@@ -693,7 +692,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     await this._startPromise;
 
     this._disposed = true;
-    this.rejectConnectionWaiters();
+    this.cancelConnectionWaiters();
     this._connection?.stop();
 
     // Dispose the circuit on the server immediately. Closing the SignalR connection alone
