@@ -30,6 +30,20 @@ public partial class ReadinessTests : BrowserTest
     }
 
     [TestMethod]
+    public async Task GotoAndWaitForBlazorReadyAsync_WaitsForThePageToBeReady()
+    {
+        await using var negotiation = await ResourceLock.CreateAsync(_page, new Regex("/_blazor/negotiate"));
+        await Assert.ThrowsExactlyAsync<TimeoutException>(
+            () => _page.GotoAndWaitForBlazorReadyAsync($"{_server.TestUrl}/server-counter", NotReadyTimeout));
+
+        await negotiation.ReleaseAsync();
+        var response = await _page.GotoAndWaitForBlazorReadyAsync($"{_server.TestUrl}/server-counter");
+        Assert.AreEqual(200, response?.Status);
+        await _page.GetByRole(AriaRole.Button, new() { Name = "Click me" }).ClickAsync();
+        await Expect(_page.Locator("p[role='status']")).ToHaveTextAsync("Current count: 1");
+    }
+
+    [TestMethod]
     public async Task WaitForBlazorReadyAsync_WaitsForTheCircuit()
     {
         await using var negotiation = await ResourceLock.CreateAsync(_page, new Regex("/_blazor/negotiate"));

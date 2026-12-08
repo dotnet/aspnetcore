@@ -28,8 +28,7 @@ public partial class EnhancedNavTests : BrowserTest
     [TestMethod]
     public async Task NavLink_TriggersEnhancedNavigation_ToCounterPage()
     {
-        await _page.GotoAsync(_server.TestUrl);
-        await _page.WaitForBlazorReadyAsync();
+        await _page.GotoAndWaitForBlazorReadyAsync(_server.TestUrl);
 
         var enhancedNav = await _page.RunAndWaitForBlazorNavigationAsync(() => _page.GetByRole(AriaRole.Link, new() { Name = "Counter", Exact = true }).ClickAsync());
         Assert.AreEqual(BlazorNavigationKind.Enhanced, enhancedNav.Kind);
@@ -43,8 +42,7 @@ public partial class EnhancedNavTests : BrowserTest
     [TestMethod]
     public async Task NavLink_TriggersEnhancedNavigation_ToWeatherPage()
     {
-        await _page.GotoAsync(_server.TestUrl);
-        await _page.WaitForBlazorReadyAsync();
+        await _page.GotoAndWaitForBlazorReadyAsync(_server.TestUrl);
 
         var enhancedNav = await _page.RunAndWaitForBlazorNavigationAsync(() => _page.GetByRole(AriaRole.Link, new() { Name = "Weather" }).ClickAsync());
         Assert.AreEqual(BlazorNavigationKind.Enhanced, enhancedNav.Kind);
@@ -58,8 +56,7 @@ public partial class EnhancedNavTests : BrowserTest
     [TestMethod]
     public async Task SequentialEnhancedNav_PatchesDOMMultipleTimes()
     {
-        await _page.GotoAsync(_server.TestUrl);
-        await _page.WaitForBlazorReadyAsync();
+        await _page.GotoAndWaitForBlazorReadyAsync(_server.TestUrl);
 
         var nav1 = await _page.RunAndWaitForBlazorNavigationAsync(() => _page.GetByRole(AriaRole.Link, new() { Name = "Counter", Exact = true }).ClickAsync());
         Assert.AreEqual(BlazorNavigationKind.Enhanced, nav1.Kind);

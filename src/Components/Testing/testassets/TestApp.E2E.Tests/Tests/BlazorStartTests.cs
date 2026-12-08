@@ -36,8 +36,7 @@ public partial class BlazorStartTests : BrowserTest
             ["ssr"] = new JsonObject { ["disableDomPreservation"] = disableDomPreservation },
         });
         var page = await _context.NewPageAsync();
-        await page.GotoAsync(_server.TestUrl);
-        await page.WaitForBlazorReadyAsync();
+        await page.GotoAndWaitForBlazorReadyAsync(_server.TestUrl);
         await page.EvaluateAsync("() => document.querySelector('nav').__originalNav = true");
 
         await page.GetByRole(AriaRole.Link, new() { Name = "Static Info" }).ClickAsync();

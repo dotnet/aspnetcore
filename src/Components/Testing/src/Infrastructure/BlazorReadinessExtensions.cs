@@ -33,8 +33,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// </remarks>
 /// <example>
 /// <code>
-/// await page.GotoAsync(url);
-/// await page.WaitForBlazorReadyAsync();
+/// await page.GotoAndWaitForBlazorReadyAsync(url);
 /// await page.GetByRole(AriaRole.Button, new() { Name = "Increment" }).ClickAsync();
 ///
 /// var navigation = await page.RunAndWaitForBlazorNavigationAsync(() => page.GetByText("Next").ClickAsync());
@@ -540,6 +539,39 @@ public static class BlazorReadinessExtensions
         {
             throw await CreateExceptionAsync(page, result, $"The page wasn't ready for interaction within {FormatTimeout(actualTimeout)}.").ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Navigates to <paramref name="url"/> and waits until the page is ready for interaction.
+    /// </summary>
+    /// <remarks>
+    /// It's <see cref="IPage.GotoAsync(string, PageGotoOptions?)"/> followed by
+    /// <see cref="WaitForBlazorReadyAsync(IPage, TimeSpan?)"/>, except that it prepares the browser context before the
+    /// page loads, so it also works in a context that the test infrastructure didn't create.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// await Page.GotoAndWaitForBlazorReadyAsync("/counter");
+    /// await Page.GetByRole(AriaRole.Button, new() { Name = "Click me" }).ClickAsync();
+    /// </code>
+    /// </example>
+    /// <param name="page">The page.</param>
+    /// <param name="url">The URL to navigate to, relative to the context's base URL or absolute.</param>
+    /// <param name="timeout">
+    /// How long to wait for the page to be ready once it has loaded. The default is 30 seconds. The navigation uses the
+    /// page's navigation timeout.
+    /// </param>
+    /// <returns>The response of the navigation, as <see cref="IPage.GotoAsync(string, PageGotoOptions?)"/> returns it.</returns>
+    /// <exception cref="TimeoutException">The page isn't ready in time. The message lists what Blazor still has to do.</exception>
+    public static async Task<IResponse?> GotoAndWaitForBlazorReadyAsync(this IPage page, string url, TimeSpan? timeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(url);
+
+        await InstallAsync(page.Context).ConfigureAwait(false);
+        var response = await page.GotoAsync(url).ConfigureAwait(false);
+        await page.WaitForBlazorReadyAsync(timeout).ConfigureAwait(false);
+        return response;
     }
 
     /// <summary>

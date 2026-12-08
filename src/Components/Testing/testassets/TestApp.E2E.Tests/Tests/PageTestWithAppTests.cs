@@ -29,8 +29,7 @@ public partial class PageTestWithAppTests : PageTest<App>
     [TestMethod]
     public async Task Page_NavigatesWithinTheApp()
     {
-        await Page.GotoAsync("/server-counter");
-        await Page.WaitForBlazorReadyAsync();
+        await Page.GotoAndWaitForBlazorReadyAsync("/server-counter");
         await Page.GetByRole(AriaRole.Button, new() { Name = "Click me" }).ClickAsync();
 
         await Expect(Page.Locator("p[role='status']")).ToHaveTextAsync("Current count: 1");
@@ -75,8 +74,7 @@ public partial class PageTestWithAppTests : PageTest<App>
         var otherContext = await NewAppContextAsync();
         var otherPage = await otherContext.NewPageAsync();
 
-        await otherPage.GotoAsync("/server-counter");
-        await otherPage.WaitForBlazorReadyAsync();
+        await otherPage.GotoAndWaitForBlazorReadyAsync("/server-counter");
         await otherPage.GetByRole(AriaRole.Button, new() { Name = "Click me" }).ClickAsync();
 
         await Expect(otherPage.Locator("p[role='status']")).ToHaveTextAsync("Current count: 1");
@@ -87,8 +85,7 @@ public partial class PageTestWithAppTests : PageTest<App>
     [BlazorStartOption("ssr.disableDomPreservation", true)]
     public async Task BlazorStartOption_AppliesToThePages()
     {
-        await Page.GotoAsync("/");
-        await Page.WaitForBlazorReadyAsync();
+        await Page.GotoAndWaitForBlazorReadyAsync("/");
         await Page.EvaluateAsync("() => document.querySelector('nav').__originalNav = true");
 
         await Page.GetByRole(AriaRole.Link, new() { Name = "Static Info" }).ClickAsync();
