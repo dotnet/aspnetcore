@@ -1,0 +1,26 @@
+@page "/streaming/interactive-counter"
+@attribute [StreamRendering]
+@attribute [ExcludeFromInteractiveRouting]
+@using BlazorE2E.Scenarios.MixedRenderModes
+@inject IStreamingControl Control
+
+@*
+    A statically rendered page that streams, with a Server counter. Blazor activates interactive components only once
+    the page has loaded, which is when the response ends.
+*@
+
+<h1>Streaming with an interactive counter</h1>
+
+<RenderModeCounter @rendermode="RenderMode.InteractiveServer" IdSuffix="0" IncrementAmount="1" />
+
+<p id="status">@(finished ? "Finished" : "Waiting for more...")</p>
+
+@code {
+    private bool finished;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Control.WaitForEndAsync();
+        finished = true;
+    }
+}

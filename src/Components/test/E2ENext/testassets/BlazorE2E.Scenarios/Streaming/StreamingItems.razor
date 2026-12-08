@@ -1,12 +1,13 @@
 @page "/streaming/items"
 @attribute [StreamRendering]
+@attribute [ExcludeFromInteractiveRouting]
 @inject IStreamingControl Control
 
-@* Streams an item each time the control continues, until it finishes. *@
+@* Streams its items one at a time, each when the control continues, and then finishes when the control continues. *@
 
 <h1>Streaming rendering</h1>
 
-<StreamingNav />
+<StreamingNav Items="Items" />
 
 <ul>
     @foreach (var item in items)
@@ -23,14 +24,19 @@
 
     [SupplyParameterFromQuery] public bool Large { get; set; }
 
+    /// <summary>The number of items to stream. The default is 3.</summary>
+    [SupplyParameterFromQuery] public int? Items { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
-        for (var number = 1; await Control.WaitForNextItemAsync(number); number++)
+        for (var number = 1; number <= (Items ?? 3); number++)
         {
+            await Control.WaitForItemAsync(number);
             items.Add(Large ? $"Large item {number} {new string('*', 5000)}" : $"Item {number}");
             StateHasChanged();
         }
 
+        await Control.WaitForEndAsync();
         finished = true;
     }
 }

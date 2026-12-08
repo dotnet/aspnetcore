@@ -9,25 +9,23 @@ namespace BlazorE2E.Scenarios.Streaming;
 /// </summary>
 public interface IStreamingControl
 {
-    /// <summary>
-    /// Waits until the page renders its next item. Returns <see langword="false"/> when the page finishes streaming
-    /// instead.
-    /// </summary>
-    /// <param name="itemNumber">The number of the next item, starting at 1.</param>
-    Task<bool> WaitForNextItemAsync(int itemNumber);
+    /// <summary>Waits until the page renders an item.</summary>
+    /// <param name="itemNumber">The number of the item, starting at 1.</param>
+    Task WaitForItemAsync(int itemNumber);
+
+    /// <summary>Waits until the page finishes streaming.</summary>
+    Task WaitForEndAsync();
 
     /// <summary>Waits until the page fails while it streams.</summary>
     Task WaitForErrorAsync();
 }
 
-/// <summary>Streams three items, and fails right away.</summary>
+/// <summary>Continues each step right away, but asynchronously, so that the pages still stream.</summary>
 public sealed class StreamingControl : IStreamingControl
 {
-    public async Task<bool> WaitForNextItemAsync(int itemNumber)
-    {
-        await Task.Yield();
-        return itemNumber <= 3;
-    }
+    public async Task WaitForItemAsync(int itemNumber) => await Task.Yield();
+
+    public async Task WaitForEndAsync() => await Task.Yield();
 
     public async Task WaitForErrorAsync() => await Task.Yield();
 }

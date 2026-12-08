@@ -478,6 +478,25 @@ public static class BlazorReadinessExtensions
               return pending === null ? { status: 'untracked' } : pending.length === 0 ? { status: 'ready' } : null;
             }, timeoutMs, timedOut),
 
+            // A Blazor Web App starts when its script runs, while a streaming response can still be loading the page.
+            // Standalone WebAssembly and WebView apps start by attaching their root components.
+            waitUntilStarted: timeoutMs => waitFor(() => {
+              const host = getHost();
+              if (!host) {
+                return document.readyState === 'loading' ? null : { status: 'noBlazor' };
+              }
+
+              const internal = window.Blazor?._internal;
+              switch (host) {
+                case 'web':
+                  return internal?.isBlazorWeb === true ? { status: 'started' } : null;
+                case 'server':
+                  return typeof internal?.forceCloseConnection === 'function' ? { status: 'started' } : null;
+                default:
+                  return state.selectorRoots.size > 0 ? { status: 'started' } : isTrackingFromStart ? null : { status: 'untracked' };
+              }
+            }, timeoutMs, () => ({ status: 'timeout', pending: ['Blazor hasn\'t started.'] })),
+
             waitUntilInteractive: (element, timeoutMs) => waitFor(
               () => !element.isConnected ? { status: 'detached' } : isInteractive(element) ? { status: 'interactive' } : null,
               timeoutMs,
@@ -572,6 +591,58 @@ public static class BlazorReadinessExtensions
         var response = await page.GotoAsync(url).ConfigureAwait(false);
         await page.WaitForBlazorReadyAsync(timeout).ConfigureAwait(false);
         return response;
+    }
+
+    /// <summary>
+    /// Waits until Blazor has started in the page that <paramref name="page"/> shows.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// In a Blazor Web App, Blazor has started once its script has run: it handles enhanced navigation and form posts,
+    /// and applies the content that the server streams. It activates interactive components only after the page has
+    /// loaded, which for a page that streams is when its response ends, so
+    /// <see cref="WaitForBlazorReadyAsync(IPage, TimeSpan?)"/> waits until then. Use this method to interact with a
+    /// page while its response streams, for example while a <see cref="ServerLock"/> holds it.
+    /// </para>
+    /// <para>
+    /// In a standalone WebAssembly or WebView app, Blazor has started once it has attached a root component.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// await Page.GotoAsync("/products", new() { WaitUntil = WaitUntilState.Commit });
+    /// await Page.WaitForBlazorStartedAsync();
+    /// await Page.GetByRole(AriaRole.Link, new() { Name = "Home" }).ClickAsync(); // an enhanced navigation
+    /// </code>
+    /// </example>
+    /// <param name="page">The page.</param>
+    /// <param name="timeout">How long to wait. The default is 30 seconds.</param>
+    /// <exception cref="TimeoutException">Blazor doesn't start in time.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The page has no Blazor script, or it's a standalone WebAssembly or WebView app that started before the methods
+    /// could observe it.
+    /// </exception>
+    public static async Task WaitForBlazorStartedAsync(this IPage page, TimeSpan? timeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+
+        await InstallAsync(page.Context).ConfigureAwait(false);
+        var actualTimeout = timeout ?? DefaultTimeout;
+        var result = await EvaluateUntilDoneAsync(
+            remaining => page.EvaluateAsync<JsonElement>(
+                $"timeoutMs => {HelperScript}.waitUntilStarted(timeoutMs)",
+                ToMilliseconds(remaining)),
+            actualTimeout).ConfigureAwait(false);
+
+        switch (GetStatus(result))
+        {
+            case "started":
+                return;
+            case "noBlazor":
+                throw new InvalidOperationException("The page has loaded without a Blazor script, so Blazor doesn't start.");
+            default:
+                throw await CreateExceptionAsync(page, result, $"Blazor didn't start within {FormatTimeout(actualTimeout)}.").ConfigureAwait(false);
+        }
     }
 
     /// <summary>

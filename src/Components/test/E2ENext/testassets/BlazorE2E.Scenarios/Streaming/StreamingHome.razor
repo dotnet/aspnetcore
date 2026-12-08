@@ -1,5 +1,10 @@
 @page "/streaming"
+@attribute [ExcludeFromInteractiveRouting]
 
 <h1>Streaming</h1>
 
-<StreamingNav />
+<StreamingNav Items="Items" />
+
+@code {
+    [SupplyParameterFromQuery] public int? Items { get; set; }
+}

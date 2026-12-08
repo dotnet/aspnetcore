@@ -113,6 +113,15 @@ public partial class ReadinessTests : BrowserTest
     }
 
     [TestMethod]
+    public async Task WaitForBlazorStartedAsync_FailsForAPageWithoutBlazor()
+    {
+        await _page.GotoAsync($"{_server.TestUrl}/_test/request-host");
+
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => _page.WaitForBlazorStartedAsync(NotReadyTimeout));
+        StringAssert.Contains(exception.Message, "without a Blazor script");
+    }
+
+    [TestMethod]
     public async Task WaitForInteractiveAsync_WaitsOnlyForTheElementsComponent()
     {
         await using var download = await WebAssemblyDownloadLock.CreateAsync(_page);

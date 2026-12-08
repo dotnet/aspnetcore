@@ -1,7 +1,16 @@
 <nav>
-    <NavLink href="streaming" Match="NavLinkMatch.All">Streaming home</NavLink> |
-    <NavLink href="streaming/items" Match="NavLinkMatch.All">Streaming</NavLink> |
-    <NavLink href="streaming/items?large=true" Match="NavLinkMatch.All">Large streaming</NavLink> |
+    <NavLink href="@WithItems("streaming")" Match="NavLinkMatch.All">Streaming home</NavLink> |
+    <NavLink href="@WithItems("streaming/items")" Match="NavLinkMatch.All">Streaming</NavLink> |
+    <NavLink href="@WithItems("streaming/items?large=true")" Match="NavLinkMatch.All">Large streaming</NavLink> |
     <NavLink href="streaming/error">Error while streaming</NavLink> |
+    <NavLink href="streaming/interactive-counter">Interactive counter while streaming</NavLink> |
     <NavLink href="mixed-render-modes/streaming-interactivity">Streaming with interactivity</NavLink>
 </nav>
+
+@code {
+    /// <summary>The number of items that the streaming pages that the links lead to stream, if not the default.</summary>
+    [Parameter] public int? Items { get; set; }
+
+    private string WithItems(string url)
+        => Items is { } items ? $"{url}{(url.Contains('?') ? '&' : '?')}items={items}" : url;
+}

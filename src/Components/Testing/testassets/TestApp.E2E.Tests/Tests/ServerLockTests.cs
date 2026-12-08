@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.AspNetCore.Components.Testing.Playwright;
 using Microsoft.Extensions.DependencyInjection;
@@ -60,5 +61,27 @@ public partial class ServerLockTests : PageTest<App>
         var exception = await Assert.ThrowsExactlyAsync<TimeoutException>(
             () => GetServerLock(LockableWeatherService.LockName).WaitUntilReachedAsync(TimeSpan.FromMilliseconds(200)));
         StringAssert.Contains(exception.Message, $"didn't reach the lock '{LockableWeatherService.LockName}'");
+    }
+
+    [TestMethod]
+    public async Task WaitForBlazorStartedAsync_ReturnsWhileTheTestHoldsTheStreamingResponse()
+    {
+        var weatherData = GetServerLock(LockableWeatherService.LockName);
+        await using var blazorScript = await ResourceLock.CreateAsync(Page, new Regex(@"/_framework/blazor\.web\."));
+        await Page.GotoAsync("/weather", new() { WaitUntil = WaitUntilState.Commit });
+        await weatherData.WaitUntilReachedAsync();
+        await blazorScript.WaitForRequestAsync();
+
+        var exception = await Assert.ThrowsExactlyAsync<TimeoutException>(() => Page.WaitForBlazorStartedAsync(TimeSpan.FromMilliseconds(500)));
+        StringAssert.Contains(exception.Message, "Blazor hasn't started.");
+
+        await blazorScript.ReleaseAsync();
+        await Page.WaitForBlazorStartedAsync();
+
+        // Blazor handles the page's links while the response streams, so the navigation keeps the document.
+        var document = await Page.EvaluateAsync<double>("() => performance.timeOrigin");
+        await Page.GetByRole(AriaRole.Link, new() { Name = "Counter", Exact = true }).ClickAsync();
+        await Expect(Page.GetByRole(AriaRole.Heading, new() { Name = "Counter", Level = 1 })).ToBeVisibleAsync();
+        Assert.AreEqual(document, await Page.EvaluateAsync<double>("() => performance.timeOrigin"));
     }
 }
