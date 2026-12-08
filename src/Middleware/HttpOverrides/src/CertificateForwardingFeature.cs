@@ -3,6 +3,7 @@
 
 using System.Security.Authentication.ExtendedProtection;
 using System.Security.Cryptography.X509Certificates;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Primitives;
@@ -14,14 +15,16 @@ internal sealed class CertificateForwardingFeature : ITlsConnectionFeature
     private readonly ILogger _logger;
     private readonly StringValues _header;
     private readonly CertificateForwardingOptions _options;
+    private readonly HttpResponse _response;
     private readonly ITlsConnectionFeature? _originalFeature;
     private Task<X509Certificate2?>? _certificateTask;
 
-    public CertificateForwardingFeature(ILogger logger, StringValues header, CertificateForwardingOptions options, ITlsConnectionFeature? originalFeature)
+    public CertificateForwardingFeature(ILogger logger, StringValues header, CertificateForwardingOptions options, HttpResponse response, ITlsConnectionFeature? originalFeature)
     {
         _logger = logger;
         _options = options;
         _header = header;
+        _response = response;
         _originalFeature = originalFeature;
     }
 
@@ -38,6 +41,7 @@ internal sealed class CertificateForwardingFeature : ITlsConnectionFeature
             try
             {
                 var certificate = _options.HeaderConverter(_header.ToString());
+                _response.RegisterForDispose(certificate);
                 _certificateTask = Task.FromResult<X509Certificate2?>(certificate);
                 return _certificateTask;
             }

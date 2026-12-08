@@ -14,7 +14,6 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.E2ETesting;
-using Microsoft.Extensions.Internal;
 using Xunit.Abstractions;
 using Xunit.Sdk;
 
@@ -87,6 +86,7 @@ public class SauceConnectServer : IDisposable
                 $" --use-hostname {E2ETestOptions.Instance.Sauce.HostName}",
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            InheritedHandles = [],
         };
 
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -198,6 +198,7 @@ Captured output lines:
             $"if(Test-Path {sentinelFile}){{ " +
             $"Write-Output 'Stopping process {process.Id}'; Stop-Process {process.Id}; }}" +
             $"else{{ Write-Output 'Sentinel file {sentinelFile} not found.'}}",
+            InheritedHandles = [],
         };
 
         return Process.Start(psi);
@@ -211,7 +212,8 @@ Captured output lines:
             {
                 try
                 {
-                    process?.KillTree(TimeSpan.FromSeconds(10));
+                    process?.Kill(entireProcessTree: true);
+                    process?.WaitForExitStatus();
                     process?.Dispose();
                 }
                 catch
