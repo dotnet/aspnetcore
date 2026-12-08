@@ -26,8 +26,7 @@ public class WebViewManagerTests
         Assert.Collection(webViewManager.SentIpcMessages,
             m => AssertHelpers.IsAttachWebRendererInteropMessage(m),
             m => AssertHelpers.IsAttachToDocumentMessage(m, 0, "#app"),
-            m => AssertHelpers.IsRenderBatch(m),
-            m => AssertHelpers.IsEndAttachPageMessage(m));
+            m => AssertHelpers.IsRenderBatch(m));
     }
 
     [Fact]
@@ -43,12 +42,11 @@ public class WebViewManagerTests
 
         // Act
         Assert.Collection(webViewManager.SentIpcMessages,
-            m => AssertHelpers.IsAttachWebRendererInteropMessage(m),
-            m => AssertHelpers.IsEndAttachPageMessage(m));
+            m => AssertHelpers.IsAttachWebRendererInteropMessage(m));
         await webViewManager.AddRootComponentAsync(typeof(MyComponent), "#app", ParameterView.Empty);
 
         // Assert
-        Assert.Collection(webViewManager.SentIpcMessages.Skip(2),
+        Assert.Collection(webViewManager.SentIpcMessages.Skip(1),
             m => AssertHelpers.IsAttachToDocumentMessage(m, 0, "#app"),
             m => AssertHelpers.IsRenderBatch(m));
     }
@@ -73,11 +71,9 @@ public class WebViewManagerTests
             m => AssertHelpers.IsAttachWebRendererInteropMessage(m),
             m => AssertHelpers.IsAttachToDocumentMessage(m, 0, "#app"),
             m => AssertHelpers.IsRenderBatch(m),
-            m => AssertHelpers.IsEndAttachPageMessage(m),
             m => AssertHelpers.IsAttachWebRendererInteropMessage(m),
             m => AssertHelpers.IsAttachToDocumentMessage(m, 0, "#app"),
-            m => AssertHelpers.IsRenderBatch(m),
-            m => AssertHelpers.IsEndAttachPageMessage(m));
+            m => AssertHelpers.IsRenderBatch(m));
 
         Assert.Equal(2, singleton.Services.Count);
         Assert.NotSame(singleton.Services[0], singleton.Services[1]);
@@ -174,8 +170,7 @@ public class WebViewManagerTests
         Assert.Collection(webViewManager.SentIpcMessages,
             m => AssertHelpers.IsAttachWebRendererInteropMessage(m),
             m => AssertHelpers.IsAttachToDocumentMessage(m, 0, "#app"),
-            m => AssertHelpers.IsRenderBatch(m),
-            m => AssertHelpers.IsEndAttachPageMessage(m));
+            m => AssertHelpers.IsRenderBatch(m));
     }
 
     [Fact]
@@ -194,8 +189,7 @@ public class WebViewManagerTests
         Assert.Collection(webViewManager.SentIpcMessages,
             m => AssertHelpers.IsAttachWebRendererInteropMessage(m),
             m => AssertHelpers.IsAttachToDocumentMessage(m, 0, "#app"),
-            m => AssertHelpers.IsRenderBatch(m),
-            m => AssertHelpers.IsEndAttachPageMessage(m));
+            m => AssertHelpers.IsRenderBatch(m));
     }
 
     [Fact]
@@ -214,8 +208,7 @@ public class WebViewManagerTests
         Assert.Collection(webViewManager.SentIpcMessages,
             m => AssertHelpers.IsAttachWebRendererInteropMessage(m),
             m => AssertHelpers.IsAttachToDocumentMessage(m, 0, "#app"),
-            m => AssertHelpers.IsRenderBatch(m),
-            m => AssertHelpers.IsEndAttachPageMessage(m));
+            m => AssertHelpers.IsRenderBatch(m));
     }
 
     [Fact]
@@ -234,8 +227,7 @@ public class WebViewManagerTests
         Assert.Collection(webViewManager.SentIpcMessages,
             m => AssertHelpers.IsAttachWebRendererInteropMessage(m),
             m => AssertHelpers.IsAttachToDocumentMessage(m, 0, "#app"),
-            m => AssertHelpers.IsRenderBatch(m),
-            m => AssertHelpers.IsEndAttachPageMessage(m));
+            m => AssertHelpers.IsRenderBatch(m));
     }
 
     private static IServiceCollection RegisterTestServices()

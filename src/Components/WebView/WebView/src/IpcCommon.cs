@@ -77,6 +77,5 @@ internal sealed class IpcCommon
         SetHasLocationChangingListeners,
         EndLocationChanging,
         Refresh,
-        EndAttachPage,
     }
 }

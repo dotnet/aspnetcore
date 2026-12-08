@@ -9,14 +9,10 @@ import { ServerComponentDescriptor, discoverComponents } from './Services/Compon
 import * as DotNet from './JSInterop/Microsoft.JSInterop';
 import { InitialRootComponentsList } from './Services/InitialRootComponentsList';
 import { JSEventRegistry } from './Services/JSEventRegistry';
-import { addPendingWorkSource, attachReadiness, notifyReadinessChanged, PendingWork } from './Services/Readiness';
-import { isInteractiveRootComponentElement, isRenderedInteractively } from './Rendering/BrowserRenderer';
-import { LogicalElement } from './Rendering/LogicalElements';
 
 type BlazorServerStartOptions = Partial<CircuitStartOptions> & { circuit?: Partial<CircuitStartOptions> };
 
 let started = false;
-let serverComponents: ServerComponentDescriptor[] = [];
 
 function boot(userOptions?: BlazorServerStartOptions): Promise<void> {
   if (started) {
@@ -29,25 +25,11 @@ function boot(userOptions?: BlazorServerStartOptions): Promise<void> {
   const configuredOptions = resolveOptions(normalizedOptions);
   setCircuitOptions(Promise.resolve(configuredOptions || {}));
 
-  serverComponents = discoverComponents(document, 'server') as ServerComponentDescriptor[];
-  notifyReadinessChanged();
+  const serverComponents = discoverComponents(document, 'server') as ServerComponentDescriptor[];
   const components = new InitialRootComponentsList(serverComponents);
   return startServer(components, JSEventRegistry.create(Blazor));
 }
 
-// The components that the circuit hasn't attached yet. Once attached, the renderer reports them until it has rendered them.
-function getPendingStartupWork(): PendingWork[] {
-  if (!started) {
-    return [{ kind: 'start', description: 'Blazor hasn\'t started.' }];
-  }
-
-  return serverComponents
-    .filter(descriptor => document.contains(descriptor.start) && !isInteractiveRootComponentElement(descriptor.start as unknown as LogicalElement))
-    .map((): PendingWork => ({ kind: 'component', description: 'Server component is waiting for the Server renderer to add it.' }));
-}
-
-addPendingWorkSource(getPendingStartupWork);
-attachReadiness(Blazor, isRenderedInteractively);
 Blazor.start = boot;
 window['DotNet'] = DotNet;
 

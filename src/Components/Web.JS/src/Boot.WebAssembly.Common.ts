@@ -19,7 +19,6 @@ import * as DotNet from './JSInterop/Microsoft.JSInterop';
 import { LoaderConfig } from '@microsoft/dotnet-runtime';
 import { RootComponentManager } from './Services/RootComponentManager';
 import { WebRendererId } from './Rendering/WebRendererId';
-import { notifyReadinessChanged } from './Services/Readiness';
 
 let options: Partial<WebAssemblyStartOptions> | undefined;
 let platformLoadPromise: Promise<void> | undefined;
@@ -28,7 +27,6 @@ let started = false;
 let firstUpdate = true;
 let waitForRootComponents = false;
 let startPromise: Promise<void> | undefined;
-let hasAttachedInitialRootComponents = false;
 
 let resolveBootConfigPromise: (value: LoaderConfig) => void;
 const bootConfigPromise = new Promise<LoaderConfig>(resolve => {
@@ -173,13 +171,6 @@ async function startCore(components: RootComponentManager<WebAssemblyComponentDe
   Blazor._internal.endUpdateRootComponents = (batchId: number) =>
     components.onAfterUpdateRootComponents?.(batchId);
 
-  // .NET attaches the app's initial root components after the entry point yields, so only it knows when it has
-  // attached all of them, including when there are none.
-  Blazor._internal.endAttachInitialRootComponents = () => {
-    hasAttachedInitialRootComponents = true;
-    notifyReadinessChanged();
-  };
-
   Blazor._internal.attachRootComponentToElement = (selector, componentId, rendererId) => {
     const element = componentAttacher.resolveRegisteredElement(selector);
     if (!element) {
@@ -208,10 +199,6 @@ async function startCore(components: RootComponentManager<WebAssemblyComponentDe
 
 export function hasStartedWebAssembly(): boolean {
   return startPromise !== undefined;
-}
-
-export function haveInitialRootComponentsBeenAttached(): boolean {
-  return hasAttachedInitialRootComponents;
 }
 
 export function waitForBootConfigLoaded(): Promise<LoaderConfig> {

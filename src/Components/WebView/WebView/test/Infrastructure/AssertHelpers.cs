@@ -27,13 +27,6 @@ public class AssertHelpers
         Assert.Equal(selector, args[1].GetString());
     }
 
-    internal static void IsEndAttachPageMessage(string message)
-    {
-        Assert.True(IpcCommon.TryDeserializeOutgoing(message, out var messageType, out var args));
-        Assert.Equal(IpcCommon.OutgoingMessageType.EndAttachPage, messageType);
-        Assert.Equal(0, args.Count);
-    }
-
     internal static RenderBatch IsRenderBatch(string message)
     {
         Assert.True(IpcCommon.TryDeserializeOutgoing(message, out var messageType, out var args));

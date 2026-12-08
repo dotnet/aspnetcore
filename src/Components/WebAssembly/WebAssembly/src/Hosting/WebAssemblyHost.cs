@@ -221,8 +221,6 @@ public sealed class WebAssemblyHost : IAsyncDisposable
                         renderer.NotifyEndUpdateRootComponents(initialOperationBatch.BatchId);
                     }
 
-                    renderer.NotifyEndAttachInitialRootComponents();
-
                     // Now we wait for all components to finish rendering.
                     await Task.WhenAll(pendingRenders);
 

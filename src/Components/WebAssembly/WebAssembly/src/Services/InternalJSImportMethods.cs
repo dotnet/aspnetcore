@@ -42,9 +42,6 @@ internal partial class InternalJSImportMethods : IInternalJSImportMethods
     public void EndUpdateRootComponents(long batchId)
         => EndUpdateRootComponentsCore(batchId);
 
-    public void EndAttachInitialRootComponents()
-        => EndAttachInitialRootComponentsCore();
-
     public void NavigationManager_EnableNavigationInterception(int rendererId)
         => NavigationManager_EnableNavigationInterceptionCore(rendererId);
 
@@ -98,9 +95,6 @@ internal partial class InternalJSImportMethods : IInternalJSImportMethods
 
     [JSImport("Blazor._internal.endUpdateRootComponents", "blazor-internal")]
     private static partial void EndUpdateRootComponentsCore([JSMarshalAs<JSType.Number>] long batchId);
-
-    [JSImport("Blazor._internal.endAttachInitialRootComponents", "blazor-internal")]
-    private static partial void EndAttachInitialRootComponentsCore();
 
     [JSImport(BrowserNavigationManagerInterop.EnableNavigationInterception, "blazor-internal")]
     private static partial void NavigationManager_EnableNavigationInterceptionCore(int rendererId);

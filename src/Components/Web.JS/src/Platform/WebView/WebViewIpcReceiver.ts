@@ -7,7 +7,7 @@ import { attachRootComponentToElement, renderBatch } from '../../Rendering/Rende
 import { setApplicationIsTerminated, tryDeserializeMessage } from './WebViewIpcCommon';
 import { sendRenderCompleted } from './WebViewIpcSender';
 import { internalFunctions as navigationManagerFunctions } from '../../Services/NavigationManager';
-import { dispatcher, endAttachPage } from '../../Boot.WebView';
+import { dispatcher } from '../../Boot.WebView';
 import { WebRendererId } from '../../Rendering/WebRendererId';
 
 export function startIpcReceiver(): void {
@@ -16,8 +16,6 @@ export function startIpcReceiver(): void {
     'AttachToDocument': (componentId: number, elementSelector: string) => {
       attachRootComponentToElement(elementSelector, componentId, WebRendererId.WebView);
     },
-
-    'EndAttachPage': endAttachPage,
 
     'RenderBatch': (batchId: number, batchDataBase64: string) => {
       try {

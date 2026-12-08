@@ -5,14 +5,12 @@
 import { Blazor } from './GlobalExports';
 import { shouldAutoStart } from './BootCommon';
 import { WebAssemblyStartOptions } from './Platform/WebAssemblyStartOptions';
-import { haveInitialRootComponentsBeenAttached, setWebAssemblyOptions, startWebAssembly } from './Boot.WebAssembly.Common';
+import { setWebAssemblyOptions, startWebAssembly } from './Boot.WebAssembly.Common';
 import { WebAssemblyComponentDescriptor, discoverComponents, discoverWebAssemblyOptions } from './Services/ComponentDescriptorDiscovery';
 import * as DotNet from './JSInterop/Microsoft.JSInterop';
 import { InitialRootComponentsList } from './Services/InitialRootComponentsList';
 import { JSEventRegistry } from './Services/JSEventRegistry';
 import { printErr } from './Platform/Mono/MonoPlatform';
-import { addPendingWorkSource, attachReadiness, notifyReadinessChanged, PendingWork } from './Services/Readiness';
-import { isRenderedInteractively } from './Rendering/BrowserRenderer';
 
 type BlazorWebAssemblyStartOptions = Partial<WebAssemblyStartOptions> & { webAssembly?: Partial<WebAssemblyStartOptions> };
 
@@ -23,7 +21,6 @@ async function boot(options?: BlazorWebAssemblyStartOptions): Promise<void> {
     throw new Error('Blazor has already started.');
   }
   started = true;
-  notifyReadinessChanged();
 
   // Accept the `webAssembly` property from the blazor.web.js options format
   const normalizedOptions = options?.webAssembly ?? options ?? {};
@@ -37,21 +34,6 @@ async function boot(options?: BlazorWebAssemblyStartOptions): Promise<void> {
   await startWebAssembly(components, webAssemblyOptions);
 }
 
-// Once .NET has attached the root components, the renderer reports them until it has rendered them.
-function getPendingStartupWork(): PendingWork[] {
-  if (!started) {
-    return [{ kind: 'start', description: 'Blazor hasn\'t started.' }];
-  }
-
-  if (!haveInitialRootComponentsBeenAttached()) {
-    return [{ kind: 'start', description: 'The app is starting.' }];
-  }
-
-  return [];
-}
-
-addPendingWorkSource(getPendingStartupWork);
-attachReadiness(Blazor, isRenderedInteractively);
 Blazor.start = boot;
 window['DotNet'] = DotNet;
 

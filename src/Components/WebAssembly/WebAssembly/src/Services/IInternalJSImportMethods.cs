@@ -19,8 +19,6 @@ internal interface IInternalJSImportMethods
 
     void EndUpdateRootComponents(long batchId);
 
-    void EndAttachInitialRootComponents();
-
     void NavigationManager_EnableNavigationInterception(int rendererId);
 
     void NavigationManager_ScrollToElement(string id);
