@@ -1,6 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk" TreatAsLocalProperty="PreReleaseVersionLabel;PreReleaseVersionIteration">
 
   <PropertyGroup>
+    <!--
+      Pack lists centrally pinned transitive packages as dependencies of the package, and the repo pins some of them to
+      builds that aren't on nuget.org (for example Microsoft.Bcl.AsyncInterfaces from Playwright). Resolve them like a
+      consumer does, from the versions that the dependencies declare.
+    -->
+    <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
     <TargetFramework>$(DefaultNetCoreTargetFramework)</TargetFramework>
     <Nullable>enable</Nullable>
     <IsShippingPackage>true</IsShippingPackage>
