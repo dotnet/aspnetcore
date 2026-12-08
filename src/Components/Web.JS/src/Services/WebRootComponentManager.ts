@@ -11,10 +11,11 @@ import { LoaderConfig } from '@microsoft/dotnet-runtime';
 import { RootComponentManager } from './RootComponentManager';
 import { getRendererer } from '../Rendering/Renderer';
 import { isPageLoading } from './NavigationEnhancement';
-import { markAsInteractiveRootComponentElement, setClearContentOnRootComponentRerender, setShouldPreserveContentOnInteractiveComponentDisposal } from '../Rendering/BrowserRenderer';
+import { getRendererName, isInteractiveRootComponentElement, markAsInteractiveRootComponentElement, setClearContentOnRootComponentRerender, setShouldPreserveContentOnInteractiveComponentDisposal } from '../Rendering/BrowserRenderer';
 import { LogicalElement } from '../Rendering/LogicalElements';
 import { JSEventRegistry } from './JSEventRegistry';
 import { SsrStartOptions } from '../Platform/SsrStartOptions';
+import { addPendingWorkSource, notifyReadinessChanged, PendingWork } from './Readiness';
 
 type RootComponentOperationBatch = {
   batchId: number;
@@ -78,6 +79,8 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
     registerRendererAttachedListener(() => {
       this.rootComponentsMayRequireRefresh();
     });
+
+    addPendingWorkSource(() => this.getPendingWork());
   }
 
   // Implements RootComponentManager.
@@ -126,12 +129,46 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
 
     this._seenDescriptors.add(descriptor);
     this._rootComponentsBySsrComponentId.set(ssrComponentId, { descriptor, ssrComponentId });
+    notifyReadinessChanged();
   }
 
   private unregisterComponent(component: RootComponentInfo) {
     this._seenDescriptors.delete(component.descriptor);
     this._rootComponentsBySsrComponentId.delete(component.ssrComponentId);
     this.circuitMayHaveNoRootComponents();
+    notifyReadinessChanged();
+  }
+
+  // The components in the document that no renderer has attached yet. Once attached, the renderer reports them until
+  // it has rendered them.
+  private getPendingWork(): PendingWork[] {
+    const pendingWork: PendingWork[] = [];
+    for (const component of this._rootComponentsBySsrComponentId.values()) {
+      const { descriptor } = component;
+      if (isDescriptorInDocument(descriptor) && !isInteractiveRootComponentElement(descriptor.start as unknown as LogicalElement)) {
+        pendingWork.push({ kind: 'component', description: `${describeComponent(descriptor)} is waiting ${this.describeActivationWait(component)}.` });
+      }
+    }
+
+    return pendingWork;
+  }
+
+  private describeActivationWait(component: RootComponentInfo): string {
+    if (component.assignedRendererId !== undefined) {
+      return `for the ${getRendererName(component.assignedRendererId)} renderer to add it`;
+    }
+
+    if (isPageLoading()) {
+      return 'for the page to finish loading';
+    }
+
+    const type = component.descriptor.type === 'auto' ? this.getAutoRenderMode() : component.descriptor.type;
+    if (type === null) {
+      return 'for its Auto render mode to choose between Server and WebAssembly';
+    }
+
+    const rendererId = type === 'server' ? WebRendererId.Server : WebRendererId.WebAssembly;
+    return `for the ${getRendererName(rendererId)} renderer to ${isRendererAttached(rendererId) ? 'add it' : 'start'}`;
   }
 
   private async startLoadingWebAssemblyIfNotStarted(isAuto?: boolean) {
@@ -347,6 +384,7 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
     }
 
     this.circuitMayHaveNoRootComponents();
+    notifyReadinessChanged();
   }
 
   private updateWebAssemblyRootComponents(operationsJson: string, webAssemblyState: string) {
@@ -515,7 +553,13 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
     }
 
     this.rootComponentsMayRequireRefresh();
+    notifyReadinessChanged();
   }
+}
+
+function describeComponent(descriptor: ComponentDescriptor): string {
+  const renderMode = descriptor.type === 'server' ? 'Server' : descriptor.type === 'webassembly' ? 'WebAssembly' : 'Auto';
+  return 'typeName' in descriptor ? `${renderMode} component '${descriptor.typeName}'` : `${renderMode} component`;
 }
 
 function isDescriptorInDocument(descriptor: ComponentDescriptor): boolean {

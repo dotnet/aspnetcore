@@ -69,6 +69,11 @@ internal sealed class IpcSender
         DispatchMessageWithErrorHandling(IpcCommon.Serialize(IpcCommon.OutgoingMessageType.AttachToDocument, componentId, selector));
     }
 
+    public void EndAttachPage()
+    {
+        DispatchMessageWithErrorHandling(IpcCommon.Serialize(IpcCommon.OutgoingMessageType.EndAttachPage));
+    }
+
     public void BeginInvokeJS(in JSInvocationInfo invocationInfo)
     {
         DispatchMessageWithErrorHandling(IpcCommon.Serialize(

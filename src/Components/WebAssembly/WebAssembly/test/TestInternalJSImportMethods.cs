@@ -35,6 +35,8 @@ internal sealed class TestInternalJSImportMethods : IInternalJSImportMethods
 
     public void EndUpdateRootComponents(long batchId) { }
 
+    public void EndAttachInitialRootComponents() { }
+
     public void NavigationManager_EnableNavigationInterception(int rendererId) { }
 
     public void NavigationManager_ScrollToElement(string id) { }

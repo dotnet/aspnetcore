@@ -8,6 +8,9 @@ import { applyCaptureIdToElement } from './ElementReferenceCapture';
 import { attachToEventDelegator as attachNavigationManagerToEventDelegator } from '../Services/NavigationManager';
 import { applyAnyDeferredValue, deferredValuePropname, tryApplySpecialProperty } from './DomSpecialPropertyUtil';
 import { captureNavigationFocus, PendingNavigationFocus } from './FocusOnNavigate';
+import { isRendererAttached } from './WebRendererInteropMethods';
+import { WebRendererId } from './WebRendererId';
+import { PendingWork } from '../Services/Readiness';
 const sharedTemplateElemForParsing = document.createElement('template');
 const sharedSvgElemForParsing = document.createElementNS('http://www.w3.org/2000/svg', 'g');
 const sharedMathMLElemForParsing = document.createElementNS('http://www.w3.org/1998/Math/MathML', 'mrow');
@@ -16,6 +19,8 @@ const internalAttributeNamePrefix = '__internal_';
 const eventPreventDefaultAttributeNamePrefix = 'preventDefault_';
 const eventStopPropagationAttributeNamePrefix = 'stopPropagation_';
 const interactiveRootComponentPropname = Symbol();
+const rootComponentRendererIdPropname = Symbol();
+const rootComponentRenderedPropname = Symbol();
 const preserveContentOnDisposalPropname = Symbol();
 
 export class BrowserRenderer {
@@ -25,7 +30,7 @@ export class BrowserRenderer {
 
   private childComponentLocations: { [componentId: number]: LogicalElement } = {};
 
-  public constructor(browserRendererId: number) {
+  public constructor(private readonly browserRendererId: number) {
     this.eventDelegator = new EventDelegator(browserRendererId);
 
     // We don't yet know whether or not navigation interception will be enabled, but in case it will be,
@@ -36,6 +41,27 @@ export class BrowserRenderer {
 
   public getRootComponentCount(): number {
     return this.rootComponentIds.size;
+  }
+
+  // The root components whose events Blazor doesn't dispatch yet: the renderer hasn't rendered them, or it's detached.
+  // A resumed circuit numbers its components again, so IDs of the previous circuit can point at other elements.
+  public getPendingWork(): PendingWork[] {
+    const pendingWork: PendingWork[] = [];
+    const rendererName = getRendererName(this.browserRendererId);
+    for (const componentId of this.rootComponentIds) {
+      const element = this.childComponentLocations[componentId];
+      if (!element || !isInteractiveRootComponentElement(element) || element[rootComponentRendererIdPropname] !== this.browserRendererId) {
+        continue;
+      }
+
+      if (!isRendererAttached(this.browserRendererId)) {
+        pendingWork.push({ kind: 'component', description: `Root component ${componentId} is waiting for the ${rendererName} renderer to connect.` });
+      } else if (element[rootComponentRenderedPropname] !== true) {
+        pendingWork.push({ kind: 'component', description: `Root component ${componentId} of the ${rendererName} renderer hasn't rendered yet.` });
+      }
+    }
+
+    return pendingWork;
   }
 
   public attachRootComponentToLogicalElement(componentId: number, element: LogicalElement, appendContent: boolean): void {
@@ -51,6 +77,8 @@ export class BrowserRenderer {
     }
 
     markAsInteractiveRootComponentElement(element, true);
+    element[rootComponentRendererIdPropname] = this.browserRendererId;
+    element[rootComponentRenderedPropname] = false;
     this.attachComponentToElement(componentId, element);
     this.rootComponentIds.add(componentId);
 
@@ -66,7 +94,8 @@ export class BrowserRenderer {
     let pendingFocus: PendingNavigationFocus | null = null;
 
     // On the first render for each root component, clear any existing content (e.g., prerendered)
-    if (elementsToClearOnRootComponentRender.delete(element)) {
+    const isFirstRootComponentRender = elementsToClearOnRootComponentRender.delete(element);
+    if (isFirstRootComponentRender) {
       pendingFocus = captureNavigationFocus(element);
       this.detachEventHandlersFromElement(element);
       emptyLogicalElement(element);
@@ -82,6 +111,10 @@ export class BrowserRenderer {
     const activeElementBefore = ownerDocument && ownerDocument.activeElement;
 
     this.applyEdits(batch, componentId, element, 0, edits, referenceFrames);
+
+    if (isFirstRootComponentRender) {
+      element[rootComponentRenderedPropname] = true;
+    }
 
     // Try to restore focus in case it was lost due to an element move
     if ((activeElementBefore instanceof HTMLElement) && ownerDocument && ownerDocument.activeElement !== activeElementBefore) {
@@ -436,12 +469,45 @@ export function isInteractiveRootComponentElement(element: LogicalElement): bool
   return element[interactiveRootComponentPropname];
 }
 
+// Whether Blazor dispatches the events of the node: it belongs to an interactive root component that its renderer has
+// rendered, and the renderer is attached. Prerendered nodes that the first render discarded keep their logical parent,
+// so only connected nodes count.
+export function isRenderedInteractively(node: Node): boolean {
+  if (!node.isConnected) {
+    return false;
+  }
+
+  for (let current: Node | null = node; current; current = (getLogicalParent(current as unknown as LogicalElement) as unknown as Node | null) ?? current.parentNode) {
+    const logicalElement = current as unknown as LogicalElement;
+    if (isInteractiveRootComponentElement(logicalElement)) {
+      return logicalElement[rootComponentRenderedPropname] === true && isRendererAttached(logicalElement[rootComponentRendererIdPropname]);
+    }
+  }
+
+  return false;
+}
+
+export function getRendererName(browserRendererId: number): string {
+  switch (browserRendererId) {
+    case WebRendererId.Server:
+      return 'Server';
+    case WebRendererId.WebAssembly:
+    case WebRendererId.WebAssemblyOutOfProcess:
+      return 'WebAssembly';
+    case WebRendererId.WebView:
+      return 'WebView';
+    default:
+      return `#${browserRendererId}`;
+  }
+}
+
 export function setShouldPreserveContentOnInteractiveComponentDisposal(element: LogicalElement, shouldPreserve: boolean) {
   element[preserveContentOnDisposalPropname] = shouldPreserve;
 }
 
 export function setClearContentOnRootComponentRerender(element: LogicalElement): void {
   elementsToClearOnRootComponentRender.add(element);
+  element[rootComponentRenderedPropname] = false;
 }
 
 function shouldPreserveContentOnInteractiveComponentDisposal(element: LogicalElement): boolean {

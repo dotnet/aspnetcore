@@ -5,6 +5,7 @@ import { synchronizeDomContent } from '../Rendering/DomMerging/DomSync';
 import { synchronizeAttributes } from '../Rendering/DomMerging/AttributeSync';
 import { attachProgrammaticEnhancedNavigationHandler, handleClickForNavigationInterception, hasInteractiveRouter, isForSamePath, notifyEnhancedNavigationListeners, performScrollToElementOnTheSamePage, isSamePageWithHash } from './NavigationUtils';
 import { scheduleScrollReset, ScrollResetSchedule } from '../Rendering/Renderer';
+import { notifyReadinessChanged } from './Readiness';
 
 /*
 In effect, we have two separate client-side navigation mechanisms:
@@ -38,6 +39,7 @@ const acceptHeader = 'text/html; blazor-enhanced-nav=on';
 let currentEnhancedNavigationAbortController: AbortController | null;
 let navigationEnhancementCallbacks: NavigationEnhancementCallbacks;
 let performingEnhancedPageLoad: boolean;
+let isReplacingDocument = false;
 
 // This gets initialized to the current URL when we load.
 // After that, it gets updated every time we successfully complete a navigation.
@@ -53,6 +55,12 @@ export interface NavigationEnhancementCallbacks {
 
 export function isPageLoading() {
   return performingEnhancedPageLoad || document.readyState === 'loading';
+}
+
+// Whether an enhanced navigation has turned into a full page load, which replaces this document. The enhanced navigation
+// itself still completes on this document.
+export function isPageBeingReplaced() {
+  return isReplacingDocument;
 }
 
 export function hasNeverStartedAnyEnhancedPageLoad() {
@@ -213,6 +221,9 @@ function onDocumentSubmit(event: SubmitEvent) {
 export async function performEnhancedPageLoad(internalDestinationHref: string, interceptedLink: boolean, fetchOptions?: RequestInit, treatAsRedirectionFromMethod?: 'get' | 'post', changeUrl = true) {
   performingEnhancedPageLoad = true;
 
+  // A navigation in this document shows that a previous full page load didn't replace it.
+  isReplacingDocument = false;
+
   // First, stop any preceding enhanced page load
   currentEnhancedNavigationAbortController?.abort();
 
@@ -266,7 +277,7 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
         // ... and since error pages can be considered terminally fatal, we don't have to worry about
         // whether the page has complex client-side behaviors that are incompatible with our JS.
         if (isGetRequest) {
-          retryEnhancedNavAsFullPageLoad(internalDestinationHref);
+          retryEnhancedNavAsFullPageLoad(internalDestinationHref, /* warn */ true, canReplaceDocument(response));
           return;
         } else {
           throw new Error('Enhanced navigation does not support making a non-GET request to a non-Blazor endpoint. Avoid enabling enhanced navigation for forms that post to a non-Blazor endpoint.');
@@ -294,7 +305,7 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
       // For enhanced nav redirecting to an external URL, we'll get a special Blazor-specific redirection command
       const externalRedirectionUrl = response.headers.get('blazor-enhanced-nav-redirect-location');
       if (changeUrl && externalRedirectionUrl) {
-        location.replace(externalRedirectionUrl);
+        replaceDocument(externalRedirectionUrl);
         return;
       }
 
@@ -350,7 +361,7 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
         if (isGetRequest) {
           // If it's a get request, we'll trust that it's idempotent and cheap enough to request
           // a second time, so we can fall back on a full reload.
-          retryEnhancedNavAsFullPageLoad(internalDestinationHref);
+          retryEnhancedNavAsFullPageLoad(internalDestinationHref, /* warn */ true, canReplaceDocument(response));
         } else {
           // For non-get requests, we can't safely re-request, so just treat it as an error
           replaceDocumentWithPlainText(`Error: ${fetchOptions.method} request to ${internalDestinationHref} returned non-HTML content of type ${responseContentType || 'unspecified'}.`);
@@ -484,14 +495,26 @@ function enhancedNavigationIsEnabledForForm(form: HTMLFormElement): boolean {
     && attributeValue === '' || attributeValue?.toLowerCase() === 'true';
 }
 
-function retryEnhancedNavAsFullPageLoad(internalDestinationHref: string, warn = true) {
+function retryEnhancedNavAsFullPageLoad(internalDestinationHref: string, warn = true, replacesDocument = true) {
   // The ? trick here is the same workaround as described in #10839, and without it, the user
   // would not be able to use the back button afterwards.
   if (warn) {
     console.warn(`Enhanced navigation failed for destination ${internalDestinationHref}. Falling back to full page load.`);
   }
   history.replaceState(null, '', internalDestinationHref + '?');
-  location.replace(internalDestinationHref);
+  replaceDocument(internalDestinationHref, replacesDocument);
+}
+
+function replaceDocument(url: string, replacesDocument = true) {
+  isReplacingDocument = replacesDocument;
+  notifyReadinessChanged();
+  location.replace(url);
+}
+
+// The browser downloads an attachment, and keeps the document for a response without content, instead of loading it.
+function canReplaceDocument(response: Response): boolean {
+  return response.status !== 204 && response.status !== 205 &&
+    !response.headers.get('content-disposition')?.trim().toLowerCase().startsWith('attachment');
 }
 
 // Comments after </html>, such as persisted component state, are children of the document rather than <html>.

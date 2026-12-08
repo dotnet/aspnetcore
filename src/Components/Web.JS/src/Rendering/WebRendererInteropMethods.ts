@@ -4,6 +4,7 @@
 import * as DotNet from '../JSInterop/Microsoft.JSInterop';
 import { EventDescriptor } from './Events/EventDelegator';
 import { enableJSRootComponents, JSComponentParametersByIdentifier, JSComponentIdentifiersByInitializer } from './JSRootComponents';
+import { notifyReadinessChanged } from '../Services/Readiness';
 
 const interopMethodsByRenderer = new Map<number, DotNet.DotNetObject>();
 const rendererAttachedListeners: ((browserRendererId: number) => void)[] = [];
@@ -37,6 +38,7 @@ export function attachWebRendererInterop(
   rendererByIdResolverMap.get(rendererId)?.[0]?.();
 
   invokeRendererAttachedListeners(rendererId);
+  notifyReadinessChanged();
 }
 
 export function detachWebRendererInterop(rendererId: number): DotNet.DotNetObject {
@@ -46,6 +48,7 @@ export function detachWebRendererInterop(rendererId: number): DotNet.DotNetObjec
   }
 
   interopMethodsByRenderer.delete(rendererId);
+  notifyReadinessChanged();
   return interopMethods;
 }
 

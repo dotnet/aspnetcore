@@ -21,6 +21,7 @@ import { RuntimeAPI } from '@microsoft/dotnet-runtime';
 import { JSEventRegistry } from './Services/JSEventRegistry';
 import { BinaryMedia } from './Rendering/BinaryMedia';
 import { ValidationService } from './Validation';
+import { Readiness } from './Services/Readiness';
 
 
 // TODO: It's kind of hard to tell which .NET platform(s) some of these APIs are relevant to.
@@ -88,6 +89,8 @@ export interface IBlazor {
     receiveWebViewDotNetDataStream?: (streamId: number, data: any, bytesRead: number, errorMessage: string) => void;
     attachWebRendererInterop?: typeof attachWebRendererInterop;
     isBlazorWeb?: boolean;
+    readiness?: Readiness;
+    endAttachInitialRootComponents?: () => void;
 
     // JSExport APIs
     dotNetExports?: {

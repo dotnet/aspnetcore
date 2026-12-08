@@ -8,6 +8,7 @@ import { BrowserRenderer } from './BrowserRenderer';
 import { toLogicalElement, LogicalElement } from './LogicalElements';
 import { getAndRemovePendingRootComponentContainer } from './JSRootComponents';
 import { PendingNavigationFocus, restoreNavigationFocus } from './FocusOnNavigate';
+import { addPendingWorkSource, notifyReadinessChanged } from '../Services/Readiness';
 
 interface BrowserRendererRegistry {
   [browserRendererId: number]: BrowserRenderer;
@@ -22,6 +23,8 @@ export enum ScrollResetSchedule {
 const browserRenderers: BrowserRendererRegistry = {};
 let pendingScrollResetTiming: ScrollResetSchedule = ScrollResetSchedule.None;
 
+addPendingWorkSource(() => Object.values(browserRenderers).flatMap(browserRenderer => browserRenderer.getPendingWork()));
+
 export function attachRootComponentToLogicalElement(browserRendererId: number, logicalElement: LogicalElement, componentId: number, appendContent: boolean): void {
   let browserRenderer = browserRenderers[browserRendererId];
   if (!browserRenderer) {
@@ -30,6 +33,7 @@ export function attachRootComponentToLogicalElement(browserRendererId: number, l
   }
 
   browserRenderer.attachRootComponentToLogicalElement(componentId, logicalElement, appendContent);
+  notifyReadinessChanged();
 }
 
 export function attachRootComponentToElement(elementSelector: string, componentId: number, browserRendererId: number): void {
@@ -105,6 +109,7 @@ export function renderBatch(browserRendererId: number, batch: RenderBatch): void
   }
 
   resetScrollIfNeeded(ScrollResetSchedule.AfterBatch);
+  notifyReadinessChanged();
 }
 
 export function scheduleScrollReset(timing: ScrollResetSchedule): void {

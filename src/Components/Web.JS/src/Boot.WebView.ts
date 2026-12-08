@@ -10,8 +10,11 @@ import { sendAttachPage, sendBeginInvokeDotNetFromJS, sendEndInvokeJSFromDotNet,
 import { fetchAndInvokeInitializers } from './JSInitializers/JSInitializers.WebView';
 import { receiveDotNetDataStream } from './StreamingInterop';
 import { WebRendererId } from './Rendering/WebRendererId';
+import { addPendingWorkSource, attachReadiness, notifyReadinessChanged, PendingWork } from './Services/Readiness';
+import { isRenderedInteractively } from './Rendering/BrowserRenderer';
 
 let started = false;
+let hasAttachedInitialRootComponents = false;
 
 export let dispatcher: DotNet.ICallDispatcher;
 
@@ -20,6 +23,7 @@ async function boot(): Promise<void> {
     throw new Error('Blazor has already started.');
   }
   started = true;
+  notifyReadinessChanged();
 
   dispatcher = DotNet.attachDispatcher({
     beginInvokeDotNetFromJS: sendBeginInvokeDotNetFromJS,
@@ -44,6 +48,27 @@ function receiveWebViewDotNetDataStream(streamId: number, data: any, bytesRead: 
   receiveDotNetDataStream(dispatcher, streamId, data, bytesRead, errorMessage);
 }
 
+// .NET attaches the root components when the page attaches, so only it knows when it has attached all of them.
+export function endAttachPage(): void {
+  hasAttachedInitialRootComponents = true;
+  notifyReadinessChanged();
+}
+
+// Once .NET has attached the root components, the renderer reports them until it has rendered them.
+function getPendingStartupWork(): PendingWork[] {
+  if (!started) {
+    return [{ kind: 'start', description: 'Blazor hasn\'t started.' }];
+  }
+
+  if (!hasAttachedInitialRootComponents) {
+    return [{ kind: 'start', description: 'The app is attaching the page.' }];
+  }
+
+  return [];
+}
+
+addPendingWorkSource(getPendingStartupWork);
+attachReadiness(Blazor, isRenderedInteractively);
 Blazor.start = boot;
 window['DotNet'] = DotNet;
 

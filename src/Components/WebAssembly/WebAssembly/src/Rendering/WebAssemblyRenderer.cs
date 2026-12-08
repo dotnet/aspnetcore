@@ -129,6 +129,11 @@ internal sealed partial class WebAssemblyRenderer : WebRenderer
         _jsMethods.EndUpdateRootComponents(batchId);
     }
 
+    public void NotifyEndAttachInitialRootComponents()
+    {
+        _jsMethods.EndAttachInitialRootComponents();
+    }
+
     protected override ResourceAssetCollection Assets => _resourceCollection;
 
     protected override RendererInfo RendererInfo => _componentPlatform;

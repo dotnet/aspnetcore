@@ -238,6 +238,9 @@ public abstract class WebViewManager : IAsyncDisposable
                 rootComponent.ComponentId.Value, rootComponent.Parameters));
         }
 
+        // Tells the page that it has all its initial root components, so that it can tell when they've rendered.
+        _ipcSender.EndAttachPage();
+
         // Now we wait for all components to finish rendering.
         await Task.WhenAll(pendingRenders);
     }

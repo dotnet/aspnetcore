@@ -16,7 +16,7 @@ import { Blazor } from './GlobalExports';
 import { WebStartOptions } from './Platform/WebStartOptions';
 import { attachStreamingRenderingListener } from './Rendering/StreamingRendering';
 import { resetScrollIfNeeded, ScrollResetSchedule } from './Rendering/Renderer';
-import { NavigationEnhancementCallbacks, attachProgressivelyEnhancedNavigationListener, updateProgrammaticEnhancedNavigationHandler } from './Services/NavigationEnhancement';
+import { NavigationEnhancementCallbacks, attachProgressivelyEnhancedNavigationListener, isPageBeingReplaced, isPageLoading, updateProgrammaticEnhancedNavigationHandler } from './Services/NavigationEnhancement';
 import { WebRootComponentManager } from './Services/WebRootComponentManager';
 import { hasProgrammaticEnhancedNavigationHandler, performProgrammaticEnhancedNavigation } from './Services/NavigationUtils';
 import { attachComponentDescriptorHandler, registerAllComponentDescriptors } from './Rendering/DomMerging/DomSync';
@@ -31,8 +31,11 @@ import { enableFocusOnNavigate } from './Rendering/FocusOnNavigate';
 import { WebAssemblyStartOptions } from './Platform/WebAssemblyStartOptions';
 import { SsrStartOptions } from './Platform/SsrStartOptions';
 import { createBlazorValidation, ensureNovalidateOnForms } from './Validation';
+import { addPendingWorkSource, attachReadiness, notifyReadinessChanged, PendingWork } from './Services/Readiness';
+import { isRenderedInteractively } from './Rendering/BrowserRenderer';
 
 let started = false;
+let hasDiscoveredInitialComponents = false;
 let rootComponentManager: WebRootComponentManager;
 let initialOptions: {
   logLevel?: LogLevel;
@@ -48,6 +51,7 @@ function boot(options?: Partial<WebStartOptions>) : Promise<void> {
   }
 
   started = true;
+  notifyReadinessChanged();
   options = options || {};
   // Resolved options also contain defaults and values from previous enhanced navigations.
   initialOptions = {
@@ -75,6 +79,7 @@ function boot(options?: Partial<WebStartOptions>) : Promise<void> {
   const navigationEnhancementCallbacks: NavigationEnhancementCallbacks = {
     enhancedNavigationStarted: () => {
       jsEventRegistry.dispatchEvent('enhancednavigationstart', {});
+      notifyReadinessChanged();
     },
     beforeDomUpdate: (source) => {
       updateOptionsFromBrowserConfiguration(options, source);
@@ -88,6 +93,7 @@ function boot(options?: Partial<WebStartOptions>) : Promise<void> {
     enhancedNavigationCompleted() {
       rootComponentManager.onEnhancedNavigationCompleted();
       jsEventRegistry.dispatchEvent('enhancednavigationend', {});
+      notifyReadinessChanged();
     },
   };
 
@@ -206,6 +212,9 @@ function onInitialDomContentLoaded(options: Partial<WebStartOptions>) {
 
   rootComponentManager.onDocumentUpdated();
 
+  hasDiscoveredInitialComponents = true;
+  notifyReadinessChanged();
+
   callAfterStartedCallbacks(initializersPromise);
 }
 
@@ -277,6 +286,29 @@ async function callAfterStartedCallbacks(initializersPromise: Promise<JSInitiali
   await initializers.invokeAfterStartedCallbacks(Blazor);
 }
 
+// Until Blazor has found the page's interactive components, the root component manager can't report them.
+function getPendingPageWork(): PendingWork[] {
+  if (!started) {
+    return [{ kind: 'start', description: 'Blazor hasn\'t started.' }];
+  }
+
+  if (!hasDiscoveredInitialComponents) {
+    return [{ kind: 'document', description: 'The page is loading.' }];
+  }
+
+  if (isPageBeingReplaced()) {
+    return [{ kind: 'navigation', description: 'An enhanced navigation is loading the page in full.' }];
+  }
+
+  if (isPageLoading()) {
+    return [{ kind: 'navigation', description: 'An enhanced navigation is in progress.' }];
+  }
+
+  return [];
+}
+
+addPendingWorkSource(getPendingPageWork);
+attachReadiness(Blazor, isRenderedInteractively);
 Blazor.start = boot;
 window['DotNet'] = DotNet;
 
