@@ -107,7 +107,7 @@ public class ClientValidationTest : ClientValidationTestBase
     {
         NavigateToClientValidationPage(
             "child-components-validation",
-            expectTrackedForm: false,
+            expectTrackedForm: true,
             interceptSubmit: false);
 
         Assert.Equal(2, Browser.FindElements(By.CssSelector("form blazor-client-validation-data")).Count);
