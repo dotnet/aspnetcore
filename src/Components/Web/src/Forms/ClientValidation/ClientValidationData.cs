@@ -14,6 +14,7 @@ internal sealed class ClientValidationData : IComponent, IDisposable
     private RenderHandle _handle;
     private bool _hasRendered;
     private bool _hasPendingRender;
+    private bool _disposed;
     private RenderedFieldRegistry? _registry;
     private Action? _onFieldRegistered;
 
@@ -52,9 +53,26 @@ internal sealed class ClientValidationData : IComponent, IDisposable
         var editContext = CurrentEditContext;
         _registry = registry;
 
+        RenderFragment rules = builder =>
+        {
+            if (_disposed || registry.Fields.Count == 0
+                || !editContext.Properties.TryGetValue(typeof(DataAnnotationsValidator), out _))
+            {
+                return;
+            }
+
+            // Read the live fields after the input render batch has finished, so intermediate
+            // registrations do not serialize partial payloads or precede the inputs in the stream.
+            var fragment = provider.RenderClientValidationRules(editContext, registry.Fields);
+            if (fragment is not null)
+            {
+                fragment(builder);
+            }
+        };
+
         void RenderRules()
         {
-            if (_hasPendingRender)
+            if (_disposed || _hasPendingRender)
             {
                 return;
             }
@@ -64,18 +82,9 @@ internal sealed class ClientValidationData : IComponent, IDisposable
             {
                 _hasPendingRender = false;
 
-                if (registry.Fields.Count == 0)
-                {
-                    return;
-                }
-
-                // Descendant inputs can register after this carrier initializes, so read the
-                // current fields when the queued render executes and refresh on later registrations.
-                var fragment = provider.RenderClientValidationRules(editContext, registry.Fields);
-                if (fragment is not null)
-                {
-                    fragment(builder);
-                }
+                builder.OpenComponent<DeferredRulesRenderer>(0);
+                builder.AddComponentParameter(1, nameof(DeferredRulesRenderer.ChildContent), rules);
+                builder.CloseComponent();
             });
         }
 
@@ -88,6 +97,35 @@ internal sealed class ClientValidationData : IComponent, IDisposable
 
     void IDisposable.Dispose()
     {
+        _disposed = true;
         _registry?.OnFieldRegistered -= _onFieldRegistered;
+    }
+
+    private sealed class DeferredRulesRenderer : IComponent
+    {
+        private RenderHandle _handle;
+        private Task? _pendingRender;
+
+        [Parameter] public RenderFragment ChildContent { get; set; } = default!;
+
+        public void Attach(RenderHandle renderHandle) => _handle = renderHandle;
+
+        public Task SetParametersAsync(ParameterView parameters)
+        {
+            parameters.SetParameterProperties(this);
+
+            // Returning the deferred task lets SSR track it as pending component work.
+            return _pendingRender ??= RenderAfterBatchAsync();
+        }
+
+        private async Task RenderAfterBatchAsync()
+        {
+            await Task.Yield();
+            await _handle.Dispatcher.InvokeAsync(() =>
+            {
+                _pendingRender = null;
+                _handle.Render(ChildContent);
+            });
+        }
     }
 }

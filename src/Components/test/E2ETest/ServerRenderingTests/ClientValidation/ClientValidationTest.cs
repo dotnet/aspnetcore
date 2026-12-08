@@ -3,7 +3,9 @@
 
 using System;
 using System.Linq;
+using System.Net.Http;
 using System.Text.Json;
+using System.Threading.Tasks;
 using Components.TestServer.RazorComponents;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure.ServerFixtures;
@@ -22,6 +24,251 @@ public class ClientValidationTest : ClientValidationTestBase
         ITestOutputHelper output)
         : base(browserFixture, serverFixture, output)
     {
+    }
+
+    [Fact]
+    public async Task ValidatorReplacedWithOptOut_AfterInputRegistration_AllowsEmptySubmit()
+    {
+        var runId = Guid.NewGuid().ToString("N");
+        using var client = new HttpClient();
+        try
+        {
+            NavigateToLifecycleValidationPage("opt-out", runId);
+            Browser.Equal("0", () => Browser.Exists(By.Id("parent-stage")).Text);
+            Browser.DoesNotExist(By.CssSelector("#lifecycle-form input:not([type=hidden])"));
+            Browser.DoesNotExist(By.CssSelector("#lifecycle-form blazor-client-validation-data"));
+
+            await ReleaseValidationStageAsync(client, runId, 1);
+            Browser.Equal("1", () => Browser.Exists(By.Id("parent-stage")).Text);
+            Browser.Exists(By.Id("original"));
+            await ReleaseValidationStageAsync(client, runId, 2);
+            Browser.Equal("2", () => Browser.Exists(By.Id("parent-stage")).Text);
+            WaitForLifecycleResponseCompletion();
+
+            Browser.DoesNotExist(By.CssSelector("#lifecycle-form blazor-client-validation-data"));
+            Assert.Equal("", Browser.Exists(By.Id("original")).GetAttribute("value"));
+            Browser.Exists(By.Id("submit-lifecycle")).Click();
+            Browser.Equal("1", () => LifecycleProbeValue("submits"));
+            Assert.Equal("", CustomValidationMessage("original"));
+        }
+        finally
+        {
+            await ReleaseValidationStagesAsync(client, runId);
+        }
+    }
+
+    [Fact]
+    public async Task RequiredInputReplacedWithOptional_SameHtmlName_AllowsEmptySubmit()
+    {
+        var runId = Guid.NewGuid().ToString("N");
+        using var client = new HttpClient();
+        try
+        {
+            NavigateToLifecycleValidationPage("replacement", runId);
+            Browser.Equal("0", () => Browser.Exists(By.Id("parent-stage")).Text);
+            Browser.DoesNotExist(By.Id("replacement"));
+            Browser.DoesNotExist(By.CssSelector("#lifecycle-form blazor-client-validation-data"));
+
+            await ReleaseValidationStageAsync(client, runId, 1);
+            Browser.Equal("1", () => Browser.Exists(By.Id("parent-stage")).Text);
+            Browser.Exists(By.CssSelector("#lifecycle-form[novalidate]"));
+            using var document = JsonDocument.Parse(
+                Browser.Exists(By.CssSelector("#lifecycle-form blazor-client-validation-data")).GetAttribute("data-rules"));
+            var field = Assert.Single(document.RootElement.GetProperty("fields").EnumerateArray());
+            Assert.Equal("SharedName", field.GetProperty("name").GetString());
+            Assert.Equal("required", Assert.Single(field.GetProperty("rules").EnumerateArray()).GetProperty("name").GetString());
+            var requiredInput = Browser.Exists(By.Id("replacement"));
+            Assert.Equal("SharedName", requiredInput.GetAttribute("name"));
+
+            await ReleaseValidationStageAsync(client, runId, 2);
+            Browser.Equal("2", () => Browser.Exists(By.Id("parent-stage")).Text);
+            WaitForLifecycleResponseCompletion();
+
+            // The optional field has no rules at all, so the final payload is absent, not
+            // a stale required rule attached to the new input with the same HTML name.
+            Browser.DoesNotExist(By.CssSelector("#lifecycle-form blazor-client-validation-data"));
+            Assert.Equal("SharedName", Browser.Exists(By.Id("replacement")).GetAttribute("name"));
+            Assert.Equal("", Browser.Exists(By.Id("replacement")).GetAttribute("value"));
+            Browser.Exists(By.Id("submit-lifecycle")).Click();
+            Browser.Equal("1", () => LifecycleProbeValue("submits"));
+            Assert.Equal("", CustomValidationMessage("replacement"));
+        }
+        finally
+        {
+            await ReleaseValidationStagesAsync(client, runId);
+        }
+    }
+
+    [Fact]
+    public async Task StreamingLateInput_PreservesExistingError_AndBlocksLateInvalidSubmit()
+    {
+        var runId = Guid.NewGuid().ToString("N");
+        using var client = new HttpClient();
+        try
+        {
+            NavigateToLifecycleValidationPage("streaming", runId, expectTrackedForm: true);
+            Browser.Equal("0", () => Browser.Exists(By.Id("parent-stage")).Text);
+            Browser.Equal("0", () => Browser.Exists(By.Id("child-stage")).Text);
+            Browser.DoesNotExist(By.Id("late"));
+            var original = Browser.Exists(By.Id("original"));
+            var originalName = original.GetAttribute("name");
+
+            Browser.Exists(By.Id("submit-lifecycle")).Click();
+            Browser.Equal("1", () => LifecycleProbeValue("validations"));
+            Browser.Equal("valid:false;errors:1", () => LifecycleProbeValue("result"));
+            Browser.Equal("Original name is required.", () => FieldMessage(originalName));
+            Browser.Equal("Original name is required.", () => CustomValidationMessage("original"));
+            Assert.Equal("0", LifecycleProbeValue("submits"));
+
+            await ReleaseValidationStageAsync(client, runId, 1);
+            Browser.Equal("1", () => Browser.Exists(By.Id("child-stage")).Text);
+            Browser.Exists(By.Id("late"));
+            Browser.True(() =>
+            {
+                using var document = JsonDocument.Parse(
+                    Browser.Exists(By.CssSelector("#lifecycle-form blazor-client-validation-data")).GetAttribute("data-rules"));
+                return document.RootElement.GetProperty("fields").GetArrayLength() == 2;
+            });
+            Browser.Equal("Original name is required.", () => FieldMessage(originalName));
+            Browser.Equal("Original name is required.", () => CustomValidationMessage("original"));
+
+            await ReleaseValidationStageAsync(client, runId, 2);
+            Browser.Equal("2", () => Browser.Exists(By.Id("child-stage")).Text);
+            WaitForLifecycleResponseCompletion();
+            Assert.Equal("0", Browser.Exists(By.Id("parent-stage")).Text);
+            Assert.Equal(original, Browser.Exists(By.Id("original")));
+            Browser.Equal("Original name is required.", () => FieldMessage(originalName));
+            Browser.Equal("Original name is required.", () => CustomValidationMessage("original"));
+
+            original.SendKeys("Alice");
+            Browser.Equal("", () => FieldMessage(originalName));
+            Browser.Equal("", () => CustomValidationMessage("original"));
+            Browser.Exists(By.Id("submit-lifecycle")).Click();
+            Browser.Equal("2", () => LifecycleProbeValue("validations"));
+            Browser.Equal("valid:false;errors:1", () => LifecycleProbeValue("result"));
+            var lateName = Browser.Exists(By.Id("late")).GetAttribute("name");
+            Browser.Equal("Late name is required.", () => FieldMessage(lateName));
+            Browser.Equal("Late name is required.", () => CustomValidationMessage("late"));
+            Assert.Equal("0", LifecycleProbeValue("submits"));
+
+            Browser.Exists(By.Id("late")).SendKeys("Bob");
+            Browser.Exists(By.Id("submit-lifecycle")).Click();
+            Browser.Equal("3", () => LifecycleProbeValue("validations"));
+            Browser.Equal("valid:true;errors:0", () => LifecycleProbeValue("result"));
+            Browser.Equal("1", () => LifecycleProbeValue("submits"));
+        }
+        finally
+        {
+            await ReleaseValidationStagesAsync(client, runId);
+        }
+    }
+
+    [Fact]
+    public async Task StreamingDeepLateInput_BlocksInvalidSubmit()
+    {
+        var runId = Guid.NewGuid().ToString("N");
+        using var client = new HttpClient();
+        try
+        {
+            NavigateToLifecycleValidationPage("deep-streaming", runId, expectTrackedForm: true);
+            Browser.Equal("0", () => Browser.Exists(By.Id("child-stage")).Text);
+            Browser.DoesNotExist(By.Id("late"));
+            Browser.Exists(By.Id("original")).SendKeys("Alice");
+
+            await ReleaseValidationStageAsync(client, runId, 1);
+            Browser.Equal("1", () => Browser.Exists(By.Id("child-stage")).Text);
+            var lateName = Browser.Exists(By.Id("late")).GetAttribute("name");
+            Browser.True(() =>
+            {
+                using var document = JsonDocument.Parse(
+                    Browser.Exists(By.CssSelector("#lifecycle-form blazor-client-validation-data")).GetAttribute("data-rules"));
+                return document.RootElement.GetProperty("fields").EnumerateArray()
+                    .Any(field => field.GetProperty("name").GetString() == lateName);
+            });
+
+            Browser.Exists(By.Id("submit-lifecycle")).Click();
+            Browser.Equal("1", () => LifecycleProbeValue("validations"));
+            Browser.Equal("valid:false;errors:1", () => LifecycleProbeValue("result"));
+            Browser.Equal("Late name is required.", () => FieldMessage(lateName));
+            Browser.Equal("Late name is required.", () => CustomValidationMessage("late"));
+            Assert.Equal("0", LifecycleProbeValue("submits"));
+        }
+        finally
+        {
+            await ReleaseValidationStagesAsync(client, runId);
+        }
+    }
+
+    private void NavigateToLifecycleValidationPage(string scenario, string runId, bool expectTrackedForm = false)
+    {
+        // Keep the normal browser context for the existing tests. These responses deliberately
+        // remain open, so only the gated tests need PageLoadStrategy.None.
+        InitializeBrowser(BrowserFixture.StreamingContext);
+        Navigate($"subdir/forms/client-validation/lifecycle-validation/{scenario}/{runId}");
+        // A shared streaming browser can still show the preceding page when Navigate returns.
+        Browser.Equal(runId, () => Browser.Exists(By.Id("lifecycle-run")).Text);
+        Browser.Exists(By.Id("blazor-started"));
+        Browser.Exists(By.Id("page-title"));
+        if (expectTrackedForm)
+        {
+            Browser.Exists(By.CssSelector("#lifecycle-form[novalidate]"));
+        }
+
+        InstallLifecycleSubmitProbe();
+    }
+
+    private void InstallLifecycleSubmitProbe()
+        => ((IJavaScriptExecutor)Browser).ExecuteScript("""
+            window.__lifecycleValidation = { submits: 0, validations: 0, result: '' };
+            document.addEventListener('validationcomplete', function (e) {
+                if (e.target.id === 'lifecycle-form') {
+                    window.__lifecycleValidation.validations++;
+                    window.__lifecycleValidation.result =
+                        'valid:' + e.detail.valid + ';errors:' + e.detail.errors.size;
+                }
+            });
+            // Count events that the engine's capture handler allows to reach bubble phase.
+            // This prevents navigation; it does not assert server-side POST handling.
+            document.addEventListener('submit', function (e) {
+                if (e.target.id === 'lifecycle-form') {
+                    e.preventDefault();
+                    window.__lifecycleValidation.submits++;
+                }
+            }, false);
+            """);
+
+    private string LifecycleProbeValue(string property)
+        => (string)((IJavaScriptExecutor)Browser).ExecuteScript(
+            "return String(window.__lifecycleValidation[arguments[0]]);", property);
+
+    private string CustomValidationMessage(string id)
+        => (string)((IJavaScriptExecutor)Browser).ExecuteScript(
+            """
+            const input = document.getElementById(arguments[0]);
+            return input.validity.customError ? input.validationMessage : '';
+            """, id);
+
+    private void WaitForLifecycleResponseCompletion()
+        => Browser.True(() => (bool)((IJavaScriptExecutor)Browser).ExecuteScript(
+            "return document.readyState === 'complete';"));
+
+    private async Task ReleaseValidationStageAsync(HttpClient client, string runId, int stage)
+    {
+        using var response = await client.GetAsync(new Uri(_serverFixture.RootUri,
+            $"subdir/forms/client-validation/lifecycle-validation-release/{runId}/{stage}"));
+        response.EnsureSuccessStatusCode();
+    }
+
+    private async Task ReleaseValidationStagesAsync(HttpClient client, string runId)
+    {
+        try
+        {
+            await ReleaseValidationStageAsync(client, runId, 1);
+        }
+        finally
+        {
+            await ReleaseValidationStageAsync(client, runId, 2);
+        }
     }
 
     [Fact]

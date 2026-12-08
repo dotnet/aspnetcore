@@ -1,0 +1,39 @@
+@using Microsoft.AspNetCore.Components.Forms
+
+@if (Depth > 0)
+{
+    <LifecycleValidationLateInput RunId="@RunId" Model="Model" Depth="@(Depth - 1)" />
+}
+else
+{
+    <p id="child-stage">@_stage</p>
+
+    @if (_stage > 0)
+    {
+        <InputText id="late" @bind-Value="Model.LateName" />
+        <ValidationMessage For="() => Model.LateName" />
+    }
+}
+
+@code {
+    private int _stage;
+
+    [Parameter] public string RunId { get; set; } = default!;
+    [Parameter] public LifecycleValidation.LifecycleModel Model { get; set; } = default!;
+    [Parameter] public int Depth { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Depth > 0)
+        {
+            return;
+        }
+
+        await LifecycleValidation.WaitForStageAsync(RunId, 1);
+        _stage = 1;
+        StateHasChanged();
+        await LifecycleValidation.WaitForStageAsync(RunId, 2);
+        _stage = 2;
+        LifecycleValidation.Complete(RunId);
+    }
+}
