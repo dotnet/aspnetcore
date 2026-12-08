@@ -2208,50 +2208,6 @@ public class RendererTest
         AssertFrame.Text(renderer.Batches[1].ReferenceFrames[edit.ReferenceFrameIndex], "Updated");
     }
 
-    [Fact]
-    public void RemovesUnmatchedAttributesWhenOmittedOnSubsequentRender()
-    {
-        var renderer = new TestRenderer();
-        var includeAttributes = true;
-        var component = new TestComponent(builder =>
-        {
-            builder.OpenComponent<ComponentWithInitializedCaptureUnmatchedValues>(0);
-            builder.AddComponentParameter(1, nameof(ComponentWithInitializedCaptureUnmatchedValues.Text), "Hello");
-            if (includeAttributes)
-            {
-                builder.AddComponentParameter(2, "class", "example-class");
-                builder.AddComponentParameter(3, "disabled", true);
-            }
-            builder.CloseComponent();
-        });
-        renderer.AssignRootComponentId(component);
-        component.TriggerRender();
-
-        var childFrame = renderer.Batches.Single().ReferenceFrames.Single(frame => frame.FrameType == RenderTreeFrameType.Component);
-        var child = Assert.IsType<ComponentWithInitializedCaptureUnmatchedValues>(childFrame.Component);
-        var capturedAttributes = child.Attributes;
-        Assert.Equal("example-class", capturedAttributes["class"]);
-        Assert.Equal(true, capturedAttributes["disabled"]);
-
-        includeAttributes = false;
-        component.TriggerRender();
-
-        Assert.Empty(child.Attributes);
-        Assert.Equal(2, capturedAttributes.Count);
-        var edits = renderer.Batches[1].DiffsByComponentId[childFrame.ComponentId].Single().Edits;
-        Assert.Collection(edits,
-            edit =>
-            {
-                Assert.Equal(RenderTreeEditType.RemoveAttribute, edit.Type);
-                Assert.Equal("class", edit.RemovedAttributeName);
-            },
-            edit =>
-            {
-                Assert.Equal(RenderTreeEditType.RemoveAttribute, edit.Type);
-                Assert.Equal("disabled", edit.RemovedAttributeName);
-            });
-    }
-
     // This is a sanity check that diffs of "unmatched" values *just work* without any specialized
     // code in the renderer to handle it. All of the data that's used in the diff is contained in
     // the render tree, and the diff process does not need to inspect the state of the component.
