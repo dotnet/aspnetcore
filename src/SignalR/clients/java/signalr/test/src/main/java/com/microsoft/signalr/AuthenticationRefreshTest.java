@@ -21,6 +21,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import io.reactivex.rxjava3.subjects.CompletableSubject;
 import io.reactivex.rxjava3.subjects.SingleSubject;
 
@@ -225,6 +226,47 @@ class AuthenticationRefreshTest {
     }
 
     @Test
+    public void replacedTimerDoesNotRefreshOrClearItsReplacement() {
+        TestHttpClient client = createClient("").on("POST", REFRESH_URL, req -> json("{\"tokenLifetimeSeconds\":3600}"));
+
+        try (HubConnection hubConnection = createBuilder(client).withAuthenticationRefresh().build()) {
+            await(hubConnection.start());
+
+            Runnable replacedTimer = refreshAndCaptureTimer(hubConnection);
+            Runnable currentTimer = refreshAndCaptureTimer(hubConnection);
+            // Negotiate and two refreshes
+            assertEquals(3, client.getSentRequests().size());
+
+            // Same as a timer that was already waiting for the lock when it was disposed
+            replacedTimer.run();
+            assertEquals(3, client.getSentRequests().size());
+
+            currentTimer.run();
+            assertEquals(4, client.getSentRequests().size());
+        }
+    }
+
+    private static Runnable refreshAndCaptureTimer(HubConnection hubConnection) {
+        Thread testThread = Thread.currentThread();
+        AtomicReference<Runnable> timer = new AtomicReference<>();
+        RxJavaPlugins.setScheduleHandler(runnable -> {
+            // The test client responds synchronously, so the timer is the first thing scheduled on this thread.
+            if (Thread.currentThread() == testThread) {
+                timer.compareAndSet(null, runnable);
+            }
+            return runnable;
+        });
+        try {
+            // Already completed, no need for a timeout that would also be scheduled
+            hubConnection.refreshAuthentication().blockingAwait();
+        } finally {
+            RxJavaPlugins.setScheduleHandler(null);
+        }
+        assertNotNull(timer.get());
+        return timer.get();
+    }
+
+    @Test
     public void negativeLeadTimeThrows() {
         assertThrows(IllegalArgumentException.class, () -> HubConnectionBuilder.create("http://example.com").withAuthenticationRefresh(-1));
     }
@@ -310,6 +352,36 @@ class AuthenticationRefreshTest {
         assertEquals(1, refreshes.get());
         assertEquals(refreshSucceeds ? 3 : 2, polls.get());
         assertEquals(refreshSucceeds ? null : "Refresh failed", closeError.get());
+    }
+
+    @Test
+    public void longPollingCanStopWhileRefreshIsPending() {
+        AtomicInteger polls = new AtomicInteger();
+        AtomicInteger closes = new AtomicInteger();
+        AtomicReference<String> closeError = new AtomicReference<>();
+        CompletableSubject refreshStarted = CompletableSubject.create();
+        CompletableSubject refresh = CompletableSubject.create();
+        TestHttpClient client = new TestHttpClient()
+            .on("GET", req -> polls.getAndIncrement() == 0
+                ? Single.just(new HttpResponse(200))
+                : Single.just(new HttpResponse(409, "", TestUtils.stringToByteBuffer("{\"error\":\"authentication_refresh_required\"}"))))
+            .on("DELETE", req -> Single.just(new HttpResponse(200)));
+        LongPollingTransport transport = new LongPollingTransport(new HashMap<>(), client, Single.just(""),
+            refresh.doOnSubscribe(d -> refreshStarted.onComplete()));
+        transport.setOnClose(error -> {
+            closeError.set(error);
+            closes.incrementAndGet();
+        });
+
+        await(transport.start("http://example.com?id=connection-token"));
+        await(refreshStarted);
+        await(transport.stop());
+
+        // A late failure is ignored
+        refresh.onError(new RuntimeException("Refresh failed"));
+        assertEquals(2, polls.get());
+        assertEquals(1, closes.get());
+        assertNull(closeError.get());
     }
 
     @Test

@@ -39,6 +39,7 @@ class LongPollingTransport implements Transport {
     private String closeError;
     private BehaviorSubject<String> receiveLoopSubject = BehaviorSubject.create();
     private CompletableSubject closeSubject = CompletableSubject.create();
+    private final CompletableSubject stopRequested = CompletableSubject.create();
     private ExecutorService threadPool;
     private ExecutorService onReceiveThread;
     private AtomicBoolean stopCalled = new AtomicBoolean(false);
@@ -118,7 +119,12 @@ class LongPollingTransport implements Transport {
                     if (!authenticationRefreshAttempted && authenticationRefresh != null && isAuthenticationRefreshRequired(response)) {
                         logger.debug("The server requires an authentication refresh before polling can continue.");
                         authenticationRefreshAttempted = true;
-                        authenticationRefresh.subscribe(() -> receiveLoopSubject.onNext(url), e -> receiveLoopSubject.onError(e));
+                        // There is no outstanding poll during the refresh, so stop needs to resume the loop for it to complete.
+                        // Stop waiting for the refresh instead of disposing it, a late error from a disposed refresh would be an unhandled RX error.
+                        CompletableSubject refreshSubject = CompletableSubject.create();
+                        refreshSubject.takeUntil(stopRequested)
+                            .subscribe(() -> receiveLoopSubject.onNext(url), e -> receiveLoopSubject.onError(e));
+                        authenticationRefresh.subscribe(refreshSubject);
                         return;
                     }
                     authenticationRefreshAttempted = false;
@@ -207,6 +213,7 @@ class LongPollingTransport implements Transport {
     public Completable stop() {
         if (stopCalled.compareAndSet(false, true)) {
             this.active = false;
+            stopRequested.onComplete();
             Completable stopCompletable = this.updateHeaderToken().andThen(Completable.defer(() -> {
                 HttpRequest request = new HttpRequest();
                 request.addHeaders(headers);

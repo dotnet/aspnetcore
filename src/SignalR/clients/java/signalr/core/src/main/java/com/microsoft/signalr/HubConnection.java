@@ -1529,6 +1529,8 @@ public class HubConnection implements AutoCloseable {
         private BehaviorSubject<InvocationMessage> messages = BehaviorSubject.create();
         private ExecutorService resultInvocationPool = null;
         private Disposable authenticationRefreshTimer = null;
+        // Identifies the current timer, because a disposed timer can already be running and waiting for the lock.
+        private long authenticationRefreshTimerId = 0;
 
         public final Lock lock = new ReentrantLock();
         public final CompletableSubject handshakeResponseSubject = CompletableSubject.create();
@@ -1643,10 +1645,12 @@ public class HubConnection implements AutoCloseable {
             long tokenLifetime = TimeUnit.SECONDS.toMillis(tokenLifetimeInSeconds);
             long delay = Math.max(tokenLifetime / 2, tokenLifetime - refreshBeforeExpiration);
             logger.debug("Scheduling an authentication refresh in {} milliseconds.", delay);
+            long timerId = ++this.authenticationRefreshTimerId;
             this.authenticationRefreshTimer = Schedulers.io().scheduleDirect(() -> {
                 connection.state.lock();
                 try {
-                    if (connection.state.getConnectionStateUnsynchronized(true) != this || this.authenticationRefreshTimer == null) {
+                    if (connection.state.getConnectionStateUnsynchronized(true) != this || this.authenticationRefreshTimer == null
+                            || this.authenticationRefreshTimerId != timerId) {
                         return;
                     }
                     // The timer has fired. Forget it so that stopping the connection doesn't interrupt this thread.
