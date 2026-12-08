@@ -4,6 +4,7 @@
 package com.microsoft.signalr;
 
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -11,6 +12,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
 
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Single;
@@ -26,7 +30,10 @@ class LongPollingTransport implements Transport {
     private final HttpClient pollingClient;
     private final Map<String, String> headers;
     private static final int POLL_TIMEOUT = 100*1000;
+    private static final String AUTHENTICATION_REFRESH_REQUIRED = "authentication_refresh_required";
     private final Single<String> accessTokenProvider;
+    private final Completable authenticationRefresh;
+    private volatile boolean authenticationRefreshAttempted = false;
     private volatile Boolean active = false;
     private String pollUrl;
     private String closeError;
@@ -39,10 +46,15 @@ class LongPollingTransport implements Transport {
     private final Logger logger = LoggerFactory.getLogger(LongPollingTransport.class);
 
     public LongPollingTransport(Map<String, String> headers, HttpClient client, Single<String> accessTokenProvider) {
+        this(headers, client, accessTokenProvider, null);
+    }
+
+    public LongPollingTransport(Map<String, String> headers, HttpClient client, Single<String> accessTokenProvider, Completable authenticationRefresh) {
         this.headers = headers;
         this.client = client;
         this.pollingClient = client.cloneWithTimeOut(POLL_TIMEOUT);
         this.accessTokenProvider = accessTokenProvider;
+        this.authenticationRefresh = authenticationRefresh;
     }
 
     //Package private active accessor for testing.
@@ -103,6 +115,14 @@ class LongPollingTransport implements Transport {
                 HttpRequest request = new HttpRequest();
                 request.addHeaders(headers);
                 this.pollingClient.get(pollUrl, request).subscribe(response -> {
+                    if (!authenticationRefreshAttempted && authenticationRefresh != null && isAuthenticationRefreshRequired(response)) {
+                        logger.debug("The server requires an authentication refresh before polling can continue.");
+                        authenticationRefreshAttempted = true;
+                        authenticationRefresh.subscribe(() -> receiveLoopSubject.onNext(url), e -> receiveLoopSubject.onError(e));
+                        return;
+                    }
+                    authenticationRefreshAttempted = false;
+
                     if (response.getStatusCode() == 204) {
                         logger.info("LongPolling transport terminated by server.");
                         this.active = false;
@@ -137,6 +157,21 @@ class LongPollingTransport implements Transport {
         } else {
             logger.debug("Long Polling transport polling complete.");
             receiveLoopSubject.onComplete();
+        }
+    }
+
+    private static boolean isAuthenticationRefreshRequired(HttpResponse response) {
+        if (response.getStatusCode() != 409 || response.getContent() == null) {
+            return false;
+        }
+
+        try {
+            JsonElement error = JsonParser.parseString(new String(response.getContent().array(), StandardCharsets.UTF_8))
+                .getAsJsonObject().get("error");
+            return error != null && AUTHENTICATION_REFRESH_REQUIRED.equals(error.getAsString());
+        } catch (RuntimeException e) {
+            // Not the JSON we're looking for, let the caller handle the status code.
+            return false;
         }
     }
 
