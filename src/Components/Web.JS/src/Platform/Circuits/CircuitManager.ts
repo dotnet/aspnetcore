@@ -61,7 +61,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _isFirstRender = true;
 
-  private _unacknowledgedRootComponentRemovals = new Map<number, { payload: string; originalConnection?: HubConnection }>();
+  private _unacknowledgedRootComponentRemovals = new Map<number, { operations: RootComponentOperationBatch['operations']; originalConnection?: HubConnection }>();
 
   private _rootComponentRemovalRetryConnection?: HubConnection;
 
@@ -114,7 +114,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     const removals = batch.operations.filter(operation => operation.type === 'remove');
     if (removals.length > 0) {
       pendingRemovals.set(batch.batchId, {
-        payload: JSON.stringify({ batchId: batch.batchId, operations: removals }),
+        operations: removals,
         originalConnection: connection,
       });
     }
@@ -163,7 +163,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
         const [batchId, removals] = next;
         try {
           // Don't resend adds, parameter updates, or persisted state: the original POST may have reached the server.
-          await connection.send('RetryRootComponentRemovals', removals.payload);
+          await connection.send('RetryRootComponentRemovals', JSON.stringify({ batchId, operations: removals.operations }));
         } catch (error) {
           this._logger.log(LogLevel.Debug, `Failed to retry root component removals from update '${batchId}': ${error}`);
         }
@@ -178,6 +178,19 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       }
     } finally {
       this._retryingRootComponentRemovals = false;
+    }
+  }
+
+  private confirmRootComponentRemoval(ssrComponentId: number): void {
+    for (const [batchId, { operations }] of this._unacknowledgedRootComponentRemovals) {
+      const index = operations.findIndex(operation => operation.ssrComponentId === ssrComponentId);
+      if (index !== -1) {
+        operations.splice(index, 1);
+        if (operations.length === 0) {
+          this._unacknowledgedRootComponentRemovals.delete(batchId);
+        }
+        return;
+      }
     }
   }
 
@@ -289,6 +302,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
       pendingDisposalAcknowledgements.add(ssrComponentId);
       try {
+        this.confirmRootComponentRemoval(ssrComponentId);
         Blazor._internal.endDisposeRootComponent!(ssrComponentId);
         let retryDelayMs = 250;
         while (connection.state === HubConnectionState.Connected && !this._disposed && !this._renderingFailed) {
