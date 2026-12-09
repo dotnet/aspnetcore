@@ -1,0 +1,15 @@
+@page "/not-found-cases/set-not-found-ssr-streaming"
+@attribute [StreamRendering]
+@attribute [ExcludeFromInteractiveRouting]
+@inject NavigationManager NavigationManager
+
+@* Sets not found after the response has started. *@
+<p id="test-info">Any content</p>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        await Task.Yield();
+        NavigationManager.NotFound();
+    }
+}

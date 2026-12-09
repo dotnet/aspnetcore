@@ -359,6 +359,40 @@ public partial class InteractiveRootComponentTest : ScenarioTest
 
     private Task ClickAsync(string id) => Page.Locator($"#{id}").ClickAsync();
 
+    // A second tab with its own circuit streams, so its new counter waits; adding a counter in the first tab doesn't
+    // make the second tab's counter interactive, and vice versa.
+    [TestMethod]
+    public async Task InteractiveServerRootComponents_CanBecomeInteractive_WithoutInterferingWithOtherCircuits()
+    {
+        await GoToCountersAsync();
+        await StartServerCounterAsync(0);
+        var firstPage = Page;
+
+        var secondPage = await Context.NewPageAsync();
+        await secondPage.GotoAsync("/mixed-render-modes/streaming-interactivity");
+        await Expect(secondPage.Locator("#status")).ToHaveTextAsync("Not streaming");
+        await secondPage.Locator($"#{AddServerPrerenderedId}").ClickAsync();
+        await Expect(secondPage.Locator("#is-interactive-0")).ToHaveTextAsync("True");
+        await secondPage.Locator("#start-streaming-link").ClickAsync();
+        await Expect(secondPage.Locator("#status")).ToHaveTextAsync("Streaming");
+        var tab = await secondPage.RunAndWaitForPopupAsync(() => secondPage.Locator($"#{AddServerPrerenderedId}").ClickAsync());
+        await tab.CloseAsync();
+        await Expect(secondPage.Locator("#is-interactive-1")).ToHaveTextAsync("False");
+
+        await ClickAsync(AddServerPrerenderedId);
+        await Expect(firstPage.Locator("#is-interactive-1")).ToHaveTextAsync("True");
+
+        // The first tab's new component became interactive on its own circuit; the second tab's still waits for its
+        // response to end. The second tab's own circuit handles a click first, as a fence.
+        await secondPage.Locator("#increment-0").ClickAsync();
+        await Expect(secondPage.Locator("#count-0")).ToHaveTextAsync("1");
+        await Expect(secondPage.Locator("#is-interactive-1")).ToHaveTextAsync("False");
+
+        var stop = await secondPage.RunAndWaitForPopupAsync(() => secondPage.Locator("#stop-streaming-link").ClickAsync());
+        await stop.CloseAsync();
+        await Expect(secondPage.Locator("#is-interactive-1")).ToHaveTextAsync("True");
+    }
+
     // The page streams its response until the test stops it.
     private async Task StartStreamingAsync()
     {

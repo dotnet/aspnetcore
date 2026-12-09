@@ -1,6 +1,17 @@
 @page "/not-found"
+@using BlazorE2E.Scenarios.MixedRenderModes
 
-@* The router's NotFoundPage, which the Blazor Web App also renders for requests that no endpoint handles. *@
+@* The router's NotFoundPage, which the Blazor Web App also renders for requests that no endpoint handles. With global
+   interactivity, it becomes interactive like any page, and restores the state that its prerendering persisted. *@
 <h1 id="not-found">Not found</h1>
 
 <p>Sorry, there's nothing at this address.</p>
+
+<p role="status">Current count: @currentCount</p>
+<button id="increment-button" @onclick="() => currentCount++">Click me</button>
+
+<PersistStateComponent KeyName="not-found-state" />
+
+@code {
+    private int currentCount;
+}

@@ -1,0 +1,15 @@
+@inject NavigationManager NavigationManager
+
+<a id="link-to-not-existing-page" href="not-found-cases/not-existing-page">Go to a page that doesn't exist</a>
+
+@code {
+    [Parameter] public bool NavigateProgrammatically { get; set; }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender && NavigateProgrammatically)
+        {
+            NavigationManager.NavigateTo("not-found-cases/not-existing-page");
+        }
+    }
+}

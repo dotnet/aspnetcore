@@ -1369,3 +1369,47 @@ Done in the main session. Committed in parts.
 
 **Validation:** mixed render modes configuration: InteractiveRootComponentTest 38, PersistentStateTest (+Auto) 24,
 InteractiveComponentsTest 18, all passed.
+
+### Part 2: remaining InteractivityTest, GlobalInteractivityTest, RenderFragmentSerializationTest, InteractiveHostRendermodeTest
+
+**Migrated:**
+- `InteractiveRootComponentTest` + `InteractiveServerRootComponents_CanBecomeInteractive_WithoutInterferingWithOtherCircuits`
+  (a second tab with `Context.NewPageAsync()`; the second tab's own circuit handling a click is the fence before
+  asserting its streamed counter is still not interactive).
+- New `InteractiveNotFoundTest`: `NavigatesWithInteractivityByRequestRedirection` (2, mixed; the SSR navigate-to pages now
+  have `[ExcludeFromInteractiveRouting]`, so they stay static in interactive apps like the legacy app's pages),
+  `ProgrammaticNavigationToNotExistingPathReExecutesTo404` and `LinkNavigationToNotExistingPathReExecutesTo404` (one
+  method, 4 rows), `BrowserNavigationToNotExistingPathReExecutesTo404_Interactive` with
+  `PersistedState_IsEmitted_OnReExecutedPage` (global interactivity with prerendering: the re-executed not-found page
+  becomes interactive and restores its prerendered state). The not-found page got a counter and a persisted-state
+  component for this. Legacy `BrowserNavigationToNotExistingPathReExecutesTo404` (2 rows) maps to NoInteractivityTest's.
+- New `GlobalInteractivityTest`: navigation between static and interactive pages and back (3; the "static via URL" page
+  becomes a second static-by-attribute page, since this app has no URL rule), `CanRenderNotFoundInteractive` (the custom
+  not-found page rows), `CanRenderNotFoundPage_SSR` (2, with `CanSetNotFoundStatus` as the 404 check),
+  `HeadRequestReturnsSuccessWithNoBody`. They run in every configuration that applies (global interactivity, prerendering),
+  not only global WebAssembly like the legacy app.
+- New `RenderFragmentSerializationTest` (7 methods, 14 cases) and `InteractiveHostRendermodeTest` (4).
+
+**Skipped:**
+- `InteractivityTest.InteractiveServerRootComponent_CanAccessCircuitContext`: with the circuit context tests (G14).
+- `GlobalInteractivityTest`: `CanRenderNotFoundInteractive` without a custom page (2), `CanRenderNotFoundIfNotFoundPageTypeNotProvided_SSR`
+  (2), `CanRenderNotFoundPage_Interactive` and `DoesNotReExecuteIf404WasHandled_Interactive` (4), `StatusCodePagesWithReExecution`
+  (covered in NoInteractivityTest): they need app variants without a `NotFoundPage` or with interactive not-found triggers
+  inside static pages; same design question as G8's not-found matrix.
+- `StatePersistenceTest` (6 methods, 34 cases): **not migrated in this pass (effort, no blocker)**. Each row navigates
+  through a page without components, starts Blazor manually, uses a per-row streaming ID, and for Auto blocks and then
+  unblocks WebAssembly downloads and reloads to check both runtimes. Mapping: manual start → `[BlazorStartOption]`/
+  `StartBlazorAsync`; streaming IDs → server locks; Auto runtime switching → `WebAssemblyDownloadLock` and
+  `PrepareAutoRenderModeVisitAsync`. All exist; it's a careful port of ~500 lines.
+- `SaveStateTest` (3): components prerendered from an MVC/Razor Pages host (`AspNetSiteServerFixture`), gap A1.
+
+**Library API friction:**
+- Tests need "the interactive renderer has rendered this component" often; scenario components show `RendererInfo` for
+  it. That works, but every scenario repeats it. `locator.WaitForInteractiveAsync()` covers waiting; a way to read which
+  renderer rendered an element (`locator.GetRendererAsync()`?) would replace the per-scenario markers. Low priority.
+- Multi-tab tests work naturally with `Context.NewPageAsync()`; the console and server log cover every page of the context.
+
+**Validation:** InteractiveRootComponentTest, PersistentStateTest, InteractiveComponentsTest, RenderFragmentSerializationTest,
+InteractiveHostRendermodeTest in the mixed configuration; GlobalInteractivityTest in 7 configurations; InteractiveNotFoundTest,
+NoInteractivityTest and RoutingTest (the not-found page changed) in 6 configurations: all passed except one
+`net::ERR_NETWORK_CHANGED`.

@@ -1,0 +1,7 @@
+<nav>
+    <a href="globally-interactive">Globally-interactive by default</a> |
+    <a href="globally-interactive/static-via-attribute">Static via attribute</a> |
+    <a href="globally-interactive/static-via-attribute-2">Another static page</a>
+</nav>
+
+<p>Execution mode: <span id="execution-mode">@(RendererInfo.IsInteractive ? $"interactive {RendererInfo.Name.ToLowerInvariant()}" : "static")</span></p>
