@@ -1,0 +1,14 @@
+@page "/enhanced-nav/page-with-link-tag/2"
+@layout EnhancedNavLayout
+@attribute [ExcludeFromInteractiveRouting]
+
+@* The integrity attribute comes after href, so enhanced navigation must update integrity first (#54250). The stylesheets
+   are one line without a line break, so their hashes don't depend on how the checkout stores line endings. *@
+
+<h1>PageWithLinkTag 2</h1>
+
+<p>The header should be blue</p>
+
+<a href="enhanced-nav/page-with-link-tag/1">Go to page with link tag 1</a>
+
+<link rel="stylesheet" href="_content/BlazorE2E.Scenarios/enhanced-nav/cssfile2.css" integrity="sha384-eWQrsciEeVTOS13HTr1xcbGcDIg8FrDiZdy4isALDRWwpNlVV++3SLf1ElrHxKn/" />

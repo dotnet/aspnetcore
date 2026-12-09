@@ -1,0 +1,28 @@
+@page "/enhanced-nav/preserve-content"
+@layout EnhancedNavLayout
+@attribute [ExcludeFromInteractiveRouting]
+
+@* The inline script fills the elements while the browser parses the page, before Blazor starts, like the Selenium suite's
+   page: enhanced navigation doesn't remove what a script adds to this static content after Blazor has started (see the
+   G8 log). The scenarios' JavaScript initializer counts the page's updates when the URL has the "preserve-content" query
+   parameter (see BlazorE2E.Scenarios.lib.module.js). *@
+
+<h1>Page that preserves content</h1>
+
+<div id="preserved-content" data-permanent></div>
+<div id="non-preserved-content"></div>
+<div id="preserved-attributes" data-permanent></div>
+
+<script>
+    document.getElementById('preserved-content').textContent = 'Preserved content';
+    document.getElementById('non-preserved-content').textContent = 'Non preserved content';
+    document.getElementById('preserved-attributes').classList.add('dynamically-added-class');
+</script>
+
+<InteractiveNavigationComponent @rendermode="@(new InteractiveServerRenderMode(prerender: false))" />
+
+<hr />
+
+<button id="start-listening" onclick="listenForEnhancedUpdates()">Listen for enhanced page updates</button>
+<br />
+<button id="stop-listening" onclick="stopListeningForEnhancedUpdates()">Stop listening for enhanced page updates</button>

@@ -1,0 +1,41 @@
+@page "/enhanced-nav/interactive-component-navigation/{renderMode}"
+@layout EnhancedNavLayout
+@attribute [ExcludeFromInteractiveRouting]
+
+@{
+    renderId++;
+}
+
+<h1>Page with interactive components that navigate</h1>
+
+<p>
+    SSR render ID: <span id="render-id">@renderId</span>
+</p>
+
+@if (interactiveRenderMode is not null)
+{
+    <InteractiveNavigationComponent @rendermode="@interactiveRenderMode" />
+}
+else
+{
+    <text>Invalid render mode "@RenderMode"</text>
+}
+
+@code {
+    // Counts the server's renders of the page, across requests, so tests can tell that the server rendered it again.
+    private static int renderId;
+
+    private IComponentRenderMode interactiveRenderMode;
+
+    [Parameter] public string RenderMode { get; set; }
+
+    protected override void OnInitialized()
+    {
+        interactiveRenderMode = RenderMode?.ToLowerInvariant() switch
+        {
+            "server" => new InteractiveServerRenderMode(prerender: false),
+            "webassembly" => new InteractiveWebAssemblyRenderMode(prerender: false),
+            _ => null,
+        };
+    }
+}

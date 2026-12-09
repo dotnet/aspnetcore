@@ -1151,3 +1151,76 @@ declare their own render mode, or with a committed test. To settle when per-page
 Deferred by the user's decision, to be looked at later: VirtualizationTest, VirtualizationCspTest and
 VirtualizationRenderModesTest (176 methods, 413 cases). Not migrated in this exploration; listed in the skipped-test
 inventory.
+
+## G8: SSR and enhanced navigation
+
+Done in the main session, not by a sub-agent (user decision from G8 on). Committed in parts.
+
+### Part 1: EnhancedNavigationTest
+
+**Migrated:** `EnhancedNavigationTest` → `EnhancedNavigationTest`, 35 of 37 legacy methods (51 of 63 cases), as 26
+methods. Merged into data rows: the five "disabled/re-enabled hierarchically" and SVG methods
+(`EnhancedNavCanBeDisabledOrReenabledHierarchically`), the three scroll-to-hash-without-fetching methods
+(`CanScrollToHashWithoutFetchingThePage`), and `NavigateToCanFallBackOnFullPageReload` with
+`RefreshWithForceReloadDoesFullPageReload` (`ProgrammaticReloadPerformsFullPageLoad`).
+- Static pages run with `[RequiresStaticRendering]` (16 cases). Pages with Server or WebAssembly components of their own
+  run with `[RequiresMixedRenderModes]` (35 cases): the pages have `[ExcludeFromInteractiveRouting]`, so the router
+  renders statically and Blazor navigates between them with enhanced navigation, like the legacy test app.
+- Scenarios in `EnhancedNav/` (routes `/enhanced-nav/...`), with the legacy layout. Route parameters work since G7.
+- Endpoints in the Web App for the non-Blazor responses (404 with and without content, plain text, non-Blazor HTML, the
+  request headers). The 404 without content disables the status code page that G7 added, which would otherwise render
+  the router's not-found page.
+
+**Skipped:** `EnhancedNavigationScrollBehavesSameAsBrowserOnNavigation` and
+`...OnBackwardsForwardsAction` (6 rows each). Not a design problem, but a port of the legacy `ScrollOverrideScope`
+instrumentation (it patches the page's scrolling to detect a scroll before the DOM update) plus scroll restoration
+checks; the legacy version also retries with `Thread.Sleep`. Needs: an in-page recorder of scroll changes relative to
+the DOM update (the `MutationObserver` technique of `StreamingWithInteractivityTest`), and `enhancedload` as the end of
+each navigation. Time-boxed out of this exploration; a follow-up.
+
+**Finding: enhanced navigation doesn't remove what scripts add to static content after Blazor starts.**
+- `ElementsWithoutDataPermanentAttribute_DoNotHavePreservedContent` first failed: after an enhanced refresh, text that
+  the scenarios' JS initializer had added to a static `<div>` was still there. A `MutationObserver` on `<body>` saw no
+  change at all during the refresh, although `enhancedload` fired and the server response had the empty `<div>`.
+- The legacy page sets the same text with an inline `<script>` while the browser parses the page, and the legacy test
+  passes (re-run here). Setting it from an inline script made the new test pass; setting it from `beforeWebStart` didn't.
+- Likely cause (not confirmed in code): the page has an interactive root component, so Blazor turns its static
+  surroundings into logical elements when it starts, and DOM merging diffs their logical children, a snapshot that
+  doesn't include nodes that scripts add later. So DOM merging neither removes nor updates them.
+- The same applied to the `data-permanent` checks: with the preserved text added after start, removing `data-permanent`
+  didn't fail the test (a vacuous pass). The page now adds all of it in an inline script, and the red check fails.
+- Impact: apps whose scripts change static content next to interactive components can see stale content after
+  enhanced navigation. Worth an issue after confirming in `DomSync.ts`/`LogicalElements.ts`. Not filed.
+
+**Library API friction and proposals:**
+- `RunAndWaitForBlazorNavigationAsync` replaced every legacy staleness check, including `NavigationManager.Refresh()`,
+  history `Back()`, and same-document hash links (`SameDocument`). It's the most useful API in this part.
+- `enhancedload` is the positive signal for "Blazor has applied the enhanced update", but tests can't observe it without
+  page script. Proposal: `BlazorNavigation` could expose how many document updates it saw, or
+  `page.WaitForEnhancedLoadAsync()`; the library's readiness script can observe `enhancedload`. Here a scenario counter
+  (`window.totalEnhancedLoadCount`) serves as the fence for "the listener that the page removed wasn't called".
+- Navigating to a non-Blazor page (`EnhancedNavNotUsedForNonBlazorDestinations`) can't use
+  `RunAndWaitForBlazorNavigationAsync`, since the new page has no Blazor; the test waits for the heading. Proposal: a
+  navigation kind or option for "left Blazor" (`BlazorNavigationKind.NonBlazorPage`?), so tests don't hand-roll it.
+- 404 responses log "Failed to load resource" console errors, which the tests now wait for with
+  `BrowserConsole.WaitForErrorAsync`. Fine as is.
+
+**Infrastructure changes:** Web App endpoints (above); `IStatusCodePagesFeature` opt-out on one endpoint; the scenarios'
+JS initializer counts `enhancedload` on the preserve-content page (`?preserve-content`); stylesheets with SRI hashes in
+`wwwroot/enhanced-nav/`, one line without a line break so the hashes don't depend on how the checkout stores line
+endings. No library changes.
+
+**Determinism techniques:**
+- Legacy `Browser.Navigate().Refresh()` "until #50424 is fixed" and the staleness checks → load the page directly, and
+  check the navigation kind.
+- Legacy streaming page held by a global channel → `LockedStreamingControl` (end lock); the heading's element handle
+  shows the same element while the response still streams.
+- `ScrollsToHashWithContentAddedAsynchronously`: legacy asserted `scrollY == 0` right after the click, racing a 1 s delay;
+  now the end lock holds the target element, so `scrollY == 0` is checked while it can't exist.
+- `LocationChangingEventGetsInvokedOnEnhancedNavigationOnlyForRuntimeThatInvokedNavigation`: the other runtime's
+  `LocationChanged` count reaching 1 is the fence before asserting its `LocationChanging` count stayed 0.
+- Legacy suppression of enhanced navigation through session storage → `[BlazorStartOption("ssr.disableDomPreservation", true)]`.
+
+**Validation:** static and mixed configurations, 51 passed, 0 failed, three runs in a row. Red checks: removing
+`data-enhance-nav="false"` from the SVG fails exactly that row (Enhanced instead of FullPageLoad); removing
+`data-permanent` fails `ElementsWithDataPermanentAttribute_HavePreservedContent` (after the fix above).

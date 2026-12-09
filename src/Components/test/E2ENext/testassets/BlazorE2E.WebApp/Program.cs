@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Globalization;
+using System.Text.Encodings.Web;
 using BlazorE2E.Scenarios;
 using BlazorE2E.Scenarios.Globalization;
 using BlazorE2E.Scenarios.MixedRenderModes;
@@ -12,6 +13,7 @@ using BlazorE2E.WebApp;
 using BlazorE2E.WebApp.Components;
 using Microsoft.AspNetCore.Components.Server;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.AspNetCore.Diagnostics;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -97,6 +99,42 @@ app.MapGet("external-navigation-target", () => Results.Content(
 
 // A file download, which the browser handles without leaving the page.
 app.MapGet("download", () => Results.File("The quick brown fox jumped over the lazy dog."u8.ToArray(), "text/plain", "test.txt"));
+
+// Enhanced navigation scenarios: responses that aren't Blazor pages.
+app.Map("enhanced-nav/non-html-response", () => "Hello, this is plain text");
+app.Map("enhanced-nav/give-404-with-content", async (HttpResponse response) =>
+{
+    response.StatusCode = StatusCodes.Status404NotFound;
+    response.ContentType = "text/html";
+    await response.WriteAsync("<h1>404</h1><p>Sorry, there's nothing here! This is a custom server-generated 404 message.</p>");
+});
+app.Map("enhanced-nav/give-404-without-content", (HttpContext context) =>
+{
+    // Without the status code page, which would render the router's NotFoundPage.
+    if (context.Features.Get<IStatusCodePagesFeature>() is { } statusCodePages)
+    {
+        statusCodePages.Enabled = false;
+    }
+
+    context.Response.StatusCode = StatusCodes.Status404NotFound;
+});
+app.Map("enhanced-nav/list-headers", async (HttpRequest request, HttpResponse response) =>
+{
+    // Enhanced navigation accepts the response explicitly, because the test checks the headers of the enhanced request.
+    // Otherwise, Blazor retries as a non-enhanced request.
+    response.Headers["blazor-enhanced-nav"] = "allow";
+    response.ContentType = "text/html";
+    await response.WriteAsync("<ul id='all-headers'>");
+    foreach (var header in request.Headers)
+    {
+        await response.WriteAsync($"<li>{HtmlEncoder.Default.Encode(header.Key + ": " + header.Value)}</li>");
+    }
+
+    await response.WriteAsync("</ul>");
+});
+app.Map("enhanced-nav/non-blazor-html-response", () => Results.Content(
+    "<html><body><h1>This is a non-Blazor endpoint</h1><p>That's all</p></body></html>",
+    "text/html"));
 
 var components = app.MapRazorComponents<App>()
     .AddAdditionalAssemblies(typeof(Routes).Assembly);
