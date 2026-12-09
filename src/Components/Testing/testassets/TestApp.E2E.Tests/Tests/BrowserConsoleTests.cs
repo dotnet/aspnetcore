@@ -64,6 +64,27 @@ public partial class BrowserConsoleTests : BrowserTest
     }
 
     [TestMethod]
+    public async Task RunAndWaitForMessageAsync_SeesOnlyWhatTheConsoleLogsFromTheAction()
+    {
+        await _page.EvaluateAsync("() => console.log('step 1')");
+
+        var message = await BrowserConsole.RunAndWaitForMessageAsync(() => _page.EvaluateAsync("() => console.log('step 2')"), "step");
+
+        Assert.AreEqual("step 2", message.Text);
+    }
+
+    [TestMethod]
+    public async Task RunAndWaitForErrorAsync_ExpectsTheErrorFromTheAction()
+    {
+        await _page.EvaluateAsync("() => console.error('Failed once')");
+        await BrowserConsole.WaitForErrorAsync("Failed");
+
+        var error = await BrowserConsole.RunAndWaitForErrorAsync(() => _page.EvaluateAsync("() => console.error('Failed again')"), "Failed");
+
+        Assert.AreEqual("Failed again", error.Text);
+    }
+
+    [TestMethod]
     public async Task RecordsUncaughtExceptionsAndFailedRequestsAsErrors()
     {
         await _page.EvaluateAsync("() => { setTimeout(() => { throw new Error('Thrown on purpose'); }); fetch('/does-not-exist'); }");

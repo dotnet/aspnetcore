@@ -61,6 +61,20 @@ public partial class ServerLogTests : BrowserTest
     }
 
     [TestMethod]
+    public async Task RunAndWaitForEntryAsync_SeesOnlyWhatTheAppLogsFromTheAction()
+    {
+        var log = GetServerLog(_server);
+        await _page.GotoAsync($"{_server.TestUrl}/logging/Information?message=step 1");
+        await log.WaitForEntryAsync("Logged on request: step 1");
+
+        var entry = await log.RunAndWaitForEntryAsync(
+            () => _page.GotoAsync($"{_server.TestUrl}/logging/Information?message=step 2"),
+            "Logged on request: step");
+
+        Assert.AreEqual("step 2", entry.Properties["Message"]);
+    }
+
+    [TestMethod]
     public async Task ContainsTheRequestsThatTheTestSent()
     {
         await _page.GotoAsync($"{_server.TestUrl}/static-info");

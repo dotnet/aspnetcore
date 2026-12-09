@@ -58,11 +58,8 @@ public partial class InteractiveRootComponentTest : ScenarioTest
         {
             await StartServerCounterAsync(i);
 
-            await ClickAsync($"remove-counter-link-{i}");
-
-            await BrowserConsole.WaitForMessageAsync(Disconnected);
+            await BrowserConsole.RunAndWaitForMessageAsync(() => ClickAsync($"remove-counter-link-{i}"), Disconnected);
             await BrowserConsole.AssertNoUnexpectedErrorsAsync();
-            await BrowserConsole.ClearAsync();
         }
     }
 
@@ -90,7 +87,6 @@ public partial class InteractiveRootComponentTest : ScenarioTest
         await BrowserConsole.WaitForMessageAsync(Disconnected);
         await IncrementFromJavaScriptAsync(0);
         await BrowserConsole.WaitForErrorAsync(CircuitUnavailable);
-        await BrowserConsole.ClearAsync();
 
         // The new counter works on a new circuit, while the old counter's reference still belongs to the old one.
         await ClickAsync(AddServerPrerenderedId);
@@ -99,8 +95,7 @@ public partial class InteractiveRootComponentTest : ScenarioTest
         await Expect(Page.Locator("#count-1")).ToHaveTextAsync("1");
         await BrowserConsole.AssertNoUnexpectedErrorsAsync();
 
-        await IncrementFromJavaScriptAsync(0);
-        await BrowserConsole.WaitForErrorAsync(CircuitUnavailable);
+        await BrowserConsole.RunAndWaitForErrorAsync(() => IncrementFromJavaScriptAsync(0), CircuitUnavailable);
     }
 
     private async Task GoToCountersAsync()

@@ -24,7 +24,8 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// <para>
 /// The results don't depend on timing. Reads and checks include everything that the app logged before the call. Waits
 /// check what the app has already logged before they wait for new entries, and the app answers as soon as it logs a new
-/// entry, so they don't poll.
+/// entry, so they don't poll. For a step that the test repeats, the <c>RunAndWaitFor…</c> methods only see what the app
+/// logs from the start of the action.
 /// </para>
 /// <para>
 /// The app records the levels that its logging configuration allows, usually <see cref="LogLevel.Information"/> and
@@ -36,6 +37,9 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// <code>
 /// await page.ReloadAsync();
 /// await serverLog.WaitForEventAsync("CircuitTerminatedGracefully");
+///
+/// // Each reload logs the same event, so each wait only sees what its reload causes.
+/// await serverLog.RunAndWaitForEventAsync(() => page.ReloadAsync(), "CircuitTerminatedGracefully");
 /// </code>
 /// </example>
 public sealed class ServerLog
@@ -145,6 +149,76 @@ public sealed class ServerLog
     {
         AllowErrors(text);
         return WaitForAsync(entry => IsError(entry) && entry.Contains(text), $"an error containing \"{text}\"", timeout);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="action"/>, and waits until the app logs an entry whose message or exception contains
+    /// <paramref name="text"/>, from the start of the action.
+    /// </summary>
+    /// <remarks>
+    /// Entries that the app logged before the action don't count, whether or not the log was cleared, so the method
+    /// suits a step that the test repeats.
+    /// </remarks>
+    /// <param name="action">The action that makes the app log the entry.</param>
+    /// <param name="text">The text to find.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <returns>The entry.</returns>
+    public Task<ServerLogEntry> RunAndWaitForEntryAsync(Func<Task> action, string text, TimeSpan? timeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return RunAndWaitForAsync(action, entry => entry.Contains(text), $"an entry containing \"{text}\"", timeout);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="action"/>, and waits until the app logs an entry for which <paramref name="predicate"/>
+    /// returns <see langword="true"/>, from the start of the action.
+    /// </summary>
+    /// <remarks>
+    /// Entries that the app logged before the action don't count, whether or not the log was cleared.
+    /// </remarks>
+    /// <param name="action">The action that makes the app log the entry.</param>
+    /// <param name="predicate">The condition for the entry.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <returns>The entry.</returns>
+    public Task<ServerLogEntry> RunAndWaitForEntryAsync(Func<Task> action, Func<ServerLogEntry, bool> predicate, TimeSpan? timeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+        return RunAndWaitForAsync(action, predicate, "an entry that matches the condition", timeout);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="action"/>, and waits until the app logs the event named <paramref name="eventName"/>, such
+    /// as <c>CircuitTerminatedGracefully</c>, from the start of the action.
+    /// </summary>
+    /// <remarks>
+    /// Events that the app logged before the action don't count, whether or not the log was cleared.
+    /// </remarks>
+    /// <param name="action">The action that makes the app log the event.</param>
+    /// <param name="eventName">The name of the event (<see cref="EventId.Name"/>).</param>
+    /// <param name="timeout">How long to wait after the action. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <returns>The entry.</returns>
+    public Task<ServerLogEntry> RunAndWaitForEventAsync(Func<Task> action, string eventName, TimeSpan? timeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(eventName);
+        return RunAndWaitForAsync(action, entry => entry.EventId.Name == eventName, $"the event '{eventName}'", timeout);
+    }
+
+    /// <summary>
+    /// Expects errors whose message or exception contains <paramref name="text"/>, runs <paramref name="action"/>, and
+    /// waits until the app logs such an error from the start of the action.
+    /// </summary>
+    /// <remarks>
+    /// Errors that the app logged before the action don't count, whether or not the log was cleared. Every error that
+    /// contains <paramref name="text"/> is expected from now on (see <see cref="AllowErrors(string)"/>).
+    /// </remarks>
+    /// <param name="action">The action that makes the app log the error.</param>
+    /// <param name="text">The text to find in the error.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <returns>The error.</returns>
+    public Task<ServerLogEntry> RunAndWaitForErrorAsync(Func<Task> action, string text, TimeSpan? timeout = null)
+    {
+        AllowErrors(text);
+        return RunAndWaitForAsync(action, entry => IsError(entry) && entry.Contains(text), $"an error containing \"{text}\"", timeout);
     }
 
     /// <summary>
@@ -263,14 +337,30 @@ public sealed class ServerLog
         }
     }
 
-    private async Task<ServerLogEntry> WaitForAsync(Func<ServerLogEntry, bool> predicate, string description, TimeSpan? timeout)
+    // Reading first puts the entries that the app logged before the action before the mark.
+    private async Task<ServerLogEntry> RunAndWaitForAsync(
+        Func<Task> action, Func<ServerLogEntry, bool> predicate, string description, TimeSpan? timeout)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        await ReadAsync(TimeSpan.Zero).ConfigureAwait(false);
+        int mark;
+        lock (_lock)
+        {
+            mark = _entries.Count;
+        }
+
+        await action().ConfigureAwait(false);
+        return await WaitForAsync(predicate, $"{description} after the action", timeout, mark).ConfigureAwait(false);
+    }
+
+    private async Task<ServerLogEntry> WaitForAsync(Func<ServerLogEntry, bool> predicate, string description, TimeSpan? timeout, int from = 0)
     {
         var actualTimeout = timeout ?? BrowserConsole.DefaultTimeout;
         var deadline = DateTime.UtcNow + actualTimeout;
         int checkedCount;
         lock (_lock)
         {
-            checkedCount = _start;
+            checkedCount = Math.Max(from, _start);
         }
 
         while (true)

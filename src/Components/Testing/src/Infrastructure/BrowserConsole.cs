@@ -21,7 +21,8 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// <para>
 /// The results don't depend on timing. Waits check what the console has already logged before they wait for new
 /// messages. Reads and checks first make sure that everything that the pages logged before the call has arrived, so
-/// they don't miss messages that are still on their way to the test.
+/// they don't miss messages that are still on their way to the test. For a step that the test repeats, the
+/// <c>RunAndWaitFor…</c> methods only see what the console logs from the start of the action.
 /// </para>
 /// <para>
 /// Blazor logs to the console too: unhandled exceptions, errors that error boundaries catch, and the app's logging in
@@ -36,6 +37,9 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 ///
 /// await page.ClickAsync("#throw");
 /// await browserConsole.WaitForErrorAsync("InvalidOperationException");
+///
+/// // Each removal logs the same message, so each wait only sees what its click causes.
+/// await browserConsole.RunAndWaitForMessageAsync(() => page.ClickAsync("#remove-counter"), "Connection disconnected.");
 /// </code>
 /// </example>
 public sealed class BrowserConsole
@@ -176,6 +180,102 @@ public sealed class BrowserConsole
     {
         AllowErrors(text);
         return WaitForAsync(
+            message => message.Level is BrowserConsoleLevel.Error && text.IsMatch(message.Text),
+            $"an error matching /{text}/",
+            timeout);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="action"/>, and waits until the console logs a message that contains <paramref name="text"/>
+    /// from the start of the action.
+    /// </summary>
+    /// <remarks>
+    /// Messages that the console logged before the action don't count, whether or not the console was cleared, so the
+    /// method suits a step that the test repeats.
+    /// </remarks>
+    /// <param name="action">The action that makes the page log the message.</param>
+    /// <param name="text">The text to find in the message.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <returns>The message.</returns>
+    public Task<BrowserConsoleMessage> RunAndWaitForMessageAsync(Func<Task> action, string text, TimeSpan? timeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return RunAndWaitForAsync(action, message => message.Text.Contains(text, StringComparison.Ordinal), $"a message containing \"{text}\"", timeout);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="action"/>, and waits until the console logs a message that matches <paramref name="text"/>
+    /// from the start of the action.
+    /// </summary>
+    /// <remarks>
+    /// Messages that the console logged before the action don't count, whether or not the console was cleared.
+    /// </remarks>
+    /// <param name="action">The action that makes the page log the message.</param>
+    /// <param name="text">The pattern for the message.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <returns>The message.</returns>
+    public Task<BrowserConsoleMessage> RunAndWaitForMessageAsync(Func<Task> action, Regex text, TimeSpan? timeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return RunAndWaitForAsync(action, message => text.IsMatch(message.Text), $"a message matching /{text}/", timeout);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="action"/>, and waits until the console logs a message for which <paramref name="predicate"/>
+    /// returns <see langword="true"/>, from the start of the action.
+    /// </summary>
+    /// <remarks>
+    /// Messages that the console logged before the action don't count, whether or not the console was cleared.
+    /// </remarks>
+    /// <param name="action">The action that makes the page log the message.</param>
+    /// <param name="predicate">The condition for the message.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <returns>The message.</returns>
+    public Task<BrowserConsoleMessage> RunAndWaitForMessageAsync(Func<Task> action, Func<BrowserConsoleMessage, bool> predicate, TimeSpan? timeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(predicate);
+        return RunAndWaitForAsync(action, predicate, "a message that matches the condition", timeout);
+    }
+
+    /// <summary>
+    /// Expects errors that contain <paramref name="text"/>, runs <paramref name="action"/>, and waits until the console
+    /// logs such an error from the start of the action.
+    /// </summary>
+    /// <remarks>
+    /// Errors that the console logged before the action don't count, whether or not the console was cleared. Every error
+    /// that contains <paramref name="text"/> is expected from now on (see <see cref="AllowErrors(string)"/>).
+    /// </remarks>
+    /// <param name="action">The action that makes the page log the error.</param>
+    /// <param name="text">The text to find in the error.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <returns>The error.</returns>
+    public Task<BrowserConsoleMessage> RunAndWaitForErrorAsync(Func<Task> action, string text, TimeSpan? timeout = null)
+    {
+        AllowErrors(text);
+        return RunAndWaitForAsync(
+            action,
+            message => message.Level is BrowserConsoleLevel.Error && message.Text.Contains(text, StringComparison.Ordinal),
+            $"an error containing \"{text}\"",
+            timeout);
+    }
+
+    /// <summary>
+    /// Expects errors that match <paramref name="text"/>, runs <paramref name="action"/>, and waits until the console
+    /// logs such an error from the start of the action.
+    /// </summary>
+    /// <remarks>
+    /// Errors that the console logged before the action don't count, whether or not the console was cleared. Every error
+    /// that matches <paramref name="text"/> is expected from now on (see <see cref="AllowErrors(Regex)"/>).
+    /// </remarks>
+    /// <param name="action">The action that makes the page log the error.</param>
+    /// <param name="text">The pattern for the error.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <returns>The error.</returns>
+    public Task<BrowserConsoleMessage> RunAndWaitForErrorAsync(Func<Task> action, Regex text, TimeSpan? timeout = null)
+    {
+        AllowErrors(text);
+        return RunAndWaitForAsync(
+            action,
             message => message.Level is BrowserConsoleLevel.Error && text.IsMatch(message.Text),
             $"an error matching /{text}/",
             timeout);
@@ -324,12 +424,29 @@ public sealed class BrowserConsole
         }
     }
 
-    private async Task<BrowserConsoleMessage> WaitForAsync(Func<BrowserConsoleMessage, bool> predicate, string description, TimeSpan? timeout)
+    // The messages that the pages logged before the action are on the test's side after the flush, so they come before
+    // the mark.
+    private async Task<BrowserConsoleMessage> RunAndWaitForAsync(
+        Func<Task> action, Func<BrowserConsoleMessage, bool> predicate, string description, TimeSpan? timeout)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        await FlushAsync().ConfigureAwait(false);
+        int mark;
+        lock (_lock)
+        {
+            mark = _messages.Count;
+        }
+
+        await action().ConfigureAwait(false);
+        return await WaitForAsync(predicate, $"{description} after the action", timeout, mark).ConfigureAwait(false);
+    }
+
+    private async Task<BrowserConsoleMessage> WaitForAsync(Func<BrowserConsoleMessage, bool> predicate, string description, TimeSpan? timeout, int from = 0)
     {
         var waiter = new Waiter(predicate);
         lock (_lock)
         {
-            for (var i = _start; i < _messages.Count; i++)
+            for (var i = Math.Max(from, _start); i < _messages.Count; i++)
             {
                 if (predicate(_messages[i]))
                 {
