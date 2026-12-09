@@ -143,6 +143,29 @@ public partial class ReadinessTests : BrowserTest
     }
 
     [TestMethod]
+    [DataRow("server-counter")]
+    [DataRow("wasm-counter")]
+    public async Task RunAndWaitForBlazorEventsAsync_ReturnsTheEventsOnceThePageShowsWhatTheyRendered(string path)
+    {
+        await _page.GotoAndWaitForBlazorReadyAsync($"{_server.TestUrl}/{path}");
+
+        var events = await _page.RunAndWaitForBlazorEventsAsync(() => _page.GetByRole(AriaRole.Button, new() { Name = "Click me" }).ClickAsync());
+
+        CollectionAssert.AreEqual(new[] { "click" }, events.ToArray());
+        Assert.AreEqual("Current count: 1", await _page.Locator("p[role='status']").TextContentAsync());
+    }
+
+    [TestMethod]
+    public async Task RunAndWaitForBlazorEventsAsync_ReturnsNoEventsForAnElementWithoutHandlers()
+    {
+        await _page.GotoAndWaitForBlazorReadyAsync($"{_server.TestUrl}/server-counter");
+
+        var events = await _page.RunAndWaitForBlazorEventsAsync(() => _page.Locator("p[role='status']").ClickAsync());
+
+        Assert.IsEmpty(events);
+    }
+
+    [TestMethod]
     public async Task RunAndWaitForBlazorNavigationAsync_WaitsForTheComponentsOfTheNewPage()
     {
         await _page.GotoAsync(_server.TestUrl);

@@ -77,6 +77,8 @@ public static class BlazorReadinessExtensions
             isReplacingDocument: false,
             // The navigate events of the page loads that started in this document (see countPageLoads).
             pageLoads: [],
+            // The events that Blazor dispatched to .NET from this document, and whether .NET has handled each one.
+            dispatchedEvents: [],
             // The root components that Blazor attached to the elements that selectors find (standalone WebAssembly and
             // WebView), and whether Blazor has applied a render batch since, which renders them.
             selectorRoots: new Map(),
@@ -216,6 +218,32 @@ public static class BlazorReadinessExtensions
             }
 
             notify();
+          }
+
+          // Every renderer dispatches an event to .NET through DispatchEventAsync on its interop object, a DotNetObject of
+          // Blazor's JS interop. The call's promise resolves when the handler's task has completed, after the renders that
+          // the handler caused.
+          function observeDotNet(dotNet) {
+            const prototype = dotNet?.DotNetObject?.prototype;
+            if (!prototype || observed.has(prototype)) {
+              return;
+            }
+
+            observed.add(prototype);
+            interceptFunction(prototype, 'invokeMethodAsync', invokeMethodAsync => function (methodIdentifier, eventDescriptor) {
+              const result = invokeMethodAsync.apply(this, arguments);
+              if (methodIdentifier === 'DispatchEventAsync') {
+                const dispatched = { name: eventDescriptor?.eventName ?? 'unknown', isHandled: false };
+                state.dispatchedEvents.push(dispatched);
+                const handled = () => {
+                  dispatched.isHandled = true;
+                  notify();
+                };
+                Promise.resolve(result).then(handled, handled);
+              }
+
+              return result;
+            });
           }
 
           // A WebView host passes the messages of its WebViewManager to the callback that Blazor's script registers.
@@ -450,6 +478,7 @@ public static class BlazorReadinessExtensions
 
           observeProperty(window, 'Blazor', observeBlazor);
           observeProperty(window, 'external', observeWebView);
+          observeProperty(window, 'DotNet', observeDotNet);
 
           // The Navigation API fires navigate in this document when a navigation starts, including a page load that will
           // replace the document. The document keeps running until the new one replaces it.
@@ -550,6 +579,24 @@ public static class BlazorReadinessExtensions
 
                 return result;
               });
+            },
+
+            startEvents: () => ({ timeOrigin: performance.timeOrigin, count: state.dispatchedEvents.length }),
+
+            // Waits until .NET has handled the events that Blazor dispatched from this document since the start.
+            waitForEvents: (start, timeoutMs) => {
+              if (performance.timeOrigin !== start.timeOrigin) {
+                return { status: 'navigated' };
+              }
+
+              const dispatched = () => state.dispatchedEvents.slice(start.count);
+              return waitFor(
+                () => dispatched().every(event => event.isHandled) ? { status: 'handled', events: dispatched().map(event => event.name) } : null,
+                timeoutMs,
+                () => ({
+                  status: 'timeout',
+                  pending: dispatched().filter(event => !event.isHandled).map(event => `.NET hasn't finished handling the '${event.name}' event.`),
+                }));
             },
           };
         })())
@@ -724,6 +771,64 @@ public static class BlazorReadinessExtensions
         return new BlazorNavigation(
             Enum.Parse<BlazorNavigationKind>(result.GetProperty("kind").GetString()!),
             result.GetProperty("url").GetString()!);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="action"/>, and waits until Blazor has handled the events that the action dispatched to the
+    /// interactive components of the page.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Blazor has handled an event when the handler has completed, including the work that it awaits, and the page
+    /// shows what the handler rendered. Work that continues after the handler, such as a timer, isn't part of it, so
+    /// wait for what that work renders with Playwright's assertions.
+    /// </para>
+    /// <para>
+    /// The method returns the names of the events in the order that Blazor dispatched them, which shows which events
+    /// reached .NET. It's empty for an action whose events have no handlers, or that Blazor ignores, for example because
+    /// the element isn't interactive yet. Events that Blazor dispatches after the action returns, such as those of a
+    /// timer, aren't included.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// var events = await page.RunAndWaitForBlazorEventsAsync(() => page.Locator("#name").PressAsync("a"));
+    /// CollectionAssert.AreEqual(new[] { "keydown", "input", "keyup" }, events.ToArray());
+    /// </code>
+    /// </example>
+    /// <param name="page">The page.</param>
+    /// <param name="action">The action, such as a click or a key press.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 30 seconds.</param>
+    /// <returns>The names of the events that Blazor dispatched, such as <c>click</c>.</returns>
+    /// <exception cref="TimeoutException">Blazor didn't handle the events in time. The message lists them.</exception>
+    /// <exception cref="InvalidOperationException">The action loaded another document.</exception>
+    public static async Task<IReadOnlyList<string>> RunAndWaitForBlazorEventsAsync(this IPage page, Func<Task> action, TimeSpan? timeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(action);
+
+        await InstallAsync(page.Context).ConfigureAwait(false);
+        var actualTimeout = timeout ?? DefaultTimeout;
+        var start = await page.EvaluateAsync<string>($"() => JSON.stringify({HelperScript}.startEvents())").ConfigureAwait(false);
+        await action().ConfigureAwait(false);
+
+        var result = await EvaluateUntilDoneAsync(
+            remaining => page.EvaluateAsync<JsonElement>(
+                $"({{ start, timeoutMs }}) => {HelperScript}.waitForEvents(JSON.parse(start), timeoutMs)",
+                new { start, timeoutMs = ToMilliseconds(remaining) }),
+            actualTimeout).ConfigureAwait(false);
+
+        return GetStatus(result) switch
+        {
+            "handled" => result.GetProperty("events").EnumerateArray().Select(name => name.GetString()!).ToArray(),
+            "navigated" => throw new InvalidOperationException(
+                $"The action loaded another document, so the events of the page it started on can't be observed. " +
+                $"Use {nameof(RunAndWaitForBlazorNavigationAsync)} for an action that navigates."),
+            _ => throw await CreateExceptionAsync(
+                page,
+                result,
+                $"Blazor didn't finish handling the events that the action dispatched within {FormatTimeout(actualTimeout)}.").ConfigureAwait(false),
+        };
     }
 
     /// <summary>

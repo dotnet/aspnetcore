@@ -54,6 +54,20 @@ public partial class ServerLockTests : PageTest<App>
     }
 
     [TestMethod]
+    public async Task RunAndWaitForBlazorEventsAsync_WaitsForTheWorkThatTheHandlerAwaits()
+    {
+        var weatherData = GetServerLock(LockableWeatherService.LockName);
+        await Page.GotoAndWaitForBlazorReadyAsync("/server-weather");
+
+        var events = Page.RunAndWaitForBlazorEventsAsync(() => Page.GetByRole(AriaRole.Button, new() { Name = "Load forecasts" }).ClickAsync());
+        await weatherData.WaitUntilReachedAsync();
+        await weatherData.ReleaseAsync();
+
+        CollectionAssert.AreEqual(new[] { "click" }, (await events).ToArray());
+        Assert.AreEqual(2, await Page.Locator("table.table tbody tr").CountAsync());
+    }
+
+    [TestMethod]
     public async Task WaitUntilReachedAsync_FailsWhenTheAppDoesNotReachTheLock()
     {
         await Page.GotoAndWaitForBlazorReadyAsync("/server-weather");
