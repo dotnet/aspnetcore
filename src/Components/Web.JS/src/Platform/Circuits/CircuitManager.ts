@@ -58,6 +58,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
   private _disconnectingState = new CircuitState<void>('disconnecting');
 
   private _persistedCircuitState?: { components: string, applicationState: string };
+  private _navigationPromptIdsToClear?: string[];
 
   private _isFirstRender = true;
 
@@ -196,6 +197,10 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     });
 
     connection.on('JS.EndUpdateRootComponents', (batchId: number) => {
+      if (this._navigationPromptIdsToClear) {
+        clearNavigationPrompts(this._navigationPromptIdsToClear);
+        this._navigationPromptIdsToClear = undefined;
+      }
       this._componentManager.onAfterUpdateRootComponents?.(batchId);
     });
 
@@ -482,8 +487,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
         return resumingPromise;
       }
 
-      // Preserve the old locks until resume succeeds, without removing newly registered locks.
-      clearNavigationPrompts(previousNavigationPromptIds);
+      // Retire old locks only after replacement rendering and prompt registration.
+      this._navigationPromptIdsToClear = previousNavigationPromptIds;
 
       this._pausingState.transitionTo(false);
       this._resumingState.complete(true);
