@@ -2,7 +2,8 @@
 
   <PropertyGroup>
     <TargetFramework>$(DefaultNetCoreTargetFramework)</TargetFramework>
-    <Nullable>enable</Nullable>
+    <!-- Annotations only, like the scenarios: the SSR form pages come from the Selenium suite's test app. -->
+    <Nullable>annotations</Nullable>
     <!-- Runs on the ASP.NET Core that this repo builds (see Directory.Build.targets). -->
     <IsE2EHostApp>true</IsE2EHostApp>
     <!-- This app intentionally references projects whose names match shared-framework packages. -->

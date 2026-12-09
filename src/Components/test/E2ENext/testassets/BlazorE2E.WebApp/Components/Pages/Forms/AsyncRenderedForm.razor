@@ -1,0 +1,18 @@
+@page "/forms/async-rendered-form"
+<h2>Async rendered form</h2>
+
+@if (_ready)
+{
+    <ComponentWithFormInside>
+    </ComponentWithFormInside>
+}
+
+@code
+{
+    private bool _ready;
+    protected override async Task OnInitializedAsync()
+    {
+        await Task.Yield();
+        _ready = true;
+    }
+}

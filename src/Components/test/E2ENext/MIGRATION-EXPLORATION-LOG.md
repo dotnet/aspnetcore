@@ -1413,3 +1413,56 @@ InteractiveComponentsTest 18, all passed.
 InteractiveHostRendermodeTest in the mixed configuration; GlobalInteractivityTest in 7 configurations; InteractiveNotFoundTest,
 NoInteractivityTest and RoutingTest (the not-found page changed) in 6 configurations: all passed except one
 `net::ERR_NETWORK_CHANGED`.
+
+## G10: SSR forms and validation
+
+Done in the main session.
+
+**Migrated** (all [RequiresStaticRendering]):
+- `FormWithParentBindingContextTest`: 29 of 73 methods (42 cases), **converted by a script** (`convert-forms.py` in the
+  session files): each legacy method becomes an MSTest method that calls a hand-ported `DispatchToFormCoreAsync`; its
+  Selenium waits map to Playwright assertions; `SuppressEnhancedNavigation` maps to
+  `[BlazorStartOption("ssr.disableDomPreservation", ...)]` (with `FromParameter` for the theory rows). The helper checks
+  "enhanced or not" with `performance.timeOrigin` instead of element staleness, 500s through the console and server log,
+  and 400s through the console.
+- 66 of the legacy test app's form pages, copied by a script into the Web App (`Components/Pages/Forms`), since they use
+  server-only services (`IHttpContextAccessor`, antiforgery, `HttpContext`). The Web App now has nullable
+  *annotations* (like the scenarios) and `AddHttpContextAccessor`, and a never-ending endpoint for
+  `CanPostRedirectGet_OnGoingRequest` (it waits on `RequestAborted`, not a timer).
+- `FormWithNoBackForwardCacheTest` (2): Playwright's Chromium doesn't use the back/forward cache, so it needs nothing
+  special.
+- `ClientValidationTest`: 9 of 11. The streaming case's page used `Task.Delay(100)` to put the form in a streamed
+  update; it now waits for the streaming end lock, and the test checks the form isn't there before it releases it (the
+  legacy test passed even if the form came in the initial response).
+
+**Skipped:**
+- `FormWithParentBindingContextTest`, **44 methods deferred (mechanical, no blocker)**: their legacy bodies use per-test
+  callbacks (`AssertErrors`, `UpdateFormAction`), raw element queries, temp files, or `GetExpectedActionValue`,
+  which the conversion script doesn't handle. A second pass needs the helper's callbacks as `Func<Task>` and hand edits:
+  DataAnnotationsWorkForForms, DataContractAttributesWorkForForms, MultipleParametersMultipleFormsDoNotConflict, MultipleParametersMultipleFormsBindsToCorrectForm, CanBindMultipleParametersToTheDefaultForm, CanChangeFormParameterNames, CanDisplayErrorsFromMultipleParametersToTheDefaultForm, CanHandleBindingErrorsBindParameterToTheDefaultForm, CanBindComplexTypeToDefaultForm, CanBreakFormIntoMultipleComponents, CanBreakFormIntoMultipleComponentsDisplaysErrorsCorrectly, CanDisplayBindingErrorsComplexTypeToDefaultForm, CanBindDictionaryToDefaultForm, CanDisplayBindingErrorsDictionaryToDefaultForm, CanBindCollectionsToDefaultForm, CanDisplayBindingErrorsCollectionsToDefaultForm, CanHandleBindingErrorsBindParameterToNamedForm, FormWithNullableDateTime, CanPostFormsWithStreamingRenderingAsync, CanModifyTheHttpResponseDuringEventHandling, CanUsePlainForm, CanHandleFormPostNonStreamingRenderingAsyncHandler, HandleErrorsOutsideErrorBoundary_OnInitialRender, HandleErrorsOutsideErrorBoundary_SynchronouslyInSubmitEvent, HandleErrorsOutsideErrorBoundary_AsynchronouslyInSubmitEvent, HandleErrorsInsideErrorBoundary_OnInitialRender, HandleErrorsInsideErrorBoundary_SynchronouslyInSubmitEvent, HandleErrorsInsideErrorBoundary_AsynchronouslyInSubmitEvent, CanPostRedirectGet_Synchronous, CanPostRedirectGet_Asynchronous, CanMutateDataSuppliedFromForm, PostingCollectionsThatExceedTheLimitFails, PostingMaxRecursionDepthExceedTheLimitFails, PostingFormWithErrorsDoesNotExceedMaximumErrors, CanBindToFormWithFiles, EditFormRecursiveBinding, RadioButtonGetsResetAfterSubmittingEnhancedForm, SubmitButtonFormactionAttributeOverridesEnhancedFormAction, FormNotEnhancedWhenMethodEqualsDialog, FormNotEnhancedWhenFormmethodEqualsDialog, FormNotEnhancedWhenTargetIsNotEqualSelf, FormNotEnhancedWhenFormtargetIsNotEqualSelf, EnhancedFormThatCallsNavigationManagerRefreshDoesNotPushHistoryEntry, EnhancedFormThatCallsNavigationManagerRefreshDoesNotPushHistoryEntry_Streaming.
+- `CanUseAntiforgeryTokenInWasm`, `CanUseAntiforgeryTokenWithServerInteractivity`, `AntiforgeryTests` (2),
+  `AddValidationIntegrationTest` (1), `ClientValidationTest.InteractiveRenderMode_EmitsNoCarrier`: forms inside
+  interactive components on static pages. They belong in the scenarios with `[RequiresMixedRenderModes]`; the pages
+  use the legacy `TestContentPackage` components. Not ported in this pass.
+- `ClientValidationTest.LocalizedValidation_RoundTripsAcrossCultureSwitches` and `AsyncValidationStaticSsrTest` (2):
+  their pages use BasicTestApp's localized validation models and resources. Portable; not ported in this pass.
+- `NamedFormNoParentBindingContextTest` (1): needs a different root component for the app
+  (`NamedFormContextNoFormContextApp`), an app variant.
+
+**Findings:**
+- **A layout in its own folder's `_Imports.razor` renders itself forever.** Copying the legacy pages put
+  `FormsLayout` next to an `_Imports.razor` with `@layout FormsLayout`, so the layout was its own layout: every page
+  hung with one core busy and no log entry, and the test only saw navigation timeouts. Found by running the app directly
+  and measuring CPU. A framework guard (or analyzer) for a layout whose layout is itself would have saved time; the
+  library could also report "the server is busy on this request" in navigation timeouts (the server log showed the
+  request started but never finished).
+- **Development vs Production.** The library always runs apps in Development, so 400 responses carry the framework's
+  explanation (`"The POST request does not specify which form is being submitted..."`) where the legacy app sent none
+  and enhanced navigation showed `"Error: 400"`. The tests now check the 400 in the console and that the page was
+  replaced. Gap A3 (a per-test environment option) would let tests check the Production shape.
+- Script conversion works for data-driven legacy tests with one helper: 29 methods in minutes, with a few post-fixes
+  (strict-mode locators where the legacy pages repeat IDs, `.First`; line endings; an option set through a record
+  property). It doesn't scale to tests with callbacks.
+
+**Validation:** static configuration: FormWithParentBindingContextTest 42, FormWithNoBackForwardCacheTest 2,
+ClientValidationTest 9: all passed. Smoke 31/31.
