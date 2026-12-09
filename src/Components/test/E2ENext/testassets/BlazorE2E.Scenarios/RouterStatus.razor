@@ -1,0 +1,25 @@
+@inject INavigationInterception NavigationInterception
+
+@* Tells tests when an interactive router handles navigations: "static" when the router renders on the server, "pending"
+   until the interactive router has enabled navigation interception, "ready" after. The router enables it after its first
+   interactive render, so after the page is ready; until then, blazor.web.js navigates with enhanced navigation, and the
+   other scripts load the page again. ScenarioTest.NavigateToScenarioAsync waits for it. *@
+<div id="e2e-router" data-state="@State" hidden></div>
+
+@code {
+    private bool interceptsNavigation;
+
+    private string State => !RendererInfo.IsInteractive ? "static" : interceptsNavigation ? "ready" : "pending";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // The router enables it in its own after-render callback for its first render, which comes before this one,
+            // and the call has the same effect for the renderer, so the router handles navigations once this completes.
+            await NavigationInterception.EnableNavigationInterceptionAsync();
+            interceptsNavigation = true;
+            StateHasChanged();
+        }
+    }
+}

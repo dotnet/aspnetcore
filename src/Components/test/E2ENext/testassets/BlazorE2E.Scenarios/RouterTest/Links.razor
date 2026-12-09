@@ -1,0 +1,59 @@
+@inject NavigationManager NavigationManager
+
+@* The Selenium suite's app had the router at its base URI, /subdir/. Here the router's pages are under /router-test, so
+   "/subdir" became "/router-test", and base-relative links got the "router-test/" prefix. The links keep their texts,
+   which the tests use. *@
+<style type="text/css">
+    a.active {
+        background-color: yellow;
+        font-weight: bold;
+    }
+</style>
+<ul>
+    <li><NavLink href="/router-test/" Match=NavLinkMatch.All>Default (matches all)</NavLink></li>
+    <li><NavLink href="router-test/" Match=NavLinkMatch.All>Default with base-relative URL (matches all)</NavLink></li>
+    <li><NavLink href="/router-test" Match=NavLinkMatch.All>Default, no trailing slash (matches all)</NavLink></li>
+    <li><NavLink href="/router-test/?abc=123">Default with query</NavLink></li>
+    <li><NavLink href="/router-test?abc=123">Default with query, no trailing slash</NavLink></li>
+    <li><NavLink href="/router-test/#blah">Default with hash</NavLink></li>
+    <li><NavLink href="/router-test#blah">Default with hash, no trailing slash</NavLink></li>
+    <li><NavLink href="/router-test/Default.html">With extension</NavLink></li>
+    <li><NavLink href="/router-test/Other">Other</NavLink></li>
+    <li><NavLink href="router-test/Other" Match=NavLinkMatch.All>Other with base-relative URL (matches all)</NavLink></li>
+    <li><NavLink href="/router-test/other?abc=123">Other with query</NavLink></li>
+    <li><NavLink href="/router-test/Other#blah">Other with hash</NavLink></li>
+    <li><NavLink href="/router-test/other-with-hyphens">Other with hyphens</NavLink></li>
+    <li><NavLink href="/router-test/other.with.dots">Other with dots</NavLink></li>
+    <li><NavLink href="/router-test/other_with_underscores">Other with underscores</NavLink></li>
+    <li><NavLink href="/router-test/other~with~tildes">Other with tildes</NavLink></li>
+    <li><NavLink href="/router-test/WithParameters/name/Abc">With parameters</NavLink></li>
+    <li><NavLink href="/router-test/WithParameters/Name/Abc/LastName/McDef">With more parameters</NavLink></li>
+    <li><NavLink href="/router-test/WithQueryParameters/Abc">With query parameters (none)</NavLink></li>
+    <li><NavLink href="/router-test/WithQueryParameters/Abc?stringvalue=Hello+there">With query parameters (passing string value)</NavLink></li>
+    <li><NavLink href="/router-test/WithQueryParameters/Abc?NullableDateTimeValue=2000-01-02%2003:04:05&NullableDateOnlyValue=2000-01-02&NullableTimeOnlyValue=03:04:05">With query parameters (passing Date Time values)</NavLink></li>
+    <li><NavLink href="/router-test/LongPage1">Long page 1</NavLink></li>
+    <li><NavLink href="/router-test/LongPage2">Long page 2</NavLink></li>
+    <li><NavLink href="/router-test/WithLazyAssembly" id="with-lazy-assembly">With lazy assembly</NavLink></li>
+    <li><NavLink href="/router-test/ProgrammaticNavigationCases">Programmatic navigation cases</NavLink></li>
+    <li><NavLink href="router-test/PreventDefaultCases">preventDefault cases</NavLink></li>
+    <li><NavLink>Null href never matches</NavLink></li>
+    <li><custom-link-with-shadow-root target-url="router-test/Other"></custom-link-with-shadow-root></li>
+    <li><NavLink href="/router-test/LongPageWithHash">Long page with hash</NavLink></li>
+    <li><NavLink href="/router-test/SVGNavigation">Anchor inside SVG Element</NavLink></li>
+</ul>
+
+<button id="do-navigation" @onclick=@(x => NavigationManager.NavigateTo("router-test/Other"))>
+    Programmatic navigation
+</button>
+
+<button id="do-navigation-forced" @onclick=@(x => NavigationManager.NavigateTo("router-test/Other", true))>
+    Programmatic navigation with force-load
+</button>
+
+<a id="anchor-with-no-href">
+    Anchor tag with no href attribute
+</a>
+
+<a href="/" target="_blank">Target (_blank)</a>
+
+<a href="/_content/BlazorE2E.Scenarios/router-test/NotAComponent.html">Not a component</a>

@@ -1,0 +1,39 @@
+@page "/router-test/lock-navigation-on-page-load"
+@inject INavigationInterception NavigationInterception
+
+<a id="internal-navigation-link" href="should-never-get-here">Internal navigation</a>
+
+<span id="num-prevented-navigations">Prevented navigations: @_numPreventedNavigations</span>
+
+@if (_isLocked)
+{
+    @* The NavigationLock has told JavaScript about its handler and its external navigation prompt. *@
+    <span id="navigation-locked">Navigation is locked.</span>
+}
+
+<NavigationLock OnBeforeInternalNavigation="HandleBeforeInternalNavigationAsync" ConfirmExternalNavigation />
+
+@code {
+    private int _numPreventedNavigations = 0;
+    private bool _isLocked;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // The NavigationLock, which renders in the same batch, calls JavaScript in its own OnAfterRenderAsync, after
+            // this method yields. JavaScript handles the calls in order.
+            await Task.Yield();
+            await NavigationInterception.EnableNavigationInterceptionAsync();
+            _isLocked = true;
+            StateHasChanged();
+        }
+    }
+
+    private Task HandleBeforeInternalNavigationAsync(LocationChangingContext context)
+    {
+        _numPreventedNavigations++;
+        context.PreventNavigation();
+        return Task.CompletedTask;
+    }
+}

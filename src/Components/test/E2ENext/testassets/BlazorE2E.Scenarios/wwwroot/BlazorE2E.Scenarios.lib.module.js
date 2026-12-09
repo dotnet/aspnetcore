@@ -111,6 +111,15 @@ function defineCustomElements() {
       })();
     }
   });
+
+  // Used by RouterTest/Links: a link in an open shadow root, which Blazor's navigation handles like other links.
+  defineCustomElement('custom-link-with-shadow-root', class extends HTMLElement {
+    connectedCallback() {
+      const shadowRoot = this.shadowRoot ?? this.attachShadow({ mode: 'open' });
+      const href = this.getAttribute('target-url');
+      shadowRoot.innerHTML = `<a href='${href}'>Anchor tag within shadow root</a>`;
+    }
+  });
 }
 
 function defineCustomElement(name, constructor) {

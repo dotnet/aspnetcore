@@ -27,7 +27,8 @@ public abstract partial class ScenarioTest : PageTest<BlazorE2E.WebApp.AppRender
 
     /// <summary>
     /// Navigates to a scenario and waits until the page is ready for interaction (see
-    /// <see cref="BlazorReadinessExtensions.WaitForBlazorReadyAsync(IPage, TimeSpan?)"/>).
+    /// <see cref="BlazorReadinessExtensions.WaitForBlazorReadyAsync(IPage, TimeSpan?)"/>), and until an interactive router
+    /// handles navigations.
     /// </summary>
     /// <param name="relativeUrl">The scenario URL, relative to the app's base URL.</param>
     /// <param name="assertServerRenderedOutput">
@@ -47,6 +48,10 @@ public abstract partial class ScenarioTest : PageTest<BlazorE2E.WebApp.AppRender
         }
 
         await Page.WaitForBlazorReadyAsync();
+
+        // An interactive router handles navigations once it has enabled navigation interception, after its first render,
+        // so possibly after the page is ready (see RouterStatus.razor).
+        await Expect(Page.Locator("#e2e-router[data-state='pending']")).ToHaveCountAsync(0);
     }
 
     /// <summary>

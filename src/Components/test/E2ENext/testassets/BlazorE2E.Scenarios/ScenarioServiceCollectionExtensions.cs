@@ -3,6 +3,7 @@
 
 using BlazorE2E.Scenarios.Forms;
 using BlazorE2E.Scenarios.PropertyInjection;
+using BlazorE2E.Scenarios.RouterTest;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace BlazorE2E.Scenarios;
@@ -24,6 +25,9 @@ public static class ScenarioServiceCollectionExtensions
         // Scoped, so each circuit, WebAssembly app, and web view page has its own gate.
         services.AddScoped<AsyncValidationGate>();
         services.AddTransient<ValidationComponentDI.SaladChef>();
+
+        // The app's router (Routes) uses it, so every host needs it.
+        services.AddScoped<OnNavigateScenario>();
         return services;
     }
 }

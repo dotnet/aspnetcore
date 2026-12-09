@@ -1,0 +1,9 @@
+@page "/router-test/WithOptionalParameters/{age:int?}"
+@layout RouterTestLayout
+
+<div id="test-info" data-focus-on-navigate>Your age is @Age.</div>
+
+@code
+{
+    [Parameter] public int? Age { get; set; }
+}

@@ -1,0 +1,11 @@
+@page "/focus-on-navigate/static-with-other-focused-element"
+@layout FocusOnNavigateLayout
+@attribute [ExcludeFromInteractiveRouting]
+
+<h1>Statically rendered with other focused element</h1>
+
+<ComponentWithElementToFocus />
+
+@* The Selenium suite's host page focused it with a script before blazor.web.js. Here the test focuses it while it holds
+   blazor.web.js. *@
+<input type="text" placeholder="Focus me instead!" data-focus-on-load />

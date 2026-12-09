@@ -907,3 +907,247 @@ children). Edits:
   - Without `MaxJSRootComponents`: `CannotExceedTheConfiguredNumberOfJSComponents` fails at the console wait, so the
     configuration reaches `CircuitOptions`.
   - Without `DetailedErrors=false`: `DotNetExceptionDetailsAreNotLoggedByDefault` shows the full exception.
+
+## G7: Routing
+
+**Counts.** The inventory's 94 methods (100 cases) missed 4 `public virtual` methods of RoutingTest; the group has 98
+legacy methods (107 cases): RoutingTest 87 (96), FocusOnNavigateTest 9, NavigationLockPrerenderingTest 2. Migrated 96,
+skipped 2, failing 0; 105 new cases. Per-page routing coverage is deferred (user decision, below).
+
+**Decision: per-page routing coverage deferred (the user chose this).** RoutingTest and NavigationLockPrerenderingTest
+have `[ExcludesPerPageInteractivity]` (new condition): they run with static rendering, global interactivity, standalone
+and WebView, not with per-page interactivity. The Selenium suite never ran them with per-page interactivity, and with it
+the suite's interactive root is the `ScenarioPage` wrapper, not the page (a shape only the test app has). A proper
+approach for per-page routing tests comes later. Follow-up design options:
+
+- (a) Route values through the `ScenarioPage` wrapper (current). Per-page interactivity exists only in the test app's
+  shape: navigating to another page gives the same root new parameters; a real app replaces the root.
+- (b) Pages that declare their own render mode, through a custom `RenderModeAttribute` subclass that returns the run's
+  per-page mode (for example `[ScenarioRenderMode]`, reading `AppRenderMode`), so each page is its own interactive root
+  as in a real app and the router renders pages directly. Needs the attribute in the RCL (WebAssembly and WebView must
+  ignore it or get null) and a replacement for `ScenarioPage`'s readiness marker.
+- (c) A nested router under a catch-all page (rejected for the main design, below).
+- Recommendation: (b); it would also give other groups' per-page tests the real shape.
+
+**Routing design (suite infrastructure).** BasicTestApp mounted its own router (`TestRouter`) at the base URI; here the
+hosts' router (`Routes`) routes the ported RouterTest pages, with route parameters.
+
+- Variant 1 (chosen, = option (a)): `Routes` passes `routeData.RouteValues` to `ScenarioPage` with `@attributes`;
+  `ScenarioPage` captures them (`CaptureUnmatchedValues`) and renders a `RouteView` with a rebuilt `RouteData`. Each route
+  value is a root component parameter of its own, which the framework serializes with its type (int, long, double,
+  float, decimal, string), so it crosses a render mode boundary typed; a dictionary parameter wouldn't. The `RouteView`
+  also applies the page's `@layout`.
+- Variant 2 (rejected, = option (c)): a nested router under a catch-all scenario page, with the RouterTest pages kept out
+  of the top-level route table (another assembly, or no `@page`). A router that renders on the server takes the
+  endpoint's route data (`IRoutingStateProvider`), so a nested one renders the outer page again; two interactive routers
+  both handle every navigation (interception, scrolling, focus); the pages couldn't keep `@page`; with per-page
+  interactivity the nested router would live in one interactive root, so tests would never see enhanced navigation.
+- Variant 3 (rejected): query strings instead of route parameters (the old README rule): defeats route templates,
+  constraints, optional and catch-all parameters, which RoutingTest tests. Variant 4: a separate router host, like
+  BasicTestApp: a new hosting model for one group.
+- Consequences for the suite: scenario pages can take route parameters (README); the router has a `NotFoundPage`
+  (`NotFound.razor`, `/not-found`), and the Web App re-executes unhandled requests there (`UseStatusCodePagesWithReExecute`,
+  like the template; the browser logs the document's 404); `FocusOnNavigate` focuses `[data-focus-on-navigate]` after
+  each navigation in every test; `OnNavigateAsync`/`Navigating` are opt-in (`OnNavigateScenario`), because a
+  `Navigating` fragment makes the router replace the page's components during every navigation; a page's layout is
+  inside `ScenarioPage`; `RouterStatus` (below).
+- Red check: `ScenarioPage` ignoring the route values: the 7 route-parameter cases fail in every configuration tried
+  (static, server global, webassembly global, webview, and per-page before the decision).
+
+**Migrated:**
+
+- RoutingTest 85 of 87 → `RoutingTest`, 83 methods (94 cases), legacy names; ServerRoutingTest (rerun) is the matrix.
+  The two PreventDefault facts became rows of the `PreventDefault_CanBlockNavigation` theory (6 rows). Class:
+  `[ExcludesPerPageInteractivity]`. Methods: 40 without a condition (links, arriving at URLs, query strings, scrolling,
+  NavLink matching; also static), 35 `[RequiresInteractivity]` (programmatic navigation, NavigationManager,
+  NavigationLock, hash-matching NavLinks: the fragment doesn't reach the server), 8 `[RequiresGlobalInteractivity]`
+  (history entry state 2, OnNavigateAsync 5, `FocusOnNavigation_SetsFocusToMatchingElement`; kept for when per-page
+  coverage returns).
+  - Pages under `/router-test` keep BasicTestApp's routes and casing; `Links` got the prefix. `SetUrlViaPushState` +
+    `MountTestComponent<TestRouter>` → `NavigateToScenarioAsync(url)`; in-app navigation → `Blazor.navigateTo` (public JS
+    API). The standalone and WebView hosts answer dotted paths (`Default.html`, `-2.33333`) with 404, like their
+    templates, so `ArriveAtAsync` loads the app and navigates within it there.
+  - Every followed link and programmatic navigation asserts `BlazorNavigation.Kind`: `SameDocument` with an interactive
+    router, `Enhanced` with static rendering, `FullPageLoad` for forced loads, back after a static file, reloads. Legacy
+    inferred "no reload" from component state.
+  - `CanArriveAtFallbackPageFromBadURI`: the NotFoundPage; the Web App's 404 is awaited in the console.
+    `CanArriveAtPageWithSpecialURL` also checks the page's text (legacy: only the error UI).
+  - NavigationLock: `NavigationLock_CanBlockExternalNavigation` checks the `beforeunload` dialog and dismisses it (legacy
+    wrapped `Blazor._internal.NavigationLock` to count locks). The exception tests assert per renderer: Server and
+    WebView show the error UI, WebAssembly logs and continues (legacy asserted that the always-present element existed).
+  - `Refresh_FullyReloadsTheCurrentPage`: the Web App refreshes with enhanced navigation, standalone and WebView load
+    the page again.
+  - OnNavigate: legacy `TestRouterWithOnNavigate` → the app router's `OnNavigateAsync`, which `OnNavigateCases` enables for
+    its circuit/app/web view (scoped `OnNavigateScenario`); `OnNavigateStatus` renders the log and buttons next to the
+    router. `OnNavigate_CanRenderUIForSyncExceptions` throws before returning a task (legacy threw asynchronously).
+  - `WithLazyAssembly` doesn't load a lazy assembly (WebAssemblyLazyLoadTest, G19); RoutingTest only needs the page.
+- FocusOnNavigateTest 9/9: 8 `[RequiresStaticRendering]` (legacy ran a statically rendered app), 1
+  `[RequiresMixedRenderModes]` (interactive Server component on a static page). Pages are `[ExcludeFromInteractiveRouting]`
+  under `/focus-on-navigate`.
+- NavigationLockPrerenderingTest 2/2: `[RequiresInteractivity]`, `[ExcludesPerPageInteractivity]`. Legacy's
+  `LockedNavigationStartup` (Razor Pages host, boot script loaded by a button) → `NavigateToScenarioAsync` with
+  `assertServerRenderedOutput` (the prerendered count); the page shows `#navigation-locked` once its lock applies.
+  `InternalNavigationIsLockedAfterPrerendering` is stronger than legacy (see Determinism).
+
+**Skipped:**
+
+- `RoutingToComponentOutsideMainAppDoesNotWork`, `RoutingToComponentOutsideMainAppWorksWithAdditionalAssemblySpecified`:
+  need a routable component in a second assembly, and a router with and without it in `AdditionalAssemblies`
+  (`TestRouterWithAdditionalAssembly`). The suite has one router, whose `AppAssembly` is the scenarios RCL; a nested
+  router can't work (variant 2). Variants: (a) a small RCL with one page, referenced by the scenarios; "DoesNotWork" then
+  works with the app's router as is; "Works" needs `AdditionalAssemblies` on the router and `AddAdditionalAssemblies` on
+  the Web App's endpoints, switched per test by app configuration, which WebAssembly code can't read (G5's
+  `[WebAssemblyEnvironmentVariable]` proposal), so it would run on the server only; (b) a dedicated host.
+  Recommendation: (a), the first test now, the second once a per-test WebAssembly option exists.
+
+**Failing (framework bugs):** none in the configurations the classes run in.
+
+**Open questions with per-page interactivity (deferred, not classified).** Before the decision, these failed
+deterministically in every run with per-page interactivity and passed everywhere else. They were investigated in the
+suite's wrapper shape. A temporary probe (not kept: InteractiveServer pages that declare their own render mode,
+statically routed with `[ExcludeFromInteractiveRouting]`, run in server-global-prerender, server-perpage-prerender and
+server-perpage-noprerender) reproduced all three, but they haven't been checked with WebAssembly or Auto pages that
+declare their own render mode, or with a committed test. To settle when per-page coverage returns (option (b)).
+
+- `PreventDefault_CanBlockNavigation` "internal" rows (8 per-page configurations): "The click on the link navigated,
+  although it was canceled." A temporary probe wrapping `Event.prototype.preventDefault` and `history.pushState` showed
+  the order: a document listener (enhanced navigation's `onDocumentClick` → `handleClickForNavigationInterception`) sees
+  an uncanceled click, cancels it itself and pushes `/router-test/Other` (one `enhancednavigationstart`); then the
+  interactive renderer's EventDelegator applies `@onclick:preventDefault`. blazor.web.js adds the enhanced navigation
+  listener when it starts, before the EventDelegator's. With global interactivity only the EventDelegator cancels the
+  click and nothing navigates. Looks like open dotnet/aspnetcore#52514. `defaultPrevented` at the window is true either
+  way; only the URL tells them apart.
+- `CanNavigateBetweenDifferentPagesWithQueryStrings` (8 per-page configurations): "Cannot parse the value
+  '8b7ae9ee-...' as type 'System.Int64' for 'l'" (and "'50' as type 'System.Guid'" the other way).
+  `performEnhancedPageLoad` calls `notifyEnhancedNavigationListeners` before it fetches the page; `NavigationManager.ts`
+  forwards it to the interactive runtimes as a location change, and `SupplyParameterFromQueryValueProvider` re-renders the
+  page that the link leaves with the next page's query. A probe holding the destination's response (`Page.RouteAsync`)
+  saw the error while the response was held and the old page shown. Server: the circuit fails; WebAssembly: logged
+  exceptions. #52483 (closed) fixed the interactive-router case.
+- `AnchorWithHrefContainingHashAnotherPage_*`, `NavigationManagerNavigateToAnotherUrlWithHash_*` (per-page without
+  prerendering, 4 configurations; in the wrapper shape also server-perpage-prerender): `#test2` not scrolled into view.
+  Enhanced navigation scrolls to the fragment when it has applied the response (end of `performEnhancedPageLoad`); an
+  interactive root without prerendered content renders the element later, and nothing scrolls then (the interactive
+  router does, via `IScrollToLocationHash`). In the wrapper shape, a retained `ScenarioPage` discarded the new page's
+  prerendered HTML; a `@key` by page type (tried, removed with the decision) made the prerendered case pass.
+
+**Findings:**
+
+- Readiness gap: an interactive router enables navigation interception in its after-render callback for its first
+  render, so possibly after `WaitForBlazorReadyAsync` returns (Server: after the client acknowledges the batch). A
+  navigation in between goes through enhanced navigation (Blazor Web App) or a document load. Seen twice in one matrix
+  run: `CanGoBackFromNotAComponent` (auto-firstvisit-global-noprerender: `Enhanced` instead of `SameDocument`) and
+  `OnNavigate_CanRenderUIForSyncExceptions` (auto-firstvisit-global-prerender: `Blazor.navigateTo` made an enhanced
+  navigation, the circuit failed, then the response's DOM merge hid the error UI again). Fixed in the suite with
+  `RouterStatus`; proposal below.
+- `NavigationOptions.HistoryEntryState` is dropped without an interactive router: `navigateToCore` calls
+  `performProgrammaticEnhancedNavigation(uri, replace)`, which pushes `null` state. Not documented on the property; the two
+  state tests are `[RequiresGlobalInteractivity]`. Worth a docs note.
+- After a circuit fails with a render batch in flight, the client's acknowledgment reaches the closed circuit; the server
+  answers "Circuit has been shut down due to error." and aborts the connection, so the browser logs it only if it arrives
+  first (server log at Debug: "Call to 'OnRenderCompleted' received after the circuit was shut down", every run). The
+  OnNavigate exception tests allow it. The NavigationLock exception tests have no late acknowledgment (checked).
+- Red checks: restoring a mutated file by copying a backup (`Copy-Item` keeps the backup's timestamp) leaves MSBuild's
+  incremental build with the mutated binaries. A matrix run after such a restore failed exactly like the red check. Touch
+  restored files (or write their content) before building. Probably also why a previous run of this group looked
+  partly fixed.
+
+**Library API friction and proposals:**
+
+- Interactive router readiness (above). Proposal: `Task WaitForInteractiveRouterAsync(this IPage page, TimeSpan? timeout
+  = null)`, which waits until a renderer of the page has enabled navigation interception (the library can observe
+  `enableNavigationInterception`); the test knows whether its page has an interactive router. Variants: (a) a scenario
+  marker (now: `RouterStatus` + a wait in `NavigateToScenarioAsync`); (b) the method; (c) readiness waits for it, which it
+  can't without knowing that a router will come. Recommendation: (b), and mention the gap in the readiness docs.
+  Caveat on the current marker: `RouterStatus` calls `EnableNavigationInterceptionAsync` itself. The call is idempotent,
+  but it means the scenarios enable interception even if the router stopped doing so, which could hide a router
+  regression. (b) should only observe.
+- `RunAndWaitForBlazorNavigationAsync` returns the first navigation: a link that the interactive router can't route
+  (`NotAComponent.html`) first changes the URL in the document, then the router forces a load, so the helper can report
+  `SameDocument` for what ends as a document load; the test asserts the static file's content instead. Proposal: an
+  option to report the navigation that settles, `RunAndWaitForBlazorNavigationAsync(action, new() { WaitForSettled =
+  true })`. Low priority.
+- Canceled clicks (G2's `RecordBrowserEventsAsync` proposal): PreventDefault reads `defaultPrevented` at a window
+  listener, plus the URL right after the click, since enhanced navigation cancels the clicks it handles too.
+- `beforeunload` dialogs: the navigation script blocks until the dialog is handled, so tests subscribe `Page.Dialog` with a
+  `TaskCompletionSource` before starting it (2 places). Guidance.
+
+**Infrastructure changes** (suite only; no library changes):
+
+- Router (`Routes`): route values to `ScenarioPage`, `NotFoundPage`, `FocusOnNavigate`, opt-in
+  `OnNavigateAsync`/`Navigating`, `OnNavigateStatus`, `RouterStatus`. `ScenarioPage`: `CaptureUnmatchedValues` +
+  `RouteView`.
+- `RouterStatus.razor`: `#e2e-router[data-state]` is `static`, `pending` until the interactive router intercepts
+  navigations (it calls `EnableNavigationInterceptionAsync` itself after its first render, after the router's own call),
+  then `ready`. `ScenarioTest.NavigateToScenarioAsync` waits until it isn't `pending`.
+- Condition `ExcludesPerPageInteractivityAttribute` (`ConditionMode.Exclude`: Web App, interactive, `PerPage`).
+- Web App: `UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true)`.
+- `AddScenarioServices`: scoped `OnNavigateScenario`. Scenarios' JS initializer: `custom-link-with-shadow-root`.
+- README: router, route parameters, `RouterStatus`, the new condition, RouterTest route naming.
+
+**Determinism techniques:**
+
+- OnNavigate: legacy `Task.Delay(2000)` → a `TaskCompletionSource` the test completes (`#complete-navigation`); the
+  canceled callback records "Canceled" (legacy: "didn't log"); the never-completing one waits on
+  `Task.Delay(Timeout.Infinite, token)`, which only the cancellation ends.
+- Navigation locks: hidden `navigation-lock-ready` inputs that JavaScript sets after the NavigationLock's own calls
+  (`Task.Yield` ordering), now also for external navigation (legacy wrapped internals); `#navigation-locked` and
+  `#navigation-interception-enabled` on pages that enable interception in `OnAfterRenderAsync`.
+- `InternalNavigationIsLockedAfterPrerendering`: a second click as a fence; the app handles it after the first, so the
+  URL then shows whether the first navigation went on. Red check: without `PreventNavigation`, the previous version
+  passed (the count shows before the navigation); this one fails in every interactive configuration tried.
+- `NavigationToSamePathDoesNotScrollToTheTop`: the page's location-changed count.
+- PreventDefault: `defaultPrevented` at the window, the URL read right after the click, the counter as a fence.
+- Scrolling: `WaitForFunctionAsync` on `scrollY` / `getBoundingClientRect().top`, `ToBeInViewportAsync`.
+- FocusOnNavigate: the stream's end is a server lock (`LockedStreamingControl`; legacy: a static TCS); "focused before
+  load" focuses the element while `GoToWithBlazorScriptHeldAsync` holds blazor.web.js (legacy: a host-page script).
+- Router readiness: `RouterStatus` (above).
+
+**Flakiness:**
+
+- `OnNavigate_CanRenderUIForExceptions` failed once (server-global-prerender, under load): the "Circuit has been shut
+  down" race above. 12 isolated runs of both exception tests passed; 4 runs waiting for the message timed out each time
+  while the server logged the late acknowledgment each time. Fixed with `[AllowErrors(CircuitShutDownMessage)]`.
+- The router readiness gap: 2 failures in one matrix run; fixed with `RouterStatus`; none since.
+- Environment: during this group's runs, Windows reported a network state change every 1–2 minutes (NetworkProfile
+  event 4004). Chromium aborts in-flight requests (`net::ERR_NETWORK_CHANGED`, "Failed to fetch dynamically imported
+  module"), which hits WebAssembly configurations (many resource downloads per test): 5–15 scattered failures per matrix
+  run, different each time, each naming that error or a readiness timeout that lists it. Each was rerun alone in its
+  configuration and passed.
+
+**Validation:**
+
+- Clean build (0 warnings, 0 errors).
+- Group matrix, final (after the decision): passed 1013, failed 2, skipped 980; the 2 failures were
+  `net::ERR_NETWORK_CHANGED` (webassembly-global-prerender, auto-returningvisit-global-prerender) and passed when rerun
+  alone in their configurations. static: 54/0/51; each global configuration (Server ×2, WebAssembly ×2, Auto ×4),
+  standalone and webview: 96/0/9 (auto-firstvisit-global-prerender 97/0/8, with the mixed render modes test); each of the
+  8 per-page configurations: 0/0/105 (excluded). 7.1 min with 5 in parallel.
+- Before the decision, two full matrices (19 configurations) and part of a third: the same results everywhere else,
+  plus exactly the 40 per-page cases above (open questions), plus scattered network failures that passed on rerun.
+- Smoke: 31/31 (three runs, the last after the decision).
+- Whole suite, final code: server-perpage-noprerender, auto-firstvisit-perpage-prerender, server-global-prerender:
+  1242 passed, 3 failed, 540 skipped; the failures are `CanAddAndRemoveEventHandlersDynamically` (#69459). Before the
+  decision (with the `@key`), static, server-global-prerender, server-perpage-noprerender, webview,
+  auto-firstvisit-perpage-prerender: 1993 passed, 14 failed (#69459 ×4, `NavigationException_InAsyncContext_…` (False)
+  in static, and the 9 per-page G7 cases now excluded), 968 skipped.
+- No library changes, so no library test runs.
+- Red checks (temporary mutations; restored, verified by hash and touched before rebuilding):
+  - `ScenarioPage` ignoring the route values: the 7 route-parameter cases fail in static, server-global-prerender,
+    webassembly-global-noprerender and webview (and per-page).
+  - PreventDefaultCases without the target's `preventDefault`: both "target" rows fail in server-global-prerender,
+    webassembly-global-noprerender and webview: the internal row at the URL (the router cancels the clicks it handles,
+    so `defaultPrevented` alone wouldn't show it), the external row because the page left ("Execution context was
+    destroyed"); the ancestor and descendant rows pass.
+  - OnNavigateScenario ignoring the cancellation token: `OnNavigate_CanCancelCallback` fails in the same three.
+  - LockNavigationOnPageLoad without `PreventNavigation`: the previous `InternalNavigationIsLockedAfterPrerendering`
+    passed in 4 of 5 configurations; the strengthened one fails in all 6 interactive configurations tried (at the second
+    click when the router replaced the page, or at the URL).
+  - Test mutation, `FocusIsPreserved_AfterInitialPageLoad_WhenAnyElementHasFocus` without focusing the element: fails.
+  - Diagnosis of the OnNavigate flake: `[ServerLogLevel]` Debug on `ComponentHub` showed the late `OnRenderCompleted`.
+
+## G13: Virtualization (deferred)
+
+Deferred by the user's decision, to be looked at later: VirtualizationTest, VirtualizationCspTest and
+VirtualizationRenderModesTest (176 methods, 413 cases). Not migrated in this exploration; listed in the skipped-test
+inventory.
