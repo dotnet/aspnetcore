@@ -13,7 +13,8 @@ internal static class PathDecoder
     // Callers check for percent-encoding first; these are the paths DecodePath leaves unchanged.
     public static bool TryGetUnmodifiedPath(ReadOnlySpan<char> path, string rawTarget, int queryLength, [NotNullWhen(true)] out string? result)
     {
-        if (path.Contains("/.", StringComparison.Ordinal))
+        if (path.Contains("/.", StringComparison.Ordinal) ||
+            path.ContainsAnyExceptInRange((char)0x20, (char)0x7E))
         {
             result = null;
             return false;
@@ -21,20 +22,8 @@ internal static class PathDecoder
 
         if (queryLength == 0)
         {
-            if (path.ContainsAnyExceptInRange((char)0, (char)byte.MaxValue))
-            {
-                result = null;
-                return false;
-            }
-
             result = rawTarget;
             return true;
-        }
-
-        if (!System.Text.Ascii.IsValid(path))
-        {
-            result = null;
-            return false;
         }
 
         result = path.ToString();
