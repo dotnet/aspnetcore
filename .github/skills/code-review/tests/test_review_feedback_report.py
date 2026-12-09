@@ -18,13 +18,34 @@ BOT = {"login": "some-bot[bot]", "type": "Bot"}
 HOSTED_BODY = "<!-- gh-aw-agentic-workflow: ASP.NET Core Pull Request Review, workflow_id: pull-request-review, run: x -->"
 
 
-def comment(id, user, body, created="2026-11-10T00:00:00Z", reply_to=None, review=None, up=0, down=0):
+def comment(id, user, body, created="2026-11-10T00:00:00Z", reply_to=None, review=None, up=0, down=0, pr=7):
     return {
         "id": id, "user": user, "body": body, "created_at": created, "in_reply_to_id": reply_to,
-        "pull_request_review_id": review, "pull_request_url": "https://api.github.com/repos/o/r/pulls/7",
-        "html_url": f"https://github.com/o/r/pull/7#discussion_r{id}", "path": "a.cs", "original_commit_id": "abc",
+        "pull_request_review_id": review, "pull_request_url": f"https://api.github.com/repos/o/r/pulls/{pr}",
+        "html_url": f"https://github.com/o/r/pull/{pr}#discussion_r{id}", "path": "a.cs", "original_commit_id": "abc",
         "reactions": {"+1": up, "-1": down}, "author_association": "MEMBER",
     }
+
+
+def thread(root_id, resolved=False, outdated=False, resolved_by=None, reply_to=None):
+    return {"isResolved": resolved, "isOutdated": outdated, "resolvedBy": {"login": resolved_by} if resolved_by else None,
+            "comments": {"nodes": [{"fullDatabaseId": str(root_id), "replyTo": reply_to}]}}
+
+
+def threads_graphql(pages_by_pr, author="author"):
+    """pages_by_pr maps PR number to a list of thread pages; a page that is an Exception is raised."""
+    def graphql(query, variables):
+        pages = pages_by_pr.get(variables["number"], [[]])
+        index = 0 if variables["cursor"] is None else int(variables["cursor"])
+        page = pages[index]
+        if isinstance(page, Exception):
+            raise page
+        more = index + 1 < len(pages)
+        return {"repository": {"pullRequest": {
+            "author": {"login": author} if author else None,
+            "reviewThreads": {"pageInfo": {"hasNextPage": more, "endCursor": str(index + 1) if more else None}, "nodes": page},
+        }}}
+    return graphql
 
 
 class PhraseTests(unittest.TestCase):
@@ -60,7 +81,7 @@ class PhraseTests(unittest.TestCase):
 
 
 class CollectTests(unittest.TestCase):
-    def run_collect(self, comments, reactions=None, review_body=HOSTED_BODY):
+    def run_collect(self, comments, reactions=None, review_body=HOSTED_BODY, graphql=None):
         reactions = reactions or {}
 
         def pages(path):
@@ -68,9 +89,10 @@ class CollectTests(unittest.TestCase):
                 return reactions.get(int(path.split("/")[-2]), [])
             return comments
 
-        return report.collect(
+        findings, _ = report.collect(
             "o/r", datetime(2026, 11, 1, tzinfo=timezone.utc), datetime(2026, 12, 1, tzinfo=timezone.utc),
-            api=lambda path: {"body": review_body}, pages=pages)
+            api=lambda path: {"body": review_body}, pages=pages, graphql=graphql or threads_graphql({}))
+        return findings
 
     def test_labels_from_people_only(self):
         ccr = {"login": "Copilot", "type": "Bot"}
@@ -101,8 +123,31 @@ class CollectTests(unittest.TestCase):
         })
         self.assertEqual(next(f for f in findings if f["id"] == 4)["unmatched_reply_urls"],
                          ["https://github.com/o/r/pull/7#discussion_r41"])
-        self.assertEqual(next(f for f in findings if f["id"] == 7)["agent_replies_excluded"], 1)
+        self.assertEqual(next(f for f in findings if f["id"] == 7)["agent_disposition"], "correct")
         self.assertEqual([f["id"] for f in report.needs_labels(findings)], [4, 5])
+
+    def test_agent_replies_are_recorded_separately_from_people(self):
+        ccr = {"login": "Copilot", "type": "Bot"}
+        footer = "\n\n🤖 Posted by Perf 2 (AI Agent)"
+        findings = self.run_collect([
+            comment(1, ccr, "a"),
+            comment(10, HUMAN, "I don't think this allocation can happen." + footer, reply_to=1),
+            comment(2, ccr, "b"),
+            comment(20, HUMAN, "This is a false positive." + footer, reply_to=2),
+            comment(21, HUMAN, "Hmm, let me look.", reply_to=2),
+            comment(3, ccr, "c"),
+            comment(30, HUMAN, "> 🤖 Posted by Perf 2 (AI Agent)\nGood catch, fixed.", reply_to=3),
+            comment(4, ccr, "d"),
+            comment(40, HUMAN, "Out of scope for this PR.", reply_to=4),
+            comment(41, HUMAN, "Also this is wrong.", reply_to=4),
+        ])
+        by_id = {f["id"]: f for f in findings}
+        self.assertEqual((by_id[1]["label"], by_id[1]["agent_disposition"]), ("no_signal", "unmatched"))
+        self.assertEqual((by_id[2]["label"], by_id[2]["agent_disposition"]), ("no_signal", "wrong"))
+        self.assertEqual((by_id[3]["label"], by_id[3]["agent_disposition"]), ("correct", None))
+        self.assertEqual((by_id[4]["label"], by_id[4]["conflicting_signals"]), ("wrong", True))
+        self.assertEqual([f["id"] for f in report.needs_labels(findings)], [1, 2, 4])
+        self.assertEqual([report.no_signal_bucket(by_id[i]) for i in (1, 2)], ["agent_reply_unmatched", "unmatched_human_reply"])
 
     def test_hand_labels_override_phrase_labels(self):
         ccr = {"login": "Copilot", "type": "Bot"}
@@ -126,6 +171,36 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(self.run_collect(rows, review_body="Some other workflow"), [])
         call_id = '[gh-aw-workflow-call-id]: # "dotnet%2Faspnetcore%2Fpull-request-review"'
         self.assertEqual(len(self.run_collect(rows, review_body=call_id)), 2)
+
+    def test_thread_state_splits_no_signal_findings(self):
+        ccr = {"login": "Copilot", "type": "Bot"}
+        big = 5_000_000_000
+        rows = [comment(i, ccr, str(i)) for i in (1, 2, 3, 4, 5, big)]
+        rows += [comment(8, ccr, "other pr", pr=8), comment(9, ccr, "missing pr", pr=9)]
+        graphql = threads_graphql({
+            7: [[thread(1, resolved=True, outdated=True, resolved_by="author"), thread(2, resolved=True, resolved_by="maint")],
+                [thread(3, outdated=True), thread(4), thread(5, reply_to={"id": "x"}), thread(big, resolved=True)]],
+            8: [[thread(8)], RuntimeError("page 2 failed")],
+            9: [LookupError("PR #9 not found")],
+        })
+        findings = self.run_collect(rows, graphql=graphql)
+        buckets = {f["id"]: report.no_signal_bucket(f) for f in findings}
+        self.assertEqual(buckets, {
+            1: "resolved_by_pr_author", 2: "resolved_by_other", 3: "outdated_only", 4: "silent",
+            5: "thread_unknown", big: "resolved_by_unknown", 8: "thread_unknown", 9: "thread_unknown",
+        })
+        _, errors = report.collect("o/r", datetime(2026, 11, 1, tzinfo=timezone.utc), datetime(2026, 12, 1, tzinfo=timezone.utc),
+                                   api=lambda path: {}, pages=lambda path: rows, graphql=graphql)
+        self.assertEqual(sorted(errors), [8, 9])
+        summary = report.summarize(findings)["ccr"]
+        self.assertEqual(sum(summary["no_signal_breakdown"].values()), summary["no_signal"])
+        self.assertEqual(summary["thread_state_unknown"], 3)
+
+    def test_unknown_pr_author_is_not_resolved_by_other(self):
+        ccr = {"login": "Copilot", "type": "Bot"}
+        findings = self.run_collect([comment(1, ccr, "a")],
+                                    graphql=threads_graphql({7: [[thread(1, resolved=True, resolved_by="dev")]]}, author=None))
+        self.assertEqual(report.no_signal_bucket(findings[0]), "resolved_by_unknown")
 
 
 if __name__ == "__main__":

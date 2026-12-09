@@ -16,9 +16,17 @@ Labels come only from people (accounts of type User, excluding replies signed as
   - no_signal: none of the above.
 Hosted findings that the reviewer itself published as [DISCARDED] are counted separately.
 
+Two kinds of weaker evidence are recorded next to the label but never change it:
+  - agent_disposition: what replies signed as posted by an AI agent said (correct, wrong, deferred, or
+    unmatched). These are often posted from the PR author's account, but they are not the author's own words.
+  - thread state (GraphQL): whether the review thread was resolved, by whom, and whether the code under it
+    later changed (outdated). Neither proves the finding was right.
+The report splits no_signal findings into: unmatched human reply, agent reply only, thread resolved,
+outdated only, silent, and thread state unknown.
+
 Phrase lists miss many declines. Use --labels to supply hand labels (CSV: comment_id,label,note) that
-override phrase labels; each run writes needs-labels.csv with the findings people replied to without a
-matching phrase, so they can be labeled once and reused.
+override phrase labels; each run writes needs-labels.csv with the findings people (or their agents) replied
+to without a matching phrase, and findings with conflicting signals, so they can be labeled once and reused.
 
 Usage:
   python review_feedback_report.py --since 2026-11-01T00:00:00Z --until 2026-12-01T00:00:00Z [--labels labels.csv]
@@ -106,6 +114,92 @@ def gh_api(path: str) -> object:
     return json.loads(result.stdout)
 
 
+def gh_graphql(query: str, variables: dict) -> dict:
+    result = subprocess.run(["gh", "api", "graphql", "--input", "-"], input=json.dumps({"query": query, "variables": variables}),
+                            check=True, capture_output=True, text=True, encoding="utf-8", timeout=120)
+    response = json.loads(result.stdout)
+    if response.get("errors"):
+        raise RuntimeError(json.dumps(response["errors"])[:500])
+    return response["data"]
+
+
+THREADS_QUERY = """
+query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      author { login }
+      reviewThreads(first: 100, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          isResolved
+          isOutdated
+          resolvedBy { login }
+          comments(first: 1) { nodes { fullDatabaseId replyTo { id } } }
+        }
+      }
+    }
+  }
+}
+"""
+
+
+def fetch_threads(repo: str, number: int, graphql=gh_graphql) -> tuple[str | None, dict[int, dict]]:
+    """Return (PR author login, thread state keyed by root comment id). Raises if any page fails."""
+    owner, name = repo.split("/", 1)
+    threads: dict[int, dict] = {}
+    author = None
+    cursor = None
+    while True:
+        data = graphql(THREADS_QUERY, {"owner": owner, "name": name, "number": number, "cursor": cursor})
+        pull = (data.get("repository") or {}).get("pullRequest")
+        if pull is None:
+            raise LookupError(f"PR #{number} not found")
+        author = (pull.get("author") or {}).get("login")
+        page = pull["reviewThreads"]
+        for node in page["nodes"]:
+            first = (node.get("comments") or {}).get("nodes") or []
+            # The first comment must be the root; otherwise leave the thread unmapped.
+            if not first or first[0].get("replyTo") is not None or not first[0].get("fullDatabaseId"):
+                continue
+            threads[int(first[0]["fullDatabaseId"])] = {
+                "resolved": node["isResolved"],
+                "outdated": node["isOutdated"],
+                "resolved_by": (node.get("resolvedBy") or {}).get("login"),
+            }
+        if not page["pageInfo"]["hasNextPage"]:
+            return author, threads
+        cursor = page["pageInfo"]["endCursor"]
+
+
+def add_thread_state(repo: str, findings: list[dict], graphql=gh_graphql) -> dict[int, str]:
+    """Add thread fields to each finding. Returns errors keyed by PR number; those findings get state unknown."""
+    errors: dict[int, str] = {}
+    for number in sorted({f["pr"] for f in findings}):
+        try:
+            author, threads = fetch_threads(repo, number, graphql)
+        except (subprocess.SubprocessError, RuntimeError, LookupError, KeyError, TypeError, ValueError) as error:
+            errors[number] = f"{type(error).__name__}: {error}"[:300]
+            author, threads = None, {}
+        for finding in (f for f in findings if f["pr"] == number):
+            thread = threads.get(finding["id"])
+            finding["pr_author"] = author
+            finding["thread_state"] = thread_state(thread, number in errors)
+            finding["thread_resolved"] = thread["resolved"] if thread else None
+            finding["thread_outdated"] = thread["outdated"] if thread else None
+            finding["thread_resolved_by"] = thread["resolved_by"] if thread else None
+            finding["resolved_by_pr_author"] = (
+                thread["resolved_by"] == author if thread and thread["resolved"] and thread["resolved_by"] and author else None)
+    return errors
+
+
+def thread_state(thread: dict | None, failed: bool) -> str:
+    if failed or thread is None:
+        return "unknown"
+    if thread["resolved"]:
+        return "resolved"
+    return "outdated" if thread["outdated"] else "open"
+
+
 def gh_pages(path: str) -> list[dict]:
     items: list[dict] = []
     page = 1
@@ -149,10 +243,31 @@ def classify(reply_signals: list[dict], thumbs_up: list[str], thumbs_down: list[
     deferred = any(r["defer_phrases"] for r in reply_signals)
     correct = bool(thumbs_up) or any(r["agree_phrases"] for r in reply_signals)
     if wrong:
-        return "wrong", correct
+        return "wrong", correct or deferred
     if deferred:
         return "deferred", False
     return ("correct" if correct else "no_signal"), False
+
+
+def agent_disposition(signals: list[dict], unmatched: list[str]) -> str | None:
+    if not signals and not unmatched:
+        return None
+    label, _ = classify(signals, [], [])
+    return "unmatched" if label == "no_signal" else label
+
+
+def no_signal_bucket(finding: dict) -> str | None:
+    if finding["label"] != "no_signal":
+        return None
+    if finding["unmatched_reply_urls"]:
+        return "unmatched_human_reply"
+    if finding["agent_disposition"]:
+        return f"agent_reply_{finding['agent_disposition']}"
+    state = finding.get("thread_state", "unknown")
+    if state == "resolved":
+        return {True: "resolved_by_pr_author", False: "resolved_by_other"}.get(finding.get("resolved_by_pr_author"),
+                                                                              "resolved_by_unknown")
+    return {"outdated": "outdated_only", "open": "silent"}.get(state, "thread_unknown")
 
 
 def load_labels(path: Path) -> dict[int, dict]:
@@ -180,14 +295,16 @@ def apply_labels(findings: list[dict], labels: dict[int, dict]) -> None:
 def needs_labels(findings: list[dict]) -> list[dict]:
     return [f for f in findings
             if f["label_source"] == "phrases"
-            and (f["conflicting_signals"] or (f["label"] == "no_signal" and f["unmatched_reply_urls"]))]
+            and (f["conflicting_signals"]
+                 or (f["label"] == "no_signal" and (f["unmatched_reply_urls"] or f["unmatched_agent_reply_urls"])))]
 
 
 def pr_number(comment: dict) -> int:
     return int(comment["pull_request_url"].rsplit("/", 1)[1])
 
 
-def collect(repo: str, since: datetime, until: datetime, api=gh_api, pages=gh_pages) -> list[dict]:
+def collect(repo: str, since: datetime, until: datetime, api=gh_api, pages=gh_pages, graphql=gh_graphql) -> tuple[list[dict], dict[int, str]]:
+    """Return (findings, thread-state errors keyed by PR number)."""
     # `since` filters by updated_at, so this returns every root created after `since` and their later replies.
     comments = pages(f"repos/{repo}/pulls/comments?sort=created&direction=asc&since={since:%Y-%m-%dT%H:%M:%SZ}")
     replies: dict[int, list[dict]] = {}
@@ -231,20 +348,19 @@ def collect(repo: str, since: datetime, until: datetime, api=gh_api, pages=gh_pa
 
         reply_signals = []
         unmatched_reply_urls = []
-        agent_replies = 0
+        agent_signals = []
+        unmatched_agent_urls = []
         for reply in sorted(replies.get(root["id"], []), key=lambda c: (c["created_at"], c["id"])):
             if not is_human(reply.get("user")):
                 continue
-            if AGENT_SIGNATURE.search(reply.get("body") or ""):
-                agent_replies += 1
-                continue
+            is_agent = bool(AGENT_SIGNATURE.search(strip_quotes(reply.get("body") or "")))
             agree = match_phrases(reply["body"], AGREE)
             wrong = match_phrases(reply["body"], WRONG)
             defer = match_phrases(reply["body"], DEFER)
             if not agree and not wrong and not defer:
-                unmatched_reply_urls.append(reply["html_url"])
+                (unmatched_agent_urls if is_agent else unmatched_reply_urls).append(reply["html_url"])
                 continue
-            reply_signals.append({
+            (agent_signals if is_agent else reply_signals).append({
                 "url": reply["html_url"],
                 "author": reply["user"]["login"],
                 "author_association": reply.get("author_association"),
@@ -272,9 +388,12 @@ def collect(repo: str, since: datetime, until: datetime, api=gh_api, pages=gh_pa
             "thumbs_down": sorted(thumbs_down),
             "reply_signals": reply_signals,
             "unmatched_reply_urls": unmatched_reply_urls,
-            "agent_replies_excluded": agent_replies,
+            "agent_reply_signals": agent_signals,
+            "unmatched_agent_reply_urls": unmatched_agent_urls,
+            "agent_disposition": agent_disposition(agent_signals, unmatched_agent_urls),
         })
-    return findings
+    errors = add_thread_state(repo, findings, graphql)
+    return findings, errors
 
 
 def summarize(findings: list[dict]) -> dict:
@@ -298,9 +417,26 @@ def summarize(findings: list[dict]) -> dict:
             "correct_by_thumbs_up": sum(1 for f in scored if f["label"] == "correct" and f["thumbs_up"]),
             "correct_by_reply": sum(1 for f in scored if f["label"] == "correct" and any(r["agree_phrases"] for r in f["reply_signals"])),
             "no_signal_with_unmatched_human_reply": sum(1 for f in scored if f["label"] == "no_signal" and f["unmatched_reply_urls"]),
-            "agent_replies_excluded": sum(f["agent_replies_excluded"] for f in scored),
+            "agent_replies": sum(len(f["agent_reply_signals"]) + len(f["unmatched_agent_reply_urls"]) for f in scored),
+            "thread_state_unknown": sum(1 for f in scored if f.get("thread_state", "unknown") == "unknown"),
+            "no_signal_breakdown": {bucket: sum(1 for f in scored if no_signal_bucket(f) == bucket) for bucket in NO_SIGNAL_BUCKETS},
         }
     return summary
+
+
+NO_SIGNAL_BUCKETS = {
+    "unmatched_human_reply": "A person replied; no phrase matched (see needs-labels.csv)",
+    "agent_reply_correct": "Only AI-agent replies; agent accepted",
+    "agent_reply_wrong": "Only AI-agent replies; agent declined as wrong",
+    "agent_reply_deferred": "Only AI-agent replies; agent deferred",
+    "agent_reply_unmatched": "Only AI-agent replies; no phrase matched",
+    "resolved_by_pr_author": "No reply; thread resolved by the PR author",
+    "resolved_by_other": "No reply; thread resolved by someone else",
+    "resolved_by_unknown": "No reply; thread resolved, resolver or PR author unknown",
+    "outdated_only": "No reply; not resolved, code under it later changed",
+    "silent": "No reply; thread open and current",
+    "thread_unknown": "No reply; thread state could not be read",
+}
 
 
 def render_markdown(meta: dict, summary: dict, findings: list[dict]) -> str:
@@ -321,6 +457,21 @@ def render_markdown(meta: dict, summary: dict, findings: list[dict]) -> str:
         lines.append(f"| {reviewer} | {row['findings']} | {row['correct']} | {row['wrong']} | {row['deferred']} | "
                      f"{row['no_signal']} | {row['manually_labeled']} | {row['conflicting_signals']} | "
                      f"{row['discarded_by_reviewer']} |")
+    reviewers = list(summary)
+    lines += [
+        "",
+        "## Where the no-signal findings stand",
+        "",
+        "Weaker evidence that does not change the label. Agent replies are not the author's own words; a resolved",
+        "or outdated thread suggests someone handled the finding but says nothing about whether it was right.",
+        "",
+        "| Bucket | " + " | ".join(reviewers) + " |",
+        "|---|" + "---|" * len(reviewers),
+    ]
+    for bucket, description in NO_SIGNAL_BUCKETS.items():
+        lines.append(f"| {description} | " + " | ".join(str(summary[r]["no_signal_breakdown"][bucket]) for r in reviewers) + " |")
+    if meta.get("thread_errors"):
+        lines += ["", "Thread state could not be read for: " + ", ".join(f"#{pr}" for pr in meta["thread_errors"]) + "."]
     lines += ["", "## Findings marked wrong", ""]
     wrong = [f for f in findings if f["label"] == "wrong"]
     if not wrong:
@@ -350,7 +501,7 @@ def main() -> None:
     collected_at = datetime.now(timezone.utc).replace(microsecond=0)
     since = parse_time(args.since)
     until = parse_time(args.until) if args.until else collected_at
-    findings = collect(args.repo, since, until)
+    findings, thread_errors = collect(args.repo, since, until)
     if args.labels:
         apply_labels(findings, load_labels(args.labels))
     meta = {
@@ -359,6 +510,7 @@ def main() -> None:
         "until": f"{until:%Y-%m-%dT%H:%M:%SZ}",
         "collected_at": f"{collected_at:%Y-%m-%dT%H:%M:%SZ}",
         "labels_file": str(args.labels) if args.labels else None,
+        "thread_errors": {str(pr): error for pr, error in thread_errors.items()},
         "agree_patterns": AGREE_PATTERNS,
         "wrong_patterns": WRONG_PATTERNS,
         "defer_patterns": DEFER_PATTERNS,
@@ -372,9 +524,11 @@ def main() -> None:
     (out / "report.md").write_text(render_markdown(meta, summary, findings), encoding="utf-8")
     with (out / "needs-labels.csv").open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
-        writer.writerow(["comment_id", "label", "note", "reviewer", "pr", "url", "phrase_label", "unmatched_replies"])
+        writer.writerow(["comment_id", "label", "note", "reviewer", "pr", "url", "phrase_label", "unmatched_replies",
+                         "unmatched_agent_replies"])
         for f in needs_labels(findings):
-            writer.writerow([f["id"], "", "", f["reviewer"], f["pr"], f["url"], f["label"], " ".join(f["unmatched_reply_urls"])])
+            writer.writerow([f["id"], "", "", f["reviewer"], f["pr"], f["url"], f["label"], " ".join(f["unmatched_reply_urls"]),
+                             " ".join(f["unmatched_agent_reply_urls"])])
     print(json.dumps(summary, indent=2))
 
 
