@@ -1224,3 +1224,51 @@ endings. No library changes.
 **Validation:** static and mixed configurations, 51 passed, 0 failed, three runs in a row. Red checks: removing
 `data-enhance-nav="false"` from the SVG fails exactly that row (Enhanced instead of FullPageLoad); removing
 `data-permanent` fails `ElementsWithDataPermanentAttribute_HavePreservedContent` (after the fix above).
+
+### Part 2: streaming, sections with streaming, rendering, multibyte names, resource collection
+
+**Migrated** (static unless noted):
+- `StreamingRenderingTest` (rest): `CanAddScriptElementsDynamically` (2 rows, with and without DOM preservation through
+  `[BlazorStartOption]` instead of the legacy session-storage suppression), `HandlesOverlappingStreamingBatches`,
+  `CanStreamDirectlyIntoSectionContentConnectedToNonStreamingOutlet`, `WorksWithVeryBriefStreamingDelays` → the existing
+  `StreamingRenderingTest`. `CanPerformEnhancedNavigation_AfterStreamingUpdate_WithInteractiveComponentInLayout` → the
+  existing `StreamingWithInteractivityTest` (mixed render modes). The class's earlier migrations cover the rest.
+- `SectionsWithStreamingRenderingTest` (1) → new class, items held by item locks instead of the legacy static channel.
+- `RenderingTest`: `CanRenderLargeComponentsWithServerRenderMode` (mixed; now also checks that the interactive renderer
+  rendered each component, which the legacy test didn't), `CanUseHttpContextRequestAndResponse` (the page lives in the
+  Web App, since the scenarios also run in WebAssembly and WebView), `RendersEndStateOfComponentsOnSSRPage` (asserted on the
+  server-rendered HTML), `PostRequestRendersEndStateOfComponentsOnSSRPage`.
+- `MultibyteComponentTypeNameTest` (2 rows, mixed).
+- `ResourceCollectionTest`: `StaticRendering_CanUseFingerprintedResources` and `..._InteractiveModes` (2 rows, mixed),
+  against the Web App's own CSS bundle and an `Index.mjs` in its `wwwroot`.
+
+**Skipped:**
+- `RenderingTest.RenderBatchQueuedAfterRedirectionIsNotProcessed` (6 rows): HTTP-level; its `AsyncComponent` schedules a
+  render after `Task.Delay(0|1)` and the rows rely on that timing. Deterministic design (not built): the component waits
+  on a server lock instead, the test releases it after the 302/200 arrives, the component logs before calling
+  `StateHasChanged`, and the test waits for that log entry (`ServerLog.WaitForEntryAsync`) as the fence before
+  `ServerLog.AssertNoUnexpectedErrorsAsync()`. Moderate; follow-up.
+- `ErrorHandlingTest.RendersExceptionFromComponent`: needs an app variant with `UseExceptionHandler` (an
+  `[AppConfiguration]` switch in the Web App would do), and its claim is an absence ("doesn't become interactive after
+  `Blazor.start`") that the legacy test checks with `Task.Delay(3000)`. No positive fence found: `Blazor.start()` resolving
+  isn't causally after a circuit would activate the component. Proposal: a library wait for "Blazor has nothing left to
+  activate" (the readiness script knows pending descriptors), which would be the fence.
+- `ResourceCollectionTest.StaticRendering_ImportsFingerprintedAutoPauseInitializer`: needs the auto-pause package; with G14.
+
+**Library API friction:**
+- HTTP-level tests use `Page.APIRequest`, which carries the routing and test-session headers, so server locks work for
+  them. But it buffers the whole response, so a test can't control how fast it reads (the legacy overlapping-batches test
+  throttled reads). Proposal: `App.CreateHttpClient()` (an `HttpClient` routed to the app with the test's session), for
+  streaming reads and backpressure. Gap D14 in the pilot's gap analysis.
+- Pages that stream don't fire `load` until the response ends, so tests navigate with `WaitUntil = Commit` and wait for
+  a lock (5 more places). The pilot already proposed a helper; this adds evidence.
+
+**Infrastructure changes:** scenarios under `Streaming/`, `Rendering/`, `ResourceCollection/`; a page in the Web App
+(`Components/Pages/AccessHttpContext.razor`), which its router renders from the endpoint even though it isn't in the
+router's assembly; `wwwroot/Index.mjs` in the Web App.
+
+**Determinism:** legacy `Task.Delay(250|1000|200)` in the streaming pages and the static channel → the end or item
+locks; `CanStreamDirectlyIntoSectionContent...` now also checks the content before the stream continues.
+
+**Validation:** static and mixed, all new tests pass. Red check: making the section content non-streaming fails
+`StreamingRenderingForSectionOutletContentIsDeterminedByMatchingSectionContent`.

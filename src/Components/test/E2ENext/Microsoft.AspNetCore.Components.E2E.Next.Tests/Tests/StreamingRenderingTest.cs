@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Globalization;
+using System.Linq;
 using System.Text.RegularExpressions;
 using BlazorE2E.Scenarios.Streaming;
 using Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
@@ -167,6 +169,104 @@ public partial class StreamingRenderingTest : ScenarioTest
         await Page.GoBackAsync();
         await Expect(Heading).ToHaveTextAsync("Streaming");
         StringAssert.EndsWith(Page.Url, "/streaming");
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    [BlazorStartOption("ssr.disableDomPreservation", FromParameter = nameof(disableDomPreservation))]
+    public async Task CanAddScriptElementsDynamically(bool disableDomPreservation)
+    {
+        // Legacy: with and without enhanced navigation, which the 'ssr.disableDomPreservation' start option turns off.
+        await Page.GotoAsync("streaming/scripts", new() { WaitUntil = WaitUntilState.Commit });
+        await GetServerLock(LockedStreamingControl.End).WaitUntilReachedAsync();
+        await Expect(Page.Locator("#dynamic-p-before")).ToHaveCountAsync(0);
+
+        await GetServerLock(LockedStreamingControl.End).ReleaseAsync();
+
+        await Expect(Page.Locator("#dynamic-script-output-src")).ToHaveTextAsync("This was set by JS via src");
+        await Expect(Page.Locator("#dynamic-script-output-inline")).ToHaveTextAsync("This was set by JS via inline script asynchronously (special chars: ' \" </script>)");
+        await Expect(Page.Locator("#dynamic-p-before")).ToHaveCountAsync(1);
+        await Expect(Page.Locator("#dynamic-p-between")).ToHaveCountAsync(1);
+        await Expect(Page.Locator("#dynamic-p-after")).ToHaveCountAsync(1);
+    }
+
+    [TestMethod]
+    public async Task HandlesOverlappingStreamingBatches()
+    {
+        // The page renders a large initial batch, then waits for the test to continue, so the second render can happen
+        // while the first is still being flushed. Like the legacy test, which throttled its reads instead, this makes the
+        // overlap likely rather than certain (#50198); the response is checked either way.
+        const int itemCount = 100000;
+        var responseTask = Page.APIRequest.GetAsync($"streaming/overlapping?count={itemCount}");
+        await GetServerLock(LockedStreamingControl.End).WaitUntilReachedAsync();
+        await GetServerLock(LockedStreamingControl.End).ReleaseAsync();
+        var response = (await (await responseTask).TextAsync()).Replace("&#xD;", "", StringComparison.Ordinal);
+
+        // The initial synchronous output
+        Assert.AreEqual(ExpectedContent("Initial"), ExtractContent(response, "<div id=\"content-to-verify\">", "</div>"));
+
+        // Exactly one <blazor-ssr> block with the expected content
+        Assert.AreEqual(1, response.Split("<blazor-ssr>").Length - 1);
+        var streamingBlock = ExtractContent(response, "<blazor-ssr>", "</blazor-ssr>");
+        Assert.AreEqual(ExpectedContent("Modified"), ExtractContent(streamingBlock, "<div id=\"content-to-verify\">", "</div>"));
+
+        static string ExtractContent(string html, string startMarker, string endMarker)
+        {
+            var startPos = html.IndexOf(startMarker, StringComparison.Ordinal);
+            Assert.IsTrue(startPos > 0);
+            var endPos = html.IndexOf(endMarker, startPos, StringComparison.Ordinal);
+            var content = html.Substring(startPos + startMarker.Length, endPos - startPos - startMarker.Length);
+            Assert.IsTrue(content.Length > 0);
+            return content;
+        }
+
+        static string ExpectedContent(string message)
+            => string.Concat(Enumerable.Range(0, itemCount).Select(i => $"<span>{i}: {message}</span>&#xA;"));
+    }
+
+    [TestMethod]
+    public async Task CanStreamDirectlyIntoSectionContentConnectedToNonStreamingOutlet()
+    {
+        await Page.GotoAsync("streaming/with-sections", new() { WaitUntil = WaitUntilState.Commit });
+        await GetServerLock(LockedStreamingControl.End).WaitUntilReachedAsync();
+        await Expect(Page.Locator("#streaming-message")).ToHaveTextAsync("Starting...");
+
+        await GetServerLock(LockedStreamingControl.End).ReleaseAsync();
+
+        await Expect(Page.Locator("#streaming-message")).ToHaveTextAsync("This is some streaming content");
+    }
+
+    [TestMethod]
+    public async Task WorksWithVeryBriefStreamingDelays()
+    {
+        // First check it works in the browser: the page keeps the same document, and shows the new load count.
+        await NavigateToScenarioAsync("streaming/brief");
+        var header = await Page.Locator("#brief-streaming").ElementHandleAsync();
+        for (var i = 1; i < 20; i++)
+        {
+            var initialLoadCount = await GetLoadCountAsync();
+            var navigation = await Page.RunAndWaitForBlazorNavigationAsync(
+                () => Page.GetByRole(AriaRole.Link, new() { Name = "Load this page" }).ClickAsync());
+
+            Assert.AreEqual(BlazorNavigationKind.Enhanced, navigation.Kind);
+            Assert.AreEqual("Brief streaming", await header.TextContentAsync());
+            Assert.IsTrue(await header.EvaluateAsync<bool>("header => header.isConnected"));
+            Assert.IsTrue(await GetLoadCountAsync() > initialLoadCount);
+        }
+
+        // That's not enough to be sure it was really correct, since it might work in the browser even if the SSR framing
+        // is emitted in the wrong place depending on exactly where it was emitted. To be sure, also validate the HTML
+        // response directly.
+        for (var i = 0; i < 100; i++)
+        {
+            var response = await Page.APIRequest.GetAsync(
+                "streaming/brief",
+                new() { Headers = new Dictionary<string, string> { ["accept"] = "text/html; blazor-enhanced-nav=on" } });
+            StringAssert.Matches(await response.TextAsync(), new Regex(@"</html>(<!--Blazor-Configuration:[^>]*-->)?<!--[0-9a-f\-]{36}--><blazor-ssr>"));
+        }
+
+        async Task<int> GetLoadCountAsync() => int.Parse(await Page.Locator("#load-count").TextContentAsync() ?? "", CultureInfo.InvariantCulture);
     }
 
     // Opens the page that streams the items, which waits for its first item, or its end if it has none.

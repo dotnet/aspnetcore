@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
+using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.AspNetCore.Components.Testing.Playwright;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -42,5 +43,28 @@ public partial class StreamingWithInteractivityTest : ScenarioTest
         await Expect(Page.Locator("#is-interactive-0")).ToHaveTextAsync("True");
         await Page.Locator("#increment-0").ClickAsync();
         await Expect(Page.Locator("#count-0")).ToHaveTextAsync("1");
+    }
+
+    // https://github.com/dotnet/aspnetcore/issues/52126. The end of the test fails it if the browser logged an error, such
+    // as the DOMException of that issue.
+    [TestMethod]
+    public async Task CanPerformEnhancedNavigation_AfterStreamingUpdate_WithInteractiveComponentInLayout()
+    {
+        await Page.GotoAsync("streaming/interactive-in-layout", new() { WaitUntil = WaitUntilState.Commit });
+        await GetServerLock(LockedStreamingControl.End).WaitUntilReachedAsync();
+        await GetServerLock(LockedStreamingControl.End).ReleaseAsync();
+        await Expect(Page.Locator("#done-streaming")).ToBeVisibleAsync();
+        await Page.WaitForBlazorReadyAsync();
+        await Expect(Page.Locator("#is-interactive-counter")).ToHaveTextAsync("True");
+        await Page.Locator("#increment-counter").ClickAsync();
+        await Expect(Page.Locator("#count-counter")).ToHaveTextAsync("1");
+
+        var navigation = await Page.RunAndWaitForBlazorNavigationAsync(
+            () => Page.GetByRole(AriaRole.Link, new() { Name = "Non-streaming" }).ClickAsync());
+        Assert.AreEqual(BlazorNavigationKind.Enhanced, navigation.Kind);
+        await Expect(Page.Locator("#non-streamed-content")).ToBeVisibleAsync();
+
+        await Page.Locator("#increment-counter").ClickAsync();
+        await Expect(Page.Locator("#count-counter")).ToHaveTextAsync("2");
     }
 }

@@ -1,0 +1,17 @@
+<p>Interactive: <span id="is-interactive-counter">@isInteractive</span></p>
+<p>Count: <span id="count-counter">@count</span></p>
+<button id="increment-counter" @onclick="() => count++">Increment</button>
+
+@code {
+    private int count;
+    private bool isInteractive;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            isInteractive = true;
+            StateHasChanged();
+        }
+    }
+}
