@@ -343,7 +343,7 @@ const messages = JSON.parse(JSON.parse(
   compiledSafeOutputs.match(/GH_AW_SAFE_OUTPUT_MESSAGES: ("[^\r\n]+")/)?.[1]));
 assert.equal(handlerConfig.submit_pull_request_review.footer, 'always');
 assert.equal(messages.footer,
-  "Help us improve these reviews: react to each inline finding with 👍 if it was helpful or 👎 if it wasn't. If a finding is wrong, reply with a clear explanation of why and what the review missed.");
+  "React to each inline finding with 👍 if it was helpful or 👎 if it wasn't. If you give a 👎, please reply with what the review got wrong or missed so we can improve future reviews.");
 assert.equal(handlerConfig.add_comment.footer, false);
 
 console.log(`Validated ${cases.length} publication preflight cases against source and compiled lock.`);
