@@ -1612,8 +1612,8 @@ Done in the main session.
   `ContentSecurityFrameAncestorsPolicy`, `ConfigureWebSocketAcceptContext`) and start Blazor with function-valued
   options (`configureSignalR`, a WebSocket that throws). The suite has no per-test hook for endpoint options (they
   aren't services) or for function-valued start options. Proposals below.
-- The `HybridCacheServerResumeTests` variant (4 cases): needs `AddHybridCache` (a package reference) as a service
-  override; small follow-up.
+- ~~The `HybridCacheServerResumeTests` variant~~: done in G15, once the Web App referenced HybridCache: a
+  `useHybridCache` data row of `ServerResumeTests` with `[HybridCacheStore]` (4 cases, passing).
 
 **Framework findings:**
 - **Secondary `ObjectDisposedException` after a sync `SetParametersAsync` exception** (deterministic, every Server
@@ -1682,3 +1682,58 @@ Done in the main session.
 
 **Validation:** the G14 classes in the 8 circuit configurations: 276 passed, 8 failed (the `setparameters-sync-throw`
 row, once per configuration), 60 skipped (conditions); auto-pause classes in 5 configurations: 17 passed.
+
+## G15: Session, TempData, CacheView
+
+Done in the main session. All 41 methods migrated (57 cases); one fails on a framework bug.
+
+**Migrated** (`[RequiresStaticRendering]` unless noted; pages copied into the Web App's `Components/Pages/{TempData,
+Session,StreamingSession,CacheView}` with `[ExcludeFromInteractiveRouting]`, since they use `HttpContext`-based
+features):
+- `TempDataCookieTest` (11) + `TempDataSessionStorageTest` (10) → `TempDataTest` (10 methods × provider data row,
+  `[SessionTempData(FromParameter = "useSession")]`) and `TempDataStreamingTest` (1). The session rows check the
+  cookies after each test, as the Selenium class did in `DisposeAsync`.
+- `SupplyParameterFromSessionAttributeTest` (4).
+- `SupplyParameterFromInteractiveTest` (2): `[RequiresInteractivity]`+`[RequiresServerSideRendering]`. The Selenium test
+  checked "(empty)" with an empty session, which passes whether or not the attribute works. The port first stores a
+  value, sees it in the prerendered HTML (`assertServerRenderedOutput`), and then checks that the interactive render
+  doesn't get it.
+- `StreamingSessionPersistenceTest` (4): the pages wait on the streaming end lock instead of `Task.Delay(100)`, so the
+  writes deterministically come after the response has started.
+- `CacheViewTestBase` (10, as `CacheViewMemoryCacheTest` and `CacheViewHybridCacheTest`) → `CacheViewTest` (10 ×
+  store data row, `[HybridCacheStore(FromParameter = "useHybridCache")]`). HEAD requests use Playwright's
+  `Page.APIRequest.HeadAsync` (the context's base URL and cookies), not an `HttpClient`.
+
+**Framework findings:**
+- **A streaming page that subscribes to the session after the response starts makes the request fail** (deterministic):
+  on the first request, `SessionEstablishmentHelper` logs the intended warning ("Session state was not persisted ...
+  the response has already started"), but `SessionCascadingValueSupplier.PersistAllValues()` then still calls
+  `ISession.Set`, which throws "The session cannot be established after the response has started". The exception is
+  unhandled, Kestrel resets the connection, and the browser loses the end of the response (`ERR_CONNECTION_RESET`;
+  in one run the last chunk had arrived, in another it hadn't). The Selenium test read only the next page, so it
+  passed. `StreamingSessionPersistenceTest.StreamingSSR_DeferredChildSubscription_DoesNotPersistSession_OnFirstRequest`
+  stays failing. Related but closed: #69135.
+- **[SupplyParameterFromSession]/[SupplyParameterFromTempData] differ by render mode when interactive**: with Server,
+  the server's supplier sets the property to `null` (overwriting its initializer); with WebAssembly, nothing supplies
+  it, so it keeps its initial value. The test accepts both ("not supplied"); minor, worth a look.
+
+**Library API friction:**
+- **One service override per app, last one wins silently.** `ServerStartOptions.ConfigureServices` stores a single
+  method; a method attribute's override replaced by `ConfigureAppAsync`'s (or the class's by the method's) drops the
+  other without an error. The suite hit it twice (the session TempData rows lost their provider; the streaming lock
+  replaced the session provider). The "App options:" output line showed it, once looked for. Workaround: one combined
+  static method per class. **Proposal:** make service overrides a list applied in order (assembly → class → method →
+  `ConfigureAppAsync`), keyed by the list for app sharing; or at least throw when one level replaces another's
+  override. Recommendation: the list; it matches `ConfigureTestServices` in WebApplicationFactory, which composes.
+- **Custom `TestOptionAttribute`s work well**: `[SessionTempData]` and `[HybridCacheStore]` are 20 lines each with
+  `FromParameter` support through the protected `GetValue`. A generic `[ServiceOverride(typeof(T), nameof(T.Method),
+  FromParameter = ...)]` in the library would cover both.
+- `Page.APIRequest` covers non-browser HTTP (HEAD, headers) with the context's cookies; no `App.CreateHttpClient` needed
+  for these tests (compare the G8 proposal, which was about streaming responses).
+
+**Infrastructure changes:** the Web App adds the session (`AddDistributedMemoryCache`, `AddSession`, `UseSession`) for
+every test (no cookie unless a page uses it) and references `Microsoft.Extensions.Caching.Hybrid` for the HybridCache
+rows (also used by G14's resume tests).
+
+**Validation:** the G15 classes in all 19 configurations: 64 passed, 1 failed (the bug above), 904 skipped (conditions;
+these are static-rendering tests).

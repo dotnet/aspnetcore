@@ -1,0 +1,17 @@
+@page "/session/interactive"
+
+@* SupplyParameterFromSession and SupplyParameterFromTempData only supply values during static server-side rendering,
+   including prerendering. *@
+
+<h3>SupplyParameterFromSessionInteractive</h3>
+
+<p id="session-value">@SessionValue</p>
+<p id="tempdata-value">@TempDataValue</p>
+
+@code {
+    [SupplyParameterFromSession(Name = "Email")]
+    public string SessionValue { get; set; } = "(empty)";
+
+    [SupplyParameterFromTempData(Name = "SupplyParameterFromTempDataValue")]
+    public string TempDataValue { get; set; } = "(empty)";
+}

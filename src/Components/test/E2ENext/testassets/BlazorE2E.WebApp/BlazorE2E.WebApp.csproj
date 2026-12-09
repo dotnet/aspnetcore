@@ -19,6 +19,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Tests store CacheView entries and persisted circuits in HybridCache with a service override. -->
+    <PackageReference Include="Microsoft.Extensions.Caching.Hybrid" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Include="..\Shared\AppOptionsEndpoints.cs" Link="Shared\AppOptionsEndpoints.cs" />
   </ItemGroup>
 
