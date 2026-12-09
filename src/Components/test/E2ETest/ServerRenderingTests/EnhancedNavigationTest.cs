@@ -73,7 +73,7 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
 
         Browser.Exists(By.Id("destination-button")).Click();
         Browser.Equal("Destination handler not invoked | Clicked", () => Browser.Exists(By.Id("close-handler-result")).Text);
-        Browser.Equal("source", () => (string)javascript.ExecuteScript("return window.dialogCloseHandler;"));
+        Browser.Equal("source", () => (string)javascript.ExecuteScript("return document.body.dataset.dialogCloseHandler;"));
     }
 
     [Fact]

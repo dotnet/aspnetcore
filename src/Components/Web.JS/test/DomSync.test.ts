@@ -706,7 +706,7 @@ describe('DomSync', () => {
     const close = jest.fn();
     oldDialog.close = close;
 
-    synchronizeDomContent(destination, newContent, { preserveModalState: false });
+    synchronizeDomContent(destination, newContent, { closeReplacedModalDialogs: true });
 
     expect(close).not.toHaveBeenCalled();
     expect(toNodeArray(destination)).toHaveLength(0);

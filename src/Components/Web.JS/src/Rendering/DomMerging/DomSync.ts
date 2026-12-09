@@ -19,6 +19,7 @@ export interface DescriptorHandler {
 export interface DomSyncOptions {
   preserveModalState?: boolean;
   preserveExisting?: boolean;
+  closeReplacedModalDialogs?: boolean;
 }
 
 export function attachComponentDescriptorHandler(handler: DescriptorHandler) {
@@ -121,6 +122,7 @@ function synchronizeDomContentCore(destination: CommentBoundedRange | Node, newC
   if (editScript.edits) {
     const edits = editScript.edits;
     const editsLength = edits.length;
+    let insertedDialogIds: Set<string> | undefined;
 
     for (let editIndex = 0; editIndex < editsLength; editIndex++) {
       const operation = edits[editIndex];
@@ -140,14 +142,19 @@ function synchronizeDomContentCore(destination: CommentBoundedRange | Node, newC
         case Operation.Delete: {
           const nodeToRemove = destinationWalker.current;
           destinationWalker.advance();
-          const hasDialogReplacement = nodeToRemove instanceof HTMLDialogElement
-            && hasDialogWithId(newNodesForDiff, nodeToRemove.id);
-          treatAsDeletion(nodeToRemove, destinationParent, options, hasDialogReplacement);
+          const hasDialogReplacement = options.closeReplacedModalDialogs === true
+            && nodeToRemove instanceof HTMLDialogElement
+            && (insertedDialogIds?.has(nodeToRemove.id) || hasDialogWithId(newNodesForDiff, nodeToRemove.id));
+          treatAsDeletion(nodeToRemove, destinationParent, hasDialogReplacement);
           break;
         }
         case Operation.Insert: {
           const nodeToInsert = sourceWalker.current;
           sourceWalker.advance();
+          if (options.closeReplacedModalDialogs && nodeToInsert instanceof HTMLDialogElement) {
+            // Inserting moves the dialog out of the incoming DOM before a later deletion can look it up.
+            (insertedDialogIds ??= new Set()).add(nodeToInsert.id);
+          }
           treatAsInsertion(nodeToInsert, destinationWalker.current, destinationParent);
           break;
         }
@@ -238,8 +245,8 @@ function treatAsSubstitution(destination: Node, source: Node) {
   }
 }
 
-function treatAsDeletion(nodeToDelete: Node, parentNode: Node, options: DomSyncOptions, hasDialogReplacement: boolean) {
-  if (!options.preserveModalState && hasDialogReplacement && nodeToDelete instanceof HTMLDialogElement && nodeToDelete.matches(':modal')) {
+function treatAsDeletion(nodeToDelete: Node, parentNode: Node, hasDialogReplacement: boolean) {
+  if (hasDialogReplacement && nodeToDelete instanceof HTMLDialogElement && nodeToDelete.matches(':modal')) {
     // Complete the source page's native modal lifecycle before removing the dialog.
     nodeToDelete.close();
   }
