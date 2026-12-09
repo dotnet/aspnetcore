@@ -8,6 +8,7 @@ using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Components.Reflection;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Http;
@@ -256,8 +257,7 @@ internal class SSRRenderModeBoundary : IComponent
                 }
 
                 if (!capture.HasCapturedFrames &&
-                    _componentType.GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.IgnoreCase) is { } property &&
-                    Attribute.IsDefined(property, typeof(SerializationExecutionPolicyAttribute), inherit: true))
+                    HasSerializationExecutionPolicy(name))
                 {
                     capture.CaptureForSerialization();
                 }
@@ -274,6 +274,21 @@ internal class SSRRenderModeBoundary : IComponent
         }
 
         return ParameterView.FromDictionary(dict);
+    }
+
+    private bool HasSerializationExecutionPolicy(string name)
+    {
+        foreach (var property in MemberAssignment.GetPropertiesIncludingInherited(_componentType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase) &&
+                MemberAssignment.AcceptsDirectParameters(property.GetCustomAttribute<ParameterAttribute>(),
+                    property.GetCustomAttributes<CascadingParameterAttributeBase>().LastOrDefault()))
+            {
+                return Attribute.IsDefined(property, typeof(SerializationExecutionPolicyAttribute), inherit: true);
+            }
+        }
+
+        return false;
     }
 
     private ComponentMarkerKey GenerateMarkerKey(int sequence, object? componentKey)

@@ -75,11 +75,11 @@
 
 @if (Test == 8)
 {
-    <TestContentPackage.ConditionalRenderFragment @rendermode="renderMode">
-        <TestContentPackage.RenderFragmentChild IdSuffix="conditional-inner">
+    RenderFragment content =
+        @<TestContentPackage.RenderFragmentChild IdSuffix="conditional-inner">
             <p id="conditional-fragment-content">Conditional child content</p>
-        </TestContentPackage.RenderFragmentChild>
-    </TestContentPackage.ConditionalRenderFragment>
+        </TestContentPackage.RenderFragmentChild>;
+    @(RenderHiddenPropertyScenario(renderMode, content))
 }
 
 @if (Test == 9)
@@ -90,6 +90,14 @@
 }
 
 @code {
+    private static RenderFragment RenderHiddenPropertyScenario(IComponentRenderMode renderMode, RenderFragment content) => builder =>
+    {
+        builder.OpenComponent<TestContentPackage.ConditionalRenderFragmentWithHiddenProperty>(0);
+        builder.AddComponentParameter(1, nameof(TestContentPackage.ConditionalRenderFragment.ChildContent), content);
+        builder.AddComponentRenderMode(renderMode);
+        builder.CloseComponent();
+    };
+
     [Parameter, SupplyParameterFromQuery(Name = "test")]
     public int Test { get; set; }
 

@@ -12,3 +12,8 @@ public abstract class ConditionalRenderFragmentBase : ComponentBase
     [Parameter, SerializationExecutionPolicy]
     public virtual RenderFragment? ChildContent { get; set; }
 }
+
+public sealed class ConditionalRenderFragmentWithHiddenProperty : ConditionalRenderFragment
+{
+    public new string? ChildContent { get; set; }
+}
