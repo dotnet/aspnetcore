@@ -21,7 +21,8 @@ public sealed class TestRoot
         context.WriteLine($"Running Components E2E tests with test configuration '{Configuration}'.");
 
         // Assertions wait for what the app does after an action, such as an interactive render, which can take longer
-        // than Playwright's default of 5 seconds on a busy machine. The legacy suite's assertions waited 15 seconds.
+        // than Playwright's default of 5 seconds on a busy machine. 15 seconds is the default of Components.Testing's waits,
+        // and what the legacy suite's assertions waited.
         Assertions.SetDefaultExpectTimeout(15_000);
     }
 }

@@ -28,8 +28,6 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// </example>
 public sealed partial class CircuitDisconnection : IAsyncDisposable
 {
-    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
-
     private readonly IPage _page;
     private readonly ResourceLock _reconnection;
 
@@ -41,7 +39,7 @@ public sealed partial class CircuitDisconnection : IAsyncDisposable
 
     internal static async Task<CircuitDisconnection> CreateAsync(IPage page, TimeSpan? timeout)
     {
-        var actualTimeout = timeout ?? DefaultTimeout;
+        var actualTimeout = timeout ?? WaitTimeouts.Default;
         var reconnection = await ResourceLock.CreateAsync(page, NegotiationPattern()).ConfigureAwait(false);
         try
         {
@@ -65,7 +63,7 @@ public sealed partial class CircuitDisconnection : IAsyncDisposable
 
             try
             {
-                await reconnection.WaitForRequestAsync().WaitAsync(actualTimeout).ConfigureAwait(false);
+                await reconnection.WaitForRequestAsync(actualTimeout).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {
@@ -87,7 +85,7 @@ public sealed partial class CircuitDisconnection : IAsyncDisposable
     /// Lets the page reconnect, and waits until it's ready for interaction again (see
     /// <see cref="BlazorReadinessExtensions.WaitForBlazorReadyAsync(IPage, TimeSpan?)"/>).
     /// </summary>
-    /// <param name="timeout">How long to wait for the page to be ready. The default is 30 seconds.</param>
+    /// <param name="timeout">How long to wait for the page to be ready. The default is 15 seconds.</param>
     /// <exception cref="TimeoutException">The page isn't ready in time.</exception>
     public async Task ReconnectAsync(TimeSpan? timeout = null)
     {

@@ -15,7 +15,7 @@ public static class BlazorCircuitExtensions
     /// it calls <see cref="CircuitDisconnection.ReconnectAsync(TimeSpan?)"/>.
     /// </summary>
     /// <param name="page">A page with an active circuit, which renders Server components interactively.</param>
-    /// <param name="timeout">How long to wait for Blazor to try to reconnect. The default is 30 seconds.</param>
+    /// <param name="timeout">How long to wait for Blazor to try to reconnect. The default is 15 seconds.</param>
     /// <returns>The disconnection.</returns>
     /// <exception cref="TimeoutException">Blazor didn't try to reconnect in time.</exception>
     /// <exception cref="InvalidOperationException">The page hasn't started a circuit.</exception>

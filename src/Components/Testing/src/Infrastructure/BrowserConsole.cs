@@ -44,8 +44,6 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// </example>
 public sealed class BrowserConsole
 {
-    internal static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(5);
-
     private static readonly TimeSpan s_flushTimeout = TimeSpan.FromSeconds(30);
     private const int MaxMessagesInExceptions = 20;
 
@@ -111,7 +109,7 @@ public sealed class BrowserConsole
     /// since the console was last cleared.
     /// </summary>
     /// <param name="text">The text to find in the message.</param>
-    /// <param name="timeout">How long to wait. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
     /// <returns>The message.</returns>
     public Task<BrowserConsoleMessage> WaitForMessageAsync(string text, TimeSpan? timeout = null)
     {
@@ -124,7 +122,7 @@ public sealed class BrowserConsole
     /// since the console was last cleared.
     /// </summary>
     /// <param name="text">The pattern for the message.</param>
-    /// <param name="timeout">How long to wait. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
     /// <returns>The message.</returns>
     public Task<BrowserConsoleMessage> WaitForMessageAsync(Regex text, TimeSpan? timeout = null)
     {
@@ -137,7 +135,7 @@ public sealed class BrowserConsole
     /// or returns the first such message since the console was last cleared.
     /// </summary>
     /// <param name="predicate">The condition for the message.</param>
-    /// <param name="timeout">How long to wait. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
     /// <returns>The message.</returns>
     public Task<BrowserConsoleMessage> WaitForMessageAsync(Func<BrowserConsoleMessage, bool> predicate, TimeSpan? timeout = null)
     {
@@ -154,7 +152,7 @@ public sealed class BrowserConsole
     /// before (see <see cref="AllowErrors(string)"/>).
     /// </remarks>
     /// <param name="text">The text to find in the error.</param>
-    /// <param name="timeout">How long to wait. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
     /// <returns>The error.</returns>
     public Task<BrowserConsoleMessage> WaitForErrorAsync(string text, TimeSpan? timeout = null)
     {
@@ -174,7 +172,7 @@ public sealed class BrowserConsole
     /// before (see <see cref="AllowErrors(Regex)"/>).
     /// </remarks>
     /// <param name="text">The pattern for the error.</param>
-    /// <param name="timeout">How long to wait. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
     /// <returns>The error.</returns>
     public Task<BrowserConsoleMessage> WaitForErrorAsync(Regex text, TimeSpan? timeout = null)
     {
@@ -195,7 +193,7 @@ public sealed class BrowserConsole
     /// </remarks>
     /// <param name="action">The action that makes the page log the message.</param>
     /// <param name="text">The text to find in the message.</param>
-    /// <param name="timeout">How long to wait after the action. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 15 seconds.</param>
     /// <returns>The message.</returns>
     public Task<BrowserConsoleMessage> RunAndWaitForMessageAsync(Func<Task> action, string text, TimeSpan? timeout = null)
     {
@@ -212,7 +210,7 @@ public sealed class BrowserConsole
     /// </remarks>
     /// <param name="action">The action that makes the page log the message.</param>
     /// <param name="text">The pattern for the message.</param>
-    /// <param name="timeout">How long to wait after the action. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 15 seconds.</param>
     /// <returns>The message.</returns>
     public Task<BrowserConsoleMessage> RunAndWaitForMessageAsync(Func<Task> action, Regex text, TimeSpan? timeout = null)
     {
@@ -229,7 +227,7 @@ public sealed class BrowserConsole
     /// </remarks>
     /// <param name="action">The action that makes the page log the message.</param>
     /// <param name="predicate">The condition for the message.</param>
-    /// <param name="timeout">How long to wait after the action. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 15 seconds.</param>
     /// <returns>The message.</returns>
     public Task<BrowserConsoleMessage> RunAndWaitForMessageAsync(Func<Task> action, Func<BrowserConsoleMessage, bool> predicate, TimeSpan? timeout = null)
     {
@@ -247,7 +245,7 @@ public sealed class BrowserConsole
     /// </remarks>
     /// <param name="action">The action that makes the page log the error.</param>
     /// <param name="text">The text to find in the error.</param>
-    /// <param name="timeout">How long to wait after the action. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 15 seconds.</param>
     /// <returns>The error.</returns>
     public Task<BrowserConsoleMessage> RunAndWaitForErrorAsync(Func<Task> action, string text, TimeSpan? timeout = null)
     {
@@ -269,7 +267,7 @@ public sealed class BrowserConsole
     /// </remarks>
     /// <param name="action">The action that makes the page log the error.</param>
     /// <param name="text">The pattern for the error.</param>
-    /// <param name="timeout">How long to wait after the action. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 15 seconds.</param>
     /// <returns>The error.</returns>
     public Task<BrowserConsoleMessage> RunAndWaitForErrorAsync(Func<Task> action, Regex text, TimeSpan? timeout = null)
     {
@@ -457,7 +455,7 @@ public sealed class BrowserConsole
             _waiters.Add(waiter);
         }
 
-        var actualTimeout = timeout ?? DefaultTimeout;
+        var actualTimeout = timeout ?? WaitTimeouts.Default;
         try
         {
             return await waiter.Task.WaitAsync(actualTimeout).ConfigureAwait(false);

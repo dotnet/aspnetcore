@@ -50,11 +50,11 @@ public sealed class ServerLock : IAsyncDisposable
     /// <summary>
     /// Waits until the app's code reaches the lock, which it then waits on until the test releases it.
     /// </summary>
-    /// <param name="timeout">How long to wait. The default is 30 seconds.</param>
+    /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
     /// <exception cref="TimeoutException">The app's code didn't reach the lock in time.</exception>
     public async Task WaitUntilReachedAsync(TimeSpan? timeout = null)
     {
-        var actualTimeout = timeout ?? TimeSpan.FromSeconds(30);
+        var actualTimeout = timeout ?? WaitTimeouts.Default;
         if (!await _server.WaitUntilLockReachedAsync(_key, actualTimeout).ConfigureAwait(false))
         {
             throw new TimeoutException(

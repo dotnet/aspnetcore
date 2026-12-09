@@ -52,8 +52,7 @@ public abstract partial class ScenarioTest : PageTest<BlazorE2E.WebApp.AppRender
 
     /// <summary>
     /// Waits until the <c>RenderModeCounter</c> with the ID suffix <paramref name="idSuffix"/> renders interactively:
-    /// Blazor handles the clicks of its button, and the counter shows that it's interactive. The wait has the readiness
-    /// timeout, which covers downloading the WebAssembly runtime.
+    /// Blazor handles the clicks of its button, and the counter shows that it's interactive.
     /// </summary>
     protected async Task WaitForInteractiveCounterAsync(string idSuffix)
     {

@@ -42,8 +42,6 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// </example>
 public static class BlazorReadinessExtensions
 {
-    // Covers downloading the WebAssembly runtime, like Playwright's default timeout for navigations.
-    internal static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
 
     private const int MaxConsoleErrorsInExceptions = 5;
 
@@ -615,7 +613,7 @@ public static class BlazorReadinessExtensions
     /// instead, so that the wait doesn't finish on the page before the navigation.
     /// </remarks>
     /// <param name="page">The page.</param>
-    /// <param name="timeout">How long to wait. The default is 30 seconds.</param>
+    /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
     /// <exception cref="TimeoutException">The page isn't ready in time. The message lists what Blazor still has to do.</exception>
     /// <exception cref="InvalidOperationException">
     /// The page is a standalone WebAssembly or WebView app, which started before the methods could observe it.
@@ -625,7 +623,7 @@ public static class BlazorReadinessExtensions
         ArgumentNullException.ThrowIfNull(page);
 
         await InstallAsync(page.Context).ConfigureAwait(false);
-        var actualTimeout = timeout ?? DefaultTimeout;
+        var actualTimeout = timeout ?? WaitTimeouts.Default;
         var result = await EvaluateUntilDoneAsync(
             remaining => page.EvaluateAsync<JsonElement>(
                 $"timeoutMs => {HelperScript}.waitUntilReady(timeoutMs)",
@@ -655,7 +653,7 @@ public static class BlazorReadinessExtensions
     /// <param name="page">The page.</param>
     /// <param name="url">The URL to navigate to, relative to the context's base URL or absolute.</param>
     /// <param name="timeout">
-    /// How long to wait for the page to be ready once it has loaded. The default is 30 seconds. The navigation uses the
+    /// How long to wait for the page to be ready once it has loaded. The default is 15 seconds. The navigation uses the
     /// page's navigation timeout.
     /// </param>
     /// <returns>The response of the navigation, as <see cref="IPage.GotoAsync(string, PageGotoOptions?)"/> returns it.</returns>
@@ -694,7 +692,7 @@ public static class BlazorReadinessExtensions
     /// </code>
     /// </example>
     /// <param name="page">The page.</param>
-    /// <param name="timeout">How long to wait. The default is 30 seconds.</param>
+    /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
     /// <exception cref="TimeoutException">Blazor doesn't start in time.</exception>
     /// <exception cref="InvalidOperationException">
     /// The page has no Blazor script, or it's a standalone WebAssembly or WebView app that started before the methods
@@ -705,7 +703,7 @@ public static class BlazorReadinessExtensions
         ArgumentNullException.ThrowIfNull(page);
 
         await InstallAsync(page.Context).ConfigureAwait(false);
-        var actualTimeout = timeout ?? DefaultTimeout;
+        var actualTimeout = timeout ?? WaitTimeouts.Default;
         var result = await EvaluateUntilDoneAsync(
             remaining => page.EvaluateAsync<JsonElement>(
                 $"timeoutMs => {HelperScript}.waitUntilStarted(timeoutMs)",
@@ -735,7 +733,7 @@ public static class BlazorReadinessExtensions
     /// </remarks>
     /// <param name="page">The page.</param>
     /// <param name="action">The action that navigates, such as clicking a link or submitting a form.</param>
-    /// <param name="timeout">How long to wait for the navigation and the page. The default is 30 seconds.</param>
+    /// <param name="timeout">How long to wait for the navigation and the page. The default is 15 seconds.</param>
     /// <returns>The navigation.</returns>
     /// <exception cref="TimeoutException">The action didn't navigate, or the page isn't ready in time.</exception>
     /// <exception cref="InvalidOperationException">
@@ -747,7 +745,7 @@ public static class BlazorReadinessExtensions
         ArgumentNullException.ThrowIfNull(action);
 
         await InstallAsync(page.Context).ConfigureAwait(false);
-        var actualTimeout = timeout ?? DefaultTimeout;
+        var actualTimeout = timeout ?? WaitTimeouts.Default;
         var start = await page.EvaluateAsync<string>($"() => JSON.stringify({HelperScript}.startNavigation())").ConfigureAwait(false);
         await action().ConfigureAwait(false);
 
@@ -798,7 +796,7 @@ public static class BlazorReadinessExtensions
     /// </example>
     /// <param name="page">The page.</param>
     /// <param name="action">The action, such as a click or a key press.</param>
-    /// <param name="timeout">How long to wait after the action. The default is 30 seconds.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 15 seconds.</param>
     /// <returns>The names of the events that Blazor dispatched, such as <c>click</c>.</returns>
     /// <exception cref="TimeoutException">Blazor didn't handle the events in time. The message lists them.</exception>
     /// <exception cref="InvalidOperationException">The action loaded another document.</exception>
@@ -808,7 +806,7 @@ public static class BlazorReadinessExtensions
         ArgumentNullException.ThrowIfNull(action);
 
         await InstallAsync(page.Context).ConfigureAwait(false);
-        var actualTimeout = timeout ?? DefaultTimeout;
+        var actualTimeout = timeout ?? WaitTimeouts.Default;
         var start = await page.EvaluateAsync<string>($"() => JSON.stringify({HelperScript}.startEvents())").ConfigureAwait(false);
         await action().ConfigureAwait(false);
 
@@ -843,14 +841,14 @@ public static class BlazorReadinessExtensions
     /// the circuit reconnects, no element is interactive.
     /// </remarks>
     /// <param name="locator">The locator of one element.</param>
-    /// <param name="timeout">How long to wait. The default is 30 seconds.</param>
+    /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
     /// <exception cref="TimeoutException">The element isn't interactive in time.</exception>
     public static async Task WaitForInteractiveAsync(this ILocator locator, TimeSpan? timeout = null)
     {
         ArgumentNullException.ThrowIfNull(locator);
 
         await InstallAsync(locator.Page.Context).ConfigureAwait(false);
-        var actualTimeout = timeout ?? DefaultTimeout;
+        var actualTimeout = timeout ?? WaitTimeouts.Default;
         var deadline = Stopwatch.GetTimestamp() + (long)(actualTimeout.TotalSeconds * Stopwatch.Frequency);
         while (true)
         {

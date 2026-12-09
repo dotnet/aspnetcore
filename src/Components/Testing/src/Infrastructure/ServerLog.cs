@@ -100,7 +100,7 @@ public sealed class ServerLog
     /// first such entry since the log was last cleared.
     /// </summary>
     /// <param name="text">The text to find.</param>
-    /// <param name="timeout">How long to wait. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
     /// <returns>The entry.</returns>
     public Task<ServerLogEntry> WaitForEntryAsync(string text, TimeSpan? timeout = null)
     {
@@ -113,7 +113,7 @@ public sealed class ServerLog
     /// returns the first such entry since the log was last cleared.
     /// </summary>
     /// <param name="predicate">The condition for the entry.</param>
-    /// <param name="timeout">How long to wait. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
     /// <returns>The entry.</returns>
     public Task<ServerLogEntry> WaitForEntryAsync(Func<ServerLogEntry, bool> predicate, TimeSpan? timeout = null)
     {
@@ -126,7 +126,7 @@ public sealed class ServerLog
     /// <c>CircuitTerminatedGracefully</c>, or returns the first one since the log was last cleared.
     /// </summary>
     /// <param name="eventName">The name of the event (<see cref="EventId.Name"/>).</param>
-    /// <param name="timeout">How long to wait. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
     /// <returns>The entry.</returns>
     public Task<ServerLogEntry> WaitForEventAsync(string eventName, TimeSpan? timeout = null)
     {
@@ -143,7 +143,7 @@ public sealed class ServerLog
     /// before (see <see cref="AllowErrors(string)"/>).
     /// </remarks>
     /// <param name="text">The text to find in the error.</param>
-    /// <param name="timeout">How long to wait. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
     /// <returns>The error.</returns>
     public Task<ServerLogEntry> WaitForErrorAsync(string text, TimeSpan? timeout = null)
     {
@@ -161,7 +161,7 @@ public sealed class ServerLog
     /// </remarks>
     /// <param name="action">The action that makes the app log the entry.</param>
     /// <param name="text">The text to find.</param>
-    /// <param name="timeout">How long to wait after the action. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 15 seconds.</param>
     /// <returns>The entry.</returns>
     public Task<ServerLogEntry> RunAndWaitForEntryAsync(Func<Task> action, string text, TimeSpan? timeout = null)
     {
@@ -178,7 +178,7 @@ public sealed class ServerLog
     /// </remarks>
     /// <param name="action">The action that makes the app log the entry.</param>
     /// <param name="predicate">The condition for the entry.</param>
-    /// <param name="timeout">How long to wait after the action. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 15 seconds.</param>
     /// <returns>The entry.</returns>
     public Task<ServerLogEntry> RunAndWaitForEntryAsync(Func<Task> action, Func<ServerLogEntry, bool> predicate, TimeSpan? timeout = null)
     {
@@ -195,7 +195,7 @@ public sealed class ServerLog
     /// </remarks>
     /// <param name="action">The action that makes the app log the event.</param>
     /// <param name="eventName">The name of the event (<see cref="EventId.Name"/>).</param>
-    /// <param name="timeout">How long to wait after the action. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 15 seconds.</param>
     /// <returns>The entry.</returns>
     public Task<ServerLogEntry> RunAndWaitForEventAsync(Func<Task> action, string eventName, TimeSpan? timeout = null)
     {
@@ -213,7 +213,7 @@ public sealed class ServerLog
     /// </remarks>
     /// <param name="action">The action that makes the app log the error.</param>
     /// <param name="text">The text to find in the error.</param>
-    /// <param name="timeout">How long to wait after the action. The default is 5 seconds, like Playwright's assertions.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 15 seconds.</param>
     /// <returns>The error.</returns>
     public Task<ServerLogEntry> RunAndWaitForErrorAsync(Func<Task> action, string text, TimeSpan? timeout = null)
     {
@@ -355,7 +355,7 @@ public sealed class ServerLog
 
     private async Task<ServerLogEntry> WaitForAsync(Func<ServerLogEntry, bool> predicate, string description, TimeSpan? timeout, int from = 0)
     {
-        var actualTimeout = timeout ?? BrowserConsole.DefaultTimeout;
+        var actualTimeout = timeout ?? WaitTimeouts.Default;
         var deadline = DateTime.UtcNow + actualTimeout;
         int checkedCount;
         lock (_lock)

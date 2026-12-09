@@ -58,7 +58,20 @@ public sealed class WebAssemblyDownloadLock : IAsyncDisposable
     /// <summary>
     /// Waits until the page requests a WebAssembly resource, which the lock then holds.
     /// </summary>
-    public Task WaitForDownloadRequestAsync() => _downloadRequested.Task;
+    /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
+    /// <exception cref="TimeoutException">The page didn't request a WebAssembly resource in time.</exception>
+    public async Task WaitForDownloadRequestAsync(TimeSpan? timeout = null)
+    {
+        var actualTimeout = timeout ?? WaitTimeouts.Default;
+        try
+        {
+            await _downloadRequested.Task.WaitAsync(actualTimeout).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"The page didn't request a WebAssembly resource within {actualTimeout.TotalSeconds:0.###} seconds.");
+        }
+    }
 
     /// <summary>
     /// Lets the held downloads continue and stops holding new ones. Calling it again has no effect.
