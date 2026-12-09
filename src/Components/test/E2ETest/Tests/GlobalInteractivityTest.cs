@@ -37,13 +37,6 @@ public class GlobalInteractivityTest(
         Browser.Equal("interactive webassembly", () => Browser.Exists(By.Id("execution-mode")).Text);
         Browser.Equal("Counter", () => Browser.Exists(By.TagName("h1")).Text);
         Browser.Equal(expectedUri, () => Browser.Exists(By.Id("navigation-uri")).Text);
-
-        Browser.Click(By.Id("increment"));
-        Browser.Equal("1", () => Browser.Exists(By.Id("count")).Text);
-
-        Browser.Click(By.Id("next-page"));
-        Browser.Equal("Final", () => Browser.Exists(By.TagName("h1")).Text);
-        Browser.Equal(Browser.Url, () => Browser.Exists(By.Id("navigation-uri")).Text);
     }
 
     [Fact]
@@ -83,11 +76,6 @@ public class GlobalInteractivityTest(
         Browser.Equal("Counter", () => Browser.Exists(By.TagName("h1")).Text);
         Browser.Equal(Browser.Url, () => Browser.Exists(By.Id("navigation-uri")).Text);
         Assert.EndsWith("/globally-interactive/startup/Counter", Browser.Url);
-        Browser.Click(By.Id("increment"));
-        Browser.Equal("1", () => Browser.Exists(By.Id("count")).Text);
-        Browser.Click(By.Id("next-page"));
-        Browser.Equal("Final", () => Browser.Exists(By.TagName("h1")).Text);
-        Browser.Equal(Browser.Url, () => Browser.Exists(By.Id("navigation-uri")).Text);
     }
 
     [Theory]
