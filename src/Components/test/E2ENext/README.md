@@ -58,6 +58,7 @@ Each distinct set of app options runs in its own app instance, which every test 
 - `[AppContextSwitch("Switch.Name", true)]` sets an AppContext switch in the app process before the app starts, so it also works for switches that the framework caches the first time it reads them. `FrameworkSwitches` has the names of framework switches.
 - `[ServerLogLevel("Category", LogLevel.Debug)]` makes the app record a log category's entries from that level on for the server log (see [Server log](#server-log)).
 - `[DedicatedApp]` gives the test an app instance of its own, which starts for the test and stops after it (see [Server log](#server-log)). It costs an app start, so use it only for tests that observe the whole app process.
+- `[ServiceOverride(typeof(TestServices), nameof(TestServices.UseFake))]` replaces services of the app with a static method of the test assembly, which runs in the app process after the app has registered its own services. Service overrides add up: the app applies those of the assembly, the class, the method, and then `ConfigureAppAsync` (`options.App.ConfigureServices(Method)` or a static lambda), in that order, so a later one wins for the same service.
 - For values only known at run time, such as the URL of another app, override `ConfigureAppAsync(TestOptions options)` and set `options.App`. `StartAppAsync(new ServerStartOptions())` returns the run's app without options, for example to use as another origin.
 
 The options apply to the app's .NET process, not to WebAssembly code in the browser. `AppOptionsTest` checks that they reach the app.
@@ -77,7 +78,7 @@ Each test records the browser console from the start (`ScenarioTest.BrowserConso
 - **A test fails if the browser logs an error that it doesn't expect.** The check runs at the end of the test, before the browser context closes. If the test already failed, the errors only appear in its output.
 - To expect an error that the test causes, wait for it: `await BrowserConsole.WaitForErrorAsync("text")`. Every error that contains the text is then expected.
 - To expect errors without requiring them, for example errors that a whole class causes on purpose, use `[AllowErrors("text")]` on the test method, the class, or the assembly. `[AllowErrors]` without a text expects any error. The attribute covers both the browser console and the server log.
-- To wait for other messages, use `WaitForMessageAsync`. `ClearAsync` limits later waits and checks to what the console logs afterwards; the end-of-test check still covers the whole test.
+- To wait for other messages, use `WaitForMessageAsync`. Waits return the first match since the console was last cleared, so for a step that the test repeats, run the step with `RunAndWaitForMessageAsync(() => button.ClickAsync(), "text")` (or `RunAndWaitForErrorAsync`), which only sees what the console logs from the start of the action. `ClearAsync` also limits later waits and checks to what the console logs afterwards; the end-of-test check still covers the whole test.
 - `AssertNoUnexpectedErrorsAsync` checks at a point in the test. It covers what the pages logged before the call, so wait until the operation under test has finished first.
 
 Reads and checks never miss a message that the page logged before them, and waits don't poll, so none of these depend on timing. A Server app's messages reach the console only when the circuit delivers them, though, so check for them with a wait rather than relying on the end-of-test check. Failed tests also keep everything the console logged in `browser-console.txt`.
@@ -87,7 +88,7 @@ Reads and checks never miss a message that the page logged before them, and wait
 Each test also records what the app logs while the test runs (`ScenarioTest.ServerLog`, from Components.Testing): framework events, the app's own logging, and errors. The app process records the entries and attributes each one to the test whose request or circuit logged it, so other tests and the app's background work don't affect a test's log.
 
 - **A test fails if the app logs an error for it that the test doesn't expect.** Like the browser console, the check runs at the end of the test, and `[AllowErrors]` and `ServerLog.WaitForErrorAsync("text")` expect errors.
-- To wait for what the server does, wait for its log: `await ServerLog.WaitForEventAsync("CircuitTerminatedGracefully")`, `WaitForEntryAsync`. Waits don't poll; the app answers as soon as it logs a matching entry.
+- To wait for what the server does, wait for its log: `await ServerLog.WaitForEventAsync("CircuitTerminatedGracefully")`, `WaitForEntryAsync`. Waits don't poll; the app answers as soon as it logs a matching entry. For a step that the test repeats, `RunAndWaitForEventAsync(() => Page.ReloadAsync(), "CircuitTerminatedGracefully")` (and `RunAndWaitForEntryAsync`, `RunAndWaitForErrorAsync`) only sees what the app logs from the start of the action.
 - To check that something doesn't happen, make the server finish a later operation first, then read the log or call `ServerLog.AssertNoUnexpectedErrorsAsync()`. Reads include everything that the app logged before it handled them.
 - The app records what its logging configuration allows, usually `Information` and above. For debug events, raise a category's level with `[ServerLogLevel]`.
 
@@ -101,8 +102,8 @@ Blazor ignores the events of a prerendered element until its interactive rendere
 
 - `NavigateToScenarioAsync` waits until the page is ready (`Page.WaitForBlazorReadyAsync()`).
 - For an action that navigates, use `Page.RunAndWaitForBlazorNavigationAsync(() => link.ClickAsync())`. It waits until the new page is ready, and reports whether the navigation was `Enhanced`, a `FullPageLoad`, or `SameDocument` (an interactive router or a fragment), so tests don't mark the document to tell them apart.
-- To wait for one element while the rest of the page isn't ready, for example while the WebAssembly runtime is held, use `locator.WaitForInteractiveAsync()`.
-- After an interaction, assert on its result with Playwright's assertions, which wait for it.
+- To wait for one element while the rest of the page isn't ready, for example while the WebAssembly runtime is held, use `locator.WaitForInteractiveAsync()`. It waits as long as readiness does, which covers downloading the WebAssembly runtime, so wait for a component this way rather than with an assertion on what it renders. `WaitForInteractiveCounterAsync` does it for the scenarios' `RenderModeCounter`.
+- After an interaction, assert on its result with Playwright's assertions, which wait for it. The suite raises their timeout to 15 seconds (`TestRoot`), like the Selenium suite's waits.
 
 When a wait times out, its message lists what Blazor still had to do, and the last errors in the browser console.
 
