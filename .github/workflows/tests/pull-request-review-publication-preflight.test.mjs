@@ -339,7 +339,11 @@ assert.equal(compiledSafeOutputs.split(
   'Preflight and the publisher must consume the same agent output file.');
 const handlerConfig = JSON.parse(JSON.parse(
   compiledSafeOutputs.match(/GH_AW_SAFE_OUTPUTS_HANDLER_CONFIG: ("[^\r\n]+")/)?.[1]));
-assert.equal(handlerConfig.submit_pull_request_review.footer, 'none');
+const messages = JSON.parse(JSON.parse(
+  compiledSafeOutputs.match(/GH_AW_SAFE_OUTPUT_MESSAGES: ("[^\r\n]+")/)?.[1]));
+assert.equal(handlerConfig.submit_pull_request_review.footer, 'always');
+assert.equal(messages.footer,
+  "Help us improve these reviews: react to each inline finding with 👍 if it was helpful or 👎 if it wasn't.");
 assert.equal(handlerConfig.add_comment.footer, false);
 
 console.log(`Validated ${cases.length} publication preflight cases against source and compiled lock.`);
