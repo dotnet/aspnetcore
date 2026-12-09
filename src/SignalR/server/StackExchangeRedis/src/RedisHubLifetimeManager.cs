@@ -734,44 +734,46 @@ public class RedisHubLifetimeManager<THub> : HubLifetimeManager<THub>, IDisposab
                         throw;
                     }
 
-                    connection.ConnectionRestored += (_, e) =>
-                    {
-                        // We use the subscription connection type
-                        // Ignore messages from the interactive connection (avoids duplicates)
-                        if (e.ConnectionType == ConnectionType.Interactive)
-                        {
-                            return;
-                        }
-
-                        RedisLog.ConnectionRestored(_logger);
-                    };
-
-                    connection.ConnectionFailed += (_, e) =>
-                    {
-                        // We use the subscription connection type
-                        // Ignore messages from the interactive connection (avoids duplicates)
-                        if (e.ConnectionType == ConnectionType.Interactive)
-                        {
-                            return;
-                        }
-
-                        if (e.Exception is not null)
-                        {
-                            RedisLog.ConnectionFailed(_logger, e.Exception);
-                        }
-                    };
-
-                    if (connection.IsConnected)
-                    {
-                        RedisLog.Connected(_logger);
-                    }
-                    else
-                    {
-                        RedisLog.NotConnected(_logger);
-                    }
-
+                    // Until _redisServerConnection is assigned, nothing else can reach this connection to dispose it,
+                    // so any failure before then must dispose it here.
                     try
                     {
+                        connection.ConnectionRestored += (_, e) =>
+                        {
+                            // We use the subscription connection type
+                            // Ignore messages from the interactive connection (avoids duplicates)
+                            if (e.ConnectionType == ConnectionType.Interactive)
+                            {
+                                return;
+                            }
+
+                            RedisLog.ConnectionRestored(_logger);
+                        };
+
+                        connection.ConnectionFailed += (_, e) =>
+                        {
+                            // We use the subscription connection type
+                            // Ignore messages from the interactive connection (avoids duplicates)
+                            if (e.ConnectionType == ConnectionType.Interactive)
+                            {
+                                return;
+                            }
+
+                            if (e.Exception is not null)
+                            {
+                                RedisLog.ConnectionFailed(_logger, e.Exception);
+                            }
+                        };
+
+                        if (connection.IsConnected)
+                        {
+                            RedisLog.Connected(_logger);
+                        }
+                        else
+                        {
+                            RedisLog.NotConnected(_logger);
+                        }
+
                         _bus = connection.GetSubscriber();
                         await SubscribeToAll();
                         await SubscribeToGroupManagementChannel();
