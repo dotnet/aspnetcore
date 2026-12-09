@@ -42,10 +42,15 @@ from __future__ import annotations
 
 import argparse
 import csv
+import http.client
 import json
+import os
 import re
 import subprocess
+import threading
+import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -115,26 +120,100 @@ WRONG = [re.compile(p, re.IGNORECASE) for p in WRONG_PATTERNS]
 DEFER = [re.compile(p, re.IGNORECASE) for p in DEFER_PATTERNS]
 
 
+API_HOST = "api.github.com"
+WORKERS = 8
+_local = threading.local()
+_token_lock = threading.Lock()
+_token: str | None = None
+
+
+def github_token() -> str:
+    global _token
+    with _token_lock:
+        if _token is None:
+            _token = (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+                      or subprocess.run(["gh", "auth", "token"], check=True, capture_output=True, text=True, timeout=60).stdout.strip())
+        return _token
+
+
+def github_request(method: str, path: str, body: dict | None = None) -> tuple[object, http.client.HTTPMessage]:
+    """One GET or GraphQL POST over a per-thread keep-alive connection, retrying transient and rate-limit failures."""
+    path = "/" + path.lstrip("/")
+    payload = json.dumps(body).encode() if body is not None else None
+    headers = {"Authorization": f"Bearer {github_token()}", "Accept": "application/vnd.github+json",
+               "User-Agent": "review-feedback-report", "X-GitHub-Api-Version": "2022-11-28"}
+    for attempt in range(6):
+        connection = getattr(_local, "connection", None) or http.client.HTTPSConnection(API_HOST, timeout=120)
+        _local.connection = connection
+        try:
+            connection.request(method, path, body=payload, headers=headers)
+            response = connection.getresponse()
+            data = response.read()
+        except (http.client.HTTPException, OSError):
+            connection.close()
+            _local.connection = None
+            if attempt == 5:
+                raise
+            time.sleep(2 ** attempt)
+            continue
+        limited = response.status in (403, 429) and (response.getheader("Retry-After") or response.getheader("X-RateLimit-Remaining") == "0")
+        if (response.status >= 500 or limited) and attempt < 5:
+            if response.getheader("Retry-After"):
+                wait = int(response.getheader("Retry-After"))
+            elif response.getheader("X-RateLimit-Remaining") == "0":
+                wait = int(response.getheader("X-RateLimit-Reset") or 0) - int(time.time()) + 1
+            else:
+                wait = 2 ** attempt
+            time.sleep(min(max(wait, 1), 3600))
+            continue
+        if response.status >= 400:
+            raise RuntimeError(f"{method} {path}: HTTP {response.status} {data[:200]!r}")
+        return (json.loads(data) if data else None), response.headers
+    raise RuntimeError(f"{method} {path}: retries exhausted")
+
+
+def parallel_map(function, items) -> list:
+    items = list(items)
+    if len(items) < 2:
+        return [function(item) for item in items]
+    with ThreadPoolExecutor(max_workers=WORKERS) as executor:
+        return list(executor.map(function, items))
+
+
 def gh_api(path: str) -> object:
-    result = subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True, encoding="utf-8", timeout=120)
-    return json.loads(result.stdout)
+    return github_request("GET", path)[0]
 
 
 def gh_graphql(query: str, variables: dict) -> dict:
-    result = subprocess.run(["gh", "api", "graphql", "--input", "-"], input=json.dumps({"query": query, "variables": variables}),
-                            check=True, capture_output=True, text=True, encoding="utf-8", timeout=120)
-    response = json.loads(result.stdout)
+    response, _ = github_request("POST", "graphql", {"query": query, "variables": variables})
     if response.get("errors"):
         raise RuntimeError(json.dumps(response["errors"])[:500])
     return response["data"]
 
 
-THREADS_QUERY = """
-query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+def gh_pages(path: str) -> list[dict]:
+    """All pages of a REST list. Pages after the first are fetched in parallel using the Link header's last page."""
+    separator = "&" if "?" in path else "?"
+    first, headers = github_request("GET", f"{path}{separator}per_page=100&page=1")
+    last = re.search(r'[?&]page=(\d+)>; rel="last"', headers.get("Link") or "")
+    if not last:
+        return list(first or [])
+    rest = parallel_map(lambda page: gh_api(f"{path}{separator}per_page=100&page={page}"), range(2, int(last.group(1)) + 1))
+    return list(first) + [item for batch in rest for item in batch or []]
+
+
+# One query per PR returns thread state and, when asked, the history the follow-up needs. Each connection is
+# paged independently; later pages request only the connections that still have more.
+PR_QUERY = """
+query($owner: String!, $name: String!, $number: Int!, $threadsCursor: String, $commitsCursor: String,
+      $withThreads: Boolean!, $withHistory: Boolean!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       author { login }
-      reviewThreads(first: 100, after: $cursor) {
+      state
+      mergedAt
+      reviews(states: APPROVED, first: 100) @include(if: $withHistory) { nodes { submittedAt } }
+      reviewThreads(first: 100, after: $threadsCursor) @include(if: $withThreads) {
         pageInfo { hasNextPage endCursor }
         nodes {
           isResolved
@@ -143,69 +222,7 @@ query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
           comments(first: 1) { nodes { fullDatabaseId replyTo { id } } }
         }
       }
-    }
-  }
-}
-"""
-
-
-def fetch_threads(repo: str, number: int, graphql=gh_graphql) -> tuple[str | None, dict[int, dict]]:
-    """Return (PR author login, thread state keyed by root comment id). Raises if any page fails."""
-    owner, name = repo.split("/", 1)
-    threads: dict[int, dict] = {}
-    author = None
-    cursor = None
-    while True:
-        data = graphql(THREADS_QUERY, {"owner": owner, "name": name, "number": number, "cursor": cursor})
-        pull = (data.get("repository") or {}).get("pullRequest")
-        if pull is None:
-            raise LookupError(f"PR #{number} not found")
-        author = (pull.get("author") or {}).get("login")
-        page = pull["reviewThreads"]
-        for node in page["nodes"]:
-            first = (node.get("comments") or {}).get("nodes") or []
-            # The first comment must be the root; otherwise leave the thread unmapped.
-            if not first or first[0].get("replyTo") is not None or not first[0].get("fullDatabaseId"):
-                continue
-            threads[int(first[0]["fullDatabaseId"])] = {
-                "resolved": node["isResolved"],
-                "outdated": node["isOutdated"],
-                "resolved_by": (node.get("resolvedBy") or {}).get("login"),
-            }
-        if not page["pageInfo"]["hasNextPage"]:
-            return author, threads
-        cursor = page["pageInfo"]["endCursor"]
-
-
-def add_thread_state(repo: str, findings: list[dict], graphql=gh_graphql) -> dict[int, str]:
-    """Add thread fields to each finding. Returns errors keyed by PR number; those findings get state unknown."""
-    errors: dict[int, str] = {}
-    for number in sorted({f["pr"] for f in findings}):
-        try:
-            author, threads = fetch_threads(repo, number, graphql)
-        except (subprocess.SubprocessError, RuntimeError, LookupError, KeyError, TypeError, ValueError) as error:
-            errors[number] = f"{type(error).__name__}: {error}"[:300]
-            author, threads = None, {}
-        for finding in (f for f in findings if f["pr"] == number):
-            thread = threads.get(finding["id"])
-            finding["pr_author"] = author
-            finding["thread_state"] = thread_state(thread, number in errors)
-            finding["thread_resolved"] = thread["resolved"] if thread else None
-            finding["thread_outdated"] = thread["outdated"] if thread else None
-            finding["thread_resolved_by"] = thread["resolved_by"] if thread else None
-            finding["resolved_by_pr_author"] = (
-                thread["resolved_by"] == author if thread and thread["resolved"] and thread["resolved_by"] and author else None)
-    return errors
-
-
-PR_HISTORY_QUERY = """
-query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      state
-      mergedAt
-      reviews(states: APPROVED, first: 100) { nodes { submittedAt } }
-      commits(first: 100, after: $cursor) {
+      commits(first: 100, after: $commitsCursor) @include(if: $withHistory) {
         pageInfo { hasNextPage endCursor }
         nodes { commit { oid authoredDate parents(first: 2) { totalCount } } }
       }
@@ -222,24 +239,46 @@ INVESTIGATE_REASONS = {
 }
 
 
-def fetch_pr_history(repo: str, number: int, graphql=gh_graphql) -> dict:
-    """Return PR state, merge time, approval times, and non-merge commits. Raises if any page fails."""
+def fetch_pr(repo: str, number: int, with_history: bool, graphql=gh_graphql) -> tuple[str | None, dict[int, dict], dict | None]:
+    """Return (PR author login, thread state keyed by root comment id, history or None). Raises if any page fails.
+
+    History holds the PR state, merge time, approval times, and non-merge commits.
+    """
     owner, name = repo.split("/", 1)
-    history: dict = {"commits": []}
-    cursor = None
-    while True:
-        data = graphql(PR_HISTORY_QUERY, {"owner": owner, "name": name, "number": number, "cursor": cursor})
+    threads: dict[int, dict] = {}
+    history: dict | None = {"commits": []} if with_history else None
+    variables = {"owner": owner, "name": name, "number": number, "threadsCursor": None, "commitsCursor": None,
+                 "withThreads": True, "withHistory": with_history}
+    author = None
+    while variables["withThreads"] or variables["withHistory"]:
+        data = graphql(PR_QUERY, variables)
         pull = (data.get("repository") or {}).get("pullRequest")
         if pull is None:
             raise LookupError(f"PR #{number} not found")
-        history["state"] = pull["state"]
-        history["merged_at"] = pull.get("mergedAt")
-        history["approved_at"] = [r["submittedAt"] for r in pull["reviews"]["nodes"] if r.get("submittedAt")]
-        page = pull["commits"]
-        history["commits"] += [n["commit"] for n in page["nodes"] if n["commit"]["parents"]["totalCount"] < 2]
-        if not page["pageInfo"]["hasNextPage"]:
-            return history
-        cursor = page["pageInfo"]["endCursor"]
+        author = (pull.get("author") or {}).get("login")
+        if variables["withThreads"]:
+            page = pull["reviewThreads"]
+            for node in page["nodes"]:
+                first = (node.get("comments") or {}).get("nodes") or []
+                # The first comment must be the root; otherwise leave the thread unmapped.
+                if not first or first[0].get("replyTo") is not None or not first[0].get("fullDatabaseId"):
+                    continue
+                threads[int(first[0]["fullDatabaseId"])] = {
+                    "resolved": node["isResolved"],
+                    "outdated": node["isOutdated"],
+                    "resolved_by": (node.get("resolvedBy") or {}).get("login"),
+                }
+            variables["withThreads"] = page["pageInfo"]["hasNextPage"]
+            variables["threadsCursor"] = page["pageInfo"]["endCursor"]
+        if variables["withHistory"]:
+            history["state"] = pull["state"]
+            history["merged_at"] = pull.get("mergedAt")
+            history["approved_at"] = [r["submittedAt"] for r in pull["reviews"]["nodes"] if r.get("submittedAt")]
+            page = pull["commits"]
+            history["commits"] += [n["commit"] for n in page["nodes"] if n["commit"]["parents"]["totalCount"] < 2]
+            variables["withHistory"] = page["pageInfo"]["hasNextPage"]
+            variables["commitsCursor"] = page["pageInfo"]["endCursor"]
+    return author, threads, history
 
 
 def commit_files(repo: str, oid: str, api=gh_api) -> set[str]:
@@ -264,44 +303,71 @@ def review_trigger(comments: list[dict], before: str) -> str | None:
     return max(triggers, key=lambda c: c["created_at"])["user"]["login"] if triggers else None
 
 
-def add_follow_up(repo: str, findings: list[dict], api=gh_api, pages=None, graphql=gh_graphql) -> None:
-    """Record what happened to the PR after each no_signal finding.
+def add_pr_state(repo: str, findings: list[dict], api=gh_api, pages=None, graphql=gh_graphql) -> dict[int, str]:
+    """Add thread fields to every finding, and a follow_up record to each no_signal finding, one PR per worker.
+
+    Returns thread-state errors keyed by PR number; those findings get state unknown and a follow_up error.
+    """
+    pages = pages or gh_pages
+    errors: dict[int, str] = {}
+
+    def process(number: int) -> None:
+        rows = [f for f in findings if f["pr"] == number]
+        targets = [f for f in rows if f["label"] == "no_signal"]
+        try:
+            author, threads, history = fetch_pr(repo, number, bool(targets), graphql)
+        except (subprocess.SubprocessError, RuntimeError, LookupError, KeyError, TypeError, ValueError, OSError) as error:
+            errors[number] = f"{type(error).__name__}: {error}"[:300]
+            author, threads, history = None, {}, None
+        for finding in rows:
+            thread = threads.get(finding["id"])
+            finding["pr_author"] = author
+            finding["thread_state"] = thread_state(thread, number in errors)
+            finding["thread_resolved"] = thread["resolved"] if thread else None
+            finding["thread_outdated"] = thread["outdated"] if thread else None
+            finding["thread_resolved_by"] = thread["resolved_by"] if thread else None
+            finding["resolved_by_pr_author"] = (
+                thread["resolved_by"] == author if thread and thread["resolved"] and thread["resolved_by"] and author else None)
+        if targets:
+            add_follow_up(repo, targets, history, errors.get(number), api, pages)
+
+    parallel_map(process, sorted({f["pr"] for f in findings}))
+    return errors
+
+
+def add_follow_up(repo: str, rows: list[dict], history: dict | None, error: str | None, api, pages) -> None:
+    """Record what happened to one PR after each of its no_signal findings.
 
     A later commit counts only if it is not a merge commit and was authored after the finding, so rebased
     commits written earlier do not count. Matching is by file path, not by line.
     """
-    pages = pages or gh_pages
-    targets = [f for f in findings if f["label"] == "no_signal"]
-    files_cache: dict[str, set[str]] = {}
-    for number in sorted({f["pr"] for f in targets}):
-        rows = [f for f in targets if f["pr"] == number]
-        try:
-            history = fetch_pr_history(repo, number, graphql)
-            comments = pages(f"repos/{repo}/issues/{number}/comments") if any(f["reviewer"] == "hosted" for f in rows) else []
-            for finding in rows:
-                created = parse_time(finding["created_at"])
-                touching = []
-                for commit in history["commits"]:
-                    if parse_time(commit["authoredDate"]) <= created:
-                        continue
-                    if commit["oid"] not in files_cache:
-                        files_cache[commit["oid"]] = commit_files(repo, commit["oid"], api)
-                    if finding["path"] in files_cache[commit["oid"]]:
-                        touching.append(commit["oid"])
-                merged = history["merged_at"]
-                trigger = review_trigger(comments, finding["created_at"]) if finding["reviewer"] == "hosted" else None
-                finding["follow_up"] = {
-                    "pr_state": history["state"].lower(),
-                    "merged_at": merged,
-                    "hours_from_finding_to_merge": round((parse_time(merged) - created).total_seconds() / 3600, 1) if merged else None,
-                    "approved_before_finding": any(parse_time(t) <= created for t in history["approved_at"]),
-                    "later_commits_touching_path": touching,
-                    "review_triggered_by": trigger,
-                    "triggered_by_pr_author": trigger == finding.get("pr_author") if trigger and finding.get("pr_author") else None,
-                }
-        except (subprocess.SubprocessError, RuntimeError, LookupError, KeyError, TypeError, ValueError, AttributeError) as error:
-            for finding in rows:
-                finding["follow_up"] = {"error": f"{type(error).__name__}: {error}"[:300]}
+    if history is None:
+        for finding in rows:
+            finding["follow_up"] = {"error": error or "PR history not read"}
+        return
+    try:
+        number = rows[0]["pr"]
+        comments = pages(f"repos/{repo}/issues/{number}/comments") if any(f["reviewer"] == "hosted" for f in rows) else []
+        earliest = min(parse_time(f["created_at"]) for f in rows)
+        later = [c for c in history["commits"] if parse_time(c["authoredDate"]) > earliest]
+        files = dict(zip((c["oid"] for c in later), (commit_files(repo, c["oid"], api) for c in later)))
+        for finding in rows:
+            created = parse_time(finding["created_at"])
+            touching = [c["oid"] for c in later if parse_time(c["authoredDate"]) > created and finding["path"] in files[c["oid"]]]
+            merged = history["merged_at"]
+            trigger = review_trigger(comments, finding["created_at"]) if finding["reviewer"] == "hosted" else None
+            finding["follow_up"] = {
+                "pr_state": history["state"].lower(),
+                "merged_at": merged,
+                "hours_from_finding_to_merge": round((parse_time(merged) - created).total_seconds() / 3600, 1) if merged else None,
+                "approved_before_finding": any(parse_time(t) <= created for t in history["approved_at"]),
+                "later_commits_touching_path": touching,
+                "review_triggered_by": trigger,
+                "triggered_by_pr_author": trigger == finding.get("pr_author") if trigger and finding.get("pr_author") else None,
+            }
+    except (subprocess.SubprocessError, RuntimeError, LookupError, KeyError, TypeError, ValueError, AttributeError, OSError) as failure:
+        for finding in rows:
+            finding["follow_up"] = {"error": f"{type(failure).__name__}: {failure}"[:300]}
 
 
 def worth_investigating(finding: dict) -> str | None:
@@ -320,18 +386,6 @@ def thread_state(thread: dict | None, failed: bool) -> str:
     if thread["resolved"]:
         return "resolved"
     return "outdated" if thread["outdated"] else "open"
-
-
-def gh_pages(path: str) -> list[dict]:
-    items: list[dict] = []
-    page = 1
-    separator = "&" if "?" in path else "?"
-    while True:
-        batch = gh_api(f"{path}{separator}per_page=100&page={page}")
-        if not batch:
-            return items
-        items.extend(batch)
-        page += 1
 
 
 def parse_time(value: str) -> datetime:
@@ -441,16 +495,16 @@ def collect(repo: str, since: datetime, until: datetime, api=gh_api, pages=gh_pa
         and (c.get("user") or {}).get("login") in (HOSTED_LOGIN, CCR_LOGIN)
     ]
 
-    hosted_reviews: dict[int, bool] = {}
+    review_keys = sorted({(pr_number(c), c.get("pull_request_review_id")) for c in roots if c["user"]["login"] == HOSTED_LOGIN},
+                         key=lambda key: (key[0], key[1] or 0))
+    bodies = parallel_map(lambda key: (api(f"repos/{repo}/pulls/{key[0]}/reviews/{key[1]}") if key[1] else {}).get("body") or "",
+                          review_keys)
+    hosted_reviews = {review_id: bool(HOSTED_MARKER.search(body)) for (_, review_id), body in zip(review_keys, bodies)}
     findings = []
     for root in sorted(roots, key=lambda c: (c["created_at"], c["id"])):
         number = pr_number(root)
         if root["user"]["login"] == HOSTED_LOGIN:
-            review_id = root.get("pull_request_review_id")
-            if review_id not in hosted_reviews:
-                review = api(f"repos/{repo}/pulls/{number}/reviews/{review_id}") if review_id else {}
-                hosted_reviews[review_id] = bool(HOSTED_MARKER.search(review.get("body") or ""))
-            if not hosted_reviews[review_id]:
+            if not hosted_reviews[root.get("pull_request_review_id")]:
                 continue
             reviewer = "hosted"
         else:
@@ -514,8 +568,7 @@ def collect(repo: str, since: datetime, until: datetime, api=gh_api, pages=gh_pa
             "unmatched_agent_reply_urls": unmatched_agent_urls,
             "agent_disposition": agent_disposition(agent_signals, unmatched_agent_urls),
         })
-    errors = add_thread_state(repo, findings, graphql)
-    add_follow_up(repo, findings, api, pages, graphql)
+    errors = add_pr_state(repo, findings, api, pages, graphql)
     return findings, errors
 
 

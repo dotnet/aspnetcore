@@ -32,19 +32,26 @@ def thread(root_id, resolved=False, outdated=False, resolved_by=None, reply_to=N
             "comments": {"nodes": [{"fullDatabaseId": str(root_id), "replyTo": reply_to}]}}
 
 
-def threads_graphql(pages_by_pr, author="author"):
-    """pages_by_pr maps PR number to a list of thread pages; a page that is an Exception is raised."""
+def threads_graphql(pages_by_pr, author="author", histories=None):
+    """pages_by_pr maps PR number to a list of thread pages; a page that is an Exception is raised.
+
+    histories maps PR number to the state, mergedAt, reviews, and commits fields; the default is an open PR
+    with no commits.
+    """
     def graphql(query, variables):
-        pages = pages_by_pr.get(variables["number"], [[]])
-        index = 0 if variables["cursor"] is None else int(variables["cursor"])
-        page = pages[index]
-        if isinstance(page, Exception):
-            raise page
-        more = index + 1 < len(pages)
-        return {"repository": {"pullRequest": {
-            "author": {"login": author} if author else None,
-            "reviewThreads": {"pageInfo": {"hasNextPage": more, "endCursor": str(index + 1) if more else None}, "nodes": page},
-        }}}
+        pull = {"author": {"login": author} if author else None, "state": "OPEN", "mergedAt": None}
+        if variables["withHistory"]:
+            pull.update({"reviews": {"nodes": []}, "commits": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}})
+            pull.update((histories or {}).get(variables["number"], {}))
+        if variables["withThreads"]:
+            pages = pages_by_pr.get(variables["number"], [[]])
+            index = 0 if variables["threadsCursor"] is None else int(variables["threadsCursor"])
+            page = pages[index]
+            if isinstance(page, Exception):
+                raise page
+            more = index + 1 < len(pages)
+            pull["reviewThreads"] = {"pageInfo": {"hasNextPage": more, "endCursor": str(index + 1) if more else None}, "nodes": page}
+        return {"repository": {"pullRequest": pull}}
     return graphql
 
 
@@ -233,12 +240,7 @@ class CollectTests(unittest.TestCase):
                 "commits": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [commit("other", "2026-11-11T00:00:00Z")]}},
         }
         files = {"rebased": ["a.cs"], "merge": ["a.cs"], "fix": ["c.cs", "b.cs"], "other": ["z.cs"]}
-        threads = threads_graphql({7: [[thread(1), thread(2), thread(3)]], 8: [[thread(4)]]})
-
-        def graphql(query, variables):
-            if "reviewThreads" in query:
-                return threads(query, variables)
-            return {"repository": {"pullRequest": histories[variables["number"]]}}
+        graphql = threads_graphql({7: [[thread(1), thread(2), thread(3)]], 8: [[thread(4)]]}, histories=histories)
 
         def api(path):
             if "/commits/" in path:
