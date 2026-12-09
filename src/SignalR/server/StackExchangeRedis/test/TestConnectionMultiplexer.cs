@@ -109,9 +109,11 @@ public class TestConnectionMultiplexer : IConnectionMultiplexer
         throw new NotImplementedException();
     }
 
+    public bool IsDisposed { get; private set; }
+
     public void Dispose()
     {
-        throw new NotImplementedException();
+        IsDisposed = true;
     }
 
     public ProfiledCommandEnumerable FinishProfiling(object forContext, bool allowCleanupSweep = true)

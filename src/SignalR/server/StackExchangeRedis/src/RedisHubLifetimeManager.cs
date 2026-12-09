@@ -25,6 +25,7 @@ public class RedisHubLifetimeManager<THub> : HubLifetimeManager<THub>, IDisposab
     private readonly RedisSubscriptionManager _groups = new RedisSubscriptionManager();
     private readonly RedisSubscriptionManager _users = new RedisSubscriptionManager();
     private volatile IConnectionMultiplexer? _redisServerConnection;
+    private volatile bool _disposed;
     private ISubscriber? _bus;
     private readonly ILogger _logger;
     private readonly RedisOptions _options;
@@ -112,8 +113,9 @@ public class RedisHubLifetimeManager<THub> : HubLifetimeManager<THub>, IDisposab
     {
         _connections.Remove(connection);
 
-        // If the bus is null then the Redis connection failed to be established and none of the other connection setup ran
-        if (_bus is null)
+        // If OnConnectedAsync did not get far enough to set the feature, the Redis connection failed to be established and
+        // none of the other connection setup ran. Don't check _bus here: it is also set while another caller is still connecting.
+        if (connection.Features.Get<IRedisFeature>() is null)
         {
             return;
         }
@@ -123,7 +125,7 @@ public class RedisHubLifetimeManager<THub> : HubLifetimeManager<THub>, IDisposab
         var tasks = new List<Task>();
 
         RedisLog.Unsubscribe(_logger, connectionChannel);
-        tasks.Add(_bus.UnsubscribeAsync(RedisChannel.Literal(connectionChannel)));
+        tasks.Add(_bus!.UnsubscribeAsync(RedisChannel.Literal(connectionChannel)));
 
         foreach (var groupName in groupNames)
         {
@@ -340,6 +342,11 @@ public class RedisHubLifetimeManager<THub> : HubLifetimeManager<THub>, IDisposab
     /// </summary>
     public void Dispose()
     {
+        // Pairs with the check in EnsureRedisServerConnection: a connection that finishes starting after this point
+        // disposes itself, and one that finished before it is disposed below.
+        _disposed = true;
+        Interlocked.MemoryBarrier();
+
         _bus?.UnsubscribeAll();
         _redisServerConnection?.Dispose();
         _ackHandler.Dispose();
@@ -726,7 +733,6 @@ public class RedisHubLifetimeManager<THub> : HubLifetimeManager<THub>, IDisposab
                         }
                         throw;
                     }
-                    _bus = connection.GetSubscriber();
 
                     connection.ConnectionRestored += (_, e) =>
                     {
@@ -766,6 +772,7 @@ public class RedisHubLifetimeManager<THub> : HubLifetimeManager<THub>, IDisposab
 
                     try
                     {
+                        _bus = connection.GetSubscriber();
                         await SubscribeToAll();
                         await SubscribeToGroupManagementChannel();
                         await SubscribeToAckChannel();
@@ -781,7 +788,13 @@ public class RedisHubLifetimeManager<THub> : HubLifetimeManager<THub>, IDisposab
 
                     // Callers check _redisServerConnection without taking the lock, so it must only be assigned
                     // once _bus and the subscriptions above are ready to use.
-                    _redisServerConnection = connection;
+                    Interlocked.Exchange(ref _redisServerConnection, connection);
+
+                    // If Dispose ran while the connection was starting, it could not see the connection, so dispose it here.
+                    if (_disposed)
+                    {
+                        connection.Dispose();
+                    }
                 }
             }
             finally

@@ -296,6 +296,121 @@ public class RedisHubLifetimeManagerTests : ScaleoutHubLifetimeManagerTests<Test
         Assert.Equal("Hello", message.Target);
     }
 
+    [Fact]
+    public async Task OnConnectedAsyncRetriesWithNewConnectionWhenStartupSubscriptionFails()
+    {
+        var server = new TestRedisServer();
+        var connections = new List<TestConnectionMultiplexer>();
+        var failedSubscription = 0;
+
+        // Fail the first subscription the manager makes, which is part of its startup.
+        server.SubscribeExceptionFactory = _ =>
+            Interlocked.Exchange(ref failedSubscription, 1) == 0 ? new InvalidOperationException("Subscribe failed.") : null;
+
+        var options = new RedisOptions()
+        {
+            ConnectionFactory = _ =>
+            {
+                var connection = new TestConnectionMultiplexer(server);
+                lock (connections)
+                {
+                    connections.Add(connection);
+                }
+                return Task.FromResult<StackExchange.Redis.IConnectionMultiplexer>(connection);
+            }
+        };
+
+        var manager = new RedisHubLifetimeManager<Hub>(
+            NullLogger<RedisHubLifetimeManager<Hub>>.Instance,
+            Options.Create(options),
+            new DefaultHubProtocolResolver(new IHubProtocol[] { new NewtonsoftJsonHubProtocol() }, NullLogger<DefaultHubProtocolResolver>.Instance));
+
+        using var client = new TestClient();
+        var connection = HubConnectionContextUtils.Create(client.Connection);
+
+        // The constructor's startup failed, so connecting must start again on a new Redis connection.
+        await manager.OnConnectedAsync(connection).DefaultTimeout();
+
+        lock (connections)
+        {
+            Assert.Equal(2, connections.Count);
+            Assert.True(connections[0].IsDisposed);
+            Assert.False(connections[1].IsDisposed);
+        }
+
+        await manager.SendAllAsync("Hello", new object[] { "World" }).DefaultTimeout();
+        var message = Assert.IsType<InvocationMessage>(await client.ReadAsync().DefaultTimeout());
+        Assert.Equal("Hello", message.Target);
+
+        await manager.OnDisconnectedAsync(connection).DefaultTimeout();
+    }
+
+    [Fact]
+    public async Task OnDisconnectedAsyncIgnoresConnectionThatFailedToConnectWhileAnotherConnectIsInProgress()
+    {
+        var server = new TestRedisServer();
+        var connectAttempts = 0;
+        var subscribeRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var releaseSubscriptions = new ManualResetEventSlim();
+
+        // Hold the retry's first subscription, so the retry has set the subscriber but its subscriptions are not ready.
+        server.SubscribeExceptionFactory = _ =>
+        {
+            if (subscribeRequested.TrySetResult())
+            {
+                releaseSubscriptions.Wait(TimeSpan.FromSeconds(30));
+            }
+            return null;
+        };
+
+        var options = new RedisOptions()
+        {
+            ConnectionFactory = async _ =>
+            {
+                await Task.Yield();
+                var attempt = Interlocked.Increment(ref connectAttempts);
+                if (attempt == 1)
+                {
+                    throw new InvalidOperationException("Connect failed.");
+                }
+
+                return new TestConnectionMultiplexer(server);
+            }
+        };
+
+        var manager = await Task.Run(() => new RedisHubLifetimeManager<Hub>(
+            NullLogger<RedisHubLifetimeManager<Hub>>.Instance,
+            Options.Create(options),
+            new DefaultHubProtocolResolver(new IHubProtocol[] { new NewtonsoftJsonHubProtocol() }, NullLogger<DefaultHubProtocolResolver>.Instance)));
+
+        using var failedClient = new TestClient();
+        var failedConnection = HubConnectionContextUtils.Create(failedClient.Connection);
+        using var client = new TestClient();
+        var connection = HubConnectionContextUtils.Create(client.Connection);
+
+        // The constructor made the first, failing, attempt. Wait for it so the next attempt is the retry below.
+        await WaitForConnectAttempts(1);
+
+        var retryTask = Task.Run(() => manager.OnConnectedAsync(connection));
+        await subscribeRequested.Task.DefaultTimeout();
+
+        // The hub calls OnDisconnectedAsync even when OnConnectedAsync failed. It must not try to clean up Redis state
+        // for a connection that never got any, even though the retry above has started.
+        await manager.OnDisconnectedAsync(failedConnection).DefaultTimeout();
+
+        releaseSubscriptions.Set();
+        await retryTask.DefaultTimeout();
+        await manager.OnDisconnectedAsync(connection).DefaultTimeout();
+
+        async Task WaitForConnectAttempts(int count)
+        {
+            while (Volatile.Read(ref connectAttempts) < count)
+            {
+                await Task.Delay(10);
+            }
+        }
+    }
+
     public override TestRedisServer CreateBackplane()
     {
         return new TestRedisServer();
