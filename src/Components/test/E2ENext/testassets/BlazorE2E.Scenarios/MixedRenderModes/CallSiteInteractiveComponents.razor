@@ -1,0 +1,49 @@
+@page "/mixed-render-modes/interactive-callsite"
+@attribute [ExcludeFromInteractiveRouting]
+
+<h1>Call-site interactive components</h1>
+
+@if (ServerIncrementAmount.HasValue)
+{
+    <RenderModeCounter @rendermode="@(new InteractiveServerRenderMode(Prerender))" IncrementAmount="@ServerIncrementAmount.Value" IdSuffix="server" />
+    <hr />
+}
+
+@if (WebAssemblyIncrementAmount.HasValue)
+{
+    <RenderModeCounter @rendermode="@(new InteractiveWebAssemblyRenderMode(Prerender))" IncrementAmount="@WebAssemblyIncrementAmount.Value" IdSuffix="wasm" />
+    <hr />
+}
+
+@if (ShowUnion)
+{
+    <UnionParameterCounter @key="@("union")" @rendermode="UnionRenderMode" Value="@SelectedUnionValue" />
+    <a id="set-union-value" href="@($"mixed-render-modes/interactive-callsite?prerender={Prerender}&union=true&unionMode={UnionMode ?? "wasm"}&unionValue=42")">Set union value to 42</a>
+    <a id="clear-union-value" href="@($"mixed-render-modes/interactive-callsite?prerender={Prerender}&union=true&unionMode={UnionMode ?? "wasm"}")">Set union value to null</a>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "server")] public int? ServerIncrementAmount { get; set; }
+
+    [SupplyParameterFromQuery(Name = "wasm")] public int? WebAssemblyIncrementAmount { get; set; }
+
+    [SupplyParameterFromQuery(Name = "union")] public bool ShowUnion { get; set; }
+
+    [SupplyParameterFromQuery(Name = "unionValue")] public int? UnionValue { get; set; }
+
+    [SupplyParameterFromQuery(Name = "unionText")] public string UnionText { get; set; }
+
+    [SupplyParameterFromQuery(Name = "unionMode")] public string UnionMode { get; set; }
+
+    [SupplyParameterFromQuery(Name = "prerender")] public bool Prerender { get; set; }
+
+    private UnionParameterCounter.NullableIntOrString SelectedUnionValue
+        => UnionText is not null ? UnionText : UnionValue;
+
+    private IComponentRenderMode UnionRenderMode => UnionMode switch
+    {
+        "server" => new InteractiveServerRenderMode(Prerender),
+        null or "wasm" => new InteractiveWebAssemblyRenderMode(Prerender),
+        _ => throw new InvalidOperationException($"Unknown union render mode '{UnionMode}'."),
+    };
+}

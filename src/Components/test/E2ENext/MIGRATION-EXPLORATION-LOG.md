@@ -1314,7 +1314,7 @@ the tests now wait for (`BrowserConsole.WaitForErrorAsync`).
 
 ### G8 summary
 
-- Migrated: EnhancedNavigationTest 35/37 methods; StreamingRenderingTest +5 (all 12 now covered except none);
+- Migrated: EnhancedNavigationTest 35/37 methods; StreamingRenderingTest +5 (all 12 now covered);
   SectionsWithStreamingRenderingTest 1/1; RenderingTest 4/5; MultibyteComponentTypeNameTest 1/1; ResourceCollectionTest
   2/3; NoInteractivityTest +6 (7/24 with the pilot's); UnifiedRoutingTests 7/7 methods, 9/15 rows.
 - Skipped: 2 scroll theories (instrumentation port), `RenderBatchQueuedAfterRedirectionIsNotProcessed`,
@@ -1324,3 +1324,48 @@ the tests now wait for (`BrowserConsole.WaitForErrorAsync`).
 - Top findings: enhanced navigation doesn't remove script-added content after Blazor starts (possible framework bug);
   `RunAndWaitForBlazorNavigationAsync` replaces all legacy staleness checks; per-test app shapes (not-found matrix) are the
   next design question for the suite's single router.
+
+## G9: Render modes and state
+
+Done in the main session. Committed in parts.
+
+### Part 1: legacy InteractivityTest (rest)
+
+**Migrated** (all `[RequiresMixedRenderModes]`, components with their own render modes on static pages):
+- To `InteractiveRootComponentTest` (the pilot's class for the streaming-interactivity page): 
+  `DynamicallyAddedSsrComponent_CanBecomeInteractive_AfterEnhancedNavigation` (4),
+  `MultipleDynamicallyAddedSsrComponents_...` (3), `DynamicallyAddedSsrComponents_CanBecomeInteractive_AfterStreamingRenderingCompletes`
+  and `..._AfterInitialPageLoadCompletes` (one method, 6 rows), `InteractiveRootComponents_CanReceiveSsrParameterUpdates_*`
+  (2 methods → 6 rows), `InteractiveRootComponents_GetReinitialized_WhenNoKeyIsProvided_*` (2 → 6 rows),
+  `InteractiveRootComponents_CanGetDisposed_FromStreamingRenderingUpdate` (3),
+  `DynamicallyAddedSsrComponents_CanGetRemoved_BeforeStreamingRenderingCompletes` (3),
+  `Circuit_ShutsDown_WhenAllBlazorServerComponentsGetRemoved`.
+- New `PersistentStateTest`: the Server and WebAssembly variants of the state persistence tests (14 cases: plain and
+  declarative, services state, all render modes at once, first-render only, multiple and multiple-root), and
+  `NavigationManagerCanRefreshSSRPageWhenServerInteractivityEnabled`. The Auto variants were the pilot's.
+- New `InteractiveComponentsTest`: type-level and call-site render modes, including the C# union parameter tests
+  (18 cases from 7 legacy methods).
+
+**Skipped:**
+- `ReconnectionHandler_DoesNotRun_AfterIntentionallyShuttingDownTheCircuit`: an absence ("no reconnection attempt") that
+  the legacy test checks with `Task.Delay(5000)`. No positive fence: a reconnection attempt starts on a timer, and nothing
+  observable happens when it doesn't. Proposal: the library's circuit helper could expose Blazor's reconnection state
+  (it already detects the reconnection classes), so a test could assert "no reconnection is scheduled" right after the
+  intentional shutdown. Needs framework knowledge of whether a reconnection is pending; not available publicly.
+- `CanRenderInteractiveWebAssemblyComponentFromRazorClassLibraryThatIsNotExplicitlyReferenced`: needs an RCL that the
+  WebAssembly client doesn't reference, a build variant (gap A4).
+- `CacheView_CacheHit_RendersInteractiveComponent` (2 rows): with the cache view tests (G15).
+
+**Findings:**
+- The streaming-interactivity page sends updates to the open response from another tab (`target="_blank"` links).
+  `Page.RunAndWaitForPopupAsync` plus the tab's "Updated state" response works well, but each update is a round trip
+  that the test must then observe on the page. The legacy test clicked "update" links repeatedly without waiting, which
+  can send the same (stale) state twice; the new test waits for the link's next state after each update.
+- The legacy "not interactive while streaming" intermediate checks (a click that must not increment) are absence checks
+  without a fence. The new tests keep the observable state (`False`, or nothing rendered) and rely on the pilot's
+  `StreamingWithInteractivityTest` for the fenced "doesn't activate early" claim.
+- The page's streaming state is a static channel (from the pilot): fine sequentially, not safe for parallel tests.
+  Candidate for server locks like the streaming pages.
+
+**Validation:** mixed render modes configuration: InteractiveRootComponentTest 38, PersistentStateTest (+Auto) 24,
+InteractiveComponentsTest 18, all passed.

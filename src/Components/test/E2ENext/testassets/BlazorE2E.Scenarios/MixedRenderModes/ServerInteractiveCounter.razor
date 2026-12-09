@@ -1,0 +1,11 @@
+@rendermode RenderMode.InteractiveServer
+
+@* A render mode on the component's type, rather than at the call site. *@
+<strong>Server counter</strong>
+<RenderModeCounter IncrementAmount="IncrementAmount" IdSuffix="@IdSuffix" />
+
+@code {
+    [Parameter] public int IncrementAmount { get; set; } = 1;
+
+    [Parameter] public string IdSuffix { get; set; } = "server-shared";
+}
