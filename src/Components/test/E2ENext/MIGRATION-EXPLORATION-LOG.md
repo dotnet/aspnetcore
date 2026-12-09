@@ -1737,3 +1737,88 @@ rows (also used by G14's resume tests).
 
 **Validation:** the G15 classes in all 19 configurations: 64 passed, 1 failed (the bug above), 904 skipped (conditions;
 these are static-rendering tests).
+
+## G16: Authentication (skipped)
+
+All 27 methods (32 cases) skipped: `AuthTest` (17), `ServerAuthTest` (4, 7 cases), `ServerRenderedAuthenticationStateTest`
+(3, 5 cases), `DefaultAuthenticationStateSerializationOptionsTest` (1), `RemoteAuthenticationTest` (2).
+
+**Why:** every test depends on how the shared hosts sign a user in and carry the auth state across render modes, a
+design decision for the suite rather than a migration step:
+- the Selenium apps used an insecure fake sign-in (a `username` query parameter or a sign-in page that set a cookie, a
+  middleware that turned it into a principal), and WebAssembly fetched the state from an `/api/User` endpoint;
+- `AuthTest`'s router cases need an authorizing router (`AuthorizeRouteView` with `Authorizing`/`NotAuthorized`
+  content) — in this suite that's the shared `ScenarioPage`, and every host (standalone, WebView) would then need an
+  `AuthenticationStateProvider`;
+- `ServerAuthTest` revalidates the state over a classic Server app's circuit, including long polling;
+- `RemoteAuthenticationTest` needs an MSAL WebAssembly app (another hosting shape, see G18).
+
+**Proposal** (variants):
+- (a) **Suite convention**: the Web App gets a test-only sign-in endpoint (`/_test/sign-in?name=&roles=`, cookie
+  scheme), `AddCascadingAuthenticationState`, and auth-state serialization to WebAssembly (`AddAuthenticationStateSerialization`
+  / `AddAuthenticationStateDeserialization`); `ScenarioPage` renders `AuthorizeRouteView`; the standalone and WebView hosts
+  register a fixed anonymous provider; auth tests use `[RequiresWebApp]`. Cheap, but always on for every test.
+- (b) **Library API**: `[SignedInAs("name", Roles = "...")]` / `Page.SignInAsync(...)`, backed by a test authentication
+  scheme that the library adds to the app process (like its other hooks), so tests don't depend on a host convention;
+  the host still needs to serialize the state to WebAssembly.
+- (c) A dedicated auth app variant (gap A1) for the router and revalidation cases.
+
+Recommendation: (b) for sign-in plus (a)'s serialization and `AuthorizeRouteView`, decided together with the app-variant
+question (A1). The 4 `ServerRenderedAuthenticationStateTest`/`DefaultAuthenticationStateSerializationOptionsTest`
+methods and `AuthTest`'s 8 `AuthorizeView`/cascading-state methods become cheap once sign-in exists.
+
+## G17: WebAssembly configuration, environment, localization
+
+Done in the main session. Already covered: `GlobalizationTest` (`ServerGlobalizationTest`/`WebAssemblyGlobalizationTest`).
+
+**Migrated** (16 methods):
+- `EnvironmentViewTest` (3), every configuration: scenario `config/environment-view`. The library runs apps in
+  Development, so the Production branch of the tests runs only where a host reports Production.
+- `BrowserConfigurationTest` (3), `[RequiresMixedRenderModes]`: Web App pages `browser-configuration/*` with
+  `<ConfigureBrowser>` (environment variables, environment name, application culture) and a scenario component rendered
+  with WebAssembly; the JS culture override is `[BlazorStartOption("webAssembly.applicationCulture", "fr-CA")]`.
+- `WebAssemblyLoggingTest` (3 of 4), `[RequiresWebAssembly]`: the default console logger's critical messages, read from
+  the console (`BrowserConsole.WaitForErrorAsync`) instead of Selenium's log API.
+- `WebAssemblyConfigureRuntimeTest` (2) + `WebAssemblyNestedOptionsTest` (1) → `WebAssemblyConfigureRuntimeTest` (3):
+  the scenarios' JS initializer sets `webAssembly.configureRuntime` for `?configure-runtime`; `[RequiresWebApp]` (new
+  condition) for those two; `BlazorRuntimeApiWorks` runs in every WebAssembly configuration and expects "Release" (the
+  runtime's build, not the app's; the Selenium test happened to run a Release app).
+- `ServerLocalizationTest` (1, 2 rows) + `WebAssemblyLocalizationTest.CanSetCultureAndReadLocalizedResources` (1, 2 rows)
+  → `LocalizationTest` (2 rows, all 19 configurations): a resx with a generated class in the scenarios and
+  `[ScenarioCulture]`. The Server test's culture picker (a cookie read by request localization) becomes the app
+  culture; the per-request mechanism is untested here.
+
+**Skipped:**
+- `WebAssemblyLoggingTest.LogsUsingCustomLogger` and the "[Custom logger]" lines of the other three: BasicTestApp's
+  WebAssembly `Program` registered a logger provider. **The library's service overrides run in the server process;
+  there's no per-test hook for WebAssembly services.** Proposal: a WebAssembly-side counterpart (e.g., the client
+  `Program` calls a library hook that reads overrides named in the boot configuration or environment variables, which
+  `ConfigureBrowser`/browser options already carry), or a suite convention keyed by an environment variable.
+- `WebAssemblyConfigurationTest` (3) and `WebAssemblyConfigurationHostedTest` (2, one already skipped in the Selenium
+  suite): they need `appsettings.json`/`appsettings.{Environment}.json` in the WebAssembly app's `wwwroot` and
+  Production vs Development environments; the library always runs Development (gap A3). Small once A3 is decided.
+- `WebAssemblyEnvironmentTest` (1): a "Staging" environment from the host (gap A3).
+- `WebAssemblyLocalizationTest.CanSetCultureAndDifferentiateBetweenCurrentAndUICulture` (2 rows): `[ScenarioCulture]` sets
+  one culture; it would need a UI-culture parameter. Small.
+- `LocalizationTest` / `LocalizationDisabledTest` (Selenium names; 2): `Components:UseCultureFromServer` with request
+  localization and a culture cookie endpoint, observed before Blazor starts (`suppress-autostart`; the library's
+  `GoToWithBlazorScriptHeldAsync` would do). Needs request localization in the Web App; small-medium.
+- `ServerBrowserConfigurationTest` (13 methods, 18 cases): three server fixtures with different browser options (log
+  level, DOM preservation, circuit inactivity timeout, reconnection), manual `Blazor.start`, and a patched
+  `window.WebSocket`. Needs per-test browser options (a `ConfigureBrowser` hook like the endpoint-options proposal in
+  G14) and transport interception (Playwright's `RouteWebSocketAsync` could replace the patch). Medium; deferred.
+
+**Framework findings:**
+- **`EnvironmentView` throws in Blazor Hybrid**: it injects `IHostEnvironment`, which the WebView host doesn't register
+  ("There is no registered service of type 'Microsoft.Extensions.Hosting.IHostEnvironment'"). WebAssembly registers an
+  adapter (`WebAssemblyHostEnvironmentAdapter`); WebView has none. `EnvironmentViewTest` stays failing on WebView (3).
+- **JS initializers can't set `configureRuntime` with blazor.webassembly.js**: it calls the initializers in
+  `withConfigLoaded`, after it has applied `options.configureRuntime`; blazor.web.js awaits the initializers first. An
+  inconsistency (docs suggest initializers can customize the options); untested combinations recorded above.
+
+**Infrastructure changes:** `[RequiresWebApp]`; the scenarios' JS initializer handles `configure-runtime` and exposes
+`getRuntimeBuildConfiguration`; resx generation in the scenarios (`GenerateSource="false"` for culture files, since the
+repo generates a class for every resx by default).
+
+**Validation:** the G17 classes in all 19 configurations: 109 passed, 3 failed (EnvironmentView on WebView), 116 skipped;
+`LocalizationTest` 38/38.
