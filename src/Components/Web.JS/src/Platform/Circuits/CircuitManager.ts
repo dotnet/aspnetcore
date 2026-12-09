@@ -58,6 +58,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
   private _disconnectingState = new CircuitState<void>('disconnecting');
 
   private _persistedCircuitState?: { components: string, applicationState: string };
+
   private _navigationPromptIdsToClear?: string[];
 
   private _isFirstRender = true;
