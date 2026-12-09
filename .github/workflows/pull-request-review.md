@@ -131,7 +131,7 @@ safe-outputs:
   activation-comments: false
   footer: false
   messages:
-    footer: "Help us improve these reviews: react to each inline finding with 👍 if it was helpful or 👎 if it wasn't."
+    footer: "Help us improve these reviews: react to each inline finding with 👍 if it was helpful or 👎 if it wasn't. If a finding is wrong, reply with a clear explanation of why and what the review missed."
   report-incomplete:
     create-issue: false
   report-failed-jobs: false
