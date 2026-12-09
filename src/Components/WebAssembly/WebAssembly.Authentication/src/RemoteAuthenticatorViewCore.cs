@@ -19,6 +19,8 @@ public partial class RemoteAuthenticatorViewCore<[DynamicallyAccessedMembers(Jso
     private string? _action;
     private string? _lastHandledAction;
     private InteractiveRequestOptions? _cachedRequest;
+    private bool _showLogInRecoveryLink;
+    private int _logInCallbackId;
 
     private static readonly NavigationOptions AuthenticationNavigationOptions =
         new() { ReplaceHistoryEntry = true, ForceLoad = false };
@@ -52,7 +54,8 @@ public partial class RemoteAuthenticatorViewCore<[DynamicallyAccessedMembers(Jso
     /// Gets or sets a <see cref="RenderFragment"/> with the UI to display while <see cref="RemoteAuthenticationActions.LogInCallback"/> is being handled.
     /// </summary>
     /// <remarks>
-    /// The default UI includes a link to retry logging in using <see cref="RemoteAuthenticationApplicationPathsOptions.LogInPath"/>.
+    /// The default UI includes a link to retry logging in using <see cref="RemoteAuthenticationApplicationPathsOptions.LogInPath"/>
+    /// after the login callback operation completes without navigating away.
     /// </remarks>
     [Parameter] public RenderFragment CompletingLoggingIn { get; set; } = DefaultLogInCallbackFragment;
 
@@ -128,7 +131,7 @@ public partial class RemoteAuthenticatorViewCore<[DynamicallyAccessedMembers(Jso
                 break;
             case RemoteAuthenticationActions.LogInCallback:
                 builder.AddContent(0, CompletingLoggingIn);
-                if (CompletingLoggingIn == (RenderFragment)DefaultLogInCallbackFragment)
+                if (_showLogInRecoveryLink && CompletingLoggingIn == (RenderFragment)DefaultLogInCallbackFragment)
                 {
                     RenderLogInRecoveryLink(builder);
                 }
@@ -163,6 +166,7 @@ public partial class RemoteAuthenticatorViewCore<[DynamicallyAccessedMembers(Jso
         }
 
         _lastHandledAction = Action;
+        _showLogInRecoveryLink = false;
         Log.ProcessingAuthenticatorAction(Logger, Action);
         switch (Action)
         {
@@ -250,6 +254,7 @@ public partial class RemoteAuthenticatorViewCore<[DynamicallyAccessedMembers(Jso
 
     private async Task ProcessLogInCallback()
     {
+        var callbackId = ++_logInCallbackId;
         var result = await AuthenticationService.CompleteSignInAsync(
             new RemoteAuthenticationContext<TAuthenticationState> { Url = Navigation.Uri });
         switch (result.Status)
@@ -270,6 +275,10 @@ public partial class RemoteAuthenticatorViewCore<[DynamicallyAccessedMembers(Jso
                 Navigation.NavigateTo(redirectUrl, AuthenticationNavigationOptions);
                 break;
             case RemoteAuthenticationStatus.OperationCompleted:
+                if (callbackId == _logInCallbackId)
+                {
+                    _showLogInRecoveryLink = true;
+                }
                 break;
             case RemoteAuthenticationStatus.Failure:
                 Log.LoginCallbackFailed(Logger, result.ErrorMessage!);
