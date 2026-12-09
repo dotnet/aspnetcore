@@ -226,3 +226,155 @@ runtime again (gap F20).
   - Not red-checked: `CanHandleClearedChild` (needs a Web.JS mutation of the #24707 guard).
 - Process finding: restoring mutated files with `Copy-Item` kept their old timestamps, so the next incremental build
   skipped them and a whole matrix run used the mutated binaries. Touch restored files (or write them) before rebuilding.
+
+## G2: Events
+
+**Migrated** (55 of 56 legacy methods as tests, 65 cases; 1 mapped; 0 skipped; 0 failing). My count is 56 methods
+(66 cases): EventTest has 26 methods (25 facts and a 3-row theory) and ServerEventTest one override. Every class has
+`[RequiresInteractivity]`, so the tests run in the 18 interactive configurations.
+
+- EventTest (26 methods, 28 cases) + ServerEventTest (1) → `EventTest`, 26 methods (28 cases), legacy names. The
+  Server subclass's rerun of the base is the matrix. Its override of `EventDuringBatchRendering_CanTriggerDOMEvents`
+  (quarantined on Server for #31195) → mapped to the same test, which now passes in every configuration (see
+  Determinism).
+  - `EventDuringBatchRendering_CannotTriggerJSInterop` branches on `PageRendererName`: WebAssembly expects "heap is
+    currently locked"; Server (also Auto on a first visit) and WebView expect the .NET exception "There is no loaded
+    assembly with the name 'SomeAssembly'". The hosts run in Development with `DetailedErrors`; the legacy server didn't,
+    so it expected the sanitized "There was an exception invoking ...".
+  - `MouseEnterAndMouseLeave_CanTrigger`, `PointerEnterAndPointerLeave_CanTrigger`: real mouse movement (`HoverAsync`)
+    instead of the legacy synthetic `dispatchEvent`.
+  - `DragDrop_CanTrigger`: asserts "dragstart,drop,". Legacy only checked that the output starts with "dragstart,"
+    because drop didn't fire reliably with Selenium; Playwright's `DragToAsync` completes the drop.
+  - `TouchEvent_CanTrigger`: a second browser context with `HasTouch` (`NewAppContextAsync(new() { HasTouch = true })`),
+    `TapAsync`.
+  - `InteractiveElementWithDisabledAttributeDoesNotRespondToMouseEvents`: `ClickAsync(new() { Force = true })`, because
+    Playwright's actionability check waits for a disabled element to become enabled.
+- EventBubblingTest 10/10 (11 cases), EventCallbackTest 1/1 (6 cases), EventCustomArgsTest 11/11, EventFlagsTest 6/6
+  (8 cases): same class and method names.
+- `InputFocusTest` (the class in InputActionsTest.cs) 1/1 → `InputFocusTest` (file named after the class). It also
+  asserts that all 8 input groups exist; legacy only waited for the first.
+
+**Scenarios:** `Events/` holds the components of all Event* classes (`/events/<name>`, for example
+`/events/event-bubbling`, `/events/event-callback-cases`), with EventCallbackCases' children next to it. The custom event
+types keep a namespace of their own (`BlazorE2E.Scenarios.Events.CustomEventTypes`), which the page imports with
+`@using`, like BasicTestApp. `Forms/InputFocusComponent.razor` (`/forms/input-focus`) starts the `Forms` area for G4.
+Scenario edits (all for testability or hosts):
+
+- EventBubblingComponent renders its four options (`#options-state`), EventCustomArgsComponent its two custom keydown
+  flags (`#custom-keydown-flags`), so tests can wait until the page has a flag (see Determinism).
+- EventCustomArgsComponent: the inline `<script>` with globals (`setDotNetObjectReferenceForEventArgs`, ...) became the
+  collocated module `EventCustomArgsComponent.razor.js`, which adds click handlers to the two buttons (`@ref`). The
+  buttons are disabled until the module has set them up, so Playwright's click waits for it. Legacy raced here: it set
+  the .NET object reference from `OnAfterRenderAsync` and never waited for it. An inline script would also run again
+  when the interactive render replaces the prerendered one (and throw on the `let` redeclaration).
+- EventPreventDefaultComponent: `Task.Delay(250)` ("to give time for default action") → `Task.Yield()`; the test checks
+  that Blazor canceled the submit event instead.
+- LaggyTypingComponent keeps its `Thread.Sleep(100)` (the lag is the scenario), with a comment.
+- Dropped the unasserted `Console.WriteLine(JsonSerializer.Serialize(e))` of MouseEventComponent and TouchEventComponent.
+- The custom elements of BasicTestApp's global scripts moved to the scenarios' JavaScript initializer (Infrastructure).
+
+**Skipped:** none.
+
+**Failing (framework bugs):** none.
+
+**Library API friction and proposals:**
+
+- Waiting until the app has handled an event (G1's proposal): G2 confirms the need. Without waiting for the rendered
+  flag, `EventBubblingTest.PreventDefaultCanBlockKeystrokes` failed in 13 of 40 runs (Server, Auto first visit, WebView):
+  the keystroke reached the browser before the render that set `@onkeydown:preventDefault`. G2 needed 6 rendered flags
+  in 2 scenarios, 6 fences for "this event wasn't dispatched", and a wait per keystroke in
+  `EventDuringBatchRendering_CanTriggerDOMEvents`. A page-level `Task IPage.WaitForBlazorEventsHandledAsync(TimeSpan?
+  timeout = null)` would replace all of them with one call after the action, including the absence checks (a wrongly
+  dispatched handler would be pending). Feasibility: every renderer dispatches through
+  `DotNet.DotNetObject.prototype.invokeMethodAsync('DispatchEventAsync', ...)` (`WebRendererInteropMethods.dispatchEvent`;
+  `DotNet` is a global in all three scripts), whose promise settles after the handler's task, and Server and WebView
+  send the handler's render batches before the completion. WebAssembly defers a dispatch raised during a batch until the
+  heap unlocks, still before control returns. Recommendation: implement it (variant (b) of G1) before G3 (binding),
+  which types and toggles in the same way; keep the rendered counters as the documented fallback.
+- Checking that Blazor canceled a browser event: tests read `defaultPrevented` from a window listener, which runs after
+  Blazor's listener on the document (`EvaluateHandleAsync` returning a promise or an array, then `WaitForFunctionAsync`).
+  It replaced a fixed delay (submit) and a "scrolled less than 3 px" read (wheel). It's ~6 lines per test. Proposal:
+  `Task<IBrowserEventRecorder> IPage.RecordBrowserEventsAsync(string eventType)` with `Task<BrowserEventRecord>
+  WaitForEventAsync()` exposing `DefaultPrevented` and `Cancelable`. Recommendation: guidance until a later group (G4,
+  G8, G10 form submits) needs it repeatedly.
+- Per-test browser context options: `GetContextOptions()` is per class, so the touch test creates a second context and
+  page and navigates with `GotoAndWaitForBlazorReadyAsync`, because `NavigateToScenarioAsync` only uses `Page`.
+  Proposal: a `TestOptionAttribute` for context options, for example `[BrowserContextOption(nameof(BrowserNewContextOptions.HasTouch), true)]`
+  or typed `[HasTouch]`, applied when the library creates `Context` (consistent with `[BlazorStartOption]`). Variant: a
+  `GetContextOptions(UITestCase)` overload. Recommendation: the attribute. Suite: `NavigateToScenarioAsync(IPage, ...)`.
+- Playwright's `PressAsync`/`PressSequentiallyAsync` on an input that isn't focused focus it and reset the caret to the
+  start (`setSelectionRange(0, 0)` in its injected `focusNode`); Selenium's `SendKeys` typed at the end. Typing into an
+  input again after focus moved elsewhere inserts at the start ("ca" instead of "ac"). Workarounds: `FocusAsync()` (keeps
+  the selection) and then `Page.Keyboard.PressAsync`, or press End first when End has no handler. `FillAsync` replaces
+  the value and isn't affected. Guidance for G3 and G4, not a library issue.
+- An input that the app moves (`EventDuringBatchRendering`'s list reversal) needs an `ElementHandle`; the locator
+  `#reversible-list input` resolves to the other item's input after the move (G1's technique).
+- The hosts' `DetailedErrors` changes error texts that legacy tests expect (see above); relevant for G6 (interop).
+
+**Infrastructure changes** (suite only; no library changes):
+
+- `BlazorE2E.Scenarios/wwwroot/BlazorE2E.Scenarios.lib.module.js`: the scenarios' JavaScript initializer. It defines
+  the two custom elements of BasicTestApp's global scripts (`custom-web-component-data-from-attribute`,
+  `custom-web-component-performing-js-interop`) before Blazor starts. All three scripts honor it with no host code:
+  `blazor.web.js` reads it from the `Blazor-Web-Initializers` comment that the server emits, `blazor.webassembly.js`
+  from the boot config's `libraryInitializers`, and `blazor.webview.js` from `_framework/blazor.modules.json`, which the
+  SDK generates for the WebView host. It exports `beforeWebStart` (blazor.web.js) and `beforeStart` (the others);
+  `blazor.web.js` ignores an initializer with only classic callbacks, with a warning. README "Adding a scenario" got a
+  bullet for it. The whole suite in 5 configurations still passes with it (Validation).
+
+**Determinism techniques:**
+
+- Rendered flags: tests wait for `#options-state` / `#custom-keydown-flags` after a toggle; EventFlags' toggle buttons
+  already render their state in the same batch as the flag. Without the wait: 13/40 failures (above).
+- Fences for "the event wasn't dispatched": a later event with a visible effect, since Blazor dispatches events in the
+  order the browser fires them and the app handles them in order. A click on `#button-without-onclick` (logs "parent
+  onclick") in NonBubblingEvent ×2, PreventDefaultWorksOnTarget, PreventDefault_WorksOnAncestorElement; a focus fence in
+  StopPropagation, whose click fence is inside the element that stops propagation; the toggle in
+  `OnClick_WithStopPropagationEnabled_DoesNotPropagateToParent`; legacy's own fence in
+  InteractiveElementWithDisabledAttribute. `ClearLogAsync` waits for the empty log, which also fences an earlier toggle.
+- No fence needed where the order makes an exact match impossible: in
+  `CanAliasBrowserEvent_StopPropagationIndependentOfNativeEvent`, a wrongly dispatched variant would precede the last
+  expected line.
+- `defaultPrevented` at a window listener for submit and wheel (above); then `scrollTop` is exactly 0.
+- Synchronous browser default actions read right after the action: focus on mousedown (EventFlags), the revert of a
+  checkbox whose click was canceled, the character of a keydown that was canceled.
+- Scrolling: `WaitForFunctionAsync("div => div.scrollTop >= 200")`.
+- `EventDuringBatchRendering_CanTriggerDOMEvents`: waits for each change line before the next keystroke (the input lost
+  focus and moved, so each keystroke is End + key on the element handle). Typing without the waits failed in WebView
+  ("value a" missing: the second key arrived before the reversal), the #31195 race; Server didn't reproduce it in that
+  run.
+- Delays: EventPreventDefault `Task.Delay(250)` → `Task.Yield()`; LaggyTyping keeps `Thread.Sleep(100)`.
+
+**Flakiness:** nothing intermittent: 2 full matrices and 5 extra runs of the group on server-global-prerender,
+server-perpage-noprerender, auto-firstvisit-global-noprerender, auto-firstvisit-perpage-prerender and webview (1,625
+test runs) passed.
+
+**Validation:**
+
+- Clean build (0 warnings, 0 errors).
+- Group matrix, run 1 and final run: passed 1170, failed 0, skipped 65. static: 0/0/65; each of server ×4,
+  webassembly ×4, auto ×8, standalone, webview: 65/0/0. 7.2 min with 6 in parallel; WebAssembly configurations take
+  ~215 s (3.3 s per test), Server ~35 s.
+- Flakiness runs: 5 × 5 configurations, 1,625 passed.
+- Smoke: 31/31.
+- Whole suite in static, server-global-prerender, auto-firstvisit-perpage-prerender, webview and standalone (for the
+  JavaScript initializer): 868 passed, 4 failed, 588 skipped; the failures are the known ones
+  (`CanAddAndRemoveEventHandlersDynamically` ×3, #69459; RedirectionTest's #66118 row in static).
+- Red checks (temporary mutations, run in server-global-prerender, webassembly-global-noprerender and webview, then
+  restored and verified by hash):
+  - Form 1 without `@onsubmit`: `PreventDefault_AppliesToFormOnSubmitHandlers` fails (the page navigates).
+  - Parent `@onfocus` → `@onfocusin` (bubbles): both NonBubblingEvent tests fail at their fence.
+  - Intermediate element's `stopPropagation` fixed to false: `StopPropagation("intermediate")` fails at the focus
+    fence ("target onclick, parent onclick, target onfocus"); the target row passes.
+  - Checkbox `preventDefault` false: `PreventDefaultWorksOnTarget` fails.
+  - EventFlags: wheel `preventDefault` false → the wheel test fails at `defaultPrevented`; mousedown `preventDefault`
+    false → both DoesNotFocus rows fail; `stopPropagation` false → the stopPropagation test fails at the fence.
+  - Custom keydown flags fixed to false: `PreventDefaultOnNativeEvent` (value "ab") and
+    `StopPropagationIndependentOfNativeEvent` fail.
+  - `#disabled-button` enabled: both button rows fail at the legacy fence.
+  - Web.JS: `BrowserRenderer.insertElement` inserting the element before applying its attributes (rebuilt Web.JS and
+    the suite): `RenderAttributesBeforeConnectedCallBack` fails ("failed") in server-global-prerender,
+    webassembly-global-noprerender, standalone and webview, which also shows that the initializer defines the element
+    before Blazor creates it in every host. Restored, Web.JS rebuilt, `git diff` clean, the test passes again.
+- Not red-checked: the Playwright input tests (focus, mouse, pointer, drag, touch, dialog, clipboard/progress/error),
+  whose expected text can only appear when the event is handled.
