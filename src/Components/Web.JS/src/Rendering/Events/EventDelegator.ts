@@ -4,7 +4,6 @@
 import { EventFieldInfo } from './EventFieldInfo';
 import { eventNameAliasRegisteredCallbacks, getBrowserEventName, getEventNameAliases, getEventTypeOptions } from './EventTypes';
 import { isRendererAttached, dispatchEvent } from '../WebRendererInteropMethods';
-import { recordDispatchedInputValue } from '../DomSpecialPropertyUtil';
 
 const nonBubblingEvents = toLookup([
   'abort',
@@ -171,10 +170,6 @@ export class EventDelegator {
     if (!isRendererAttached(this.browserRendererId)) {
       // when connection closed, it will detachWebRendererInterop, so we need to check if the renderer is still attached
       return;
-    }
-
-    if (evt.type === 'input') {
-      recordDispatchedInputValue(evt.target);
     }
 
     // Always dispatch to any listeners for the original underlying browser event name
