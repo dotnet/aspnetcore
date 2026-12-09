@@ -87,6 +87,23 @@ class PhraseTests(unittest.TestCase):
         self.assertEqual(report.match_phrases("Not wrong. Fixed", report.AGREE), ["fixed"])
         self.assertEqual(report.match_phrases("I disagree", report.AGREE), [])
 
+    def test_hosted_severity_tags(self):
+        cases = {
+            "**P1 \u2014 Crash on empty input**": "high",
+            "**P2 question \u2014 Is this intended?**": "medium",
+            "**[P2][UNRESOLVED] Input may escape**": "medium",
+            "**[UNRESOLVED] P3 \u00b7 unresolved \u00b7 Test can stop early**": "low",
+            "**Medium \u2014 Disposal can run early.** Details": "medium",
+            "**[UNRESOLVED] Timeout may cut off startup** (P2)": "medium",
+            "**Title without a tag**\n\n`a.cs:10` \u00b7 **P3**\n\nMinimal repro: x": "low",
+            "**Title without a tag**\n\n**Severity:** P2 \u00b7 **Confidence:** unresolved": "medium",
+            "High allocation in this loop\n\n> Severity: P1 quoted from elsewhere": "unrated",
+            "Low-level detail is wrong": "unrated",
+        }
+        for body, expected in cases.items():
+            self.assertEqual(report.finding_severity("hosted", body), expected, body)
+        self.assertIsNone(report.finding_severity("ccr", "**P1 \u2014 x**"))
+
 
 class CollectTests(unittest.TestCase):
     def run_collect(self, comments, reactions=None, review_body=HOSTED_BODY, graphql=None):
@@ -240,7 +257,8 @@ class CollectTests(unittest.TestCase):
         ccr = {"login": "Copilot", "type": "Bot"}
         t = "2026-11-10T12:00:00Z"
         rows = [
-            comment(1, actions, "**P2 a**", created=t, review=10),
+            comment(1, actions, "**P2 \u2014 a**", created=t, review=10),
+            comment(5, actions, "**P3 \u2014 e**", created=t, review=10, path="e.cs"),
             comment(2, ccr, "b", created=t, path="b.cs"),
             comment(3, ccr, "c", created=t),
             comment(30, HUMAN, "Hmm, see the docs.", reply_to=3),
@@ -280,7 +298,8 @@ class CollectTests(unittest.TestCase):
                                      api=api, pages=pages, graphql=graphql)
         by_id = {f["id"]: f for f in findings}
         self.assertEqual({i: report.worth_investigating(f) for i, f in by_id.items()},
-                         {1: "merged_unaddressed", 2: "possibly_fixed_silently", 3: None, 4: None})
+                         {1: "merged_unaddressed", 5: "merged_unaddressed", 2: "possibly_fixed_silently", 3: None, 4: None})
+        self.assertEqual({i: report.needs_follow_up(f) for i, f in by_id.items()}, {1: True, 5: False, 2: False, 3: False, 4: False})
         hosted = by_id[1]["follow_up"]
         self.assertEqual((hosted["later_commits_touching_path"], hosted["approved_before_finding"], hosted["hours_from_finding_to_merge"]),
                          ([], True, 6.0))
@@ -288,7 +307,10 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(by_id[2]["follow_up"]["later_commits_touching_path"], ["fix"])
         summary = report.summarize(findings)
         self.assertEqual((summary["hosted"]["worth_investigating"], summary["ccr"]["worth_investigating"]),
-                         ({"merged_unaddressed": 1, "possibly_fixed_silently": 0}, {"merged_unaddressed": 0, "possibly_fixed_silently": 1}))
+                         ({"merged_unaddressed": 2, "possibly_fixed_silently": 0}, {"merged_unaddressed": 0, "possibly_fixed_silently": 1}))
+        self.assertEqual(summary["hosted"]["worth_investigating_by_severity"]["merged_unaddressed"],
+                         {"high": 0, "medium": 1, "low": 1, "unrated": 0})
+        self.assertEqual((summary["hosted"]["needs_follow_up"], summary["ccr"]["needs_follow_up"]), (1, 0))
         self.assertIn("merged 6.0h after the finding; approved before the finding; /review by trigger", report.follow_up_note(by_id[1]))
 
 

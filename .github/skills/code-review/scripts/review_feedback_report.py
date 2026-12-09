@@ -32,6 +32,9 @@ before the finding, who commented `/review`, and non-merge commits authored afte
 flagged file). Unanswered findings are marked worth investigating (worth-investigating.csv) when the PR merged
 with no such commit, or when such a commit exists. Findings a person replied to, or an agent declined or
 deferred, are not marked; they need a hand label instead.
+Hosted findings also record their severity tag, from the title or the start of the body (P0/P1/Critical/High = high,
+P2/Medium = medium, P3/Low = low, otherwise unrated); CCR findings have none. A merged, unaddressed hosted finding
+rated high or medium is marked needs_follow_up and listed first in the report.
 
 Phrase lists miss many declines. Use --labels to supply hand labels (CSV: comment_id,label,note) that
 override phrase labels; each run writes needs-labels.csv with the findings people (or their agents) replied
@@ -65,6 +68,17 @@ HOSTED_MARKER = re.compile(
 DISCARDED = re.compile(r"\[DISCARDED\]")
 AGENT_SIGNATURE = re.compile(r"🤖 Posted by [^\n]*\(AI Agent\)|Auto-replied by the \[GitHub Copilot app\]")
 LABELS = ("correct", "wrong", "deferred", "no_signal")
+# The hosted reviewer tags each finding's title with a P0-P3 or Critical/High/Medium/Low severity.
+SEVERITY_LEVELS = {"P0": "high", "P1": "high", "Critical": "high", "High": "high", "P2": "medium", "Medium": "medium",
+                   "P3": "low", "Low": "low"}
+SEVERITIES = ("high", "medium", "low", "unrated")
+SEVERITY_LEADING_TAG = re.compile(
+    r"^[\s*_`\[]*(?:(?:UNRESOLVED|DISCARDED)\]\s*[\s*_`\[]*)*(P[0-3]|Critical|High|Medium|Low)\b"
+    r"(?=[\]*:,]|\s*[\u2014\u2013\u00b7]|\s+-\s|\s+\[|\s+question\b)")
+SEVERITY_INLINE_TAG = re.compile(r"[(,\u2014\u2013\u00b7]\s*`?(P[0-3])`?\s*[,)\u2014\u2013\u00b7]")
+# Older findings put the tag in the body instead: "`path:line` · **P3**", "Severity: **P3**", or "**Severity:** P2".
+SEVERITY_BODY_TAG = re.compile(r"(?:\bSeverity\W{0,6}|[\u00b7\u2014\u2013]\s*\*\*)(P[0-3]|Critical|High|Medium|Low)\b")
+FOLLOW_UP_SEVERITIES = {"high", "medium"}
 MAINTAINER_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
 # Who gave a label, strongest first: a label backed by several replies takes the first matching role.
 LABEL_ROLES = {
@@ -439,6 +453,21 @@ def classify(reply_signals: list[dict], thumbs_up: list[str], thumbs_down: list[
     return ("correct" if correct else "no_signal"), False
 
 
+def finding_severity(reviewer: str, body: str) -> str | None:
+    """Return high, medium, low, or unrated from a hosted finding's severity tag; None for CCR, which has no severity."""
+    if reviewer != "hosted":
+        return None
+    title = body.splitlines()[0] if body else ""
+    match = (SEVERITY_LEADING_TAG.match(title) or SEVERITY_INLINE_TAG.search(title)
+             or SEVERITY_BODY_TAG.search(strip_quotes(body)[:1000]))
+    return SEVERITY_LEVELS[match.group(1)] if match else "unrated"
+
+
+def needs_follow_up(finding: dict) -> bool:
+    """A merged, unaddressed finding that the hosted reviewer rated high or medium."""
+    return worth_investigating(finding) == "merged_unaddressed" and finding.get("severity") in FOLLOW_UP_SEVERITIES
+
+
 def reply_role(reply: dict, pr_author: str | None) -> str:
     if not pr_author:
         return "unknown"
@@ -584,6 +613,7 @@ def collect(repo: str, since: datetime, until: datetime, api=gh_api, pages=gh_pa
         body = (root.get("body") or "").strip()
         discarded = reviewer == "hosted" and bool(DISCARDED.search(body[:300]))
         label, conflict = classify(reply_signals, thumbs_up, thumbs_down)
+        title = body.splitlines()[0][:200] if body else ""
         findings.append({
             "id": root["id"],
             "reviewer": reviewer,
@@ -592,7 +622,8 @@ def collect(repo: str, since: datetime, until: datetime, api=gh_api, pages=gh_pa
             "created_at": root["created_at"],
             "path": root.get("path"),
             "reviewed_commit": root.get("original_commit_id"),
-            "title": body.splitlines()[0][:200] if body else "",
+            "title": title,
+            "severity": finding_severity(reviewer, body),
             "label": "discarded_by_reviewer" if discarded else label,
             "label_source": "reviewer" if discarded else "phrases",
             "conflicting_signals": conflict and not discarded,
@@ -638,6 +669,10 @@ def summarize(findings: list[dict]) -> dict:
                             for label in LABEL_PHRASES},
             "no_signal_breakdown": {bucket: sum(1 for f in scored if no_signal_bucket(f) == bucket) for bucket in NO_SIGNAL_BUCKETS},
             "worth_investigating": {reason: sum(1 for f in scored if worth_investigating(f) == reason) for reason in INVESTIGATE_REASONS},
+            "worth_investigating_by_severity": {
+                reason: {severity: sum(1 for f in scored if worth_investigating(f) == reason and f.get("severity") == severity)
+                         for severity in SEVERITIES} for reason in INVESTIGATE_REASONS} if reviewer == "hosted" else None,
+            "needs_follow_up": sum(1 for f in scored if needs_follow_up(f)),
             "follow_up_unknown": sum(1 for f in scored if f["label"] == "no_signal" and "error" in (f.get("follow_up") or {"error": 1})),
         }
     return summary
@@ -736,13 +771,32 @@ def render_markdown(meta: dict, summary: dict, findings: list[dict]) -> str:
     for reason, description in INVESTIGATE_REASONS.items():
         lines.append(f"| {description} | " + " | ".join(str(summary[r]["worth_investigating"][reason]) for r in reviewers) + " |")
     lines.append("| PR outcome could not be read | " + " | ".join(str(summary[r]["follow_up_unknown"]) for r in reviewers) + " |")
+    if summary.get("hosted", {}).get("worth_investigating_by_severity"):
+        by_severity = summary["hosted"]["worth_investigating_by_severity"]
+        lines += [
+            "",
+            "Hosted findings by their severity tag (P0/P1/Critical/High = high, P2/Medium = medium, P3/Low = low;",
+            "unrated means no tag was found). CCR findings carry no severity.",
+            "",
+            "| Reason | " + " | ".join(SEVERITIES) + " |",
+            "|---|" + "---|" * len(SEVERITIES),
+        ]
+        for reason, description in INVESTIGATE_REASONS.items():
+            lines.append(f"| {description} | " + " | ".join(str(by_severity[reason][s]) for s in SEVERITIES) + " |")
+    follow_ups = [f for f in findings if needs_follow_up(f)]
+    lines += ["", f"### Needs follow-up: merged unaddressed, rated {' or '.join(sorted(FOLLOW_UP_SEVERITIES))}", ""]
+    if not follow_ups:
+        lines.append("None.")
+    for f in follow_ups:
+        lines.append(f"- {f['severity']} [#{f['pr']}]({f['url']}) `{f['path']}` {f['title']} — {follow_up_note(f)}")
     for reason in INVESTIGATE_REASONS:
         rows = [f for f in findings if worth_investigating(f) == reason]
         if not rows:
             continue
         lines += ["", f"### {INVESTIGATE_REASONS[reason]}", ""]
         for f in rows:
-            lines.append(f"- {f['reviewer']} [#{f['pr']}]({f['url']}) `{f['path']}` {f['title']} — {follow_up_note(f)}")
+            severity = f" ({f['severity']})" if f.get("severity") else ""
+            lines.append(f"- {f['reviewer']}{severity} [#{f['pr']}]({f['url']}) `{f['path']}` {f['title']} — {follow_up_note(f)}")
     lines += ["", "## Findings marked wrong", ""]
     wrong = [f for f in findings if f["label"] == "wrong"]
     if not wrong:
@@ -778,6 +832,7 @@ def main() -> None:
     for finding in findings:
         finding["label_role"] = label_role(finding)
         finding["worth_investigating"] = worth_investigating(finding)
+        finding["needs_follow_up"] = needs_follow_up(finding)
     meta = {
         "repo": args.repo,
         "since": f"{since:%Y-%m-%dT%H:%M:%SZ}",
@@ -805,11 +860,12 @@ def main() -> None:
                              " ".join(f["unmatched_agent_reply_urls"])])
     with (out / "worth-investigating.csv").open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
-        writer.writerow(["comment_id", "reason", "reviewer", "pr", "url", "path", "reviewed_commit", "title", "details"])
+        writer.writerow(["comment_id", "reason", "severity", "needs_follow_up", "reviewer", "pr", "url", "path", "reviewed_commit",
+                         "title", "details"])
         for f in findings:
             if f["worth_investigating"]:
-                writer.writerow([f["id"], f["worth_investigating"], f["reviewer"], f["pr"], f["url"], f["path"],
-                                 f["reviewed_commit"], f["title"], follow_up_note(f)])
+                writer.writerow([f["id"], f["worth_investigating"], f["severity"] or "", f["needs_follow_up"], f["reviewer"], f["pr"],
+                                 f["url"], f["path"], f["reviewed_commit"], f["title"], follow_up_note(f)])
     print(json.dumps(summary, indent=2))
 
 
