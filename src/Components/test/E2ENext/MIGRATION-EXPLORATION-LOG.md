@@ -1466,3 +1466,54 @@ Done in the main session.
 
 **Validation:** static configuration: FormWithParentBindingContextTest 42, FormWithNoBackForwardCacheTest 2,
 ClientValidationTest 9: all passed. Smoke 31/31.
+
+## G11: Media, files, storage
+
+Done in the main session.
+
+**Migrated** (`[RequiresInteractivity]` unless noted; scenarios in `Media/`, `InputFile/`):
+- `ImageTest`: 9 of 11. `VideoTest`: 4 of 4. They now run in every interactive configuration; the legacy classes ran
+  only with WebAssembly (no Server subclass). The scenarios reference `Microsoft.AspNetCore.Components.Media`.
+- `FileDownloadTest`: 5 of 7, with **Playwright's download events instead of patching
+  `Blazor._internal.BinaryMedia.downloadAsync`** (principle 2). `IDownload.SuggestedFilename` replaces the patched
+  "last file name"; for "no download starts" (initial render, blank file name), a later real download is the fence: the
+  app handles the clicks in order, and the test asserts it's the only download. Red check: giving the blank link a file
+  name fails the test with "blank.txt, test.png".
+- `InputFileTest`: 7 of 7, with `SetInputFilesAsync(FilePayload)` from memory instead of temporary files.
+- `ProtectedBrowserStorageUsageTest`: 4 of 4 (as 2 methods × 2 rows), `[RequiresMixedRenderModes]`: the component uses
+  server-only types, so it lives in the Web App with the Server render mode on a static page. A new tab is
+  `Context.NewPageAsync()`.
+
+**Skipped:**
+- `ImageTest.Image_CompletesLoad_AfterArtificialDelay`, `ImageCache_PersistsAcrossPageReloads`,
+  `FileDownloadTest.RapidClicks_CancelsFirstAndStartsSecond`, `ErrorDownload_SetsErrorState`: they patch
+  `Blazor._internal.BinaryMedia` to delay, count or fail media loads. Proposal: hold the bytes on the .NET side instead,
+  with a scenario `Stream` that waits for a gate (a server lock for Server; a page button completing a
+  `TaskCompletionSource` for WebAssembly/WebView), which makes "loading" observable without internals; failures via a
+  stream that throws. For the cache test, `Page.RouteAsync`/`context.Tracing` can't see Cache Storage hits; the
+  component could log "from cache" (it already logs `CacheHit` at Debug) and the test could read the server log for
+  Server, but not for WebAssembly. Moderate; follow-up.
+- `ProtectedBrowserStorageInjectionTest` (2): checks that injecting `ProtectedLocalStorage` throws on WebAssembly and not
+  on Server; the component references server-only types, which the scenarios (also compiled for WebAssembly) can't.
+  Needs a WebAssembly-side variant of the component; small follow-up.
+
+**Failing (framework bug):** `ImageTest.InvalidMimeImage_SetsErrorState` on every Server-rendered configuration
+(Server, Auto first visit) and WebView; passes on WebAssembly.
+- `blazor.web.js` sets `data-state="error"` on the `<img>` when the browser can't decode the blob. The component doesn't
+  know: its render after the stream completes has no `data-state`. When that render arrives after the error event (Server
+  and WebView, because of the round trip), it removes the attribute. With WebAssembly the render comes first.
+- The legacy test ran only with WebAssembly. A first port was flaky on Server (the outcome is a race); the test now waits
+  until the browser has rejected the image (`complete` and `naturalWidth == 0`) and for another render of the component
+  (loading another image) as a fence, then reads the attribute: 3/3 failures on Server/WebView/Auto, 3/3 passes on
+  WebAssembly, and the same in the full G11 matrix.
+- Probable fix: the media JS reports the decode error to .NET (or the component renders `data-state` from a JS-reported
+  state) instead of setting the attribute behind the renderer's back. No existing issue found by title; not filed.
+
+**Library API friction:**
+- Selenium's `GetAttribute("naturalWidth")` returned properties; Playwright's `GetAttributeAsync` doesn't. Tests use
+  `EvaluateAsync` for DOM properties. Fine, but worth a migration-guide note.
+- Legacy test components repeat element IDs (two `#exception-message`, two `#send` in G10); Playwright's strict mode
+  rejects them. Tests use `.First`, matching Selenium's first-match behavior. A migration-guide note.
+- `Page.Download` and `SetInputFilesAsync` cover files natively; no library API needed.
+
+**Validation:** the G11 classes in all 19 configurations: 445 passed, 9 failed (the bug above), 97 skipped.

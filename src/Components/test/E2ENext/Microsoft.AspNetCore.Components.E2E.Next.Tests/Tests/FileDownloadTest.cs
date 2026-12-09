@@ -1,0 +1,76 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
+using Microsoft.AspNetCore.Components.Testing.Playwright;
+using Microsoft.Playwright;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
+
+// The FileDownload component streams bytes from .NET and saves them as a file. The Selenium test counted calls by
+// patching Blazor._internal.BinaryMedia.downloadAsync; here the browser's own download events show what was downloaded.
+[UITest]
+[RequiresInteractivity]
+public partial class FileDownloadTest : ScenarioTest
+{
+    private readonly List<IDownload> downloads = new();
+
+    protected override async Task InitializeCoreAsync()
+    {
+        await base.InitializeCoreAsync();
+        Page.Download += (_, download) => downloads.Add(download);
+        await NavigateToScenarioAsync("media/file-download");
+    }
+
+    [TestMethod]
+    public async Task InitialRender_DoesNotStartDownload()
+    {
+        // A download that the test starts comes after any that the page's first render would have started.
+        await DownloadAsync("#show-download", "#download-link", "test.png");
+
+        Assert.AreEqual(1, downloads.Count, string.Join(", ", downloads.Select(d => d.SuggestedFilename)));
+    }
+
+    [TestMethod]
+    public async Task Click_InitiatesDownload()
+    {
+        var download = await DownloadAsync("#show-download", "#download-link", "test.png");
+
+        Assert.IsNull(await download.FailureAsync());
+        await Expect(Page.Locator("#download-link")).Not.ToHaveAttributeAsync("data-state", new System.Text.RegularExpressions.Regex(".+"));
+    }
+
+    [TestMethod]
+    public async Task BlankFileName_SuppressesDownload()
+    {
+        await Page.Locator("#show-blank-filename").ClickAsync();
+        await Page.Locator("#blank-download-link").ClickAsync();
+
+        // The app handles the clicks in order, so the second link's download comes after any download of the first.
+        await DownloadAsync("#show-download", "#download-link", "test.png");
+        Assert.AreEqual(1, downloads.Count, string.Join(", ", downloads.Select(d => d.SuggestedFilename)));
+    }
+
+    [TestMethod]
+    public async Task ProvidedHref_IsRemoved_AndInertHrefUsed()
+    {
+        await Page.Locator("#show-custom-href").ClickAsync();
+        await Expect(Page.Locator("#custom-href-download-link")).ToHaveAttributeAsync("href", "javascript:void(0)");
+    }
+
+    [TestMethod]
+    public async Task TemplatedFileDownload_Works()
+    {
+        await DownloadAsync("#show-templated-download", "#templated-download-link", "templated.png");
+        await Expect(Page.Locator("#templated-download-status")).ToHaveTextAsync("Idle/Done");
+    }
+
+    private async Task<IDownload> DownloadAsync(string showSelector, string linkSelector, string expectedFileName)
+    {
+        await Page.Locator(showSelector).ClickAsync();
+        var download = await Page.RunAndWaitForDownloadAsync(() => Page.Locator(linkSelector).ClickAsync());
+        Assert.AreEqual(expectedFileName, download.SuggestedFilename);
+        return download;
+    }
+}
