@@ -215,6 +215,11 @@ public class WebApiTemplateTest : LoggedTest
 
         await project.RunDotNetNewAsync("webapi", language: languageOverride, auth: auth, args: args);
 
+        if (languageOverride == null)
+        {
+            AssertScopesConfigurationKey(project, auth);
+        }
+
         // External auth mechanisms require https to work and thus don't honor the --no-https flag
         var requiresHttps = string.Equals(auth, "IndividualB2C", StringComparison.OrdinalIgnoreCase)
                             || string.Equals(auth, "SingleOrg", StringComparison.OrdinalIgnoreCase);
@@ -241,6 +246,30 @@ public class WebApiTemplateTest : LoggedTest
         await project.RunDotNetBuildAsync();
 
         return project;
+    }
+
+    private static void AssertScopesConfigurationKey(Project project, string auth)
+    {
+        string expectedKey, unexpectedKey;
+        if (string.Equals(auth, "IndividualB2C", StringComparison.OrdinalIgnoreCase))
+        {
+            (expectedKey, unexpectedKey) = ("AzureAdB2C:Scopes", "AzureAd:Scopes");
+        }
+        else if (string.Equals(auth, "SingleOrg", StringComparison.OrdinalIgnoreCase))
+        {
+            (expectedKey, unexpectedKey) = ("AzureAd:Scopes", "AzureAdB2C:Scopes");
+        }
+        else
+        {
+            return;
+        }
+
+        var sources = string.Concat(System.IO.Directory
+            .EnumerateFiles(project.TemplateOutputDir, "*.cs", System.IO.SearchOption.AllDirectories)
+            .Select(System.IO.File.ReadAllText));
+
+        Assert.Contains($"\"{expectedKey}\"", sources);
+        Assert.DoesNotContain($"\"{unexpectedKey}\"", sources);
     }
 
     private async Task WebApiTemplateCore(string languageOverride, string[] args = null)
