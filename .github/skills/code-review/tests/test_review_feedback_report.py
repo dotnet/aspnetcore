@@ -18,12 +18,13 @@ BOT = {"login": "some-bot[bot]", "type": "Bot"}
 HOSTED_BODY = "<!-- gh-aw-agentic-workflow: ASP.NET Core Pull Request Review, workflow_id: pull-request-review, run: x -->"
 
 
-def comment(id, user, body, created="2026-11-10T00:00:00Z", reply_to=None, review=None, up=0, down=0, pr=7, path="a.cs"):
+def comment(id, user, body, created="2026-11-10T00:00:00Z", reply_to=None, review=None, up=0, down=0, pr=7, path="a.cs",
+            assoc="MEMBER"):
     return {
         "id": id, "user": user, "body": body, "created_at": created, "in_reply_to_id": reply_to,
         "pull_request_review_id": review, "pull_request_url": f"https://api.github.com/repos/o/r/pulls/{pr}",
         "html_url": f"https://github.com/o/r/pull/{pr}#discussion_r{id}", "path": path, "original_commit_id": "abc",
-        "reactions": {"+1": up, "-1": down}, "author_association": "MEMBER",
+        "reactions": {"+1": up, "-1": down}, "author_association": assoc,
     }
 
 
@@ -202,6 +203,31 @@ class CollectTests(unittest.TestCase):
         summary = report.summarize(findings)["ccr"]
         self.assertEqual(sum(summary["no_signal_breakdown"].values()), summary["no_signal"])
         self.assertEqual(summary["thread_state_unknown"], 3)
+
+    def test_label_role_records_who_gave_the_label(self):
+        ccr = {"login": "Copilot", "type": "Bot"}
+        author = {"login": "author", "type": "User"}
+        rows = [
+            comment(1, ccr, "a"), comment(10, author, "Fixed.", reply_to=1, assoc="CONTRIBUTOR"),
+            comment(2, ccr, "b"), comment(20, author, "Fixed.", reply_to=2, assoc="MEMBER"),
+            comment(3, ccr, "c"), comment(30, author, "Fixed.", reply_to=3, assoc="NONE"),
+            comment(31, HUMAN, "Good catch.", reply_to=3, assoc="COLLABORATOR"),
+            comment(4, ccr, "d"), comment(40, HUMAN, "Good catch.", reply_to=4, assoc="MEMBER"),
+            comment(41, author, "This is by design.", reply_to=4, assoc="CONTRIBUTOR"),
+            comment(5, ccr, "e", up=1),
+            comment(6, ccr, "f"), comment(60, HUMAN, "Hmm.", reply_to=6),
+        ]
+        findings = self.run_collect(rows, reactions={5: [{"content": "+1", "user": HUMAN}]})
+        self.assertEqual({f["id"]: (f["label"], report.label_role(f)) for f in findings}, {
+            1: ("correct", "pr_author"), 2: ("correct", "pr_author_maintainer"), 3: ("correct", "maintainer"),
+            4: ("wrong", "pr_author"), 5: ("correct", "reaction"), 6: ("no_signal", None),
+        })
+        roles = report.summarize(findings)["ccr"]["label_roles"]
+        self.assertEqual((roles["correct"]["pr_author"], roles["correct"]["maintainer"], roles["wrong"]["pr_author"]), (1, 1, 1))
+        unknown = self.run_collect(rows[:2], graphql=threads_graphql({}, author=None))
+        self.assertEqual(report.label_role(unknown[0]), "unknown")
+        unknown[0].update(label="wrong", label_source="manual")
+        self.assertEqual(report.label_role(unknown[0]), "hand_label")
 
     def test_unknown_pr_author_is_not_resolved_by_other(self):
         ccr = {"login": "Copilot", "type": "Bot"}

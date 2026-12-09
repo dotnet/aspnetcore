@@ -15,6 +15,9 @@ Labels come only from people (accounts of type User, excluding replies signed as
                This means a person accepted the finding (for example "Fixed"); it is not proof the finding was right.
   - no_signal: none of the above.
 Hosted findings that the reviewer itself published as [DISCARDED] are counted separately.
+Each correct, wrong, or deferred label records who gave it (label_role): a maintainer (author_association
+OWNER, MEMBER, or COLLABORATOR) who is not the PR author, the PR author (maintainer or not), someone else,
+a reaction only, or a hand label. The report splits each label by role.
 
 Two kinds of weaker evidence are recorded next to the label but never change it:
   - agent_disposition: what replies signed as posted by an AI agent said (correct, wrong, deferred, or
@@ -62,6 +65,17 @@ HOSTED_MARKER = re.compile(
 DISCARDED = re.compile(r"\[DISCARDED\]")
 AGENT_SIGNATURE = re.compile(r"🤖 Posted by [^\n]*\(AI Agent\)|Auto-replied by the \[GitHub Copilot app\]")
 LABELS = ("correct", "wrong", "deferred", "no_signal")
+MAINTAINER_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
+# Who gave a label, strongest first: a label backed by several replies takes the first matching role.
+LABEL_ROLES = {
+    "maintainer": "A maintainer who is not the PR author",
+    "pr_author_maintainer": "The PR author, who is a maintainer",
+    "pr_author": "The PR author, who is not a maintainer",
+    "other": "Someone else who is not a maintainer",
+    "unknown": "A reply whose role could not be read (PR author unknown)",
+    "reaction": "Only a thumbs-up or thumbs-down reaction (role not recorded)",
+    "hand_label": "A hand label",
+}
 # A negation word up to two words before a phrase, within the same sentence.
 NEGATION = re.compile(
     r"\b(not|no|never|isn't|wasn't|don't|doesn't|didn't|can't|won't|hasn't|haven't)[^\w.!?\n]+(\w+[^\w.!?\n]+){0,2}$",
@@ -425,6 +439,28 @@ def classify(reply_signals: list[dict], thumbs_up: list[str], thumbs_down: list[
     return ("correct" if correct else "no_signal"), False
 
 
+def reply_role(reply: dict, pr_author: str | None) -> str:
+    if not pr_author:
+        return "unknown"
+    maintainer = reply.get("author_association") in MAINTAINER_ASSOCIATIONS
+    if reply["author"] == pr_author:
+        return "pr_author_maintainer" if maintainer else "pr_author"
+    return "maintainer" if maintainer else "other"
+
+
+LABEL_PHRASES = {"correct": "agree_phrases", "wrong": "wrong_phrases", "deferred": "defer_phrases"}
+
+
+def label_role(finding: dict) -> str | None:
+    """Return who gave a correct, wrong, or deferred label (see LABEL_ROLES), or None for other labels."""
+    if finding["label"] not in LABEL_PHRASES:
+        return None
+    if finding["label_source"] == "manual":
+        return "hand_label"
+    roles = {r["role"] for r in finding["reply_signals"] if r[LABEL_PHRASES[finding["label"]]]}
+    return next((role for role in LABEL_ROLES if role in roles), "reaction")
+
+
 def agent_disposition(signals: list[dict], unmatched: list[str]) -> str | None:
     if not signals and not unmatched:
         return None
@@ -569,6 +605,9 @@ def collect(repo: str, since: datetime, until: datetime, api=gh_api, pages=gh_pa
             "agent_disposition": agent_disposition(agent_signals, unmatched_agent_urls),
         })
     errors = add_pr_state(repo, findings, api, pages, graphql)
+    for finding in findings:
+        for reply in finding["reply_signals"]:
+            reply["role"] = reply_role(reply, finding["pr_author"])
     return findings, errors
 
 
@@ -595,6 +634,8 @@ def summarize(findings: list[dict]) -> dict:
             "no_signal_with_unmatched_human_reply": sum(1 for f in scored if f["label"] == "no_signal" and f["unmatched_reply_urls"]),
             "agent_replies": sum(len(f["agent_reply_signals"]) + len(f["unmatched_agent_reply_urls"]) for f in scored),
             "thread_state_unknown": sum(1 for f in scored if f.get("thread_state", "unknown") == "unknown"),
+            "label_roles": {label: {role: sum(1 for f in scored if f["label"] == label and label_role(f) == role) for role in LABEL_ROLES}
+                            for label in LABEL_PHRASES},
             "no_signal_breakdown": {bucket: sum(1 for f in scored if no_signal_bucket(f) == bucket) for bucket in NO_SIGNAL_BUCKETS},
             "worth_investigating": {reason: sum(1 for f in scored if worth_investigating(f) == reason) for reason in INVESTIGATE_REASONS},
             "follow_up_unknown": sum(1 for f in scored if f["label"] == "no_signal" and "error" in (f.get("follow_up") or {"error": 1})),
@@ -653,6 +694,20 @@ def render_markdown(meta: dict, summary: dict, findings: list[dict]) -> str:
                      f"{row['no_signal']} | {row['manually_labeled']} | {row['conflicting_signals']} | "
                      f"{row['discarded_by_reviewer']} |")
     reviewers = list(summary)
+    lines += [
+        "",
+        "## Who gave the label",
+        "",
+        "Maintainer means the replier's author_association is OWNER, MEMBER, or COLLABORATOR. When several replies",
+        "back the same label, the first role in this table wins. A PR author who accepts a finding has agreed with",
+        "it; that does not show that a maintainer confirmed it.",
+        "",
+        "| Role | " + " | ".join(f"{r} {label}" for r in reviewers for label in LABEL_PHRASES) + " |",
+        "|---|" + "---|" * (len(reviewers) * len(LABEL_PHRASES)),
+    ]
+    for role, description in LABEL_ROLES.items():
+        lines.append(f"| {description} | "
+                     + " | ".join(str(summary[r]["label_roles"][label][role]) for r in reviewers for label in LABEL_PHRASES) + " |")
     lines += [
         "",
         "## Where the no-signal findings stand",
@@ -721,6 +776,7 @@ def main() -> None:
     if args.labels:
         apply_labels(findings, load_labels(args.labels))
     for finding in findings:
+        finding["label_role"] = label_role(finding)
         finding["worth_investigating"] = worth_investigating(finding)
     meta = {
         "repo": args.repo,
