@@ -186,3 +186,8 @@ Microsoft.AspNetCore.Components.Testing.Infrastructure.CircuitDisconnection.Disp
 Microsoft.AspNetCore.Components.Testing.Infrastructure.CircuitDisconnection.ReconnectAsync(System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorCircuitExtensions.DisconnectCircuitAsync(this Microsoft.Playwright.IPage! page, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.CircuitDisconnection!>!
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorCircuitExtensions.GetReconnectionUI(this Microsoft.Playwright.IPage! page, string! dialogId = "components-reconnect-modal") -> Microsoft.Playwright.ILocator!
+Microsoft.AspNetCore.Components.Testing.Playwright.ServiceOverrideAttribute
+Microsoft.AspNetCore.Components.Testing.Playwright.ServiceOverrideAttribute.MethodName.get -> string!
+Microsoft.AspNetCore.Components.Testing.Playwright.ServiceOverrideAttribute.ServiceOverrideAttribute(System.Type! type, string! methodName) -> void
+Microsoft.AspNetCore.Components.Testing.Playwright.ServiceOverrideAttribute.Type.get -> System.Type!
+override Microsoft.AspNetCore.Components.Testing.Playwright.ServiceOverrideAttribute.Apply(Microsoft.AspNetCore.Components.Testing.Playwright.TestOptions! options, Microsoft.AspNetCore.Components.Testing.Playwright.UITestCase! testCase) -> void

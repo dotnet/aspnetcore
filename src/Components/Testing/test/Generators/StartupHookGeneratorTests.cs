@@ -442,6 +442,40 @@ public class StartupHookGeneratorTests
     }
 
     [Fact]
+    public void Generator_ResolvesTheMethodsOfServiceOverrideAttributes()
+    {
+        var source = """
+            using Microsoft.AspNetCore.Components.Testing.Playwright;
+            using Microsoft.Extensions.DependencyInjection;
+
+            [assembly: ServiceOverride(typeof(TestApp.TestOverrides), nameof(TestApp.TestOverrides.UseLogging))]
+
+            namespace TestApp;
+
+            static class TestOverrides
+            {
+                public static void UseLogging(IServiceCollection services) { }
+
+                public static void FakeWeather(IServiceCollection services) { }
+            }
+
+            class MyTest
+            {
+                [ServiceOverride(typeof(TestOverrides), "FakeWeather")]
+                public void Test() { }
+            }
+            """;
+
+        var resolverSource = RunGenerator(CreateCompilationWithLibrary(source)).GeneratedTrees
+            .Single(t => t.FilePath.EndsWith("ServiceOverrideResolver.g.cs"))
+            .GetText(TestContext.Current.CancellationToken)
+            .ToString();
+
+        Assert.Contains("\"UseLogging\" => global::TestApp.TestOverrides.UseLogging,", resolverSource);
+        Assert.Contains("\"FakeWeather\" => global::TestApp.TestOverrides.FakeWeather,", resolverSource);
+    }
+
+    [Fact]
     public void Generator_LeavesInaccessibleMethodsToReflection()
     {
         var source = """

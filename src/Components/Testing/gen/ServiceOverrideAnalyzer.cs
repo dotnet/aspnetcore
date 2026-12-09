@@ -27,7 +27,39 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
         context.RegisterSyntaxNodeAction(AnalyzeInvocation, SyntaxKind.InvocationExpression);
+        context.RegisterSyntaxNodeAction(AnalyzeAttribute, SyntaxKind.Attribute);
     }
+
+    // [ServiceOverride(typeof(T), "MethodName")] names the method like ConfigureServices(typeof(T), "MethodName").
+    static void AnalyzeAttribute(SyntaxNodeAnalysisContext context)
+    {
+        var attribute = (AttributeSyntax)context.Node;
+        if (GetSimpleName(attribute.Name) is not ("ServiceOverride" or "ServiceOverrideAttribute") ||
+            attribute.ArgumentList is not { Arguments.Count: 2 } argumentList)
+        {
+            return;
+        }
+
+        var semanticModel = context.SemanticModel;
+        if (semanticModel.GetSymbolInfo(attribute, context.CancellationToken).Symbol is not IMethodSymbol constructor ||
+            constructor.ContainingType.ToDisplayString() != "Microsoft.AspNetCore.Components.Testing.Playwright.ServiceOverrideAttribute" ||
+            argumentList.Arguments[0].Expression is not TypeOfExpressionSyntax typeOf ||
+            semanticModel.GetTypeInfo(typeOf.Type, context.CancellationToken).Type is not { } overrideType ||
+            semanticModel.GetConstantValue(argumentList.Arguments[1].Expression, context.CancellationToken).Value is not string methodName)
+        {
+            return;
+        }
+
+        CheckOverrideMethod(context, overrideType, methodName, attribute.GetLocation());
+    }
+
+    static string GetSimpleName(NameSyntax name) => name switch
+    {
+        QualifiedNameSyntax qualified => qualified.Right.Identifier.Text,
+        AliasQualifiedNameSyntax aliasQualified => aliasQualified.Name.Identifier.Text,
+        SimpleNameSyntax simple => simple.Identifier.Text,
+        _ => "",
+    };
 
     static void AnalyzeInvocation(SyntaxNodeAnalysisContext context)
     {
@@ -124,6 +156,12 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        CheckOverrideMethod(context, overrideType, methodName, invocation.GetLocation());
+    }
+
+    // Reports a method that the app can't call as a service override.
+    static void CheckOverrideMethod(SyntaxNodeAnalysisContext context, ITypeSymbol overrideType, string methodName, Location location)
+    {
         // Look for ANY method with the given name and IServiceCollection parameter
         var candidates = overrideType.GetMembers(methodName)
             .OfType<IMethodSymbol>()
@@ -139,7 +177,7 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
             context.ReportDiagnostic(
                 Diagnostic.Create(
                     DiagnosticDescriptors.MethodNotFound,
-                    invocation.GetLocation(),
+                    location,
                     methodName,
                     overrideType.ToDisplayString()));
             return;
@@ -153,7 +191,7 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
             context.ReportDiagnostic(
                 Diagnostic.Create(
                     DiagnosticDescriptors.MethodMustBeStatic,
-                    invocation.GetLocation(),
+                    location,
                     methodName,
                     overrideType.ToDisplayString()));
         }

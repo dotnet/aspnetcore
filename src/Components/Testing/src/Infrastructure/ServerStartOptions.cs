@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -91,40 +92,53 @@ public class ServerStartOptions
     /// </summary>
     public int ReadinessTimeoutMs { get; set; } = DefaultReadinessTimeoutMs;
 
-    internal string? ServiceOverrideTypeName { get; private set; }
+    private readonly List<ServiceOverride> _serviceOverrides = [];
 
-    internal string? ServiceOverrideMethodName { get; private set; }
+    // The service overrides, in the order that the app applies them.
+    internal IReadOnlyList<ServiceOverride> ServiceOverrides => _serviceOverrides;
 
     /// <summary>
-    /// Registers a static method that overrides DI services in the app process.
+    /// Adds a static method that overrides DI services in the app process.
     /// The method must have signature: <c>static void MethodName(IServiceCollection services)</c>.
     /// This is the cross-process equivalent of WAF's <c>ConfigureTestServices</c>.
     /// </summary>
+    /// <remarks>
+    /// The app applies the overrides after it has registered its own services, in the order that they're added: the
+    /// overrides of the test assembly, the test class, and the test method (see <see cref="Playwright.ServiceOverrideAttribute"/>),
+    /// then those of <see cref="Playwright.ContextTest{TApp}.ConfigureAppAsync(Playwright.TestOptions)"/>. If two overrides
+    /// register the same service, the later one wins. Adding an override again has no effect. The overrides that one
+    /// assembly, class, or method declares shouldn't depend on each other's order.
+    /// </remarks>
     /// <param name="type">The type containing the static override method.</param>
     /// <param name="methodName">The name of the static method.</param>
     public void ConfigureServices(Type type, string methodName)
     {
-        ServiceOverrideTypeName = type.AssemblyQualifiedName;
-        ServiceOverrideMethodName = methodName;
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(methodName);
+        AddServiceOverride(new(type.AssemblyQualifiedName!, methodName));
     }
 
     /// <summary>
-    /// Registers a static method that overrides DI services in the app process.
+    /// Adds a static method that overrides DI services in the app process.
     /// The method must have signature: <c>static void MethodName(IServiceCollection services)</c>.
     /// </summary>
+    /// <remarks>
+    /// The app applies the overrides in order (see <see cref="ConfigureServices(Type, string)"/>).
+    /// </remarks>
     /// <typeparam name="T">The type containing the static override method.</typeparam>
     /// <param name="methodName">The name of the static method.</param>
     public void ConfigureServices<T>(string methodName) => ConfigureServices(typeof(T), methodName);
 
     /// <summary>
-    /// Registers code that overrides DI services in the app process, after the app has registered its own services.
+    /// Adds code that overrides DI services in the app process, after the app has registered its own services.
     /// This is the cross-process equivalent of <c>WebApplicationFactory</c>'s <c>ConfigureTestServices</c>.
     /// </summary>
     /// <remarks>
     /// <para>
     /// The app runs in its own process, which loads the test assembly and runs the code there. So the code can't use
     /// state of the test: pass a <see langword="static"/> lambda, or a static method of the test assembly. The method
-    /// that the lambda compiles to identifies the override, so tests with the same override share the app instance.
+    /// that the lambda compiles to identifies the override, so tests with the same overrides share the app instance.
+    /// The app applies the overrides in order (see <see cref="ConfigureServices(Type, string)"/>).
     /// </para>
     /// <code>
     /// options.ConfigureServices(static services => services.AddSingleton&lt;IProductCatalog, TestCatalog&gt;());
@@ -157,8 +171,15 @@ public class ServerStartOptions
                 "The service override must be a lambda or a static method that isn't generic.", nameof(configureServices));
         }
 
-        ServiceOverrideTypeName = declaringType.AssemblyQualifiedName;
-        ServiceOverrideMethodName = method.Name;
+        AddServiceOverride(new(declaringType.AssemblyQualifiedName!, method.Name));
+    }
+
+    private void AddServiceOverride(ServiceOverride serviceOverride)
+    {
+        if (!_serviceOverrides.Contains(serviceOverride))
+        {
+            _serviceOverrides.Add(serviceOverride);
+        }
     }
 
     // Describes what a delegate's target holds, or returns null for the stateless class that the compiler emits for
@@ -186,10 +207,11 @@ public class ServerStartOptions
 
     internal bool IsEmpty
         => EnvironmentVariables.Count == 0 && Configuration.Count == 0 && AppContextSwitches.Count == 0 &&
-            ServerLogLevels.Count == 0 && !Dedicated && ServiceOverrideTypeName is null &&
+            ServerLogLevels.Count == 0 && !Dedicated && _serviceOverrides.Count == 0 &&
             ReadinessTimeoutMs == DefaultReadinessTimeoutMs;
 
-    // Copies the options that other sets, replacing values with the same key.
+    // Copies the options that other sets, replacing values with the same key. The service overrides of other come after
+    // these ones.
     internal void Override(ServerStartOptions other)
     {
         foreach (var (key, value) in other.EnvironmentVariables)
@@ -214,10 +236,9 @@ public class ServerStartOptions
 
         Dedicated |= other.Dedicated;
         DedicatedTestSession ??= other.DedicatedTestSession;
-        if (other.ServiceOverrideTypeName is not null)
+        foreach (var serviceOverride in other._serviceOverrides)
         {
-            ServiceOverrideTypeName = other.ServiceOverrideTypeName;
-            ServiceOverrideMethodName = other.ServiceOverrideMethodName;
+            AddServiceOverride(serviceOverride);
         }
 
         if (other.ReadinessTimeoutMs != DefaultReadinessTimeoutMs)
@@ -226,14 +247,14 @@ public class ServerStartOptions
         }
     }
 
-    // Identifies each option that is set, to detect an option that two declarations set.
+    // Identifies each option that is set, to detect an option that two declarations set. Service overrides add up, so they
+    // have no key.
     internal IEnumerable<string> GetKeys()
         => EnvironmentVariables.Keys.Select(name => $"environment variable '{name}'")
             .Concat(Configuration.Keys.Select(key => $"app configuration value '{key}'"))
             .Concat(AppContextSwitches.Keys.Select(name => $"AppContext switch '{name}'"))
             .Concat(ServerLogLevels.Keys.Select(category => $"server log level of '{category}'"))
             .Concat(Dedicated ? ["dedicated app"] : [])
-            .Concat(ServiceOverrideTypeName is not null ? ["service override"] : [])
             .Concat(ReadinessTimeoutMs != DefaultReadinessTimeoutMs ? ["readiness timeout"] : []);
 
     /// <inheritdoc/>
@@ -251,5 +272,15 @@ public class ServerStartOptions
                 .OrderBy(entry => entry.Key, StringComparer.Ordinal)
                 .Select(entry => $"server log level {entry.Key}={entry.Value}"))
             .Concat(Dedicated ? ["dedicated app"] : [])
-            .Concat(ServiceOverrideTypeName is not null ? [$"service override {ServiceOverrideMethodName}"] : []));
+            .Concat(_serviceOverrides.Select(serviceOverride => $"service override {serviceOverride.MethodName}")));
+
+    // A static method, or the method that a lambda compiles to, which overrides the app's services.
+    internal readonly record struct ServiceOverride(string TypeName, string MethodName)
+    {
+        // The environment variables of the app process that name the type and the method of each service override, by
+        // its position in the order that the app applies them.
+        internal static string GetTypeVariable(int index) => $"E2E_TEST_SERVICES_{index.ToString(CultureInfo.InvariantCulture)}_TYPE";
+
+        internal static string GetMethodVariable(int index) => $"E2E_TEST_SERVICES_{index.ToString(CultureInfo.InvariantCulture)}_METHOD";
+    }
 }

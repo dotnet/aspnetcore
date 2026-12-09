@@ -20,6 +20,7 @@ public class TestClassAnalyzerTests
     [InlineData("[UITest] [BlazorStartOption(\"ssr.disableDomPreservation\", true)] public partial class Tests : PageTest { [TestMethod] public void Test() { } }")]
     [InlineData("[UITest] public partial class Tests : PageTest<App> { [TestMethod] [AppContextSwitch(\"Switch\", FromParameter = nameof(isEnabled))] public void Test(bool isEnabled) { } }")]
     [InlineData("[UITest] [AppConfiguration(\"Key\", FromParameter = \"mode\")] public partial class Tests : PageTest<App> { [TestMethod] public void A(string mode) { } [TestMethod] public void B(int mode) { } }")]
+    [InlineData("[UITest] [ServiceOverride(typeof(Tests), \"Use\")] public partial class Tests : PageTest<App> { [TestMethod] public void Test() { } }")]
     public async Task NoDiagnostics_WhenTheTestInfrastructureAppliesTheDeclarations(string declarations)
     {
         var diagnostics = await GetAnalyzerDiagnosticsAsync(declarations);
@@ -39,6 +40,9 @@ public class TestClassAnalyzerTests
     [InlineData(
         "[UITest] public partial class Tests : ContextTest { [DedicatedApp] [TestMethod] public void Test() { } }",
         "E2E006", "[DedicatedApp] configures the test's app, but 'Tests' has no app")]
+    [InlineData(
+        "[UITest] [ServiceOverride(typeof(Tests), \"Use\")] public partial class Tests : PageTest { [TestMethod] public void Test() { } }",
+        "E2E006", "[ServiceOverride] configures the test's app, but 'Tests' has no app")]
     [InlineData(
         "[UITest] [BlazorStartOption(\"ssr.disableDomPreservation\", true)] public partial class Tests : BrowserTest { [TestMethod] public void Test() { } }",
         "E2E007", "[BlazorStartOption] has no effect on 'Tests'")]

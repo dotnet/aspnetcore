@@ -11,8 +11,8 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 // the provided configureServices action AFTER the app's own ConfigureServices —
 // equivalent to WebApplicationFactory.ConfigureTestServices.
 //
-// The action is created by TestReadinessHostingStartup from the static method
-// specified via E2E_TEST_SERVICES_TYPE + E2E_TEST_SERVICES_METHOD env vars.
+// The action is created by TestReadinessHostingStartup from the static methods
+// that the E2E_TEST_SERVICES_{n}_TYPE + E2E_TEST_SERVICES_{n}_METHOD env vars name.
 internal class TestServiceOverrideObserver : IObserver<DiagnosticListener>
 {
     private readonly Action<IServiceCollection> _configureServices;

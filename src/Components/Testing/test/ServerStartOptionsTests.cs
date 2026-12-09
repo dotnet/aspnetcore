@@ -28,8 +28,7 @@ public class ServerStartOptionsTests
         options.ConfigureServices<ServerStartOptionsTests>("MyMethod");
 
         // Assert
-        Assert.Equal(typeof(ServerStartOptionsTests).AssemblyQualifiedName, options.ServiceOverrideTypeName);
-        Assert.Equal("MyMethod", options.ServiceOverrideMethodName);
+        Assert.Equal(new(typeof(ServerStartOptionsTests).AssemblyQualifiedName!, "MyMethod"), Assert.Single(options.ServiceOverrides));
     }
 
     [Fact]
@@ -43,23 +42,36 @@ public class ServerStartOptionsTests
         options.ConfigureServices(type, "Configure");
 
         // Assert
-        Assert.Equal(type.AssemblyQualifiedName, options.ServiceOverrideTypeName);
-        Assert.Equal("Configure", options.ServiceOverrideMethodName);
+        Assert.Equal(new(type.AssemblyQualifiedName!, "Configure"), Assert.Single(options.ServiceOverrides));
     }
 
     [Fact]
-    public void ConfigureServices_CalledTwice_OverwritesPrevious()
+    public void ConfigureServices_CalledTwice_AddsBothInOrder()
     {
-        // Arrange
         var options = new ServerStartOptions();
 
-        // Act
         options.ConfigureServices<string>("First");
         options.ConfigureServices<int>("Second");
+        options.ConfigureServices<string>("First");
 
-        // Assert
-        Assert.Equal(typeof(int).AssemblyQualifiedName, options.ServiceOverrideTypeName);
-        Assert.Equal("Second", options.ServiceOverrideMethodName);
+        Assert.Equal(
+            [new(typeof(string).AssemblyQualifiedName!, "First"), new(typeof(int).AssemblyQualifiedName!, "Second")],
+            options.ServiceOverrides);
+    }
+
+    [Fact]
+    public void Override_AddsTheServiceOverridesOfTheLaterOptions()
+    {
+        var earlier = new ServerStartOptions();
+        earlier.ConfigureServices<string>("First");
+        earlier.ConfigureServices<string>("Shared");
+        var later = new ServerStartOptions();
+        later.ConfigureServices<string>("Shared");
+        later.ConfigureServices<string>("Last");
+
+        earlier.Override(later);
+
+        Assert.Equal(["First", "Shared", "Last"], earlier.ServiceOverrides.Select(serviceOverride => serviceOverride.MethodName));
     }
 
     [Fact]
@@ -69,14 +81,14 @@ public class ServerStartOptionsTests
         Action<IServiceCollection> lambda = static services => services.AddSingleton("lambda");
 
         options.ConfigureServices(lambda);
-
-        Assert.Equal(lambda.Method.DeclaringType.AssemblyQualifiedName, options.ServiceOverrideTypeName);
-        Assert.Equal(lambda.Method.Name, options.ServiceOverrideMethodName);
-
         options.ConfigureServices(UseFakes);
 
-        Assert.Equal(typeof(ServerStartOptionsTests).AssemblyQualifiedName, options.ServiceOverrideTypeName);
-        Assert.Equal(nameof(UseFakes), options.ServiceOverrideMethodName);
+        Assert.Equal(
+            [
+                new(lambda.Method.DeclaringType.AssemblyQualifiedName!, lambda.Method.Name),
+                new(typeof(ServerStartOptionsTests).AssemblyQualifiedName!, nameof(UseFakes)),
+            ],
+            options.ServiceOverrides);
     }
 
     [Fact]
@@ -94,7 +106,7 @@ public class ServerStartOptionsTests
         Assert.Contains("but it runs in the app's process", capturesLocal.Message);
         Assert.Contains("'this'", capturesThis.Message);
         Assert.StartsWith($"The service override captures an instance of {nameof(ServerStartOptionsTests)}, but", instanceMethod.Message);
-        Assert.Null(options.ServiceOverrideTypeName);
+        Assert.Empty(options.ServiceOverrides);
     }
 
     [Fact]
@@ -124,14 +136,13 @@ public class ServerStartOptionsTests
     }
 
     [Fact]
-    public void ServiceOverride_IsNullByDefault()
+    public void ServiceOverrides_AreEmptyByDefault()
     {
         // Arrange & Act
         var options = new ServerStartOptions();
 
         // Assert
-        Assert.Null(options.ServiceOverrideTypeName);
-        Assert.Null(options.ServiceOverrideMethodName);
+        Assert.Empty(options.ServiceOverrides);
     }
 
     [Fact]

@@ -240,10 +240,10 @@ public class ServerInstance : IAsyncDisposable
     {
         var sb = new StringBuilder(appName);
 
-        if (options.ServiceOverrideTypeName is not null)
+        foreach (var serviceOverride in options.ServiceOverrides)
         {
-            sb.Append('|').Append(options.ServiceOverrideTypeName);
-            sb.Append(':').Append(options.ServiceOverrideMethodName);
+            sb.Append('|').Append(serviceOverride.TypeName);
+            sb.Append(':').Append(serviceOverride.MethodName);
         }
 
         foreach (var kvp in options.EnvironmentVariables.OrderBy(x => x.Key))
@@ -320,7 +320,7 @@ public class ServerInstance : IAsyncDisposable
                 $"Unsupported E2E harness mode '{appEntry.HarnessMode}'.");
         }
 
-        if (isCompiledHarness && options.ServiceOverrideTypeName is not null)
+        if (isCompiledHarness && options.ServiceOverrides.Count > 0)
         {
             throw new InvalidOperationException(
                 "ServerStartOptions.ConfigureServices cannot be used with a compiled E2E harness. " +
@@ -364,11 +364,11 @@ public class ServerInstance : IAsyncDisposable
             environment["DOTNET_ROOT"] = dotnetRoot;
         }
 
-        // Service override: static method pattern (WAF-like)
-        if (options.ServiceOverrideTypeName is not null)
+        // Service overrides: static methods (WAF-like), in the order that the app applies them.
+        for (var i = 0; i < options.ServiceOverrides.Count; i++)
         {
-            environment["E2E_TEST_SERVICES_TYPE"] = options.ServiceOverrideTypeName;
-            environment["E2E_TEST_SERVICES_METHOD"] = options.ServiceOverrideMethodName!;
+            environment[ServerStartOptions.ServiceOverride.GetTypeVariable(i)] = options.ServiceOverrides[i].TypeName;
+            environment[ServerStartOptions.ServiceOverride.GetMethodVariable(i)] = options.ServiceOverrides[i].MethodName;
         }
 
         foreach (var (key, value) in appEntry.EnvironmentVariables)

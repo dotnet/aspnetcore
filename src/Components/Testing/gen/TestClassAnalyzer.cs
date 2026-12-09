@@ -286,7 +286,7 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
             TestOptionAttribute = testOptionAttribute;
             AppContextSwitchAttribute = Get(compilation, "AppContextSwitchAttribute");
             BlazorStartOptionAttribute = Get(compilation, "BlazorStartOptionAttribute");
-            AppOptionAttributes = GetAll(compilation, "AppConfigurationAttribute", "AppContextSwitchAttribute", "ServerLogLevelAttribute", "DedicatedAppAttribute");
+            AppOptionAttributes = GetAll(compilation, "AppConfigurationAttribute", "AppContextSwitchAttribute", "ServerLogLevelAttribute", "DedicatedAppAttribute", "ServiceOverrideAttribute");
             ValueOptionAttributes = GetAll(compilation, "AppConfigurationAttribute", "AppContextSwitchAttribute", "BlazorStartOptionAttribute");
             TestMethodAttribute = compilation.GetTypeByMetadataName("Microsoft.VisualStudio.TestTools.UnitTesting.TestMethodAttribute");
         }

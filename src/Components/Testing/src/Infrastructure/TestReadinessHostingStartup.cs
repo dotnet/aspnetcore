@@ -22,7 +22,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 ///   <item>Parent PID watcher for auto-termination on test crash</item>
 ///   <item><see cref="TestSessionContext"/>, the locks that tests hold on the app's code (see <see cref="ServerLock"/>), and the middleware that identifies the test of each request</item>
 ///   <item>The server log that tests read with <see cref="ServerLog"/>, which includes unobserved task exceptions</item>
-///   <item>Static method service overrides (when <c>E2E_TEST_SERVICES_TYPE</c> + <c>E2E_TEST_SERVICES_METHOD</c> are set)</item>
+///   <item>Static method service overrides, in order (when <c>E2E_TEST_SERVICES_0_TYPE</c> + <c>E2E_TEST_SERVICES_0_METHOD</c>, and so on, are set)</item>
 /// </list>
 /// <para>
 /// The <c>[assembly: HostingStartup]</c> attribute is NOT in this file — it is emitted by the
@@ -55,41 +55,54 @@ public class TestReadinessHostingStartup : IHostingStartup
             services.AddHostedService<UnobservedTaskExceptionLogger>();
         });
 
-        // Wire up service overrides if the env vars are set
-        var overrideTypeName = Environment.GetEnvironmentVariable("E2E_TEST_SERVICES_TYPE");
-        var overrideMethodName = Environment.GetEnvironmentVariable("E2E_TEST_SERVICES_METHOD");
-
-        if (!string.IsNullOrEmpty(overrideTypeName) && !string.IsNullOrEmpty(overrideMethodName))
+        // Wire up the service overrides that the env vars name, in order.
+        var overrides = new List<Action<IServiceCollection>>();
+        for (var i = 0; Environment.GetEnvironmentVariable(ServerStartOptions.ServiceOverride.GetTypeVariable(i)) is { Length: > 0 } overrideTypeName; i++)
         {
-            // Try the source-generated resolver first (no reflection on the target method)
-            Action<IServiceCollection>? configureServices = TryResolveViaGeneratedResolver(overrideTypeName, overrideMethodName);
-
-            // Fall back to reflection if the resolver didn't handle it
-            if (configureServices is null)
-            {
-                var type = Type.GetType(overrideTypeName)
-                    ?? throw new InvalidOperationException(
-                        $"Could not resolve service override type '{overrideTypeName}'. " +
-                        "Ensure the type name is assembly-qualified and the assembly is loadable.");
-
-                // A static method, or the method that a lambda that captures nothing compiles to, which is an instance
-                // method of a stateless class that the compiler emits.
-                var method = type.GetMethod(overrideMethodName,
-                        BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
-                        null, [typeof(IServiceCollection)], null)
-                    ?? throw new InvalidOperationException(
-                        $"Could not find method '{overrideMethodName}(IServiceCollection)' on type '{type.FullName}'.");
-                var target = method.IsStatic ? null : Activator.CreateInstance(type, nonPublic: true);
-
-                configureServices = services =>
-                {
-                    method.Invoke(target, [services]);
-                };
-            }
-
-            DiagnosticListener.AllListeners.Subscribe(
-                new TestServiceOverrideObserver(configureServices));
+            var overrideMethodName = Environment.GetEnvironmentVariable(ServerStartOptions.ServiceOverride.GetMethodVariable(i))
+                ?? throw new InvalidOperationException($"The service override of type '{overrideTypeName}' has no method.");
+            overrides.Add(ResolveServiceOverride(overrideTypeName, overrideMethodName));
         }
+
+        if (overrides.Count > 0)
+        {
+            DiagnosticListener.AllListeners.Subscribe(new TestServiceOverrideObserver(services =>
+            {
+                foreach (var configureServices in overrides)
+                {
+                    configureServices(services);
+                }
+            }));
+        }
+    }
+
+    static Action<IServiceCollection> ResolveServiceOverride(string overrideTypeName, string overrideMethodName)
+    {
+        // Try the source-generated resolver first (no reflection on the target method)
+        if (TryResolveViaGeneratedResolver(overrideTypeName, overrideMethodName) is { } configureServices)
+        {
+            return configureServices;
+        }
+
+        // Fall back to reflection if the resolver didn't handle it
+        var type = Type.GetType(overrideTypeName)
+            ?? throw new InvalidOperationException(
+                $"Could not resolve service override type '{overrideTypeName}'. " +
+                "Ensure the type name is assembly-qualified and the assembly is loadable.");
+
+        // A static method, or the method that a lambda that captures nothing compiles to, which is an instance
+        // method of a stateless class that the compiler emits.
+        var method = type.GetMethod(overrideMethodName,
+                BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                null, [typeof(IServiceCollection)], null)
+            ?? throw new InvalidOperationException(
+                $"Could not find method '{overrideMethodName}(IServiceCollection)' on type '{type.FullName}'.");
+        var target = method.IsStatic ? null : Activator.CreateInstance(type, nonPublic: true);
+
+        return services =>
+        {
+            method.Invoke(target, [services]);
+        };
     }
 
     static Action<IServiceCollection>? TryResolveViaGeneratedResolver(

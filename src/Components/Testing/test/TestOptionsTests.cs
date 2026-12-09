@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using Microsoft.AspNetCore.Components.Testing.Playwright;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 [assembly: AppConfiguration(Microsoft.AspNetCore.Components.Testing.Tests.TestOptionsTests.AssemblyKey, "assembly")]
@@ -52,6 +53,16 @@ public class TestOptionsTests
     }
 
     [Fact]
+    public void Resolve_ServiceOverridesOfTheClassAndTheMethodAddUp()
+    {
+        var options = Resolve<OptionsTests>(nameof(OptionsTests.AddsServiceOverrides));
+
+        Assert.Equal(
+            ["UseClassServices", "UseSharedServices", "UseMethodServices"],
+            options.App.ServiceOverrides.Select(serviceOverride => serviceOverride.MethodName));
+    }
+
+    [Fact]
     public void Resolve_BuildsNestedBlazorStartOptions()
     {
         var options = Resolve<OptionsTests>(nameof(OptionsTests.StartsBlazor));
@@ -87,8 +98,28 @@ public class TestOptionsTests
     [AppConfiguration(AssemblyKey, "class")]
     [AppConfiguration("Class", "class")]
     [AppContextSwitch("Switch", false)]
+    [ServiceOverride(typeof(OptionsTests), nameof(UseClassServices))]
+    [ServiceOverride(typeof(OptionsTests), nameof(UseSharedServices))]
     private sealed class OptionsTests
     {
+        [ServiceOverride(typeof(OptionsTests), nameof(UseSharedServices))]
+        [ServiceOverride(typeof(OptionsTests), nameof(UseMethodServices))]
+        public void AddsServiceOverrides()
+        {
+        }
+
+        public static void UseClassServices(IServiceCollection services)
+        {
+        }
+
+        public static void UseSharedServices(IServiceCollection services)
+        {
+        }
+
+        public static void UseMethodServices(IServiceCollection services)
+        {
+        }
+
         [AppConfiguration(AssemblyKey, "method")]
         [AppContextSwitch("Switch", true)]
         [ServerLogLevel("Category", LogLevel.Debug)]

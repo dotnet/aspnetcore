@@ -39,6 +39,19 @@ public class ServerInstanceTests
     }
 
     [Fact]
+    public void ComputeKey_WithServiceOverrides_DependsOnTheirOrder()
+    {
+        var firstThenSecond = new ServerStartOptions();
+        firstThenSecond.ConfigureServices<ServerInstanceTests>("First");
+        firstThenSecond.ConfigureServices<ServerInstanceTests>("Second");
+        var secondThenFirst = new ServerStartOptions();
+        secondThenFirst.ConfigureServices<ServerInstanceTests>("Second");
+        secondThenFirst.ConfigureServices<ServerInstanceTests>("First");
+
+        Assert.NotEqual(ServerInstance.ComputeKey("MyApp", firstThenSecond), ServerInstance.ComputeKey("MyApp", secondThenFirst));
+    }
+
+    [Fact]
     public void ComputeKey_WithEnvVars_IncludesSortedKeyValues()
     {
         // Arrange
@@ -142,6 +155,28 @@ public class ServerInstanceTests
     }
 
     [Fact]
+    public void BuildProcessEnvironment_StartupHookHarness_NamesEachServiceOverrideInOrder()
+    {
+        var options = new ServerStartOptions();
+        options.ConfigureServices<ServerInstanceTests>("First");
+        options.ConfigureServices<string>("Second");
+
+        var environment = ServerInstance.BuildProcessEnvironment(
+            new E2EAppEntry(),
+            options,
+            "http://localhost:5001",
+            "C:/tests/TestAssembly.dll",
+            "TestAssembly",
+            "http://localhost:6001/_ready/token");
+
+        Assert.Equal(typeof(ServerInstanceTests).AssemblyQualifiedName, environment["E2E_TEST_SERVICES_0_TYPE"]);
+        Assert.Equal("First", environment["E2E_TEST_SERVICES_0_METHOD"]);
+        Assert.Equal(typeof(string).AssemblyQualifiedName, environment["E2E_TEST_SERVICES_1_TYPE"]);
+        Assert.Equal("Second", environment["E2E_TEST_SERVICES_1_METHOD"]);
+        Assert.DoesNotContain("E2E_TEST_SERVICES_2_TYPE", environment);
+    }
+
+    [Fact]
     public void BuildProcessEnvironment_CompiledHarness_SetsLifecycleVariablesAndOmitsManagedInjection()
     {
         var entry = new E2EAppEntry
@@ -171,8 +206,8 @@ public class ServerInstanceTests
             environment["TEST_PARENT_PID"]);
         Assert.DoesNotContain("ASPNETCORE_HOSTINGSTARTUPASSEMBLIES", environment);
         Assert.DoesNotContain("DOTNET_STARTUP_HOOKS", environment);
-        Assert.DoesNotContain("E2E_TEST_SERVICES_TYPE", environment);
-        Assert.DoesNotContain("E2E_TEST_SERVICES_METHOD", environment);
+        Assert.DoesNotContain("E2E_TEST_SERVICES_0_TYPE", environment);
+        Assert.DoesNotContain("E2E_TEST_SERVICES_0_METHOD", environment);
     }
 
     [Fact]

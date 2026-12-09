@@ -23,15 +23,48 @@ internal class StartupHookGenerator : IIncrementalGenerator
             ctx.AddSource("HostingStartupAttribute.g.cs", HostingStartupAttributeSource);
         });
 
-        // Detect ConfigureServices callsites and emit a resolver
+        // Detect ConfigureServices callsites and [ServiceOverride] attributes, and emit a resolver
         var callsites = context.SyntaxProvider.CreateSyntaxProvider(
                 predicate: IsConfigureServicesCandidate,
                 transform: ExtractCallsite)
             .Where(static x => x is not null);
 
-        var collected = callsites.Collect();
+        var attributeCallsites = context.SyntaxProvider.CreateSyntaxProvider(
+                predicate: static (node, _) => node is AttributeSyntax { ArgumentList.Arguments.Count: 2 } attribute &&
+                    GetSimpleName(attribute.Name) is "ServiceOverride" or "ServiceOverrideAttribute",
+                transform: ExtractAttributeCallsite)
+            .Where(static x => x is not null);
+
+        var collected = callsites.Collect()
+            .Combine(attributeCallsites.Collect())
+            .Select(static (pair, _) => pair.Left.AddRange(pair.Right));
 
         context.RegisterSourceOutput(collected, EmitServiceOverrideResolver);
+    }
+
+    static string GetSimpleName(NameSyntax name) => name switch
+    {
+        QualifiedNameSyntax qualified => qualified.Right.Identifier.Text,
+        AliasQualifiedNameSyntax aliasQualified => aliasQualified.Name.Identifier.Text,
+        SimpleNameSyntax simple => simple.Identifier.Text,
+        _ => "",
+    };
+
+    // [ServiceOverride(typeof(T), "MethodName")]
+    static ServiceOverrideCallsite? ExtractAttributeCallsite(GeneratorSyntaxContext context, CancellationToken ct)
+    {
+        var attribute = (AttributeSyntax)context.Node;
+        var semanticModel = context.SemanticModel;
+        if (semanticModel.GetSymbolInfo(attribute, ct).Symbol is not IMethodSymbol constructor ||
+            constructor.ContainingType.ToDisplayString() != "Microsoft.AspNetCore.Components.Testing.Playwright.ServiceOverrideAttribute" ||
+            attribute.ArgumentList!.Arguments[0].Expression is not TypeOfExpressionSyntax typeOf ||
+            semanticModel.GetTypeInfo(typeOf.Type, ct).Type is not { } overrideType ||
+            semanticModel.GetConstantValue(attribute.ArgumentList.Arguments[1].Expression, ct).Value is not string methodName)
+        {
+            return null;
+        }
+
+        return CreateCallsite(semanticModel, overrideType, methodName);
     }
 
     static bool IsConfigureServicesCandidate(SyntaxNode node, CancellationToken ct)
@@ -157,6 +190,13 @@ internal class StartupHookGenerator : IIncrementalGenerator
             methodName = constantName;
         }
 
+        return CreateCallsite(semanticModel, overrideType, methodName);
+    }
+
+    // The callsite of a method that the resolver can call, or null if the analyzer reports it or the app finds it by
+    // reflection.
+    static ServiceOverrideCallsite? CreateCallsite(SemanticModel semanticModel, ITypeSymbol overrideType, string methodName)
+    {
         // Validate the target method exists with the correct signature
         var targetMethod = overrideType.GetMembers(methodName)
             .OfType<IMethodSymbol>()
