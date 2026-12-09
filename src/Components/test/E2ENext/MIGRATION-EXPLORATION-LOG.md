@@ -488,3 +488,172 @@ test runs) passed.
   - `DateTime?` for the time field's DateTime: `CanBindTimeTextboxDateTime` fails at the restore ("").
   - `step="1"` on the default-step TimeOnly field: `CanBindTimeDefaultStepTextboxTimeOnly` fails ("08:05:30").
   - The same first two mutations with the fences removed: 4 of 40 runs passed (above).
+
+## G4: Interactive forms
+
+**Migrated** (60 of 60 legacy methods, 61 cases; 0 skipped; 0 failing). Every class has `[RequiresInteractivity]`, so
+the tests run in the 18 interactive configurations.
+
+- FormsTest (44 methods, 45 cases) + ServerFormsTest (rerun on Server) → `FormsTest`, 44 methods (45 cases), legacy
+  names. The Server subclass is the matrix. Mutating-setter tests that only differ by field share a private helper.
+- FormsInputDateTest (7) → `FormsInputDateTest`, 7 methods, including
+  `InputDateInteractsWithEditContext_TimeInput_Step`, which legacy skipped for #38471 (closed, not planned): it passes
+  now in every configuration, with or without waits between keystrokes. Legacy ran the class on WebAssembly only
+  (flaky on Server, #35018/#34884); it now runs everywhere (see Determinism).
+- AsyncFormValidationTestBase (9) + WebAssemblyAsyncFormValidationTest + ServerAsyncFormValidationTest (they only chose
+  the renderer) → `AsyncFormValidationTest`, 9 methods, legacy names.
+- Step mapping:
+  - `SendKeys("text\t")` → `ChangeValueAsync(whole value)` (fill + blur; new suite helper, below). Selenium appended to
+    the field's text, so tests enter the value the field had then (`"123"` + `"e100"` → `"123e100"`). `Clear()` (+ tab)
+    → `ChangeValueAsync("")`.
+  - `SelectElement.SelectByIndex/ByValue` on multiple selects (one change per option) → one `SelectOptionAsync` with
+    the whole selection. Unasserted intermediate selections are dropped; where two selections follow each other, the
+    test waits for the first one's render.
+  - Legacy sorted message texts and dropped empty ones. Playwright's `ToHaveTextAsync(string[])` is ordered, so the
+    tests expect the DOM order (fields in the order they first got a message:
+    `EditFormWorksWithDataAnnotationsValidator` expects "You must accept the terms", "Please choose a username"), and
+    filter visible messages (see findings).
+  - `CanHaveModelLevelValidationErrors`: `FillAsync` + a real click on submit, whose blur commits the value (legacy
+    relied on the same blur; its `Clear()` change in between isn't asserted and is dropped).
+  - `CannotSubmitEditFormSynchronouslyAfterItWasRemoved`: legacy clicked Remove (the handler slept 1 s on the server),
+    then Submit, and on WebAssembly passed by catching `NoSuchElementException`. Now one `Page.EvaluateAsync` clicks
+    both in the same browser task, so the page dispatches both events before any render; the test asserts per renderer
+    whether Submit was still there (WebAssembly: no, the first click rendered synchronously; Server and WebView: yes),
+    then passes a fence and checks that `#last-callback` never appeared. Server and WebView skip the submit: handler
+    IDs stay registered until the client acks the batch, and the event targets a disposed component.
+  - `NavigateOnSubmitWorks`: the force-load target is the `nav` scenario (was BasicTestApp's root); the test checks
+    `RunAndWaitForBlazorNavigationAsync` → `FullPageLoad` and the target's content.
+  - `InputRadioGroupWithoutNameInteractsWithEditContext` ("retained as their values change"): `ElementHandle`s plus
+    `isConnected` at the end (G1's technique). `InputSelectIgnoresMultipleAttribute`: the `multiple` JS property, and
+    it waits for `#selected-ticket-class` before counting selected options (legacy counted right after selecting).
+  - The async DataAnnotations tests also check which validation path the component uses (`#validation-path`:
+    "Validator" or "MEV"); legacy couldn't tell them apart.
+
+**Scenarios:** `Forms/` (`/forms/<name>`): SimpleValidation, TypicalValidation (+ CustomFieldCssClassProvider),
+ValidationComponentDI, NotifyPropertyChangedValidation, DisplayName (+ `FormsResources.resx` with the neutral
+ProductName and a public `TestResources` wrapper; no fr resources), InputRadioParentImplementsIHandleEvent (`?n=`),
+InputRange, InputsWithMutatingSetters (+ InputWithCustomValueParser), InputsWithoutEditForm, ModelLevelValidation,
+SelectVariants (+ MyOption) and NavigateOnSubmit (both at BasicTestApp's root before), AsyncValidation,
+DataAnnotationsValidator, DataAnnotationsValidatableInfo (+ AsyncDataAnnotationsForm, the models, AsyncValidationGate).
+`EventFence.razor` at the RCL root (shared). Edits:
+
+- `<EventFence />` in SimpleValidation, TypicalValidation and InputRadioParentImplementsIHandleEvent.
+- SimpleValidation: `Thread.Sleep(1000)` in RemoveForm removed (the test dispatches both events in one task instead).
+- TypicalValidation `TriggerAsyncValidationError`: `Task.Delay(500)` → `Task.Yield()`, and the message is added on the
+  dispatcher (`InvokeAsync`); legacy added it to the (not thread-safe) store from the thread pool, which the delay hid.
+- AsyncValidationGate: scoped instead of singleton (legacy: "E2E parallelization is disabled, so a single instance per
+  app is safe"); tests share apps and run in parallel here. Each circuit, WebAssembly app and web view page gets one.
+- AsyncValidationComponent: the field validator validates the value it started with (it read `_model.Username` after
+  the gate, so a superseded validation saw the new value and the supersession test passed without cancellation; see
+  red checks), and renders `#settled-field-validations` (incremented in a `finally`, with a render).
+- AsyncDataAnnotationsForm: `#validation-path` from `ValidationOptions.TryGetValidatableTypeInfo(Model.GetType())`.
+- MEV path: the validation source generator runs in the scenarios RCL and intercepts `services.AddValidation()` in
+  `AddScenarioServices`, so every host registers the generated resolver. Legacy needed a resolver bridge
+  (`AsyncValidationResolver`) because the TestServer couldn't generate one for BasicTestApp's types; dropped.
+
+**Skipped:** none.
+
+**Failing (framework bugs):** none. Findings:
+
+- Likely framework bug (no test fails on it): ValidationMessage and ValidationSummary choose their markup with
+  `AssignedRenderMode is not null` (interactive) vs null (static SSR client-side validation, #66441/#67324).
+  Standalone WebAssembly and WebView apps are interactive but have no assigned render mode, so they get the static SSR
+  markup: an empty `<div class="validation-message" data-valmsg-for data-valmsg-replace hidden>` per ValidationMessage
+  without messages, and an always-present summary `<ul class="validation-errors validation-summary-valid" hidden
+  data-valmsg-summary>`. #67324 says "Interactive render modes emit exactly the .NET 10 output", and it changed legacy
+  FormsTest's message accessor to drop empty texts, which hides this. InputBase's static-only `RenderedFieldRegistry`
+  registration keys on the same check. Evidence: in the first run, 21 FormsTest/FormsInputDateTest tests failed in
+  WebView only (`['', 'The RenewalDate field must be a date.']`; the email field's placeholder counted as a message).
+  The tests now check the messages the user sees (`Filter(new() { Visible = true })`), like legacy. No matching issue
+  found. Proposal: key on `RendererInfo.IsInteractive`, and add a test that interactive renderers emit no
+  `data-valmsg-*` attributes.
+- For G10: AsyncValidationGate is now registered on the Blazor Web App server too, so a static SSR form with these
+  models would wait for it forever (`WaitForGateOrYieldAsync`). AsyncValidationStaticSsrTest uses the same models in
+  legacy; G10 must not resolve the gate during static rendering, or use its own models.
+
+**Library API friction and proposals:**
+
+- Waiting until the app has handled an event (G1–G3 proposal): strongest evidence so far. Without a wait after each
+  keystroke, `InputDateInteractsWithEditContext_DateTimeLocalInput_Step` failed 5 of 5 runs in each of
+  server-global-prerender, server-perpage-noprerender, auto-firstvisit-global-noprerender and webview (value
+  `0970-11-11T11:42:06` instead of `1970-11-11T11:42:16`: a render that sets the field's value restarts the part being
+  typed), and passed on WebAssembly. That is the legacy Server flakiness (#35018, #34884) that restricted the class to
+  WebAssembly, now deterministic. With a fence after every keystroke: 0 failures in all runs. FormsInputDateTest passes
+  about 210 fences per run, and 4 FormsTest tests use fences for absence checks.
+  `IPage.WaitForBlazorEventsHandledAsync()` would replace all of them. Limitation to record: work that continues after
+  its event handler (async validators that a gate releases, timers) still needs a scenario signal
+  (`#settled-field-validations` here); the page-level wait only covers dispatched events.
+- Shared fence, G1's variant (a) generalized: `EventFence.razor` (RCL root) + `page.PassEventFenceAsync()` (suite
+  `Infrastructure/EventFenceExtensions`): reads the count, dispatches a click (no focus change), waits for count + 1.
+  Later groups drop it into a scenario instead of writing their own (G3's `#bind-fence` not rewritten). README bullet.
+- Committing a field's value: suite helper `Infrastructure/FormFieldExtensions.ChangeValueAsync(this ILocator field,
+  string value)` = `FillAsync` + `BlurAsync`; 43 call sites in G4. Checked with a change listener: a date field fires
+  one `change` (Playwright's own), a text field fires `change` on the blur, and re-entering the same text fires none, as
+  for a user. Blur rather than Tab: it doesn't depend on tab order or move the focus into another field. Recommendation:
+  move it to the library as `Task ChangeValueAsync(this ILocator field, string value, LocatorFillOptions? options =
+  null)` (G3's proposal); G1–G3's ad-hoc variants then migrate to it.
+- Browser locale: `BrowserNewContextOptions.Locale` doesn't change Chromium's date/time field layout. Probe with a
+  de-DE context: `navigator.language` was de-DE, but typing 02/03/2000 gave `2000-02-03` and 01 02 P gave `13:02`
+  (month first, 12-hour: the browser process's locale). The legacy values are symmetric (01/01, 11/11) and give the
+  same values with 24-hour times, so the tests only assume a month- or day-first layout; a year-first browser locale
+  would break them, as in legacy. Proposal: pin the browser's locale at launch (`--lang=en-US` in the Playwright launch
+  options of the runsettings), since it's per browser process, not per test. Not done.
+- Hidden markup in lists: `ILocator.Filter(new() { Visible = true })` (Playwright 1.51+) replaces Selenium's empty-text
+  filtering. Playwright has no unordered list assertion; legacy sorted texts.
+
+**Infrastructure changes** (suite only; no library changes):
+
+- `BlazorE2E.Scenarios.csproj`: the validation source generator as an analyzer, and `InterceptorsNamespaces` with
+  `Microsoft.Extensions.Validation.Generated`. Without the `AddValidation` call the RCL doesn't build (ASP0038:
+  `[ValidatableType]` has no effect without it).
+- `AddScenarioServices`: `AddValidation()` (intercepted), scoped `AsyncValidationGate`, transient
+  `ValidationComponentDI.SaladChef`. Every host gets them; the whole suite in 5 configurations still passes.
+- `EventFence.razor`, `Infrastructure/EventFenceExtensions.cs`, `Infrastructure/FormFieldExtensions.cs`; README
+  "Adding a scenario" bullet for the fence and scoped per-test services.
+
+**Determinism techniques:**
+
+- Per-keystroke fence for the date/time fields (above). Legacy `SetDate` (click, ArrowLeft ×3, keys) and `ClearDate`
+  (click, Ctrl+A, Delete, Tab) are kept; Selenium `Clear()` on a date field → `ClearAsync` + `BlurAsync` (Selenium's
+  clear blurs; without the blur the focus stayed in the last part and the next keystrokes went there).
+- Fences for absence: "editing doesn't validate" (legacy `Task.Delay(500)`), the removed form's submit (legacy
+  `Task.Delay(1000)`), an InputNumber change that leaves the field invalid (no visible change), and the radio states
+  after a click in the IHandleEvent case (the browser checks the radio itself, so only the fence shows the app's
+  render).
+- Positive signals elsewhere: the field's class (`modified valid` ↔ `modified invalid`), the summary's messages (same
+  render as the field's ValidationMessage), `#username-pending` disappearing (the framework documents that the outcome
+  is visible when pending clears), `#settled-field-validations`, the submission log.
+- Gates: AsyncValidationComponent's own TaskCompletionSource buttons (legacy), the scoped AsyncValidationGate.
+- Delays replaced: scenario `Thread.Sleep(1000)` (removed) and `Task.Delay(500)` (→ `Task.Yield()` + dispatcher); test
+  `Task.Delay(500)` and `Task.Delay(1000)` (→ fences).
+
+**Flakiness:** nothing intermittent: 2 full matrices and 5 extra runs of the group on server-global-prerender,
+server-perpage-noprerender, auto-firstvisit-global-noprerender, auto-firstvisit-perpage-prerender and webview (1,525
+test runs) passed. Legacy's Server flakiness is deterministic without the fences (above).
+
+**Validation:**
+
+- Clean build (0 warnings, 0 errors).
+- First runs (3–4 configurations) found the WebView placeholders, the message order, and the date `Clear` focus.
+- Group matrix, run 1 and final run: passed 1098, failed 0, skipped 61. static: 0/0/61; each of server ×4,
+  webassembly ×4, auto ×8, standalone, webview: 61/0/0. 7.8 min with 6 in parallel; WebAssembly configurations take
+  ~230 s (3.8 s per test), Server ~43 s.
+- Flakiness runs: 5 × 5 configurations, 1,525 passed.
+- Smoke: 31/31.
+- Whole suite in static, server-global-prerender, auto-firstvisit-perpage-prerender, webview and standalone (for the
+  RCL generator and services): 1396 passed, 4 failed, 720 skipped; the failures are the known ones
+  (`CanAddAndRemoveEventHandlersDynamically` ×3, #69459; RedirectionTest's #66118 row in static).
+- Red checks (temporary mutations, run in server-global-prerender, webassembly-global-noprerender and webview, then
+  restored and verified by hash):
+  - `[ValidatableType]` removed from MevPathModel: both MEV tests fail at `#validation-path` ("Validator"). Removing
+    the `AddValidation` call instead breaks the build (ASP0038).
+  - Field validator ignoring its cancellation token: `AsyncFieldValidation_ReeditWhilePending_SupersedesPriorValidation`
+    passed with the legacy validator (it read the model's current value), and fails ("Username is taken" shown) after
+    the scenario edit, in all three.
+  - Submit clicked before Remove (test mutation): `CannotSubmitEditFormSynchronouslyAfterItWasRemoved` fails (Server,
+    WebView: `#last-callback` after the fence; WebAssembly: the per-renderer assertion).
+  - SimpleValidation's checkbox validating on change (`@bind:after` ValidateAsync):
+    `EditFormWorksWithDataAnnotationsValidator` fails after the fence.
+  - No per-keystroke fences: 20 of 175 date-test runs failed (above; also run in server-perpage-noprerender and
+    auto-firstvisit-global-noprerender).
+  - de-DE context locale: the date tests still pass (the probe above explains why).

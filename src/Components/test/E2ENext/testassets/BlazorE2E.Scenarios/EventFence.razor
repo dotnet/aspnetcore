@@ -1,0 +1,12 @@
+@* A fence for tests that check what the app did, or didn't do, with the events that the page dispatched before. The test
+   dispatches a click on the button, which doesn't move the focus, and waits for the new count (PassEventFenceAsync in
+   the tests' Infrastructure). The app handles the events of the page in order, so it has then handled every earlier
+   event and applied its render. *@
+<p>
+    <button type="button" id="event-fence" @onclick="@(() => { count++; })">Event fence</button>
+    <span id="event-fence-count">@count</span>
+</p>
+
+@code {
+    private int count;
+}
