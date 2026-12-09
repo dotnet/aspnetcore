@@ -60,18 +60,18 @@ class CollectTests(unittest.TestCase):
             api=lambda path: {"body": review_body}, pages=pages)
 
     def test_labels_from_people_only(self):
-        native = {"login": "Copilot", "type": "Bot"}
+        ccr = {"login": "Copilot", "type": "Bot"}
         findings = self.run_collect([
-            comment(1, native, "a", up=1),
-            comment(2, native, "b", down=1),
-            comment(3, native, "c"),
+            comment(1, ccr, "a", up=1),
+            comment(2, ccr, "b", down=1),
+            comment(3, ccr, "c"),
             comment(30, HUMAN, "Good catch, thanks", reply_to=3),
-            comment(4, native, "d"),
+            comment(4, ccr, "d"),
             comment(40, BOT, "Fixed", reply_to=4),
             comment(41, HUMAN, "Will look later", reply_to=4),
-            comment(5, native, "e", up=1),
+            comment(5, ccr, "e", up=1),
             comment(50, HUMAN, "This is by design", reply_to=5),
-            comment(6, native, "outside window", created="2026-12-01T00:00:00Z"),
+            comment(6, ccr, "outside window", created="2026-12-01T00:00:00Z"),
         ], reactions={
             1: [{"content": "+1", "user": HUMAN}],
             2: [{"content": "-1", "user": HUMAN}],
