@@ -1517,3 +1517,51 @@ Done in the main session.
 - `Page.Download` and `SetInputFilesAsync` cover files natively; no library API needed.
 
 **Validation:** the G11 classes in all 19 configurations: 445 passed, 9 failed (the bug above), 97 skipped.
+
+## G12: QuickGrid
+
+Done in the main session.
+
+**Migrated:** all 43 methods (45 cases).
+- `QuickGridTest` (14), `[RequiresInteractivity]`. The BasicTestApp components got routes (`quickgrid/sample`,
+  `quickgrid/filter`, `quickgrid/virtualize[/{TestConfiguration}]`); the mount parameter `"no-provider-render"` is now a
+  route parameter. `CanCloseColumnOptionsByBlurring` clicked an element of BasicTestApp's host page; it now clicks the
+  scenario's heading.
+- `QuickGridInteractiveTest` (9, 10 cases), `[RequiresInteractivity]`: the legacy page was Server-only
+  (`@rendermode InteractiveServer` on a TestServer page); the copy has no render mode and now runs in every interactive
+  configuration (WebAssembly, Auto, standalone, WebView too).
+- `QuickGridInteractiveCompatTest` (7, 8 cases): the legacy fixture passed `--DisableUrlDrivenNavigation=true`, which
+  made the test server set an AppContext switch through reflection. Now
+  `[AppContextSwitch("Microsoft.AspNetCore.Components.QuickGrid.EnableUrlBasedQuickGridNavigationAndSorting", false)]`
+  with `[RequiresCircuit]`: the library sets switches only in the app's .NET process, so it can't reach WebAssembly
+  code (same as the legacy test, which ran only with Server).
+- `QuickGridNoInteractivityTest` (13), `[RequiresStaticRendering]`, against the same `/quickgrid` page.
+- Three of the four classes were converted with a generic Selenium → Playwright script (`convert-generic.py`, a
+  generalization of G10's script); it converted 19 of 43 methods, and the rest (element-scoped finds, `Keys.Enter`,
+  `SwitchTo().ActiveElement()`, `ComputedAccessibleLabel`, `getComputedStyle`) were done by hand with
+  `ToHaveAccessibleNameAsync`, `ToBeFocusedAsync`, `ToHaveCSSAsync`.
+
+**Determinism:**
+- `Filter*DoesNotCauseExtraRefresh` asserted "the provider ran 2 times", which passes if an extra refresh comes later.
+  Fence: click the same button again and expect 3; the renderer handles that click after any refresh the first one
+  caused. Red check: a deferred extra `RefreshDataAsync` in the page fails the test.
+- `ItemsProviderCalledOnceWithVirtualize`: the test waits for the virtualized rows before it reads the count (the
+  provider's `StateHasChanged` render comes before them). Weaker than a fence; no user action to fence with.
+- `SortByTypeMismatchVirtualizedShowsClearError` has `[AllowErrors("Column 'Summary' expects item type")]`: the
+  `ErrorBoundary` logs the exception that the test causes as a console error with WebAssembly.
+
+**Findings:**
+- **Adding a project reference to the scenarios needs a restore.** The hosts get the scenarios' transitive references
+  (here QuickGrid's `QuickGrid.razor.js` and scoped CSS) from `project.assets.json`; after `--no-restore` builds, the
+  hosts' static web assets endpoints silently missed QuickGrid's assets, and every interactive test failed with a 404
+  for `_content/Microsoft.AspNetCore.Components.QuickGrid/QuickGrid.razor.js` (and `cursor: auto` for a scoped style).
+  The library's error report made it obvious. Worth a README note for the suite: restore after changing references.
+- **Possible redundant QuickGrid refresh on URL-driven paging.** With the default URL-based paging, one "next page" click
+  on `quickgrid/filter` calls the items provider twice (count 1 → 3) on Server and WebAssembly. Probably the navigation
+  re-renders the page and `OnParametersSetAsync` refreshes once and the `PaginationState` subscription refreshes again.
+  Not covered by any legacy test; not investigated further or filed.
+- `ProvideVirtualizedItems` debounces with `Task.Delay(100)`; virtualized tests wait on rows, so this only adds time.
+
+**Validation:** QuickGrid classes in all 19 configurations: 502 passed, 346 skipped (configuration conditions), 7
+failed with `net::ERR_NETWORK_CHANGED` (this machine's network noise); rerunning those 4 configurations: every test
+passed in each configuration across the two runs (the rerun had 3 other noise failures).
