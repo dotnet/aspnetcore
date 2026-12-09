@@ -6,11 +6,13 @@ namespace Microsoft.AspNetCore.Rewrite.IISUrlRewrite;
 internal sealed class IISRewriteMap
 {
     private readonly Dictionary<string, string> _map = new Dictionary<string, string>();
+    private readonly string? _defaultValue;
 
-    public IISRewriteMap(string name)
+    public IISRewriteMap(string name, string? defaultValue = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
         Name = name;
+        _defaultValue = defaultValue;
     }
 
     public string Name { get; }
@@ -19,7 +21,7 @@ internal sealed class IISRewriteMap
     {
         get
         {
-            return _map.TryGetValue(key, out var value) ? value : null;
+            return _map.TryGetValue(key, out var value) ? value : _defaultValue;
         }
         set
         {

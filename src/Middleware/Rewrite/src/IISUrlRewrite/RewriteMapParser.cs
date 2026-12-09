@@ -21,7 +21,9 @@ internal static class RewriteMapParser
         var rewriteMaps = new IISRewriteMapCollection();
         foreach (var mapElement in mapsElement.Elements(RewriteTags.RewriteMap))
         {
-            var map = new IISRewriteMap(mapElement.Attribute(RewriteTags.Name)?.Value!);
+            var map = new IISRewriteMap(
+                mapElement.Attribute(RewriteTags.Name)?.Value!,
+                mapElement.Attribute(RewriteTags.DefaultValue)?.Value);
             foreach (var addElement in mapElement.Elements(RewriteTags.Add))
             {
                 map[addElement.Attribute(RewriteTags.Key)!.Value.ToLowerInvariant()] = addElement.Attribute(RewriteTags.Value)!.Value;
