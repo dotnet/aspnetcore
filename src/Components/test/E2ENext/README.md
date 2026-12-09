@@ -140,4 +140,12 @@ Add the components to `BlazorE2E.Scenarios` with an `@page` route, then derive t
 
 Scenario pages are rendered by type name so they can become interactive individually. They can't take route parameters; use query strings instead.
 
-Script that has to run before Blazor renders, such as the definition of a custom element that a scenario renders, goes in the scenarios' JavaScript initializer, `wwwroot/BlazorE2E.Scenarios.lib.module.js`. The Blazor script of every host imports it and calls it before it starts: `blazor.web.js` calls `beforeWebStart`, `blazor.webassembly.js` and `blazor.webview.js` call `beforeStart`.
+The scenarios that come from the Selenium suite follow these conventions:
+
+- One folder per area, usually one per test class, with the namespace `BlazorE2E.Scenarios.<Area>`. Components keep their names from the Selenium suite's test apps.
+- The page that a test navigates to has the route `/<area>/<name>`: the area and the component name in kebab case, without a trailing `Component` (`Rendering/ElementRefComponent.razor` is `/rendering/element-ref`). A page named like its area uses `/<area>` (`Svg/SvgComponent.razor` is `/svg`). Child components go next to their page, without a route.
+- Before porting a component, look for it by name: reuse it with an `@using` of its area's namespace rather than porting it again. `Rendering` has general building blocks, such as `CounterComponent`, `MessageComponent`, and `PassThroughContentComponent`.
+- The hosts load no scripts of their own. Import JavaScript as modules, preferably collocated ones (`ElementRefComponent.razor.js`, imported from `./_content/BlazorE2E.Scenarios/Rendering/ElementRefComponent.razor.js`). Scoped CSS (`.razor.css`) works in every host, because the hosts link their CSS bundle. Put other static files in `wwwroot/<area>/`.
+- Script that has to run before Blazor renders, such as the definition of a custom element that a scenario renders, goes in the scenarios' JavaScript initializer, `wwwroot/BlazorE2E.Scenarios.lib.module.js`. The Blazor script of every host imports it and calls it before it starts: `blazor.web.js` calls `beforeWebStart`, `blazor.webassembly.js` and `blazor.webview.js` call `beforeStart`.
+- Register the services that scenarios inject in `AddScenarioServices` (`ScenarioServiceCollectionExtensions`), which every host calls: the Blazor Web App on the server and in WebAssembly, the standalone app, and the WebView app.
+- Replace delays that a test depends on with something the test can wait for, such as the events of an action (`RunAndWaitForBlazorEventsAsync`), a server lock, or a gate that the test releases. Don't add markers to a scenario only to show that the app has handled an event.

@@ -149,6 +149,21 @@ public static class BlazorReadinessExtensions
             }
           }
 
+          // Returns a promise that settles like the given one, after calling the matching callback. The page gets the
+          // returned promise instead of the original, so a rejection that the page doesn't handle is still reported as
+          // uncaught.
+          function observeSettlement(promise, onFulfilled, onRejected) {
+            return Promise.resolve(promise).then(
+              value => {
+                onFulfilled?.(value);
+                return value;
+              },
+              error => {
+                onRejected?.(error);
+                throw error;
+              });
+          }
+
           // Calls after with the arguments of each call of the function that the property holds, once it returns.
           function observeCalls(target, name, after) {
             interceptFunction(target, name, fn => function (...args) {
@@ -237,7 +252,7 @@ public static class BlazorReadinessExtensions
                   dispatched.isHandled = true;
                   notify();
                 };
-                Promise.resolve(result).then(handled, handled);
+                return observeSettlement(result, handled, handled);
               }
 
               return result;
@@ -504,10 +519,10 @@ public static class BlazorReadinessExtensions
           interceptFunction(globalThis, 'fetch', fetch => function (input, init) {
             const response = fetch.apply(this, arguments);
             if (isEnhancedNavigationRequest(input, init)) {
-              response.then(value => {
+              return observeSettlement(response, value => {
                 state.canEnhancedResponseReplaceDocument = value.status !== 204 && value.status !== 205 &&
                   !value.headers.get('content-disposition')?.trim().toLowerCase().startsWith('attachment');
-              }, () => {});
+              });
             }
 
             return response;

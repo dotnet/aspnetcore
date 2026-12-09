@@ -34,6 +34,7 @@ public class Program
         var webViewServices = new ServiceCollection()
             .AddSingleton(app.Services.GetRequiredService<ILoggerFactory>())
             .AddBlazorWebView()
+            .AddScenarioServices()
             .BuildServiceProvider();
 #pragma warning restore ASP0000
         var fileProvider = new PhysicalFileProvider(app.Environment.WebRootPath);

@@ -166,6 +166,25 @@ public partial class ReadinessTests : BrowserTest
     }
 
     [TestMethod]
+    public async Task RunAndWaitForBlazorEventsAsync_LeavesAFailedDispatchUncaught()
+    {
+        await _page.GotoAndWaitForBlazorReadyAsync($"{_server.TestUrl}/server-counter");
+
+        // Dispatches an event that fails in .NET, like one that a framework bug makes throw. Blazor doesn't handle the
+        // failure, so the browser reports it as uncaught, and the wait must not hide it.
+        var events = await _page.RunAndWaitForBlazorEventsAsync(() => _page.EvaluateAsync("""
+            () => {
+                const dispatcher = { invokeDotNetMethodAsync: () => Promise.reject(new Error('Dispatch failed on purpose')) };
+                new DotNet.DotNetObject(0, dispatcher).invokeMethodAsync('DispatchEventAsync', { eventName: 'click' }, {});
+            }
+            """));
+
+        CollectionAssert.AreEqual(new[] { "click" }, events.ToArray());
+        var error = await _page.Context.GetBrowserConsole().WaitForErrorAsync("Dispatch failed on purpose");
+        Assert.IsTrue(error.IsUncaughtException);
+    }
+
+    [TestMethod]
     public async Task RunAndWaitForBlazorNavigationAsync_WaitsForTheComponentsOfTheNewPage()
     {
         await _page.GotoAsync(_server.TestUrl);

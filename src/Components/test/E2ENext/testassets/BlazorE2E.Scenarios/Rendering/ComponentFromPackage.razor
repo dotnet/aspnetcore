@@ -1,0 +1,14 @@
+<div class="special-style">
+    This component, including the CSS required to produce its
+    elegant styling, is in an external package.
+    <button @onclick="ChangeLabel">@buttonLabel</button>
+</div>
+
+@code {
+    string buttonLabel = "Click me";
+
+    void ChangeLabel()
+    {
+        buttonLabel = "It works";
+    }
+}

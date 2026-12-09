@@ -1,0 +1,44 @@
+@page "/rendering/external-content-package"
+@using Microsoft.JSInterop
+@inject IJSRuntime JSRuntime
+
+@* This library is the package: the host apps get its components and static content from it, like from a NuGet
+   package. The stylesheet is the package's static content; the scoped styles of ComponentFromPackage come from the host
+   app's CSS bundle, which imports the package's bundle. *@
+<link rel="stylesheet" href="_content/BlazorE2E.Scenarios/rendering/styles.css" />
+
+<h1>Functionality and content from an external package</h1>
+
+<p>
+    NuGet packages can embed .NET code, which can in turn call Blazor's
+    JS interop features if desired. This can be used to distribute new
+    browser APIs as NuGet packages.
+</p>
+
+<p>Click the following button to invoke a JavaScript function.</p>
+
+<button @onclick="ShowJavaScriptPrompt">Show JavaScript prompt</button>
+
+@if (!string.IsNullOrEmpty(result))
+{
+    <p>Result: <strong>@result</strong></p>
+}
+
+<hr />
+
+<p>
+    Additionally, NuGet packages can contain Razor components, and even
+    static resources such as CSS files and images.
+</p>
+
+<ComponentFromPackage />
+
+@code
+{
+    string result;
+
+    async Task ShowJavaScriptPrompt()
+    {
+        result = await MyPrompt.Show(JSRuntime, "Hello!");
+    }
+}

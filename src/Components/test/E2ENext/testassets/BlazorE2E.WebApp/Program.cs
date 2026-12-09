@@ -27,6 +27,8 @@ if (builder.Configuration[GlobalizationBindCases.CultureConfigurationKey] is { L
     CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo(culture);
 }
 
+builder.Services.AddScenarioServices();
+
 // Tests replace it to control the streaming scenarios.
 builder.Services.AddScoped<IStreamingControl, StreamingControl>();
 
