@@ -378,3 +378,113 @@ test runs) passed.
     before Blazor creates it in every host. Restored, Web.JS rebuilt, `git diff` clean, the test passes again.
 - Not red-checked: the Playwright input tests (focus, mouse, pointer, drag, touch, dialog, clipboard/progress/error),
   whose expected text can only appear when the event is handled.
+
+## G3: Binding
+
+**Migrated** (71 of 71 legacy methods, 71 cases; 0 skipped; 0 failing). `BindTest` has `[RequiresInteractivity]`, so the
+tests run in the 18 interactive configurations.
+
+- BindTest (71) + ServerBindTest (rerun on Server) → `BindTest`, 71 methods, legacy names. The Server subclass is the
+  matrix. Repeated shapes go through private helpers (for example `CanBindNullableTextboxAsync`,
+  `CanBindTextboxWithInvalidValueAsync`, `CanBindDateFieldPreservedWhenClearedAsync`), not data rows, so each legacy
+  method keeps its own test.
+- Step mapping:
+  - Selenium `Clear()` fires change (WebDriver's clear focuses, empties, and blurs) → `FillAsync("")` + Tab. Typing a
+    value and `\t` (with or without `Ctrl+A`) → `FillAsync(value)` + Tab (`ChangeAsync` helper).
+  - Typing that appends to the re-rendered value ("0" + "42" → "042", "0.01" + "2A") → `FocusAsync` + End + keyboard,
+    after waiting for the re-render (G2's caret finding).
+  - The nullable tests' `Clear()` on an empty field changed nothing (no change event); dropped.
+  - `ApplyInputValue` (script sets the value and dispatches `change`) → `FillAsync`, which does the same for
+    date/time/month/datetime-local fields. It needs the browser's normalized value and throws "Malformed value"
+    otherwise: legacy `2000-01-02T04:05:00` → `2000-01-02T04:05`, the value the app received in legacy too.
+  - Legacy parsed dates and compared them (server and client formatted differently). Now the culture is pinned and the
+    tests expect the exact text (any kind of space, as GlobalizationTest), and the fields' exact normalized values
+    (`1985-03-04T00:00`, `0001-01-01T08:05` for TimeOnly in datetime-local). A DateTimeOffset that the app parsed without
+    an offset gets the app's local offset: any offset is accepted (legacy compared `.DateTime`).
+  - `SelectElement.SelectedOption.Text` → `Expect(select.Locator("option:checked")).ToHaveTextAsync(...)`.
+- `[ScenarioCulture("en-US")]` on the class: the values that the tests type (`01/02/2000`) and the displayed formats
+  assume en-US. Legacy used the machine's culture on the server and the browser's in WebAssembly. One app instance per
+  configuration for the class.
+- Kept as in legacy: `CanBindTextboxNullableDateTimeOffsetWithFormat` uses `#textbox-nullable-datetimeoffset` (no
+  format), apparently a copy-paste; the scenario's `#textbox-nullable-datetimeoffset-format` stays untested.
+- Legacy `CanBindTextboxGenericGuid` says that clearing doesn't update the value "because it's not convertable". The
+  binder sets `default` for an empty string (`EmptyStringHandling.SetDefault`), which is `Guid.Empty`, the initial value,
+  so the step can't tell the two apart. Ported as is, with a fence (below).
+
+**Scenarios:** `Binding/BindCasesComponent.razor` (`/binding/bind-cases`) and `Binding/BindGenericComponent.razor`;
+`BindMethods.cs` (a tooling workaround) not ported. One edit: a fence (`#bind-fence` button, `#bind-fence-count`).
+
+**Skipped:** none.
+
+**Failing (framework bugs):** none.
+
+**Library API friction and proposals:**
+
+- Waiting until the app has handled an event (G1/G2 proposal): new evidence. G3 needed a fence in 3 tests: typing
+  without committing must not update the value (`CanBindTextbox_InitiallyBlank`, `CanBindTextArea_InitiallyBlank`), and
+  a change that leaves the value unchanged (`CanBindTextboxGenericGuid`). With `@bind:event="oninput"` (and a Guid
+  setter that changes the value) mutated in and the fence removed, the tests still passed in 4 of 40 runs (WebView
+  twice for typing, Server twice for the Guid); with the fence, 0 of 6. New: the fence itself can disturb what it
+  guards. A real click on a fence button blurs the field and fires `change`, so the test must use
+  `DispatchEventAsync("click")`. `IPage.WaitForBlazorEventsHandledAsync()` needs no interaction, so it avoids this.
+  Most other "nothing changed" checks in G3 have a natural positive signal (below), so the need here is smaller than in
+  G2.
+- Committing a field's value: three implementations in the suite now: KeyTest and GlobalizationTest
+  (`FillAsync` + `DispatchEventAsync("change")`, no blur), BindTest (`FillAsync` + Tab, a real blur). Playwright's
+  `FillAsync` fires only `input` for text/number/textarea, but `input` and `change` for date-like inputs; Selenium's
+  `Clear()` fired `change`. Proposal: an extension in Components.Testing, `Task ILocator.ChangeValueAsync(string value,
+  LocatorFillOptions? options = null)`: fills, then blurs the field (`change` the way a user commits) unless the input
+  type already committed (date-like). Variants: (a) suite helper per class (today); (b) shared suite helper in
+  `Infrastructure`; (c) library extension. Recommendation: (b) now, (c) if G4 (InputText/InputNumber/InputDate) needs it
+  as much.
+- Exact-text matching with ICU spaces: `ToHaveTextAsync(string)` normalizes whitespace, `ToHaveValueAsync(string)` doesn't,
+  and en-US times contain U+202F. BindTest copies GlobalizationTest's any-space regex (`Text`, `WithAnyOffset`).
+  Proposal: move them to a shared suite helper (`Infrastructure/TextPatterns`). Small suite change; not done to keep
+  GlobalizationTest untouched.
+- Culture: tests whose input or expected text is culture-specific should pin it. Proposal: `[assembly:
+  ScenarioCulture("en-US")]` so no test depends on the machine or browser culture (GlobalizationTest's class attribute
+  overrides it). Same number of app instances. Needs a check that WebAssembly loads the en-US data in every host
+  (`applicationCulture`), which GlobalizationTest already covers.
+- Framework behavior worth knowing (not a bug): a field bound without `@bind` (manual `value=` + `@onchange`, like
+  BindGenericComponent) isn't re-rendered to the bound value after a change that leaves the value unchanged:
+  `RenderTreeUpdater.UpdateToMatchClientState` only patches attributes that `SetUpdatesAttributeName` marks, which only
+  `@bind` emits. So a field's restore is a usable signal only with `@bind`.
+
+**Infrastructure changes:** none in the library or the hosts. Scenario port only.
+
+**Determinism techniques:**
+
+- Positive signal for "the value was preserved/reverted": after a change that the binder rejects (non-nullable
+  date cleared, invalid text), the framework patches the client's value into the previous render tree
+  (`EventFieldInfo`), so the re-render writes the old value back into the field. The tests wait for the field to show
+  it again, and the displayed value and mirror render in the same batch. About 30 "preserved when cleared" and
+  "invalid value reverted" steps use it.
+- Fence: `DispatchEventAsync("click")` on `#bind-fence` (no focus change), then `#bind-fence-count` is "1"; events are
+  handled in order, so earlier input/change events have rendered.
+- Every interaction waits for the previous render first (for example "0" in the field before typing "42"), so a late
+  render can't overwrite typed text (G1's SVG race).
+- Clock: time fields bound to DateTime keep today's date, and values parsed without a year get the current year, from
+  the app's clock; the test computes `DateTime.Today` too. A run across midnight (or New Year) could fail; legacy had
+  the same. No legacy sleeps in BindTest.
+
+**Flakiness:** nothing intermittent: 2 full matrices, 5 extra runs on server-global-prerender,
+server-perpage-noprerender, auto-firstvisit-global-noprerender, auto-firstvisit-perpage-prerender and webview (1,775
+test runs) passed.
+
+**Validation:**
+
+- Clean build (0 warnings, 0 errors).
+- Group matrix, run 1 and final run: passed 1278, failed 0, skipped 71. static: 0/0/71; each of server ×4,
+  webassembly ×4, auto ×8, standalone, webview: 71/0/0. 8.6 min with 6 in parallel; WebAssembly configurations take
+  ~250 s (3.5 s per test), Server ~48 s.
+- Flakiness runs: 5 × 5 configurations, 1,775 passed.
+- Smoke: 31/31.
+- Red checks (temporary scenario mutations, run in server-global-prerender, webassembly-global-noprerender and webview,
+  then restored and verified by hash); each failed exactly its test, at the expected assertion, in all three:
+  - `@bind:event="oninput"` on `#textbox-initially-blank`: `CanBindTextbox_InitiallyBlank` fails after the fence
+    ("Changed value").
+  - Guid setter that turns `Guid.Empty` into another Guid: `CanBindTextboxGenericGuid` fails after the fence.
+  - Invalid-input decimal bound as `string`: `CanBindTextbox_Decimal_InvalidInput` fails at the revert ("0.012A").
+  - `DateTime?` for the time field's DateTime: `CanBindTimeTextboxDateTime` fails at the restore ("").
+  - `step="1"` on the default-step TimeOnly field: `CanBindTimeDefaultStepTextboxTimeOnly` fails ("08:05:30").
+  - The same first two mutations with the fences removed: 4 of 40 runs passed (above).
