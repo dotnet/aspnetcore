@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -32,6 +33,18 @@ class PhraseTests(unittest.TestCase):
         self.assertEqual(report.match_phrases("This is a false positive.", report.WRONG), ["false positive"])
         self.assertEqual(report.match_phrases("yes this is intentional", report.WRONG), ["this is intentional"])
         self.assertEqual(report.match_phrases("That's not an issue here", report.WRONG), ["that's not an issue"])
+
+    def test_decline_and_defer_phrases(self):
+        for text in ["I investigated this and could not reproduce the claimed deadlock.",
+                     "I checked this against main and the premise doesn't hold.",
+                     "I don't think this needs a change.", "No synchronization change is needed.",
+                     "This is intended.", "I'd like to keep this as it is."]:
+            self.assertNotEqual(report.match_phrases(text, report.WRONG), [], text)
+        for text in ["SDK issue, tracked separately.", "I'll handle it in a follow-up to keep this PR scoped.",
+                     "Deferred", "The reviewer suite moved to the follow-up PR #70555."]:
+            self.assertNotEqual(report.match_phrases(text, report.DEFER), [], text)
+        self.assertEqual(report.match_phrases("Fixed; the repro now passes.", report.WRONG), [])
+        self.assertEqual(report.match_phrases("Guarded the deferred cleanup.", report.DEFER), [])
 
     def test_technical_wording_in_fix_replies_is_not_wrong(self):
         self.assertEqual(report.match_phrases("Addressed. Avoids invalid null checks.", report.WRONG), [])
@@ -72,6 +85,10 @@ class CollectTests(unittest.TestCase):
             comment(5, ccr, "e", up=1),
             comment(50, HUMAN, "This is by design", reply_to=5),
             comment(6, ccr, "outside window", created="2026-12-01T00:00:00Z"),
+            comment(7, ccr, "f"),
+            comment(70, HUMAN, "Fixed.\n\n**🤖 Posted by Perf 2 (AI Agent)**", reply_to=7),
+            comment(8, ccr, "g"),
+            comment(80, HUMAN, "Valid, will fix in a follow-up PR.", reply_to=8),
         ], reactions={
             1: [{"content": "+1", "user": HUMAN}],
             2: [{"content": "-1", "user": HUMAN}],
@@ -80,9 +97,25 @@ class CollectTests(unittest.TestCase):
         labels = {f["id"]: (f["label"], f["conflicting_signals"]) for f in findings}
         self.assertEqual(labels, {
             1: ("correct", False), 2: ("wrong", False), 3: ("correct", False),
-            4: ("no_signal", False), 5: ("wrong", True),
+            4: ("no_signal", False), 5: ("wrong", True), 7: ("no_signal", False), 8: ("deferred", False),
         })
-        self.assertEqual(next(f for f in findings if f["id"] == 4)["unmatched_human_replies"], 1)
+        self.assertEqual(next(f for f in findings if f["id"] == 4)["unmatched_reply_urls"],
+                         ["https://github.com/o/r/pull/7#discussion_r41"])
+        self.assertEqual(next(f for f in findings if f["id"] == 7)["agent_replies_excluded"], 1)
+        self.assertEqual([f["id"] for f in report.needs_labels(findings)], [4, 5])
+
+    def test_hand_labels_override_phrase_labels(self):
+        ccr = {"login": "Copilot", "type": "Bot"}
+        findings = self.run_collect([comment(1, ccr, "a"), comment(10, HUMAN, "Hmm, see the docs.", reply_to=1)])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "labels.csv"
+            path.write_text("comment_id,label,note\n1,wrong,docs contradict the claim\n2,,\n", encoding="utf-8")
+            report.apply_labels(findings, report.load_labels(path))
+            self.assertEqual((findings[0]["label"], findings[0]["label_source"]), ("wrong", "manual"))
+            self.assertEqual(report.needs_labels(findings), [])
+            path.write_text("comment_id,label,note\n1,maybe,\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                report.load_labels(path)
 
     def test_hosted_requires_workflow_marker_and_tracks_discards(self):
         actions = {"login": "github-actions[bot]", "type": "Bot"}

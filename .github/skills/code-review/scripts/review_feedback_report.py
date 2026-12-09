@@ -8,19 +8,26 @@ Population: root inline review comments created in [--since, --until) by
     pull-request-review workflow (`/review`), and
   - ccr: Copilot code review (login `Copilot`).
 
-Labels come only from people (any account of type User):
-  - wrong:     a thumbs-down reaction, or a reply matching WRONG_PATTERNS.
-  - correct:   a thumbs-up reaction, or a reply matching AGREE_PATTERNS, and no wrong signal.
-  - no_signal: neither.
+Labels come only from people (accounts of type User, excluding replies signed as posted by an AI agent):
+  - wrong:     a thumbs-down reaction, or a reply matching WRONG_PATTERNS (says wrong, intentional, no change needed).
+  - deferred:  a reply matching DEFER_PATTERNS (out of scope, follow-up, tracked separately) and no wrong signal.
+  - correct:   a thumbs-up reaction, or a reply matching AGREE_PATTERNS, and neither of the above.
+               This means a person accepted the finding (for example "Fixed"); it is not proof the finding was right.
+  - no_signal: none of the above.
 Hosted findings that the reviewer itself published as [DISCARDED] are counted separately.
 
+Phrase lists miss many declines. Use --labels to supply hand labels (CSV: comment_id,label,note) that
+override phrase labels; each run writes needs-labels.csv with the findings people replied to without a
+matching phrase, so they can be labeled once and reused.
+
 Usage:
-  python review_feedback_report.py --since 2026-11-01T00:00:00Z --until 2026-12-01T00:00:00Z
+  python review_feedback_report.py --since 2026-11-01T00:00:00Z --until 2026-12-01T00:00:00Z [--labels labels.csv]
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import re
 import subprocess
@@ -34,6 +41,8 @@ HOSTED_MARKER = re.compile(
     r"<!--\s*gh-aw-agentic-workflow:[^>]*\bworkflow_id:\s*pull-request-review\b"
     r"|\[gh-aw-workflow-call-id\]:\s*#\s*\"[^\"]*%2Fpull-request-review\"")
 DISCARDED = re.compile(r"\[DISCARDED\]")
+AGENT_SIGNATURE = re.compile(r"🤖 Posted by [^\n]*\(AI Agent\)|Auto-replied by the \[GitHub Copilot app\]")
+LABELS = ("correct", "wrong", "deferred", "no_signal")
 # A negation word up to two words before a phrase, within the same sentence.
 NEGATION = re.compile(
     r"\b(not|no|never|isn't|wasn't|don't|doesn't|didn't|can't|won't|hasn't|haven't)[^\w.!?\n]+(\w+[^\w.!?\n]+){0,2}$",
@@ -57,16 +66,39 @@ WRONG_PATTERNS = [
     r"\b(this|that|it)( comment| finding| suggestion| claim| concern)?('s| is| was| seems) "
     r"(wrong|incorrect|invalid|not (correct|right|true|valid|accurate|applicable|relevant|an issue|a problem|a bug))\b",
     r"\bby design\b",
-    r"\b(this|that|it)( \w+)? (is|was) intentional\b",
+    r"\b(this|that|it)( \w+)? (is|was) (intentional|intended)\b",
     r"\bintentional (tradeoff|trade-off|design|choice|behavior|behaviour|decision)\b",
+    r"\bintentionally (removed|kept|left|omitted)\b",
+    r"\bon purpose\b",
     r"\b(doesn't|does not) apply\b",
-    r"\bno (change|fix|action) (is )?(needed|required|necessary)\b",
+    r"\bno (\w+ )?(change|fix|action)s? (is |are )?(needed|required|necessary)\b",
+    r"\b(i )?(don't|do not) think (this|that|it) (needs|requires) (a |any )?(change|fix)\b",
+    r"\b(could not|couldn't|cannot|can't|unable to) reproduce\b",
+    r"\bnot reproduced\b",
+    r"\bpremise (doesn't|does not|didn't|did not) hold\b",
+    r"\b(keep|leave) (it|this|that) as(-| )is\b",
+    r"\bkeep (it|this|that) as it is\b",
+    r"\bnot a supported (case|scenario)\b",
+    r"\bwe (don'?t|do not) support\b",
     r"\bwon'?t ?fix\b",
     r"\bdisagree\b",
     r"\bhallucinat\w*",
 ]
+DEFER_PATTERNS = [
+    r"\btracked separately\b",
+    r"\b(reviewed|handled|addressed) separately\b",
+    r"\bseparate (\w+ )?(fix|change|pr|issue)\b",
+    r"\bin a follow-?up\b",
+    r"\bfollow-?up (pr|issue|change)\b",
+    r"^\W*deferred\b",
+    r"\bdeferred (to|until)\b",
+    r"\bdefer(ring)? (this|it|that)\b",
+    r"\bout of scope\b",
+    r"\bbeyond (this|the) pr\b",
+]
 AGREE = [re.compile(p, re.IGNORECASE) for p in AGREE_PATTERNS]
 WRONG = [re.compile(p, re.IGNORECASE) for p in WRONG_PATTERNS]
+DEFER = [re.compile(p, re.IGNORECASE) for p in DEFER_PATTERNS]
 
 
 def gh_api(path: str) -> object:
@@ -112,12 +144,43 @@ def match_phrases(body: str, patterns: list[re.Pattern]) -> list[str]:
 
 
 def classify(reply_signals: list[dict], thumbs_up: list[str], thumbs_down: list[str]) -> tuple[str, bool]:
-    """Return (label, conflicting). Any wrong signal wins over correct signals."""
+    """Return (label, conflicting). Precedence: wrong, then deferred, then correct."""
     wrong = bool(thumbs_down) or any(r["wrong_phrases"] for r in reply_signals)
+    deferred = any(r["defer_phrases"] for r in reply_signals)
     correct = bool(thumbs_up) or any(r["agree_phrases"] for r in reply_signals)
     if wrong:
         return "wrong", correct
+    if deferred:
+        return "deferred", False
     return ("correct" if correct else "no_signal"), False
+
+
+def load_labels(path: Path) -> dict[int, dict]:
+    labels = {}
+    with path.open(encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle):
+            label = (row.get("label") or "").strip()
+            if not label:
+                continue
+            if label not in LABELS:
+                raise ValueError(f"{path}: comment {row.get('comment_id')} has unknown label '{label}'")
+            labels[int(row["comment_id"])] = {"label": label, "note": (row.get("note") or "").strip()}
+    return labels
+
+
+def apply_labels(findings: list[dict], labels: dict[int, dict]) -> None:
+    for finding in findings:
+        manual = labels.get(finding["id"])
+        if manual and finding["label"] != "discarded_by_reviewer":
+            finding["label"] = manual["label"]
+            finding["label_source"] = "manual"
+            finding["manual_note"] = manual["note"]
+
+
+def needs_labels(findings: list[dict]) -> list[dict]:
+    return [f for f in findings
+            if f["label_source"] == "phrases"
+            and (f["conflicting_signals"] or (f["label"] == "no_signal" and f["unmatched_reply_urls"]))]
 
 
 def pr_number(comment: dict) -> int:
@@ -167,14 +230,19 @@ def collect(repo: str, since: datetime, until: datetime, api=gh_api, pages=gh_pa
                     thumbs_down.append(reaction["user"]["login"])
 
         reply_signals = []
-        unmatched_human_replies = 0
+        unmatched_reply_urls = []
+        agent_replies = 0
         for reply in sorted(replies.get(root["id"], []), key=lambda c: (c["created_at"], c["id"])):
             if not is_human(reply.get("user")):
                 continue
+            if AGENT_SIGNATURE.search(reply.get("body") or ""):
+                agent_replies += 1
+                continue
             agree = match_phrases(reply["body"], AGREE)
             wrong = match_phrases(reply["body"], WRONG)
-            if not agree and not wrong:
-                unmatched_human_replies += 1
+            defer = match_phrases(reply["body"], DEFER)
+            if not agree and not wrong and not defer:
+                unmatched_reply_urls.append(reply["html_url"])
                 continue
             reply_signals.append({
                 "url": reply["html_url"],
@@ -182,6 +250,7 @@ def collect(repo: str, since: datetime, until: datetime, api=gh_api, pages=gh_pa
                 "author_association": reply.get("author_association"),
                 "agree_phrases": agree,
                 "wrong_phrases": wrong,
+                "defer_phrases": defer,
             })
 
         body = (root.get("body") or "").strip()
@@ -197,11 +266,13 @@ def collect(repo: str, since: datetime, until: datetime, api=gh_api, pages=gh_pa
             "reviewed_commit": root.get("original_commit_id"),
             "title": body.splitlines()[0][:200] if body else "",
             "label": "discarded_by_reviewer" if discarded else label,
+            "label_source": "reviewer" if discarded else "phrases",
             "conflicting_signals": conflict and not discarded,
             "thumbs_up": sorted(thumbs_up),
             "thumbs_down": sorted(thumbs_down),
             "reply_signals": reply_signals,
-            "unmatched_human_replies": unmatched_human_replies,
+            "unmatched_reply_urls": unmatched_reply_urls,
+            "agent_replies_excluded": agent_replies,
         })
     return findings
 
@@ -217,14 +288,17 @@ def summarize(findings: list[dict]) -> dict:
             "prs": len({f["pr"] for f in scored}),
             "correct": labels["correct"],
             "wrong": labels["wrong"],
+            "deferred": labels["deferred"],
             "no_signal": labels["no_signal"],
             "discarded_by_reviewer": labels["discarded_by_reviewer"],
+            "manually_labeled": sum(1 for f in scored if f["label_source"] == "manual"),
             "conflicting_signals": sum(f["conflicting_signals"] for f in scored),
             "wrong_by_thumbs_down": sum(1 for f in scored if f["label"] == "wrong" and f["thumbs_down"]),
             "wrong_by_reply": sum(1 for f in scored if f["label"] == "wrong" and any(r["wrong_phrases"] for r in f["reply_signals"])),
             "correct_by_thumbs_up": sum(1 for f in scored if f["label"] == "correct" and f["thumbs_up"]),
             "correct_by_reply": sum(1 for f in scored if f["label"] == "correct" and any(r["agree_phrases"] for r in f["reply_signals"])),
-            "no_signal_with_unmatched_human_reply": sum(1 for f in scored if f["label"] == "no_signal" and f["unmatched_human_replies"]),
+            "no_signal_with_unmatched_human_reply": sum(1 for f in scored if f["label"] == "no_signal" and f["unmatched_reply_urls"]),
+            "agent_replies_excluded": sum(f["agent_replies_excluded"] for f in scored),
         }
     return summary
 
@@ -236,21 +310,25 @@ def render_markdown(meta: dict, summary: dict, findings: list[dict]) -> str:
         f"- Repository: `{meta['repo']}`",
         f"- Window (root comment created): `{meta['since']}` to `{meta['until']}` (end exclusive)",
         f"- Collected: `{meta['collected_at']}`",
-        "- Labels use only people's thumbs-up/down reactions and replies matching fixed phrase lists.",
+        "- Labels use people's thumbs-up/down reactions, replies matching fixed phrase lists, and any hand labels.",
+        "  `correct` means a person accepted the finding; it is not proof the finding was right.",
         "  `no_signal` means no person reacted or replied with a matching phrase; it is not a judgment of the finding.",
         "",
-        "| Reviewer | Findings | Correct | Wrong | No signal | Conflicting | Discarded by reviewer |",
-        "|---|---|---|---|---|---|---|",
+        "| Reviewer | Findings | Correct | Wrong | Deferred | No signal | Hand-labeled | Conflicting | Discarded by reviewer |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for reviewer, row in summary.items():
-        lines.append(f"| {reviewer} | {row['findings']} | {row['correct']} | {row['wrong']} | {row['no_signal']} | "
-                     f"{row['conflicting_signals']} | {row['discarded_by_reviewer']} |")
+        lines.append(f"| {reviewer} | {row['findings']} | {row['correct']} | {row['wrong']} | {row['deferred']} | "
+                     f"{row['no_signal']} | {row['manually_labeled']} | {row['conflicting_signals']} | "
+                     f"{row['discarded_by_reviewer']} |")
     lines += ["", "## Findings marked wrong", ""]
     wrong = [f for f in findings if f["label"] == "wrong"]
     if not wrong:
         lines.append("None.")
     for f in wrong:
         evidence = []
+        if f["label_source"] == "manual":
+            evidence.append(f"hand label: {f['manual_note'] or 'no note'}")
         if f["thumbs_down"]:
             evidence.append("thumbs-down: " + ", ".join(f["thumbs_down"]))
         for reply in f["reply_signals"]:
@@ -266,19 +344,24 @@ def main() -> None:
     parser.add_argument("--since", required=True, help="UTC start, inclusive (e.g. 2026-11-01T00:00:00Z)")
     parser.add_argument("--until", help="UTC end, exclusive; defaults to now")
     parser.add_argument("--output-dir", default="review-feedback-report")
+    parser.add_argument("--labels", type=Path, help="CSV of hand labels (comment_id,label,note) that override phrase labels")
     args = parser.parse_args()
 
     collected_at = datetime.now(timezone.utc).replace(microsecond=0)
     since = parse_time(args.since)
     until = parse_time(args.until) if args.until else collected_at
     findings = collect(args.repo, since, until)
+    if args.labels:
+        apply_labels(findings, load_labels(args.labels))
     meta = {
         "repo": args.repo,
         "since": f"{since:%Y-%m-%dT%H:%M:%SZ}",
         "until": f"{until:%Y-%m-%dT%H:%M:%SZ}",
         "collected_at": f"{collected_at:%Y-%m-%dT%H:%M:%SZ}",
+        "labels_file": str(args.labels) if args.labels else None,
         "agree_patterns": AGREE_PATTERNS,
         "wrong_patterns": WRONG_PATTERNS,
+        "defer_patterns": DEFER_PATTERNS,
     }
     summary = summarize(findings)
 
@@ -287,6 +370,11 @@ def main() -> None:
     (out / "findings.json").write_text(json.dumps({"meta": meta, "findings": findings}, indent=2, ensure_ascii=False), encoding="utf-8")
     (out / "summary.json").write_text(json.dumps({"meta": meta, "summary": summary}, indent=2), encoding="utf-8")
     (out / "report.md").write_text(render_markdown(meta, summary, findings), encoding="utf-8")
+    with (out / "needs-labels.csv").open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["comment_id", "label", "note", "reviewer", "pr", "url", "phrase_label", "unmatched_replies"])
+        for f in needs_labels(findings):
+            writer.writerow([f["id"], "", "", f["reviewer"], f["pr"], f["url"], f["label"], " ".join(f["unmatched_reply_urls"])])
     print(json.dumps(summary, indent=2))
 
 
