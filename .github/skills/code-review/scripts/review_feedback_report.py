@@ -24,6 +24,12 @@ Two kinds of weaker evidence are recorded next to the label but never change it:
 The report splits no_signal findings into: unmatched human reply, agent reply only, thread resolved,
 outdated only, silent, and thread state unknown.
 
+For each no_signal finding it also records what happened to the PR afterwards (state, merge time, approvals
+before the finding, who commented `/review`, and non-merge commits authored after the finding that changed the
+flagged file). Unanswered findings are marked worth investigating (worth-investigating.csv) when the PR merged
+with no such commit, or when such a commit exists. Findings a person replied to, or an agent declined or
+deferred, are not marked; they need a hand label instead.
+
 Phrase lists miss many declines. Use --labels to supply hand labels (CSV: comment_id,label,note) that
 override phrase labels; each run writes needs-labels.csv with the findings people (or their agents) replied
 to without a matching phrase, and findings with conflicting signals, so they can be labeled once and reused.
@@ -190,6 +196,122 @@ def add_thread_state(repo: str, findings: list[dict], graphql=gh_graphql) -> dic
             finding["resolved_by_pr_author"] = (
                 thread["resolved_by"] == author if thread and thread["resolved"] and thread["resolved_by"] and author else None)
     return errors
+
+
+PR_HISTORY_QUERY = """
+query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      state
+      mergedAt
+      reviews(states: APPROVED, first: 100) { nodes { submittedAt } }
+      commits(first: 100, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { commit { oid authoredDate parents(first: 2) { totalCount } } }
+      }
+    }
+  }
+}
+"""
+REVIEW_TRIGGER = re.compile(r"^\s*/review\b")
+# A person already disposed of these; they need a hand label, not a code check.
+NO_FOLLOW_UP_BUCKETS = {"unmatched_human_reply", "agent_reply_wrong", "agent_reply_deferred"}
+INVESTIGATE_REASONS = {
+    "merged_unaddressed": "PR merged and no commit written after the finding changed the flagged file",
+    "possibly_fixed_silently": "A commit written after the finding changed the flagged file",
+}
+
+
+def fetch_pr_history(repo: str, number: int, graphql=gh_graphql) -> dict:
+    """Return PR state, merge time, approval times, and non-merge commits. Raises if any page fails."""
+    owner, name = repo.split("/", 1)
+    history: dict = {"commits": []}
+    cursor = None
+    while True:
+        data = graphql(PR_HISTORY_QUERY, {"owner": owner, "name": name, "number": number, "cursor": cursor})
+        pull = (data.get("repository") or {}).get("pullRequest")
+        if pull is None:
+            raise LookupError(f"PR #{number} not found")
+        history["state"] = pull["state"]
+        history["merged_at"] = pull.get("mergedAt")
+        history["approved_at"] = [r["submittedAt"] for r in pull["reviews"]["nodes"] if r.get("submittedAt")]
+        page = pull["commits"]
+        history["commits"] += [n["commit"] for n in page["nodes"] if n["commit"]["parents"]["totalCount"] < 2]
+        if not page["pageInfo"]["hasNextPage"]:
+            return history
+        cursor = page["pageInfo"]["endCursor"]
+
+
+def commit_files(repo: str, oid: str, api=gh_api) -> set[str]:
+    files: set[str] = set()
+    page = 1
+    while True:
+        batch = api(f"repos/{repo}/commits/{oid}?per_page=100&page={page}").get("files") or []
+        for entry in batch:
+            files.add(entry["filename"])
+            if entry.get("previous_filename"):
+                files.add(entry["previous_filename"])
+        if len(batch) < 100:
+            return files
+        page += 1
+
+
+def review_trigger(comments: list[dict], before: str) -> str | None:
+    """Login of the person whose latest `/review` comment precedes the finding."""
+    cutoff = parse_time(before)
+    triggers = [c for c in comments if is_human(c.get("user")) and REVIEW_TRIGGER.match(c.get("body") or "")
+                and parse_time(c["created_at"]) <= cutoff]
+    return max(triggers, key=lambda c: c["created_at"])["user"]["login"] if triggers else None
+
+
+def add_follow_up(repo: str, findings: list[dict], api=gh_api, pages=None, graphql=gh_graphql) -> None:
+    """Record what happened to the PR after each no_signal finding.
+
+    A later commit counts only if it is not a merge commit and was authored after the finding, so rebased
+    commits written earlier do not count. Matching is by file path, not by line.
+    """
+    pages = pages or gh_pages
+    targets = [f for f in findings if f["label"] == "no_signal"]
+    files_cache: dict[str, set[str]] = {}
+    for number in sorted({f["pr"] for f in targets}):
+        rows = [f for f in targets if f["pr"] == number]
+        try:
+            history = fetch_pr_history(repo, number, graphql)
+            comments = pages(f"repos/{repo}/issues/{number}/comments") if any(f["reviewer"] == "hosted" for f in rows) else []
+            for finding in rows:
+                created = parse_time(finding["created_at"])
+                touching = []
+                for commit in history["commits"]:
+                    if parse_time(commit["authoredDate"]) <= created:
+                        continue
+                    if commit["oid"] not in files_cache:
+                        files_cache[commit["oid"]] = commit_files(repo, commit["oid"], api)
+                    if finding["path"] in files_cache[commit["oid"]]:
+                        touching.append(commit["oid"])
+                merged = history["merged_at"]
+                trigger = review_trigger(comments, finding["created_at"]) if finding["reviewer"] == "hosted" else None
+                finding["follow_up"] = {
+                    "pr_state": history["state"].lower(),
+                    "merged_at": merged,
+                    "hours_from_finding_to_merge": round((parse_time(merged) - created).total_seconds() / 3600, 1) if merged else None,
+                    "approved_before_finding": any(parse_time(t) <= created for t in history["approved_at"]),
+                    "later_commits_touching_path": touching,
+                    "review_triggered_by": trigger,
+                    "triggered_by_pr_author": trigger == finding.get("pr_author") if trigger and finding.get("pr_author") else None,
+                }
+        except (subprocess.SubprocessError, RuntimeError, LookupError, KeyError, TypeError, ValueError, AttributeError) as error:
+            for finding in rows:
+                finding["follow_up"] = {"error": f"{type(error).__name__}: {error}"[:300]}
+
+
+def worth_investigating(finding: dict) -> str | None:
+    """A key of INVESTIGATE_REASONS for unanswered findings whose PR outcome deserves a look, else None."""
+    follow_up = finding.get("follow_up") or {}
+    if finding["label"] != "no_signal" or "pr_state" not in follow_up or no_signal_bucket(finding) in NO_FOLLOW_UP_BUCKETS:
+        return None
+    if follow_up["later_commits_touching_path"]:
+        return "possibly_fixed_silently"
+    return "merged_unaddressed" if follow_up["pr_state"] == "merged" else None
 
 
 def thread_state(thread: dict | None, failed: bool) -> str:
@@ -393,6 +515,7 @@ def collect(repo: str, since: datetime, until: datetime, api=gh_api, pages=gh_pa
             "agent_disposition": agent_disposition(agent_signals, unmatched_agent_urls),
         })
     errors = add_thread_state(repo, findings, graphql)
+    add_follow_up(repo, findings, api, pages, graphql)
     return findings, errors
 
 
@@ -420,6 +543,8 @@ def summarize(findings: list[dict]) -> dict:
             "agent_replies": sum(len(f["agent_reply_signals"]) + len(f["unmatched_agent_reply_urls"]) for f in scored),
             "thread_state_unknown": sum(1 for f in scored if f.get("thread_state", "unknown") == "unknown"),
             "no_signal_breakdown": {bucket: sum(1 for f in scored if no_signal_bucket(f) == bucket) for bucket in NO_SIGNAL_BUCKETS},
+            "worth_investigating": {reason: sum(1 for f in scored if worth_investigating(f) == reason) for reason in INVESTIGATE_REASONS},
+            "follow_up_unknown": sum(1 for f in scored if f["label"] == "no_signal" and "error" in (f.get("follow_up") or {"error": 1})),
         }
     return summary
 
@@ -437,6 +562,23 @@ NO_SIGNAL_BUCKETS = {
     "silent": "No reply; thread open and current",
     "thread_unknown": "No reply; thread state could not be read",
 }
+
+
+def follow_up_note(finding: dict) -> str:
+    follow_up = finding["follow_up"]
+    parts = [no_signal_bucket(finding).replace("_", " ")]
+    if follow_up["merged_at"]:
+        parts.append(f"merged {follow_up['hours_from_finding_to_merge']}h after the finding")
+    else:
+        parts.append(follow_up["pr_state"])
+    if follow_up["approved_before_finding"]:
+        parts.append("approved before the finding")
+    if follow_up["later_commits_touching_path"]:
+        parts.append("later commits: " + ", ".join(c[:10] for c in follow_up["later_commits_touching_path"]))
+    if follow_up["review_triggered_by"]:
+        parts.append(f"/review by {follow_up['review_triggered_by']}"
+                     + (" (PR author)" if follow_up["triggered_by_pr_author"] else ""))
+    return "; ".join(parts)
 
 
 def render_markdown(meta: dict, summary: dict, findings: list[dict]) -> str:
@@ -472,6 +614,27 @@ def render_markdown(meta: dict, summary: dict, findings: list[dict]) -> str:
         lines.append(f"| {description} | " + " | ".join(str(summary[r]["no_signal_breakdown"][bucket]) for r in reviewers) + " |")
     if meta.get("thread_errors"):
         lines += ["", "Thread state could not be read for: " + ", ".join(f"#{pr}" for pr in meta["thread_errors"]) + "."]
+    lines += [
+        "",
+        "## Findings worth investigating",
+        "",
+        "Unanswered findings (no reply from a person, and no agent reply that declined or deferred) whose PR outcome",
+        "deserves a look. A later commit is one that is not a merge and was authored after the finding; it is matched",
+        "by file, not by line. Neither reason says whether the finding was right; check the code at the reviewed commit.",
+        "",
+        "| Reason | " + " | ".join(reviewers) + " |",
+        "|---|" + "---|" * len(reviewers),
+    ]
+    for reason, description in INVESTIGATE_REASONS.items():
+        lines.append(f"| {description} | " + " | ".join(str(summary[r]["worth_investigating"][reason]) for r in reviewers) + " |")
+    lines.append("| PR outcome could not be read | " + " | ".join(str(summary[r]["follow_up_unknown"]) for r in reviewers) + " |")
+    for reason in INVESTIGATE_REASONS:
+        rows = [f for f in findings if worth_investigating(f) == reason]
+        if not rows:
+            continue
+        lines += ["", f"### {INVESTIGATE_REASONS[reason]}", ""]
+        for f in rows:
+            lines.append(f"- {f['reviewer']} [#{f['pr']}]({f['url']}) `{f['path']}` {f['title']} — {follow_up_note(f)}")
     lines += ["", "## Findings marked wrong", ""]
     wrong = [f for f in findings if f["label"] == "wrong"]
     if not wrong:
@@ -504,6 +667,8 @@ def main() -> None:
     findings, thread_errors = collect(args.repo, since, until)
     if args.labels:
         apply_labels(findings, load_labels(args.labels))
+    for finding in findings:
+        finding["worth_investigating"] = worth_investigating(finding)
     meta = {
         "repo": args.repo,
         "since": f"{since:%Y-%m-%dT%H:%M:%SZ}",
@@ -529,6 +694,13 @@ def main() -> None:
         for f in needs_labels(findings):
             writer.writerow([f["id"], "", "", f["reviewer"], f["pr"], f["url"], f["label"], " ".join(f["unmatched_reply_urls"]),
                              " ".join(f["unmatched_agent_reply_urls"])])
+    with (out / "worth-investigating.csv").open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["comment_id", "reason", "reviewer", "pr", "url", "path", "reviewed_commit", "title", "details"])
+        for f in findings:
+            if f["worth_investigating"]:
+                writer.writerow([f["id"], f["worth_investigating"], f["reviewer"], f["pr"], f["url"], f["path"],
+                                 f["reviewed_commit"], f["title"], follow_up_note(f)])
     print(json.dumps(summary, indent=2))
 
 

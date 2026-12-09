@@ -18,11 +18,11 @@ BOT = {"login": "some-bot[bot]", "type": "Bot"}
 HOSTED_BODY = "<!-- gh-aw-agentic-workflow: ASP.NET Core Pull Request Review, workflow_id: pull-request-review, run: x -->"
 
 
-def comment(id, user, body, created="2026-11-10T00:00:00Z", reply_to=None, review=None, up=0, down=0, pr=7):
+def comment(id, user, body, created="2026-11-10T00:00:00Z", reply_to=None, review=None, up=0, down=0, pr=7, path="a.cs"):
     return {
         "id": id, "user": user, "body": body, "created_at": created, "in_reply_to_id": reply_to,
         "pull_request_review_id": review, "pull_request_url": f"https://api.github.com/repos/o/r/pulls/{pr}",
-        "html_url": f"https://github.com/o/r/pull/{pr}#discussion_r{id}", "path": "a.cs", "original_commit_id": "abc",
+        "html_url": f"https://github.com/o/r/pull/{pr}#discussion_r{id}", "path": path, "original_commit_id": "abc",
         "reactions": {"+1": up, "-1": down}, "author_association": "MEMBER",
     }
 
@@ -202,6 +202,66 @@ class CollectTests(unittest.TestCase):
                                     graphql=threads_graphql({7: [[thread(1, resolved=True, resolved_by="dev")]]}, author=None))
         self.assertEqual(report.no_signal_bucket(findings[0]), "resolved_by_unknown")
 
+    def test_follow_up_marks_findings_worth_investigating(self):
+        actions = {"login": "github-actions[bot]", "type": "Bot"}
+        ccr = {"login": "Copilot", "type": "Bot"}
+        t = "2026-11-10T12:00:00Z"
+        rows = [
+            comment(1, actions, "**P2 a**", created=t, review=10),
+            comment(2, ccr, "b", created=t, path="b.cs"),
+            comment(3, ccr, "c", created=t),
+            comment(30, HUMAN, "Hmm, see the docs.", reply_to=3),
+            comment(4, ccr, "d", created=t, pr=8),
+        ]
+        issue_comments = [
+            {"user": {"login": "early", "type": "User"}, "body": "/review", "created_at": "2026-11-09T00:00:00Z"},
+            {"user": {"login": "trigger", "type": "User"}, "body": " /review please", "created_at": "2026-11-10T11:00:00Z"},
+            {"user": {"login": "late", "type": "User"}, "body": "/review", "created_at": "2026-11-10T13:00:00Z"},
+        ]
 
-if __name__ == "__main__":
-    unittest.main()
+        def commit(oid, authored, parents=1):
+            return {"commit": {"oid": oid, "authoredDate": authored, "parents": {"totalCount": parents}}}
+
+        histories = {
+            7: {"state": "MERGED", "mergedAt": "2026-11-10T18:00:00Z",
+                "reviews": {"nodes": [{"submittedAt": "2026-11-10T11:30:00Z"}]},
+                "commits": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
+                    commit("rebased", "2026-11-10T10:00:00Z"),
+                    commit("merge", "2026-11-10T14:00:00Z", parents=2),
+                    commit("fix", "2026-11-10T15:00:00Z")]}},
+            8: {"state": "OPEN", "mergedAt": None, "reviews": {"nodes": []},
+                "commits": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [commit("other", "2026-11-11T00:00:00Z")]}},
+        }
+        files = {"rebased": ["a.cs"], "merge": ["a.cs"], "fix": ["c.cs", "b.cs"], "other": ["z.cs"]}
+        threads = threads_graphql({7: [[thread(1), thread(2), thread(3)]], 8: [[thread(4)]]})
+
+        def graphql(query, variables):
+            if "reviewThreads" in query:
+                return threads(query, variables)
+            return {"repository": {"pullRequest": histories[variables["number"]]}}
+
+        def api(path):
+            if "/commits/" in path:
+                return {"files": [{"filename": name} for name in files[path.split("/commits/")[1].split("?")[0]]]}
+            return {"body": HOSTED_BODY}
+
+        def pages(path):
+            return issue_comments if "/issues/" in path else rows
+
+        findings, _ = report.collect("o/r", datetime(2026, 11, 1, tzinfo=timezone.utc), datetime(2026, 12, 1, tzinfo=timezone.utc),
+                                     api=api, pages=pages, graphql=graphql)
+        by_id = {f["id"]: f for f in findings}
+        self.assertEqual({i: report.worth_investigating(f) for i, f in by_id.items()},
+                         {1: "merged_unaddressed", 2: "possibly_fixed_silently", 3: None, 4: None})
+        hosted = by_id[1]["follow_up"]
+        self.assertEqual((hosted["later_commits_touching_path"], hosted["approved_before_finding"], hosted["hours_from_finding_to_merge"]),
+                         ([], True, 6.0))
+        self.assertEqual((hosted["review_triggered_by"], by_id[2]["follow_up"]["review_triggered_by"]), ("trigger", None))
+        self.assertEqual(by_id[2]["follow_up"]["later_commits_touching_path"], ["fix"])
+        summary = report.summarize(findings)
+        self.assertEqual((summary["hosted"]["worth_investigating"], summary["ccr"]["worth_investigating"]),
+                         ({"merged_unaddressed": 1, "possibly_fixed_silently": 0}, {"merged_unaddressed": 0, "possibly_fixed_silently": 1}))
+        self.assertIn("merged 6.0h after the finding; approved before the finding; /review by trigger", report.follow_up_note(by_id[1]))
+
+
+if __name__ == "__main__":    unittest.main()
