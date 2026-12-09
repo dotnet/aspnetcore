@@ -1565,3 +1565,120 @@ Done in the main session.
 **Validation:** QuickGrid classes in all 19 configurations: 502 passed, 346 skipped (configuration conditions), 7
 failed with `net::ERR_NETWORK_CHANGED` (this machine's network noise); rerunning those 4 configurations: every test
 passed in each configuration across the two runs (the rerun had 3 other noise failures).
+
+## G14: Circuits
+
+Done in the main session.
+
+**Already covered before this group:** `CircuitGracefulTerminationTests` (6) → `CircuitGracefulTerminationTest`;
+`EndpointsServerReconnectionTest` (5) → `CircuitReconnectionTest`. G9's deferred
+`InteractivityTest.InteractiveServerRootComponent_CanAccessCircuitContext` is covered by `CircuitContextTest` below
+(the Server configurations make the scenario an interactive Server root).
+
+**Migrated** (34 methods; all `[RequiresCircuit]` unless noted; scenarios in `Circuits/`):
+- `CircuitTests` (3, 9 cases): `circuit/reliability` (the lifecycle-throwing components), `circuit/navigation-failure`.
+- `CircuitContextTest` (2): the circuit-context probe is an interface in the scenarios (`ICircuitContextProbe`) that the
+  Web App implements as a `CircuitHandler`; the "mounted later" case is an interactive navigation from another page; the
+  JS→.NET call uses a collocated JS module instead of a global script.
+- `ServerNestedOptionsTest` (1): `[BlazorStartOption("circuit.reconnectionOptions.retryIntervalMilliseconds", 5000)]`.
+  The Selenium page passed a *function* for the interval, which start options from a test can't express (see API
+  proposals).
+- `ServerReconnectionTest` (3) + `ServerReconnectionCustomUITest` (2) → `ServerReconnectionTest` (5), with the library's
+  `DisconnectCircuitAsync`/`GetReconnectionUI` instead of `Blazor._internal.forceCloseConnection`. The custom UI is the
+  Blazor Web App template's `ReconnectModal`, which `App.razor` renders for `?custom-reconnect-ui`.
+- `ServerReconnectionWithoutStateTest` (2), `ServerResumeTests` (4), `ServerResumeWithExpiredStateTest` (1):
+  `[RequiresPrerendering]` (new condition: the "5" that the tests expect comes from prerendering), circuit options with
+  `[AppConfiguration("CircuitOptions:...")]`. The legacy CustomUI subclasses are a `useCustomReconnectionUI` data row.
+  The page reloads are checked with `RunAndWaitForBlazorNavigationAsync` (`FullPageLoad`).
+- `ServerTriggeredPauseTest` (11) + `H2_CustomUIServerTriggeredPauseTest` (1) → `ServerTriggeredPauseTest` (12): the
+  server pause is an interface in the scenarios (`IServerCircuitPause`) implemented by a scoped `CircuitHandler` in the
+  Web App; the page's buttons do the multi-step JavaScript (click + pause in one turn, `Blazor.pauseCircuit()` +
+  server pause, `Blazor.resumeCircuit()` while paused) that the Selenium tests injected with `DotNet.invokeMethodAsync`.
+- `AutoPauseTests` (3) and `AutoPauseEnhancedNavigationTests` (1, 2 rows; `[RequiresMixedRenderModes]`, Web App pages
+  `auto-pause/*`): the Web App references `Microsoft.AspNetCore.Components.Server.AutoPause` and renders
+  `<ConfigureBrowser>` for `?auto-pause-delay-ms`; the scenarios' JS initializer records the circuit's pausing handler
+  calls (`window.autoPauseEvents`); a suite helper emulates the tab's visibility (`PageVisibilityExtensions`), as the
+  Selenium base class did.
+
+**Skipped:**
+- `AutoPauseDeferralTests` (53 methods, 62 cases): "the pause stays deferred while X is in flight" is checked by
+  watching for an observation window (`Thread.Sleep` loops, `PauseDelayMs * 5`), plus ~10 dedicated pages, an HTTP gate
+  endpoint, service workers, and JS hooks. Porting needs a deterministic design for "deferred": either a positive
+  signal from the auto-pause manager (it has no logging; a debug log or an event like "pause deferred by N handlers"
+  would do), or Playwright's Clock API (see below) to run the page's time past the delay while the operation is gated.
+  Large; deferred.
+- `ServerTransportsTest` (6) and `WebSocketCompressionTests` (3 methods × 5 configurations): they configure the server
+  endpoint per test (`MapBlazorHub` transports, `ServerComponentsEndpointOptions.DisableWebSocketCompression`,
+  `ContentSecurityFrameAncestorsPolicy`, `ConfigureWebSocketAcceptContext`) and start Blazor with function-valued
+  options (`configureSignalR`, a WebSocket that throws). The suite has no per-test hook for endpoint options (they
+  aren't services) or for function-valued start options. Proposals below.
+- The `HybridCacheServerResumeTests` variant (4 cases): needs `AddHybridCache` (a package reference) as a service
+  override; small follow-up.
+
+**Framework findings:**
+- **Secondary `ObjectDisposedException` after a sync `SetParametersAsync` exception** (deterministic, every Server
+  configuration). When a child throws synchronously from `SetParametersAsync` while its parent renders, the circuit ends,
+  and the in-progress diff then runs against the disposed renderer: the server logs a second "Unhandled exception in
+  circuit" with `ObjectDisposedException` at `ArrayBuilder.GrowBuffer` ← `RenderTreeDiffBuilder.InsertNewFrame`. The
+  Selenium test never read the server log. `CircuitTests.ComponentLifecycleMethodThrowsExceptionTerminatesTheCircuit
+  ("setparameters-sync-throw")` stays failing. No existing issue found.
+- **The paused UI offers "Resume" before the pause has finished.** `CircuitManager.pause()` shows the paused UI, then
+  invokes `PauseCircuit`; `resume()` returns `false` while the pause is in progress, so a click on Resume in that window
+  makes the reconnection UI reload the page and the state is lost. The tests hit it under load (resumes that reloaded,
+  counts back to 0); the Selenium tests had the same race, hidden by Selenium's latency. It also made the expired-state
+  test able to pass without the expiry. The tests now wait for the end of the pause (the client closes the connection:
+  "Connection disconnected." at Information level). Probable fix: show the resume button only when the pause completes,
+  or make `resume()` wait for the pause instead of failing.
+- **Ungraceful disconnect → resume is racy** with `DisconnectedCircuitMaxRetained = 0`: the server persists the evicted
+  circuit in the background, and a quick resume finds no state and reloads the page. Arguably by design (eviction is
+  asynchronous); the tests wait for the circuit's `DisposeStarted` debug event (which follows the persistence) before
+  they let the client reconnect. A test-visible "circuit persisted" event would be clearer.
+- `ResumeWhilePausing_ResumeRejectedThenSucceedsAfterPause`'s name doesn't match the framework: `Blazor.resumeCircuit()`
+  returns `false` during a pause rather than waiting. The Selenium test passed only because it was slow; the port
+  resumes after the pause and says so.
+- In Development (which the library forces), a `LocationChanged` handler exception reaches the client as the detailed
+  exception, without "Location change failed."; the test waits for `LocationChangeException` (gap A3 again).
+
+**Infrastructure changes:**
+- `App.razor`: `#blazor-error-ui` is hidden by `App.razor.css` instead of an inline style, so pages can test a strict
+  `style-src 'self'` policy; `ReconnectModal` (from the template) for `?custom-reconnect-ui`; `ConfigureBrowser` with
+  auto-pause for `?auto-pause-delay-ms`.
+- `Program.cs`: `CircuitContextProbe` and `ServerCircuitPause` circuit handlers when the app runs Server components.
+- Suite: `[RequiresPrerendering]`, `CircuitResumeExtensions` (disconnect/resume and pause/resume steps with their
+  waits), `PageVisibilityExtensions`.
+- **Restore after adding project references** (again, see G12): the Web App's new `Server.AutoPause` reference needed a
+  restore for its JS initializer to reach the static web assets.
+
+**Determinism techniques:**
+- Waiting for the end of a pause through a console message (SignalR's "Connection disconnected.") and for server-side
+  persistence through a debug server-log event (`DisposeStarted`), with `ServerLog.ClearAsync()`/`BrowserConsole.ClearAsync()`
+  before each step so repeated waits see new entries.
+- **Playwright's Clock API for "the timer doesn't fire"**: `HiddenTab_BecomesVisibleBeforeDelay_DoesNotPause` installs
+  fake timers, pauses the page's clock, hides and shows the tab, runs the clock 1 s past the 200 ms delay, and then checks
+  that no pause happened. Red check: without the "show", the run fires the pause and the test fails. The Selenium test
+  clicked right away, before the delay, so it couldn't fail if the cancellation broke. This is the first absence check in
+  the pilot that needs no fence; it works for page timers (not server timers).
+- Writing JS results to `<html data-*>` instead of a component's element: the resumed circuit renders the component
+  again and wiped them.
+- Red checks: long retention period → `ReloadsPage_AfterClientPause_WithExpiredState` fails (no reload); clock fence
+  above.
+
+**Library API proposals:**
+- **Per-test server endpoint options** (blocks `ServerTransportsTest`, `WebSocketCompressionTests`). Variants: (a) the
+  hosts apply `IConfigureOptions<ServerComponentsEndpointOptions>` registered by `options.App.ConfigureServices(...)` when
+  they map the endpoints (a host convention, no library change; small); (b) a library option
+  `options.App.ConfigureServerEndpoint(static o => ...)` that the host must honor (needs a host contract); (c) app
+  variants with `[AppConfiguration]` keys. Recommendation: (a), documented as a host convention.
+- **Function-valued Blazor.start options** (`configureSignalR`, `retryIntervalMilliseconds` as a function, circuit
+  handlers): `BlazorStartOption` only takes JSON values. Variant: `options.BlazorStart.Customize("module.js")`, a module
+  whose `beforeWebStart(options)` the library loads; today the suite's JS initializer does it per query parameter
+  (circuit pausing handlers).
+- **Visibility emulation** (`Page.SetVisibilityAsync(hidden)`), and possibly a clock-based helper for "timer doesn't
+  fire" checks. Playwright has no visibility emulation; the script is small but easy to get wrong.
+- **Circuit pause/resume helpers**: `Page.PauseCircuitAsync()` that returns when the pause has finished (the library can
+  observe the internal state), and `Page.ResumeCircuitAsync()`. The suite helpers needed the console as a side channel.
+- `ServerLog.WaitForEventAsync` returns the first match since the last clear, so repeated steps need `ClearAsync()`
+  first; a `WaitForNextEventAsync` (only entries after the call) would be less error-prone.
+
+**Validation:** the G14 classes in the 8 circuit configurations: 276 passed, 8 failed (the `setparameters-sync-throw`
+row, once per configuration), 60 skipped (conditions); auto-pause classes in 5 configurations: 17 passed.

@@ -1,0 +1,10 @@
+@page "/auto-pause/landing"
+@attribute [ExcludeFromInteractiveRouting]
+
+@* A static page without auto-pause. Its links navigate with enhanced navigation to pages that start a circuit with
+   auto-pause. *@
+
+<p id="execution-mode">@(RendererInfo.IsInteractive ? "interactive" : "static")</p>
+
+<p><a id="navigate-to-auto-pause" href="auto-pause/counter?auto-pause-delay-ms=200">Go to interactive server page</a></p>
+<p><a id="navigate-to-streaming-auto-pause" href="auto-pause/streaming?auto-pause-delay-ms=200">Go to streaming interactive server page</a></p>

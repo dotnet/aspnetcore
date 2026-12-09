@@ -16,6 +16,12 @@
 </head>
 
 <body>
+    @if (AutoPauseDelay is { } autoPauseDelay)
+    {
+        @* Auto-pause pauses the circuit when the tab is hidden for this long. Tests ask for it with the URL. *@
+        <ConfigureBrowser Options="@(new BrowserOptions().AddAutoPause(options => options.HiddenDelay = autoPauseDelay))" />
+    }
+
     @if (PageRenderMode is { } pageRenderMode)
     {
         <Routes PageRenderMode="pageRenderMode" />
@@ -25,12 +31,18 @@
         <Routes @rendermode="GlobalRenderMode" />
     }
 
-    @* Static, so it exists before Blazor renders anything, for errors that happen while Blazor starts. *@
-    <div id="blazor-error-ui" style="display: none;">
+    @* Static, so it exists before Blazor renders anything, for errors that happen while Blazor starts. App.razor.css hides it,
+       rather than an inline style, so pages can test strict style-src content security policies. *@
+    <div id="blazor-error-ui">
         An unhandled error has occurred.
         <a href="" class="reload">Reload</a>
         <span class="dismiss">🗙</span>
     </div>
+
+    @if (UseCustomReconnectionUI)
+    {
+        <BlazorE2E.WebApp.Components.Layout.ReconnectModal />
+    }
 
     <script src="@Assets["_framework/blazor.web.js"]"></script>
 </body>
@@ -44,6 +56,13 @@
     // render modes.
     private IComponentRenderMode? GlobalRenderMode
         => HttpContext.AcceptsInteractiveRouting() ? AppRenderMode.GlobalRenderMode : null;
+
+    private TimeSpan? AutoPauseDelay => int.TryParse(HttpContext.Request.Query["auto-pause-delay-ms"], out var milliseconds)
+        ? TimeSpan.FromMilliseconds(milliseconds)
+        : null;
+
+    // Tests ask for the Blazor Web App template's reconnection UI instead of Blazor's default one.
+    private bool UseCustomReconnectionUI => HttpContext.Request.Query.ContainsKey("custom-reconnect-ui");
 
     private IComponentRenderMode? PageRenderMode
         => HttpContext.AcceptsInteractiveRouting() ? AppRenderMode.PageRenderMode : null;

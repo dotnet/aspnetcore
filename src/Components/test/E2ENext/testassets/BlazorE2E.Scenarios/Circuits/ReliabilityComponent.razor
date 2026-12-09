@@ -1,0 +1,71 @@
+@page "/circuit/reliability"
+
+@* From the Selenium suite's ServerReliability test component, without its JS interop cases. *@
+
+<h1>Server reliability</h1>
+
+<p>Current count: <span id="count">@currentCount</span></p>
+<button id="thecounter" @onclick="@IncrementCount">Click me</button>
+
+<button id="constructor-throw" @onclick="@(() => showConstructorThrow = true)">Trigger exception on constructor</button>
+@if (showConstructorThrow)
+{
+    <ThrowingConstructorComponent />
+}
+
+<button id="attach-throw" @onclick="@(() => showAttachThrow = true)">Trigger exception on Attach</button>
+@if (showAttachThrow)
+{
+    <ThrowingAttachComponent />
+}
+
+<button id="setparameters-sync-throw" @onclick="@(() => showSetParametersSyncThrow = true)">Trigger exception synchronously on SetParametersAsync</button>
+@if (showSetParametersSyncThrow)
+{
+    <ThrowingSetParametersSyncComponent />
+}
+
+<button id="setparameters-async-throw" @onclick="@(() => showSetParametersAsyncThrow = true)">Trigger exception asynchronously on SetParametersAsync</button>
+@if (showSetParametersAsyncThrow)
+{
+    <ThrowingSetParametersAsyncComponent />
+}
+
+<button id="render-throw" @onclick="@(() => showRenderThrow = true)">Trigger exception during rendering</button>
+@if (showRenderThrow)
+{
+    <ThrowingRenderComponent />
+}
+
+<button id="afterrender-sync-throw" @onclick="@(() => showOnAfterRenderSyncThrow = true)">Trigger exception synchronously on OnAfterRenderAsync</button>
+@if (showOnAfterRenderSyncThrow)
+{
+    <ThrowingOnAfterRenderSyncComponent />
+}
+
+<button id="afterrender-async-throw" @onclick="@(() => showOnAfterRenderAsyncThrow = true)">Trigger exception asynchronously on OnAfterRenderAsync</button>
+@if (showOnAfterRenderAsyncThrow)
+{
+    <ThrowingOnAfterRenderAsyncComponent />
+}
+
+<button id="dispose-throw" @onclick="@(() => showDisposeThrow = !showDisposeThrow)">Trigger exception during Dispose</button>
+@if (showDisposeThrow)
+{
+    <ThrowingDisposeComponent />
+}
+
+@code
+{
+    int currentCount;
+    bool showConstructorThrow;
+    bool showAttachThrow;
+    bool showSetParametersSyncThrow;
+    bool showSetParametersAsyncThrow;
+    bool showRenderThrow;
+    bool showOnAfterRenderSyncThrow;
+    bool showOnAfterRenderAsyncThrow;
+    bool showDisposeThrow;
+
+    void IncrementCount() => currentCount++;
+}

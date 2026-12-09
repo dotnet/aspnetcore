@@ -1,0 +1,8 @@
+@page "/circuit/disconnection"
+
+<p>Validates state persistence across disconnections.</p>
+
+<PersistentCounter />
+
+@* Blazor's public API for pausing the circuit from the client, which an app calls, for example, when a tab is hidden. *@
+<button id="pause-circuit" onclick="Blazor.pauseCircuit()">Pause the circuit</button>

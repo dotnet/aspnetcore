@@ -4,14 +4,17 @@
 using System.Globalization;
 using System.Text.Encodings.Web;
 using BlazorE2E.Scenarios;
+using BlazorE2E.Scenarios.Circuits;
 using BlazorE2E.Scenarios.Globalization;
 using BlazorE2E.Scenarios.MixedRenderModes;
 using BlazorE2E.Scenarios.Redirections;
 using BlazorE2E.Scenarios.Streaming;
 using BlazorE2E.Shared;
 using BlazorE2E.WebApp;
+using BlazorE2E.WebApp.Circuits;
 using BlazorE2E.WebApp.Components;
 using Microsoft.AspNetCore.Components.Server;
+using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Diagnostics;
 
@@ -55,6 +58,14 @@ if (renderMode.UsesServer)
 
     // Tests set circuit options with [AppConfiguration("CircuitOptions:...")].
     builder.Services.Configure<CircuitOptions>(builder.Configuration.GetSection("CircuitOptions"));
+
+    // The circuit scenarios observe and pause circuits through these.
+    var circuitContextProbe = new CircuitContextProbe();
+    builder.Services.AddSingleton<ICircuitContextProbe>(circuitContextProbe);
+    builder.Services.AddSingleton<CircuitHandler>(circuitContextProbe);
+    builder.Services.AddScoped<ServerCircuitPause>();
+    builder.Services.AddScoped<IServerCircuitPause>(services => services.GetRequiredService<ServerCircuitPause>());
+    builder.Services.AddScoped<CircuitHandler>(services => services.GetRequiredService<ServerCircuitPause>());
 }
 
 if (renderMode.UsesWebAssembly)
