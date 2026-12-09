@@ -4,10 +4,76 @@
 
 export function beforeWebStart() {
   defineCustomElements();
+  defineJSRootComponentInitializers(window.Blazor);
+  markInitializerCallback('initializer-start', 'Before starting');
+}
+
+export function afterWebStarted() {
+  markInitializerCallback('initializer-end', 'After started');
 }
 
 export function beforeStart() {
   defineCustomElements();
+  defineJSRootComponentInitializers(window.Blazor);
+  markInitializerCallback('initializer-start', 'Before starting');
+}
+
+export function afterStarted() {
+  markInitializerCallback('initializer-end', 'After started');
+}
+
+// JSInitializersTest checks that Blazor calls the app's initializer before and after it starts, on the pages whose URL
+// has the "initializers" query parameter.
+function markInitializerCallback(id, text) {
+  if (new URLSearchParams(location.search).has('initializers')) {
+    const element = document.createElement('p');
+    element.id = id;
+    element.innerText = text;
+    document.body.appendChild(element);
+  }
+}
+
+// The JavaScript initializer of the JSRootComponents scenarios' 'component-with-many-parameters', which the hosts register
+// with RegisterScenarioJSComponents. Blazor calls it when it enables JavaScript root components, as the app starts, so it
+// must exist before then. It only records the calls.
+function defineJSRootComponentInitializers(blazor) {
+  const callLog = [];
+  const state = {};
+
+  // JSRootComponents/CannotUpdateParametersOnNonJSRootComponent sets the parameters of a root component that JavaScript
+  // didn't add, which the public API can't do, so it captures the renderer's internal interop methods. Only the pages
+  // that ask for it do that.
+  if (new URLSearchParams(location.search).has('capture-renderer-interop')) {
+    const originalAttachWebRendererInterop = blazor._internal.attachWebRendererInterop;
+    blazor._internal.attachWebRendererInterop = function (rendererId, interopMethods, ...configuration) {
+      state.rendererInterop = interopMethods;
+      return originalAttachWebRendererInterop.call(this, rendererId, interopMethods, ...configuration);
+    };
+  }
+
+  window.myJsRootComponentInitializers = {
+    testInitializer(name, parameters) {
+      // Just keep track of the info we received so the E2E test can assert it was correct
+      callLog.push({ name: name, parameters: parameters });
+    },
+
+    getCallLog() {
+      return callLog;
+    },
+
+    async setRootComponentParameters(componentId, parameters) {
+      try {
+        await state.rendererInterop.invokeMethodAsync(
+          'SetRootComponentParameters',
+          componentId,
+          Object.keys(parameters).length,
+          parameters);
+        return null;
+      } catch (error) {
+        return error.toString();
+      }
+    }
+  };
 }
 
 // Custom elements that scenarios render. They must exist before Blazor creates their elements, like the global scripts

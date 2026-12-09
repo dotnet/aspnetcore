@@ -6,6 +6,7 @@ using BlazorE2E.Scenarios;
 using BlazorE2E.Scenarios.Globalization;
 using BlazorE2E.Shared;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.FileProviders;
 
 namespace BlazorE2E.WebViewHost;
@@ -54,6 +55,7 @@ public class Program
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
             await using var webView = BrowserWebViewManager.ForPage(webViewServices, fileProvider, socket);
             await webView.AddRootComponentAsync(typeof(Routes), "#app", ParameterView.Empty);
+            await webView.AddRootComponentAsync(typeof(HeadOutlet), "head::after", ParameterView.Empty);
             await webView.RunAsync(context.RequestAborted);
         });
 

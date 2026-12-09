@@ -657,3 +657,253 @@ test runs) passed. Legacy's Server flakiness is deterministic without the fences
   - No per-keystroke fences: 20 of 175 date-test runs failed (above; also run in server-perpage-noprerender and
     auto-firstvisit-global-noprerender).
   - de-DE context locale: the date tests still pass (the probe above explains why).
+
+## G5: Head, sections, error UI
+
+**Migrated** (22 of 22 legacy methods, 23 cases; 0 skipped; 0 failing). Same class and method names.
+
+- HeadModificationTest 5/5, `[RequiresGlobalInteractivity]` (new condition): global Server, WebAssembly and Auto (8),
+  standalone, WebView. Not with `PerPage`: the Web App renders `HeadOutlet` with the global render mode only, so an
+  interactive page can't change the head (prerendering still puts its title in the static head).
+  - "Changing a PageTitle/HeadContent that isn't the most recent one has no effect" → `<EventFence />` in the scenario;
+    the section outlet renders in the same batch as the change.
+  - `CanFallBackToDefaultTitle`: the hosts now share a default title ("Blazor E2E scenarios"; legacy "Basic test app").
+  - `HeadContentGetsAppendedToEndOfHead`: legacy `head.lastChild === meta` → the last *element*, ignoring
+    `<link rel="prefetch">`. The Web App renders HeadOutlet where App.razor puts it, followed by a whitespace text node
+    (only `head::after` appends); with Auto on a first visit, blazor.web.js appends prefetch links for the background
+    WebAssembly download after the head content. Both made the legacy assertion fail.
+- HeadModificationPrerenderingTest 1/1, `[RequiresServerSideRendering]` + `[RequiresGlobalInteractivity]`: the 4 global
+  prerendered configurations. Legacy's `DeferredComponentContentStartup` (Razor Pages host, `autostart=false`, a "load
+  boot script" button) → `NavigateToScenarioAsync(url, assertServerRenderedOutput)`, which holds the Blazor script. The
+  SVG `<title>` that must survive was static in legacy's layout; the hosts have no static body content in Blazor's
+  region, so the test inserts it into `body` while the script is held. Playwright's text assertions ignore the head
+  (`ToHaveTextAsync` on `head > title` gave ''), so the test uses `ToHaveTitleAsync` and counts.
+- SectionsWithCascadingParametersTest 7/7, SectionsWithErrorBoundaryTest 6/6, `[RequiresInteractivity]`.
+  `ComponentThatThrowsException` throws `InvalidOperationException` with its own message (legacy `new Exception()`), for
+  a specific `[AllowErrors]`: error boundaries log to the browser console, or with WebView to the app's log.
+- ErrorNotificationTest 2/2 + ServerErrorNotificationTest (rerun) → ErrorNotificationTest, `[RequiresInteractivity]`.
+  Legacy names are swapped (`_Dismiss` reloads, `_Reload` dismisses); kept and commented. Legacy checked "no button"
+  after the reload (BasicTestApp's root page); now `RunAndWaitForBlazorNavigationAsync` → `FullPageLoad`, same URL,
+  error UI hidden again, the button back. The browser error is awaited; the circuit's server error is `[AllowErrors]`.
+- StartupErrorNotificationTest 1/1 (2 rows), `[RequiresWebAssembly]` (new condition): WebAssembly (4), Auto returning
+  visit (4), standalone; legacy ran standalone only. `Page.GotoAsync` (the page never becomes ready), then the error UI
+  and the console error.
+
+**Scenarios:** `Head/HeadModification` (`/head/head-modification`, + EventFence), `Sections/SectionsWithCascadingParameters`,
+`Sections/SectionsWithErrorBoundary` (+ children), `ErrorNotification/ErrorComponent` (`/error-notification/error`),
+`ErrorNotification/StartupErrors`.
+
+**Skipped:** none.
+
+**Failing (framework bugs):** none.
+
+**Findings:**
+
+- The error UI lived in ScenarioLayout, which Blazor renders, so it didn't exist when the app fails to start (standalone,
+  global interactivity without prerendering). Moved to the hosts. The Blazor Web App template has the same shape (error
+  UI in MainLayout); by the same reasoning, a global WebAssembly app without prerendering shows no error UI when `Main`
+  throws (not verified on the template).
+- blazor.web.js calls `showErrorNotification` for a failing `Main` in the Blazor Web App too (`callEntryPoint` is
+  shared), so the test runs in the Web App's WebAssembly configurations.
+
+**Library API friction and proposals:**
+
+- `[AppConfiguration]` can't reach WebAssembly code, so making `Main` fail needed a query string that the WebAssembly
+  hosts read (`?startup-error=sync|async`, `StartupErrors.ThrowIfRequestedAsync`). Proposal: a per-test option for the
+  WebAssembly runtime, `[WebAssemblyEnvironmentVariable("NAME", "value")]`, which the library applies through the start
+  options it already controls (`webAssembly.configureRuntime` → `dotnet.withEnvironmentVariable`; `configureRuntime` for
+  blazor.webassembly.js), read with `Environment.GetEnvironmentVariable`. Variants: query strings in scenarios (today;
+  per page, visible in URLs); `[BlazorStartOption]` values read by a JS initializer (JSON only, needs script).
+  Recommendation: the attribute, if G17 (WebAssembly configuration and environment) needs the same.
+- `WaitForFunctionAsync` fails with only "Timeout 30000ms exceeded"; finding why `HeadContentGetsAppendedToEndOfHead`
+  failed took a temporary dump of the head. Proposal: `Task ExpectFunctionAsync(this IPage page, string predicate,
+  string? describeOnFailure = null)` that evaluates `describeOnFailure` (for example the head's children) once on
+  timeout and puts it in the message. Recommendation: add it when another group needs a JS predicate wait.
+- Playwright ignores `<head>` content in text assertions and has no head-aware assertion except `ToHaveTitleAsync`.
+  Guidance, not an API change.
+
+**Infrastructure changes** (suite only; no library changes):
+
+- Hosts: `#blazor-error-ui` moved from ScenarioLayout to App.razor (after Routes) and to the standalone and WebView
+  `index.html`; it exists before Blazor starts.
+- Hosts: a common default title, after HeadOutlet in App.razor (so a page title that the server renders wins: the
+  document uses its first `<title>`), and in the standalone and WebView `index.html`.
+- WebView host: HeadOutlet as a root component (`head::after`), like a native host's `RootComponents`.
+- WebAssembly hosts (standalone app, Web App client): `StartupErrors.ThrowIfRequestedAsync` before `RunAsync`.
+- Conditions `RequiresGlobalInteractivityAttribute`, `RequiresWebAssemblyAttribute`; README.
+
+**Determinism techniques:**
+
+- EventFence for the "no effect" checks (title, description).
+- HeadModificationPrerenderingTest: once interactive, HeadOutlet reads and removes the host's static title (its default
+  title), so `head > title` count 1 is the signal that this ran before the test checks the SVG title. Legacy checked
+  right away, possibly before.
+- Reload: `RunAndWaitForBlazorNavigationAsync` reports `FullPageLoad`.
+- No legacy sleeps; legacy's 10 s waits for the error UI → web-first assertions.
+
+**Flakiness:** none in G5 (see G6 for the runs, which covered both groups).
+
+**Validation:** see G6 (both groups ran together). Red checks (temporary mutations, run in server-global-prerender,
+webassembly-global-prerender/noprerender, standalone and webview, restored and verified by hash):
+
+- `<PageTitle @key="titleEntry.Content">` (re-attached on change): `MostRecentlyAttachedPageTitleTakesPriority` fails after
+  the fence ("Updated title 1") in all five.
+- SVG inserted into the head instead of the body: `CanModifyHeadDuringAndAfterPrerendering` fails at the SVG title
+  (HeadOutlet removed it), so the check runs after the removal.
+- `StartupErrors` not throwing for "async": the `True` row fails (error UI "none"), the `False` row passes.
+
+## G6: JS interop and JS roots
+
+**Migrated** (26 of 27 legacy methods as tests, 43 cases; 1 skipped; 0 failing; legacy Server/WebAssembly subclasses are
+the matrix). Same class and method names unless noted.
+
+- InteropTest 1/1 + ServerInteropTest (rerun with detailed errors) → `InteropTest.CanInvokeInteropMethods`,
+  `[RequiresInteractivity]`, now also WebView. Sync expectations only when the page runs on WebAssembly. Reads the ~100
+  values in one evaluation after `#done-with-interop` (same render) and reports every mismatch.
+- InteropValueTypesTest 4/4, JsonSerializationTest 1/1 (all 19 configurations: the page renders in `OnInitialized`).
+- ServerInteropTestDefaultExceptionsBehavior 1/1: `[RequiresCircuit]` + `[AppConfiguration("DetailedErrors", "false")]`
+  (the hosts run in Development, which turns detailed errors on). Expects assembly `BlazorE2E.Scenarios`.
+- ServerInteropTestJsInvocationsTimeoutsBehavior 1/1: every interactive configuration (cancellation and late completions
+  are JSRuntime code shared by all renderers). Legacy: the JS promise resolved after 5 s and the test slept 10 s. Now
+  the promise resolves only when the page clicks `#complete-js-call` (the module enables it while a call is pending);
+  the component's 1 s `CancellationTokenSource` stays, and the cancellation is the event the test waits for.
+- JSRootComponentsTest 10/10 (13 cases), `[RequiresInteractivity]`, `[ScenarioCulture("en-US")]` (values formatted with
+  the app's culture), plus the server-registration flag (below). ServerJSRootComponentsTest (rerun + 1) →
+  ServerJSRootComponentsTest 1/1, `[RequiresCircuit]`, `[AppConfiguration("CircuitOptions:RootComponents:MaxJSRootComponents", "5")]`.
+  - Waits for "Added component in …" after each add; legacy clicked on, and Remove right after Add can run before
+    `addedComponents.push` (TypeError).
+  - Shadow DOM: Playwright's CSS locators pierce open shadow roots; one evaluation checks the component is inside it.
+  - `CanSupplyAndInvokeFunctionParameters`: "the removed callback no-ops" → fence: the component's own increment after
+    the click (a callback would have called JS before that render).
+  - `CannotExceedTheConfiguredNumberOfJSComponents`: the 7th add is an unhandled rejection in the scenario's script;
+    `BrowserConsole.WaitForErrorAsync("Cannot add further JS root components because the configured limit of 5 has been
+    reached.")` is the event the test waits for (legacy ignored the console).
+  - `CannotUpdateParametersOnNonJSRootComponent`: calls `SetRootComponentParameters` for component 0 through the
+    renderer's interop object, which only `Blazor._internal.attachWebRendererInterop` exposes. The scenarios' initializer
+    wraps it only with `?capture-renderer-interop`. Framework internals in scenario code (not in the test): it simulates
+    a client calling a method the public API doesn't. Asserts the framework's message ("Root component with ID '0' was
+    not added by JavaScript.") instead of legacy's unchanged parameter: no host root component shows a parameter.
+- CustomElementsTest 3/3, `[RequiresInteractivity]`, `[ScenarioCulture("en-US")]`, server-registration flag.
+- JsInitializersTest 2/2 + ServerJsInitializersTest (subclass for blazor.server.js) → JsInitializersTest.
+  `InitializersWork` runs in all 19 configurations with expectations per script: blazor.webassembly.js (legacy list),
+  blazor.webview.js (classic callbacks only), blazor.web.js (Web callbacks plus those of the page's runtime). No host
+  uses blazor.server.js, so the subclass's expectations (classic callbacks too) map to blazor.web.js's Server
+  configurations, which ignore classic-only initializers. `CanLoadJsModulePackagesFromLibrary`: `[RequiresInteractivity]`.
+- BlazorWebJsInitializersTest 2 of 3 (2 theories × 8 rows = 16 cases), `[RequiresMixedRenderModes]`. Classic rows via
+  `[BlazorStartOption("enableClassicInitializers", true)]`. `InitializersRunsModernCallbacksByDefaultWhenPresent`,
+  quarantined in legacy (#68856), passes in every run here. Dropped: legacy's check that dotnet.js came from
+  `WasmMinimal` (TestServer plumbing). The "streaming" child now has `[StreamRendering]`; legacy's comment says it
+  streams, but it didn't.
+
+**Scenarios:** `Interop/` (InteropComponent `/interop` + `.razor.js`, InteropValueTypesComponent, JsonSerializationCases,
+LongRunningInterop + `.razor.js`, the .NET interop types), `JSRootComponents/` (`/js-root-components` + `.razor.js`,
+DynamicallyAddedRootComponent, JavaScriptRootComponentParameterTypes), `CustomElements/` (`/custom-elements` +
+`.razor.js`, CustomElementParameterTypes), `JSInitializers/` (`/js-initializers`, `/js-initializers/initializers` +
+children). Edits:
+
+- Legacy global scripts (`jsinteroptests.js`, the inline script of JavaScriptRootComponents, `customElementTests.js`) →
+  collocated modules. InteropComponent calls JS by global name (`jsInteropTests.testObject.num`, `returnPrimitiveAsync`,
+  `IJSRuntime.GetValueAsync/InvokeConstructorAsync` paths), which is part of what it tests, so its module defines the same
+  globals on import. JSInvokable assembly name `BasicTestApp` → `BlazorE2E.Scenarios`.
+- JavaScriptRootComponents: buttons wired by the module and disabled until it's ready (legacy raced: the .NET object
+  reference was set from `OnAfterRenderAsync` without a signal).
+- ComponentFromPackage (G1): restored the JS module message that G1 dropped, from `OnAfterRenderAsync` (prerendering
+  can't call JS).
+
+**Skipped:**
+
+- `BlazorWebJsInitializersTest.ServerInitializerActivatedAfterEnhancedNavigationFromStaticPage`: auto-pause. It needs
+  `<ConfigureBrowser>` with `AddAutoPause` (package Microsoft.AspNetCore.Components.Server.AutoPause, not in the shared
+  framework) in App.razor, per request, a server-interactive target page, and a simulated hidden page. Belongs with G14's
+  AutoPause tests. Proposal: when G14 ports them, the Web App reads `Scenarios:AutoPause:HiddenDelayMs` (set with
+  `[AppConfiguration]`) and renders `<ConfigureBrowser>`; variant: legacy's query string read by App.razor.
+  Recommendation: configuration (a per-test app instance; no per-request host logic).
+
+**Failing (framework bugs):** none.
+
+**Findings:**
+
+- JS root components and custom elements can be enabled by only one runtime per page: `enableJSRootComponents` throws
+  "Dynamic root components have already been enabled." when a second renderer type with registered components attaches
+  (a code comment calls it unsupported). Registering them on both the server and the client broke the mixed render mode
+  scenarios, so with Auto the Web App registers them on the server only for tests that set
+  `Scenarios:RegisterJSComponentsOnServer`. An Auto app can't use JS components on pages that also start the other
+  runtime; worth documenting.
+- With Auto on a first visit, blazor.web.js calls the `beforeWebAssemblyStart` callbacks when it starts the background
+  download, but not `afterWebAssemblyStarted` (the runtime doesn't start). Initializers that assume the runtime starts
+  after `beforeWebAssemblyStart` are wrong there. Docs-level; `InitializersWork` encodes it.
+- blazor.webview.js calls only classic initializer callbacks (`beforeStart`, `afterStarted`); modern-only initializers
+  are ignored without a warning. blazor.web.js warns about every classic-only initializer on every page, so the
+  classic test initializer adds a warning to each Web App test's console (harmless; not an error).
+- After adding a project reference, a `--no-restore` build succeeded but the hosts' boot configuration lacked the new
+  package's JS initializer (`registerBlazorCustomElement` "is not a function" in WebAssembly and Server, while WebView
+  worked). Restore after reference changes.
+
+**Library API friction and proposals:**
+
+- `Page.EvaluateAsync<Dictionary<string, string>>` didn't round-trip the keys of a JS object (KeyNotFoundException for
+  "VoidParameterlessAsync"); arrays work. Guidance.
+- Circuit options per test: the Web App binds `CircuitOptions` to configuration, so `[AppConfiguration("CircuitOptions:…")]`
+  covers them (`MaxJSRootComponents` here; `JSInteropDefaultCallTimeout`, `DisconnectedCircuitRetentionPeriod` for G14).
+  A host convention rather than a library API (the library doesn't know the server package). Recommendation: keep it in
+  the hosts, documented in the README (done).
+- Per-test WebAssembly options: same need as G5 (`[WebAssemblyEnvironmentVariable]` proposal).
+
+**Infrastructure changes** (suite only; no library changes):
+
+- Scenarios: reference to Microsoft.AspNetCore.Components.CustomElements (not in the shared framework);
+  `ScenarioJSComponentConfigurationExtensions.RegisterScenarioJSComponents` (two JS root components, one custom element),
+  called by every host: Web App server (Server mode, or Auto with the flag), Web App client, standalone app, WebView
+  (through a `JSComponentConfigurationStore` shared by the pages' managers).
+- Web App: `Configure<CircuitOptions>(configuration.GetSection("CircuitOptions"))`.
+- Scenarios' JS initializer: defines `myJsRootComponentInitializers` (always: Blazor looks up the registered JS
+  initializer when it enables JS components, in every test); captures the renderer's interop with
+  `?capture-renderer-interop`; marks `#initializer-start/end` with `?initializers`. New `afterStarted`/`afterWebStarted`
+  exports.
+- Three more initializers in the RCL (`wwwroot/js-initializers/{classic,classic-and-modern,modern}/BlazorE2E.Scenarios.lib.module.js`;
+  the SDK takes every `**/{PackageId}.lib.module.js`) and the Web App's own `wwwroot/BlazorE2E.WebApp.lib.module.js`.
+  They record callbacks only in a page's `#initializers-content`, or create it with `?initializers`.
+- README: conditions, circuit options, JS components registration, opt-in initializer behavior, static error UI and title.
+
+**Determinism techniques:**
+
+- Timeout test: a gate for the JS promise (page button), the cancellation as the awaited event, and ordering: the page
+  sends the late completion before it dispatches the next click, and the app handles them in order.
+- JS delays (100 ms, and 3 s for the async exception) → `setTimeout(…, 0)`; no assertion depends on them.
+- JS root components: "Added/Disposed/Updated …" messages before the next step, the module-ready gate, the increment
+  fence, the console error of the rejected add.
+- JS initializers: wait for each expected element, then the exact count. Residual: a callback that came after the count
+  check would be missed (same in legacy); the "after" callbacks are the last ones each script calls.
+
+**Flakiness:**
+
+- G5 + G6: 3 extra runs in server-global-prerender, server-perpage-noprerender, auto-firstvisit-global-noprerender,
+  auto-firstvisit-global-prerender and webview (738 test runs): all passed.
+- Whole suite in 6 configurations at once: `AutoRenderModeTest.AutoRenderMode_UsesBlazorWebAssembly_WhenAddingWebAssemblyComponentAfterServerWasPreviouslyUsed`
+  and `…_WhenAutoAndWebAssemblyComponentsAreAddedAtTheSameTime` (not in G5/G6) failed in auto-firstvisit-global-prerender:
+  the WebAssembly runtime started 5 s after the page loaded, and `ExpectInteractiveCounterAsync` waits with Playwright's
+  5 s default. That configuration alone, the whole suite: only the known #69459 failure. Proposal: wait with
+  `locator.WaitForInteractiveAsync()` (readiness-based, 30 s) there. Not changed (other group).
+
+**Validation:**
+
+- Clean build (0 warnings, 0 errors), after a restore for the new project reference.
+- G5 + G6 matrix (66 cases per configuration), first and final run: passed 826, failed 0, skipped 428. static: 2/0/64
+  (JsonSerializationTest, InitializersWork); global prerender (Server, WebAssembly, Auto returning visit): 48 each; global
+  no prerender: 47 each; per page: 42 each; auto-firstvisit-global-prerender: 64 (with the 16 mixed render mode cases);
+  standalone 47; webview 45. 5.8 min with 6 in parallel.
+- Smoke: 31/31.
+- Whole suite in static, server-global-prerender, auto-firstvisit-perpage-prerender, auto-firstvisit-global-prerender,
+  webview and standalone (for the host changes): 2015 passed, 7 failed, 918 skipped. Failures: the known ones
+  (`CanAddAndRemoveEventHandlersDynamically` ×4, #69459; RedirectionTest's #66118 row in static) and the two
+  AutoRenderModeTest load failures above; auto-firstvisit-global-prerender alone: 437 passed, 1 failed (#69459), 52
+  skipped.
+- Red checks (temporary mutations, same configurations as G5, restored and verified by hash), each failing its test at
+  the expected assertion:
+  - LongRunningInterop without the `CancellationTokenSource`: fails at `#done-with-interop` (the call never ends), so
+    the cancellation is what ends it.
+  - `removeCallbackParameters` setting a new callback: `CanSupplyAndInvokeFunctionParameters` fails after the fence
+    ("… (id=99, buttons=0)").
+  - Without `MaxJSRootComponents`: `CannotExceedTheConfiguredNumberOfJSComponents` fails at the console wait, so the
+    configuration reaches `CircuitOptions`.
+  - Without `DetailedErrors=false`: `DotNetExceptionDetailsAreNotLoggedByDefault` shows the full exception.

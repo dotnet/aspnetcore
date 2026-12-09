@@ -1,0 +1,69 @@
+@page "/js-root-components"
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+
+<h1>JavaScript root components</h1>
+
+<p>This shows that we can dynamically add root components using JavaScript.</p>
+
+<p id="message"></p>
+
+<div id="container-rendered-by-blazor"></div>
+
+@* The buttons run JavaScript in JavaScriptRootComponents.razor.js, which the component imports once it's interactive.
+   They are disabled until then. *@
+<p>
+    <button id="add-root-component" disabled="@(!ready)">Add new root component</button>
+    <button id="add-root-component-inside-blazor" disabled="@(!ready)">Add new root component inside Blazor UI</button>
+    <button id="remove-root-component" disabled="@(!ready)">Remove root component</button>
+    <button id="show-initializer-call-log" disabled="@(!ready)">Show initializer calls</button>
+    <button id="set-non-js-root-parameters" disabled="@(!ready)">Set non-JS root parameters</button>
+</p>
+
+<p>
+    <label>
+        <input type="checkbox" id="add-shadow-root" />
+        When adding, create shadow DOM for root component
+    </label>
+</p>
+
+<p>
+    Increment amount: <input type="number" id="increment-amount" value="1" />
+    <button id="set-increment-amount" disabled="@(!ready)">Set</button>
+</p>
+
+<p>
+    <button id="set-complex-params" disabled="@(!ready)">Set complex parameters</button>
+    <button id="set-invalid-params" disabled="@(!ready)">Set invalid parameters</button>
+    <button id="set-catchall-params" disabled="@(!ready)">Set catch-all parameters</button>
+    <button id="set-callback-params" disabled="@(!ready)">Set function parameters</button>
+    <button id="remove-callback-params" disabled="@(!ready)">Remove function parameters</button>
+</p>
+
+@code {
+    private bool ready;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            var value = new DotNetType("This is correct");
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/BlazorE2E.Scenarios/JSRootComponents/JavaScriptRootComponents.razor.js");
+            await module.InvokeVoidAsync("initialize", DotNetObjectReference.Create(value));
+            ready = true;
+            StateHasChanged();
+        }
+    }
+
+    public class DotNetType
+    {
+        // Deliberately not creatable through JSON deserialization
+        // since we want to show it's the original .NET object instance
+        public string Property { get; }
+
+        public DotNetType(string propertyValue)
+        {
+            Property = propertyValue;
+        }
+    }
+}
