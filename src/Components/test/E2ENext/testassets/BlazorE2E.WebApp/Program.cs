@@ -136,6 +136,9 @@ app.Map("enhanced-nav/non-blazor-html-response", () => Results.Content(
     "<html><body><h1>This is a non-Blazor endpoint</h1><p>That's all</p></body></html>",
     "text/html"));
 
+// An endpoint without content for its 404, which the status code page re-executes to the not-found page.
+app.Map("not-found-cases/trigger-404", (HttpResponse response) => { response.StatusCode = StatusCodes.Status404NotFound; });
+
 var components = app.MapRazorComponents<App>()
     .AddAdditionalAssemblies(typeof(Routes).Assembly);
 if (renderMode.UsesServer)

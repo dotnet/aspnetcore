@@ -1272,3 +1272,55 @@ locks; `CanStreamDirectlyIntoSectionContent...` now also checks the content befo
 
 **Validation:** static and mixed, all new tests pass. Red check: making the section content non-streaming fails
 `StreamingRenderingForSectionOutletContentIsDeterminedByMatchingSectionContent`.
+
+### Part 3: NoInteractivityTest (rest) and UnifiedRoutingTests
+
+**Migrated:**
+- `NoInteractivityTest` (static): `NavigationManagerCanRefreshSSRPageWhenInteractivityNotPresent` (page in the Web App,
+  since it shows the request method), `ProgrammaticNavigationToNotExistingPath_ReExecutesTo404` (2 rows + the
+  `_AfterAsyncOperation_` method as a third row), `LinkNavigationToNotExistingPath_ReExecutesTo404` (2),
+  `BrowserNavigationToNotExistingPath_ReExecutesTo404` (its streaming row only differed by the legacy app's own
+  re-execution page), `StatusCodePagesWithReExecution`. They assert G7's not-found page, which the Web App re-executes
+  every unhandled request to, plus the 404 status and the URL that the browser asked for.
+- `UnifiedRoutingTests`: 9 of 15 rows, as one data-driven method, where the server prerenders and the app then becomes
+  interactive (`[RequiresServerSideRendering]`, `[RequiresInteractivity]`, and `[ExcludesPerPageInteractivity]` like the
+  other routing tests). The server-rendered value is asserted while the Blazor script is held (`NavigateToScenarioAsync`'s
+  second argument), which replaces the legacy `suppress-autostart` + "call Blazor.start" button.
+
+**Skipped:**
+- `UnifiedRoutingTests`, the 6 rows under the `/🙂` path base: needs a path base for the app (gap A2).
+- `NoInteractivityTest.CanUseServerAuthenticationStateByDefault`: authentication; with G16.
+- `NoInteractivityTest`, the not-found matrix: 14 methods, 39 cases (`NotFoundSetOnInitialization_*`,
+  `NotFoundSetOnFormSubmit_*`, and the two `BrowserNavigationToNotExistingPath_WithOnNavigateAsync_*`). They vary the app
+  per case: with or without re-execution middleware, with or without the router's `NotFoundPage`, Blazor's router or a
+  custom router, the app setting `NotFoundEventArgs.Path`, an `AuthorizeRouteView` not-found page, and `OnNavigateAsync`
+  in SSR. The legacy app picks all of these per request, from query strings and a `/reexecution` path prefix. Our hosts
+  have one router for all tests (G7), with re-execution and a `NotFoundPage` always on. This is a design decision:
+  - (a) App configuration per case (`[AppConfiguration("NotFound:Router", "Custom")]`, `NotFound:ReExecution`,
+    `NotFound:Page`), which the Web App's `App.razor` and middleware read. Each combination is its own app instance
+    (about 8), so it costs app starts but no per-request switches in the shared router.
+  - (b) A second host app for the not-found scenarios, with its own `App.razor` and routers.
+  - (c) Per-request switches like the legacy app (query strings in `Routes`/`App.razor`, middleware by path prefix).
+  - Recommendation: (a). It's the suite's existing per-test option mechanism, it keeps the shared router simple, and it
+    makes the "app has no re-execution" cases real. (c) would make every test's router depend on the URL.
+- Also noted: G7 turned on re-execution for every request of the Web App. Tests that expected the browser's default 404
+  page (rows without re-execution) can't pass in this app as it is; option (a) would restore that case.
+
+**Determinism:** the legacy re-execution tests had no timing issues. The 404 status is a console error in Chromium, which
+the tests now wait for (`BrowserConsole.WaitForErrorAsync`).
+
+**Validation (all of G8):** the G8 classes in all 19 configurations: 122 passed, 2 failed, both with
+`net::ERR_NETWORK_CHANGED` from the machine; the two configurations passed on rerun (56 passed). Smoke 31/31.
+
+### G8 summary
+
+- Migrated: EnhancedNavigationTest 35/37 methods; StreamingRenderingTest +5 (all 12 now covered except none);
+  SectionsWithStreamingRenderingTest 1/1; RenderingTest 4/5; MultibyteComponentTypeNameTest 1/1; ResourceCollectionTest
+  2/3; NoInteractivityTest +6 (7/24 with the pilot's); UnifiedRoutingTests 7/7 methods, 9/15 rows.
+- Skipped: 2 scroll theories (instrumentation port), `RenderBatchQueuedAfterRedirectionIsNotProcessed`,
+  `ErrorHandlingTest` (no positive fence), the auto-pause resource test (G14), the auth test (G16), the not-found matrix
+  (14 methods; design decision above), the path-base rows (A2).
+- Failing: none.
+- Top findings: enhanced navigation doesn't remove script-added content after Blazor starts (possible framework bug);
+  `RunAndWaitForBlazorNavigationAsync` replaces all legacy staleness checks; per-test app shapes (not-found matrix) are the
+  next design question for the suite's single router.
