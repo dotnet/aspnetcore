@@ -123,6 +123,31 @@ public class Http3StreamTests : Http3TestBase
         Assert.Equal("0", responseHeaders["content-length"]);
     }
 
+    [Theory]
+    [InlineData(3)]
+    [InlineData(7)]
+    public async Task NonAsciiMethodStart_Reset(int length)
+    {
+        var method = "\u0100" + new string('A', length - 1);
+        var headers = new[]
+        {
+            new KeyValuePair<string, string>(InternalHeaderNames.Method, method),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
+        };
+
+        var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_echoApplication, headers: null);
+        var headersEnumerator = requestStream.GetHeadersEnumerator(headers);
+        headersEnumerator.EncodingSelector = _ => Encoding.UTF8;
+        await requestStream.SendHeadersAsync(headersEnumerator, endStream: true);
+
+        await requestStream.WaitForStreamErrorAsync(
+            Http3ErrorCode.ProtocolError,
+            AssertExpectedErrorMessages,
+            CoreStrings.FormatHttp3ErrorMethodInvalid(method));
+    }
+
     [Fact]
     public async Task RequestHeadersMaxRequestHeaderFieldSize_EndsStream()
     {
@@ -225,25 +250,48 @@ public class Http3StreamTests : Http3TestBase
     }
 
     [Theory]
-    [InlineData("/", "/")]
-    [InlineData("/a%5E", "/a^")]
-    [InlineData("/a%E2%82%AC", "/a€")]
-    [InlineData("/a%2Fb", "/a%2Fb")] // Forward slash, not decoded
-    [InlineData("/a%b", "/a%b")] // Incomplete encoding, not decoded
-    [InlineData("/a/b/c/../d", "/a/b/d")] // Navigation processed
-    [InlineData("/a/b/c/../../../../d", "/d")] // Navigation escape prevented
-    [InlineData("/a/b/c/.%2E/d", "/a/b/d")] // Decode before navigation processing
-    public async Task Path_DecodedAndNormalized(string input, string expected)
+    [InlineData("/a/path?q=a b")]
+    [InlineData("/a/path?q=a\tb")]
+    [InlineData("/a/path?q=a\u0001b")]
+    [InlineData("/a/path?q=a\u001Fb")]
+    [InlineData("/a/path?q=a\u007Fb")]
+    [InlineData("/a/path? ")]
+    [InlineData("/a/path?\t")]
+    [InlineData("/a/path? q=a")]
+    public async Task QueryWithInvalidCharacter_Reset(string path)
     {
-        // :path and :scheme are not allowed, :authority is optional
         var headers = new[] { new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
-            new KeyValuePair<string, string>(InternalHeaderNames.Path, input)};
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, path)};
+
+        var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_noopApplication, headers, endStream: true);
+
+        await requestStream.WaitForStreamErrorAsync(
+            Http3ErrorCode.ProtocolError,
+            AssertExpectedErrorMessages,
+            CoreStrings.FormatHttp3StreamErrorPathInvalid(path));
+    }
+
+    // https://www.rfc-editor.org/rfc/rfc3986#section-3.4
+    [Theory]
+    [InlineData("/a/path?")]
+    [InlineData("/a/path?a=b&c=d")]
+    [InlineData("/a/path?q=a%20b+c/d?e")]
+    [InlineData("/a/path?q=~!$'()*,;:@[]")]
+    [InlineData("/a/path?q=<>\"\\^`{|}")]
+    public async Task QueryWithValidCharacters_Accepted(string path)
+    {
+        var expectedQuery = path[path.IndexOf('?')..];
+
+        var headers = new[] { new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, path)};
 
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(context =>
         {
-            Assert.Equal(expected, context.Request.Path.Value);
-            Assert.Equal(input, context.Features.Get<IHttpRequestFeature>().RawTarget);
+            Assert.Equal("/a/path", context.Request.Path.Value);
+            Assert.Equal(expectedQuery, context.Request.QueryString.Value);
+            Assert.Equal(path, context.Features.Get<IHttpRequestFeature>().RawTarget);
             return Task.CompletedTask;
         }, headers, endStream: true);
 
@@ -256,9 +304,93 @@ public class Http3StreamTests : Http3TestBase
     }
 
     [Theory]
+    [InlineData("/", "/")]
+    [InlineData("/a%5E", "/a^")]
+    [InlineData("/a%E2%82%AC", "/a€")]
+    [InlineData("/a%2Fb", "/a%2Fb")] // Forward slash, not decoded
+    [InlineData("/a%b", "/a%b")] // Incomplete encoding, not decoded
+    [InlineData("/a/b/c/../d", "/a/b/d")] // Navigation processed
+    [InlineData("/a/b/c/../../../../d", "/d")] // Navigation escape prevented
+    [InlineData("/a/b/c/.%2E/d", "/a/b/d")] // Decode before navigation processing
+    [InlineData("/%23", "/#")]
+    [InlineData("/a?q=%23", "/a", "?q=%23")]
+    [InlineData("/a%3Fb%23c?q=%23", "/a?b#c", "?q=%23")]
+    public async Task Path_DecodedAndNormalized(string input, string expectedPath, string expectedQuery = "")
+    {
+        // :path and :scheme are not allowed, :authority is optional
+        var headers = new[] { new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, input)};
+
+        var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(context =>
+        {
+            Assert.Equal(expectedPath, context.Request.Path.Value);
+            Assert.Equal(expectedQuery, context.Request.QueryString.Value);
+            Assert.Equal(input, context.Features.Get<IHttpRequestFeature>().RawTarget);
+            return Task.CompletedTask;
+        }, headers, endStream: true);
+
+        var responseHeaders = await requestStream.ExpectHeadersAsync();
+
+        Assert.Equal(3, responseHeaders.Count);
+        Assert.Contains("date", responseHeaders.Keys, StringComparer.OrdinalIgnoreCase);
+        Assert.Equal("200", responseHeaders[InternalHeaderNames.Status]);
+        Assert.Equal("0", responseHeaders["content-length"]);
+    }
+
+    [Fact]
+    public async Task FragmentInPath_AcceptedWhenEnabled()
+    {
+        _serviceContext.ServerOptions.AllowFragmentInRequestTarget = true;
+
+        var headers = new[] { new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, "/a#b?q=v")};
+
+        var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(context =>
+        {
+            Assert.Equal("/a#b", context.Request.Path.Value);
+            Assert.Equal("?q=v", context.Request.QueryString.Value);
+            Assert.Equal("/a#b?q=v", context.Features.Get<IHttpRequestFeature>().RawTarget);
+            return Task.CompletedTask;
+        }, headers, endStream: true);
+
+        var responseHeaders = await requestStream.ExpectHeadersAsync();
+
+        Assert.Equal(3, responseHeaders.Count);
+        Assert.Contains("date", responseHeaders.Keys, StringComparer.OrdinalIgnoreCase);
+        Assert.Equal("200", responseHeaders[InternalHeaderNames.Status]);
+        Assert.Equal("0", responseHeaders["content-length"]);
+    }
+
+    [Theory]
+    [InlineData("/#")]
+    [InlineData("/a#b?q=v")]
+    [InlineData("/a?q=v#")]
+    [InlineData("/%61#b")]
+    [InlineData("/%61?q=v#")]
+    public async Task FragmentInPath_Reset(string path)
+    {
+        var headers = new[] { new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, path)};
+
+        var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_noopApplication, headers, endStream: true);
+
+        await requestStream.WaitForStreamErrorAsync(
+            Http3ErrorCode.MessageError,
+            AssertExpectedErrorMessages,
+            CoreStrings.FormatHttp3StreamErrorPathInvalid(path));
+    }
+
+    [Theory]
     [InlineData("/\u0161dmin?x=1")]  // U+0161 (353), truncates to 0x61 = 'a' → "/admin?x=1"
     [InlineData("/\u0170ser")]        // U+0170 (368), truncates to 0x70 = 'p' → "/pser"
     [InlineData("/caf\u0165?q=1")]   // U+0165 (357), truncates to 0x65 = 'e' → "/cafe?q=1
+    [InlineData("/a%2F\u00C2\u0080")]
+    [InlineData("/a%2F\u00C2\u00A9")]
+    [InlineData("/a%2F\u00C3\u00A9")]
+    [InlineData("/a%2F\u00E9\u0080\u0080")]
     public async Task NonAsciiPath_Reset(string path)
     {
         var pathBytes = Encoding.UTF8.GetBytes(path);
@@ -2024,6 +2156,33 @@ public class Http3StreamTests : Http3TestBase
         Assert.Equal("TestValue", testValue);
 
         await requestStream.ExpectReceiveEndOfStream();
+    }
+
+    [Theory]
+    [InlineData("\r")]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    public async Task RequestTrailers_ContainsNewlines(string newlineChars)
+    {
+
+        var headers = new[]
+        {
+            new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+        };
+
+        var trailerWithNewlines = new[]
+        {
+            new KeyValuePair<string, string>("contains-newlines", newlineChars),
+        };
+
+        var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_echoApplication, headers, endStream: false);
+        await requestStream.SendHeadersAsync(trailerWithNewlines, endStream: true);
+
+        await requestStream.WaitForStreamErrorAsync(
+            Http3ErrorCode.MessageError,
+            expectedErrorMessage: CoreStrings.BadRequest_MalformedRequestInvalidHeaders);
     }
 
     [Fact]

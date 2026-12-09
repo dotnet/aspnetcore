@@ -99,8 +99,9 @@ export function toLogicalElement(element: Node, allowExistingContents?: boolean)
   }
 
   const childrenArray: LogicalElement[] = [];
+  const domContainer = getLogicalDomNodeContainer(element);
 
-  if (element.childNodes.length > 0) {
+  if (domContainer.childNodes.length > 0) {
     // Normally it's good to assert that the element has started empty, because that's the usual
     // situation and we probably have a bug if it's not. But for the elements that contain prerendered
     // root components, we want to let them keep their content until we replace it.
@@ -108,7 +109,7 @@ export function toLogicalElement(element: Node, allowExistingContents?: boolean)
       throw new Error('New logical elements must start empty, or allowExistingContents must be true');
     }
 
-    element.childNodes.forEach(child => {
+    domContainer.childNodes.forEach(child => {
       // Skip metadata comments that will be consumed during discovery
       // These are not components and should not be part of the logical tree
       if (isMetadataComment(child)) {
@@ -152,7 +153,7 @@ export function insertLogicalChildBefore(child: Node, parent: LogicalElement, be
   insertLogicalChild(child, parent, childIndex);
 }
 
-export function insertLogicalChild(child: Node, parent: LogicalElement, childIndex: number): void {
+export function insertLogicalChild(child: Node, parent: LogicalElement, childIndex: number, checkForOrphans = true): void {
   const childAsLogicalElement = child as unknown as LogicalElement;
 
   // If the child is a component comment with logical children, its children
@@ -181,15 +182,17 @@ export function insertLogicalChild(child: Node, parent: LogicalElement, childInd
 
   const newSiblings = getLogicalChildrenArray(parent);
 
-  // Remove any orphaned nodes (disconnected from DOM) from the siblings array
-  // and adjust the insertion index accordingly. These can occur when metadata
-  // comments are stripped from the DOM but remain in the logical children array.
-  for (let i = newSiblings.length - 1; i >= 0; i--) {
-    const sibling = newSiblings[i] as any as Node;
-    if (!sibling.parentNode) {
-      newSiblings.splice(i, 1);
-      if (i < childIndex) {
-        childIndex--;
+  if (checkForOrphans) {
+    // Remove any orphaned nodes (disconnected from DOM) from the siblings array
+    // and adjust the insertion index accordingly. These can occur when metadata
+    // comments are stripped from the DOM but remain in the logical children array.
+    for (let i = newSiblings.length - 1; i >= 0; i--) {
+      const sibling = newSiblings[i] as any as Node;
+      if (!sibling.parentNode) {
+        newSiblings.splice(i, 1);
+        if (i < childIndex) {
+          childIndex--;
+        }
       }
     }
   }
@@ -209,6 +212,18 @@ export function insertLogicalChild(child: Node, parent: LogicalElement, childInd
   if (!(logicalChildrenPropname in childAsLogicalElement)) {
     childAsLogicalElement[logicalChildrenPropname] = [];
   }
+}
+
+export function removeOrphanedLogicalChildren(parent: LogicalElement): void {
+  const childrenArray = getLogicalChildrenArray(parent);
+  let connectedCount = 0;
+  for (let i = 0; i < childrenArray.length; i++) {
+    const child = childrenArray[i];
+    if ((child as any as Node).parentNode) {
+      childrenArray[connectedCount++] = child;
+    }
+  }
+  childrenArray.length = connectedCount;
 }
 
 export function removeLogicalChild(parent: LogicalElement, childIndex: number): void {
@@ -368,7 +383,8 @@ function appendDomNode(child: Node, parent: LogicalElement) {
   // This function only puts 'child' into the DOM in the right place relative to 'parent'
   // It does not update the logical children array of anything
   if (parent instanceof Element || parent instanceof DocumentFragment) {
-    parent.appendChild(child);
+    const domContainer = getLogicalDomNodeContainer(parent);
+    domContainer.appendChild(child);
   } else if (parent instanceof Comment) {
     const parentLogicalNextSibling = getLogicalNextSibling(parent) as any as Node;
     if (parentLogicalNextSibling) {
@@ -383,6 +399,13 @@ function appendDomNode(child: Node, parent: LogicalElement) {
     // Should never happen
     throw new Error(`Cannot append node because the parent is not a valid logical element. Parent: ${parent}`);
   }
+}
+
+function getLogicalDomNodeContainer(parent: Node): Element | DocumentFragment {
+  if (parent instanceof HTMLTemplateElement) {
+    return parent.content;
+  }
+  return parent as Element | DocumentFragment;
 }
 
 // Returns the final node (in depth-first evaluation order) that is a descendant of the logical element.
@@ -401,7 +424,7 @@ function findLastDomNodeInRange(element: LogicalElement): Node {
     // a logical ancestor that does have one, or a physical element
     const logicalParent = getLogicalParent(element)!;
     return logicalParent instanceof Element || logicalParent instanceof DocumentFragment
-      ? logicalParent.lastChild!
+      ? getLogicalDomNodeContainer(logicalParent).lastChild!
       : findLastDomNodeInRange(logicalParent);
   }
 }

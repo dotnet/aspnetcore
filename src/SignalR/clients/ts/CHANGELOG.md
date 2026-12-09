@@ -1,5 +1,23 @@
 Change log contains changes for both @microsoft/signalr and @microsoft/signalr-protocol-msgpack.
 
+Note: This library ships automatically as part of the ASP.NET Core monthly release cycle. This means new versions may not contain any changes.
+
+## v12.0.0-preview.1
+
+- Reject non-positive SignalR sequence IDs [#69399](https://github.com/dotnet/aspnetcore/pull/69399)
+
+## v11.0.0-rc1
+
+- Add SignalR TypeScript auth refresh [#67964](https://github.com/dotnet/aspnetcore/pull/67964)
+
+## v11.0.0-preview.7
+
+- Include LICENSE.txt in bundled packages. [#67496](https://github.com/dotnet/aspnetcore/pull/67496)
+
+## v11.0.0-preview.6
+
+- Removed invalid `/*#__PURE__*/` annotations from SignalR TypeScript client helper declarations. [#66778](https://github.com/dotnet/aspnetcore/pull/66778)
+
 ## v10.0.0-rc.1
 
 - Implemented fix for correctly reporting retries in the SignalR TS client. [#62812](https://github.com/dotnet/aspnetcore/pull/62812)

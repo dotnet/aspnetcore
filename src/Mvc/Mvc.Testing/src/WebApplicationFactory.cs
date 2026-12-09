@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -232,24 +233,24 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
 
         var host = builder.Build();
 
-        TryConfigureServerPort(() => GetServerAddressFeature(host));
+        if (_kestrelPort is int port)
+        {
+            // Captured startup service errors bypass startup filters on the legacy host.
+            TryConfigureServerPort(GetServerAddressFeature(host), port);
+        }
 
         host.Start();
         return host;
     }
 #pragma warning restore ASPDEPR008 // IWebHost is obsolete
 
-    private void TryConfigureServerPort(Func<IServerAddressesFeature?> serverAddressFeatureAccessor)
+    private static void TryConfigureServerPort(IServerAddressesFeature? serverAddressFeature, int port)
     {
-        if (_kestrelPort.HasValue)
+        if (serverAddressFeature is not null)
         {
-            var saf = serverAddressFeatureAccessor();
-            if (saf is not null)
-            {
-                saf.Addresses.Clear();
-                saf.Addresses.Add($"http://127.0.0.1:{_kestrelPort}");
-                saf.PreferHostingUrls = true;
-            }
+            serverAddressFeature.Addresses.Clear();
+            serverAddressFeature.Addresses.Add($"http://127.0.0.1:{port}");
+            serverAddressFeature.PreferHostingUrls = true;
         }
     }
 
@@ -263,10 +264,42 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
         {
             builder.UseKestrel();
         }
+
+        if (_kestrelPort is int port)
+        {
+            builder.ConfigureServices(services =>
+            {
+                services.AddSingleton<IStartupFilter>(serviceProvider => new ServerPortStartupFilter(serviceProvider.GetRequiredService<IServer>(), port));
+            });
+        }
+    }
+
+    private sealed class ServerPortStartupFilter(IServer server, int port) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
+        {
+            // Configure addresses during the app's startup, before Kestrel binds, including
+            // when a minimal app starts on its own thread.
+            TryConfigureServerPort(server.Features.Get<IServerAddressesFeature>(), port);
+
+            return next;
+        }
+    }
+
+    private bool GetIsConfigureWebApplicationBuilderOverridden()
+    {
+        var method = this.GetType().GetMethod(nameof(ConfigureWebApplicationBuilder), BindingFlags.NonPublic | BindingFlags.Instance, [typeof(IHostApplicationBuilder)]);
+        var declaringType = method!.DeclaringType;
+        if (declaringType!.IsGenericType)
+        {
+            declaringType = declaringType.GetGenericTypeDefinition();
+        }
+
+        return declaringType != typeof(WebApplicationFactory<>);
     }
 
     /// <summary>
-    /// Initializes the instance by configurating the host builder.
+    /// Initializes the instance by configuring the host builder.
     /// </summary>
     /// <exception cref="InvalidOperationException">Thrown if the provided <typeparamref name="TEntryPoint"/> type has no factory method.</exception>
     public void StartServer()
@@ -276,11 +309,19 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
             return;
         }
 
+        var receivedBuilderConstructed = false;
+        var isOverridden = GetIsConfigureWebApplicationBuilderOverridden();
+
         EnsureDepsFile();
 
         var hostBuilder = CreateHostBuilder();
         if (hostBuilder is not null)
         {
+            if (isOverridden)
+            {
+                throw new InvalidOperationException(Resources.ConfigureWebApplicationBuilderNotSupported);
+            }
+
             ConfigureHostBuilder(hostBuilder);
             return;
         }
@@ -301,11 +342,31 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
                 });
             });
             // This helper call does the hard work to determine if we can fallback to diagnostic source events to get the host instance
+
+            var arbitraryActions = new Dictionary<string, Action<object?>>(capacity: 1)
+            {
+                { "WebApplicationBuilderConstructed", hostApplicationBuilder =>
+                    {
+                        receivedBuilderConstructed = true;
+                        ConfigureWebApplicationBuilder((IHostApplicationBuilder)hostApplicationBuilder!);
+                    }
+                }
+            };
+
             var factory = HostFactoryResolver.ResolveHostFactory(
                 typeof(TEntryPoint).Assembly,
                 stopApplication: false,
                 configureHostBuilder: deferredHostBuilder.ConfigureHostBuilder,
-                entrypointCompleted: deferredHostBuilder.EntryPointCompleted);
+                entrypointCompleted: ex =>
+                    {
+                        if (isOverridden && !receivedBuilderConstructed)
+                        {
+                            ex = new InvalidOperationException(Resources.ConfigureWebApplicationBuilderNotSupported);
+                        }
+
+                        deferredHostBuilder.EntryPointCompleted(ex);
+                    },
+                arbitraryActions: arbitraryActions);
 
             if (factory is not null)
             {
@@ -327,6 +388,11 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
         }
         else
         {
+            if (isOverridden)
+            {
+                throw new InvalidOperationException(Resources.ConfigureWebApplicationBuilderNotSupported);
+            }
+
             SetContentRoot(builder);
             _configuration(builder);
             if (_useKestrel)
@@ -626,7 +692,6 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
     protected virtual IHost CreateHost(IHostBuilder builder)
     {
         var host = builder.Build();
-        TryConfigureServerPort(() => GetServerAddressFeature(host));
         host.Start();
         return host;
     }
@@ -642,6 +707,15 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
     /// </summary>
     /// <param name="builder">The <see cref="IWebHostBuilder"/> for the application.</param>
     protected virtual void ConfigureWebHost(IWebHostBuilder builder)
+    {
+    }
+
+    /// <summary>
+    /// Gives a fixture an opportunity to configure the application builder.
+    /// This method will be called very early, during the entrypoint's call to WebApplication.CreateBuilder.
+    /// </summary>
+    /// <param name="hostApplicationBuilder">The host application builder to configure.</param>
+    protected virtual void ConfigureWebApplicationBuilder(IHostApplicationBuilder hostApplicationBuilder)
     {
     }
 

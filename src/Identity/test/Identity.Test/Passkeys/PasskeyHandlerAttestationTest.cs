@@ -4,6 +4,7 @@
 #nullable enable
 
 using System.Buffers.Text;
+using System.Formats.Cbor;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -11,6 +12,7 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
+using Microsoft.Extensions.Time.Testing;
 using Moq;
 
 namespace Microsoft.AspNetCore.Identity.Test;
@@ -21,6 +23,17 @@ using static CredentialHelpers;
 public class PasskeyHandlerAttestationTest
 {
     [Fact]
+    public void SupportsConditionalCreation()
+    {
+        var userManager = MockHelpers.MockUserManager<PocoUser>();
+        var handler = new PasskeyHandler<PocoUser>(
+            userManager.Object,
+            Options.Create(new IdentityPasskeyOptions()));
+
+        Assert.True(handler.SupportsConditionalCreation);
+    }
+
+    [Fact]
     public async Task CanSucceed()
     {
         var test = new AttestationTest();
@@ -28,6 +41,23 @@ public class PasskeyHandlerAttestationTest
         var result = await test.RunAsync();
 
         Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task CanSucceed_UsesTimeProviderForCreatedAt()
+    {
+        var test = new AttestationTest();
+        var fakeTimeProvider = new FakeTimeProvider();
+        var expectedTime = new DateTimeOffset(2033, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        fakeTimeProvider.SetUtcNow(expectedTime);
+
+        test.PasskeyOptions.TimeProvider = fakeTimeProvider;
+
+        var result = await test.RunAsync();
+
+        Assert.True(result.Succeeded);
+
+        Assert.Equal(expectedTime, result.Passkey.CreatedAt);
     }
 
     [Fact]
@@ -733,6 +763,82 @@ public class PasskeyHandlerAttestationTest
     }
 
     [Fact]
+    public async Task Fails_WhenAttestationObjectContainsDuplicateAuthDataKey()
+    {
+        var verificationCalled = false;
+        var test = new AttestationTest();
+        test.AttestationObject.Transform(bytes => AppendDuplicateAuthData(bytes, AuthDataKeyEncoding.Preferred));
+        test.PasskeyOptions.VerifyAttestationStatement = context =>
+        {
+            verificationCalled = true;
+            return ValueTask.FromResult(true);
+        };
+
+        var result = await test.RunAsync();
+
+        Assert.False(result.Succeeded);
+        Assert.StartsWith("The attestation object had an invalid format", result.Failure.Message);
+        Assert.False(verificationCalled);
+    }
+
+    [Fact]
+    public async Task Fails_WhenAttestationObjectContainsSemanticallyDuplicateAuthDataKey()
+    {
+        var verificationCalled = false;
+        var test = new AttestationTest();
+        test.AttestationObject.Transform(bytes => AppendDuplicateAuthData(bytes, AuthDataKeyEncoding.NonPreferred));
+        test.PasskeyOptions.VerifyAttestationStatement = context =>
+        {
+            verificationCalled = true;
+            return ValueTask.FromResult(true);
+        };
+
+        var result = await test.RunAsync();
+
+        Assert.False(result.Succeeded);
+        Assert.StartsWith("The attestation object had an invalid format", result.Failure.Message);
+        Assert.False(verificationCalled);
+    }
+
+    [Fact]
+    public async Task Fails_WhenAttestationObjectContainsChunkedDuplicateAuthDataKey()
+    {
+        var verificationCalled = false;
+        var test = new AttestationTest();
+        test.AttestationObject.Transform(bytes => AppendDuplicateAuthData(bytes, AuthDataKeyEncoding.Chunked));
+        test.PasskeyOptions.VerifyAttestationStatement = context =>
+        {
+            verificationCalled = true;
+            return ValueTask.FromResult(true);
+        };
+
+        var result = await test.RunAsync();
+
+        Assert.False(result.Succeeded);
+        Assert.StartsWith("The attestation object had an invalid format", result.Failure.Message);
+        Assert.False(verificationCalled);
+    }
+
+    [Fact]
+    public async Task Fails_WhenAttestationObjectUsesNonPreferredKeyEncoding()
+    {
+        var verificationCalled = false;
+        var test = new AttestationTest();
+        test.AttestationObject.Transform(UseNonPreferredAuthDataKeyEncoding);
+        test.PasskeyOptions.VerifyAttestationStatement = context =>
+        {
+            verificationCalled = true;
+            return ValueTask.FromResult(true);
+        };
+
+        var result = await test.RunAsync();
+
+        Assert.False(result.Succeeded);
+        Assert.StartsWith("The attestation object had an invalid format", result.Failure.Message);
+        Assert.False(verificationCalled);
+    }
+
+    [Fact]
     public async Task Fails_WhenAttestationObjectFmtIsMissing()
     {
         var test = new AttestationTest();
@@ -966,10 +1072,173 @@ public class PasskeyHandlerAttestationTest
         Assert.StartsWith("The credential is already registered for a user", result.Failure.Message);
     }
 
+    [Fact]
+    public async Task Fails_WhenUserIsNotPresent()
+    {
+        var test = new AttestationTest();
+        test.AuthenticatorDataArgs.Transform(args => args with
+        {
+            Flags = args.Flags & ~AuthenticatorDataFlags.UserPresent,
+        });
+
+        var result = await test.RunAsync();
+
+        Assert.False(result.Succeeded);
+        Assert.StartsWith("The authenticator data flags did not include the 'UserPresent' flag", result.Failure.Message);
+    }
+
+    [Fact]
+    public async Task Fails_WhenUserIsNotVerifiedAndUserVerificationIsRequired()
+    {
+        var test = new AttestationTest();
+        test.PasskeyOptions.UserVerificationRequirement = "required";
+
+        var result = await test.RunAsync();
+
+        Assert.False(result.Succeeded);
+        Assert.StartsWith("User verification is required", result.Failure.Message);
+    }
+
+    [Fact]
+    public async Task CanSucceed_WhenConditionallyMediatedAndUserIsNotPresentOrVerified()
+    {
+        var test = new AttestationTest
+        {
+            IsConditionallyMediated = true,
+        };
+        test.PasskeyOptions.UserVerificationRequirement = "required";
+        test.AuthenticatorDataArgs.Transform(args => args with
+        {
+            Flags = args.Flags & ~(AuthenticatorDataFlags.UserPresent | AuthenticatorDataFlags.UserVerified),
+        });
+
+        var result = await test.RunAsync();
+
+        Assert.True(result.Succeeded);
+        Assert.False(result.Passkey.IsUserVerified);
+    }
+
+    [Theory]
+    [InlineData("required", false, "required")]
+    [InlineData("required", true, "preferred")]
+    [InlineData("preferred", true, "preferred")]
+    [InlineData("discouraged", true, "discouraged")]
+    public async Task ReducesRequiredUserVerification_WhenConditionallyMediated(
+        string configuredRequirement,
+        bool isConditionallyMediated,
+        string expectedRequirement)
+    {
+        var test = new AttestationTest
+        {
+            IsConditionallyMediated = isConditionallyMediated,
+        };
+        test.PasskeyOptions.UserVerificationRequirement = configuredRequirement;
+
+        await test.RunAsync();
+
+        var creationOptions = test.CreationOptionsJson.GetValueAsJsonElement();
+        var userVerification = creationOptions
+            .GetProperty("authenticatorSelection")
+            .GetProperty("userVerification")
+            .GetString();
+        Assert.Equal(expectedRequirement, userVerification);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ConditionalMediationRoundTripsThroughAttestationState(bool isConditionallyMediated)
+    {
+        var test = new AttestationTest
+        {
+            IsConditionallyMediated = isConditionallyMediated,
+        };
+
+        await test.RunAsync();
+
+        var attestationState = test.AttestationStateJson.GetValueAsJsonElement();
+        Assert.Equal(isConditionallyMediated, attestationState.GetProperty("isConditionallyMediated").GetBoolean());
+    }
+
     private static string GetInvalidBase64UrlValue(string base64UrlValue)
     {
         var rawValue = Base64Url.DecodeFromChars(base64UrlValue);
         return Convert.ToBase64String(rawValue) + "==";
+    }
+
+    private static ReadOnlyMemory<byte> AppendDuplicateAuthData(
+        ReadOnlyMemory<byte> attestationObject,
+        AuthDataKeyEncoding keyEncodingKind)
+    {
+        ReadOnlySpan<byte> preferredKeyEncoding = [0x68, .. "authData"u8];
+        ReadOnlySpan<byte> nonPreferredKeyEncoding = [0x78, 0x08, .. "authData"u8];
+        ReadOnlySpan<byte> chunkedKeyEncoding = [0x7F, 0x64, .. "auth"u8, 0x64, .. "Data"u8, 0xFF];
+        var keyEncoding = keyEncodingKind switch
+        {
+            AuthDataKeyEncoding.Preferred => preferredKeyEncoding,
+            AuthDataKeyEncoding.NonPreferred => nonPreferredKeyEncoding,
+            AuthDataKeyEncoding.Chunked => chunkedKeyEncoding,
+            _ => throw new InvalidOperationException($"Unexpected key encoding '{keyEncodingKind}'."),
+        };
+
+        if (attestationObject.Span[0] != 0xA3)
+        {
+            throw new InvalidOperationException("Expected an attestation object containing a three-entry CBOR map.");
+        }
+
+        var reader = new CborReader(attestationObject);
+        _ = reader.ReadStartMap();
+        ReadOnlyMemory<byte> encodedAuthData = default;
+        while (reader.PeekState() != CborReaderState.EndMap)
+        {
+            var key = reader.ReadTextString();
+            if (key == "authData")
+            {
+                encodedAuthData = reader.ReadEncodedValue();
+            }
+            else
+            {
+                reader.SkipValue();
+            }
+        }
+
+        if (encodedAuthData.IsEmpty)
+        {
+            throw new InvalidOperationException("Expected an attestation object containing an 'authData' value.");
+        }
+
+        var result = new byte[attestationObject.Length + keyEncoding.Length + encodedAuthData.Length];
+        result[0] = 0xA4;
+        attestationObject.Span[1..].CopyTo(result.AsSpan(1));
+        keyEncoding.CopyTo(result.AsSpan(attestationObject.Length));
+        encodedAuthData.Span.CopyTo(result.AsSpan(attestationObject.Length + keyEncoding.Length));
+        return result;
+    }
+
+    private static ReadOnlyMemory<byte> UseNonPreferredAuthDataKeyEncoding(ReadOnlyMemory<byte> attestationObject)
+    {
+        ReadOnlySpan<byte> preferredKeyEncoding = [0x68, .. "authData"u8];
+        ReadOnlySpan<byte> nonPreferredKeyEncoding = [0x78, 0x08, .. "authData"u8];
+        var keyOffset = attestationObject.Span.IndexOf(preferredKeyEncoding);
+
+        if (keyOffset < 0)
+        {
+            throw new InvalidOperationException("Expected an attestation object containing an 'authData' key.");
+        }
+
+        var result = new byte[attestationObject.Length + 1];
+        attestationObject.Span[..keyOffset].CopyTo(result);
+        nonPreferredKeyEncoding.CopyTo(result.AsSpan(keyOffset));
+        attestationObject.Span[(keyOffset + preferredKeyEncoding.Length)..]
+            .CopyTo(result.AsSpan(keyOffset + nonPreferredKeyEncoding.Length));
+        return result;
+    }
+
+    private enum AuthDataKeyEncoding
+    {
+        Preferred,
+        NonPreferred,
+        Chunked,
     }
 
     private sealed class AttestationTest : PasskeyScenarioTest<PasskeyAttestationResult>
@@ -986,6 +1255,7 @@ public class PasskeyHandlerAttestationTest
         public string? UserName { get; set; } = "johndoe";
         public string? UserDisplayName { get; set; } = "John Doe";
         public string? Origin { get; set; } = "https://example.com";
+        public bool IsConditionallyMediated { get; set; }
         public bool DoesCredentialAlreadyExistForAnotherUser { get; set; }
         public COSEAlgorithmIdentifier Algorithm { get; set; } = COSEAlgorithmIdentifier.ES256;
         public ReadOnlyMemory<byte> CredentialId { get; set; } = _defaultCredentialId;
@@ -996,6 +1266,7 @@ public class PasskeyHandlerAttestationTest
         public ComputedValue<ReadOnlyMemory<byte>> AuthenticatorData { get; } = new();
         public ComputedValue<ReadOnlyMemory<byte>> AttestationObject { get; } = new();
         public ComputedJsonObject AttestationStateJson { get; } = new();
+        public ComputedJsonObject CreationOptionsJson { get; } = new();
         public ComputedJsonObject ClientDataJson { get; } = new();
         public ComputedJsonObject CredentialJson { get; } = new();
 
@@ -1031,9 +1302,13 @@ public class PasskeyHandlerAttestationTest
                 DisplayName = UserDisplayName!,
             };
 
-            var creationOptionsResult = await handler.MakeCreationOptionsAsync(userEntity, httpContext.Object);
+            var creationOptionsResult = await handler.MakeCreationOptionsAsync(
+                userEntity,
+                IsConditionallyMediated,
+                httpContext.Object);
+            var creationOptionsJson = CreationOptionsJson.Compute(creationOptionsResult.CreationOptionsJson);
             var creationOptions = JsonSerializer.Deserialize(
-                creationOptionsResult.CreationOptionsJson,
+                creationOptionsJson!,
                 IdentityJsonSerializerContext.Default.PublicKeyCredentialCreationOptions)
                 ?? throw new InvalidOperationException("Failed to deserialize creation options JSON.");
 

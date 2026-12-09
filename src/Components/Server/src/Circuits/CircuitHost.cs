@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
 using System.Security.Claims;
@@ -145,16 +146,24 @@ internal partial class CircuitHost : IAsyncDisposable
 
                 // Here, we add each root component but don't await the returned tasks so that the
                 // components can be processed in parallel.
-                var count = Descriptors.Count;
-                var pendingRenders = new Task[count];
-                for (var i = 0; i < count; i++)
+                try
                 {
-                    var (componentType, parameters, sequence) = Descriptors[i];
-                    pendingRenders[i] = Renderer.AddComponentAsync(componentType, parameters, sequence.ToString(CultureInfo.InvariantCulture));
-                }
+                    var count = Descriptors.Count;
+                    var pendingRenders = new Task[count];
+                    for (var i = 0; i < count; i++)
+                    {
+                        var (componentType, parameters, sequence) = Descriptors[i];
+                        pendingRenders[i] = Renderer.AddComponentAsync(componentType, parameters, sequence.ToString(CultureInfo.InvariantCulture));
+                    }
 
-                // Now we wait for all components to finish rendering.
-                await Task.WhenAll(pendingRenders);
+                    // Now we wait for all components to finish rendering.
+                    await Task.WhenAll(pendingRenders);
+                }
+                catch (Exception ex)
+                {
+                    Log.RootComponentInitializationFailed(_logger, ex);
+                    throw;
+                }
 
                 // At this point all components have successfully produced an initial render and we can clear the contents of the component
                 // application state store. This ensures the memory that was not used during the initial render of these components gets
@@ -399,7 +408,7 @@ internal partial class CircuitHost : IAsyncDisposable
 
     // BeginInvokeDotNetFromJS is used in a fire-and-forget context, so it's responsible for its own
     // error handling.
-    public async Task BeginInvokeDotNetFromJS(string callId, string assemblyName, string methodIdentifier, long dotNetObjectId, string argsJson)
+    public async Task BeginInvokeDotNetFromJS(string callId, string assemblyName, string methodIdentifier, long dotNetObjectId, [StringSyntax(StringSyntaxAttribute.Json)] string argsJson)
     {
         AssertInitialized();
         AssertNotDisposed();
@@ -631,6 +640,9 @@ internal partial class CircuitHost : IAsyncDisposable
         // This can be called before the circuit is initialized.
         AssertNotDisposed();
 
+        // Update the circuit's authentication state when the provider supports it.
+        // Existing component data is not cleared. Applications must handle user changes
+        // and check current permissions before using that data or performing an operation.
         var authenticationStateProvider = Services.GetService<AuthenticationStateProvider>() as IHostEnvironmentAuthenticationStateProvider;
         if (authenticationStateProvider != null)
         {
@@ -837,7 +849,11 @@ internal partial class CircuitHost : IAsyncDisposable
                     }
                 }
 
-                var operationsTask = PerformRootComponentOperations(operations, shouldWaitForQuiescence, postRemovalTask);
+                var operationsTask = PerformRootComponentOperations(
+                    operations,
+                    shouldWaitForQuiescence,
+                    postRemovalTask,
+                    shouldWaitForQuiescence ? LogRootComponentInitializationFailure : null);
                 taskCompletionSource?.SetResult();
 
                 await operationsTask;
@@ -879,7 +895,8 @@ internal partial class CircuitHost : IAsyncDisposable
     private async ValueTask PerformRootComponentOperations(
         RootComponentOperation[] operations,
         bool shouldWaitForQuiescence,
-        Task postStateTask)
+        Task postStateTask,
+        Action<Exception> onComponentInitializationFailed)
     {
         var webRootComponentManager = Renderer.GetOrCreateWebRootComponentManager();
         webRootComponentManager.SetCurrentUpdateTask(postStateTask);
@@ -902,7 +919,8 @@ internal partial class CircuitHost : IAsyncDisposable
                             operation.SsrComponentId,
                             operation.Descriptor.ComponentType,
                             operation.Marker.Value.Key,
-                            operation.Descriptor.Parameters);
+                            operation.Descriptor.Parameters,
+                            onComponentInitializationFailed);
 
                         pendingTasks?[i] = task;
                         break;
@@ -929,6 +947,9 @@ internal partial class CircuitHost : IAsyncDisposable
         }
     }
 
+    private void LogRootComponentInitializationFailure(Exception exception)
+        => Log.RootComponentInitializationFailed(_logger, exception);
+
     internal void AttachPersistedState(ResumedPersistedCircuitState persistedCircuitState)
     {
         if (_persistedCircuitState != null)
@@ -946,33 +967,33 @@ internal partial class CircuitHost : IAsyncDisposable
         return result;
     }
 
-    internal async ValueTask<bool> RequestPauseAsync(CancellationToken cancellationToken)
+    internal Task<bool> RequestPauseAsync(CancellationToken cancellationToken)
     {
         Log.ServerPauseRequested(_logger, CircuitId);
 
         if (_disposed)
         {
             Log.ServerPauseRejected(_logger, CircuitId);
-            return false;
+            return Task.FromResult(false);
         }
 
         if (!_initialized || !_onConnectionUpFired)
         {
             Log.ServerPauseRejected(_logger, CircuitId);
-            return false;
+            return Task.FromResult(false);
         }
 
         if (!Client.Connected)
         {
             Log.ServerPauseRejected(_logger, CircuitId);
-            return false;
+            return Task.FromResult(false);
         }
 
         // Dispatch the send onto the dispatcher to serialize with any sync work
         // (renders, event handlers) that may be in progress.
         // The client receives the message and decides when to actually pause via
-        // an optional onPauseRequested callback in CircuitStartOptions.
-        return await Renderer.Dispatcher.InvokeAsync(async () =>
+        // any registered pause deferral participants (CircuitHandler.onCircuitPausing).
+        return Renderer.Dispatcher.InvokeAsync(async () =>
         {
             if (_disposed || !Client.Connected)
             {
@@ -1012,13 +1033,13 @@ internal partial class CircuitHost : IAsyncDisposable
     {
         try
         {
-            var succeded = await Client.InvokeAsync<bool>(
+            var succeeded = await Client.InvokeAsync<bool>(
                 "JS.SavePersistedState",
                 CircuitId.Secret,
                 rootComponents,
                 applicationState,
                 cancellationToken: cancellation);
-            return succeded;
+            return succeeded;
         }
         catch (Exception ex)
         {
@@ -1102,6 +1123,9 @@ internal partial class CircuitHost : IAsyncDisposable
         [LoggerMessage(116, LogLevel.Debug, "The root component operation of type 'Update' was invalid: {Message}", EventName = nameof(InvalidComponentTypeForUpdate))]
         public static partial void InvalidComponentTypeForUpdate(ILogger logger, string message);
 
+        [LoggerMessage(117, LogLevel.Error, "Root component initialization failed.", EventName = nameof(RootComponentInitializationFailed))]
+        public static partial void RootComponentInitializationFailed(ILogger logger, Exception exception);
+
         [LoggerMessage(200, LogLevel.Debug, "Failed to parse the event data when trying to dispatch an event.", EventName = "DispatchEventFailedToParseEventData")]
         public static partial void DispatchEventFailedToParseEventData(ILogger logger, Exception ex);
 
@@ -1132,7 +1156,7 @@ internal partial class CircuitHost : IAsyncDisposable
         [LoggerMessage(210, LogLevel.Debug, "Location change to '{URI}' in circuit '{CircuitId}' failed.", EventName = "LocationChangeFailed")]
         public static partial void LocationChangeFailed(ILogger logger, string uri, CircuitId circuitId, Exception exception);
 
-        [LoggerMessage(211, LogLevel.Debug, "Location is about to change to {URI} in ciruit '{CircuitId}'.", EventName = "LocationChanging")]
+        [LoggerMessage(211, LogLevel.Debug, "Location is about to change to {URI} in circuit '{CircuitId}'.", EventName = "LocationChanging")]
         public static partial void LocationChanging(ILogger logger, string uri, CircuitId circuitId);
 
         [LoggerMessage(212, LogLevel.Debug, "Failed to complete render batch '{RenderId}' in circuit host '{CircuitId}'.", EventName = "OnRenderCompletedFailed")]

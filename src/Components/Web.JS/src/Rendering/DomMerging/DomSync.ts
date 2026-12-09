@@ -1,7 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-import { AutoComponentDescriptor, ComponentDescriptor, ServerComponentDescriptor, WebAssemblyComponentDescriptor, WebAssemblyServerOptions, canMergeDescriptors, discoverComponents, discoverWebAssemblyOptions, mergeDescriptors } from '../../Services/ComponentDescriptorDiscovery';
+import { AutoComponentDescriptor, ComponentDescriptor, ServerComponentDescriptor, WebAssemblyComponentDescriptor, WebAssemblyServerOptions, canMergeDescriptors, discoverBrowserConfiguration, discoverComponents, discoverWebAssemblyOptions, mergeDescriptors } from '../../Services/ComponentDescriptorDiscovery';
 import { isInteractiveRootComponentElement } from '../BrowserRenderer';
 import { applyAnyDeferredValue } from '../DomSpecialPropertyUtil';
 import { LogicalElement, getLogicalChildrenArray, getLogicalNextSibling, getLogicalParent, getLogicalRootDescriptor, insertLogicalChild, insertLogicalChildBefore, isLogicalElement, toLogicalElement, toLogicalRootCommentElement } from '../LogicalElements';
@@ -32,10 +32,14 @@ export function registerAllComponentDescriptors(root: Node) {
 
 export { preprocessAndSynchronizeDomContent as synchronizeDomContent };
 
-function preprocessAndSynchronizeDomContent(destination: CommentBoundedRange | Node, newContent: Node) {
+function preprocessAndSynchronizeDomContent(destination: CommentBoundedRange | Node, newContent: Node, preserveExisting = true) {
   // Strip any WebAssembly metadata comments from the new content before building
   // the logical tree, so they don't end up as orphaned nodes in the logical children array
   discoverWebAssemblyOptions(newContent);
+
+  // Rediscover the browser configuration in the new content, in case WebAssembly hasn't started yet.
+  const browserConfiguration = discoverBrowserConfiguration(newContent);
+  if (browserConfiguration?.webAssembly) { descriptorHandler?.setWebAssemblyOptions(browserConfiguration.webAssembly); }
 
   // Start by recursively identifying component markers in the new content
   // and converting them into logical elements so they correctly participate
@@ -43,10 +47,10 @@ function preprocessAndSynchronizeDomContent(destination: CommentBoundedRange | N
   upgradeComponentCommentsToLogicalRootComments(newContent);
 
   // Then, synchronize the preprocessed DOM content
-  synchronizeDomContentCore(destination, newContent);
+  synchronizeDomContentCore(destination, newContent, preserveExisting);
 }
 
-function synchronizeDomContentCore(destination: CommentBoundedRange | Node, newContent: Node) {
+function synchronizeDomContentCore(destination: CommentBoundedRange | Node, newContent: Node, preserveExisting = true) {
   // Determine the destination's parent node, i.e., the node containing the children
   // we intend to synchronize. This might sometimes be a logical parent.
   let destinationParent: Node;
@@ -84,11 +88,12 @@ function synchronizeDomContentCore(destination: CommentBoundedRange | Node, newC
   }
 
   // Run the diff
-  const editScript = computeEditScript(
-    originalNodesForDiff,
-    newNodesForDiff,
-    domNodeComparer
-  );
+  const editScript = preserveExisting
+    ? computeEditScript(originalNodesForDiff, newNodesForDiff, domNodeComparer)
+    : {
+      skipCount: 0,
+      edits: [...Array<Operation>(originalNodesForDiff.length).fill(Operation.Delete), ...Array<Operation>(newNodesForDiff.length).fill(Operation.Insert)],
+    };
 
   let destinationWalker: EditWalker;
   let sourceWalker: EditWalker;
@@ -180,7 +185,7 @@ function treatAsMatch(destination: Node, source: Node) {
 
         const isDestinationInteractive = isInteractiveRootComponentElement(destinationAsLogicalElement);
         if (isDestinationInteractive) {
-          // Don't sync DOM content for already-interactive components becuase their content is managed
+          // Don't sync DOM content for already-interactive components because their content is managed
           // by the renderer.
         } else {
           synchronizeDomContentCore(destination, source);
