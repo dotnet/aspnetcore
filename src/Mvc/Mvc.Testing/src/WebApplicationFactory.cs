@@ -136,7 +136,7 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
         {
             lock (_syncRoot)
             {
-                return _derivedFactories.ToArray();
+                return Array.AsReadOnly(_derivedFactories.ToArray());
             }
         }
     }

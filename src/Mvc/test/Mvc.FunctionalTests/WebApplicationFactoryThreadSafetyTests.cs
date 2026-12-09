@@ -12,7 +12,10 @@ namespace Microsoft.AspNetCore.Mvc.FunctionalTests;
 // repeats a few times so the race reproduces reliably against the unfixed code.
 public class WebApplicationFactoryThreadSafetyTests
 {
-    private static int WorkerCount => Math.Max(Environment.ProcessorCount, 4);
+    // Enough parallelism to reproduce the race, capped so high-core CI agents aren't overloaded.
+    private static int WorkerCount => Math.Clamp(Environment.ProcessorCount, 4, 16);
+
+    private static readonly TimeSpan BarrierTimeout = TimeSpan.FromSeconds(30);
 
     [Fact]
     public async Task WithWebHostBuilder_ConcurrentCalls_DoNotCorruptDerivedFactories()
@@ -72,11 +75,16 @@ public class WebApplicationFactoryThreadSafetyTests
 
         for (var w = 0; w < workerCount; w++)
         {
-            workers[w] = Task.Run(() =>
+            // Dedicated threads, so workers blocked on the barrier can't starve the thread pool.
+            workers[w] = Task.Factory.StartNew(() =>
             {
-                gate.SignalAndWait();
+                if (!gate.SignalAndWait(BarrierTimeout))
+                {
+                    throw new TimeoutException($"Not all {workerCount} workers reached the barrier within {BarrierTimeout}.");
+                }
+
                 body();
-            });
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
 
         await Task.WhenAll(workers);
