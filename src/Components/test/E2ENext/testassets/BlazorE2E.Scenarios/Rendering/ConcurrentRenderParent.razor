@@ -1,0 +1,8 @@
+@page "/rendering/concurrent-render-parent"
+<p>
+    After a short delay, the output should be 100x😊, with no remaining "WAITING" markers.
+</p>
+
+<div id="concurrent-render-output">
+    @for (var i = 0; i < 100; i++) {<ConcurrentRenderChild />}
+</div>

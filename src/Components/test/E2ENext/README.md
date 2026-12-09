@@ -137,3 +137,12 @@ Don't skip or quarantine a failing test in code. Every test runs, and in CI a kn
 Add the components to `BlazorE2E.Scenarios` with an `@page` route, then derive the test class from `ScenarioTest` and call `NavigateToScenarioAsync` with that route. It waits until the page is ready for interaction in the run's configuration, including the switch from prerendered to interactive rendering. To check the HTML that the server rendered before the page became interactive, pass assertions as the second argument; they run only in configurations that render on the server.
 
 Scenario pages are rendered by type name so they can become interactive individually. They can't take route parameters; use query strings instead.
+
+The scenarios that come from the Selenium suite follow these conventions:
+
+- One folder per area, usually one per test class, with the namespace `BlazorE2E.Scenarios.<Area>`. Components keep their names from the Selenium suite's test apps.
+- The page that a test navigates to has the route `/<area>/<name>`: the area and the component name in kebab case, without a trailing `Component` (`Rendering/ElementRefComponent.razor` is `/rendering/element-ref`). A page named like its area uses `/<area>` (`Svg/SvgComponent.razor` is `/svg`). Child components go next to their page, without a route.
+- Before porting a component, look for it by name: reuse it with an `@using` of its area's namespace rather than porting it again. `Rendering` has general building blocks, such as `CounterComponent`, `MessageComponent`, and `PassThroughContentComponent`.
+- The hosts load no scripts of their own. Import JavaScript as modules, preferably collocated ones (`ElementRefComponent.razor.js`, imported from `./_content/BlazorE2E.Scenarios/Rendering/ElementRefComponent.razor.js`). Scoped CSS (`.razor.css`) works in every host, because the hosts link their CSS bundle. Put other static files in `wwwroot/<area>/`.
+- Register the services that scenarios inject in `AddScenarioServices` (`ScenarioServiceCollectionExtensions`), which every host calls: the Blazor Web App on the server and in WebAssembly, the standalone app, and the WebView app.
+- Replace delays that a test depends on with something the test can wait for, such as a counter that the scenario renders, or a gate that the test releases.

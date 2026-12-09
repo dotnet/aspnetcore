@@ -1,0 +1,22 @@
+@page "/rendering/content-editable"
+
+<h3 id="clickable">ContentEditable</h3>
+
+<div contenteditable="true" style="border: 1px solid gray;" id="editable-div" @onblur="HandleBlur">
+    <EditableText Content="@content"></EditableText>
+</div>
+
+@* Shows when the blur handler has completed, so tests can wait for the renders that it causes. *@
+<p>Blur events handled: <span id="blur-count">@blurCount</span></p>
+
+@code {
+    public string content = "";
+    int blurCount;
+
+    private async Task HandleBlur()
+    {
+        // Completes the handler asynchronously, like the original delay, without depending on time.
+        await Task.Yield();
+        blurCount++;
+    }
+}

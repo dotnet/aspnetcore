@@ -68,3 +68,161 @@ changes. The full matrix runs at the end.
 several configurations at a time. A first run over SectionsTest took 2.3 min with 6 in parallel. Per test, WebAssembly
 configurations take about 3 s and Server about 0.7 s, because each test's new browser context downloads the WebAssembly
 runtime again (gap F20).
+
+## G1: Component rendering
+
+**Migrated** (74 of 77 legacy methods as tests, 75 cases; 3 mapped to existing tests; 0 skipped). Every class has
+`[RequiresInteractivity]`, so the tests run in the 18 interactive configurations.
+
+- ComponentRenderingTestBase (41) + ComponentRenderingTest (1) + ServerComponentRenderingTest (1) →
+  `ComponentRenderingTest`, 41 methods (42 cases), legacy names. The Server subclass's rerun of the base is the matrix.
+  - `CanDispatchAsyncWorkToSyncContext` (WebAssembly only in legacy) runs everywhere.
+  - `ThrowsIfRenderIsRequestedOutsideSyncContext` (Server only in legacy) runs everywhere and branches on
+    `TestRoot.Configuration.PageRendererName`: Server and WebView throw (their dispatcher has a synchronization
+    context), WebAssembly renders "Success" (single-threaded runtime, no other thread).
+  - `BasicTestAppCanBeServed` → mapped to `TestConfigurationTest.AppRunsWithConfiguredHostAndRenderer` (and every
+    scenario test). It checked BasicTestApp's document title; the hosts have no common title.
+  - `CanPerformInteropImmediatelyOnComponentInsertion` → mapped to `PrerenderingTest.CanUseJSInteropFromOnAfterRenderAsync`:
+    same component (`/prerendered-interop`), same final assertions, every interactive configuration.
+- WebAssemblyRenderingTest (4) → `WebAssemblyRenderingTest` (3), name kept for the mapping. The tests came with the
+  WebAssembly render batch reader change (#65029); each renderer encodes bool attributes its own way, so they run in
+  every interactive configuration. `CanUseAddMultipleAttributes_BoolAndStringValues` is identical to
+  `ComponentRenderingTest.CanUseAddMultipleAttributes` → mapped.
+- DynamicComponentRenderingTest 3/3, KeyTest 8/8, SvgTest 8/8, MathMLTest 5/5, CascadingValueTest 3/3,
+  PropertyInjectionTest 3/3: same class and method names.
+- Not run in Static: legacy ran them interactive only. The render-only ones (text, SVG/MathML namespaces, child content)
+  would pass in Static, but there the browser's HTML parser builds the DOM, not Blazor's DOM builder.
+
+**Scenario layout (pattern for later groups; summarized in the README's "Adding a scenario"):**
+
+- One folder per area, about one per legacy test class: `Rendering/` (ComponentRendering* and WebAssemblyRendering),
+  `DynamicComponents/`, `Key/`, `Svg/`, `MathML/`, `CascadingValues/`, `PropertyInjection/`. Namespace
+  `BlazorE2E.Scenarios.<Area>`. Components keep their BasicTestApp names, so later groups find them by name.
+- Route `/<area>/<name>`: kebab case, without a trailing `Component` (`ElementRefComponent` → `/rendering/element-ref`).
+  A page named like its area is `/<area>` (`/svg`, `/mathml`, `/property-injection`). Children sit next to their page.
+- Reuse with an `@using` of the owning area (DynamicComponentRendering uses `Rendering.CounterComponent`). `Rendering/`
+  has the building blocks: `CounterComponent` (`/rendering/counter`), `MessageComponent`, `PassThroughContentComponent`,
+  `EditableText`, `TemplatedTable`, `OrderedList`.
+- No global scripts in the hosts: BasicTestApp's global `setElementValue` and `TestContentPackage.showPrompt` became
+  modules (collocated `.razor.js`, or `wwwroot/rendering/prompt.js`). Static files go in `wwwroot/<area>/`.
+- The scenario RCL stands in for the "external NuGet package" of `CanUseComponentAndStaticContentFromExternalNuGetPackage`:
+  its static stylesheet (`_content/BlazorE2E.Scenarios/rendering/styles.css`, linked from the page body), its scoped CSS
+  through the host's bundle, its JS module, and its components. No separate package project.
+- Scenario edits for testability (all logged here): an id on RenderFragmentToggler's root div (scoping); rendered
+  counters `#blur-count` (ContentEditable) and `#shuffle-count` (ReorderingFocusComponent); a seeded `Random` in
+  ReorderingFocusComponent; a gate in DispatchingComponent; JS modules instead of global functions; dropped unasserted
+  parts (ComponentFromPackage's JS module message, which also called JS interop in `OnInitializedAsync` and would throw
+  during prerendering; its background image, which would 404; some prose).
+
+**Skipped:** none.
+
+**Failing (framework bugs):**
+
+- `ComponentRenderingTest.CanAddAndRemoveEventHandlersDynamically`: fails in 17 of 18 interactive configurations (every
+  Server, WebAssembly and Auto configuration, and standalone); passes in WebView. `@onclick="@(handleClicks ?
+  (Action)IncrementCount : null)"` compiles to an `EventCallback` with a receiver and a null delegate, which the element
+  keeps as an event handler, so "removing" the handler still dispatches clicks. `Renderer.DispatchEventAsync`
+  dereferences `callback.Delegate.Method` in its tracing block (`ComponentActivitySource` is registered by default since
+  .NET 10; WebView doesn't register it) and throws `NullReferenceException`, which the browser logs as an uncaught
+  error. Failure: `UnexpectedErrorsException: The browser logged 1 unexpected error: [uncaught] Error:
+  System.NullReferenceException: ...` at `Renderer.DispatchEventAsync` (Server: "Object reference not set to an instance
+  of an object."; WebAssembly: "Arg_NullReferenceException"), raised by an explicit
+  `BrowserConsole.AssertNoUnexpectedErrorsAsync()` at the end of the test. Matches open issue dotnet/aspnetcore#69459.
+  The legacy test passes only because it doesn't check the browser log.
+
+**Library API friction and proposals:**
+
+- No way to wait until the app has handled an event when the DOM has no natural signal: ContentEditable's blur handler,
+  and the reorder after each keystroke in ReorderingFocusComponent. I added rendered counters to the scenarios. The same
+  gap caused the `CanRenderSvgWithTwoWayBinding` race (see Flakiness), where the rendered value happened to be a signal.
+  Proposal: `Task IPage.WaitForBlazorEventsHandledAsync(TimeSpan? timeout = null)`, which waits until every event that
+  Blazor dispatched from the page has been handled (including async handlers) and the resulting render batches are
+  applied. The library should be able to observe the promise of each dispatch: the .NET side completes it when the
+  handler's task completes. Variants: (a) scenario counters (today; explicit, but needs scenario edits); (b) the
+  page-level wait; (c) per-action helpers such as `ILocator.ClickAndWaitForBlazorEventAsync()` (narrower, duplicates
+  Playwright's actions). Recommendation: (b) if G2 (events) or G3 (binding) hit the same need; (a) until then.
+- Playwright .NET has no presence-only attribute assertion (JS has `toHaveAttribute(name)`). Workaround:
+  `Expect(l).ToHaveAttributeAsync(name, new Regex(".*"))` and `.Not.` for absence (absent attributes never match).
+  Not a library issue; worth a shared `AnyValue` regex or an upstream request.
+- Locators re-resolve, so Selenium's implicit "same element" checks (a stale `IWebElement` throws) silently disappear.
+  `CanRenderFragmentsWhilePreservingSurroundingElements` claims the button is preserved; it now clicks an
+  `ElementHandle` and checks `isConnected` (red check: a `@key` that replaces the button makes it fail with "Element is
+  not attached to the DOM"). Guidance for later groups rather than an API change.
+- Suite: `TestRoot.Configuration.PageRendererName == "WebAssembly"` is stringly typed; a `TestRenderer` enum (or
+  `bool PageRunsOnWebAssembly`) would read better. Legacy `appElement` scoping has no equivalent: generic selectors
+  (`div > *:last-child`) can hit the layout's error UI; `LogicalElementInsertionWorksHierarchically` uses the parent of
+  `#e2e-renderer` with `UseInnerText`. A `ScenarioTest.ScenarioRoot` locator would help if more tests need it.
+
+**Infrastructure changes** (suite only; no library changes):
+
+- The hosts link their scoped CSS bundle: `App.razor` (`@Assets["BlazorE2E.WebApp.styles.css"]`), the standalone and
+  WebView `index.html`. Needed by every `.razor.css` scenario; the WebView host serves it through the static web assets
+  manifest. Red check: without the Web App link, the scoped-CSS tests fail in the Web App.
+- `ScenarioServiceCollectionExtensions.AddScenarioServices()` in the RCL, called by all four hosts (Web App server and
+  client, standalone, WebView). Registers the PropertyInjection keyed services. Later groups add their services there.
+- README: "Adding a scenario" conventions.
+
+**Determinism techniques:**
+
+- `CanAcceptSimultaneousRenderRequests`: removed the test's `Task.Delay(1000)`; the assertion waits for the final
+  output. ConcurrentRenderChild keeps a timer (1000 → 100 ms, commented): the timer callbacks of 100 instances are what
+  make the render requests simultaneous; no assertion depends on the duration.
+- ElementFocusComponent: `Task.Delay(500)` → `Task.Delay(1)`, commented: a timer so that the focusing render doesn't
+  start from the click's dispatch (#30070); the test waits for the focus.
+- DispatchingComponent: the `Task.Delay(250)` inside the dispatched work item raced with the caller appending " Third"
+  (on Server the continuation runs on the sync context while the caller runs on the thread pool). Replaced with a
+  `TaskCompletionSource` that the caller completes after " Third". `Task.Delay(1).ConfigureAwait(false)` stays
+  (it leaves the sync context).
+- ContentEditable: the blur handler's `Task.Delay(1000)` → `Task.Yield()` plus `#blur-count`; the legacy test checked
+  the log right after the click, before the handler finished.
+- `CanRetainFocusWhileMovingTextBox`: `Task.Delay(50)` between keystrokes → wait for `#shuffle-count` after each
+  keystroke, so each keystroke lands after the previous reorder; `Random.Shared` → `new Random(12345)` so every run
+  reorders the same way.
+- KeyTest: legacy read the DOM right after clicking Update (racy on Server). Now it waits for the pre-order labels
+  (`ToHaveTextAsync(string[])`), then reads the whole tree in one `EvaluateAsync`; the update renders in one batch.
+- Absence checks with fences: `CanAddAndRemoveEventHandlersDynamically` reads the count after re-adding the handler (a
+  later event, handled in order); the "didn't re-render" checks of CascadingValueTest and DynamicComponentRenderingTest
+  read after the update they would have rendered with (same batch). Focus/scroll checks read `pageYOffset` after
+  `ToBeFocusedAsync` (focusing scrolls synchronously).
+- KeyTest's textarea: `FillAsync` + `DispatchEventAsync("change")` (legacy: set value by script + `SendKeys(" ")`).
+
+**Flakiness:**
+
+- `SvgTest.CanRenderSvgWithTwoWayBinding` failed once (auto-firstvisit-global-prerender, run 2): the value showed "5"
+  instead of "15". Legacy ran SvgTest on WebAssembly only, where each keystroke renders synchronously. On the server,
+  the test typed Backspace, Backspace, "1", "5" faster than the renders came back: the empty value sets the bound `int`
+  to 0, and that render wrote "0" into the input after "1" was typed, so "5" made "05". Fixed by waiting for the
+  rendered value after each Backspace ("1", then "0") before typing "15" (any interleaving after that converges to 15).
+  Then 40 runs of it on the 8 circuit configurations, and the whole matrix again, passed.
+- Nothing else intermittent in the group's runs.
+
+**Validation:**
+
+- Clean build (0 warnings, 0 errors).
+- Group matrix, run 1: passed 1333, failed 17, skipped 75. static: 0/0/75. Each of server ×4, webassembly ×4, auto ×8,
+  standalone: 74 passed, 1 failed (`CanAddAndRemoveEventHandlersDynamically`, #69459). webview: 75/0. 8.1 min with 6 in
+  parallel; WebAssembly configurations take ~250 s for 75 tests (3.3 s per test) against ~37 s on Server (gap F20).
+- Group matrix, run 2 (after the red checks): the same, plus the one `CanRenderSvgWithTwoWayBinding` failure above.
+- Group matrix, run 3 (final, after the fix): passed 1333, failed 17, skipped 75, the same per configuration as run 1.
+- Smoke: 31/31.
+- Whole suite in static, server-global-prerender, auto-firstvisit-perpage-prerender, webview and standalone (for the host
+  changes): 608 passed, 4 failed, 523 skipped; the failures are the known ones (CanAddAndRemoveEventHandlersDynamically,
+  and RedirectionTest's #66118 row in static).
+- Red checks (temporary mutations, run in server-global-prerender and webview, then restored):
+  - CounterComponent always handling clicks: `CanAddAndRemoveEventHandlersDynamically` fails at the fence
+    ("Current count: 2" instead of 1), also in WebView.
+  - `IsFixed=false` on CascadingValueSupplier's `this`: the three CascadingValueTest tests fail at
+    `#receive-by-interface-num-renders` ("3").
+  - `@key` on RenderFragmentToggler's button that changes with the toggle: fails with "Element is not attached".
+  - Prevented-scroll button focusing without `preventScroll`: fails (offset 0 → 9645).
+  - App.razor without the CSS link: `CanRenderSvgWithScopedCSS` and the package test fail in the Web App.
+  - parentNode reads in the large-markup tests: flat 1000, wrapped 0 (legacy range 0..10000). The flat case counts
+    real reads; the wrapped case never reads a `p`'s parent, so it only catches a regression that starts to.
+  - Without `@key` in KeyCasesTreeNode: CanInsert, CanInsertUnkeyed, CanDeleteUnkeyed and
+    CanReorderInsertDeleteAndEdit fail; CanDelete and CanReorder still pass (positional reuse keeps every instance, so
+    no node is new; same in legacy). Without `@key` in ReorderingFocusComponent: `CanRetainFocusWhileMovingTextBox`
+    fails; `CanUpdateCheckboxStateWhileMovingIt` still passes (the diff patches the checkbox state positionally; same in
+    legacy).
+  - Not red-checked: `CanHandleClearedChild` (needs a Web.JS mutation of the #24707 guard).
+- Process finding: restoring mutated files with `Copy-Item` kept their old timestamps, so the next incremental build
+  skipped them and a whole matrix run used the mutated binaries. Touch restored files (or write them) before rebuilding.
