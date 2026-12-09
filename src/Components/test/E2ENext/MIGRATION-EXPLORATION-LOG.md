@@ -1822,3 +1822,181 @@ repo generates a class for every resx by default).
 
 **Validation:** the G17 classes in all 19 configurations: 109 passed, 3 failed (EnvironmentView on WebView), 116 skipped;
 `LocalizationTest` 38/38.
+
+## G18: Hosting shapes and HTTP (skipped)
+
+All 47 methods (50 cases) skipped. They need apps other than the suite's hosts:
+- **Other hosting shapes** (gap A1/A2 — the library starts the suite's three hosts; another app needs its own host
+  project, an `E2EApp` reference, and a test base class for it): `ClientSideHostingTest` (4; `MapFallbackToClientSideBlazor`
+  overloads), `HostedInAspNetTest` (2), `HostedInAlternativeBasePathTest` (1), `MultipleHostedAppTest` (3),
+  `StandaloneAppTest` (6; the StandaloneApp sample), `StandaloneAppTelemetryTest` (3; OTLP collector and service
+  discovery), `WebAssemblyOutOfProcessRendererTest` (6), `RemoteAuthenticationTest` (G16).
+- **Classic Razor Pages/MVC hosts** (component tag helper, `_Host.cshtml`): `ComponentWithParametersTest` (1),
+  `MultipleRootComponentsTest` (2), `ClientRenderingMultpleComponentsTest` (1), `WebAssemblyPrerenderedTest` (1), the
+  classic `PrerenderingTest` (6, 9 cases; the Web App's prerendering is covered by `PrerenderingTest` in this suite).
+- **Cross-origin HTTP from WebAssembly**: `HttpClientTest` (7), `BinaryHttpClientTest` (1), `SignalRClientTest` (3).
+  Medium, no blocking decision; deferred for time. Plan: a second instance of the Web App as the API origin
+  (`StartAppAsync` with other options, as G8's external navigation does) with API endpoints, a SignalR hub and a CORS
+  policy; the SignalR client package in the scenarios; scenario components that take the API origin from the URL.
+
+**Proposal for A1 (other apps):** let `ContextTest<TApp>` target any `E2EApp`-referenced project and give standalone
+WebAssembly apps a generic host (the suite's `StandaloneHost` does it for one app), so a hosting-shape test is a small
+app project plus a test class.
+
+## G19: Build variants (skipped)
+
+All 16 methods (19 cases) skipped. They need published or specially built apps (gap A4: the library runs apps from the
+build output; a published variant per test class would need a publish step and an app-variant option):
+`WebAssemblyICUShardingTest` (5, 8 cases; sharded ICU), `WebAssemblyLazyLoadTest` (5; lazy-loaded assemblies),
+`WebAssemblyTrimmingTest` (2; trimmed publish), `PerformanceTest` (2; the benchmarks app), `HotReloadTest` (1; a host
+endpoint that applies a metadata update), `BootResourceCachingTest` (1; a dedicated host that logs resource requests —
+portable to WebAssembly configurations with the server log or Playwright's request events, once the cache behavior in
+Development is checked).
+
+## Final matrix
+
+The whole suite in all 19 configurations (`run-e2e-group.ps1`, 4 configurations in parallel, 71 minutes): **9,729
+passed, 39 failed, 9,612 skipped** (configuration conditions; each configuration runs the 1,020 test cases that apply to it).
+
+The 39 failures:
+- **37 are logged framework bugs**, deterministic:
+  - `CanAddAndRemoveEventHandlersDynamically` (#69459): 17, every interactive configuration except WebView.
+  - `CircuitTests.ComponentLifecycleMethodThrowsExceptionTerminatesTheCircuit("setparameters-sync-throw")` (G14): 8, every
+    configuration with a circuit.
+  - `ImageTest.InvalidMimeImage_SetsErrorState` (G11): 7, Server (4), Auto first visit without prerendering (2), WebView.
+    It passed in the two prerendering Auto first-visit configurations, so the outcome depends on timing there (the G11
+    section's "deterministic" holds for Server and WebView).
+  - `EnvironmentViewTest` (G17): 3, WebView.
+  - `NavigationException_InAsyncContext_DoesNotBecomeUnobservedTaskException (False)`: 1, static (known before this branch).
+  - `StreamingSessionPersistenceTest.StreamingSSR_DeferredChildSubscription_DoesNotPersistSession_OnFirstRequest` (G15): 1, static.
+- **2 are flaky under load**; both passed 3/3 when rerun alone in the same configuration (Auto, first visit, global,
+  prerender, the busiest one):
+  - `AutoRenderModeTest.AutoRenderMode_UsesBlazorWebAssembly_WhenAddingWebAssemblyComponentAfterServerWasPreviouslyUsed`
+    (a pilot test): the WebAssembly component's interactivity marker stayed "False" past the 5 s assertion timeout.
+    WebAssembly boot under load exceeds Playwright's default timeout; a readiness wait (`WaitForBlazorReadyAsync` has 30 s)
+    or `locator.WaitForInteractiveAsync()` instead of a text assertion would be robust.
+  - `EnhancedNavigationTest.ProgrammaticReloadPerformsFullPageLoad("server","reload-with-navigate-to")` (G8): the library
+    classified a forced reload as `SameDocument`. Possibly a race in `RunAndWaitForBlazorNavigationAsync`'s
+    classification when a URL event arrives before the unload; worth investigating in the library (a TODO, below).
+
+No `net::ERR_NETWORK_CHANGED` failures in this run.
+
+## Consolidated summary
+
+### Counts (legacy methods; approximate where a group's legacy classes overlap with the pilot's)
+
+| Group | Migrated | Skipped / deferred | Failing (framework bugs) |
+|---|---|---|---|
+| Before this branch | ~90 | – | RedirectionTest/`NavigationException_InAsyncContext… (False)` (known) |
+| G1 Component rendering | 77 (3 mapped) | 0 | 1 (`CanAddAndRemoveEventHandlersDynamically`, #69459) |
+| G2 Events | 56 (1 mapped) | 0 | 0 |
+| G3 Binding | 71 | 0 | 0 |
+| G4 Interactive forms | 60 | 0 | 0 |
+| G5 Head, sections, error UI | 22 | 0 | 0 |
+| G6 JS interop and JS roots | 26 | 1 | 0 |
+| G7 Routing | 96 | 2 (+ per-page routing coverage deferred, user decision) | 0 |
+| G8 SSR and enhanced navigation | ~61 | ~20 (not-found matrix 14) | 0 |
+| G9 Render modes and state | ~82 | ~16 (StatePersistenceTest 6) | 0 |
+| G10 SSR forms and validation | 40 | ~50 (44 mechanical, FormWithParentBindingContextTest) | 0 |
+| G11 Media, files, storage | 29 | 6 | 1 (`ImageTest.InvalidMimeImage_SetsErrorState`, Server/WebView/Auto) |
+| G12 QuickGrid | 43 | 0 | 0 |
+| G13 Virtualization | 0 | 176 (user decision) | – |
+| G14 Circuits | 34 (+11 covered before) | 62 (AutoPauseDeferralTests 53) | 1 row (`…("setparameters-sync-throw")`) |
+| G15 Session, TempData, CacheView | 41 | 0 | 1 (`StreamingSSR_DeferredChildSubscription_…`) |
+| G16 Authentication | 0 | 27 | – |
+| G17 WebAssembly configuration, environment, localization | 16 (+2 covered before) | 23 | 3 on WebView (`EnvironmentViewTest`) |
+| G18 Hosting shapes and HTTP | 0 | 47 | – |
+| G19 Build variants | 0 | 16 | – |
+| **Total** | **~755 in this branch, ~845 with the pilot's** | **~446** (G13's 176 by user decision) | **8 tests (37 cases in the final matrix), all logged framework bugs; 2 more tests flaky under load** |
+
+Of the ~446 skipped methods, ~270 need no design decision (G13 176 deferred by the user, G10's 44 mechanical forms, G14's
+53 auto-pause deferral tests, StatePersistenceTest 6, the scroll theories, `HttpClientTest`/`SignalRClientTest`, several
+small follow-ups). The rest wait on the design topics below.
+
+### Design topics, ranked by impact
+
+1. **App variants and other apps (A1/A2/A4).** The largest block of skips: per-test app shapes (G8's not-found matrix,
+   G9's not-found variants, G10's named-form root, G16's auth router), other hosting shapes (G18, 47), path bases (G8),
+   and build variants (G19, 16; RCL references in G9). Proposal: `ContextTest<TApp>` for any `E2EApp`-referenced
+   project, a generic standalone WebAssembly host, and an app-variant option keyed into app sharing; build variants as
+   separate app projects rather than per-test publish.
+2. **Per-test configuration of the app's non-DI surfaces.** Service overrides cover DI only, and only in the server
+   process. Missing: server endpoint options (G14 transports, compression), browser options per test (G17
+   `ServerBrowserConfigurationTest`), WebAssembly-side services (G17 custom logger, G7 router assemblies), function-valued
+   Blazor.start options (G14, G17). Proposals: a host convention that applies `IConfigureOptions<ServerComponentsEndpointOptions>`;
+   a WebAssembly-side override hook carried by browser options/environment variables; `options.BlazorStart.Customize("module.js")`.
+3. **Test authentication (G16, 27 + parts of G8/G9).** A library sign-in (`[SignedInAs]`, test auth scheme) plus a suite
+   convention for auth-state serialization and `AuthorizeRouteView` in the shared `ScenarioPage`.
+4. **Service overrides compose badly** (G15): one override per app, last wins silently. Make it a list.
+5. **Environment (A3).** The library always runs Development: it changes error texts (G10, G14), blocks Production/Staging
+   tests (G17), and hides Production-only behavior. An environment option (part of the app identity) is needed.
+6. **Per-page interactivity coverage of routing** (G7, user decision): pages that declare their own render mode instead
+   of the `ScenarioPage` wrapper.
+7. **Observability helpers that replaced timing in this pilot** — worth making first-class library APIs: circuit
+   pause/resume that returns at the end of the pause (G14), "wait for the next server-log event", visibility emulation,
+   enhanced-load observation (G8), reconnection state (G9), a "nothing left to activate" readiness signal (G8).
+
+### Library TODOs (concrete, from the group sections)
+
+- Service overrides as an ordered list (G15); throw or log when an override replaces another.
+- `ServerLog.WaitForNextEventAsync` / `BrowserConsole.WaitForNextMessageAsync` (entries after the call) (G14).
+- Investigate `RunAndWaitForBlazorNavigationAsync` classifying a forced reload as `SameDocument` under load (final matrix).
+- Wait for interactivity with the readiness timeout rather than Playwright's 5 s assertion timeout
+  (`locator.WaitForInteractiveAsync()` where a test waits for a WebAssembly component) (final matrix).
+- `Page.PauseCircuitAsync()` / `ResumeCircuitAsync()` that observe the end of the pause (G14).
+- `Page.SetVisibilityAsync(hidden)` (G14 auto-pause; also G14's deferred deferral tests).
+- `options.BlazorStart.Customize(module)` for function-valued start options (G14, G17).
+- A generic `[ServiceOverride(typeof(T), nameof(T.Method), FromParameter = ...)]` attribute (G15).
+- Environment option (A3) (G10, G14, G17).
+- WebAssembly-side service overrides (G17, G7).
+- Test sign-in (G16).
+- App variants / other apps (A1/A2/A4) (G8, G9, G10, G16, G18, G19).
+- From earlier groups: `WaitForBlazorEventsHandledAsync`, `ChangeValueAsync` in the library (G4), observe-only
+  `WaitForInteractiveRouterAsync` (G7), enhanced-load observation (G8), `NonBlazorPage` navigation kind (G8), a renderer
+  info locator (G9), reconnection state exposure (G9), gated media streams (G11).
+- Docs/README: restore after changing project references (G12, G14); Playwright strict mode vs repeated legacy IDs;
+  DOM properties need `EvaluateAsync`; the Clock API for "a page timer doesn't fire" checks.
+
+### Framework bugs and findings (for issues)
+
+- `CanAddAndRemoveEventHandlersDynamically` (#69459, known).
+- `NavigationException_InAsyncContext… (False)` (known before this branch).
+- Media: a JS-set `data-state="error"` on `<img>` is removed by the component's later render (G11).
+- Enhanced navigation doesn't remove script-added content after Blazor starts (G8, possible bug).
+- Secondary `ObjectDisposedException` after a sync `SetParametersAsync` exception ends a circuit (G14).
+- The paused UI offers "Resume" before the pause has finished; a click then reloads the page (G14).
+- A streaming page that subscribes to the session after the response starts makes the request fail (G15).
+- `[SupplyParameterFromSession]`/`[SupplyParameterFromTempData]` behave differently when interactive on Server vs
+  WebAssembly (G15, minor).
+- `EnvironmentView` throws in Blazor Hybrid (no `IHostEnvironment`) (G17).
+- JS initializers can't set `configureRuntime` with blazor.webassembly.js (G17).
+- QuickGrid: one URL-driven page change calls the items provider twice (G12, possible redundant refresh).
+- A layout that is its own layout (via `_Imports.razor`) hangs the request with no diagnostics (G10, DX).
+
+### Skipped-test inventory
+
+By group, with the reason and what unblocks it (details in each group's section):
+- **G6** (1): `BlazorWebJsInitializersTest.ServerInitializerActivatedAfterEnhancedNavigationFromStaticPage` — auto-pause
+  page; portable now that the Web App references auto-pause and renders `ConfigureBrowser` for `?auto-pause-delay-ms` (G14).
+- **G7** (2): routing to components outside the main assembly — a second RCL (variant a).
+- **G8** (~20): 2 scroll theories (instrumentation port); `RenderBatchQueuedAfterRedirectionIsNotProcessed` (server-lock
+  redesign); `ErrorHandlingTest.RendersExceptionFromComponent` (no fence; app variant); auto-pause resource test (now
+  portable); auth (G16); the not-found matrix, 14 (app variants); `/🙂` path-base rows (A2).
+- **G9** (~16): reconnection-handler absence (no fence); RCL-not-referenced (A4); CacheView interactive hit (now portable
+  with G15's pages); GlobalInteractivity not-found variants (app variants); `StatePersistenceTest` 6 (effort);
+  `SaveStateTest` 3 (MVC host, A1).
+- **G10** (~50): 44 `FormWithParentBindingContextTest` methods (mechanical second pass); interactive antiforgery and
+  validation on static pages (6, mixed render modes); localized validation and `AsyncValidationStaticSsrTest` (3,
+  portable); `NamedFormNoParentBindingContextTest` (app variant).
+- **G11** (6): 4 tests that patch `Blazor._internal.BinaryMedia` (gated streams instead); `ProtectedBrowserStorageInjectionTest`
+  2 (WebAssembly-side component).
+- **G13** (176): Virtualization, deferred by the user.
+- **G14** (62): `AutoPauseDeferralTests` 53 (time-window absence checks; signal or Clock API); `ServerTransportsTest` 6 and
+  `WebSocketCompressionTests` 3 (endpoint options, function start options).
+- **G16** (27): authentication (test sign-in design).
+- **G17** (23): custom WebAssembly logger (WebAssembly-side overrides); `WebAssemblyConfiguration*` 5 and
+  `WebAssemblyEnvironmentTest` (A3); UI-culture variant (small); `LocalizationTest`/`LocalizationDisabledTest` 2
+  (request localization); `ServerBrowserConfigurationTest` 13 (per-test browser options, transport interception).
+- **G18** (47): other hosting shapes (A1/A2), classic hosts, cross-origin HTTP/SignalR (portable, medium).
+- **G19** (16): build variants (A4).
+
