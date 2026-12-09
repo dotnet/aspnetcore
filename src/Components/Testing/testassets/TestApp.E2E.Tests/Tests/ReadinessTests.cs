@@ -208,6 +208,36 @@ public partial class ReadinessTests : BrowserTest
     }
 
     [TestMethod]
+    public async Task RunAndWaitForBlazorNavigationAsync_ReportsAReloadAsAFullPageLoad()
+    {
+        await _page.GotoAsync($"{_server.TestUrl}/static-info");
+        await _page.WaitForBlazorReadyAsync();
+
+        var navigation = await _page.RunAndWaitForBlazorNavigationAsync(
+            () => _page.EvaluateAsync("() => Blazor.navigateTo(location.href, { forceLoad: true, replaceHistoryEntry: true })"));
+
+        Assert.AreEqual(BlazorNavigationKind.FullPageLoad, navigation.Kind);
+        StringAssert.EndsWith(navigation.Url, "/static-info");
+    }
+
+    [TestMethod]
+    public async Task RunAndWaitForBlazorNavigationAsync_IgnoresTheUrlChangeBeforeAPageLoad()
+    {
+        await _page.GotoAsync($"{_server.TestUrl}/static-info");
+        await _page.WaitForBlazorReadyAsync();
+
+        // To reload the current URL, Blazor changes the URL in the document first. Reloading a URL that downloads a file
+        // keeps the document with the changed URL, as a slow page load does until the new document replaces it.
+        await _page.EvaluateAsync("() => history.replaceState(null, '', 'download')");
+        var exception = await Assert.ThrowsExactlyAsync<TimeoutException>(() => _page.RunAndWaitForBlazorNavigationAsync(
+            () => _page.RunAndWaitForDownloadAsync(
+                () => _page.EvaluateAsync("() => Blazor.navigateTo(location.href, { forceLoad: true, replaceHistoryEntry: true })")),
+            NotReadyTimeout));
+
+        StringAssert.Contains(exception.Message, "A page load started, but the browser kept the document");
+    }
+
+    [TestMethod]
     public async Task RunAndWaitForBlazorNavigationAsync_FailsWhenTheActionDoesNotNavigate()
     {
         await _page.GotoAsync($"{_server.TestUrl}/static-info");

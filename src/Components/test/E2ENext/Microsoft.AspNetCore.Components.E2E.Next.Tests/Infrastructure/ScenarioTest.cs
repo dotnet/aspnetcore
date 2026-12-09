@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
@@ -48,6 +49,21 @@ public abstract partial class ScenarioTest : PageTest<BlazorE2E.WebApp.AppRender
 
         await Page.WaitForBlazorReadyAsync();
     }
+
+    /// <summary>
+    /// Waits until the <c>RenderModeCounter</c> with the ID suffix <paramref name="idSuffix"/> renders interactively:
+    /// Blazor handles the clicks of its button, and the counter shows that it's interactive. The wait has the readiness
+    /// timeout, which covers downloading the WebAssembly runtime.
+    /// </summary>
+    protected async Task WaitForInteractiveCounterAsync(string idSuffix)
+    {
+        await Page.Locator($"#increment-{idSuffix}").WaitForInteractiveAsync();
+        await Expect(Page.Locator($"#is-interactive-{idSuffix}")).ToHaveTextAsync("True");
+    }
+
+    /// <inheritdoc cref="WaitForInteractiveCounterAsync(string)"/>
+    protected Task WaitForInteractiveCounterAsync(int idSuffix)
+        => WaitForInteractiveCounterAsync(idSuffix.ToString(CultureInfo.InvariantCulture));
 
     /// <summary>
     /// Navigates to a scenario while holding back the Blazor script, so that the page shows only the HTML that the

@@ -38,7 +38,7 @@ public partial class InteractiveRootComponentTest : ScenarioTest
         for (var i = 0; i < linkIds.Length; i++)
         {
             await ClickAsync(linkIds[i]);
-            await Expect(Page.Locator($"#is-interactive-{i}")).ToHaveTextAsync("True");
+            await WaitForInteractiveCounterAsync(i);
         }
 
         for (var i = 0; i < linkIds.Length; i++)
@@ -94,7 +94,7 @@ public partial class InteractiveRootComponentTest : ScenarioTest
 
         // The new counter works on a new circuit, while the old counter's reference still belongs to the old one.
         await ClickAsync(AddServerPrerenderedId);
-        await Expect(Page.Locator("#is-interactive-1")).ToHaveTextAsync("True");
+        await WaitForInteractiveCounterAsync(1);
         await Page.EvaluateAsync("() => window.incrementCounter(1)");
         await Expect(Page.Locator("#count-1")).ToHaveTextAsync("1");
         await BrowserConsole.AssertNoUnexpectedErrorsAsync();
@@ -115,7 +115,7 @@ public partial class InteractiveRootComponentTest : ScenarioTest
     private async Task StartServerCounterAsync(int id)
     {
         await ClickAsync(AddServerPrerenderedId);
-        await Expect(Page.Locator($"#is-interactive-{id}")).ToHaveTextAsync("True");
+        await WaitForInteractiveCounterAsync(id);
 
         await ClickAsync($"increment-{id}");
         await Expect(Page.Locator($"#count-{id}")).ToHaveTextAsync("1");

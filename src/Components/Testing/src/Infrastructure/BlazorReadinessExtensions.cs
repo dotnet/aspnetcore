@@ -75,6 +75,8 @@ public static class BlazorReadinessExtensions
             isEnhancedNavigationInProgress: false,
             canEnhancedResponseReplaceDocument: true,
             isReplacingDocument: false,
+            // The navigate events of the page loads that started in this document (see countPageLoads).
+            pageLoads: [],
             // The root components that Blazor attached to the elements that selectors find (standalone WebAssembly and
             // WebView), and whether Blazor has applied a render batch since, which renders them.
             selectorRoots: new Map(),
@@ -449,14 +451,26 @@ public static class BlazorReadinessExtensions
           observeProperty(window, 'Blazor', observeBlazor);
           observeProperty(window, 'external', observeWebView);
 
-          // Blazor loads the page in full when an enhanced navigation can't update the document, and still completes
-          // the enhanced navigation on this document.
+          // The Navigation API fires navigate in this document when a navigation starts, including a page load that will
+          // replace the document. The document keeps running until the new one replaces it.
           globalThis.navigation?.addEventListener?.('navigate', event => {
-            if (!event.destination.sameDocument && state.isEnhancedNavigationInProgress && state.canEnhancedResponseReplaceDocument) {
-              state.isReplacingDocument = true;
-              notify();
+            if (event.destination.sameDocument || typeof event.downloadRequest === 'string') {
+              return;
             }
+
+            state.pageLoads.push(event);
+
+            // Blazor loads the page in full when an enhanced navigation can't update the document, and still completes
+            // the enhanced navigation on this document.
+            if (state.isEnhancedNavigationInProgress && state.canEnhancedResponseReplaceDocument) {
+              state.isReplacingDocument = true;
+            }
+
+            notify();
           });
+
+          // A listener that runs later can cancel the page load.
+          const countPageLoads = () => state.pageLoads.filter(event => !event.defaultPrevented).length;
 
           // The browser downloads an attachment, and keeps the document for a response without content, instead of
           // loading it in full.
@@ -502,11 +516,21 @@ public static class BlazorReadinessExtensions
               timeoutMs,
               timedOut),
 
-            startNavigation: () => ({ timeOrigin: performance.timeOrigin, url: location.href, enhancedStarted: state.enhancedNavigationsStarted }),
+            startNavigation: () => ({
+              timeOrigin: performance.timeOrigin,
+              url: location.href,
+              enhancedStarted: state.enhancedNavigationsStarted,
+              pageLoadsStarted: countPageLoads(),
+            }),
 
+            // A page load can follow a change of the URL in the document: Blazor reloads the current URL by changing it
+            // first. After a page load starts, the wait reports nothing from this document, and the waits run again in
+            // the new one.
             waitForNavigation: (start, timeoutMs) => {
               const isNewDocument = performance.timeOrigin !== start.timeOrigin;
+              const isLeavingDocument = () => !isNewDocument && countPageLoads() > start.pageLoadsStarted;
               const getKind = () => isNewDocument ? 'FullPageLoad'
+                : isLeavingDocument() ? null
                 : state.enhancedNavigationsStarted > start.enhancedStarted ? 'Enhanced'
                 : location.href !== start.url ? 'SameDocument'
                 : null;
@@ -518,7 +542,14 @@ public static class BlazorReadinessExtensions
 
                 const kind = getKind();
                 return kind && pending.length === 0 ? { status: 'navigated', kind, url: location.href } : null;
-              }, timeoutMs, () => ({ ...timedOut(), navigated: getKind() !== null }));
+              }, timeoutMs, () => {
+                const result = { ...timedOut(), navigated: getKind() !== null };
+                if (isLeavingDocument()) {
+                  result.pending.push('A page load started, but the browser kept the document, as it does for a download or a response without content.');
+                }
+
+                return result;
+              });
             },
           };
         })())
@@ -652,7 +683,8 @@ public static class BlazorReadinessExtensions
     /// <remarks>
     /// The navigation can be an enhanced navigation, a full page load, or a change of the URL within the document. In
     /// the last case, for example a navigation of an interactive router, the router renders the new page after the
-    /// URL changes, so assert on its content.
+    /// URL changes, so assert on its content. If the action changes the URL and then loads a page, as Blazor does to
+    /// reload the current URL, the navigation is the page load.
     /// </remarks>
     /// <param name="page">The page.</param>
     /// <param name="action">The action that navigates, such as clicking a link or submitting a form.</param>

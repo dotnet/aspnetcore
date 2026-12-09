@@ -25,7 +25,7 @@ public partial class StreamingWithInteractivityTest : ScenarioTest
     public async Task ServerComponent_BecomesInteractiveOnlyAfterTheResponseEnds()
     {
         await Page.GotoAsync("/streaming/interactive-counter");
-        await Expect(Page.Locator("#is-interactive-circuit")).ToHaveTextAsync("True");
+        await WaitForInteractiveCounterAsync("circuit");
 
         await Page.GetByRole(AriaRole.Link, new() { Name = "Stream a second counter" }).ClickAsync();
         await GetServerLock(LockedStreamingControl.End).WaitUntilReachedAsync();
@@ -39,7 +39,7 @@ public partial class StreamingWithInteractivityTest : ScenarioTest
 
         await GetServerLock(LockedStreamingControl.End).ReleaseAsync();
         await Expect(Page.Locator("#status")).ToHaveTextAsync("Finished");
-        await Expect(Page.Locator("#is-interactive-0")).ToHaveTextAsync("True");
+        await WaitForInteractiveCounterAsync(0);
         await Page.Locator("#increment-0").ClickAsync();
         await Expect(Page.Locator("#count-0")).ToHaveTextAsync("1");
     }

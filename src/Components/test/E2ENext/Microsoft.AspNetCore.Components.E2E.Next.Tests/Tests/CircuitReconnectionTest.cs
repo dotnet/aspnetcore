@@ -83,7 +83,7 @@ public partial class CircuitReconnectionTest : ScenarioTest
         await Expect(Page.Locator("#is-interactive-1")).ToHaveTextAsync("False");
 
         await disconnection.ReconnectAsync();
-        await Expect(Page.Locator("#is-interactive-1")).ToHaveTextAsync("True");
+        await WaitForInteractiveCounterAsync(1);
     }
 
     [TestMethod]
@@ -134,7 +134,7 @@ public partial class CircuitReconnectionTest : ScenarioTest
     private async Task AddServerCounterAsync(int id)
     {
         await Page.Locator($"#{AddServerCounterId}").ClickAsync();
-        await Expect(Page.Locator($"#is-interactive-{id}")).ToHaveTextAsync("True");
+        await WaitForInteractiveCounterAsync(id);
     }
 
     private async Task IncrementAsync(int id, string expectedCount)

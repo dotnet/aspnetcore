@@ -243,7 +243,7 @@ public partial class AutoRenderModeTest : ScenarioTest
 
     private async Task ExpectInteractiveCounterAsync(int id, string renderer)
     {
-        await Expect(Page.Locator($"#is-interactive-{id}")).ToHaveTextAsync("True");
+        await WaitForInteractiveCounterAsync(id);
         await Expect(Page.Locator($"#render-mode-{id}")).ToHaveTextAsync(renderer);
     }
 
