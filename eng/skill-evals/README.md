@@ -9,7 +9,7 @@ stay here.
 
 `eng/skill-evals/<skill>/eval.vally.yaml` is the standard one-skill lane,
 auto-discovered by this repository's experiment and runner.
-`skills-vs-baseline.experiment.yaml` runs each of those specs twice with the
+`skills-vs-baseline.experiment.yaml` runs the generic skill specs twice with the
 same stimuli: once without a skill and once with exactly
 `.github/skills/<skill>` loaded. The experiment owns `environment.skills`;
 standard specs must not set it themselves.
@@ -20,30 +20,9 @@ beside the spec that consumes them, normally under a `fixtures` directory. Do
 not place eval specs, `evals` directories, or eval runners in runtime skill
 directories. A runtime skill may use a `fixtures` directory for non-eval assets.
 
-`review-pull-request/catch-policy.vally.yaml` is a specialized, offline policy
-exercise. It stages the current reviewer skill, cross-cutting guide, diff, old/head source,
-dependency implementations, and one selected scenario into each trial workspace.
-Five independent stimuli cover unspecified policy, existing feedback, propagation,
-best-effort reporting, and a nonthrowing producer control. The agent must derive the
-effect from source rather than receive the expected behavior in its prompt.
-Static tool-result checks require the relevant guidance and source to be read;
-binary judging checks the reasoning separately. These checks do not prove every
-line was read or replace the semantic judge. Five trials per stimulus must all pass.
-Platform-required native skill acquisition is allowed, but does not replace reading
-the staged guidance or authorize coordinator execution.
-The executor and judge models are both pinned to the reviewer skill's supported
-`gpt-5.6-sol`. Because they share a model identity, the judge is not independent-
-model corroboration. Overrides are separate model-compatibility results, not
-evidence that the default reviewer improved.
-This does not invoke live PR review or measure baseline-versus-skilled improvement.
-Run it explicitly with
-`./eng/skill-evals/run.ps1 Run -Eval eng/skill-evals/review-pull-request/catch-policy.vally.yaml --require-pass`.
-
-The experiment deliberately does not override `runs`. A standard spec owns its
-trial count through `defaults.runs`. The existing specs retain five runs and 25
-trials each. The dotnet/skills quality gate uses five trials as the minimum at
-which a clean sweep can support a one-sided sign test at 5%; enforcing a
-trial-count policy here remains a documented follow-up.
+The [code-review regression corpus](code-review/README.md) runs manually on
+pinned PR checkouts. It stages its own Vally specs outside the repository. CI
+only runs its model-free self-tests.
 
 ## Local entry point
 
@@ -56,6 +35,9 @@ Run these commands from any directory:
 # Prove every validator rule and runner isolation with self-tests
 ./eng/skill-evals/run.ps1 Test
 
+# Select one suite for layout and lint.
+./eng/skill-evals/run.ps1 Validate -Suite review-public-api
+
 # Strict Vally parsing/schema lint; does not call a model
 ./eng/skill-evals/run.ps1 Lint
 
@@ -65,6 +47,26 @@ Run these commands from any directory:
 ./eng/skill-evals/run.ps1 Run -Eval eng/skill-evals/review-public-api/eval.vally.yaml -Experiment eng/skill-evals/skills-smoke.experiment.yaml
 ./eng/skill-evals/run.ps1 Run -Eval eng/skill-evals/<skill>/<specialized>.vally.yaml
 ```
+
+Without a suite or explicit experiment, `Run` dispatches each standard suite into
+its own output subdirectory.
+Experiment-only options require `-Suite` or `-Experiment` and are rejected before all-suite dispatch.
+Each single-eval experiment checks its own new run directory with
+`assert_results.ps1` before it returns. A Vally exit code of 1 is accepted only
+after those checks pass; any failed check stops the run, including in the
+all-suite dispatch.
+Experiment runs with `--variant skilled` or `--variant=skilled` check only the
+selected variant; without this option, both baseline and skilled are required.
+Experiments without `-Suite`/`-Eval`, or with `--eval-filter` or `--shard`, skip result-set checks and return Vally's exit status.
+
+Specialized eval runs do not support `--dry-run`; use
+`Validate` for model-free checks instead. A Vally failure before run output is
+created reports its exit code rather than a missing-result gate failure.
+Result-set checks reject grader errors, including errors nested in weighted
+grader details. Baseline-only runs check completion and grader validity but do
+not apply score thresholds. An explicit `--require-pass` preserves Vally's
+nonzero verdict even when the repository checker would not apply a threshold.
+The hosted workflow uses the runner's result-set checks and does not repeat them.
 
 ## Hosted entry point
 
@@ -132,8 +134,8 @@ execute from that staged tree, so candidate changes to `run.ps1`,
 execution in the PAT-backed step. Both baseline and skilled variants must
 produce the exact planned result count, successful trial statuses, and grader
 scores; only the skilled score is threshold-gated. The final status and PR
-comment link to the retained artifacts. Smoke results validate execution and
-the skilled threshold, but Full runs remain the quality-evidence path.
+comment link to the retained artifacts. Smoke checks execution and the skilled
+score threshold with one trial per stimulus. Use Full runs for quality comparisons.
 
 Vally and Copilot still interpret the staged candidate skill and eval stimuli as
 agent instructions inside the token-bearing execution step. The staging boundary
@@ -162,11 +164,10 @@ uniquely to this workflow.
 
 Hosted `Validate`, `Lint`, and `Run` operations use the toolchain pinned by
 `evaluation-tools/package-lock.json`, including `@microsoft/vally-cli@0.19.0`
-and `@github/copilot@1.0.80`. The manifest also constrains transitive Copilot
-packages to that compatible version so the SDK and native platform package
-retain the same `./sdk` entry point. The workflow installs that lockfile with
-`npm ci` before any Copilot credential enters scope and verifies the Vally,
-Copilot, and Linux x64 platform entry points.
+and `@github/copilot@1.0.103`. The workflow installs that lockfile with `npm ci`
+before any Copilot credential enters scope. It configures the SDK to launch
+the installed Linux x64 Copilot binary over stdio, then checks the runtime
+version and lists its tools without sending a model prompt.
 
 The local runner defaults to the installed pinned toolchain when present.
 Local model-bearing `Run` operations require
@@ -179,7 +180,7 @@ invocation. The runner prints the resolved command and reported version for
 provenance. Additional Vally arguments can be appended to the command. Run
 output defaults to `artifacts/skill-evals`.
 
-Standard runs use Vally's experiment `--compare` mode. Vally 0.13 and later do
+Skill-comparison runs use Vally's experiment `--compare` mode. Vally 0.13 and later do
 not use the old per-stimulus `pairwise` grader, so comparison is owned by the
 experiment rather than repeated in each eval spec.
 

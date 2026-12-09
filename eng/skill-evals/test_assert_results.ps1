@@ -19,7 +19,9 @@ function Write-Results {
 
         [string]$Status = 'success',
 
-        [switch]$OmitScore
+        [switch]$OmitScore,
+
+        [object[]]$Details
     )
 
     $variantDirectory = Join-Path $run $Variant
@@ -27,13 +29,17 @@ function Write-Results {
     $result = [ordered]@{
         type = 'trial-result'
         variant = $Variant
+        stimulus = 'case-01'
         status = $Status
     }
     if (-not $OmitScore) {
         $result.gradeResult = @{ score = $Score }
+        if ($PSBoundParameters.ContainsKey('Details')) {
+            $result.gradeResult.details = $Details
+        }
     }
     $result |
-        ConvertTo-Json -Compress |
+        ConvertTo-Json -Depth 10 -Compress |
         Set-Content (Join-Path $variantDirectory 'results.jsonl')
 }
 
@@ -71,12 +77,14 @@ try {
             @{
                 variant = 'baseline'
                 plannedStimulusCount = 1
+                plannedStimulusNames = @('case-01')
                 runs = 1
                 threshold = 0.6
             },
             @{
                 variant = 'skilled'
                 plannedStimulusCount = 1
+                plannedStimulusNames = @('case-01')
                 runs = 1
                 threshold = 0.6
             }
@@ -85,7 +93,89 @@ try {
 
     Write-Results -Variant baseline -Score 0.1
     Write-Results -Variant skilled -Score 0.8
-    & $assertResults -OutputDirectory $output
+    $genericMessages = (& $assertResults -OutputDirectory $output 6>&1 | Out-String)
+    if ($genericMessages -notmatch '(?i)threshold') {
+        throw 'A passing generic LLM suite no longer reports its aggregate threshold gate.'
+    }
+
+    $regressions = [Collections.Generic.List[string]]::new()
+    $baselineMessages = (& $assertResults -RunDirectory $run -Variant baseline 6>&1 | Out-String)
+    if ($baselineMessages -like '*Configured score thresholds passed*' -or
+        $baselineMessages -notlike '*No score thresholds were applied*') {
+        $regressions.Add('BaselineOnlyReportsNoThresholds')
+        Write-Host 'BaselineOnlyReportsNoThresholds failed.'
+    } else {
+        Write-Host 'BaselineOnlyReportsNoThresholds passed.'
+    }
+    foreach ($location in @('Aggregate', 'Detail', 'NestedDetail')) {
+        $grade = @{
+            name = 'trajectory-grade'
+            passed = $false
+            score = 0.7
+            details = @(
+                @{ name = 'output-matches'; passed = $false; score = 0 },
+                @{ name = 'prompt'; passed = $true; score = 1 }
+            )
+        }
+        switch ($location) {
+            'Aggregate' { $grade.status = 'error' }
+            'Detail' { $grade.details[0].status = 'error' }
+            'NestedDetail' { $grade.details[0].details = @(@{ status = 'error'; passed = $false; score = 0 }) }
+        }
+        foreach ($variant in @('baseline', 'skilled')) {
+            Write-Results -Variant baseline -Score 0.1
+            Write-Results -Variant skilled -Score 0.8
+            $resultPath = Join-Path $run "$variant/results.jsonl"
+            $result = Get-Content $resultPath -Raw | ConvertFrom-Json
+            $result.gradeResult = $grade
+            $result | ConvertTo-Json -Depth 10 -Compress | Set-Content $resultPath
+            $caseName = "WeightedGraderError-$location-$variant"
+            try {
+                Assert-Throws {
+                    & $assertResults -RunDirectory $run
+                } "'$variant' variant has a grader error" 'A weighted grader error was accepted.'
+                Write-Host "$caseName passed."
+            } catch {
+                $regressions.Add("$caseName`: $_")
+                Write-Host "$caseName failed."
+            }
+        }
+    }
+    if ($regressions.Count -gt 0) {
+        throw ($regressions -join "`n")
+    }
+    Write-Results -Variant baseline -Score 0.1
+    Write-Results -Variant skilled -Score 0.8
+
+    $literalRun = Join-Path $output 'run-[1]'
+    Move-Item -LiteralPath $run -Destination $literalRun
+    try {
+        & $assertResults -RunDirectory $literalRun
+        Write-Host 'LiteralRunDirectoryWithBrackets passed.'
+    } finally {
+        Move-Item -LiteralPath $literalRun -Destination $run
+    }
+
+    $snapshotPath = Join-Path $run 'plan-snapshot.json'
+    $fullSnapshot = Get-Content -LiteralPath $snapshotPath -Raw
+    try {
+        $snapshot = $fullSnapshot | ConvertFrom-Json
+        $snapshot.evals = @($snapshot.evals | Where-Object variant -eq 'skilled')
+        $snapshot | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $snapshotPath
+        Assert-Throws {
+            & $assertResults -RunDirectory $run
+        } "Expected exactly one 'baseline' plan; found 0" 'A single variant was accepted without explicit selection.'
+        Write-Host 'SingleVariantRequiresSelection passed.'
+        & $assertResults -RunDirectory $run -Variant skilled
+        & $assertResults -OutputDirectory $output -Variant skilled
+        Write-Host 'SelectedSkilledVariant passed.'
+        Assert-Throws {
+            & $assertResults -RunDirectory $run -Variant baseline
+        } "Expected exactly one 'baseline' plan; found 0" 'A mismatched selected variant was accepted.'
+        Write-Host 'SelectedVariantMustMatchPlan passed.'
+    } finally {
+        Set-Content -LiteralPath $snapshotPath $fullSnapshot
+    }
 
     Reset-Results
     Write-Results -Variant skilled -Score 0.8
@@ -116,6 +206,95 @@ try {
         & $assertResults -OutputDirectory $output
     } "'skilled' score 0.5 is below" 'A below-threshold skilled result was accepted.'
 
+    @{
+        type = 'experiment-plan-snapshot'
+        evals = @(
+            @{
+                evalName = 'port-components-platform-api'
+                variant = 'baseline'
+                plannedStimulusCount = 2
+                plannedStimulusNames = @('case-01', 'case-02')
+                runs = 1
+                threshold = 0.6
+            },
+            @{
+                evalName = 'port-components-platform-api'
+                variant = 'skilled'
+                plannedStimulusCount = 2
+                plannedStimulusNames = @('case-01', 'case-02')
+                runs = 1
+                threshold = 0.6
+            }
+        )
+    } | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $run 'plan-snapshot.json')
+
+    Reset-Results
+    foreach ($variant in 'baseline', 'skilled') {
+        $variantDirectory = Join-Path $run $variant
+        New-Item -ItemType Directory -Path $variantDirectory -Force | Out-Null
+        @(
+            @{
+                type = 'trial-result'
+                variant = $variant
+                stimulus = 'case-01'
+                status = 'success'
+                gradeResult = @{ score = $(if ($variant -eq 'skilled') { 0.4 } else { 0.1 }) }
+            },
+            @{
+                type = 'trial-result'
+                variant = $variant
+                stimulus = 'case-02'
+                status = 'success'
+                gradeResult = @{ score = $(if ($variant -eq 'skilled') { 1.0 } else { 0.1 }) }
+            }
+        ) | ForEach-Object { $_ | ConvertTo-Json -Depth 10 -Compress } |
+            Set-Content (Join-Path $variantDirectory 'results.jsonl')
+    }
+    & $assertResults -OutputDirectory $output
+
+    @(
+        @{
+            type = 'trial-result'
+            variant = 'skilled'
+            stimulus = 'case-01'
+            status = 'success'
+            gradeResult = @{ score = 0.2 }
+        },
+        @{
+            type = 'trial-result'
+            variant = 'skilled'
+            stimulus = 'case-02'
+            status = 'success'
+            gradeResult = @{ score = 0.8 }
+        }
+    ) | ForEach-Object { $_ | ConvertTo-Json -Depth 10 -Compress } |
+        Set-Content (Join-Path $run 'skilled/results.jsonl')
+    Assert-Throws {
+        & $assertResults -OutputDirectory $output
+    } "'skilled' score 0.5 is below threshold 0.6" (
+        'A multi-stimulus generic suite below its aggregate threshold was accepted.'
+    )
+
+    @{
+        type = 'experiment-plan-snapshot'
+        evals = @(
+            @{
+                variant = 'baseline'
+                plannedStimulusCount = 1
+                plannedStimulusNames = @('case-01')
+                runs = 1
+                threshold = 0.6
+            },
+            @{
+                variant = 'skilled'
+                plannedStimulusCount = 1
+                plannedStimulusNames = @('case-01')
+                runs = 1
+                threshold = 0.6
+            }
+        )
+    } | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $run 'plan-snapshot.json')
+
     Reset-Results
     Write-Results -Variant baseline -Score 0.1
     Write-Results -Variant skilled -Score 0.8 -Status error
@@ -128,6 +307,25 @@ try {
     Assert-Throws {
         & $assertResults -OutputDirectory $output
     } 'Missing Vally results' 'Missing skilled results were accepted.'
+
+    Reset-Results
+    Write-Results -Variant baseline -Score 0.1
+    Write-Results -Variant skilled -Score 0.8
+    $skilledResults = Join-Path $run 'skilled/results.jsonl'
+    $validTrial = Get-Content $skilledResults -Raw
+    foreach ($nonObject in @('null', '[]', '"not a trial"')) {
+        Set-Content $skilledResults $nonObject
+        Assert-Throws {
+            & $assertResults -OutputDirectory $output
+        } 'Each JSONL line must be an object' "Non-object trial '$nonObject' was accepted."
+    }
+    Set-Content $skilledResults $validTrial -NoNewline
+
+    $combinedOutput = Join-Path $testRoot 'combined'
+    New-Item -ItemType Directory -Path $combinedOutput | Out-Null
+    Copy-Item $output (Join-Path $combinedOutput 'first-skill') -Recurse
+    Copy-Item $output (Join-Path $combinedOutput 'second-skill') -Recurse
+    & $assertResults -OutputDirectory $combinedOutput
 
     Write-Host 'Skill-eval result assertion self-test passed.'
 } finally {
