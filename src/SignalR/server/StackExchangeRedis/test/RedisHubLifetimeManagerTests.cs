@@ -247,6 +247,55 @@ public class RedisHubLifetimeManagerTests : ScaleoutHubLifetimeManagerTests<Test
         }
     }
 
+    [Fact]
+    public async Task OnConnectedAsyncWaitsForRedisConnectionStartedByConstructor()
+    {
+        var server = new TestRedisServer();
+        var subscriberRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var releaseSubscriber = new ManualResetEventSlim();
+
+        var options = new RedisOptions()
+        {
+            ConnectionFactory = async _ =>
+            {
+                // Finish connecting off the constructor's thread, so blocking GetSubscriber below does not block the test.
+                await Task.Yield();
+                return new TestConnectionMultiplexer(server)
+                {
+                    // Hold the startup connection between getting the multiplexer and getting its subscriber.
+                    OnGetSubscriber = () =>
+                    {
+                        subscriberRequested.TrySetResult();
+                        releaseSubscriber.Wait(TimeSpan.FromSeconds(30));
+                    }
+                };
+            }
+        };
+
+        // Create the manager on the thread pool, so the connection its constructor starts does not block a thread of the test's
+        // synchronization context.
+        var manager = await Task.Run(() => new RedisHubLifetimeManager<Hub>(
+            NullLogger<RedisHubLifetimeManager<Hub>>.Instance,
+            Options.Create(options),
+            new DefaultHubProtocolResolver(new IHubProtocol[] { new NewtonsoftJsonHubProtocol() }, NullLogger<DefaultHubProtocolResolver>.Instance)));
+
+        await subscriberRequested.Task.DefaultTimeout();
+
+        using var client = new TestClient();
+        var connection = HubConnectionContextUtils.Create(client.Connection);
+
+        // The client connects while the manager is still connecting to Redis, so it must wait for that to finish.
+        var connectTask = manager.OnConnectedAsync(connection);
+        Assert.False(connectTask.IsCompleted, connectTask.Exception?.ToString());
+
+        releaseSubscriber.Set();
+        await connectTask.DefaultTimeout();
+
+        await manager.SendConnectionAsync(connection.ConnectionId, "Hello", new object[] { "World" }).DefaultTimeout();
+        var message = Assert.IsType<InvocationMessage>(await client.ReadAsync().DefaultTimeout());
+        Assert.Equal("Hello", message.Target);
+    }
+
     public override TestRedisServer CreateBackplane()
     {
         return new TestRedisServer();

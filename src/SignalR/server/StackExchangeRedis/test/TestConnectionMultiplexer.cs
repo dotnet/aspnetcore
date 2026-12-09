@@ -169,8 +169,11 @@ public class TestConnectionMultiplexer : IConnectionMultiplexer
         throw new NotImplementedException();
     }
 
+    public Action OnGetSubscriber { get; set; }
+
     public ISubscriber GetSubscriber(object asyncState = null)
     {
+        OnGetSubscriber?.Invoke();
         return new TestSubscriber(_server);
     }
 

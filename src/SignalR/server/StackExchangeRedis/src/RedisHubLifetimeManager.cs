@@ -24,7 +24,7 @@ public class RedisHubLifetimeManager<THub> : HubLifetimeManager<THub>, IDisposab
     private readonly HubConnectionStore _connections = new HubConnectionStore();
     private readonly RedisSubscriptionManager _groups = new RedisSubscriptionManager();
     private readonly RedisSubscriptionManager _users = new RedisSubscriptionManager();
-    private IConnectionMultiplexer? _redisServerConnection;
+    private volatile IConnectionMultiplexer? _redisServerConnection;
     private ISubscriber? _bus;
     private readonly ILogger _logger;
     private readonly RedisOptions _options;
@@ -710,9 +710,10 @@ public class RedisHubLifetimeManager<THub> : HubLifetimeManager<THub>, IDisposab
                 if (_redisServerConnection == null)
                 {
                     var writer = new LoggerTextWriter(_logger);
+                    IConnectionMultiplexer connection;
                     try
                     {
-                        _redisServerConnection = await _options.ConnectAsync(writer);
+                        connection = await _options.ConnectAsync(writer);
                     }
                     catch (Exception ex)
                     {
@@ -725,9 +726,9 @@ public class RedisHubLifetimeManager<THub> : HubLifetimeManager<THub>, IDisposab
                         }
                         throw;
                     }
-                    _bus = _redisServerConnection.GetSubscriber();
+                    _bus = connection.GetSubscriber();
 
-                    _redisServerConnection.ConnectionRestored += (_, e) =>
+                    connection.ConnectionRestored += (_, e) =>
                     {
                         // We use the subscription connection type
                         // Ignore messages from the interactive connection (avoids duplicates)
@@ -739,7 +740,7 @@ public class RedisHubLifetimeManager<THub> : HubLifetimeManager<THub>, IDisposab
                         RedisLog.ConnectionRestored(_logger);
                     };
 
-                    _redisServerConnection.ConnectionFailed += (_, e) =>
+                    connection.ConnectionFailed += (_, e) =>
                     {
                         // We use the subscription connection type
                         // Ignore messages from the interactive connection (avoids duplicates)
@@ -754,7 +755,7 @@ public class RedisHubLifetimeManager<THub> : HubLifetimeManager<THub>, IDisposab
                         }
                     };
 
-                    if (_redisServerConnection.IsConnected)
+                    if (connection.IsConnected)
                     {
                         RedisLog.Connected(_logger);
                     }
@@ -763,10 +764,24 @@ public class RedisHubLifetimeManager<THub> : HubLifetimeManager<THub>, IDisposab
                         RedisLog.NotConnected(_logger);
                     }
 
-                    await SubscribeToAll();
-                    await SubscribeToGroupManagementChannel();
-                    await SubscribeToAckChannel();
-                    await SubscribeToReturnResultsAsync();
+                    try
+                    {
+                        await SubscribeToAll();
+                        await SubscribeToGroupManagementChannel();
+                        await SubscribeToAckChannel();
+                        await SubscribeToReturnResultsAsync();
+                    }
+                    catch
+                    {
+                        // Leave the manager unconnected, so that the next caller retries with a new connection.
+                        _bus = null;
+                        connection.Dispose();
+                        throw;
+                    }
+
+                    // Callers check _redisServerConnection without taking the lock, so it must only be assigned
+                    // once _bus and the subscriptions above are ready to use.
+                    _redisServerConnection = connection;
                 }
             }
             finally
