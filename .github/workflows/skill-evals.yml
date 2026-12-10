@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - '.github/skills/**'
+      - '.github/workflows/pull-request-review.md'
       - 'eng/skill-evals/**'
       - '.github/workflows/skill-evals.yml'
   push:
@@ -13,6 +14,7 @@ on:
       - main
     paths:
       - '.github/skills/**'
+      - '.github/workflows/pull-request-review.md'
       - 'eng/skill-evals/**'
       - '.github/workflows/skill-evals.yml'
   workflow_dispatch:
