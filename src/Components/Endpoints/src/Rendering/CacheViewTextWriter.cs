@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.Extensions.Logging;
 
@@ -9,10 +10,6 @@ namespace Microsoft.AspNetCore.Components.Endpoints;
 
 internal sealed class CacheViewTextWriter : TextWriter
 {
-    // Approximate per-live-cached-component footprint used only for cache size accounting; live cached components
-    // are component nodes rather than strings, so they have no captured length to measure directly.
-    private const int LiveCachedComponentSizeEstimate = 256;
-
     private readonly TextWriter _innerWriter;
     private readonly StringBuilder _buffer = new();
     private readonly List<CacheCaptureEntry> _entries = [];
@@ -126,14 +123,13 @@ internal sealed class CacheViewTextWriter : TextWriter
         {
             if (entry.LiveCachedComponentNode is { } liveCachedComponentNode)
             {
-                // Live components are component nodes, not strings; charge a flat overhead so
-                // live-cached-component-heavy boundaries still count toward the cache size limit.
-                contentSize += LiveCachedComponentSizeEstimate;
-                nodes.Add(liveCachedComponentNode);
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(liveCachedComponentNode, ServerComponentSerializationSettings.JsonSerializationOptions);
+                contentSize += bytes.Length;
+                nodes.Add(new RenderTreeNode { Type = "component", SerializedNode = bytes });
             }
             else
             {
-                contentSize += entry.Markup?.Length ?? 0;
+                contentSize += (long)(entry.Markup?.Length ?? 0) * sizeof(char);
                 nodes.Add(new RenderTreeNode { Type = "markup", Content = entry.Markup });
             }
         }
