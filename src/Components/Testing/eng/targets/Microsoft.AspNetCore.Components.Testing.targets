@@ -42,6 +42,15 @@
 <Project>
 
   <!--
+    Imports the library's namespace in every file of a project that uses implicit usings, as MSTest does for its own
+    namespace. It's in the targets, not the props, so that it sees the ImplicitUsings value that the project sets.
+    Set ComponentsTestingImplicitUsings to false to opt out.
+  -->
+  <ItemGroup Condition="'$(ComponentsTestingImplicitUsings)' != 'false' and ('$(ImplicitUsings)' == 'true' or '$(ImplicitUsings)' == 'enable')">
+    <Using Include="Microsoft.AspNetCore.Components.Testing" />
+  </ItemGroup>
+
+  <!--
     MSBuild task: GenerateE2EManifest (from compiled task assembly).
     When consumed via NuGet, the task DLL is in the tasks/ folder of the package.
     Set _E2ETasksAssembly before importing this file to use a different task location.

@@ -141,7 +141,7 @@ public class StartupHookGeneratorTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices<TestOverrides>(nameof(TestOverrides.FakeWeather));
                     }
                 }
@@ -174,7 +174,7 @@ public class StartupHookGeneratorTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices<TestOverrides>("FakeWeather");
                     }
                 }
@@ -207,7 +207,7 @@ public class StartupHookGeneratorTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices(typeof(TestOverrides), "Configure");
                     }
                 }
@@ -241,7 +241,7 @@ public class StartupHookGeneratorTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices<TestOverrides>(nameof(TestOverrides.FakeWeather));
                         options.ConfigureServices<TestOverrides>(nameof(TestOverrides.LockableWeather));
                     }
@@ -276,7 +276,7 @@ public class StartupHookGeneratorTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices<TestOverrides>("FakeWeather");
                     }
                 }
@@ -311,7 +311,7 @@ public class StartupHookGeneratorTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices<TestOverrides>("FakeWeather");
                     }
                 }
@@ -346,7 +346,7 @@ public class StartupHookGeneratorTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices<TestOverrides>(nameof(TestOverrides.FakeWeather));
                     }
                 }
@@ -379,7 +379,7 @@ public class StartupHookGeneratorTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices<TestOverrides>("FakeWeather");
                     }
                 }
@@ -388,7 +388,7 @@ public class StartupHookGeneratorTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices<TestOverrides>("FakeWeather");
                     }
                 }
@@ -411,7 +411,7 @@ public class StartupHookGeneratorTests
     public void Generator_ResolvesStaticMethodGroups_AndLeavesLambdasToReflection()
     {
         var source = """
-            using Microsoft.AspNetCore.Components.Testing.Infrastructure;
+            using Microsoft.AspNetCore.Components.Testing;
             using Microsoft.Extensions.DependencyInjection;
 
             namespace TestApp;
@@ -445,7 +445,7 @@ public class StartupHookGeneratorTests
     public void Generator_ResolvesTheMethodsOfServiceOverrideAttributes()
     {
         var source = """
-            using Microsoft.AspNetCore.Components.Testing.Playwright;
+            using Microsoft.AspNetCore.Components.Testing;
             using Microsoft.Extensions.DependencyInjection;
 
             [assembly: ServiceOverride(typeof(TestApp.TestOverrides), nameof(TestApp.TestOverrides.UseLogging))]
@@ -479,7 +479,7 @@ public class StartupHookGeneratorTests
     public void Generator_LeavesInaccessibleMethodsToReflection()
     {
         var source = """
-            using Microsoft.AspNetCore.Components.Testing.Infrastructure;
+            using Microsoft.AspNetCore.Components.Testing;
             using Microsoft.Extensions.DependencyInjection;
 
             namespace TestApp;
@@ -538,13 +538,16 @@ public class StartupHookGeneratorTests
             {
                 public interface IServiceCollection { }
             }
-            namespace Microsoft.AspNetCore.Components.Testing.Infrastructure
+            namespace Microsoft.AspNetCore.Components.Testing
             {
                 public class ServerStartOptions
                 {
                     public void ConfigureServices<T>(string methodName) { }
                     public void ConfigureServices(System.Type type, string methodName) { }
                 }
+            }
+            namespace Microsoft.AspNetCore.Components.Testing.Infrastructure
+            {
                 public interface IE2EServiceOverrideResolver
                 {
                     System.Action<Microsoft.Extensions.DependencyInjection.IServiceCollection> TryResolve(

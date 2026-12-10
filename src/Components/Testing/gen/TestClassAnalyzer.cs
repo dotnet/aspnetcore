@@ -16,7 +16,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Generators;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
 {
-    private const string PlaywrightNamespace = "Microsoft.AspNetCore.Components.Testing.Playwright.";
+    private const string TestingNamespace = "Microsoft.AspNetCore.Components.Testing.";
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
         ImmutableArray.Create(
@@ -325,7 +325,7 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
                     : null;
 
         private static INamedTypeSymbol? Get(Compilation compilation, string name)
-            => compilation.GetTypeByMetadataName(PlaywrightNamespace + name);
+            => compilation.GetTypeByMetadataName(TestingNamespace + name);
 
         private static ImmutableArray<INamedTypeSymbol> GetAll(Compilation compilation, params string[] names)
             => names.Select(name => Get(compilation, name)).OfType<INamedTypeSymbol>().ToImmutableArray();

@@ -3,7 +3,7 @@
 
 using System.Text.Json.Nodes;
 using BlazorE2E.Scenarios.Globalization;
-using Microsoft.AspNetCore.Components.Testing.Playwright;
+using Microsoft.AspNetCore.Components.Testing;
 
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 

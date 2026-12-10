@@ -3,8 +3,7 @@
 
 using AIApp.Components;
 using AIApp.E2E.Tests.Fixtures;
-using Microsoft.AspNetCore.Components.Testing.Infrastructure;
-using Microsoft.AspNetCore.Components.Testing.Playwright;
+using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 

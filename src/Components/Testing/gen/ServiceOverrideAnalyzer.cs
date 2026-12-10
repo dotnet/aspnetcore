@@ -42,7 +42,7 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
 
         var semanticModel = context.SemanticModel;
         if (semanticModel.GetSymbolInfo(attribute, context.CancellationToken).Symbol is not IMethodSymbol constructor ||
-            constructor.ContainingType.ToDisplayString() != "Microsoft.AspNetCore.Components.Testing.Playwright.ServiceOverrideAttribute" ||
+            constructor.ContainingType.ToDisplayString() != "Microsoft.AspNetCore.Components.Testing.ServiceOverrideAttribute" ||
             argumentList.Arguments[0].Expression is not TypeOfExpressionSyntax typeOf ||
             semanticModel.GetTypeInfo(typeOf.Type, context.CancellationToken).Type is not { } overrideType ||
             semanticModel.GetConstantValue(argumentList.Arguments[1].Expression, context.CancellationToken).Value is not string methodName)
@@ -81,7 +81,7 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
         // Only analyze ServerStartOptions.ConfigureServices calls
         if (method.Name != "ConfigureServices" ||
             method.ContainingType?.ToDisplayString() !=
-                "Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions")
+                "Microsoft.AspNetCore.Components.Testing.ServerStartOptions")
         {
             return;
         }
@@ -90,7 +90,7 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
         var containingSymbol = semanticModel.GetEnclosingSymbol(
             invocation.SpanStart, context.CancellationToken);
         if (containingSymbol?.ContainingType?.ToDisplayString() ==
-            "Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions")
+            "Microsoft.AspNetCore.Components.Testing.ServerStartOptions")
         {
             return;
         }

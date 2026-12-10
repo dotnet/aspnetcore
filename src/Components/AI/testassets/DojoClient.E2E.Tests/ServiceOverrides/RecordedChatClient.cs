@@ -4,7 +4,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using AGUI.Abstractions;
-using Microsoft.AspNetCore.Components.Testing.Infrastructure;
+using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Extensions.AI;
 
 namespace DojoClient.E2E.Tests.ServiceOverrides;

@@ -5,8 +5,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using BlazorE2E.Scenarios.RouterTest;
 using Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
-using Microsoft.AspNetCore.Components.Testing.Infrastructure;
-using Microsoft.AspNetCore.Components.Testing.Playwright;
+using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 

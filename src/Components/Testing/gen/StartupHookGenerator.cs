@@ -56,7 +56,7 @@ internal class StartupHookGenerator : IIncrementalGenerator
         var attribute = (AttributeSyntax)context.Node;
         var semanticModel = context.SemanticModel;
         if (semanticModel.GetSymbolInfo(attribute, ct).Symbol is not IMethodSymbol constructor ||
-            constructor.ContainingType.ToDisplayString() != "Microsoft.AspNetCore.Components.Testing.Playwright.ServiceOverrideAttribute" ||
+            constructor.ContainingType.ToDisplayString() != "Microsoft.AspNetCore.Components.Testing.ServiceOverrideAttribute" ||
             attribute.ArgumentList!.Arguments[0].Expression is not TypeOfExpressionSyntax typeOf ||
             semanticModel.GetTypeInfo(typeOf.Type, ct).Type is not { } overrideType ||
             semanticModel.GetConstantValue(attribute.ArgumentList.Arguments[1].Expression, ct).Value is not string methodName)
@@ -113,7 +113,7 @@ internal class StartupHookGenerator : IIncrementalGenerator
         // Verify it's ServerStartOptions.ConfigureServices
         if (method.Name != "ConfigureServices" ||
             method.ContainingType?.ToDisplayString() !=
-                "Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions")
+                "Microsoft.AspNetCore.Components.Testing.ServerStartOptions")
         {
             return null;
         }
@@ -122,7 +122,7 @@ internal class StartupHookGenerator : IIncrementalGenerator
         // forwards to the non-generic overload with a non-constant parameter)
         var containingSymbol = semanticModel.GetEnclosingSymbol(invocation.SpanStart, ct);
         if (containingSymbol?.ContainingType?.ToDisplayString() ==
-            "Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions")
+            "Microsoft.AspNetCore.Components.Testing.ServerStartOptions")
         {
             return null;
         }

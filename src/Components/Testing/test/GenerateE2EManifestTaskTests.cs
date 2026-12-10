@@ -3,7 +3,7 @@
 
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using Microsoft.AspNetCore.Components.Testing.Infrastructure;
+using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.AspNetCore.Components.Testing.Tasks;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;

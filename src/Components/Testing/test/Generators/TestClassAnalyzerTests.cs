@@ -79,7 +79,7 @@ public class TestClassAnalyzerTests
     private static async Task<ImmutableArray<Diagnostic>> GetAnalyzerDiagnosticsAsync(string declarations)
     {
         var compilation = StartupHookGeneratorTests.CreateCompilationWithLibrary($$"""
-            using Microsoft.AspNetCore.Components.Testing.Playwright;
+            using Microsoft.AspNetCore.Components.Testing;
             using Microsoft.VisualStudio.TestTools.UnitTesting;
 
             {{declarations}}

@@ -3,7 +3,7 @@
 
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
-using Microsoft.AspNetCore.Components.Testing.Playwright;
+using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 

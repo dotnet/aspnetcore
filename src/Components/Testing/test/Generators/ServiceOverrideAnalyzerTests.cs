@@ -44,7 +44,7 @@ public class ServiceOverrideAnalyzerTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices<TestOverrides>(nameof(TestOverrides.FakeWeather));
                     }
                 }
@@ -70,7 +70,7 @@ public class ServiceOverrideAnalyzerTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices<TestOverrides>("FakeWeather");
                     }
                 }
@@ -96,7 +96,7 @@ public class ServiceOverrideAnalyzerTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices(typeof(TestOverrides), "Configure");
                     }
                 }
@@ -122,7 +122,7 @@ public class ServiceOverrideAnalyzerTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices<TestOverrides>("FakeWeather");
                     }
                 }
@@ -153,7 +153,7 @@ public class ServiceOverrideAnalyzerTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices(typeof(TestOverrides), "Configure");
                     }
                 }
@@ -182,7 +182,7 @@ public class ServiceOverrideAnalyzerTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices<TestOverrides>("FakeWeather");
                     }
                 }
@@ -213,7 +213,7 @@ public class ServiceOverrideAnalyzerTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices<TestOverrides>("FakeWeather");
                     }
                 }
@@ -243,7 +243,7 @@ public class ServiceOverrideAnalyzerTests
                     void Setup()
                     {
                         var method = "FakeWeather";
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices<TestOverrides>(method);
                     }
                 }
@@ -301,7 +301,7 @@ public class ServiceOverrideAnalyzerTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices<TestOverrides>("Configure");
                     }
                 }
@@ -332,7 +332,7 @@ public class ServiceOverrideAnalyzerTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices<TestOverrides>("FakeWeather");
                     }
                 }
@@ -357,7 +357,7 @@ public class ServiceOverrideAnalyzerTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices<TestOverrides>("Missing");
                     }
                 }
@@ -387,7 +387,7 @@ public class ServiceOverrideAnalyzerTests
                 {
                     void Setup()
                     {
-                        var options = new Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions();
+                        var options = new Microsoft.AspNetCore.Components.Testing.ServerStartOptions();
                         options.ConfigureServices<TestOverrides>("FakeWeather");
                     }
                 }
@@ -432,7 +432,7 @@ public class ServiceOverrideAnalyzerTests
     public async Task ChecksTheMethodOfAServiceOverrideAttribute(string methodName, string expectedId)
     {
         var diagnostics = await GetAnalyzerDiagnosticsAsync(StartupHookGeneratorTests.CreateCompilationWithLibrary($$"""
-            using Microsoft.AspNetCore.Components.Testing.Playwright;
+            using Microsoft.AspNetCore.Components.Testing;
             using Microsoft.Extensions.DependencyInjection;
 
             class TestOverrides
@@ -462,7 +462,7 @@ public class ServiceOverrideAnalyzerTests
 
     static Task<Diagnostic[]> GetDelegateDiagnosticsAsync(string configureServices)
         => GetAnalyzerDiagnosticsAsync(StartupHookGeneratorTests.CreateCompilationWithLibrary($$"""
-            using Microsoft.AspNetCore.Components.Testing.Infrastructure;
+            using Microsoft.AspNetCore.Components.Testing;
             using Microsoft.Extensions.DependencyInjection;
 
             static class TestOverrides
