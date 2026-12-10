@@ -538,7 +538,7 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        EnqueueInboundCall(circuitHost, () => circuitHost.EndInvokeJSFromDotNet(asyncHandle, succeeded, arguments));
+        EnqueueInboundCall(circuitHost, () => circuitHost.EndInvokeJSFromDotNet(asyncHandle, succeeded, arguments), survivesReconnect: true);
     }
 
     public async ValueTask ReceiveByteArray(int id, byte[] data)
@@ -549,7 +549,7 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        EnqueueInboundCall(circuitHost, () => circuitHost.ReceiveByteArray(id, data));
+        EnqueueInboundCall(circuitHost, () => circuitHost.ReceiveByteArray(id, data), survivesReconnect: true);
     }
 
     private void EnqueueInboundCall(CircuitHost circuitHost, Func<Task> work, long pendingBytes = 0, bool survivesReconnect = false)

@@ -781,25 +781,25 @@ public class ComponentHubTest
         Mock.Get(newHub.Context).Setup(c => c.ConnectionId).Returns("replacement");
 
         operation.Value = "first interaction";
-        await oldHub.ReceiveByteArray(0, [10]);
+        await oldHub.BeginInvokeDotNetFromJS("1", "Assembly", "Method", 0, "[]");
         try
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
             operation.Value = "superseded interaction";
             if (queuedBeforeReconnect)
             {
-                await oldHub.ReceiveByteArray(1, [20]);
+                await oldHub.BeginInvokeDotNetFromJS("2", "Assembly", "Method", 0, "[]");
             }
 
             client.Transfer(Mock.Of<ISingleClientProxy>(), "replacement");
             if (!queuedBeforeReconnect)
             {
                 // Models an old Long Polling POST reaching the hub after ownership transfer.
-                await oldHub.ReceiveByteArray(1, [20]);
+                await oldHub.BeginInvokeDotNetFromJS("2", "Assembly", "Method", 0, "[]");
             }
 
             operation.Value = "replacement interaction";
-            await newHub.ReceiveByteArray(1, [30]);
+            await newHub.BeginInvokeDotNetFromJS("3", "Assembly", "Method", 0, "[]");
         }
         finally
         {
@@ -816,6 +816,87 @@ public class ComponentHubTest
         });
         await drained.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(new[] { "first interaction", "replacement interaction" }, executionOrder);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AdmittedJSInteropCompletionSurvivesDisconnectAndTransferWhileRejectingRetiredConnection(bool transferConnection)
+    {
+        var oldClient = new Mock<ISingleClientProxy>();
+        var handles = new Dictionary<string, TaskCompletionSource<long>>
+        {
+            ["admittedCall"] = new(TaskCreationOptions.RunContinuationsAsynchronously),
+            ["lateCall"] = new(TaskCreationOptions.RunContinuationsAsynchronously),
+        };
+        oldClient.Setup(c => c.SendCoreAsync("JS.BeginInvokeJS", It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object[], CancellationToken>((_, args, _) =>
+                handles[(string)args[1]].TrySetResult((long)args[0]))
+            .Returns(Task.CompletedTask);
+        var client = new CircuitClientProxy(oldClient.Object, "123");
+        var circuitHost = TestCircuitHost.Create(clientProxy: client);
+        circuitHost.JSRuntime.Initialize(client);
+        await circuitHost.InitializeAsync(
+            new ProtectedPrerenderComponentApplicationStore(Mock.Of<IDataProtectionProvider>()), default, CancellationToken.None);
+        var registry = new TestCircuitHandleRegistry();
+        registry.SetCircuit(new Dictionary<object, object>(), new object(), circuitHost);
+        var (_, oldHub) = InitializeComponentHub(handleRegistry: registry);
+        var (_, newHub) = InitializeComponentHub(handleRegistry: registry);
+        Mock.Get(newHub.Context).Setup(c => c.ConnectionId).Returns("replacement");
+
+        var admittedTask = circuitHost.JSRuntime.InvokeAsync<byte[]>("admittedCall", []).AsTask();
+        var lateTask = circuitHost.JSRuntime.InvokeAsync<byte[]>("lateCall", []).AsTask();
+        var admittedHandle = await handles["admittedCall"].Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var lateHandle = await handles["lateCall"].Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        using var gate = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        circuitHost.EnqueueInboundCall("123", () =>
+        {
+            started.SetResult();
+            gate.Wait();
+            return Task.CompletedTask;
+        });
+
+        var skippedLateDirectEnqueue = false;
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await oldHub.ReceiveByteArray(0, [1, 2, 3, 4]);
+            await oldHub.EndInvokeJSFromDotNet(admittedHandle, succeeded: true, $"[{admittedHandle}, true, {{\"__byte[]\":0}}]");
+
+            if (transferConnection)
+            {
+                client.Transfer(Mock.Of<ISingleClientProxy>(), "replacement");
+            }
+            else
+            {
+                client.SetDisconnected();
+            }
+
+            // New completions or byte arrays from the retired connection must still be rejected.
+            await oldHub.ReceiveByteArray(0, [9, 9]);
+            await oldHub.EndInvokeJSFromDotNet(lateHandle, succeeded: true, $"[{lateHandle}, true, {{\"__byte[]\":0}}]");
+            circuitHost.EnqueueInboundCall("123", () => Task.CompletedTask, survivesReconnect: true, skipped: () => skippedLateDirectEnqueue = true);
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, await admittedTask.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(lateTask.IsCompleted);
+        Assert.True(skippedLateDirectEnqueue);
+        Mock.Get(oldHub.Context).Verify(c => c.Abort(), Times.Exactly(2));
+
+        if (!transferConnection)
+        {
+            client.Transfer(Mock.Of<ISingleClientProxy>(), "replacement");
+        }
+
+        await newHub.ReceiveByteArray(0, [5, 6]);
+        await newHub.EndInvokeJSFromDotNet(lateHandle, succeeded: true, $"[{lateHandle}, true, {{\"__byte[]\":0}}]");
+        Assert.Equal(new byte[] { 5, 6 }, await lateTask.WaitAsync(TimeSpan.FromSeconds(5)));
     }
 
     [Fact]

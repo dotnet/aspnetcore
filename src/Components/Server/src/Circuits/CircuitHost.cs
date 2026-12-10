@@ -679,13 +679,14 @@ internal partial class CircuitHost : IAsyncDisposable
     // Internal for testing.
     // Returns false when the pending-work limits are exceeded; the work is not queued in that case.
     // survivesReconnect keeps admitted work that must not be lost when the client reconnects (root component
-    // batches the browser has already recorded as sent) instead of dropping it when the connection changes.
+    // batches the browser has already recorded as sent, and JS interop completions/byte arrays the browser does not resend)
+    // instead of dropping it when the connection changes.
     // skipped runs when admitted work is dropped without executing.
     internal bool EnqueueInboundCall(string connectionId, Func<Task> work, long pendingBytes = 0, bool survivesReconnect = false, Action? skipped = null)
     {
         lock (_inboundWorkLock)
         {
-            if (_disposed)
+            if (_disposed || !Client.Connected || Client.ConnectionId != connectionId)
             {
                 skipped?.Invoke();
                 return true;
