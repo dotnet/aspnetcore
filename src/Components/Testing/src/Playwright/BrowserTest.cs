@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Globalization;
 using System.Linq;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.Playwright;
@@ -17,7 +18,10 @@ namespace Microsoft.AspNetCore.Components.Testing.Playwright;
 /// <para>
 /// One <see cref="IBrowser"/> is created per test assembly (lazily, on first use) and
 /// shared across every test. Browser type and launch options are configured using
-/// Playwright's environment variables and runsettings support.
+/// Playwright's environment variables and runsettings support: for example,
+/// <c>BROWSER=firefox</c> chooses the browser, and <c>HEADED=1</c> shows its window.
+/// <c>PLAYWRIGHT_SLOWMO</c> sets the delay before each browser operation in milliseconds, for example
+/// <c>PLAYWRIGHT_SLOWMO=500</c>, to follow a test's steps in a visible window.
 /// </para>
 /// <para>
 /// Use <see cref="NewContext"/> to create a per-test <see cref="IBrowserContext"/>; every
@@ -28,6 +32,8 @@ namespace Microsoft.AspNetCore.Components.Testing.Playwright;
 /// </remarks>
 public abstract class BrowserTest : PlaywrightTest
 {
+    private const string SlowMoVariable = "PLAYWRIGHT_SLOWMO";
+
     private static BrowserState? s_browserState;
     private static readonly SemaphoreSlim s_browserInitLock = new(1, 1);
 
@@ -65,8 +71,14 @@ public abstract class BrowserTest : PlaywrightTest
             {
                 PlaywrightSettingsProvider.LoadViaEnvIfNeeded();
                 var browserName = PlaywrightSettingsProvider.BrowserName;
+                var launchOptions = new BrowserTypeLaunchOptions(PlaywrightSettingsProvider.LaunchOptions);
+                if (GetSlowMo() is { } slowMo)
+                {
+                    launchOptions.SlowMo = slowMo;
+                }
+
                 var browser = await pw[browserName]
-                    .LaunchAsync(PlaywrightSettingsProvider.LaunchOptions)
+                    .LaunchAsync(launchOptions)
                     .ConfigureAwait(false);
                 state = new(browser, browserName);
                 s_browserState = state;
@@ -212,6 +224,20 @@ public abstract class BrowserTest : PlaywrightTest
         }
 
         RegisterForDisposal(new BrowserConsoleArtifact(console, ArtifactManager));
+    }
+
+    private static float? GetSlowMo()
+    {
+        var value = Environment.GetEnvironmentVariable(SlowMoVariable);
+        if (string.IsNullOrEmpty(value))
+        {
+            return null;
+        }
+
+        return float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var slowMo) && slowMo >= 0
+            ? slowMo
+            : throw new InvalidOperationException(
+                $"The {SlowMoVariable} environment variable is '{value}'. It must be a delay in milliseconds, such as 500.");
     }
 
     private sealed record BrowserState(IBrowser Browser, string BrowserName);

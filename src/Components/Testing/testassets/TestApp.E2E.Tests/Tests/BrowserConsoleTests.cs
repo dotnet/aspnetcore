@@ -108,6 +108,19 @@ public partial class BrowserConsoleTests : BrowserTest
         await BrowserConsole.AssertNoUnexpectedErrorsAsync();
     }
 
+    // A browser with a visible window requests /favicon.ico for a page that doesn't declare an icon, and the app has
+    // none. A headless browser doesn't, so the test requests it, which logs the same error.
+    [TestMethod]
+    public async Task AssertNoUnexpectedErrorsAsync_ExpectsAFailedFaviconRequest()
+    {
+        var error = await BrowserConsole.RunAndWaitForMessageAsync(
+            () => _page.EvaluateAsync("() => fetch('/favicon.ico')"),
+            "404");
+
+        StringAssert.Contains(error.Location, "/favicon.ico");
+        await BrowserConsole.AssertNoUnexpectedErrorsAsync();
+    }
+
     [TestMethod]
     [AllowErrors("Expected by the attribute")]
     public async Task AllowErrors_ExpectsTheErrorsForTheTest()

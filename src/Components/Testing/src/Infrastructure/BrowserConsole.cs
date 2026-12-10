@@ -42,7 +42,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// await browserConsole.RunAndWaitForMessageAsync(() => page.ClickAsync("#remove-counter"), "Connection disconnected.");
 /// </code>
 /// </example>
-public sealed class BrowserConsole
+public sealed partial class BrowserConsole
 {
     private static readonly TimeSpan s_flushTimeout = TimeSpan.FromSeconds(30);
     private const int MaxMessagesInExceptions = 20;
@@ -319,7 +319,8 @@ public sealed class BrowserConsole
     /// The check covers everything that the pages logged before the call. To check that an operation doesn't log an
     /// error, wait until the operation has finished before you call this method. Errors are expected if the test allows
     /// them (<see cref="AllowErrors(string)"/>, <see cref="Playwright.AllowErrorsAttribute"/>) or waits for them
-    /// (<see cref="WaitForErrorAsync(string, TimeSpan?)"/>).
+    /// (<see cref="WaitForErrorAsync(string, TimeSpan?)"/>). A failed request for <c>/favicon.ico</c> is always
+    /// expected: a browser with a visible window requests it for a page that doesn't declare an icon.
     /// </remarks>
     public async Task AssertNoUnexpectedErrorsAsync()
     {
@@ -486,7 +487,20 @@ public sealed class BrowserConsole
     }
 
     private bool IsAllowed(BrowserConsoleMessage message)
-        => _allowedErrors.Any(allowed => allowed.Predicate(message));
+        => IsFailedFaviconRequest(message) || _allowedErrors.Any(allowed => allowed.Predicate(message));
+
+    // A browser with a visible window requests /favicon.ico for a page that doesn't declare an icon, and logs an error
+    // when the app has none. A headless browser doesn't request it, so the error depends on how the browser runs, not on
+    // the app.
+    private static bool IsFailedFaviconRequest(BrowserConsoleMessage message)
+        => message.Type == "error" &&
+            message.Text.StartsWith("Failed to load resource", StringComparison.Ordinal) &&
+            message.Location is { } location &&
+            Uri.TryCreate(TrailingLineAndColumn().Replace(location, string.Empty), UriKind.Absolute, out var url) &&
+            url.AbsolutePath == "/favicon.ico";
+
+    [GeneratedRegex(@"(:\d+){1,2}$")]
+    private static partial Regex TrailingLineAndColumn();
 
     private string FormatRecentMessages()
     {
