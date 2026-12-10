@@ -2,7 +2,8 @@
 // initializers of the app's libraries and call them before Blazor starts, so what it defines exists before Blazor
 // renders anything, in every host. blazor.web.js calls beforeWebStart, the others call beforeStart.
 
-export function beforeWebStart() {
+export function beforeWebStart(options) {
+  recordCircuitPausing(options);
   defineCustomElements();
   defineJSRootComponentInitializers(window.Blazor);
   markInitializerCallback('initializer-start', 'Before starting');
@@ -20,6 +21,25 @@ export function beforeStart() {
 
 export function afterStarted() {
   markInitializerCallback('initializer-end', 'After started');
+}
+
+// Circuits/AutoPause, on the pages whose URL has the "auto-pause-delay-ms" query parameter: records each call of the
+// circuit's pausing handlers, with the visibility of the page at that time, in window.autoPauseEvents.
+function recordCircuitPausing(options) {
+  if (!new URLSearchParams(location.search).has('auto-pause-delay-ms')) {
+    return;
+  }
+
+  window.autoPauseEvents = [];
+  options.circuit ??= {};
+  options.circuit.circuitHandlers = [
+    ...(options.circuit.circuitHandlers ?? []),
+    {
+      onCircuitPausing: async (signal) => {
+        window.autoPauseEvents.push({ visibility: document.visibilityState, aborted: signal.aborted });
+      },
+    },
+  ];
 }
 
 // JSInitializersTest checks that Blazor calls the app's initializer before and after it starts, on the pages whose URL

@@ -82,6 +82,9 @@ public static class BlazorReadinessExtensions
             selectorRoots: new Map(),
             // Whether an interactive router has asked Blazor to handle the page's navigations.
             isNavigationInterceptionEnabled: false,
+            // The calls of Blazor.resumeCircuit in this document, and how each one ended: 'resumed', 'rejected' (Blazor
+            // didn't resume the circuit), 'failed' (Blazor couldn't reach the server), or null while it runs.
+            resumes: [],
           };
 
           function notify() {
@@ -219,6 +222,24 @@ public static class BlazorReadinessExtensions
                 state.isEnhancedNavigationInProgress = false;
                 notify();
               });
+            });
+
+            // Blazor defines resumeCircuit when it starts a circuit. Its reconnection UI, auto-pause, and apps resume a
+            // paused circuit with it, and its promise resolves to whether the circuit resumed.
+            interceptFunction(blazor, 'resumeCircuit', resumeCircuit => function () {
+              const resume = { result: null };
+              state.resumes.push(resume);
+              notify();
+              return observeSettlement(
+                resumeCircuit.apply(this, arguments),
+                resumed => {
+                  resume.result = resumed === true ? 'resumed' : 'rejected';
+                  notify();
+                },
+                () => {
+                  resume.result = 'failed';
+                  notify();
+                });
             });
 
             const internal = blazor._internal;
@@ -630,6 +651,44 @@ public static class BlazorReadinessExtensions
                   pending: dispatched().filter(event => !event.isHandled).map(event => `.NET hasn't finished handling the '${event.name}' event.`),
                 }));
             },
+
+            startResume: () => ({ timeOrigin: performance.timeOrigin, resumes: state.resumes.length, pageLoadsStarted: countPageLoads() }),
+
+            // Waits until a resume that started in this document since the start has resumed the circuit, and the page
+            // is ready. Blazor's reconnection UI loads the page again when it can't resume the circuit.
+            waitForResume: (start, timeoutMs) => {
+              if (performance.timeOrigin !== start.timeOrigin) {
+                return { status: 'reloaded' };
+              }
+
+              const resumes = () => state.resumes.slice(start.resumes);
+              return waitFor(() => {
+                if (countPageLoads() > start.pageLoadsStarted) {
+                  return { status: 'reloaded' };
+                }
+
+                const unsuccessful = resumes().find(resume => resume.result === 'rejected' || resume.result === 'failed');
+                if (unsuccessful) {
+                  return { status: unsuccessful.result };
+                }
+
+                if (!resumes().some(resume => resume.result === 'resumed')) {
+                  return null;
+                }
+
+                const pending = getPendingWork();
+                return pending === null ? { status: 'untracked' } : pending.length === 0 ? { status: 'resumed' } : null;
+              }, timeoutMs, () => {
+                const result = timedOut();
+                if (resumes().length === 0) {
+                  result.pending.unshift('Blazor hasn\'t started to resume the circuit.');
+                } else if (!resumes().some(resume => resume.result === 'resumed')) {
+                  result.pending.unshift('Blazor is resuming the circuit.');
+                }
+
+                return result;
+              });
+            },
           };
         })())
         """;
@@ -861,6 +920,79 @@ public static class BlazorReadinessExtensions
                 result,
                 $"Blazor didn't finish handling the events that the action dispatched within {FormatTimeout(actualTimeout)}.").ConfigureAwait(false),
         };
+    }
+
+    /// <summary>
+    /// Runs <paramref name="action"/>, and waits until Blazor has resumed the page's paused circuit and the page is ready
+    /// for interaction again (see <see cref="WaitForBlazorReadyAsync(IPage, TimeSpan?)"/>).
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Use it for an action that makes Blazor resume the circuit, such as clicking the resume button of the reconnection
+    /// UI, or showing a page that auto-pause paused. To resume the circuit from the test, use
+    /// <see cref="BlazorCircuitExtensions.ResumeCircuitAsync(IPage, TimeSpan?)"/>.
+    /// </para>
+    /// <para>
+    /// The method observes <c>Blazor.resumeCircuit()</c>, through which Blazor's reconnection UI, auto-pause, and apps
+    /// resume a circuit. It fails as soon as Blazor reports that it didn't resume the circuit, or the page starts to load
+    /// again, which the reconnection UI does then. Checks of the page can't tell those from a resumed circuit, because
+    /// the reconnection UI disappears and the components render again either way.
+    /// </para>
+    /// <para>
+    /// The server starts a new circuit from the state that it persisted when the circuit paused, and the components
+    /// render in it after the method returns, so assert on what they render.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// await Page.RunAndWaitForCircuitResumeAsync(() => Page.GetReconnectionUI().GetByRole(AriaRole.Button, new() { Name = "Resume" }).ClickAsync());
+    /// await Expect(Page.GetByText("Current count: 1")).ToBeVisibleAsync();
+    /// </code>
+    /// </example>
+    /// <param name="page">A page whose circuit has paused.</param>
+    /// <param name="action">The action that makes Blazor resume the circuit.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 15 seconds.</param>
+    /// <exception cref="TimeoutException">
+    /// Blazor didn't resume the circuit in time, or the page wasn't ready. The message lists what Blazor still had to do.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">Blazor didn't resume the circuit, or the page loaded again.</exception>
+    public static async Task RunAndWaitForCircuitResumeAsync(this IPage page, Func<Task> action, TimeSpan? timeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(action);
+
+        await InstallAsync(page.Context).ConfigureAwait(false);
+        var actualTimeout = timeout ?? WaitTimeouts.Default;
+        var start = await page.EvaluateAsync<string>($"() => JSON.stringify({HelperScript}.startResume())").ConfigureAwait(false);
+        await action().ConfigureAwait(false);
+
+        var result = await EvaluateUntilDoneAsync(
+            remaining => page.EvaluateAsync<JsonElement>(
+                $"({{ start, timeoutMs }}) => {HelperScript}.waitForResume(JSON.parse(start), timeoutMs)",
+                new { start, timeoutMs = ToMilliseconds(remaining) }),
+            actualTimeout).ConfigureAwait(false);
+
+        switch (GetStatus(result))
+        {
+            case "resumed":
+                return;
+            case "rejected":
+                throw new InvalidOperationException(
+                    "Blazor didn't resume the circuit: Blazor.resumeCircuit() returned false. The circuit isn't paused, or the server " +
+                    "doesn't have its state, for example because it hasn't finished persisting the state after the pause.");
+            case "failed":
+                throw new InvalidOperationException(
+                    "Blazor didn't resume the circuit: Blazor.resumeCircuit() failed, for example because the page couldn't reach the server.");
+            case "reloaded":
+                throw new InvalidOperationException(
+                    "The page loaded again instead of resuming the circuit. Blazor's reconnection UI loads the page again when it " +
+                    "can't resume the circuit.");
+            default:
+                throw await CreateExceptionAsync(
+                    page,
+                    result,
+                    $"Blazor didn't resume the circuit within {FormatTimeout(actualTimeout)}.").ConfigureAwait(false);
+        }
     }
 
     /// <summary>

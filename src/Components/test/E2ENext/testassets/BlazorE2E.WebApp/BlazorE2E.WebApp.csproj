@@ -12,6 +12,7 @@
   <ItemGroup>
     <!-- Not in the shared framework. -->
     <ProjectReference Include="$(RepoRoot)src\Components\WebAssembly\Server\src\Microsoft.AspNetCore.Components.WebAssembly.Server.csproj" />
+    <ProjectReference Include="$(RepoRoot)src\Components\Server.AutoPause\src\Microsoft.AspNetCore.Components.Server.AutoPause.csproj" />
     <ProjectReference Include="..\BlazorE2E.Scenarios\BlazorE2E.Scenarios.csproj" />
     <ProjectReference Include="..\BlazorE2E.WebApp.Client\BlazorE2E.WebApp.Client.csproj" />
   </ItemGroup>

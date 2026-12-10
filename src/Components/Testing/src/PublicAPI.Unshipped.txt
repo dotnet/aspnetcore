@@ -201,8 +201,13 @@ Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLog.RunAndWaitForEn
 Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLog.RunAndWaitForErrorAsync(System.Func<System.Threading.Tasks.Task!>! action, string! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogEntry!>!
 Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLog.RunAndWaitForEventAsync(System.Func<System.Threading.Tasks.Task!>! action, string! eventName, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLogEntry!>!
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorReadinessExtensions.RunAndWaitForBlazorEventsAsync(this Microsoft.Playwright.IPage! page, System.Func<System.Threading.Tasks.Task!>! action, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string!>!>!
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorReadinessExtensions.RunAndWaitForCircuitResumeAsync(this Microsoft.Playwright.IPage! page, System.Func<System.Threading.Tasks.Task!>! action, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ResourceLock.WaitForRequestAsync() -> System.Threading.Tasks.Task!
 Microsoft.AspNetCore.Components.Testing.Infrastructure.ResourceLock.WaitForRequestAsync(System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
 Microsoft.AspNetCore.Components.Testing.Infrastructure.FormFieldExtensions
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.FormFieldExtensions.ChangeValueAsync(this Microsoft.Playwright.ILocator! field, string! value) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorReadinessExtensions.WaitForInteractiveRouterAsync(this Microsoft.Playwright.IPage! page, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorCircuitExtensions.PauseCircuitAsync(this Microsoft.Playwright.IPage! page, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<bool>!
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorCircuitExtensions.ResumeCircuitAsync(this Microsoft.Playwright.IPage! page, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<bool>!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.PageVisibilityExtensions
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.PageVisibilityExtensions.SetVisibilityAsync(this Microsoft.Playwright.IPage! page, bool hidden) -> System.Threading.Tasks.Task!

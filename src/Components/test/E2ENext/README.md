@@ -114,6 +114,12 @@ Blazor ignores the events of a prerendered element until its interactive rendere
 
 When a wait times out, its message lists what Blazor still had to do, and the last errors in the browser console.
 
+### Circuits and page visibility
+
+- To pause the circuit from the client, use `Page.PauseCircuitAsync()` rather than a script or a button that calls `Blazor.pauseCircuit()`. It returns when the pause has finished in the page; `Page.ResumeCircuitAsync()` resumes it and waits until the page is ready.
+- The server persists a paused circuit's state after the page's pause has finished, and a resume fails until it has. To resume, wait for the circuit's `DisposeStarted` event as well (`ServerLog.RunAndWaitForEventAsync(..., "DisposeStarted")`, with `[ServerLogLevel("Microsoft.AspNetCore.Components.Server.Circuits.CircuitHost", LogLevel.Debug)]`). `CircuitResumeExtensions` has the scenarios' pause and resume steps, including pauses that a button, the server, or auto-pause starts.
+- To hide or show the page, as when the user switches tabs, use `Page.SetVisibilityAsync(hidden: true)`. To check that a timer that a visibility change starts does nothing, control the page's time with Playwright's clock (`Page.Clock`) instead of waiting: pause it, change the visibility, and run it past the timer's delay.
+
 ## Build
 
 From the repository root, after the initial setup in `src/Components/AGENTS.md`:
