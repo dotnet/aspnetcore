@@ -1,0 +1,13 @@
+@page "/navigation-interception"
+@rendermode InteractiveServer
+@inject INavigationInterception Interception
+
+<PageTitle>Navigation Interception</PageTitle>
+
+<h1>Navigation Interception</h1>
+
+<p>The app's router is static. The button asks Blazor to handle the page's navigations, as an interactive router does after its first render.</p>
+
+<button @onclick="Interception.EnableNavigationInterceptionAsync">Handle navigations</button>
+
+<p><a href="navigation-interception?next">Next</a></p>

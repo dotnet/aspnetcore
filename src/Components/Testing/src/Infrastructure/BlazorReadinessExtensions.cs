@@ -80,6 +80,8 @@ public static class BlazorReadinessExtensions
             // The root components that Blazor attached to the elements that selectors find (standalone WebAssembly and
             // WebView), and whether Blazor has applied a render batch since, which renders them.
             selectorRoots: new Map(),
+            // Whether an interactive router has asked Blazor to handle the page's navigations.
+            isNavigationInterceptionEnabled: false,
           };
 
           function notify() {
@@ -228,6 +230,17 @@ public static class BlazorReadinessExtensions
                 addSelectorRoot(`${rendererId}:${componentId}`, selector));
               observeCalls(internal, 'renderBatch', markSelectorRootsRendered);
               observeCalls(internal, 'renderBatchOutOfProcess', markSelectorRootsRendered);
+
+              // An interactive router asks Blazor to handle the page's navigations after its first render, through JS
+              // interop.
+              observeProperty(internal, 'navigationManager', navigationManager => {
+                if (navigationManager && typeof navigationManager === 'object') {
+                  observeCalls(navigationManager, 'enableNavigationInterception', () => {
+                    state.isNavigationInterceptionEnabled = true;
+                    notify();
+                  });
+                }
+              });
             }
 
             notify();
@@ -553,6 +566,12 @@ public static class BlazorReadinessExtensions
               }
             }, timeoutMs, () => ({ status: 'timeout', pending: ['Blazor hasn\'t started.'] })),
 
+            // A WebView app handles navigations from its start, before it attaches its root components.
+            waitUntilInteractiveRouter: timeoutMs => waitFor(() => {
+              const isEnabled = getHost() === 'webview' ? state.selectorRoots.size > 0 : state.isNavigationInterceptionEnabled;
+              return isEnabled ? { status: 'ready' } : isTrackingFromStart ? null : { status: 'untracked' };
+            }, timeoutMs, () => ({ status: 'timeout', pending: ['No interactive router handles the page\'s navigations.'] })),
+
             waitUntilInteractive: (element, timeoutMs) => waitFor(
               () => !element.isConnected ? { status: 'detached' } : isInteractive(element) ? { status: 'interactive' } : null,
               timeoutMs,
@@ -842,6 +861,55 @@ public static class BlazorReadinessExtensions
                 result,
                 $"Blazor didn't finish handling the events that the action dispatched within {FormatTimeout(actualTimeout)}.").ConfigureAwait(false),
         };
+    }
+
+    /// <summary>
+    /// Waits until an interactive router handles the navigations of the page that <paramref name="page"/> shows.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// An interactive router asks Blazor to handle the page's link clicks and programmatic navigations after its first
+    /// render, so possibly after <see cref="WaitForBlazorReadyAsync(IPage, TimeSpan?)"/> returns. Until then, a link
+    /// that the router would handle starts an enhanced navigation in a Blazor Web App, or loads the page in full in the
+    /// other apps. Call this method on a page with an interactive router, once it's ready, before a navigation that the
+    /// router should handle. A WebView app handles navigations from its start.
+    /// </para>
+    /// <para>
+    /// The method only observes Blazor: it doesn't make Blazor handle navigations itself.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// await page.GotoAndWaitForBlazorReadyAsync("/products");
+    /// await page.WaitForInteractiveRouterAsync();
+    /// var navigation = await page.RunAndWaitForBlazorNavigationAsync(() => page.GetByRole(AriaRole.Link, new() { Name = "Home" }).ClickAsync());
+    /// Assert.AreEqual(BlazorNavigationKind.SameDocument, navigation.Kind);
+    /// </code>
+    /// </example>
+    /// <param name="page">The page.</param>
+    /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
+    /// <exception cref="TimeoutException">
+    /// No interactive router handles the page's navigations in time, for example because the page has none.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// Blazor started in the page before the methods could observe it.
+    /// </exception>
+    public static async Task WaitForInteractiveRouterAsync(this IPage page, TimeSpan? timeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+
+        await InstallAsync(page.Context).ConfigureAwait(false);
+        var actualTimeout = timeout ?? WaitTimeouts.Default;
+        var result = await EvaluateUntilDoneAsync(
+            remaining => page.EvaluateAsync<JsonElement>(
+                $"timeoutMs => {HelperScript}.waitUntilInteractiveRouter(timeoutMs)",
+                ToMilliseconds(remaining)),
+            actualTimeout).ConfigureAwait(false);
+
+        if (GetStatus(result) != "ready")
+        {
+            throw await CreateExceptionAsync(page, result, $"No interactive router handled the page's navigations within {FormatTimeout(actualTimeout)}.").ConfigureAwait(false);
+        }
     }
 
     /// <summary>

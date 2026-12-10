@@ -166,6 +166,21 @@ public partial class ReadinessTests : BrowserTest
     }
 
     [TestMethod]
+    public async Task WaitForInteractiveRouterAsync_WaitsUntilBlazorHandlesThePagesNavigations()
+    {
+        await _page.GotoAndWaitForBlazorReadyAsync($"{_server.TestUrl}/navigation-interception");
+        await Assert.ThrowsExactlyAsync<TimeoutException>(() => _page.WaitForInteractiveRouterAsync(NotReadyTimeout));
+
+        await _page.RunAndWaitForBlazorEventsAsync(
+            () => _page.GetByRole(AriaRole.Button, new() { Name = "Handle navigations" }).ClickAsync());
+        await _page.WaitForInteractiveRouterAsync();
+
+        var navigation = await _page.RunAndWaitForBlazorNavigationAsync(
+            () => _page.GetByRole(AriaRole.Link, new() { Name = "Next" }).ClickAsync());
+        Assert.AreEqual(BlazorNavigationKind.SameDocument, navigation.Kind);
+    }
+
+    [TestMethod]
     public async Task RunAndWaitForBlazorEventsAsync_LeavesAFailedDispatchUncaught()
     {
         await _page.GotoAndWaitForBlazorReadyAsync($"{_server.TestUrl}/server-counter");

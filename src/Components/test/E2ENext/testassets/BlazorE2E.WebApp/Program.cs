@@ -71,6 +71,8 @@ if (renderMode.UsesServer && renderMode.UsesWebAssembly)
 
 var app = builder.Build();
 
+// Like the Blazor Web App template: requests that no endpoint handles render the router's NotFoundPage.
+app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapAppOptionsEndpoints();

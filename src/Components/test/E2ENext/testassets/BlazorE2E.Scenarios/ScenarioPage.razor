@@ -1,16 +1,24 @@
-@* Renders a routed scenario page. It is the page's interactive root with per-page interactivity. *@
+@* Renders a routed scenario page with its route values, inside the page's layout if it declares one. It is the page's
+   interactive root with per-page interactivity. *@
 
 @* Tests wait on this marker to know which renderer produced the page and whether it is interactive yet. *@
 <div id="e2e-renderer" data-renderer="@RendererInfo.Name" data-interactive="@(RendererInfo.IsInteractive ? "true" : "false")"></div>
 
-<DynamicComponent Type="pageType" />
+<RouteView RouteData="routeData" />
 
 @code {
-    private Type pageType;
+    private static readonly IReadOnlyDictionary<string, object> NoRouteValues = new Dictionary<string, object>();
+
+    private RouteData routeData;
 
     // The type name, rather than the Type, so the parameter can cross a render mode boundary.
     [Parameter, EditorRequired] public string PageType { get; set; }
 
+    // The router passes each route value as a parameter of its own, so each keeps its type when it crosses a render mode
+    // boundary: the framework serializes a root component's parameters with their types. A page without route values
+    // sets it to null.
+    [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object> RouteValues { get; set; }
+
     protected override void OnParametersSet()
-        => pageType = Type.GetType(PageType, throwOnError: true);
+        => routeData = new RouteData(Type.GetType(PageType, throwOnError: true), RouteValues ?? NoRouteValues);
 }

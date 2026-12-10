@@ -1,14 +1,50 @@
-<Router AppAssembly="typeof(Routes).Assembly">
+@using BlazorE2E.Scenarios.RouterTest
+@implements IDisposable
+@inject OnNavigateScenario OnNavigateScenario
+
+@* The router renders each page through ScenarioPage, with the page's route values, so that the page can become
+   interactive individually. FocusOnNavigate focuses the element of a page that asks for it with data-focus-on-navigate. *@
+<Router AppAssembly="typeof(Routes).Assembly" NotFoundPage="typeof(NotFound)" OnNavigateAsync="OnNavigateAsync" Navigating="Navigating">
     <Found Context="routeData">
         <LayoutView Layout="typeof(ScenarioLayout)">
-            <ScenarioPage PageType="@routeData.PageType.AssemblyQualifiedName" @rendermode="PageRenderMode" />
+            <ScenarioPage PageType="@routeData.PageType.AssemblyQualifiedName" @attributes="routeData.RouteValues" @rendermode="PageRenderMode" />
         </LayoutView>
+        <FocusOnNavigate RouteData="routeData" Selector="[data-focus-on-navigate]" />
     </Found>
 </Router>
 
+<OnNavigateStatus Rerender="@(() => rerenderCount++)" RerenderCount="rerenderCount" />
+
 @code {
+    private int rerenderCount;
+
     /// <summary>
     /// The render mode of each page when the host renders the router statically with per-page interactivity.
     /// </summary>
     [Parameter] public IComponentRenderMode PageRenderMode { get; set; }
+
+    // OnNavigateAsync and Navigating only apply in the RouterTest/OnNavigateCases scenario, which enables them. The
+    // handler's EventCallback renders this component again when the router calls it, like an app's OnNavigateAsync
+    // method, so the router shows Navigating until the handler completes, and then renders the page again. Elsewhere the
+    // router has neither: with a Navigating fragment, the router renders it during every navigation, even without a
+    // handler, which replaces the page's components.
+    private EventCallback<NavigationContext> OnNavigateAsync => OnNavigateScenario.IsEnabled
+        ? EventCallback.Factory.Create<NavigationContext>(this, OnNavigateScenario.OnNavigateAsync)
+        : default;
+
+    private RenderFragment Navigating => OnNavigateScenario.IsEnabled ? LoadingBanner : null;
+
+    private static readonly RenderFragment LoadingBanner =
+        @<div id="loading-banner">
+            <p>Loading the requested page...</p>
+        </div>;
+
+    protected override void OnInitialized()
+        => OnNavigateScenario.Enabled += OnNavigateScenarioEnabled;
+
+    public void Dispose()
+        => OnNavigateScenario.Enabled -= OnNavigateScenarioEnabled;
+
+    private void OnNavigateScenarioEnabled()
+        => _ = InvokeAsync(StateHasChanged);
 }

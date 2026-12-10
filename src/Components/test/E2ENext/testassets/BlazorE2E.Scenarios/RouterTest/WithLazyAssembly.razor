@@ -1,0 +1,15 @@
+@page "/router-test/WithLazyAssembly"
+@layout RouterTestLayout
+
+@* The Selenium suite's page uses an assembly that the router's OnNavigateAsync loads lazily, which
+   WebAssemblyLazyLoadTest tests. RoutingTest only needs a page without #test-info, and the route for OnNavigateCases. *@
+<p>Just a webpage that uses a lazy-loaded dependency.</p>
+
+<button @onclick="UsePackage" id="use-package-button">Click Me</button>
+
+@code
+{
+    private void UsePackage()
+    {
+    }
+}

@@ -1,0 +1,7 @@
+@page "/focus-on-navigate/interactive"
+@layout FocusOnNavigateLayout
+@attribute [ExcludeFromInteractiveRouting]
+
+@* The Selenium suite's page was interactive with the Server render mode. Here the static page renders the element in an
+   interactive Server component, which the mixed render mode scenarios can do. *@
+<InteractivePrerenderTarget @rendermode="RenderMode.InteractiveServer" />

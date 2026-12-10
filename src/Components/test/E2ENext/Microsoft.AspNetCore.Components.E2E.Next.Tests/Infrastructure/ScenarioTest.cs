@@ -28,7 +28,8 @@ public abstract partial class ScenarioTest : PageTest<BlazorE2E.WebApp.AppRender
 
     /// <summary>
     /// Navigates to a scenario and waits until the page is ready for interaction (see
-    /// <see cref="BlazorReadinessExtensions.WaitForBlazorReadyAsync(IPage, TimeSpan?)"/>).
+    /// <see cref="BlazorReadinessExtensions.WaitForBlazorReadyAsync(IPage, TimeSpan?)"/>), and until an interactive router
+    /// handles navigations.
     /// </summary>
     /// <param name="relativeUrl">The scenario URL, relative to the app's base URL.</param>
     /// <param name="assertServerRenderedOutput">
@@ -48,6 +49,16 @@ public abstract partial class ScenarioTest : PageTest<BlazorE2E.WebApp.AppRender
         }
 
         await Page.WaitForBlazorReadyAsync();
+
+        // An interactive router handles navigations after its first render, so possibly after the page is ready. With global
+        // interactivity, the router is interactive unless the page is excluded from interactive routing, which renders it
+        // statically.
+        if (TestRoot.Configuration.IsInteractive &&
+            TestRoot.Configuration.Interactivity is InteractivityLocation.Global &&
+            await Page.Locator("#e2e-renderer[data-interactive='false']").CountAsync() == 0)
+        {
+            await Page.WaitForInteractiveRouterAsync();
+        }
     }
 
     /// <summary>
