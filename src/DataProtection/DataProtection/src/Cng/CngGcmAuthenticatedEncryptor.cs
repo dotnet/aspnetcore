@@ -155,7 +155,7 @@ internal sealed unsafe class CngGcmAuthenticatedEncryptor : IOptimizedAuthentica
         additionalAuthenticatedData.Validate();
 
         var outputSize = ciphertext.Count - (int)(KEY_MODIFIER_SIZE_IN_BYTES + NONCE_SIZE_IN_BYTES + TAG_SIZE_IN_BYTES);
-        if (outputSize <= 0)
+        if (outputSize < 0)
         {
             throw Error.CryptCommon_PayloadInvalid();
         }
@@ -181,7 +181,7 @@ internal sealed unsafe class CngGcmAuthenticatedEncryptor : IOptimizedAuthentica
             }
         }
 #else
-        var pooledArrayBuffer = new PooledArrayBufferWriter<byte>(outputSize);
+        var pooledArrayBuffer = new PooledArrayBufferWriter<byte>(Math.Max(1, outputSize));
         try
         {
             Decrypt(ciphertext, additionalAuthenticatedData, ref pooledArrayBuffer);
