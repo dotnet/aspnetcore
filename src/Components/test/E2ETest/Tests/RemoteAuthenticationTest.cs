@@ -21,6 +21,11 @@ public class RemoteAuthenticationTest :
     {
     }
 
+    public override Task InitializeAsync()
+    {
+        return base.InitializeAsync(Guid.NewGuid().ToString());
+    }
+
     [Fact]
     public void ConcurrentMsalInitialization_UsesSingleInitializedClient()
     {
