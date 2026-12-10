@@ -794,6 +794,26 @@ public class DotNetDispatcherTest
         Assert.IsType(expectedExceptionType, jsRuntime.LastCompletionResult.Exception);
     }
 
+    [Theory]
+    [InlineData(nameof(CompletedClass.CompletedTaskMethod))]
+    [InlineData(nameof(CompletedClass.CompletedValueTaskMethod))]
+    public void BeginInvoke_RespondsSynchronouslyWhenTaskAlreadyCompleted(string methodIdentifier)
+    {
+        var jsRuntime = new TestJSRuntime();
+
+        var callId = "123";
+        var resultTask = jsRuntime.NextInvocationTask;
+        DotNetDispatcher.BeginInvokeDotNet(
+            jsRuntime,
+            new DotNetInvocationInfo(thisAssemblyName, methodIdentifier, default, callId),
+            default);
+
+        Assert.True(resultTask.IsCompleted);
+        Assert.Equal(callId, jsRuntime.LastCompletionCallId);
+        Assert.True(jsRuntime.LastCompletionResult.Success);
+        Assert.Equal("\"done\"", jsRuntime.LastCompletionResult.ResultJson);
+    }
+
     [Fact]
     public async Task BeginInvoke_ThrowsWithInvalidArgsJson_WithCallId()
     {
@@ -1107,6 +1127,15 @@ public class DotNetDispatcherTest
 
         [JSInvokable]
         public static Task CanceledMethod() => Task.FromCanceled(new CancellationToken(canceled: true));
+    }
+
+    public class CompletedClass
+    {
+        [JSInvokable]
+        public static Task<string> CompletedTaskMethod() => Task.FromResult("done");
+
+        [JSInvokable]
+        public static ValueTask<string> CompletedValueTaskMethod() => ValueTask.FromResult("done");
     }
 
     public class GenericType<TValue>

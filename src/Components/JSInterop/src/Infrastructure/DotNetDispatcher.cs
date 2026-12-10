@@ -117,12 +117,11 @@ public static class DotNetDispatcher
         {
             // Returned a task - we need to continue that task and then report an exception
             // or return the value.
-            task.ContinueWith(t => EndInvokeDotNetAfterTask(t, jsRuntime, invocationInfo, returnType == typeof(Task)), TaskScheduler.Current);
-
+            EndInvokeDotNetWhenCompleted(task, jsRuntime, invocationInfo, returnType == typeof(Task));
         }
         else if (syncResult is ValueTask valueTaskResult)
         {
-            valueTaskResult.AsTask().ContinueWith(t => EndInvokeDotNetAfterTask(t, jsRuntime, invocationInfo, returnType == typeof(ValueTask)), TaskScheduler.Current);
+            EndInvokeDotNetWhenCompleted(valueTaskResult.AsTask(), jsRuntime, invocationInfo, returnType == typeof(ValueTask));
         }
         else if (syncResult?.GetType() is { IsGenericType: true } syncResultType
             && syncResultType.GetGenericTypeDefinition() == typeof(ValueTask<>))
@@ -130,7 +129,7 @@ public static class DotNetDispatcher
             // It's a ValueTask<T>. We'll coerce it to a Task so that we can attach a continuation.
             var innerTask = GetTaskByType(syncResultType, syncResult);
 
-            innerTask!.ContinueWith(t => EndInvokeDotNetAfterTask(t, jsRuntime, invocationInfo, isNonGenericTask: false), TaskScheduler.Current);
+            EndInvokeDotNetWhenCompleted(innerTask!, jsRuntime, invocationInfo, isNonGenericTask: false);
         }
         else
         {
@@ -138,6 +137,19 @@ public static class DotNetDispatcher
             var dispatchResult = new DotNetInvocationResult(syncResultJson);
             jsRuntime.EndInvokeDotNet(invocationInfo, dispatchResult);
         }
+    }
+
+    private static void EndInvokeDotNetWhenCompleted(Task task, JSRuntime jsRuntime, DotNetInvocationInfo invocationInfo, bool isNonGenericTask)
+    {
+        if (task.IsCompleted)
+        {
+            // Respond synchronously, like for a non-Task result. A continuation would cost a thread pool
+            // work item, which single-threaded WebAssembly dispatches on a later browser macrotask.
+            EndInvokeDotNetAfterTask(task, jsRuntime, invocationInfo, isNonGenericTask);
+            return;
+        }
+
+        task.ContinueWith(t => EndInvokeDotNetAfterTask(t, jsRuntime, invocationInfo, isNonGenericTask), TaskScheduler.Current);
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "We expect application code is configured to ensure return types of JSInvokable methods are retained.")]
