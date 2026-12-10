@@ -517,8 +517,10 @@ app.Run();
 
 public static class Handlers
 {
+#pragma warning disable CS8601
     public static readonly Func<Payload, string> A = B;
     public static readonly Func<Payload, string> B = A;
+#pragma warning restore CS8601
 }
 
 public class Payload
