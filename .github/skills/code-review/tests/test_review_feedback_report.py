@@ -313,5 +313,63 @@ class CollectTests(unittest.TestCase):
         self.assertEqual((summary["hosted"]["needs_follow_up"], summary["ccr"]["needs_follow_up"]), (1, 0))
         self.assertIn("merged 6.0h after the finding; approved before the finding; /review by trigger", report.follow_up_note(by_id[1]))
 
+    def test_area_and_file_kind(self):
+        cases = {
+            "src/Components/Components/src/BindConverter.cs": ("Components", "prod"),
+            "src/Components/Web.JS/src/Boot.Web.ts": ("Components", "js_ts"),
+            "src/Mvc/Mvc.Core/test/Formatters/FooTest.cs": ("Mvc", "test"),
+            ".github/workflows/pull-request-review.md": (".github/workflows", "build_ci"),
+            ".github/workflows/tests/preflight.test.mjs": (".github/workflows", "test"),
+            ".github/copilot-instructions.md": (".github", "build_ci"),
+            "eng/skill-evals/outcomes.mjs": ("eng/skill-evals", "build_ci"),
+            "docs/BuildFromSource.md": ("docs", "docs"),
+            "global.json": ("root", "build_ci"),
+            None: ("unknown", "unknown"),
+        }
+        for path, expected in cases.items():
+            self.assertEqual((report.path_area(path), report.path_file_kind(path)), expected, str(path))
+
+    def test_repeated_failure_tagging_and_distinct_prs(self):
+        actions = {"login": report.HOSTED_LOGIN, "type": "Bot"}
+        rows = [
+            comment(1, actions, "**P2 — a**", review=10, pr=101, path="src/Components/src/A.cs"),
+            comment(10, HUMAN, "This is intentional.", reply_to=1, pr=101),
+            comment(2, actions, "**[DISCARDED] b**", review=10, pr=101, path="src/Components/src/B.cs"),
+            comment(3, actions, "**P2 — c**", review=11, pr=102, path="src/Components/test/ATest.cs"),
+            comment(30, HUMAN, "False positive.", reply_to=3, pr=102),
+            comment(4, actions, "**P2 — d**", review=12, pr=103, path="src/Components/src/C.cs"),
+            comment(40, HUMAN, "Fixed.", reply_to=4, pr=103),
+        ]
+        findings = self.run_collect(rows)
+        self.assertEqual([f["id"] for f in report.needs_failure_tags(findings)], [1, 2, 3])
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = Path(tmp) / "failure-tags.csv"
+            csv_path.write_text(
+                "comment_id,failure_mode,claim_type,owner,note\n"
+                "1,missed-caller-check,behavior,repo_guidance,didn't read caller\n"
+                "2,missed-caller-check,behavior,repo_guidance,same PR as #1\n"
+                "3,Missed-Caller-Check,test,reviewer_product,different PR\n",
+                encoding="utf-8",
+            )
+            report.apply_failure_tags(findings, report.load_failure_tags(csv_path))
+            bad_path = Path(tmp) / "bad.csv"
+            bad_path.write_text("comment_id,failure_mode,claim_type,owner,note\n1,x,y,bogus,\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                report.load_failure_tags(bad_path)
+        self.assertEqual(report.needs_failure_tags(findings), [])
+        summary = report.summarize(findings)
+        failures = summary["hosted"]["failures"]
+        self.assertEqual((failures["total"], failures["wrong"], failures["discarded_by_reviewer"], failures["prs"]), (3, 2, 1, 2))
+        self.assertEqual(failures["by_area"]["Components"],
+                         {"findings": 4, "failures": 3, "failure_prs": 2, "wrong": 2, "discarded": 1})
+        self.assertEqual(failures["by_file_kind"]["prod"], {"findings": 3, "failures": 2, "failure_prs": 1})
+        self.assertEqual(failures["by_file_kind"]["test"], {"findings": 1, "failures": 1, "failure_prs": 1})
+        self.assertEqual(failures["by_failure_mode"]["missed-caller-check"],
+                         {"count": 3, "prs": 2, "owners": {"repo_guidance": 2, "reviewer_product": 1}})
+        self.assertEqual(failures["repeated_modes"], ["missed-caller-check"])
+        md = report.render_markdown({"repo": "o/r", "since": "s", "until": "u", "collected_at": "c"}, summary, findings)
+        self.assertIn("## Repeated failures", md)
+        self.assertIn("`missed-caller-check` | hosted | 3 | 2 | yes | repo_guidance (2), reviewer_product (1)", md)
+
 
 if __name__ == "__main__":    unittest.main()

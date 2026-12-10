@@ -40,8 +40,14 @@ Phrase lists miss many declines. Use --labels to supply hand labels (CSV: commen
 override phrase labels; each run writes needs-labels.csv with the findings people (or their agents) replied
 to without a matching phrase, and findings with conflicting signals, so they can be labeled once and reused.
 
+Each finding also records its repository area and file kind (prod, test, js_ts, build_ci, docs, other) from
+its path so repeated failures (findings labeled wrong or discarded by the reviewer) can be grouped by area,
+file kind, and distinct PRs. Use --failure-tags to supply an append-only CSV
+(comment_id,failure_mode,claim_type,owner,note) tagging why failures happened and whether the fix belongs in
+repo_guidance, reviewer_product, or unclear; each run writes needs-failure-tags.csv for untagged failures.
+
 Usage:
-  python review_feedback_report.py --since 2026-11-01T00:00:00Z --until 2026-12-01T00:00:00Z [--labels labels.csv]
+  python review_feedback_report.py --since 2026-11-01T00:00:00Z --until 2026-12-01T00:00:00Z [--labels labels.csv] [--failure-tags failure-tags.csv]
 """
 
 from __future__ import annotations
@@ -79,6 +85,15 @@ SEVERITY_INLINE_TAG = re.compile(r"[(,\u2014\u2013\u00b7]\s*`?(P[0-3])`?\s*[,)\u
 # Older findings put the tag in the body instead: "`path:line` · **P3**", "Severity: **P3**", or "**Severity:** P2".
 SEVERITY_BODY_TAG = re.compile(r"(?:\bSeverity\W{0,6}|[\u00b7\u2014\u2013]\s*\*\*)(P[0-3]|Critical|High|Medium|Low)\b")
 FOLLOW_UP_SEVERITIES = {"high", "medium"}
+FAILURE_LABELS = {"wrong", "discarded_by_reviewer"}
+FAILURE_OWNERS = ("repo_guidance", "reviewer_product", "unclear")
+TEST_DIRS = {"test", "tests", "testassets", "e2etest", "e2etests", "functionaltests", "unittests", "test.functional"}
+TEST_NAME = re.compile(r"(?:^test_|\.(?:test|spec)\.[^.]+$|tests?\.cs$)", re.IGNORECASE)
+BUILD_CI_EXTS = {".csproj", ".props", ".targets", ".yml", ".yaml", ".ps1", ".psm1", ".sh", ".cmd", ".bat"}
+BUILD_CI_NAMES = {"global.json", "package.json", "package-lock.json", "nuget.config"}
+DOC_EXTS = {".md", ".txt", ".rst"}
+JS_TS_EXTS = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}
+PROD_EXTS = {".cs", ".razor", ".java", ".py", ".cpp", ".cc", ".c", ".h", ".hpp", ".css", ".html"}
 MAINTAINER_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
 # Who gave a label, strongest first: a label backed by several replies takes the first matching role.
 LABEL_ROLES = {
@@ -468,6 +483,75 @@ def needs_follow_up(finding: dict) -> bool:
     return worth_investigating(finding) == "merged_unaddressed" and finding.get("severity") in FOLLOW_UP_SEVERITIES
 
 
+def path_area(path: str | None) -> str:
+    if not path:
+        return "unknown"
+    parts = [p for p in path.replace("\\", "/").split("/") if p]
+    if not parts:
+        return "unknown"
+    if parts[0] == "src" and len(parts) > 1:
+        return parts[1]
+    if parts[0] in (".github", "eng"):
+        return f"{parts[0]}/{parts[1]}" if len(parts) > 2 else parts[0]
+    return "root" if len(parts) == 1 else parts[0]
+
+
+def path_file_kind(path: str | None) -> str:
+    if not path:
+        return "unknown"
+    parts = [p.lower() for p in path.replace("\\", "/").split("/") if p]
+    if not parts:
+        return "unknown"
+    name = parts[-1]
+    ext = "." + name.rsplit(".", 1)[-1] if "." in name else ""
+    if any(p in TEST_DIRS or p.endswith(".tests") or p.endswith(".test") for p in parts[:-1]) or TEST_NAME.search(name):
+        return "test"
+    if parts[0] in (".github", ".azure", "eng") or ext in BUILD_CI_EXTS or name in BUILD_CI_NAMES:
+        return "build_ci"
+    if ext in DOC_EXTS:
+        return "docs"
+    if ext in JS_TS_EXTS:
+        return "js_ts"
+    if ext in PROD_EXTS:
+        return "prod"
+    return "other"
+
+
+def is_failure(finding: dict) -> bool:
+    return finding["label"] in FAILURE_LABELS
+
+
+def load_failure_tags(path: Path) -> dict[int, dict]:
+    tags = {}
+    with path.open(encoding="utf-8", newline="") as handle:
+        for row in csv.DictReader(handle):
+            failure_mode = (row.get("failure_mode") or "").strip().lower()
+            claim_type = (row.get("claim_type") or "").strip().lower()
+            owner = (row.get("owner") or "").strip().lower()
+            if not (failure_mode or claim_type or owner):
+                continue
+            if owner and owner not in FAILURE_OWNERS:
+                raise ValueError(f"{path}: comment {row.get('comment_id')} has unknown owner '{owner}'")
+            tags[int(row["comment_id"])] = {
+                "failure_mode": failure_mode,
+                "claim_type": claim_type,
+                "owner": owner,
+                "note": (row.get("note") or "").strip(),
+            }
+    return tags
+
+
+def apply_failure_tags(findings: list[dict], tags: dict[int, dict]) -> None:
+    for finding in findings:
+        tag = tags.get(finding["id"])
+        if tag:
+            finding["failure_tag"] = tag
+
+
+def needs_failure_tags(findings: list[dict]) -> list[dict]:
+    return [f for f in findings if is_failure(f) and not f.get("failure_tag")]
+
+
 def reply_role(reply: dict, pr_author: str | None) -> str:
     if not pr_author:
         return "unknown"
@@ -621,9 +705,12 @@ def collect(repo: str, since: datetime, until: datetime, api=gh_api, pages=gh_pa
             "url": root["html_url"],
             "created_at": root["created_at"],
             "path": root.get("path"),
+            "area": path_area(root.get("path")),
+            "file_kind": path_file_kind(root.get("path")),
             "reviewed_commit": root.get("original_commit_id"),
             "title": title,
             "severity": finding_severity(reviewer, body),
+            "failure_tag": None,
             "label": "discarded_by_reviewer" if discarded else label,
             "label_source": "reviewer" if discarded else "phrases",
             "conflicting_signals": conflict and not discarded,
@@ -674,8 +761,73 @@ def summarize(findings: list[dict]) -> dict:
                          for severity in SEVERITIES} for reason in INVESTIGATE_REASONS} if reviewer == "hosted" else None,
             "needs_follow_up": sum(1 for f in scored if needs_follow_up(f)),
             "follow_up_unknown": sum(1 for f in scored if f["label"] == "no_signal" and "error" in (f.get("follow_up") or {"error": 1})),
+            "failures": summarize_failures(rows),
         }
     return summary
+
+
+def summarize_failures(rows: list[dict]) -> dict:
+    failures = [f for f in rows if is_failure(f)]
+    by_area_rows: dict[str, list[dict]] = {}
+    for f in rows:
+        by_area_rows.setdefault(f.get("area") or path_area(f.get("path")), []).append(f)
+    by_area = {}
+    for area, area_rows in by_area_rows.items():
+        area_failures = [f for f in area_rows if is_failure(f)]
+        if not area_failures:
+            continue
+        by_area[area] = {
+            "findings": len(area_rows),
+            "failures": len(area_failures),
+            "failure_prs": len({f["pr"] for f in area_failures}),
+            "wrong": sum(1 for f in area_failures if f["label"] == "wrong"),
+            "discarded": sum(1 for f in area_failures if f["label"] == "discarded_by_reviewer"),
+        }
+    by_area = dict(sorted(by_area.items(), key=lambda kv: (-kv[1]["failure_prs"], -kv[1]["failures"], kv[0])))
+
+    by_kind_rows: dict[str, list[dict]] = {}
+    for f in rows:
+        by_kind_rows.setdefault(f.get("file_kind") or path_file_kind(f.get("path")), []).append(f)
+    by_file_kind = {}
+    for kind, kind_rows in by_kind_rows.items():
+        kind_failures = [f for f in kind_rows if is_failure(f)]
+        if not kind_failures:
+            continue
+        by_file_kind[kind] = {
+            "findings": len(kind_rows),
+            "failures": len(kind_failures),
+            "failure_prs": len({f["pr"] for f in kind_failures}),
+        }
+    by_file_kind = dict(sorted(by_file_kind.items(), key=lambda kv: (-kv[1]["failure_prs"], -kv[1]["failures"], kv[0])))
+
+    mode_rows: dict[str, list[dict]] = {}
+    for f in failures:
+        mode = (f.get("failure_tag") or {}).get("failure_mode")
+        if mode:
+            mode_rows.setdefault(mode, []).append(f)
+    by_failure_mode = {}
+    for mode, m_rows in mode_rows.items():
+        owners = Counter((f["failure_tag"].get("owner") or "unassigned") for f in m_rows)
+        by_failure_mode[mode] = {
+            "count": len(m_rows),
+            "prs": len({f["pr"] for f in m_rows}),
+            "owners": dict(sorted(owners.items())),
+        }
+    by_failure_mode = dict(sorted(by_failure_mode.items(), key=lambda kv: (-kv[1]["prs"], -kv[1]["count"], kv[0])))
+
+    tagged = sum(1 for f in failures if f.get("failure_tag"))
+    return {
+        "total": len(failures),
+        "wrong": sum(1 for f in failures if f["label"] == "wrong"),
+        "discarded_by_reviewer": sum(1 for f in failures if f["label"] == "discarded_by_reviewer"),
+        "prs": len({f["pr"] for f in failures}),
+        "tagged": tagged,
+        "untagged": len(failures) - tagged,
+        "by_area": by_area,
+        "by_file_kind": by_file_kind,
+        "by_failure_mode": by_failure_mode,
+        "repeated_modes": [mode for mode, info in by_failure_mode.items() if info["prs"] >= 2],
+    }
 
 
 NO_SIGNAL_BUCKETS = {
@@ -811,6 +963,69 @@ def render_markdown(meta: dict, summary: dict, findings: list[dict]) -> str:
             if reply["wrong_phrases"]:
                 evidence.append(f"[{reply['author']}]({reply['url']}): \"{'; '.join(reply['wrong_phrases'])}\"")
         lines.append(f"- {f['reviewer']} [#{f['pr']}]({f['url']}) {f['title']} — {' · '.join(evidence)}")
+    lines += [
+        "",
+        "## Repeated failures",
+        "",
+        "Failures include findings marked `wrong` (by thumbs-down, reply phrase, or `--labels`) plus hosted findings",
+        "published as `[DISCARDED]`. Distinct PR counts keep one noisy PR from skewing an area or pattern.",
+    ]
+    area_rows = [
+        (area, reviewer, stats)
+        for reviewer in reviewers
+        for area, stats in (summary[reviewer].get("failures") or {}).get("by_area", {}).items()
+    ]
+    area_rows.sort(key=lambda item: (-item[2]["failure_prs"], -item[2]["failures"], item[0], item[1]))
+    lines += ["", "### Failures by area", ""]
+    if not area_rows:
+        lines.append("None.")
+    else:
+        lines += [
+            "| Area | Reviewer | Failures | Distinct PRs | Wrong | Discarded | Area findings | Rate |",
+            "|---|---|---:|---:|---:|---:|---:|---:|",
+        ]
+        for area, reviewer, stats in area_rows:
+            rate = f"{(100 * stats['failures'] / stats['findings']):.0f}%" if stats["findings"] else "0%"
+            lines.append(f"| `{area}` | {reviewer} | {stats['failures']} | {stats['failure_prs']} | "
+                         f"{stats['wrong']} | {stats['discarded']} | {stats['findings']} | {rate} |")
+    kind_rows = [
+        (kind, reviewer, stats)
+        for reviewer in reviewers
+        for kind, stats in (summary[reviewer].get("failures") or {}).get("by_file_kind", {}).items()
+    ]
+    kind_rows.sort(key=lambda item: (-item[2]["failure_prs"], -item[2]["failures"], item[0], item[1]))
+    lines += ["", "### Failures by file kind", ""]
+    if not kind_rows:
+        lines.append("None.")
+    else:
+        lines += [
+            "| File kind | Reviewer | Failures | Distinct PRs | Kind findings |",
+            "|---|---|---:|---:|---:|",
+        ]
+        for kind, reviewer, stats in kind_rows:
+            lines.append(f"| `{kind}` | {reviewer} | {stats['failures']} | {stats['failure_prs']} | {stats['findings']} |")
+    mode_rows = [
+        (mode, reviewer, stats)
+        for reviewer in reviewers
+        for mode, stats in (summary[reviewer].get("failures") or {}).get("by_failure_mode", {}).items()
+    ]
+    mode_rows.sort(key=lambda item: (-item[2]["prs"], -item[2]["count"], item[0], item[1]))
+    untagged = sum((summary[r].get("failures") or {}).get("untagged", 0) for r in reviewers)
+    lines += ["", "### Tagged failure patterns", ""]
+    if mode_rows:
+        lines += [
+            "| Failure mode | Reviewer | Findings | Distinct PRs | Repeats (2+ PRs) | Owner |",
+            "|---|---|---:|---:|---|---|",
+        ]
+        for mode, reviewer, stats in mode_rows:
+            owners = ", ".join(f"{owner} ({count})" for owner, count in stats["owners"].items())
+            lines.append(f"| `{mode}` | {reviewer} | {stats['count']} | {stats['prs']} | "
+                         f"{'yes' if stats['prs'] >= 2 else 'no'} | {owners} |")
+    else:
+        lines.append("No failure tags loaded.")
+    if untagged:
+        lines += ["", f"{untagged} failure finding(s) are untagged (see `needs-failure-tags.csv`); "
+                  "pass `--failure-tags` to group them by failure mode and owner."]
     return "\n".join(lines) + "\n"
 
 
@@ -821,6 +1036,8 @@ def main() -> None:
     parser.add_argument("--until", help="UTC end, exclusive; defaults to now")
     parser.add_argument("--output-dir", default="review-feedback-report")
     parser.add_argument("--labels", type=Path, help="CSV of hand labels (comment_id,label,note) that override phrase labels")
+    parser.add_argument("--failure-tags", type=Path,
+                        help="Append-only CSV of failure tags (comment_id,failure_mode,claim_type,owner,note)")
     args = parser.parse_args()
 
     collected_at = datetime.now(timezone.utc).replace(microsecond=0)
@@ -829,6 +1046,8 @@ def main() -> None:
     findings, thread_errors = collect(args.repo, since, until)
     if args.labels:
         apply_labels(findings, load_labels(args.labels))
+    if args.failure_tags:
+        apply_failure_tags(findings, load_failure_tags(args.failure_tags))
     for finding in findings:
         finding["label_role"] = label_role(finding)
         finding["worth_investigating"] = worth_investigating(finding)
@@ -839,6 +1058,7 @@ def main() -> None:
         "until": f"{until:%Y-%m-%dT%H:%M:%SZ}",
         "collected_at": f"{collected_at:%Y-%m-%dT%H:%M:%SZ}",
         "labels_file": str(args.labels) if args.labels else None,
+        "failure_tags_file": str(args.failure_tags) if args.failure_tags else None,
         "thread_errors": {str(pr): error for pr, error in thread_errors.items()},
         "agree_patterns": AGREE_PATTERNS,
         "wrong_patterns": WRONG_PATTERNS,
@@ -866,6 +1086,13 @@ def main() -> None:
             if f["worth_investigating"]:
                 writer.writerow([f["id"], f["worth_investigating"], f["severity"] or "", f["needs_follow_up"], f["reviewer"], f["pr"],
                                  f["url"], f["path"], f["reviewed_commit"], f["title"], follow_up_note(f)])
+    with (out / "needs-failure-tags.csv").open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["comment_id", "failure_mode", "claim_type", "owner", "note", "reviewer", "label", "area", "file_kind",
+                         "pr", "url", "path", "reviewed_commit", "title"])
+        for f in needs_failure_tags(findings):
+            writer.writerow([f["id"], "", "", "", "", f["reviewer"], f["label"], f["area"], f["file_kind"], f["pr"], f["url"],
+                             f["path"], f["reviewed_commit"], f["title"]])
     print(json.dumps(summary, indent=2))
 
 
