@@ -8,7 +8,7 @@ internal sealed class IISRewriteMap
     private readonly Dictionary<string, string> _map = new Dictionary<string, string>();
     private readonly string? _defaultValue;
 
-    public IISRewriteMap(string name, string? defaultValue = null)
+    public IISRewriteMap(string name, string? defaultValue)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
         Name = name;
