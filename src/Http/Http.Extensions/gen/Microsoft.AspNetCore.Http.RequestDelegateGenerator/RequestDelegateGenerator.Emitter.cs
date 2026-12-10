@@ -296,9 +296,9 @@ public sealed partial class RequestDelegateGenerator : IIncrementalGenerator
             return;
         }
 
-        for (var current = named.OriginalDefinition; current is not null; current = current.ContainingType)
+        for (var current = named; current is not null; current = current.ContainingType)
         {
-            foreach (var attribute in current.GetAttributes())
+            foreach (var attribute in current.OriginalDefinition.GetAttributes())
             {
                 if (attribute.AttributeClass is not { MetadataName: "ObsoleteAttribute", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } })
                 {
@@ -325,11 +325,11 @@ public sealed partial class RequestDelegateGenerator : IIncrementalGenerator
                     ids.Add("CS0612");
                 }
             }
-        }
 
-        foreach (var typeArgument in named.TypeArguments)
-        {
-            CollectObsoleteDiagnosticIds(typeArgument, ids);
+            foreach (var typeArgument in current.TypeArguments)
+            {
+                CollectObsoleteDiagnosticIds(typeArgument, ids);
+            }
         }
     }
 }

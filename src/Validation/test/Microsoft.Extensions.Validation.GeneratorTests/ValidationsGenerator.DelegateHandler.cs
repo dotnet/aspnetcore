@@ -191,4 +191,214 @@ public class Order<T>
             await AssertBadRequest(context);
         });
     }
+
+    [Fact]
+    public async Task CanValidateParametersWhenStaticConstructorHasEarlyReturnBeforeOverwrite()
+    {
+        var source = """
+#nullable enable
+using System;
+using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Validation;
+using Microsoft.Extensions.DependencyInjection;
+
+var builder = WebApplication.CreateBuilder();
+builder.Services.AddValidation();
+var app = builder.Build();
+app.MapPost("/orders", Handlers.Handler);
+app.Run();
+
+public static class Handlers
+{
+    public static bool UseInitial = true;
+    public static readonly Delegate Handler = (Func<InitialOrder, IResult>)Initial;
+
+    static Handlers()
+    {
+        if (UseInitial)
+        {
+            return;
+        }
+
+        Handler = (Func<ReplacementOrder, IResult>)Replacement;
+    }
+
+    private static IResult Initial(InitialOrder order) => Results.Ok(order);
+    private static IResult Replacement(ReplacementOrder order) => Results.Ok(order);
+}
+
+public class InitialOrder
+{
+    [Range(1, 10)]
+    public int Quantity { get; set; }
+}
+
+public class ReplacementOrder
+{
+    [Range(1, 10)]
+    public int Count { get; set; }
+}
+""";
+        var compilation = RunGenerator(source);
+        await VerifyEndpoint(compilation, "/orders", async (endpoint, serviceProvider) =>
+        {
+            var context = CreateHttpContextWithPayload("""{"Quantity":0}""", serviceProvider);
+            await endpoint.RequestDelegate(context);
+            await AssertBadRequest(context);
+        });
+    }
+
+    [Fact]
+    public async Task CanValidateParametersWhenStaticConstructorUsesNullCoalescingAssignment()
+    {
+        var source = """
+#nullable enable
+using System;
+using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Validation;
+using Microsoft.Extensions.DependencyInjection;
+
+var builder = WebApplication.CreateBuilder();
+builder.Services.AddValidation();
+var app = builder.Build();
+app.MapPost("/orders", Handlers.Handler);
+app.Run();
+
+public static class Handlers
+{
+    public static readonly Delegate Handler = (Func<InitialOrder, IResult>)Initial;
+
+    static Handlers()
+    {
+        Handler ??= (Func<ReplacementOrder, IResult>)Replacement;
+    }
+
+    private static IResult Initial(InitialOrder order) => Results.Ok(order);
+    private static IResult Replacement(ReplacementOrder order) => Results.Ok(order);
+}
+
+public class InitialOrder
+{
+    [Range(1, 10)]
+    public int Quantity { get; set; }
+}
+
+public class ReplacementOrder
+{
+    [Range(1, 10)]
+    public int Count { get; set; }
+}
+""";
+        var compilation = RunGenerator(source);
+        await VerifyEndpoint(compilation, "/orders", async (endpoint, serviceProvider) =>
+        {
+            var context = CreateHttpContextWithPayload("""{"Quantity":0}""", serviceProvider);
+            await endpoint.RequestDelegate(context);
+            await AssertBadRequest(context);
+        });
+    }
+
+    [Fact]
+    public async Task CanValidateParametersFromConditionalConstructorAssignment()
+    {
+        var source = """
+#nullable enable
+using System;
+using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Validation;
+using Microsoft.Extensions.DependencyInjection;
+
+var builder = WebApplication.CreateBuilder();
+builder.Services.AddValidation();
+var app = builder.Build();
+app.MapPost("/orders", Handlers.Handler);
+app.Run();
+
+public static class Handlers
+{
+    public static bool UsePreview = false;
+    public static readonly Delegate Handler = (Func<Order, IResult>)Standard;
+
+    static Handlers()
+    {
+        Handler = UsePreview ? (Delegate)(Func<Order, IResult>)Preview : (Delegate)(Func<Order, IResult>)Standard;
+    }
+
+    private static IResult Standard(Order order) => Results.Ok(order);
+    private static IResult Preview(Order order) => Results.Ok(order);
+}
+
+public class Order
+{
+    [Range(1, 10)]
+    public int Quantity { get; set; }
+}
+""";
+        var compilation = RunGenerator(source);
+        await VerifyEndpoint(compilation, "/orders", async (endpoint, serviceProvider) =>
+        {
+            var context = CreateHttpContextWithPayload("""{"Quantity":0}""", serviceProvider);
+            await endpoint.RequestDelegate(context);
+            await AssertBadRequest(context);
+        });
+    }
+
+    [Fact]
+    public async Task CanValidateParametersFromReadonlyAliasInitializedBeforeReassignment()
+    {
+        var source = """
+#nullable enable
+using System;
+using System.ComponentModel.DataAnnotations;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Validation;
+using Microsoft.Extensions.DependencyInjection;
+
+var builder = WebApplication.CreateBuilder();
+builder.Services.AddValidation();
+var app = builder.Build();
+app.MapPost("/orders", Handlers.DefaultHandler);
+app.Run();
+
+public static class Handlers
+{
+    public static readonly Delegate Handler = (Func<Order, IResult>)CreateOrder;
+    public static readonly Delegate DefaultHandler = Handler;
+
+    static Handlers()
+    {
+        Handler = (Func<ReplacementOrder, IResult>)ReplaceOrder;
+    }
+
+    private static IResult CreateOrder(Order order) => Results.Ok(order);
+    private static IResult ReplaceOrder(ReplacementOrder order) => Results.Ok(order);
+}
+
+public class Order
+{
+    [Range(1, 10)]
+    public int Quantity { get; set; }
+}
+
+public class ReplacementOrder
+{
+    [Range(1, 10)]
+    public int Count { get; set; }
+}
+""";
+        var compilation = RunGenerator(source);
+        await VerifyEndpoint(compilation, "/orders", async (endpoint, serviceProvider) =>
+        {
+            var context = CreateHttpContextWithPayload("""{"Quantity":0}""", serviceProvider);
+            await endpoint.RequestDelegate(context);
+            await AssertBadRequest(context);
+        });
+    }
 }

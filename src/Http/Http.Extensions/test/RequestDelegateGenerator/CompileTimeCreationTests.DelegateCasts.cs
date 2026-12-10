@@ -338,6 +338,26 @@ app.MapGet("/", ({{delegateName}})DelegateCastHandlers.Size);
         Assert.Empty(result.Diagnostics);
     }
 
+    [Fact]
+    public async Task MapGet_DelegateCast_ObsoleteTypeArgumentInContainingTypeWithSuppressedRegistration()
+    {
+        var (result, _) = await RunDelegateCastGeneratorAsync("""
+#pragma warning disable CS0618
+app.MapGet("/", (ObsoleteContainer<LegacyArgument>.Handler)DelegateCastHandlers.Size);
+#pragma warning restore CS0618
+""", additionalSource: """
+[Obsolete("Use a replacement type.")]
+internal sealed class LegacyArgument;
+
+internal static class ObsoleteContainer<T>
+{
+    internal delegate string Handler(int size);
+}
+""", nullableEnabled: true);
+
+        Assert.Empty(result.Diagnostics);
+    }
+
     [Theory]
     [InlineData("string?", false)]
     [InlineData("string?", true)]

@@ -123,31 +123,65 @@ internal static class InvocationOperationExtensions
         _ => ResolveMethodFromType(operation.Type, needsAccurateSignature),
     };
 
-    private static void ResolveMethodsFromOperation(IOperation operation, SemanticModel semanticModel, HashSet<IMethodSymbol> methods, HashSet<IFieldSymbol>? visitedFields = null)
+    private static void ResolveMethodsFromOperation(
+        IOperation operation,
+        SemanticModel semanticModel,
+        HashSet<IMethodSymbol> methods,
+        HashSet<IFieldSymbol>? visitedFields = null,
+        INamedTypeSymbol? staticInitializerContainingType = null,
+        SyntaxNode? writerSyntax = null,
+        int readPosition = int.MaxValue)
     {
         switch (operation)
         {
             case IArgumentOperation argument:
-                ResolveMethodsFromOperation(argument.Value, semanticModel, methods, visitedFields);
+                ResolveMethodsFromOperation(argument.Value, semanticModel, methods, visitedFields, staticInitializerContainingType, writerSyntax, readPosition);
                 break;
             case IConversionOperation conversion when !conversion.Conversion.IsUserDefined:
-                ResolveMethodsFromOperation(conversion.Operand, semanticModel, methods, visitedFields);
+                ResolveMethodsFromOperation(conversion.Operand, semanticModel, methods, visitedFields, staticInitializerContainingType, writerSyntax, readPosition);
                 break;
             case IDelegateCreationOperation delegateCreation:
-                ResolveMethodsFromOperation(delegateCreation.Target, semanticModel, methods, visitedFields);
+                ResolveMethodsFromOperation(delegateCreation.Target, semanticModel, methods, visitedFields, staticInitializerContainingType, writerSyntax, readPosition);
+                break;
+            case IConditionalOperation conditional:
+                ResolveMethodsFromOperation(conditional.WhenTrue, semanticModel, methods, visitedFields, staticInitializerContainingType, writerSyntax, readPosition);
+                if (conditional.WhenFalse is not null)
+                {
+                    ResolveMethodsFromOperation(conditional.WhenFalse, semanticModel, methods, visitedFields, staticInitializerContainingType, writerSyntax, readPosition);
+                }
+                break;
+            case ICoalesceOperation coalesce:
+                ResolveMethodsFromOperation(coalesce.Value, semanticModel, methods, visitedFields, staticInitializerContainingType, writerSyntax, readPosition);
+                ResolveMethodsFromOperation(coalesce.WhenNull, semanticModel, methods, visitedFields, staticInitializerContainingType, writerSyntax, readPosition);
+                break;
+            case ISwitchExpressionOperation switchExpression:
+                foreach (var arm in switchExpression.Arms)
+                {
+                    ResolveMethodsFromOperation(arm.Value, semanticModel, methods, visitedFields, staticInitializerContainingType, writerSyntax, readPosition);
+                }
                 break;
             case IFieldReferenceOperation { Field.IsReadOnly: true } field:
                 var fieldMethods = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
                 visitedFields ??= new HashSet<IFieldSymbol>(SymbolEqualityComparer.Default);
                 if (visitedFields.Add(field.Field.OriginalDefinition))
                 {
-                    ResolveMethodsFromReadonlyField(field.Field, semanticModel, fieldMethods, visitedFields);
+                    ResolveMethodsFromReadonlyField(field.Field, semanticModel, fieldMethods, visitedFields, staticInitializerContainingType, writerSyntax, readPosition);
                 }
 
-                // Methods discovered from a generic holder's declaration refer to the holder's unsubstituted type parameters.
-                if (field.Field.ContainingType.IsGenericType && fieldMethods.Any(IsDeclaredWithOpenTypeParameters))
+                // Substitute the constructed holder's type arguments into methods discovered from a generic holder's declaration.
+                if (field.Field.ContainingType.IsGenericType && fieldMethods.Count > 0)
                 {
-                    fieldMethods.Clear();
+                    var substitutedMethods = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+                    foreach (var fieldMethod in fieldMethods)
+                    {
+                        var substituted = SubstituteContainingTypeParameters(fieldMethod, field.Field.ContainingType, semanticModel.Compilation);
+                        if (!IsDeclaredWithOpenTypeParameters(substituted))
+                        {
+                            substitutedMethods.Add(substituted);
+                        }
+                    }
+
+                    fieldMethods = substitutedMethods;
                 }
 
                 if (fieldMethods.Count == 0)
@@ -169,7 +203,7 @@ internal static class InvocationOperationExtensions
                 methods.Add(methodReference.Method);
                 break;
             case IParenthesizedOperation parenthesized:
-                ResolveMethodsFromOperation(parenthesized.Operand, semanticModel, methods, visitedFields);
+                ResolveMethodsFromOperation(parenthesized.Operand, semanticModel, methods, visitedFields, staticInitializerContainingType, writerSyntax, readPosition);
                 break;
             default:
                 AddDelegateInvokeMethod(operation.Type, methods);
@@ -177,11 +211,25 @@ internal static class InvocationOperationExtensions
         }
     }
 
-    private static void ResolveMethodsFromReadonlyField(IFieldSymbol field, SemanticModel semanticModel, HashSet<IMethodSymbol> methods, HashSet<IFieldSymbol> visitedFields)
+    private static void ResolveMethodsFromReadonlyField(
+        IFieldSymbol field,
+        SemanticModel semanticModel,
+        HashSet<IMethodSymbol> methods,
+        HashSet<IFieldSymbol> visitedFields,
+        INamedTypeSymbol? staticInitializerContainingType,
+        SyntaxNode? writerSyntax,
+        int readPosition)
     {
-        var writers = field.ContainingType.GetMembers().OfType<IMethodSymbol>().Where(method =>
-            method.IsStatic == field.IsStatic &&
-            (method.MethodKind is MethodKind.Constructor or MethodKind.StaticConstructor || method.IsInitOnly)).ToList();
+        // A static field initializer executes before the declaring type's static constructor runs.
+        var isStaticInitializerReadSite = field.IsStatic &&
+            staticInitializerContainingType is not null &&
+            SymbolEqualityComparer.Default.Equals(field.ContainingType.OriginalDefinition, staticInitializerContainingType.OriginalDefinition);
+
+        var writers = isStaticInitializerReadSite
+            ? new List<IMethodSymbol>()
+            : field.ContainingType.GetMembers().OfType<IMethodSymbol>().Where(method =>
+                method.IsStatic == field.IsStatic &&
+                (method.MethodKind is MethodKind.Constructor or MethodKind.StaticConstructor || method.IsInitOnly)).ToList();
 
         // A static constructor runs once after the initializers, so an unconditional write there replaces the initializer's value.
         var initializerIsOverwritten = field.IsStatic && writers.Any(writer =>
@@ -190,13 +238,20 @@ internal static class InvocationOperationExtensions
             {
                 var syntax = reference.GetSyntax();
                 var writerSemanticModel = semanticModel.Compilation.GetSemanticModel(syntax.SyntaxTree);
+                var maxPosition = GetMaxAssignmentPosition(syntax, writerSyntax, readPosition);
                 return syntax.DescendantNodes().OfType<AssignmentExpressionSyntax>().Any(assignment =>
-                    assignment.Parent is ExpressionStatementSyntax { Parent: BlockSyntax block } && block.Parent == syntax &&
+                    assignment.SpanStart < maxPosition &&
+                    IsUnconditionalTopLevelSimpleAssignment(assignment, syntax) &&
                     IsWritableFieldTarget(assignment.Left, field, writerSemanticModel));
             }));
         if (!initializerIsOverwritten && ResolveDeclarationOperation(field, semanticModel) is IOperation initializer)
         {
-            ResolveMethodsFromOperation(initializer, semanticModel, methods, visitedFields);
+            ResolveMethodsFromOperation(
+                initializer,
+                semanticModel,
+                methods,
+                visitedFields,
+                staticInitializerContainingType: field.IsStatic ? field.ContainingType : null);
         }
 
         foreach (var writer in writers)
@@ -205,13 +260,14 @@ internal static class InvocationOperationExtensions
             {
                 var syntax = syntaxReference.GetSyntax();
                 var writerSemanticModel = semanticModel.Compilation.GetSemanticModel(syntax.SyntaxTree);
+                var maxPosition = GetMaxAssignmentPosition(syntax, writerSyntax, readPosition);
                 var assignments = syntax.DescendantNodes().OfType<AssignmentExpressionSyntax>()
-                    .Where(assignment => IsWritableFieldTarget(assignment.Left, field, writerSemanticModel))
+                    .Where(assignment => assignment.SpanStart < maxPosition && IsWritableFieldTarget(assignment.Left, field, writerSemanticModel))
                     .ToList();
 
-                // An unconditional top-level write overwrites every earlier write, so earlier values can't reach the endpoint.
+                // An unconditional top-level simple write overwrites every earlier write, so earlier values can't reach the endpoint.
                 var lastUnconditionalStart = assignments
-                    .Where(assignment => assignment.Parent is ExpressionStatementSyntax { Parent: BlockSyntax block } && block.Parent == syntax)
+                    .Where(assignment => IsUnconditionalTopLevelSimpleAssignment(assignment, syntax))
                     .Select(assignment => assignment.SpanStart)
                     .DefaultIfEmpty(-1)
                     .Max();
@@ -220,12 +276,168 @@ internal static class InvocationOperationExtensions
                     if (assignment.SpanStart >= lastUnconditionalStart &&
                         writerSemanticModel.GetOperation(assignment.Right) is IOperation value)
                     {
-                        ResolveMethodsFromOperation(value, writerSemanticModel, methods, visitedFields);
+                        ResolveMethodsFromOperation(
+                            value,
+                            writerSemanticModel,
+                            methods,
+                            visitedFields,
+                            writerSyntax: syntax,
+                            readPosition: assignment.SpanStart);
                     }
                 }
             }
         }
     }
+
+    private static int GetMaxAssignmentPosition(SyntaxNode currentWriterSyntax, SyntaxNode? readWriterSyntax, int readPosition) =>
+        readWriterSyntax is not null &&
+        currentWriterSyntax == readWriterSyntax &&
+        !IsPositionInsideLoop(currentWriterSyntax, readPosition)
+            ? readPosition
+            : int.MaxValue;
+
+    private static bool IsPositionInsideLoop(SyntaxNode root, int position)
+    {
+        foreach (var node in root.DescendantNodes())
+        {
+            if (node is ForEachStatementSyntax or ForStatementSyntax or WhileStatementSyntax or DoStatementSyntax &&
+                node.Span.Contains(position))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsUnconditionalTopLevelSimpleAssignment(AssignmentExpressionSyntax assignment, SyntaxNode writerSyntax)
+    {
+        if (!assignment.IsKind(SyntaxKind.SimpleAssignmentExpression))
+        {
+            return false;
+        }
+
+        SyntaxNode body;
+        if (assignment.Parent is ExpressionStatementSyntax { Parent: BlockSyntax block } && block.Parent == writerSyntax)
+        {
+            body = block;
+        }
+        else if (assignment.Parent is ArrowExpressionClauseSyntax arrow && arrow.Parent == writerSyntax)
+        {
+            return true;
+        }
+        else
+        {
+            return false;
+        }
+
+        return !HasJumpBefore(body, assignment.SpanStart);
+    }
+
+    private static bool HasJumpBefore(SyntaxNode node, int position)
+    {
+        foreach (var child in node.ChildNodes())
+        {
+            if (child is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)
+            {
+                continue;
+            }
+
+            if (child is ReturnStatementSyntax && child.SpanStart < position)
+            {
+                return true;
+            }
+
+            if (child is GotoStatementSyntax)
+            {
+                return true;
+            }
+
+            if (HasJumpBefore(child, position))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static IMethodSymbol SubstituteContainingTypeParameters(IMethodSymbol method, INamedTypeSymbol constructedContainingType, Compilation compilation)
+    {
+        if (!IsDeclaredWithOpenTypeParameters(method))
+        {
+            return method;
+        }
+
+        var typeMap = new Dictionary<ITypeParameterSymbol, ITypeSymbol>(SymbolEqualityComparer.Default);
+        for (var current = constructedContainingType; current is not null; current = current.ContainingType)
+        {
+            var typeParameters = current.OriginalDefinition.TypeParameters;
+            for (var i = 0; i < typeParameters.Length; i++)
+            {
+                typeMap[typeParameters[i]] = current.TypeArguments[i];
+            }
+        }
+
+        if (typeMap.Count == 0 || method.MethodKind is MethodKind.AnonymousFunction or MethodKind.LocalFunction || method.ContainingType is null)
+        {
+            return method;
+        }
+
+        var substitutedContainingType = SubstituteNamedType(method.ContainingType, typeMap, compilation);
+        var constructedMethod = substitutedContainingType.GetMembers(method.Name)
+            .OfType<IMethodSymbol>()
+            .FirstOrDefault(candidate => SymbolEqualityComparer.Default.Equals(candidate.OriginalDefinition, method.OriginalDefinition));
+        if (constructedMethod is null)
+        {
+            return method;
+        }
+
+        if (method.IsGenericMethod && !SymbolEqualityComparer.Default.Equals(method, method.OriginalDefinition))
+        {
+            var typeArguments = new ITypeSymbol[method.TypeArguments.Length];
+            for (var i = 0; i < typeArguments.Length; i++)
+            {
+                typeArguments[i] = SubstituteType(method.TypeArguments[i], typeMap, compilation);
+            }
+
+            constructedMethod = constructedMethod.Construct(typeArguments);
+        }
+
+        return constructedMethod;
+    }
+
+    private static INamedTypeSymbol SubstituteNamedType(INamedTypeSymbol named, Dictionary<ITypeParameterSymbol, ITypeSymbol> typeMap, Compilation compilation)
+    {
+        var containingType = named.ContainingType is not null
+            ? SubstituteNamedType(named.ContainingType, typeMap, compilation)
+            : null;
+
+        var baseType = containingType is not null
+            ? containingType.GetTypeMembers(named.Name, named.Arity).FirstOrDefault() ?? named.OriginalDefinition
+            : named.OriginalDefinition;
+
+        if (!named.IsGenericType)
+        {
+            return baseType;
+        }
+
+        var typeArguments = new ITypeSymbol[named.TypeArguments.Length];
+        for (var i = 0; i < typeArguments.Length; i++)
+        {
+            typeArguments[i] = SubstituteType(named.TypeArguments[i], typeMap, compilation);
+        }
+
+        return baseType.Construct(typeArguments);
+    }
+
+    private static ITypeSymbol SubstituteType(ITypeSymbol type, Dictionary<ITypeParameterSymbol, ITypeSymbol> typeMap, Compilation compilation) => type switch
+    {
+        ITypeParameterSymbol typeParameter when typeMap.TryGetValue(typeParameter, out var replacement) => replacement,
+        IArrayTypeSymbol array => compilation.CreateArrayTypeSymbol(SubstituteType(array.ElementType, typeMap, compilation), array.Rank),
+        INamedTypeSymbol named => SubstituteNamedType(named, typeMap, compilation),
+        _ => type,
+    };
 
     private static bool IsDeclaredWithOpenTypeParameters(IMethodSymbol method) =>
         ContainsTypeLevelTypeParameter(method.ReturnType) || method.Parameters.Any(parameter => ContainsTypeLevelTypeParameter(parameter.Type));
