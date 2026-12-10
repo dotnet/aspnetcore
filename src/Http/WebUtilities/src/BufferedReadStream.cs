@@ -357,7 +357,7 @@ public class BufferedReadStream : Stream
             {
                 if (builder is null)
                 {
-                    if (TryReadLineFromBuffer(lengthLimit, out var line))
+                    if (TryReadLineFromBuffer(lengthLimit, out var line, out _))
                     {
                         return line;
                     }
@@ -385,6 +385,9 @@ public class BufferedReadStream : Stream
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A line.</returns>
     public async Task<string> ReadLineAsync(int lengthLimit, CancellationToken cancellationToken)
+        => (await ReadLineWithByteCountAsync(lengthLimit, cancellationToken)).Line;
+
+    internal async ValueTask<(string Line, int ByteCount)> ReadLineWithByteCountAsync(int lengthLimit, CancellationToken cancellationToken)
     {
         CheckDisposed();
         MemoryStream? builder = null;
@@ -397,9 +400,9 @@ public class BufferedReadStream : Stream
             {
                 if (builder is null)
                 {
-                    if (TryReadLineFromBuffer(lengthLimit, out var line))
+                    if (TryReadLineFromBuffer(lengthLimit, out var line, out var byteCount))
                     {
-                        return line;
+                        return (line, byteCount);
                     }
 
                     builder = new MemoryStream(200);
@@ -408,7 +411,9 @@ public class BufferedReadStream : Stream
                 ProcessLineChar(builder, ref lineLength, lengthLimit, ref foundCR, ref foundCRLF);
             }
 
-            return builder is null ? string.Empty : DecodeLine(builder, foundCRLF);
+            return builder is null
+                ? (string.Empty, 0)
+                : (DecodeLine(builder, foundCRLF), foundCRLF ? lineLength - 2 : lineLength);
         }
         finally
         {
@@ -418,7 +423,7 @@ public class BufferedReadStream : Stream
 
     // Fast path for the common case where the whole line, including the terminating CRLF, is already buffered.
     // This avoids accumulating the line in a temporary MemoryStream one byte at a time.
-    private bool TryReadLineFromBuffer(int lengthLimit, [NotNullWhen(true)] out string? line)
+    private bool TryReadLineFromBuffer(int lengthLimit, [NotNullWhen(true)] out string? line, out int byteCount)
     {
         var buffered = _buffer.AsSpan(_bufferOffset, _bufferCount);
         var index = buffered.IndexOf("\r\n"u8);
@@ -428,10 +433,12 @@ public class BufferedReadStream : Stream
         if (index < 0 || index >= lengthLimit)
         {
             line = null;
+            byteCount = 0;
             return false;
         }
 
         line = Encoding.UTF8.GetString(buffered.Slice(0, index));
+        byteCount = index;
         _bufferOffset += index + 2;
         _bufferCount -= index + 2;
         return true;
