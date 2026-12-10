@@ -82,16 +82,23 @@ public sealed partial class CircuitDisconnection : IAsyncDisposable
     }
 
     /// <summary>
-    /// Lets the page reconnect, and waits until it's ready for interaction again (see
-    /// <see cref="BlazorReadinessExtensions.WaitForBlazorReadyAsync(IPage, TimeSpan?)"/>).
+    /// Lets the page reconnect, and waits until Blazor has reconnected the circuit and the page is ready for interaction
+    /// again (see <see cref="BlazorReadinessExtensions.WaitForBlazorReadyAsync(IPage, TimeSpan?)"/>).
     /// </summary>
+    /// <remarks>
+    /// If the server no longer has the circuit, for example because it evicted the disconnected circuit, Blazor can't
+    /// reconnect it: it resumes the circuit in a new one from the state that the server persisted, or the reconnection UI
+    /// loads the page again. The method fails then. To test a resume, let the page reconnect with
+    /// <see cref="DisposeAsync"/> inside
+    /// <see cref="BlazorReadinessExtensions.RunAndWaitForCircuitResumeAsync(IPage, Func{Task}, TimeSpan?)"/>.
+    /// </remarks>
     /// <param name="timeout">How long to wait for the page to be ready. The default is 15 seconds.</param>
     /// <exception cref="TimeoutException">The page isn't ready in time.</exception>
-    public async Task ReconnectAsync(TimeSpan? timeout = null)
-    {
-        await _reconnection.ReleaseAsync().ConfigureAwait(false);
-        await _page.WaitForBlazorReadyAsync(timeout).ConfigureAwait(false);
-    }
+    /// <exception cref="InvalidOperationException">
+    /// Blazor resumed the circuit in a new one, or the page loaded again, instead of reconnecting the circuit.
+    /// </exception>
+    public Task ReconnectAsync(TimeSpan? timeout = null)
+        => BlazorReadinessExtensions.RunAndWaitForCircuitReconnectionAsync(_page, _reconnection.ReleaseAsync, timeout);
 
     /// <inheritdoc/>
     public ValueTask DisposeAsync() => _reconnection.DisposeAsync();

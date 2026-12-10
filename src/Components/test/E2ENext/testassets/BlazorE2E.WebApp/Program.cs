@@ -51,6 +51,11 @@ if (renderMode.UsesServer)
         }
     });
 
+    // Each test leaves its circuit disconnected when its browser context closes, and an app instance serves many tests.
+    // With Blazor's default limit of 100 disconnected circuits, the server would evict a test's circuit as soon as it
+    // disconnects, so Blazor couldn't reconnect it. Tests that test the limit set their own.
+    builder.Services.Configure<CircuitOptions>(options => options.DisconnectedCircuitMaxRetained = 10_000);
+
     // Tests set circuit options with [AppConfiguration("CircuitOptions:...")].
     builder.Services.Configure<CircuitOptions>(builder.Configuration.GetSection("CircuitOptions"));
 

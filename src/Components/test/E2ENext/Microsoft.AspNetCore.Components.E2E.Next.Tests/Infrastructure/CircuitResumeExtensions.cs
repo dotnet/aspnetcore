@@ -53,7 +53,9 @@ internal static class CircuitResumeExtensions
         await using (disconnection)
         {
             await Expect(page.GetReconnectionUI()).ToBeVisibleAsync();
-            await page.RunAndWaitForCircuitResumeAsync(() => disconnection.ReconnectAsync());
+
+            // The server no longer has the circuit, so Blazor resumes it when the page reconnects.
+            await page.RunAndWaitForCircuitResumeAsync(async () => await disconnection.DisposeAsync());
         }
 
         await Expect(page.GetReconnectionUI()).ToBeHiddenAsync();

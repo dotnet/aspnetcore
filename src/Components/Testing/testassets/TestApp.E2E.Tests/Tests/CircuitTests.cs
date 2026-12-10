@@ -52,6 +52,25 @@ public partial class CircuitTests : PageTest<App>
         StringAssert.Contains(exception.Message, "The page hasn't started a circuit.");
     }
 
+    // The server keeps no disconnected circuits, so it evicts the circuit when its connection closes: it persists the
+    // circuit's state, and disposes the circuit. The server rejects the reconnection then, and Blazor resumes the circuit
+    // in a new one.
+    [TestMethod]
+    [AppConfiguration("CircuitOptions:DisconnectedCircuitMaxRetained", "0")]
+    [ServerLogLevel(CircuitHostCategory, LogLevel.Debug)]
+    public async Task ReconnectAsync_FailsWhenBlazorResumesTheCircuitInANewOne()
+    {
+        await Page.GotoAndWaitForBlazorReadyAsync("/server-counter");
+
+        CircuitDisconnection disconnection = null;
+        await ServerLog.RunAndWaitForEventAsync(async () => disconnection = await Page.DisconnectCircuitAsync(), "DisposeStarted");
+        await using (disconnection)
+        {
+            var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => disconnection.ReconnectAsync());
+            StringAssert.Contains(exception.Message, "Blazor resumed the circuit in a new one");
+        }
+    }
+
     // The app defers the pause of a page with "hold-pause" until the page calls releasePause(). The pause doesn't start
     // before that, so the method can't return before it.
     [TestMethod]

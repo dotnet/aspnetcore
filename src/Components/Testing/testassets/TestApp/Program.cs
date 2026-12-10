@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using Microsoft.AspNetCore.Components.Server;
 using TestApp.Components;
 using TestApp.Services;
 
@@ -17,6 +18,9 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents()
     .AddInteractiveWebAssemblyComponents();
 builder.Services.AddSingleton<IWeatherService, DefaultWeatherService>();
+
+// Tests set circuit options with [AppConfiguration("CircuitOptions:...")].
+builder.Services.Configure<CircuitOptions>(builder.Configuration.GetSection("CircuitOptions"));
 
 var app = builder.Build();
 

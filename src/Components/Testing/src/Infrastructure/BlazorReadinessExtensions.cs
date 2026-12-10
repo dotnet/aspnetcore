@@ -652,7 +652,7 @@ public static class BlazorReadinessExtensions
                 }));
             },
 
-            startResume: () => ({ timeOrigin: performance.timeOrigin, resumes: state.resumes.length, pageLoadsStarted: countPageLoads() }),
+            startCircuitWait: () => ({ timeOrigin: performance.timeOrigin, resumes: state.resumes.length, pageLoadsStarted: countPageLoads() }),
 
             // Waits until a resume that started in this document since the start has resumed the circuit, and the page
             // is ready. Blazor's reconnection UI loads the page again when it can't resume the circuit.
@@ -688,6 +688,27 @@ public static class BlazorReadinessExtensions
 
                 return result;
               });
+            },
+
+            // Waits until the page is ready on the circuit that it had at the start. When the server no longer has the
+            // circuit, Blazor's reconnection fails, and Blazor resumes the circuit in a new one or loads the page again.
+            waitForReconnection: (start, timeoutMs) => {
+              if (performance.timeOrigin !== start.timeOrigin) {
+                return { status: 'reloaded' };
+              }
+
+              return waitFor(() => {
+                if (countPageLoads() > start.pageLoadsStarted) {
+                  return { status: 'reloaded' };
+                }
+
+                if (state.resumes.length > start.resumes) {
+                  return { status: 'resumed' };
+                }
+
+                const pending = getPendingWork();
+                return pending === null ? { status: 'untracked' } : pending.length === 0 ? { status: 'ready' } : null;
+              }, timeoutMs, timedOut);
             },
           };
         })())
@@ -963,7 +984,7 @@ public static class BlazorReadinessExtensions
 
         await InstallAsync(page.Context).ConfigureAwait(false);
         var actualTimeout = timeout ?? WaitTimeouts.Default;
-        var start = await page.EvaluateAsync<string>($"() => JSON.stringify({HelperScript}.startResume())").ConfigureAwait(false);
+        var start = await page.EvaluateAsync<string>($"() => JSON.stringify({HelperScript}.startCircuitWait())").ConfigureAwait(false);
         await action().ConfigureAwait(false);
 
         var result = await EvaluateUntilDoneAsync(
@@ -992,6 +1013,41 @@ public static class BlazorReadinessExtensions
                     page,
                     result,
                     $"Blazor didn't resume the circuit within {FormatTimeout(actualTimeout)}.").ConfigureAwait(false);
+        }
+    }
+
+    // Runs an action that lets Blazor reconnect the page's circuit, and waits until the page is ready on that circuit.
+    internal static async Task RunAndWaitForCircuitReconnectionAsync(IPage page, Func<Task> action, TimeSpan? timeout)
+    {
+        await InstallAsync(page.Context).ConfigureAwait(false);
+        var actualTimeout = timeout ?? WaitTimeouts.Default;
+        var start = await page.EvaluateAsync<string>($"() => JSON.stringify({HelperScript}.startCircuitWait())").ConfigureAwait(false);
+        await action().ConfigureAwait(false);
+
+        var result = await EvaluateUntilDoneAsync(
+            remaining => page.EvaluateAsync<JsonElement>(
+                $"({{ start, timeoutMs }}) => {HelperScript}.waitForReconnection(JSON.parse(start), timeoutMs)",
+                new { start, timeoutMs = ToMilliseconds(remaining) }),
+            actualTimeout).ConfigureAwait(false);
+
+        switch (GetStatus(result))
+        {
+            case "ready":
+                return;
+            case "resumed":
+                throw new InvalidOperationException(
+                    "Blazor didn't reconnect the circuit: the server no longer had it, for example because it evicted the " +
+                    "disconnected circuit, so Blazor resumed the circuit in a new one. To test a resume, let the page reconnect " +
+                    $"with {nameof(CircuitDisconnection)}.{nameof(CircuitDisconnection.DisposeAsync)} inside {nameof(RunAndWaitForCircuitResumeAsync)}.");
+            case "reloaded":
+                throw new InvalidOperationException(
+                    "Blazor didn't reconnect the circuit, and the page loaded again, as Blazor's reconnection UI does when the " +
+                    "server no longer has the circuit.");
+            default:
+                throw await CreateExceptionAsync(
+                    page,
+                    result,
+                    $"Blazor didn't reconnect the circuit within {FormatTimeout(actualTimeout)}.").ConfigureAwait(false);
         }
     }
 
