@@ -12,4 +12,10 @@
     <Reference Include="Microsoft.Extensions.Logging.Console" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Lift Microsoft.Data.SqlClient's transitive IdentityModel dependencies to the patched version. -->
+    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="$(SystemIdentityModelTokensJwtVersion)" AllowExplicitReference="true" />
+    <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="$(MicrosoftIdentityModelProtocolsOpenIdConnectVersion)" AllowExplicitReference="true" />
+  </ItemGroup>
+
 </Project>
