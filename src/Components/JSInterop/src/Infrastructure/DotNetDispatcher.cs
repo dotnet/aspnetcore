@@ -170,9 +170,19 @@ public static class DotNetDispatcher
             return;
         }
 
-        var result = isNonGenericTask ? null : TaskGenericsUtil.GetTaskResult(task);
-        var resultJson = JsonSerializer.Serialize(result, jsRuntime.JsonSerializerOptions);
-        jsRuntime.EndInvokeDotNet(invocationInfo, new DotNetInvocationResult(resultJson));
+        DotNetInvocationResult completedResult;
+        try
+        {
+            var result = isNonGenericTask ? null : TaskGenericsUtil.GetTaskResult(task);
+            completedResult = new DotNetInvocationResult(JsonSerializer.Serialize(result, jsRuntime.JsonSerializerOptions));
+        }
+        catch (Exception ex)
+        {
+            // Report the failure to the caller, because nothing observes exceptions thrown from here.
+            completedResult = new DotNetInvocationResult(ex, "InvocationFailure");
+        }
+
+        jsRuntime.EndInvokeDotNet(invocationInfo, completedResult);
     }
 
     private static object? InvokeSynchronously(JSRuntime jsRuntime, in DotNetInvocationInfo callInfo, IDotNetObjectReference? objectReference, string argsJson, out Type? returnType)

@@ -814,6 +814,28 @@ public class DotNetDispatcherTest
         Assert.Equal("\"done\"", jsRuntime.LastCompletionResult.ResultJson);
     }
 
+    [Theory]
+    [InlineData(nameof(CompletedClass.CompletedUnserializableTaskMethod))]
+    [InlineData(nameof(CompletedClass.PendingUnserializableTaskMethod))]
+    public async Task BeginInvoke_ReportsTaskResultSerializationFailure(string methodIdentifier)
+    {
+        var jsRuntime = new TestJSRuntime();
+        CompletedClass.PendingResultSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var callId = "123";
+        var resultTask = jsRuntime.NextInvocationTask;
+        DotNetDispatcher.BeginInvokeDotNet(
+            jsRuntime,
+            new DotNetInvocationInfo(thisAssemblyName, methodIdentifier, default, callId),
+            default);
+        CompletedClass.PendingResultSignal.SetResult();
+        await resultTask.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(callId, jsRuntime.LastCompletionCallId);
+        Assert.False(jsRuntime.LastCompletionResult.Success);
+        Assert.IsType<InvalidTimeZoneException>(jsRuntime.LastCompletionResult.Exception);
+    }
+
     [Fact]
     public async Task BeginInvoke_ThrowsWithInvalidArgsJson_WithCallId()
     {
@@ -1136,6 +1158,23 @@ public class DotNetDispatcherTest
 
         [JSInvokable]
         public static ValueTask<string> CompletedValueTaskMethod() => ValueTask.FromResult("done");
+
+        public static TaskCompletionSource PendingResultSignal { get; set; } = new();
+
+        [JSInvokable]
+        public static Task<UnserializableResult> CompletedUnserializableTaskMethod() => Task.FromResult(new UnserializableResult());
+
+        [JSInvokable]
+        public static async Task<UnserializableResult> PendingUnserializableTaskMethod()
+        {
+            await PendingResultSignal.Task;
+            return new UnserializableResult();
+        }
+
+        public class UnserializableResult
+        {
+            public string Value => throw new InvalidTimeZoneException();
+        }
     }
 
     public class GenericType<TValue>
