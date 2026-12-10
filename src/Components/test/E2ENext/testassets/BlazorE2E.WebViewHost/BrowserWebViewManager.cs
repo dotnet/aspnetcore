@@ -5,6 +5,7 @@ using System.Buffers;
 using System.Net.WebSockets;
 using System.Text;
 using System.Threading.Channels;
+using BlazorE2E.Scenarios;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebView;
@@ -26,11 +27,14 @@ internal sealed class BrowserWebViewManager : WebViewManager
     // Native hosts use a private origin for the app. The page never sees it: it uses the URL that the browser loaded.
     private static readonly Uri AppBaseUri = new("https://0.0.0.0/");
 
+    // The components that the scenarios add from JavaScript, like a native host's RootComponents.RegisterForJavaScript.
+    private static readonly JSComponentConfigurationStore JSComponents = CreateJSComponents();
+
     private readonly WebSocket? _socket;
     private readonly Channel<string> _outgoingMessages = Channel.CreateUnbounded<string>(new() { SingleReader = true });
 
     private BrowserWebViewManager(IServiceProvider services, IFileProvider fileProvider, WebSocket? socket)
-        : base(services, Dispatcher.CreateDefault(), AppBaseUri, fileProvider, new JSComponentConfigurationStore(), HostPage)
+        : base(services, Dispatcher.CreateDefault(), AppBaseUri, fileProvider, JSComponents, HostPage)
     {
         _socket = socket;
     }
@@ -97,6 +101,13 @@ internal sealed class BrowserWebViewManager : WebViewManager
         await sendLoop;
     }
 
+    private static JSComponentConfigurationStore CreateJSComponents()
+    {
+        var configuration = new JSComponentConfiguration();
+        configuration.RegisterScenarioJSComponents();
+        return configuration.JSComponents;
+    }
+
     protected override void NavigateCore(Uri absoluteUri)
         => _outgoingMessages.Writer.TryWrite(NavigateMessagePrefix + AppBaseUri.MakeRelativeUri(absoluteUri));
 
@@ -146,5 +157,10 @@ internal sealed class BrowserWebViewManager : WebViewManager
         {
             // The page went away.
         }
+    }
+
+    private sealed class JSComponentConfiguration : IJSComponentConfiguration
+    {
+        public JSComponentConfigurationStore JSComponents { get; } = new();
     }
 }

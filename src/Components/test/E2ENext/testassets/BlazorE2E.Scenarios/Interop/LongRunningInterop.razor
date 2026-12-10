@@ -1,0 +1,58 @@
+@page "/interop/long-running-interop"
+@using Microsoft.JSInterop
+@inject IJSRuntime JSRuntime
+
+<button id="btn-interop" @onclick="@InvokeInteropAsync">Invoke interop!</button>
+
+@* The JavaScript call never completes by itself: this button completes it, after the call was canceled. The module enables
+   the button while the call is pending. *@
+<button id="complete-js-call" disabled>Complete the JavaScript call</button>
+
+@if (DoneWithInterop)
+{
+    <button id="circuit-functional" @onclick="@DoWork">Circuit still functional</button>
+    if (TaskWasCancelled)
+    {
+        <p id="task-was-cancelled">Task was cancelled.</p>
+    }
+    <p id="done-with-interop">Done with interop.</p>
+}
+
+@if (WorkDone)
+{
+    <p id="done-circuit-functional">Circuit is functional after client notification completion.</p>
+}
+
+@code {
+    public bool TaskWasCancelled { get; set; }
+
+    public bool WorkDone { get; set; }
+
+    public bool DoneWithInterop { get; set; }
+
+    public async Task InvokeInteropAsync()
+    {
+        // Defines the function that the component calls by its global name.
+        await JSRuntime.InvokeAsync<IJSObjectReference>("import", "./_content/BlazorE2E.Scenarios/Interop/LongRunningInterop.razor.js");
+
+        try
+        {
+            using var cancellationTokenSource = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(1));
+            await JSRuntime.InvokeVoidAsync(
+                "asyncFunctionTakesLongerThanDefaultTimeoutToResolve",
+                cancellationTokenSource.Token,
+                Array.Empty<object>());
+        }
+        catch (TaskCanceledException)
+        {
+            TaskWasCancelled = true;
+        }
+
+        DoneWithInterop = true;
+    }
+
+    public void DoWork()
+    {
+        WorkDone = true;
+    }
+}

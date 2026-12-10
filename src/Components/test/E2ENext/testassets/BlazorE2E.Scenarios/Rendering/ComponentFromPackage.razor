@@ -1,11 +1,28 @@
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+
 <div class="special-style">
     This component, including the CSS required to produce its
     elegant styling, is in an external package.
     <button @onclick="ChangeLabel">@buttonLabel</button>
 </div>
 
+<div class="js-module-message">
+</div>
+
 @code {
     string buttonLabel = "Click me";
+
+    // After rendering rather than while initializing, as in the Selenium suite, because prerendering can't call
+    // JavaScript.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/BlazorE2E.Scenarios/Rendering/ComponentFromPackage.razor.js");
+            await module.InvokeVoidAsync("displayMessage", "Hello from module");
+        }
+    }
 
     void ChangeLabel()
     {

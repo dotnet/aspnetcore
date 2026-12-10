@@ -10,6 +10,7 @@ using BlazorE2E.Scenarios.Streaming;
 using BlazorE2E.Shared;
 using BlazorE2E.WebApp;
 using BlazorE2E.WebApp.Components;
+using Microsoft.AspNetCore.Components.Server;
 using Microsoft.AspNetCore.Components.Web;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -35,7 +36,20 @@ builder.Services.AddScoped<IStreamingControl, StreamingControl>();
 var razorComponents = builder.Services.AddRazorComponents();
 if (renderMode.UsesServer)
 {
-    razorComponents.AddInteractiveServerComponents();
+    razorComponents.AddInteractiveServerComponents(options =>
+    {
+        // Only one of a page's runtimes can enable the components that JavaScript adds: Blazor throws when a second one
+        // tries. With Auto, the mixed render mode scenarios start both runtimes in a page, so only WebAssembly registers
+        // them, unless a test asks for them on the server too.
+        if (renderMode.Kind is AppRenderModeKind.Server ||
+            builder.Configuration.GetValue<bool>(ScenarioJSComponentConfigurationExtensions.RegisterOnServerConfigurationKey))
+        {
+            options.RootComponents.RegisterScenarioJSComponents();
+        }
+    });
+
+    // Tests set circuit options with [AppConfiguration("CircuitOptions:...")].
+    builder.Services.Configure<CircuitOptions>(builder.Configuration.GetSection("CircuitOptions"));
 }
 
 if (renderMode.UsesWebAssembly)
