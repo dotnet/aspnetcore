@@ -1,0 +1,17 @@
+@page "/bound-fields"
+@rendermode InteractiveServer
+
+<PageTitle>Bound Fields</PageTitle>
+
+<h1>Bound Fields</h1>
+
+<p><label>Name <input id="name" @bind="name" /></label></p>
+<p id="name-value">@name</p>
+
+<p><label>Date <input id="date" type="date" @bind="date" /></label></p>
+<p id="date-value">@date?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)</p>
+
+@code {
+    private string name = "";
+    private DateOnly? date;
+}

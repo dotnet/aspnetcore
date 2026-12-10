@@ -251,13 +251,11 @@ public partial class KeyTest : ScenarioTest
         var textbox = Page.Locator("textarea");
         var updateButton = Page.Locator("button", new() { HasTextString = "Update" });
 
-        await textbox.FillAsync(JsonSerializer.Serialize(rootBefore, JsonOptions));
-        await textbox.DispatchEventAsync("change");
+        await textbox.ChangeValueAsync(JsonSerializer.Serialize(rootBefore, JsonOptions));
         await updateButton.ClickAsync();
         await ValidateRenderedOutputAsync(rootBefore, validatePreservation: false);
 
-        await textbox.FillAsync(JsonSerializer.Serialize(rootAfter, JsonOptions));
-        await textbox.DispatchEventAsync("change");
+        await textbox.ChangeValueAsync(JsonSerializer.Serialize(rootAfter, JsonOptions));
         await updateButton.ClickAsync();
         await ValidateRenderedOutputAsync(rootAfter, validatePreservation: true);
     }

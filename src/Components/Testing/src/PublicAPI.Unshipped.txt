@@ -203,3 +203,5 @@ Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerLog.RunAndWaitForEv
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.BlazorReadinessExtensions.RunAndWaitForBlazorEventsAsync(this Microsoft.Playwright.IPage! page, System.Func<System.Threading.Tasks.Task!>! action, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string!>!>!
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ResourceLock.WaitForRequestAsync() -> System.Threading.Tasks.Task!
 Microsoft.AspNetCore.Components.Testing.Infrastructure.ResourceLock.WaitForRequestAsync(System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.FormFieldExtensions
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.FormFieldExtensions.ChangeValueAsync(this Microsoft.Playwright.ILocator! field, string! value) -> System.Threading.Tasks.Task!

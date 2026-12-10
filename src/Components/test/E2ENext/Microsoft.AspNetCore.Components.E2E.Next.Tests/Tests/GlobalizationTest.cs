@@ -2,12 +2,13 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Globalization;
-using System.Linq;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
+using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.AspNetCore.Components.Testing.Playwright;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using static Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure.TextPatterns;
 
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
@@ -115,8 +116,7 @@ public partial class GlobalizationTest : ScenarioTest
     private async Task ChangeAsync(string id, string value)
     {
         var field = Page.Locator($"#{id}");
-        await field.FillAsync(Regex.Replace(value, @"\s", " "));
-        await field.DispatchEventAsync("change");
+        await field.ChangeValueAsync(Regex.Replace(value, @"\s", " "));
     }
 
     // Expects the bound value, which the page shows next to the field in the app's culture, and optionally the field's
@@ -139,14 +139,4 @@ public partial class GlobalizationTest : ScenarioTest
 
     private Task ExpectDateAsync(string id, DateTime date, Regex displayed)
         => ExpectValueAsync(id, displayed, date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-
-    // The app's .NET code and the test can use different ICU data, whose formats differ in the kind of space, for example
-    // before AM and PM.
-    private static Regex WithAnySpaces(string text) => new($"^{AnySpaces(text)}$");
-
-    // The scenario's initial DateTimeOffset values have the offset of the local time zone where they render, which
-    // differs between the app's process and the browser, unless both use UTC.
-    private static Regex WithAnyOffset(string dateTime) => new($@"^{AnySpaces(dateTime)}\s[+-]\d\d:\d\d$");
-
-    private static string AnySpaces(string text) => string.Join(@"\s", Regex.Split(text, @"\s").Select(Regex.Escape));
 }
