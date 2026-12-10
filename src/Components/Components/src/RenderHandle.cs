@@ -109,14 +109,14 @@ public readonly struct RenderHandle
         _renderer.AddToRenderQueue(_componentId, renderFragment);
     }
 
-    internal void Render(RenderFragment renderFragment, Action afterRenderTreeUpdated)
+    internal void Render(RenderFragment renderFragment, Routing.RouteQueryRender routeQueryRender)
     {
         if (_renderer == null)
         {
             ThrowNotInitialized();
         }
 
-        _renderer.AddToRenderQueue(_componentId, renderFragment, afterRenderTreeUpdated);
+        _renderer.AddToRenderQueue(_componentId, renderFragment, routeQueryRender);
     }
 
     /// <summary>

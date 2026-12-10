@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Diagnostics;
+using Microsoft.AspNetCore.Components.Routing;
 
 namespace Microsoft.AspNetCore.Components.Rendering;
 
@@ -10,18 +11,18 @@ internal readonly struct RenderQueueEntry
 {
     public readonly ComponentState ComponentState;
     public readonly RenderFragment RenderFragment;
-    internal readonly Action? AfterRenderTreeUpdated;
+    internal readonly RouteQueryRender? RouteQueryRender;
 
     public RenderQueueEntry(ComponentState componentState, RenderFragment renderFragment)
-        : this(componentState, renderFragment, afterRenderTreeUpdated: null)
+        : this(componentState, renderFragment, routeQueryRender: null)
     {
     }
 
-    internal RenderQueueEntry(ComponentState componentState, RenderFragment renderFragment, Action? afterRenderTreeUpdated)
+    internal RenderQueueEntry(ComponentState componentState, RenderFragment renderFragment, RouteQueryRender? routeQueryRender)
     {
         ComponentState = componentState;
         RenderFragment = renderFragment ?? throw new ArgumentNullException(nameof(renderFragment));
-        AfterRenderTreeUpdated = afterRenderTreeUpdated;
+        RouteQueryRender = routeQueryRender;
     }
 
     private string GetDebuggerDisplay()

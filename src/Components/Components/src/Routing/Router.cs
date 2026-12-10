@@ -55,7 +55,6 @@ public partial class Router : IComponent, IHandleAfterRender, IDisposable
     private IRoutingStateProvider? RoutingStateProvider { get; set; }
 
     private SupplyParameterFromQueryValueProvider? _queryValueProvider;
-    internal string? RenderedQueryLocation { get; private set; }
 
     /// <summary>
     /// Gets or sets the assembly that should be searched for components matching the URI.
@@ -226,11 +225,7 @@ public partial class Router : IComponent, IHandleAfterRender, IDisposable
         {
             if (Navigating is { } navigating)
             {
-                _renderHandle.Render(builder =>
-                {
-                    RenderedQueryLocation = null;
-                    navigating(builder);
-                }, () => _queryValueProvider?.OnRouterRendered(this, location: null));
+                RenderRoute(navigating, location: null);
             }
             return;
         }
@@ -468,16 +463,13 @@ public partial class Router : IComponent, IHandleAfterRender, IDisposable
         });
     }
 
-    private void RenderRoute(RenderFragment content)
+    private void RenderRoute(RenderFragment content) => RenderRoute(content, _locationAbsolute);
+
+    private void RenderRoute(RenderFragment content, string? location)
     {
         if (_queryValueProvider is { } queryValueProvider)
         {
-            var location = _locationAbsolute;
-            _renderHandle.Render(builder =>
-            {
-                RenderedQueryLocation = location;
-                content(builder);
-            }, () => queryValueProvider.OnRouterRendered(this, location));
+            _renderHandle.Render(content, new RouteQueryRender(this, location, queryValueProvider));
         }
         else
         {

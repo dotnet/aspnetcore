@@ -20,6 +20,7 @@ internal sealed class SupplyParameterFromQueryValueProvider(NavigationManager na
     private bool _isSubscribedToLocationChanges;
     private bool _publicationRequested;
     private bool _isProcessingLocationChange;
+    private (ComponentState Subscriber, string Location)? _activeNotification;
 
     public bool IsFixed => false;
 
@@ -34,19 +35,14 @@ internal sealed class SupplyParameterFromQueryValueProvider(NavigationManager na
         var query = QueryParameterValueSupplier.GetQueryString(_lastUri);
         if (key is ComponentState subscriber)
         {
-            // While the router awaits navigation, ordinary parameter updates still belong to its rendered route.
-            for (var ancestor = subscriber.LogicalParentComponentState; ancestor is not null; ancestor = ancestor.LogicalParentComponentState)
-            {
-                if (ancestor.Component is Router { RenderedQueryLocation: { } location })
-                {
-                    if (location != _lastUri)
-                    {
-                        query = QueryParameterValueSupplier.GetQueryString(location);
-                        supplier = GetRenderedQuerySupplier(query);
-                    }
+            var location = _activeNotification is { } notification && notification.Subscriber == subscriber
+                ? notification.Location
+                : GetRenderedQueryLocation(subscriber);
 
-                    break;
-                }
+            if (location is not null && location != _lastUri)
+            {
+                query = QueryParameterValueSupplier.GetQueryString(location);
+                supplier = GetRenderedQuerySupplier(query);
             }
 
             if (_subscribers?.ContainsKey(subscriber) == true)
@@ -58,6 +54,50 @@ internal sealed class SupplyParameterFromQueryValueProvider(NavigationManager na
         var attribute = (SupplyParameterFromQueryAttribute)parameterInfo.Attribute; // Must be a valid cast because we check in CanSupplyValue
         var queryParameterName = attribute.Name ?? parameterInfo.PropertyName;
         return supplier.GetQueryParameterValue(parameterInfo.PropertyType, queryParameterName);
+    }
+
+    private string? GetRenderedQueryLocation(ComponentState subscriber)
+    {
+        if (_routerLocations is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        var routeRender = subscriber.Renderer.GetRouteQueryRender(subscriber.ComponentId);
+        for (var ancestor = subscriber.LogicalParentComponentState; ancestor is not null; ancestor = ancestor.LogicalParentComponentState)
+        {
+            if (ancestor.Component is Router router)
+            {
+                var pendingRender = TakePendingRouteRender(router, ref routeRender);
+                if (_routerLocations.TryGetValue(router, out var location))
+                {
+                    if (pendingRender is not null)
+                    {
+                        location = pendingRender.Location;
+                    }
+
+                    if (location is not null)
+                    {
+                        return location;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    // Only a diff that supplies parameters to this branch can give it a pending route's query.
+    private static RouteQueryRender? TakePendingRouteRender(Router router, ref RouteQueryRender? routeRender)
+    {
+        if (routeRender?.Router != router)
+        {
+            return null;
+        }
+
+        var current = routeRender;
+        routeRender = current.Parent;
+        return current;
     }
 
     private QueryParameterValueSupplier GetRenderedQuerySupplier(ReadOnlyMemory<char> query)
@@ -144,26 +184,33 @@ internal sealed class SupplyParameterFromQueryValueProvider(NavigationManager na
     internal void UnregisterRouter(Router router)
         => _routerLocations?.Remove(router);
 
-    internal void OnRouterRendered(Router router, string? location)
+    internal bool TryCommitRouterLocation(Router router, string? location)
     {
         if (_routerLocations?.ContainsKey(router) == true)
         {
             _routerLocations[router] = location;
-            PublishQueryUpdates();
+            return true;
         }
+
+        return false;
     }
 
     private bool IsInOutgoingRoute(ComponentState subscriber, string location)
     {
         if (_routerLocations is { Count: > 0 })
         {
+            var routeRender = subscriber.Renderer.GetRouteQueryRender(subscriber.ComponentId);
             for (var ancestor = subscriber.LogicalParentComponentState; ancestor is not null; ancestor = ancestor.LogicalParentComponentState)
             {
-                if (ancestor.Component is Router router &&
-                    _routerLocations.TryGetValue(router, out var renderedLocation) &&
-                    renderedLocation is not null && renderedLocation != location)
+                if (ancestor.Component is Router router)
                 {
-                    return true;
+                    var pendingRender = TakePendingRouteRender(router, ref routeRender);
+                    if (_routerLocations.TryGetValue(router, out var renderedLocation) &&
+                        (renderedLocation is not null && renderedLocation != location ||
+                         pendingRender?.Location is { } pendingLocation && pendingLocation != location))
+                    {
+                        return true;
+                    }
                 }
             }
         }
@@ -171,7 +218,7 @@ internal sealed class SupplyParameterFromQueryValueProvider(NavigationManager na
         return false;
     }
 
-    private void PublishQueryUpdates()
+    internal void PublishQueryUpdates()
     {
         _publicationRequested = true;
         if (_isProcessingLocationChange)
@@ -218,7 +265,17 @@ internal sealed class SupplyParameterFromQueryValueProvider(NavigationManager na
                         !deliveredQuery.Span.SequenceEqual(query.Span) &&
                         !IsInOutgoingRoute(subscriber, location))
                     {
-                        subscriber.NotifyCascadingValueChanged(ParameterViewLifetime.Unbound);
+                        // A setter can navigate before the next cascading value is read. Finish delivering this query
+                        // before the next publication pass handles the new location.
+                        _activeNotification = (subscriber, location);
+                        try
+                        {
+                            subscriber.NotifyCascadingValueChanged(ParameterViewLifetime.Unbound);
+                        }
+                        finally
+                        {
+                            _activeNotification = null;
+                        }
                     }
                 }
             }
