@@ -803,11 +803,20 @@ public class DotNetDispatcherTest
 
         var callId = "123";
         var resultTask = jsRuntime.NextInvocationTask;
-        DotNetDispatcher.BeginInvokeDotNet(
-            jsRuntime,
-            new DotNetInvocationInfo(thisAssemblyName, methodIdentifier, default, callId),
-            default);
 
+        // Invoke on a scheduler that never runs queued work, so only an inline response can complete the call.
+        var scheduler = new ManualTaskScheduler();
+        var invocation = Task.Factory.StartNew(
+            () => DotNetDispatcher.BeginInvokeDotNet(
+                jsRuntime,
+                new DotNetInvocationInfo(thisAssemblyName, methodIdentifier, default, callId),
+                default),
+            CancellationToken.None,
+            TaskCreationOptions.None,
+            scheduler);
+        scheduler.RunNext();
+
+        Assert.True(invocation.IsCompletedSuccessfully);
         Assert.True(resultTask.IsCompleted);
         Assert.Equal(callId, jsRuntime.LastCompletionCallId);
         Assert.True(jsRuntime.LastCompletionResult.Success);
@@ -1175,6 +1184,19 @@ public class DotNetDispatcherTest
         {
             public string Value => throw new InvalidTimeZoneException();
         }
+    }
+
+    private sealed class ManualTaskScheduler : TaskScheduler
+    {
+        private readonly Queue<Task> _queue = new();
+
+        public void RunNext() => TryExecuteTask(_queue.Dequeue());
+
+        protected override IEnumerable<Task> GetScheduledTasks() => _queue;
+
+        protected override void QueueTask(Task task) => _queue.Enqueue(task);
+
+        protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued) => false;
     }
 
     public class GenericType<TValue>
