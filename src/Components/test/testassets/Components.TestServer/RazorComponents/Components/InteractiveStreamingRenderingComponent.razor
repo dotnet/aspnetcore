@@ -6,6 +6,7 @@
 @using TestContentPackage;
 
 @inject IConfiguration Configuration
+@inject EnhancedNavigationFailureState Failures
 
 <h3>Current status:</h3>
 
@@ -129,6 +130,9 @@ else
     [SupplyParameterFromQuery]
     public bool ClearSiteData { get; set; }
 
+    [SupplyParameterFromQuery]
+    public string? AbortNavigationFailureId { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
         if (InitialState is not null)
@@ -144,6 +148,13 @@ else
         if (ShouldStream)
         {
             _isStreaming = true;
+
+            if (AbortNavigationFailureId is not null)
+            {
+                await Failures.Get(AbortNavigationFailureId).WaitAsync(HttpContext.RequestAborted);
+                HttpContext.Abort();
+                return;
+            }
 
             StreamingStateChannel = Channel.CreateUnbounded<ComponentState>();
 

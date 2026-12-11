@@ -4,4 +4,10 @@
 
 <h1>Streaming Rendering with Interactivity</h1>
 
+<form id="truncated-post-form" action="nav/truncated-post" method="post" data-enhance>
+    <Microsoft.AspNetCore.Components.Forms.AntiforgeryToken />
+    <input type="hidden" name="redirectUrl" />
+    <button id="truncated-post-submit" type="submit">Submit streaming POST</button>
+</form>
+
 <InteractiveStreamingRenderingComponent />
