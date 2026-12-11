@@ -639,8 +639,11 @@ public partial class ComponentRenderingTest : ScenarioTest
         await Expect(Page.Locator("#result")).ToHaveTextAsync("Success (completed synchronously)");
     }
 
-    // From ComponentRenderingTest, which ran it on WebAssembly only.
+    // From ComponentRenderingTest, which ran it on WebAssembly only. The order needs a dispatcher that is idle when the
+    // work arrives, which only single-threaded WebAssembly guarantees: on Server, the dispatcher can still be busy, and
+    // queues the work.
     [TestMethod]
+    [RequiresWebAssembly]
     public async Task CanDispatchAsyncWorkToSyncContext()
     {
         await NavigateToScenarioAsync("rendering/dispatching");
