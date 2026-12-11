@@ -213,8 +213,15 @@ app.MapPost("api/antiforgery-form", (
     return TypedResults.Text($"<p id='pass'>Hello {HtmlEncoder.Default.Encode(value ?? "")}!</p>", "text/html");
 });
 
-var components = app.MapRazorComponents<App>()
-    .AddAdditionalAssemblies(typeof(Routes).Assembly);
+// Tests map another root component with [AppConfiguration("Scenarios:RootComponent", ...)], for scenarios whose root
+// renders more than the router. The pages still provide the app's endpoints.
+var components = app.Configuration["Scenarios:RootComponent"] switch
+{
+    null or "" => app.MapRazorComponents<App>(),
+    "NamedForm" => app.MapRazorComponents<NamedFormApp>(),
+    var rootComponent => throw new InvalidOperationException($"Unknown root component '{rootComponent}'."),
+};
+components.AddAdditionalAssemblies(typeof(Routes).Assembly);
 if (renderMode.UsesServer)
 {
     components.AddInteractiveServerRenderMode();
