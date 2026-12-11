@@ -4,18 +4,28 @@ import os from 'node:os';
 import path from 'node:path';
 
 const repositoryRoot = path.resolve(import.meta.dirname, '../../..');
+const reviewSkill = path.join(repositoryRoot, '.github/skills/code-review/SKILL.md');
 const workflowSource = path.join(repositoryRoot, '.github/workflows/pull-request-review.md');
 const workflowLock = path.join(repositoryRoot, '.github/workflows/pull-request-review.lock.yml');
 const stepName = 'Reject incomplete or partial publication sets';
 
+const skill = fs.readFileSync(reviewSkill, 'utf8');
+assert.match(skill, /Read any `AGENTS\.md`/);
+assert.match(skill, /Do not assess vulnerabilities\./);
+assert.match(skill, /present it as a question, not as a verified defect/);
+assert.match(skill, /A candidate with insufficient evidence is unresolved, not a finding\./);
+assert.match(skill, /Omit candidates that the evidence disproves\./);
+assert.match(skill, /If the caller provides earlier feedback, do not repeat it as a new finding\./);
+assert.match(skill, /Describe any feedback coverage neutrally/);
+
 const source = fs.readFileSync(workflowSource, 'utf8');
+assert.match(source, /Use the reviews, threads, and comments as the skill's earlier feedback\./);
 assert.match(source, /`path` set to `"single-reviewer"` and arrays `newFindings`,\s+`existingFeedbackCoverage`, and `unresolved`\./);
 assert.match(source, /one `create_pull_request_review_comment` per `newFindings` entry that is\s+not `summaryOnly`, in order, anchoring it at `path` and `line`/);
 assert.match(source, /`confidence` \(`verified` or `question`\),\s+`claim`, and `body`/);
 assert.match(source, /anchoring it at `path` and `line` and including `severity`, `claim`, and `body`\.\s+Keep confidence labels in the structured result only; omit them from inline comments and review text\./);
-assert.match(source, /Use `confidence: question` for a supported, material concern that the PR author can answer\./);
-assert.match(source, /Keep candidates with insufficient evidence only in the final-message `unresolved` array, with\s+the evidence each still needs\. Do not put them in `newFindings`, inline comments, or summary findings\./);
-assert.match(source, /Omit candidates that evidence disproves from both the final JSON and all PR output\./);
+assert.match(source, /Encode the skill's clarifying questions as `confidence: question`\./);
+assert.match(source, /Put unresolved candidates\s+only in `unresolved`, with the evidence each still needs; never publish them\./);
 assert.match(source, /`NO_FINDINGS`: invoke `noop` exactly once, with no review or status-comment output\.\s+Use this path when the review completed with no publishable findings, even if `unresolved` is nonempty\./);
 assert.match(source, /`BLOCKED` or `INCOMPLETE`: use the incomplete-publication path below, with no review or `noop`\.\s+Use `BLOCKED` when a required input is missing, and name it\. Otherwise use `INCOMPLETE`\s+when the review could not finish or the result failed validation\./);
 assert.match(source, /create-pull-request-review-comment:\s+max: 20\s+side: RIGHT/);
@@ -329,7 +339,11 @@ assert.equal(compiledSafeOutputs.split(
   'Preflight and the publisher must consume the same agent output file.');
 const handlerConfig = JSON.parse(JSON.parse(
   compiledSafeOutputs.match(/GH_AW_SAFE_OUTPUTS_HANDLER_CONFIG: ("[^\r\n]+")/)?.[1]));
-assert.equal(handlerConfig.submit_pull_request_review.footer, 'none');
+const messages = JSON.parse(JSON.parse(
+  compiledSafeOutputs.match(/GH_AW_SAFE_OUTPUT_MESSAGES: ("[^\r\n]+")/)?.[1]));
+assert.equal(handlerConfig.submit_pull_request_review.footer, 'always');
+assert.equal(messages.footer,
+  "React to each inline finding with 👍 if it was helpful or 👎 if it wasn't. If you give a 👎, please reply with what the review got wrong or missed so we can improve future reviews.");
 assert.equal(handlerConfig.add_comment.footer, false);
 
 console.log(`Validated ${cases.length} publication preflight cases against source and compiled lock.`);
