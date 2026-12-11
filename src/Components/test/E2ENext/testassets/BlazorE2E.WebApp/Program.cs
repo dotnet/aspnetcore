@@ -14,6 +14,7 @@ using BlazorE2E.Shared;
 using BlazorE2E.WebApp;
 using BlazorE2E.WebApp.Circuits;
 using BlazorE2E.WebApp.Components;
+using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.Components.Server;
 using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.Components.Web;
@@ -52,6 +53,10 @@ builder.Services.AddScoped<IStreamingControl, StreamingControl>();
 builder.Services.AddScoped<IStatePersistenceStreamingControl, StatePersistenceStreamingControl>();
 
 var razorComponents = builder.Services.AddRazorComponents();
+
+// Tests set the form mapping limits with [AppConfiguration("RazorComponents:...")].
+builder.Services.Configure<RazorComponentsServiceOptions>(builder.Configuration.GetSection("RazorComponents"));
+
 if (renderMode.UsesServer)
 {
     razorComponents.AddInteractiveServerComponents(options =>
@@ -188,6 +193,9 @@ app.Map("forms/endpoint-that-never-finishes-rendering", async (HttpContext conte
     {
     }
 });
+
+// The target of a submit button's formaction, which overrides its form's action.
+app.Map("test-formaction", () => "Formaction url");
 
 var components = app.MapRazorComponents<App>()
     .AddAdditionalAssemblies(typeof(Routes).Assembly);
