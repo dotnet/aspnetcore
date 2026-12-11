@@ -27,6 +27,10 @@ internal partial class CircuitHost : IAsyncDisposable
     private readonly ILogger _logger;
     private readonly CircuitMetrics _circuitMetrics;
     private readonly CircuitActivitySource _circuitActivitySource;
+    private readonly object _inboundWorkLock = new();
+    private Task _inboundWorkQueue = Task.CompletedTask;
+    private int _pendingInboundCalls;
+    private long _pendingInboundBytes;
     private Func<Func<Task>, Task> _dispatchInboundActivity;
     private CircuitHandler[] _circuitHandlers;
     private bool _initialized;
@@ -493,17 +497,15 @@ internal partial class CircuitHost : IAsyncDisposable
 
     // ReceiveJSDataChunk is used in a fire-and-forget context, so it's responsible for its own
     // error handling.
-    internal async Task<bool> ReceiveJSDataChunk(long streamId, long chunkId, byte[] chunk, string error)
+    internal async Task ReceiveJSDataChunk(long streamId, long chunkId, byte[] chunk, string error, bool acknowledge = false)
     {
         AssertInitialized();
         AssertNotDisposed();
 
+        bool streamIsAlive;
         try
         {
-            return await HandleInboundActivityAsync(() => Renderer.Dispatcher.InvokeAsync(() =>
-            {
-                return RemoteJSDataStream.ReceiveData(JSRuntime, streamId, chunkId, chunk, error);
-            }));
+            streamIsAlive = await RemoteJSDataStream.ReceiveData(JSRuntime, streamId, chunkId, chunk, error, HandleInboundActivityAsync);
         }
         catch (Exception ex)
         {
@@ -512,7 +514,12 @@ internal partial class CircuitHost : IAsyncDisposable
             Log.ReceiveJSDataChunkException(_logger, streamId, ex);
             await TryNotifyClientErrorAsync(Client, GetClientErrorMessage(ex, "Invalid chunk supplied to stream."));
             UnhandledException?.Invoke(this, new UnhandledExceptionEventArgs(ex, isTerminating: false));
-            return false;
+            streamIsAlive = false;
+        }
+
+        if (acknowledge)
+        {
+            await Client.SendAsync("JS.EndReceiveJSDataChunk", streamId, chunkId, streamIsAlive);
         }
     }
 
@@ -660,6 +667,86 @@ internal partial class CircuitHost : IAsyncDisposable
         // Note that while the rendering is async, we cannot await it here. The Task returned by ProcessBufferedRenderBatches relies on
         // OnRenderCompletedAsync to be invoked to complete, and SignalR does not allow concurrent hub method invocations.
         _ = Renderer.Dispatcher.InvokeAsync(Renderer.ProcessBufferedRenderBatches);
+    }
+
+    // Inbound hub calls are acknowledged as soon as they are queued so that SignalR's single active invocation
+    // is never held behind synchronous application work. Clients are expected to stay well below these limits
+    // (upload windows are credit-limited on the client). A client that exceeds them is treated as overloaded:
+    // the call is rejected and the caller aborts the connection instead of growing the backlog without bound.
+    internal const int MaxPendingInboundCalls = 1024;
+    internal const long MaxPendingInboundBytes = 8 * 1024 * 1024;
+
+    // Internal for testing.
+    // Returns false when the pending-work limits are exceeded; the work is not queued in that case.
+    // survivesReconnect keeps admitted work that must not be lost when the client reconnects (root component
+    // batches the browser has already recorded as sent, and JS interop completions/byte arrays the browser does not resend)
+    // instead of dropping it when the connection changes.
+    // skipped runs when admitted work is dropped without executing.
+    internal bool EnqueueInboundCall(string connectionId, Func<Task> work, long pendingBytes = 0, bool survivesReconnect = false, Action? skipped = null)
+    {
+        lock (_inboundWorkLock)
+        {
+            if (_disposed || !Client.Connected || Client.ConnectionId != connectionId)
+            {
+                skipped?.Invoke();
+                return true;
+            }
+
+            if (_pendingInboundCalls >= MaxPendingInboundCalls || _pendingInboundBytes + pendingBytes > MaxPendingInboundBytes)
+            {
+                return false;
+            }
+
+            _pendingInboundCalls++;
+            _pendingInboundBytes += pendingBytes;
+            _inboundWorkQueue = DispatchInboundCallAsync(_inboundWorkQueue, work);
+            return true;
+        }
+
+        void Release()
+        {
+            lock (_inboundWorkLock)
+            {
+                _pendingInboundCalls--;
+                _pendingInboundBytes -= pendingBytes;
+            }
+        }
+
+        async Task DispatchInboundCallAsync(Task antecedent, Func<Task> work)
+        {
+            await antecedent.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ForceYielding);
+            if (_disposed || (!survivesReconnect && (!Client.Connected || Client.ConnectionId != connectionId)))
+            {
+                Release();
+                skipped?.Invoke();
+                return;
+            }
+
+            _ = ObserveDisposedAsync(this, RunAsync());
+
+            async Task RunAsync()
+            {
+                try
+                {
+                    await work();
+                }
+                finally
+                {
+                    Release();
+                }
+            }
+        }
+
+        static async Task ObserveDisposedAsync(CircuitHost host, Task task)
+        {
+            try
+            {
+                await task.ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException) when (host._disposed)
+            {
+            }
+        }
     }
 
     // Internal for testing.

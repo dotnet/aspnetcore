@@ -16,21 +16,24 @@ internal sealed class RemoteJSDataStream : Stream
     private readonly CancellationToken _streamCancellationToken;
     private readonly Stream _pipeReaderStream;
     private readonly Pipe _pipe;
+    private readonly object _receiveLock = new();
+    private Task _receiveQueue = Task.CompletedTask;
     private long _bytesRead;
     private long _expectedChunkId;
     private DateTimeOffset _lastDataReceivedTime;
     private bool _disposed;
 
-    public static async Task<bool> ReceiveData(RemoteJSRuntime runtime, long streamId, long chunkId, byte[] chunk, string error)
+    internal static async Task<bool> ReceiveData(RemoteJSRuntime runtime, long streamId, long chunkId, byte[] chunk, string error,
+        Func<Func<Task<bool>>, Task<bool>> dispatch = null)
     {
         if (!runtime.RemoteJSDataStreamInstances.TryGetValue(streamId, out var instance))
         {
             // There is no data stream with the given identifier. It may have already been disposed.
             // We notify JS that the stream has been cancelled/disposed.
-            return false;
+            return dispatch is null ? false : await dispatch(static () => Task.FromResult(false));
         }
 
-        return await instance.ReceiveData(chunkId, chunk, error);
+        return await instance.ReceiveData(chunkId, chunk, error, dispatch);
     }
 
     public static async ValueTask<RemoteJSDataStream> CreateRemoteJSDataStreamAsync(
@@ -82,7 +85,7 @@ internal sealed class RemoteJSDataStream : Stream
         _lastDataReceivedTime = DateTimeOffset.UtcNow;
         _ = ThrowOnTimeout();
 
-        _runtime.RemoteJSDataStreamInstances.Add(_streamId, this);
+        _runtime.RemoteJSDataStreamInstances.TryAdd(_streamId, this);
 
         _pipe = new Pipe();
         _pipeReaderStream = _pipe.Reader.AsStream();
@@ -94,7 +97,28 @@ internal sealed class RemoteJSDataStream : Stream
     /// </summary>
     public PipeReader PipeReader { get; }
 
-    private async Task<bool> ReceiveData(long chunkId, byte[] chunk, string error)
+    private Task<bool> ReceiveData(long chunkId, byte[] chunk, string error, Func<Func<Task<bool>>, Task<bool>> dispatch)
+    {
+        lock (_receiveLock)
+        {
+            var task = ReceiveDataQueuedAsync(_receiveQueue, chunkId, chunk, error, dispatch);
+            _receiveQueue = task;
+            return task;
+        }
+    }
+
+    private async Task<bool> ReceiveDataQueuedAsync(Task antecedent, long chunkId, byte[] chunk, string error, Func<Func<Task<bool>>, Task<bool>> dispatch)
+    {
+        await antecedent.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+        // Order the activity pipeline as well as writes: an asynchronous CircuitHandler
+        // must not let a later chunk reach validation first.
+        return dispatch is null
+            ? await ReceiveDataCoreAsync(chunkId, chunk, error)
+            : await dispatch(() => _disposed ? Task.FromResult(false) : ReceiveDataCoreAsync(chunkId, chunk, error));
+    }
+
+    private async Task<bool> ReceiveDataCoreAsync(long chunkId, byte[] chunk, string error)
     {
         try
         {
@@ -233,7 +257,7 @@ internal sealed class RemoteJSDataStream : Stream
     {
         if (disposing)
         {
-            _runtime.RemoteJSDataStreamInstances.Remove(_streamId);
+            _runtime.RemoteJSDataStreamInstances.TryRemove(_streamId, out _);
         }
 
         _disposed = true;

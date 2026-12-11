@@ -234,7 +234,16 @@ internal sealed partial class ComponentHub : Hub
                 new ProtectedPrerenderComponentApplicationStore(_dataProtectionProvider);
         }
 
-        _ = circuitHost.UpdateRootComponents(operations, store, persistedState != null, Context.ConnectionAborted);
+        var connectionAborted = Context.ConnectionAborted;
+        if (!circuitHost.EnqueueInboundCall(
+            Context.ConnectionId,
+            () => circuitHost.UpdateRootComponents(operations, store, persistedState != null, connectionAborted),
+            survivesReconnect: true))
+        {
+            // The browser has recorded this batch as sent. Reattaching would leave its roots out of sync.
+            await _circuitRegistry.TerminateAsync(circuitHost.CircuitId);
+            Context.Abort();
+        }
     }
 
     public async ValueTask<bool> ConnectCircuit(string circuitIdSecret)
@@ -473,12 +482,41 @@ internal sealed partial class ComponentHub : Hub
             return false;
         }
 
-        _ = _circuitRegistry.PauseCircuitAsync(circuitHost, Context.ConnectionId);
+        var connectionId = Context.ConnectionId;
+        var caller = Clients.Caller;
+        var context = Context;
+        var logger = _logger;
+        var circuitRegistry = _circuitRegistry;
+        var claimed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!circuitHost.EnqueueInboundCall(
+            connectionId,
+            () => circuitRegistry.PauseCircuitAsync(circuitHost, connectionId, paused => claimed.TrySetResult(paused)),
+            skipped: () => claimed.TrySetResult(false)))
+        {
+            Context.Abort();
+            return false;
+        }
 
-        // This only signals that pausing the circuit has started.
+        // Admission must not occupy SignalR's invocation slot while earlier synchronous work is running.
+        // The separate claim notification tells the client when it can disconnect.
+        _ = NotifyPauseClaimAsync();
         // The client will receive the root components and application state in a separate message
         // from the server.
         return true;
+
+        async Task NotifyPauseClaimAsync()
+        {
+            var paused = await claimed.Task;
+            try
+            {
+                await caller.SendAsync("JS.EndPauseCircuit", paused);
+            }
+            catch (Exception ex)
+            {
+                Log.PauseClaimNotificationFailed(logger, ex);
+                context.Abort();
+            }
+        }
     }
 
     public async ValueTask BeginInvokeDotNetFromJS(string callId, string assemblyName, string methodIdentifier, long dotNetObjectId, [StringSyntax(StringSyntaxAttribute.Json)] string argsJson)
@@ -489,7 +527,7 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        _ = circuitHost.BeginInvokeDotNetFromJS(callId, assemblyName, methodIdentifier, dotNetObjectId, argsJson);
+        EnqueueInboundCall(circuitHost, () => circuitHost.BeginInvokeDotNetFromJS(callId, assemblyName, methodIdentifier, dotNetObjectId, argsJson));
     }
 
     public async ValueTask EndInvokeJSFromDotNet(long asyncHandle, bool succeeded, string arguments)
@@ -500,7 +538,7 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        _ = circuitHost.EndInvokeJSFromDotNet(asyncHandle, succeeded, arguments);
+        EnqueueInboundCall(circuitHost, () => circuitHost.EndInvokeJSFromDotNet(asyncHandle, succeeded, arguments), survivesReconnect: true);
     }
 
     public async ValueTask ReceiveByteArray(int id, byte[] data)
@@ -511,23 +549,27 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        _ = circuitHost.ReceiveByteArray(id, data);
+        EnqueueInboundCall(circuitHost, () => circuitHost.ReceiveByteArray(id, data), survivesReconnect: true);
     }
 
-    public async ValueTask<bool> ReceiveJSDataChunk(long streamId, long chunkId, byte[] chunk, string error)
+    private void EnqueueInboundCall(CircuitHost circuitHost, Func<Task> work, long pendingBytes = 0, bool survivesReconnect = false)
+    {
+        if (!circuitHost.EnqueueInboundCall(Context.ConnectionId, work, pendingBytes, survivesReconnect))
+        {
+            // The client exceeded the pending inbound work limits. Don't acknowledge an unbounded backlog.
+            Context.Abort();
+        }
+    }
+
+    public async ValueTask ReceiveJSDataChunk(long streamId, long chunkId, byte[] chunk, string error, bool acknowledge = false)
     {
         var circuitHost = await GetActiveCircuitAsync();
         if (circuitHost == null)
         {
-            return false;
+            return;
         }
 
-        // Note: this await will block the circuit. This is intentional.
-        // The call into the circuitHost.ReceiveJSDataChunk will block regardless as we call into Renderer.Dispatcher.InvokeAsync
-        // which ensures we're running on the main circuit thread so that the server/client remain in the same
-        // synchronization context. Additionally, we're utilizing the return value as a heartbeat for the transfer
-        // process, and without it would likely need to setup a separate endpoint to handle that functionality.
-        return await circuitHost.ReceiveJSDataChunk(streamId, chunkId, chunk, error);
+        EnqueueInboundCall(circuitHost, () => circuitHost.ReceiveJSDataChunk(streamId, chunkId, chunk, error, acknowledge), chunk?.Length ?? 0);
     }
 
     public async IAsyncEnumerable<ArraySegment<byte>> SendDotNetStreamToJS(long streamId)
@@ -574,7 +616,7 @@ internal sealed partial class ComponentHub : Hub
         }
 
         Log.ReceivedConfirmationForBatch(_logger, renderId);
-        _ = circuitHost.OnRenderCompletedAsync(renderId, errorMessageOrNull);
+        EnqueueInboundCall(circuitHost, () => circuitHost.OnRenderCompletedAsync(renderId, errorMessageOrNull));
     }
 
     public async ValueTask OnLocationChanged(string uri, string? state, bool intercepted)
@@ -585,7 +627,7 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        _ = circuitHost.OnLocationChangedAsync(uri, state, intercepted);
+        EnqueueInboundCall(circuitHost, () => circuitHost.OnLocationChangedAsync(uri, state, intercepted));
     }
 
     public async ValueTask OnLocationChanging(int callId, string uri, string? state, bool intercepted)
@@ -596,7 +638,7 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        _ = circuitHost.OnLocationChangingAsync(callId, uri, state, intercepted);
+        EnqueueInboundCall(circuitHost, () => circuitHost.OnLocationChangingAsync(callId, uri, state, intercepted));
     }
 
     // We store the CircuitHost through a *handle* here because Context.Items is tied to the lifetime
@@ -624,6 +666,14 @@ internal sealed partial class ComponentHub : Hub
             // We can reject this and terminate the connection.
             Log.CircuitHostNotInitialized(_logger, callSite);
             await NotifyClientError(Clients.Caller, "Circuit not initialized.");
+            Context.Abort();
+            return null;
+        }
+
+        if (!circuitHost.Client.Connected || circuitHost.Client.ConnectionId != Context.ConnectionId)
+        {
+            // A superseded Long Polling connection can still deliver an in-flight POST.
+            // Do not send an error through the circuit's replacement connection.
             Context.Abort();
             return null;
         }
@@ -672,6 +722,9 @@ internal sealed partial class ComponentHub : Hub
 
         [LoggerMessage(9, LogLevel.Debug, "ResumeCircuit received an invalid circuit id '{CircuitIdSecret}'", EventName = "ResumeInvalidCircuitId")]
         private static partial void ResumeInvalidCircuitIdCore(ILogger logger, string circuitIdSecret);
+
+        [LoggerMessage(10, LogLevel.Debug, "Failed to notify the client that its circuit pause was claimed", EventName = "PauseClaimNotificationFailed")]
+        public static partial void PauseClaimNotificationFailed(ILogger logger, Exception exception);
 
         public static void InvalidCircuitId(ILogger logger, string circuitSecret)
         {
