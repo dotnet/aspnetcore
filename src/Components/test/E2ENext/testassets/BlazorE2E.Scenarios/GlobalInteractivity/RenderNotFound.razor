@@ -1,0 +1,8 @@
+@page "/globally-interactive/render-not-found"
+@inject NavigationManager NavigationManager
+
+<h1>Render not found</h1>
+
+<p id="test-info">Any content</p>
+
+<button id="trigger-not-found" @onclick="() => NavigationManager.NotFound()">Trigger not found</button>

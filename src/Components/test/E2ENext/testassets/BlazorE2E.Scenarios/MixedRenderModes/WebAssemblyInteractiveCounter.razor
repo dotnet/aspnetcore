@@ -1,0 +1,9 @@
+@rendermode RenderMode.InteractiveWebAssembly
+
+@* A render mode on the component's type, rather than at the call site. *@
+<strong>WebAssembly counter</strong>
+<RenderModeCounter IncrementAmount="IncrementAmount" IdSuffix="wasm-shared" />
+
+@code {
+    [Parameter] public int IncrementAmount { get; set; } = 1;
+}
