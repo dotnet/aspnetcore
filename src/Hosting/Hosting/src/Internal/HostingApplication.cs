@@ -97,9 +97,18 @@ internal sealed class HostingApplication : IHttpApplication<HostingApplication.C
         {
             _diagnostics.BeginRequest(httpContext, hostContext);
         }
-        catch
+        catch (Exception ex)
         {
-            DisposeHttpContext(hostContext, httpContext);
+            try
+            {
+                DisposeHttpContext(hostContext, httpContext);
+            }
+            catch (Exception disposeEx)
+            {
+                throw ex is AggregateException agg
+                    ? new AggregateException([.. agg.InnerExceptions, disposeEx])
+                    : new AggregateException(ex, disposeEx);
+            }
             throw;
         }
         return hostContext;

@@ -176,45 +176,67 @@ internal sealed class HostingApplicationDiagnostics
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void CleanupBeginRequest(HttpContext httpContext, HostingApplication.Context context, Exception exception)
     {
-        try
-        {
-            if (context.MetricsEnabled)
-            {
-                Debug.Assert(context.MetricsTagsFeature != null, "MetricsTagsFeature should be set if MetricsEnabled is true.");
+        List<Exception>? cleanupExceptions = null;
 
+        if (context.MetricsEnabled)
+        {
+            Debug.Assert(context.MetricsTagsFeature != null, "MetricsTagsFeature should be set if MetricsEnabled is true.");
+
+            try
+            {
                 _metrics.DecrementActiveRequests(context.MetricsTagsFeature.Scheme!, context.MetricsTagsFeature.Method!);
             }
+            catch (Exception ex)
+            {
+                cleanupExceptions ??= [exception];
+                cleanupExceptions.Add(ex);
+            }
         }
-        finally
+
+        if (context.Activity is { } activity)
         {
             try
             {
-                if (context.Activity is { } activity)
-                {
-                    StopActivity(httpContext, activity, exception, context.HasDiagnosticListener);
-                }
+                StopActivity(httpContext, activity, exception, context.HasDiagnosticListener);
             }
-            finally
+            catch (Exception ex)
             {
-                try
-                {
-                    if (context.EventLogEnabled)
-                    {
-                        _eventSource.RequestStop();
-                    }
-                }
-                finally
-                {
-                    try
-                    {
-                        context.Scope?.Dispose();
-                    }
-                    finally
-                    {
-                        context.Reset();
-                    }
-                }
+                cleanupExceptions ??= [exception];
+                cleanupExceptions.Add(ex);
             }
+        }
+
+        if (context.EventLogEnabled)
+        {
+            try
+            {
+                _eventSource.RequestStop();
+            }
+            catch (Exception ex)
+            {
+                cleanupExceptions ??= [exception];
+                cleanupExceptions.Add(ex);
+            }
+        }
+
+        if (context.Scope is { } scope)
+        {
+            try
+            {
+                scope.Dispose();
+            }
+            catch (Exception ex)
+            {
+                cleanupExceptions ??= [exception];
+                cleanupExceptions.Add(ex);
+            }
+        }
+
+        context.Reset();
+
+        if (cleanupExceptions is not null)
+        {
+            throw new AggregateException(cleanupExceptions);
         }
     }
 

@@ -1909,7 +1909,10 @@ public class HostingApplicationDiagnosticsTests : LoggedTest
         using var diagnosticSubscription = diagnosticListener.Subscribe(new CallbackDiagnosticListener(e => diagnosticEvents.Add(e.Key)));
 
         var expectedException = new InvalidOperationException("Log failure");
-        var logger = new ThrowingLogger(throwOnEventId: LoggerEventIds.RequestStarting, exceptionToThrow: expectedException);
+        var logger = new ThrowingLogger(
+            throwOnEventId: LoggerEventIds.RequestStarting,
+            exceptionToThrow: expectedException,
+            beforeThrow: () => WaitForCounterValue(currentRequestValues, expectedValue: 1, Logger).GetAwaiter().GetResult());
 
         var hostingApplication = CreateApplication(
             out var baseFeatures,
@@ -2053,6 +2056,7 @@ public class HostingApplicationDiagnosticsTests : LoggedTest
 
         var pooledFeatures = new PooledHostContextFeatures(baseFeatures);
         var context = hostingApplication.CreateContext(pooledFeatures);
+        await WaitForCounterValue(currentRequestValues, expectedValue: 1, Logger);
 
         var ex = Assert.Throws<InvalidOperationException>(() => hostingApplication.DisposeContext(context, exception: null));
         Assert.Same(expectedException, ex);
@@ -2108,6 +2112,67 @@ public class HostingApplicationDiagnosticsTests : LoggedTest
 
         var ex = Assert.Throws<InvalidOperationException>(() => hostingApplication.CreateContext(pooledFeatures));
         Assert.Same(expectedException, ex);
+
+        Assert.Collection(activeRequestsCollector.GetMeasurementSnapshot(),
+            m => Assert.Equal(1, m.Value),
+            m => Assert.Equal(-1, m.Value));
+        Assert.Null(Activity.Current);
+        Assert.NotNull(stoppedActivity);
+        Assert.False(pooledFeatures.HostContext.MetricsEnabled);
+        Assert.Null(pooledFeatures.HostContext.Activity);
+    }
+
+    [Fact]
+    public void BeginRequest_WhenCleanupAlsoThrows_PreservesOriginalExceptionAndCompletesCleanup()
+    {
+        var testMeterFactory = new TestMeterFactory();
+        using var activeRequestsCollector = new MetricCollector<long>(testMeterFactory, HostingMetrics.MeterName, "http.server.active_requests");
+
+        var testSource = new ActivitySource(Path.GetRandomFileName());
+        Activity stoppedActivity = null;
+        using var activityListener = new ActivityListener
+        {
+            ShouldListenTo = activitySource => ReferenceEquals(activitySource, testSource),
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = activity => stoppedActivity = activity
+        };
+        ActivitySource.AddActivityListener(activityListener);
+
+        var startupException = new InvalidOperationException("Deprecated BeginRequest failure");
+        var stopException = new InvalidOperationException("Activity Stop failure");
+        var diagnosticListener = new DiagnosticListener("TestListener");
+        using var diagnosticSubscription = diagnosticListener.Subscribe(new CallbackDiagnosticListener(e =>
+        {
+            if (e.Key == "Microsoft.AspNetCore.Hosting.BeginRequest")
+            {
+                throw startupException;
+            }
+
+            if (e.Key == HostingApplicationDiagnostics.ActivityName + ".Stop")
+            {
+                throw stopException;
+            }
+        }));
+
+        var hostingApplication = CreateApplication(
+            out var baseFeatures,
+            diagnosticListener: diagnosticListener,
+            activitySource: testSource,
+            meterFactory: testMeterFactory,
+            configure: c =>
+            {
+                c.Request.Protocol = "HTTP/1.1";
+                c.Request.Scheme = "https";
+                c.Request.Method = "GET";
+                c.Request.Path = "/fail-both";
+            });
+
+        var pooledFeatures = new PooledHostContextFeatures(baseFeatures);
+
+        var aggregate = Assert.Throws<AggregateException>(() => hostingApplication.CreateContext(pooledFeatures));
+        Assert.Collection(aggregate.InnerExceptions,
+            e => Assert.Same(startupException, e),
+            e => Assert.Same(stopException, e));
 
         Assert.Collection(activeRequestsCollector.GetMeasurementSnapshot(),
             m => Assert.Equal(1, m.Value),
@@ -2253,7 +2318,7 @@ public class HostingApplicationDiagnosticsTests : LoggedTest
         }
     }
 
-    private sealed class ThrowingLogger(EventId throwOnEventId, Exception exceptionToThrow) : ILogger
+    private sealed class ThrowingLogger(EventId throwOnEventId, Exception exceptionToThrow, Action beforeThrow = null) : ILogger
     {
         public int DisposedScopeCount { get; private set; }
 
@@ -2265,6 +2330,7 @@ public class HostingApplicationDiagnosticsTests : LoggedTest
         {
             if (eventId == throwOnEventId)
             {
+                beforeThrow?.Invoke();
                 throw exceptionToThrow;
             }
         }
