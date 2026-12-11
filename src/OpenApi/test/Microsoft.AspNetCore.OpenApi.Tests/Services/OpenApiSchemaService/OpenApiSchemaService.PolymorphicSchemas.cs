@@ -3,6 +3,7 @@
 
 using System.Net.Http;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 
 public partial class OpenApiSchemaServiceTests : OpenApiDocumentServiceTestBase
