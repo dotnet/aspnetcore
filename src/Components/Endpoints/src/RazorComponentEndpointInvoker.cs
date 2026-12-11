@@ -101,6 +101,7 @@ internal partial class RazorComponentEndpointInvoker : IRazorComponentEndpointIn
             waitForQuiescence: result.IsPost || isErrorHandlerOrReExecuted);
 
         Task quiesceTask;
+        var preserveRenderedContentForBadRequest = false;
         if (!result.IsPost || isReExecuted)
         {
             quiesceTask = htmlContent.QuiescenceTask;
@@ -109,13 +110,13 @@ internal partial class RazorComponentEndpointInvoker : IRazorComponentEndpointIn
         {
             try
             {
-                var isBadRequest = false;
-                quiesceTask = _renderer.DispatchSubmitEventAsync(result.HandlerName, out isBadRequest);
-                if (isBadRequest)
+                quiesceTask = _renderer.DispatchSubmitEventAsync(result.HandlerName, out var dispatchResult);
+                if (dispatchResult == SubmitEventDispatchResult.BadRequest)
                 {
                     return;
                 }
 
+                preserveRenderedContentForBadRequest = dispatchResult == SubmitEventDispatchResult.BadRequestWithRenderedContent;
                 await _renderer.WaitForNonStreamingPendingTasks();
             }
             catch (NavigationException ex)
@@ -126,7 +127,7 @@ internal partial class RazorComponentEndpointInvoker : IRazorComponentEndpointIn
             }
         }
 
-        if (_renderer.NotFoundEventArgs != null)
+        if (_renderer.NotFoundEventArgs != null && !preserveRenderedContentForBadRequest)
         {
             _renderer.SetNotFoundWhenResponseNotStarted();
         }
@@ -168,7 +169,7 @@ internal partial class RazorComponentEndpointInvoker : IRazorComponentEndpointIn
         if (!quiesceTask.IsCompletedSuccessfully)
         {
             await _renderer.SendStreamingUpdatesAsync(context, quiesceTask, bufferWriter);
-            if (_renderer.NotFoundEventArgs != null)
+            if (_renderer.NotFoundEventArgs != null && !preserveRenderedContentForBadRequest)
             {
                 await _renderer.SetNotFoundWhenResponseHasStarted();
             }
@@ -180,11 +181,15 @@ internal partial class RazorComponentEndpointInvoker : IRazorComponentEndpointIn
 
         // Persist TempData and Session values after all components (including streaming)
         // have finished rendering, so that values modified during async rendering are captured.
-        if (context.RequestServices.GetService<SessionCascadingValueSupplier>() is { } sessionSupplier)
+        if (!preserveRenderedContentForBadRequest &&
+            context.RequestServices.GetService<SessionCascadingValueSupplier>() is { } sessionSupplier)
         {
             await sessionSupplier.PersistAllValues();
         }
-        context.RequestServices.GetRequiredService<TempDataService>().Persist(context);
+        if (!preserveRenderedContentForBadRequest)
+        {
+            context.RequestServices.GetRequiredService<TempDataService>().Persist(context);
+        }
 
         // Emit comment containing state.
         if (!isErrorHandler)

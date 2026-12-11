@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Endpoints.Tests.TestComponents;
 using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -302,6 +303,205 @@ public class RazorComponentEndpointInvokerTest
         Assert.DoesNotContain("antiforgery token", await ReadBody(context), StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task Invoker_PostPreservesErrorBoundaryContent_WhenComponentThrowsBeforeNamedFormRenders()
+    {
+        var services = CreateServices();
+
+        var invoker = new RazorComponentEndpointInvoker(
+            new EndpointHtmlRenderer(services, NullLoggerFactory.Instance),
+            NullLogger<RazorComponentEndpointInvoker>.Instance);
+
+        var context = BuildPostContext(services, "_handler=RiskyForm", typeof(NamedFormErrorBoundaryComponent));
+        context.Features.Set<IAntiforgeryValidationFeature>(new ValidAntiforgeryValidationFeature());
+
+        await invoker.Render(context);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+        Assert.Equal("text/html; charset=utf-8", context.Response.ContentType);
+        Assert.Contains("""<p id="fallback">The error boundary handled the form rendering error.</p>""", await ReadBody(context));
+    }
+
+    [Fact]
+    public async Task Invoker_PostPreservesErrorBoundaryContent_WhenCustomLoggerIsRegistered()
+    {
+        var errorBoundaryLogger = new TestErrorBoundaryLogger();
+        var services = CreateServices(serviceCollection => serviceCollection.AddSingleton<IErrorBoundaryLogger>(errorBoundaryLogger));
+
+        var invoker = new RazorComponentEndpointInvoker(
+            new EndpointHtmlRenderer(services, NullLoggerFactory.Instance),
+            NullLogger<RazorComponentEndpointInvoker>.Instance);
+
+        var context = BuildPostContext(services, "_handler=RiskyForm", typeof(NamedFormErrorBoundaryComponent));
+        context.Features.Set<IAntiforgeryValidationFeature>(new ValidAntiforgeryValidationFeature());
+
+        await invoker.Render(context);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+        Assert.Equal("text/html; charset=utf-8", context.Response.ContentType);
+        Assert.Contains("""<p id="fallback">The error boundary handled the form rendering error.</p>""", await ReadBody(context));
+        Assert.IsType<InvalidOperationException>(errorBoundaryLogger.Exception);
+    }
+
+    [Fact]
+    public async Task Invoker_PostPreservesErrorBoundaryContent_WhenCustomOnErrorAsyncDoesNotLog()
+    {
+        var services = CreateServices();
+
+        var invoker = new RazorComponentEndpointInvoker(
+            new EndpointHtmlRenderer(services, NullLoggerFactory.Instance),
+            NullLogger<RazorComponentEndpointInvoker>.Instance);
+
+        var context = BuildPostContext(services, "_handler=RiskyForm", typeof(NamedFormCustomErrorBoundaryComponent));
+        context.Features.Set<IAntiforgeryValidationFeature>(new ValidAntiforgeryValidationFeature());
+
+        await invoker.Render(context);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+        Assert.Equal("text/html; charset=utf-8", context.Response.ContentType);
+        Assert.Contains("""<p id="fallback">The custom error boundary handled the form rendering error.</p>""", await ReadBody(context));
+    }
+
+    [Fact]
+    public async Task Invoker_PostPreservesErrorBoundaryContent_WhenAnotherNamedFormRenders()
+    {
+        var getServices = CreateServices();
+        var getInvoker = new RazorComponentEndpointInvoker(
+            getServices.GetRequiredService<EndpointHtmlRenderer>(),
+            NullLogger<RazorComponentEndpointInvoker>.Instance);
+        var getContext = BuildPostContext(getServices, "", typeof(NamedFormWithUnrelatedErrorBoundaryComponent));
+        getContext.Request.Method = "GET";
+
+        await getInvoker.Render(getContext);
+
+        var getBody = await ReadBody(getContext);
+        Assert.Equal(StatusCodes.Status200OK, getContext.Response.StatusCode);
+        Assert.Contains("""value="Known" """, getBody);
+        Assert.Contains("""value="RiskyForm" """, getBody);
+
+        var postServices = CreateServices();
+        var postInvoker = new RazorComponentEndpointInvoker(
+            postServices.GetRequiredService<EndpointHtmlRenderer>(),
+            NullLogger<RazorComponentEndpointInvoker>.Instance);
+        var postContext = BuildPostContext(postServices, "_handler=RiskyForm", typeof(NamedFormWithUnrelatedErrorBoundaryComponent));
+        postContext.Features.Set<IAntiforgeryValidationFeature>(new ValidAntiforgeryValidationFeature());
+
+        await postInvoker.Render(postContext);
+
+        Assert.Contains("""<p id="fallback">The error boundary handled an unrelated rendering error.</p>""", await ReadBody(postContext));
+        Assert.Equal(StatusCodes.Status400BadRequest, postContext.Response.StatusCode);
+        Assert.Equal("text/html; charset=utf-8", postContext.Response.ContentType);
+    }
+
+    [Fact]
+    public async Task Invoker_PostReturns400_WhenUnknownHandlerIsSubmittedAfterUnrelatedErrorBoundaryHandlesException()
+    {
+        var services = CreateServices();
+
+        var invoker = new RazorComponentEndpointInvoker(
+            services.GetRequiredService<EndpointHtmlRenderer>(),
+            NullLogger<RazorComponentEndpointInvoker>.Instance);
+
+        var context = BuildPostContext(services, "_handler=Unknown", typeof(NamedFormWithUnrelatedErrorBoundaryComponent));
+        context.Features.Set<IAntiforgeryValidationFeature>(new ValidAntiforgeryValidationFeature());
+
+        await invoker.Render(context);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+        Assert.Equal("text/html; charset=utf-8", context.Response.ContentType);
+        Assert.Contains("""<p id="fallback">""", await ReadBody(context));
+    }
+
+    [Fact]
+    public async Task Invoker_PostReturns400_WhenUnknownHandlerIsSubmittedAndNoNamedFormsRender()
+    {
+        var services = CreateServices();
+
+        var invoker = new RazorComponentEndpointInvoker(
+            new EndpointHtmlRenderer(services, NullLoggerFactory.Instance),
+            NullLogger<RazorComponentEndpointInvoker>.Instance);
+
+        var context = BuildPostContext(services, "_handler=Unknown", typeof(NamedFormErrorBoundaryComponent));
+        context.Features.Set<IAntiforgeryValidationFeature>(new ValidAntiforgeryValidationFeature());
+
+        await invoker.Render(context);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+        Assert.Equal("text/html; charset=utf-8", context.Response.ContentType);
+        Assert.Contains("""<p id="fallback">""", await ReadBody(context));
+    }
+
+    [Fact]
+    public async Task Invoker_PostPreservesErrorBoundaryContent_WhenNotFoundIsTriggered()
+    {
+        var services = CreateServices();
+        using var scope = services.CreateScope();
+        var requestServices = scope.ServiceProvider;
+        var invoker = new RazorComponentEndpointInvoker(
+            requestServices.GetRequiredService<EndpointHtmlRenderer>(),
+            NullLogger<RazorComponentEndpointInvoker>.Instance);
+
+        var context = BuildPostContext(requestServices, "_handler=RiskyForm", typeof(NamedFormWithNotFoundDuringErrorBoundaryComponent));
+        context.Features.Set<IAntiforgeryValidationFeature>(new ValidAntiforgeryValidationFeature());
+
+        await invoker.Render(context);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+        Assert.Equal("text/html; charset=utf-8", context.Response.ContentType);
+        Assert.Contains("""<p id="fallback">The error boundary handled an unrelated rendering error.</p>""", await ReadBody(context));
+    }
+
+    [Fact]
+    public async Task Invoker_PostDoesNotConsumeTempData_WhenFormIsUnmatchedAfterRenderingError()
+    {
+        var tempDataProvider = new TestTempDataProvider();
+        tempDataProvider.Values["Message"] = "preserved";
+        var services = CreateServices(serviceCollection => serviceCollection.AddSingleton<ITempDataProvider>(tempDataProvider));
+
+        using (var scope = services.CreateScope())
+        {
+            var requestServices = scope.ServiceProvider;
+            var invoker = new RazorComponentEndpointInvoker(
+                requestServices.GetRequiredService<EndpointHtmlRenderer>(),
+                NullLogger<RazorComponentEndpointInvoker>.Instance);
+
+            var context = BuildPostContext(requestServices, "_handler=RiskyForm", typeof(NamedFormWithTempDataAndErrorBoundaryComponent));
+            context.Features.Set<IAntiforgeryValidationFeature>(new ValidAntiforgeryValidationFeature());
+
+            await invoker.Render(context);
+
+            Assert.Equal(StatusCodes.Status400BadRequest, context.Response.StatusCode);
+            Assert.Contains("""<p id="fallback">The error boundary handled the form rendering error.</p>""", await ReadBody(context));
+            Assert.Equal(0, tempDataProvider.SaveCount);
+        }
+
+        using (var scope = services.CreateScope())
+        {
+            var requestServices = scope.ServiceProvider;
+            var invoker = new RazorComponentEndpointInvoker(
+                requestServices.GetRequiredService<EndpointHtmlRenderer>(),
+                NullLogger<RazorComponentEndpointInvoker>.Instance);
+            var context = BuildPostContext(requestServices, "", typeof(NamedFormWithTempDataAndErrorBoundaryComponent));
+            context.Request.Method = "GET";
+
+            await invoker.Render(context);
+
+            Assert.Contains("""<p id="temp-data-value">preserved</p>""", await ReadBody(context));
+        }
+    }
+
+    private static ServiceProvider CreateServices(Action<IServiceCollection>? configure = null)
+    {
+        var services = new ServiceCollection().AddRazorComponents()
+                       .Services.AddAntiforgery()
+                       .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+                       .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
+                       .AddSingleton<IHostEnvironment>(sp => sp.GetRequiredService<IWebHostEnvironment>());
+        configure?.Invoke(services);
+
+        return services.BuildServiceProvider();
+    }
+
     private static async Task<string> ReadBody(HttpContext context)
     {
         context.Response.Body.Position = 0;
@@ -309,16 +509,20 @@ public class RazorComponentEndpointInvokerTest
         return await reader.ReadToEndAsync();
     }
 
-    private static DefaultHttpContext BuildPostContext(IServiceProvider services, string formBody)
+    private static DefaultHttpContext BuildPostContext(
+        IServiceProvider services,
+        string formBody,
+        Type? rootComponentType = null)
     {
+        rootComponentType ??= typeof(SimpleComponent);
         var context = new DefaultHttpContext();
         context.SetEndpoint(new RouteEndpoint(
             ctx => Task.CompletedTask,
             RoutePatternFactory.Parse("/"),
             0,
             new EndpointMetadataCollection(
-                new ComponentTypeMetadata(typeof(SimpleComponent)),
-                new RootComponentMetadata(typeof(SimpleComponent)),
+                new ComponentTypeMetadata(rootComponentType),
+                new RootComponentMetadata(rootComponentType),
                 new ConfiguredRenderModesMetadata(Array.Empty<IComponentRenderMode>())),
             "test"));
         context.Request.Method = "POST";
@@ -344,6 +548,37 @@ public class RazorComponentEndpointInvokerTest
     {
         public bool IsValid => true;
         public Exception? Error => null;
+    }
+
+    private sealed class TestErrorBoundaryLogger : IErrorBoundaryLogger
+    {
+        public Exception? Exception { get; private set; }
+
+        public ValueTask LogErrorAsync(Exception exception)
+        {
+            Exception = exception;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class TestTempDataProvider : ITempDataProvider
+    {
+        public Dictionary<string, object?> Values { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public int SaveCount { get; private set; }
+
+        public IDictionary<string, object?> LoadTempData(HttpContext context)
+            => new Dictionary<string, object?>(Values, StringComparer.OrdinalIgnoreCase);
+
+        public void SaveTempData(HttpContext context, IDictionary<string, object?> values)
+        {
+            SaveCount++;
+            Values.Clear();
+            foreach (var (key, value) in values)
+            {
+                Values[key] = value;
+            }
+        }
     }
 
     private class TestWebHostEnvironment : IWebHostEnvironment

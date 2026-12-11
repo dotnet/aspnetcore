@@ -1133,8 +1133,8 @@ public class EndpointHtmlRendererTest
         await renderer.Dispatcher.InvokeAsync(() => renderer.BeginRenderingComponent(component, ParameterView.Empty).QuiescenceTask);
 
         // Act/Assert
-        bool isBadRequest;
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => renderer.DispatchSubmitEventAsync("default", out isBadRequest));
+        SubmitEventDispatchResult dispatchResult;
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => renderer.DispatchSubmitEventAsync("default", out dispatchResult));
         Assert.Equal(expectedError.ReplaceLineEndings(), exception.Message.ReplaceLineEndings());
     }
 
@@ -1145,7 +1145,7 @@ public class EndpointHtmlRendererTest
         var renderer = GetEndpointHtmlRenderer();
         var invoked = false;
         var handler = () => { invoked = true; };
-        var isBadRequest = false;
+        var dispatchResult = default(SubmitEventDispatchResult);
         await renderer.Dispatcher.InvokeAsync(async () =>
         {
             var result = renderer.BeginRenderingComponent(
@@ -1158,12 +1158,12 @@ public class EndpointHtmlRendererTest
             await result.QuiescenceTask;
 
             // Act
-            await renderer.DispatchSubmitEventAsync("default", out isBadRequest);
+            await renderer.DispatchSubmitEventAsync("default", out dispatchResult);
         });
 
         // Assert
         Assert.True(invoked);
-        Assert.False(isBadRequest);
+        Assert.Equal(SubmitEventDispatchResult.Dispatched, dispatchResult);
     }
 
     [Fact]
@@ -1171,7 +1171,7 @@ public class EndpointHtmlRendererTest
     {
         // Arrange
         var renderer = GetEndpointHtmlRenderer();
-        var isBadRequest = false;
+        var dispatchResult = default(SubmitEventDispatchResult);
         var httpContext = new DefaultHttpContext();
         var bodyStream = new MemoryStream();
         httpContext.Response.Body = bodyStream;
@@ -1184,12 +1184,12 @@ public class EndpointHtmlRendererTest
             await renderer.RenderEndpointComponent(httpContext, typeof(NamedEventHandlerComponent), ParameterView.Empty, true);
 
             // Act
-            await renderer.DispatchSubmitEventAsync(null, out isBadRequest);
+            await renderer.DispatchSubmitEventAsync(null, out dispatchResult);
         });
 
         httpContext.Response.Body.Position = 0;
 
-        Assert.True(isBadRequest);
+        Assert.Equal(SubmitEventDispatchResult.BadRequest, dispatchResult);
         Assert.Equal(400, httpContext.Response.StatusCode);
         Assert.StartsWith("The POST request does not specify which form is being submitted.",
             await new StreamReader(bodyStream).ReadToEndAsync());
@@ -1200,7 +1200,7 @@ public class EndpointHtmlRendererTest
     {
         // Arrange
         var renderer = GetEndpointHtmlRenderer();
-        var isBadRequest = false;
+        var dispatchResult = default(SubmitEventDispatchResult);
         var httpContext = new DefaultHttpContext();
         var bodyStream = new MemoryStream();
         httpContext.Response.Body = bodyStream;
@@ -1213,12 +1213,12 @@ public class EndpointHtmlRendererTest
             await renderer.RenderEndpointComponent(httpContext, typeof(NamedEventHandlerComponent), ParameterView.Empty, true);
 
             // Act
-            await renderer.DispatchSubmitEventAsync("other", out isBadRequest);
+            await renderer.DispatchSubmitEventAsync("other", out dispatchResult);
         });
 
         httpContext.Response.Body.Position = 0;
 
-        Assert.True(isBadRequest);
+        Assert.Equal(SubmitEventDispatchResult.BadRequest, dispatchResult);
         Assert.Equal(400, httpContext.Response.StatusCode);
         Assert.StartsWith("Cannot submit the form 'other' because",
             await new StreamReader(bodyStream).ReadToEndAsync());
@@ -1230,7 +1230,7 @@ public class EndpointHtmlRendererTest
         // Arrange
         var renderer = GetEndpointHtmlRenderer();
         var continuationTcs = new TaskCompletionSource();
-        var isBadRequest = false;
+        var dispatchResult = default(SubmitEventDispatchResult);
 
         // Act
         var component = new MultiAsyncRenderNamedEventHandlerComponent { Continue = continuationTcs.Task };
@@ -1244,9 +1244,9 @@ public class EndpointHtmlRendererTest
 
         // Act/Assert: Dispatching the event uses the final delegate, not the intermediate one
         Assert.Null(component.Message);
-        await renderer.Dispatcher.InvokeAsync(() => renderer.DispatchSubmitEventAsync("default", out isBadRequest));
+        await renderer.Dispatcher.InvokeAsync(() => renderer.DispatchSubmitEventAsync("default", out dispatchResult));
         Assert.Equal("Received call to updated handler", component.Message);
-        Assert.False(isBadRequest);
+        Assert.Equal(SubmitEventDispatchResult.Dispatched, dispatchResult);
     }
 
     [Fact]
@@ -1256,7 +1256,7 @@ public class EndpointHtmlRendererTest
         var renderer = GetEndpointHtmlRenderer();
         var continuationTcs = new TaskCompletionSource();
         var firstRender = true;
-        var isBadRequest = false;
+        var dispatchResult = default(SubmitEventDispatchResult);
         var eventReceivedCount = 0;
 
         // Act
@@ -1280,8 +1280,8 @@ public class EndpointHtmlRendererTest
         var result = await renderer.Dispatcher.InvokeAsync(() => renderer.BeginRenderingComponent(component, ParameterView.Empty));
 
         // Act/Assert
-        await renderer.Dispatcher.InvokeAsync(() => renderer.DispatchSubmitEventAsync("my-name", out isBadRequest));
-        Assert.False(isBadRequest);
+        await renderer.Dispatcher.InvokeAsync(() => renderer.DispatchSubmitEventAsync("my-name", out dispatchResult));
+        Assert.Equal(SubmitEventDispatchResult.Dispatched, dispatchResult);
         Assert.Equal(1, eventReceivedCount);
     }
 
@@ -1292,7 +1292,7 @@ public class EndpointHtmlRendererTest
         var renderer = GetEndpointHtmlRenderer();
         var continuationTcs = new TaskCompletionSource();
         var firstRender = true;
-        var isBadRequest = false;
+        var dispatchResult = default(SubmitEventDispatchResult);
         var eventReceivedCount = 0;
         var httpContext = new DefaultHttpContext();
         var bodyStream = new MemoryStream();
@@ -1322,14 +1322,14 @@ public class EndpointHtmlRendererTest
         component.TriggerRender();
 
         // Act/Assert: Can dispatch with new name
-        await renderer.Dispatcher.InvokeAsync(() => renderer.DispatchSubmitEventAsync("my-name-2", out isBadRequest));
-        Assert.False(isBadRequest);
+        await renderer.Dispatcher.InvokeAsync(() => renderer.DispatchSubmitEventAsync("my-name-2", out dispatchResult));
+        Assert.Equal(SubmitEventDispatchResult.Dispatched, dispatchResult);
         Assert.Equal(1, eventReceivedCount);
 
         // Act/Assert: Cannot dispatch with old name
-        await renderer.Dispatcher.InvokeAsync(() => renderer.DispatchSubmitEventAsync("my-name-1", out isBadRequest));
+        await renderer.Dispatcher.InvokeAsync(() => renderer.DispatchSubmitEventAsync("my-name-1", out dispatchResult));
         Assert.Equal(1, eventReceivedCount);
-        Assert.True(isBadRequest);
+        Assert.Equal(SubmitEventDispatchResult.BadRequest, dispatchResult);
         Assert.Equal(400, httpContext.Response.StatusCode);
         httpContext.Response.Body.Position = 0;
         Assert.StartsWith("Cannot submit the form 'my-name-1' because",
