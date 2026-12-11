@@ -519,4 +519,38 @@ RewriteRule (.*) http://localhost:80/home/report/%1 [R=301,L,QSD]"));
 
         Assert.Equal("http://localhost:80/home/report/123", response.Headers.Location.OriginalString);
     }
+
+    [Theory]
+    [InlineData("RewriteCond %{REQUEST_URI} =/HELLO [NC]\nRewriteRule ^/hello$ /matched", "/matched")]
+    [InlineData("RewriteCond %{REQUEST_URI} =/HELLO\nRewriteRule ^/hello$ /matched", "/hello")]
+    [InlineData("RewriteCond %{REQUEST_URI} !=/other\nRewriteRule ^/hello$ /matched", "/matched")]
+    [InlineData("RewriteCond %{REQUEST_URI} !=/HELLO [NC]\nRewriteRule ^/hello$ /matched", "/hello")]
+    [InlineData("RewriteCond 5 !-eq6\nRewriteRule ^/hello$ /matched", "/matched")]
+    [InlineData("RewriteCond 5 !-eq5\nRewriteRule ^/hello$ /matched", "/hello")]
+    [InlineData("RewriteCond 5 -eq5\nRewriteRule ^/hello$ /matched", "/matched")]
+    [InlineData("RewriteCond %{REQUEST_FILENAME} !-s\nRewriteRule ^/hello$ /matched", "/matched")]
+    [InlineData("RewriteCond %{REQUEST_FILENAME} -s\nRewriteRule ^/hello$ /matched", "/hello")]
+    public async Task Invoke_RewriteCondNoCaseAndNegation(string rules, string expectedPath)
+    {
+        var options = new RewriteOptions().AddApacheModRewrite(new StringReader(rules));
+        using var host = new HostBuilder()
+            .ConfigureWebHost(webHostBuilder =>
+            {
+                webHostBuilder
+                    .UseTestServer()
+                    .Configure(app =>
+                    {
+                        app.UseRewriter(options);
+                        app.Run(context => context.Response.WriteAsync(context.Request.Path.Value));
+                    });
+            }).Build();
+
+        await host.StartAsync();
+
+        var server = host.GetTestServer();
+        var response = await server.CreateClient().GetAsync("http://www.foo.org/hello");
+        var responseText = await response.Content.ReadAsStringAsync();
+
+        Assert.Equal(expectedPath, responseText);
+    }
 }
