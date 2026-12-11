@@ -1,0 +1,16 @@
+@page "/globally-interactive/startup/{PageName}"
+@using Microsoft.AspNetCore.Components.Web
+@inject NavigationManager Navigation
+
+<h1>@PageName</h1>
+<ShowExecutionMode />
+<p id="navigation-uri">@Navigation.Uri</p>
+<a id="next-page" href="globally-interactive/startup/Counter">Next page</a>
+<a id="redirect-page" href="globally-interactive/startup-redirect">Redirect to Counter</a>
+
+@code {
+    [Parameter]
+    public string PageName { get; set; } = default!;
+
+    private int count = 0;
+}
