@@ -1,0 +1,12 @@
+@page "/forms/client-validation/lifecycle-validation-release/{RunId}/{Stage:int}"
+
+<p>@_result</p>
+
+@code {
+    private string? _result;
+
+    [Parameter] public string RunId { get; set; } = default!;
+    [Parameter] public int Stage { get; set; }
+
+    protected override void OnParametersSet() => _result = LifecycleValidation.Release(RunId, Stage);
+}

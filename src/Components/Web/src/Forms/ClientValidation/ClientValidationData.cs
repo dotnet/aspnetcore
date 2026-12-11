@@ -9,10 +9,14 @@ namespace Microsoft.AspNetCore.Components.Forms;
 /// Renders the per-form client-side validation carrier when client-side validation is activated
 /// for the surrounding form and the registered <see cref="ClientValidationProvider"/> produces some content.
 /// </summary>
-internal sealed class ClientValidationData : IComponent
+internal sealed class ClientValidationData : IComponent, IDisposable
 {
     private RenderHandle _handle;
     private bool _hasRendered;
+    private bool _hasPendingRender;
+    private bool _disposed;
+    private RenderedFieldRegistry? _registry;
+    private Action? _onFieldRegistered;
 
     [Inject] private IServiceProvider Services { get; set; } = default!;
 
@@ -45,18 +49,83 @@ internal sealed class ClientValidationData : IComponent
         }
 
         // Inputs that rendered under this EditContext registered their field + HTML name into the registry.
-        var registry = RenderedFieldRegistry.Get(CurrentEditContext);
-        if (registry is null || registry.Fields.Count == 0)
+        var registry = RenderedFieldRegistry.GetOrCreate(CurrentEditContext);
+        var editContext = CurrentEditContext;
+        _registry = registry;
+
+        RenderFragment rules = builder =>
         {
-            return Task.CompletedTask;
+            if (_disposed || registry.Fields.Count == 0
+                || !editContext.Properties.TryGetValue(typeof(DataAnnotationsValidator), out _))
+            {
+                return;
+            }
+
+            // Read the live fields after the input render batch has finished, so intermediate
+            // registrations do not serialize partial payloads or precede the inputs in the stream.
+            var fragment = provider.RenderClientValidationRules(editContext, registry.Fields);
+            if (fragment is not null)
+            {
+                fragment(builder);
+            }
+        };
+
+        void RenderRules()
+        {
+            if (_disposed || _hasPendingRender)
+            {
+                return;
+            }
+
+            _hasPendingRender = true;
+            _handle.Render(builder =>
+            {
+                _hasPendingRender = false;
+
+                builder.OpenComponent<DeferredRulesRenderer>(0);
+                builder.AddComponentParameter(1, nameof(DeferredRulesRenderer.ChildContent), rules);
+                builder.CloseComponent();
+            });
         }
 
-        var fragment = provider.RenderClientValidationRules(CurrentEditContext, registry.Fields);
-        if (fragment is not null)
-        {
-            _handle.Render(fragment);
-        }
+        _onFieldRegistered = RenderRules;
+        registry.OnFieldRegistered += _onFieldRegistered;
+        RenderRules();
 
         return Task.CompletedTask;
+    }
+
+    void IDisposable.Dispose()
+    {
+        _disposed = true;
+        _registry?.OnFieldRegistered -= _onFieldRegistered;
+    }
+
+    private sealed class DeferredRulesRenderer : IComponent
+    {
+        private RenderHandle _handle;
+        private Task? _pendingRender;
+
+        [Parameter] public RenderFragment ChildContent { get; set; } = default!;
+
+        public void Attach(RenderHandle renderHandle) => _handle = renderHandle;
+
+        public Task SetParametersAsync(ParameterView parameters)
+        {
+            parameters.SetParameterProperties(this);
+
+            // Returning the deferred task lets SSR track it as pending component work.
+            return _pendingRender ??= RenderAfterBatchAsync();
+        }
+
+        private async Task RenderAfterBatchAsync()
+        {
+            await Task.Yield();
+            await _handle.Dispatcher.InvokeAsync(() =>
+            {
+                _pendingRender = null;
+                _handle.Render(ChildContent);
+            });
+        }
     }
 }

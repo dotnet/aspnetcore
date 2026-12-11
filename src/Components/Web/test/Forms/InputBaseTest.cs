@@ -8,6 +8,41 @@ namespace Microsoft.AspNetCore.Components.Forms;
 
 public class InputBaseTest
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClientValidation_DisposingOneOfTwoInputsForSameField_PreservesLiveRegistration(bool disposeFirst)
+    {
+        var model = new TestModel();
+        var editContext = new EditContext(model);
+        var field = FieldIdentifier.Create(() => model.StringProperty);
+        var first = await InputRenderer.RenderAndGetComponent(new TestInputHostComponent<string, TestInputComponent<string>>
+        {
+            EditContext = editContext,
+            ValueExpression = () => model.StringProperty,
+            AdditionalAttributes = new() { ["name"] = "FirstName" },
+        });
+        var second = await InputRenderer.RenderAndGetComponent(new TestInputHostComponent<string, TestInputComponent<string>>
+        {
+            EditContext = editContext,
+            ValueExpression = () => model.StringProperty,
+            AdditionalAttributes = new() { ["name"] = "SecondName" },
+        });
+        var registry = RenderedFieldRegistry.Get(editContext);
+        Assert.NotNull(registry);
+        Assert.Equal(new KeyValuePair<FieldIdentifier, string>(field, "SecondName"), Assert.Single(registry.Fields));
+
+        // Both components are live registrations for one field, not two different fields.
+        // Disposing either must retain the other registration and its own rendered name.
+        ((IDisposable)(disposeFirst ? first : second)).Dispose();
+        Assert.Equal(
+            new KeyValuePair<FieldIdentifier, string>(field, disposeFirst ? "SecondName" : "FirstName"),
+            Assert.Single(registry.Fields));
+
+        ((IDisposable)(disposeFirst ? second : first)).Dispose();
+        Assert.Empty(registry.Fields);
+    }
+
     [Fact]
     public async Task ThrowsIfEditContextChanges()
     {

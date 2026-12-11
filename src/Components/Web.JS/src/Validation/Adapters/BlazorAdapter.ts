@@ -83,7 +83,7 @@ function defineBlazorClientValidationDataElement(
 
     private internals: ElementInternals;
 
-    private registeredInputs: ValidatableElement[] = [];
+    private registeredInputs: Map<ValidatableElement, string> = new Map();
 
     constructor() {
       super();
@@ -123,55 +123,81 @@ function defineBlazorClientValidationDataElement(
         return;
       }
 
-      this.teardown();
       const payload = this.getAttribute(ClientValidationRulesAttributeName) || '';
-      this.registeredInputs = this.registerValidationData(form, payload);
+      const registeredInputs = this.registerValidationData(form, payload);
+      for (const input of this.registeredInputs.keys()) {
+        if (!registeredInputs.has(input)) {
+          engine.unregisterElement(input);
+        }
+      }
+
+      this.registeredInputs = registeredInputs;
+      engine.updateValidationSummary(form);
     }
 
     private teardown(): void {
-      for (const input of this.registeredInputs) {
+      const forms = new Set<HTMLFormElement>();
+      for (const input of this.registeredInputs.keys()) {
+        const state = engine.getElementState(input);
+        if (state) {
+          forms.add(state.form);
+        }
+
         engine.unregisterElement(input);
       }
 
-      this.registeredInputs = [];
+      this.registeredInputs.clear();
+      for (const form of forms) {
+        engine.updateValidationSummary(form);
+      }
     }
 
     /**
      * Parses a `<blazor-client-validation-data>` payload and registers each described field's input
      * with the validation engine, attaching its event listeners.
-     * Inputs not found in the form, or already registered, are skipped.
+     * Unchanged owned registrations retain their validation state and listeners.
+     * Inputs not found in the form, or registered by another carrier, are skipped.
      */
     private registerValidationData(
       form: HTMLFormElement,
       payloadText: string,
-    ): ValidatableElement[] {
+    ): Map<ValidatableElement, string> {
       let formDescriptor: ClientValidationFormDescriptor | null = null;
 
       try {
         formDescriptor = JSON.parse(payloadText || '{}');
       } catch (error) {
         console.warn('Failed to parse client validation data:', error);
-        return [];
+        return new Map();
       }
 
       if (!formDescriptor || !Array.isArray(formDescriptor.fields)) {
         console.warn('Invalid client validation data format.');
-        return [];
+        return new Map();
       }
 
       this.ensureNovalidate();
 
-      const registeredInputs: ValidatableElement[] = [];
+      const registeredInputs = new Map<ValidatableElement, string>();
 
       for (const field of formDescriptor.fields) {
         const input = form.querySelector<ValidatableElement>('[name="' + CSS.escape(field.name) + '"]');
 
-        if (!input) {
+        if (!input || registeredInputs.has(input)) {
           // Skip input registration if the target input element is not found in the form.
           continue;
         }
 
-        if (engine.getElementState(input)) {
+        const descriptor = JSON.stringify(field);
+        const existingState = engine.getElementState(input);
+        if (this.registeredInputs.get(input) === descriptor && existingState?.form === form) {
+          registeredInputs.set(input, descriptor);
+          continue;
+        }
+
+        if (this.registeredInputs.has(input)) {
+          engine.unregisterElement(input);
+        } else if (existingState) {
           // Avoid double input registration if connectedCallback runs multiple times.
           continue;
         }
@@ -192,7 +218,7 @@ function defineBlazorClientValidationDataElement(
 
         engine.registerElement(input, form, state);
         eventManager.attachInputListeners(input);
-        registeredInputs.push(input);
+        registeredInputs.set(input, descriptor);
       }
 
       return registeredInputs;

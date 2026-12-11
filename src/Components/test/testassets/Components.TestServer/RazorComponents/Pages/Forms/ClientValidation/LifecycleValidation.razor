@@ -1,0 +1,116 @@
+@page "/forms/client-validation/lifecycle-validation/{Scenario}/{RunId}"
+@attribute [StreamRendering]
+@using System.Collections.Concurrent
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Components.Forms
+
+<h2 id="page-title">Client validation lifecycle</h2>
+<p id="lifecycle-run">@RunId</p>
+<p id="parent-stage">@_stage</p>
+
+<EditForm id="lifecycle-form" Model="_model" FormName="lifecycle-validation" method="post">
+    @if (Scenario == "opt-out")
+    {
+        <DataAnnotationsValidator @key="@(_stage > 0)" DisableClientValidation="@(_stage > 0)" />
+        @if (_stage > 0)
+        {
+            <InputText id="original" @bind-Value="_model.RequiredName" />
+            <ValidationMessage For="() => _model.RequiredName" />
+        }
+    }
+    else if (Scenario == "replacement")
+    {
+        <DataAnnotationsValidator />
+        @if (_stage == 1)
+        {
+            <InputText @key="@("required")" id="replacement" name="SharedName" @bind-Value="_model.RequiredName" />
+        }
+        else if (_stage == 2)
+        {
+            <InputText @key="@("optional")" id="replacement" name="SharedName" @bind-Value="_model.OptionalName" />
+        }
+        <ValidationMessage For="() => _model.RequiredName" />
+    }
+    else if (Scenario is "removal" or "server-summary-removal" or "reused-summary-removal")
+    {
+        <DataAnnotationsValidator />
+        <LifecycleValidationLateInput RunId="@RunId" Model="_model" Remove="true"
+                                      ReplaceSummary="@(Scenario == "reused-summary-removal")"
+                                      ServerMessage="@(Scenario == "server-summary-removal" ? "Server validation failed." : null)" />
+        <ValidationSummary />
+    }
+    else
+    {
+        <DataAnnotationsValidator />
+        <InputText id="original" @bind-Value="_model.RequiredName" />
+        <ValidationMessage For="() => _model.RequiredName" />
+        <LifecycleValidationLateInput RunId="@RunId" Model="_model" Depth="@(Scenario == "deep-streaming" ? 4 : 0)" />
+    }
+    <button id="submit-lifecycle" type="submit">Submit</button>
+</EditForm>
+
+@code {
+    private static readonly ConcurrentDictionary<string, TaskCompletionSource[]> Gates = new();
+    private readonly LifecycleModel _model = new();
+    private int _stage;
+
+    [Parameter] public string Scenario { get; set; } = default!;
+    [Parameter] public string RunId { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Scenario is not ("opt-out" or "replacement" or "streaming" or "deep-streaming" or "removal" or "server-summary-removal" or "reused-summary-removal"))
+        {
+            throw new InvalidOperationException("Unknown lifecycle scenario.");
+        }
+
+        Gates[RunId] =
+        [
+            new(TaskCreationOptions.RunContinuationsAsynchronously),
+            new(TaskCreationOptions.RunContinuationsAsynchronously),
+        ];
+
+        if (Scenario is "streaming" or "deep-streaming" or "removal" or "server-summary-removal" or "reused-summary-removal")
+        {
+            // Only the child has pending initialization; adding its input must not rerender us.
+            return;
+        }
+
+        await WaitForStageAsync(RunId, 1);
+        _stage = 1;
+        StateHasChanged();
+        await WaitForStageAsync(RunId, 2);
+        _stage = 2;
+        Complete(RunId);
+    }
+
+    internal static Task WaitForStageAsync(string runId, int stage) => Gates[runId][stage - 1].Task;
+
+    internal static string Release(string runId, int stage)
+    {
+        if (stage is not (1 or 2))
+        {
+            throw new ArgumentOutOfRangeException(nameof(stage));
+        }
+
+        if (!Gates.TryGetValue(runId, out var gates))
+        {
+            return "Unknown or completed run.";
+        }
+
+        return gates[stage - 1].TrySetResult() ? "Released." : "Stage was already released.";
+    }
+
+    internal static void Complete(string runId) => Gates.TryRemove(runId, out _);
+
+    public class LifecycleModel
+    {
+        [Required(ErrorMessage = "Original name is required.")]
+        public string? RequiredName { get; set; }
+
+        public string? OptionalName { get; set; }
+
+        [Required(ErrorMessage = "Late name is required.")]
+        public string? LateName { get; set; }
+    }
+}

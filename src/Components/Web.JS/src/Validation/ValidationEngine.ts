@@ -186,13 +186,9 @@ export class ValidationEngine {
   /** Rebuilds and updates the validation summary element for the form based on current errors. */
   updateValidationSummary(form: HTMLFormElement): void {
     const formState = this.trackedForms.get(form);
-    if (!formState) {
-      return;
-    }
-
     const errors = new Map<string, string>();
 
-    for (const element of formState.trackedElements) {
+    for (const element of formState?.trackedElements ?? []) {
       const state = this.trackedElements.get(element);
       if (state?.currentError) {
         const name = element.getAttribute('name') || element.id || '';
@@ -200,7 +196,7 @@ export class ValidationEngine {
       }
     }
 
-    this.errorDisplay.updateSummary(form, errors);
+    this.errorDisplay.updateSummary(form, errors, /* preserveServerMessages */ true);
   }
 
   private validateElementInternal(element: ValidatableElement, state: ElementState): string {
@@ -228,7 +224,6 @@ export class ValidationEngine {
   private registerForm(form: HTMLFormElement): FormState {
     const formState: FormState = { trackedElements: new Set(), hasBeenSubmitted: false };
     this.trackedForms.set(form, formState);
-    this.errorDisplay.updateSummary(form);
     return formState;
   }
 
