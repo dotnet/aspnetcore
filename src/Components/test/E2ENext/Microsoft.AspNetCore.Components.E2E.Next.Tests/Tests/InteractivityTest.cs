@@ -38,4 +38,39 @@ public partial class InteractivityTest : ScenarioTest
             : BlazorNavigationKind.SameDocument;
         Assert.AreEqual(expectedKind, navigation.Kind);
     }
+
+    // CacheView caches content with an interactive Server counter, with the counter's render mode at the call site or on
+    // its type. A cache hit serves the cached content (the same GUID), and its counter still becomes interactive, each
+    // time with its own state.
+    [TestMethod]
+    [RequiresMixedRenderModes]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task CacheView_CacheHit_RendersInteractiveComponent(bool useTypeRenderMode)
+    {
+        var url = $"cache-interactive-component?testId={Guid.NewGuid():N}&useTypeRenderMode={useTypeRenderMode}";
+        string? cachedContent = null;
+        string? uncachedContent = null;
+
+        for (var request = 0; request < 3; request++)
+        {
+            await Page.GotoAsync(url);
+            await WaitForInteractiveCounterAsync("server");
+            await Expect(Page.Locator("#count-server")).ToHaveTextAsync("0");
+
+            var currentCachedContent = await Page.Locator("#cached-content").TextContentAsync();
+            var currentUncachedContent = await Page.Locator("#uncached-content").TextContentAsync();
+            if (request > 0)
+            {
+                Assert.AreEqual(cachedContent, currentCachedContent);
+                Assert.AreNotEqual(uncachedContent, currentUncachedContent);
+            }
+
+            cachedContent = currentCachedContent;
+            uncachedContent = currentUncachedContent;
+
+            await Page.Locator("#increment-server").ClickAsync();
+            await Expect(Page.Locator("#count-server")).ToHaveTextAsync("1");
+        }
+    }
 }

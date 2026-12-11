@@ -96,7 +96,8 @@ public partial class AutoPauseTests : ScenarioTest
 
 /// <summary>
 /// Auto-pause starts with the circuit when an enhanced navigation from a static page adds the first Server component,
-/// and the auto-pause configuration comes with the navigation's response.
+/// whether the auto-pause configuration comes with the navigation's response or was already on the static page (the
+/// legacy BlazorWebJsInitializersTest.ServerInitializerActivatedAfterEnhancedNavigationFromStaticPage).
 /// </summary>
 [TestClass]
 [RequiresMixedRenderModes]
@@ -106,11 +107,12 @@ public partial class AutoPauseTests : ScenarioTest
 public partial class AutoPauseEnhancedNavigationTests : ScenarioTest
 {
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task AutoPause_StartsWhenInteractiveServerStartsAfterEnhancedNavigation(bool streaming)
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    public async Task AutoPause_StartsWhenInteractiveServerStartsAfterEnhancedNavigation(bool streaming, bool configuredOnLandingPage)
     {
-        await Page.GotoAndWaitForBlazorReadyAsync("auto-pause/landing");
+        await Page.GotoAndWaitForBlazorReadyAsync(configuredOnLandingPage ? "auto-pause/landing?auto-pause-delay-ms=200" : "auto-pause/landing");
         await Expect(Page.Locator("#execution-mode")).ToHaveTextAsync("static");
 
         var navigation = await Page.RunAndWaitForBlazorNavigationAsync(

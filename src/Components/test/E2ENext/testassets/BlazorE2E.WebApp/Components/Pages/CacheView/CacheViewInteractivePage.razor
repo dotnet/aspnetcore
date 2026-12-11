@@ -1,0 +1,25 @@
+@page "/cache-interactive-component"
+@attribute [ExcludeFromInteractiveRouting]
+@using BlazorE2E.Scenarios.MixedRenderModes
+
+@* A CacheView whose cached content has an interactive Server counter, with the render mode at the call site or on the
+   component type. A cache hit serves the counter's marker, which still becomes interactive. Each GUID changes on every
+   render, so the cached one only changes on a cache miss. *@
+
+<CacheView ExpiresAfter="TimeSpan.FromHours(1)" VaryByQuery="testId,useTypeRenderMode">
+    <p id="cached-content">@Guid.NewGuid()</p>
+    @if (UseTypeRenderMode)
+    {
+        <ServerInteractiveCounter IdSuffix="server" />
+    }
+    else
+    {
+        <RenderModeCounter @rendermode="RenderMode.InteractiveServer" IncrementAmount="1" IdSuffix="server" />
+    }
+</CacheView>
+<p id="uncached-content">@Guid.NewGuid()</p>
+
+@code {
+    [SupplyParameterFromQuery]
+    public bool UseTypeRenderMode { get; set; }
+}
