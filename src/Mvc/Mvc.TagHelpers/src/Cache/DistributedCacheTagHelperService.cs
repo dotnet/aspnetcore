@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Collections.Concurrent;
-using System.Linq;
 using System.Text;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Html;
@@ -18,13 +17,13 @@ namespace Microsoft.AspNetCore.Mvc.TagHelpers.Cache;
 /// The entries are stored like this:
 /// <list type="bullet">
 /// <item>
-/// <description>Int32 representing the hashed cache key size.</description>
+/// <description>Int32 representing the serialized cache key size.</description>
 /// </item>
 /// <item>
-/// <description>The UTF8 encoded hashed cache key.</description>
+/// <description>The binary serialized cache key.</description>
 /// </item>
 /// <item>
-/// <description>The UTF8 encoded cached content.</description>
+/// <description>The serialized cached content.</description>
 /// </item>
 /// </list>
 /// </summary>
@@ -80,8 +79,8 @@ public partial class DistributedCacheTagHelperService : IDistributedCacheTagHelp
 
                 try
                 {
-                    var serializedKey = Encoding.UTF8.GetBytes(key.GenerateKey());
-                    var storageKey = key.GenerateHashedKey();
+                    var serializedKey = key.GenerateKeyBytes();
+                    var storageKey = CacheTagKey.GenerateHashedKey(serializedKey.Span);
                     var value = await _storage.GetAsync(storageKey);
 
                     if (value == null)
@@ -103,7 +102,7 @@ public partial class DistributedCacheTagHelperService : IDistributedCacheTagHelp
                         // Then cache the result
                         value = await _formatter.SerializeAsync(formattingContext);
 
-                        var encodeValue = Encode(value, serializedKey);
+                        var encodeValue = Encode(value, serializedKey.Span);
 
                         await _storage.SetAsync(storageKey, encodeValue, options);
 
@@ -113,7 +112,7 @@ public partial class DistributedCacheTagHelperService : IDistributedCacheTagHelp
                     {
                         // The value was found in the storage, decode and ensure
                         // there is no cache key hash collision
-                        byte[] decodedValue = Decode(value, serializedKey);
+                        byte[] decodedValue = Decode(value, serializedKey.Span);
 
                         try
                         {
@@ -161,21 +160,21 @@ public partial class DistributedCacheTagHelperService : IDistributedCacheTagHelp
         return content;
     }
 
-    private static byte[] Encode(byte[] value, byte[] serializedKey)
+    private static byte[] Encode(byte[] value, ReadOnlySpan<byte> serializedKey)
     {
         using (var buffer = new MemoryStream())
         {
             var keyLength = BitConverter.GetBytes(serializedKey.Length);
 
             buffer.Write(keyLength, 0, keyLength.Length);
-            buffer.Write(serializedKey, 0, serializedKey.Length);
+            buffer.Write(serializedKey);
             buffer.Write(value, 0, value.Length);
 
             return buffer.ToArray();
         }
     }
 
-    private static byte[] Decode(byte[] value, byte[] expectedKey)
+    private static byte[] Decode(byte[] value, ReadOnlySpan<byte> expectedKey)
     {
         byte[] decoded = null;
 
@@ -189,7 +188,7 @@ public partial class DistributedCacheTagHelperService : IDistributedCacheTagHelp
             buffer.Read(serializedKeyBuffer, 0, serializedKeyBuffer.Length);
 
             // Ensure we are reading the expected key before continuing
-            if (serializedKeyBuffer.SequenceEqual(expectedKey))
+            if (serializedKeyBuffer.AsSpan().SequenceEqual(expectedKey))
             {
                 decoded = new byte[value.Length - keyLengthBuffer.Length - serializedKeyBuffer.Length];
                 buffer.Read(decoded, 0, decoded.Length);
