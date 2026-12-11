@@ -115,7 +115,7 @@ public class FormPipeReader
         while (true)
         {
             var relative = span[searchStart..].IndexOf(delimiter);
-            if (relative == -1)
+            if (relative < 0)
             {
                 return -1;
             }
