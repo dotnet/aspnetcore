@@ -1,0 +1,27 @@
+@page "/rendering/stopping-renderer"
+@attribute [ExcludeFromInteractiveRouting]
+@using BlazorE2E.Scenarios.MixedRenderModes
+@inject NavigationManager Navigation
+
+@* Redirects when the URL has a destination. The child, in the render mode of the URL, queues a render that throws while
+   the server renders the page. After a redirection, the server mustn't process that render. *@
+
+<p>Parent content</p>
+<AsyncComponent @rendermode="@renderMode" />
+
+@code {
+    private IComponentRenderMode? renderMode;
+
+    [SupplyParameterFromQuery(Name = "destination")] public string? Destination { get; set; }
+
+    [SupplyParameterFromQuery(Name = "render-mode")] public string? SelectedRenderMode { get; set; }
+
+    protected override void OnInitialized()
+    {
+        renderMode = Enum.Parse<CounterRenderMode>(SelectedRenderMode ?? nameof(CounterRenderMode.ServerPrerendered)).ToRenderMode();
+        if (!string.IsNullOrEmpty(Destination))
+        {
+            Navigation.NavigateTo(Destination);
+        }
+    }
+}

@@ -24,6 +24,21 @@ public partial class ResourceCollectionTest : ScenarioTest
     public Task StaticRendering_CanUseFingerprintedResources_InteractiveModes(string renderMode)
         => AssertFingerprintedResourcesAsync($"resource-collection?render-mode={renderMode}", renderMode);
 
+    // Blazor imports the libraries' JavaScript initializers before it starts, so the page has loaded the fingerprinted
+    // auto-pause initializer once its Server component is interactive.
+    [TestMethod]
+    [RequiresMixedRenderModes]
+    public async Task StaticRendering_ImportsFingerprintedAutoPauseInitializer()
+    {
+        await NavigateToScenarioAsync("resource-collection?render-mode=Server");
+        await Expect(Page.Locator("#platform-name")).ToHaveTextAsync("Server");
+
+        Assert.IsTrue(await Page.EvaluateAsync<bool>("""
+            () => performance.getEntriesByType('resource').some(resource =>
+                /\/Microsoft\.AspNetCore\.Components\.Server\.AutoPause\.[a-z0-9]{10}\.lib\.module\.js$/.test(resource.name))
+            """));
+    }
+
     private async Task AssertFingerprintedResourcesAsync(string url, string renderer)
     {
         await NavigateToScenarioAsync(url);

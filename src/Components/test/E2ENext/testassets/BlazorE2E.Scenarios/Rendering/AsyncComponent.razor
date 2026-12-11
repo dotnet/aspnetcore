@@ -1,0 +1,25 @@
+@using Microsoft.Extensions.Logging
+@inject IStreamingControl Control
+@inject ILogger<AsyncComponent> Logger
+
+@* While it initializes, waits for the 'end' step (a server lock in the tests), then queues a render that throws. The
+   server waits for the component's initialization before it responds, so the render comes before the response. *@
+
+@if (throwException)
+{
+    throw new InvalidOperationException("Child component UI exception: redirection should have stopped renderer.");
+}
+
+@code {
+    public const string RenderRequestedMessage = "AsyncComponent requested a render.";
+
+    private bool throwException;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Control.WaitForEndAsync();
+        Logger.LogInformation(RenderRequestedMessage);
+        throwException = true;
+        StateHasChanged();
+    }
+}
