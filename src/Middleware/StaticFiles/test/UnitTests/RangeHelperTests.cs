@@ -89,6 +89,43 @@ public class RangeHelperTests
         Assert.Null(parsedRangeResult);
     }
 
+    [Theory]
+    [InlineData("items=0-4")]
+    [InlineData("foo=0-4")]
+    [InlineData("bytesx=0-4")]
+    public void ParseRange_ReturnsNullWhenRangeUnitIsNotBytes(string range)
+    {
+        // Arrange
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Headers.Range = range;
+
+        // Act
+        var (isRangeRequest, parsedRangeResult) = RangeHelper.ParseRange(httpContext, httpContext.Request.GetTypedHeaders(), 10, NullLogger.Instance);
+
+        // Assert
+        Assert.False(isRangeRequest);
+        Assert.Null(parsedRangeResult);
+    }
+
+    [Theory]
+    [InlineData("bytes=1-2")]
+    [InlineData("BYTES=1-2")]
+    [InlineData("Bytes=1-2")]
+    public void ParseRange_AcceptsBytesUnitCaseInsensitively(string range)
+    {
+        // Arrange
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.Headers.Range = range;
+
+        // Act
+        var (isRangeRequest, parsedRange) = RangeHelper.ParseRange(httpContext, httpContext.Request.GetTypedHeaders(), 4, NullLogger.Instance);
+
+        // Assert
+        Assert.True(isRangeRequest);
+        Assert.Equal(1, parsedRange.From);
+        Assert.Equal(2, parsedRange.To);
+    }
+
     [Fact]
     public void ParseRange_ReturnsSingleRangeWhenInputValid()
     {
