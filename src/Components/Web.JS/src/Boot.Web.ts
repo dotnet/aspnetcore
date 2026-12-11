@@ -16,7 +16,7 @@ import { Blazor } from './GlobalExports';
 import { WebStartOptions } from './Platform/WebStartOptions';
 import { attachStreamingRenderingListener } from './Rendering/StreamingRendering';
 import { resetScrollIfNeeded, ScrollResetSchedule } from './Rendering/Renderer';
-import { NavigationEnhancementCallbacks, attachProgressivelyEnhancedNavigationListener, updateProgrammaticEnhancedNavigationHandler } from './Services/NavigationEnhancement';
+import { NavigationEnhancementCallbacks, attachProgressivelyEnhancedNavigationListener, refreshPageForHotReload, updateProgrammaticEnhancedNavigationHandler } from './Services/NavigationEnhancement';
 import { WebRootComponentManager } from './Services/WebRootComponentManager';
 import { hasProgrammaticEnhancedNavigationHandler, performProgrammaticEnhancedNavigation } from './Services/NavigationUtils';
 import { attachComponentDescriptorHandler, registerAllComponentDescriptors } from './Rendering/DomMerging/DomSync';
@@ -66,6 +66,8 @@ function boot(options?: Partial<WebStartOptions>) : Promise<void> {
   Blazor._internal.hotReloadApplied = () => {
     if (hasProgrammaticEnhancedNavigationHandler()) {
       performProgrammaticEnhancedNavigation(location.href, true);
+    } else {
+      refreshPageForHotReload();
     }
   };
 

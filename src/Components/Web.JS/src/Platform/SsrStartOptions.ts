@@ -5,6 +5,7 @@ export interface SsrStartOptions {
   /**
    * If true, does not attempt to preserve DOM nodes when performing dynamic updates to SSR content
    * (for example, during enhanced navigation or streaming rendering).
+   * Hot Reload can still preserve DOM nodes when refreshing the page, including streamed updates.
    */
   disableDomPreservation?: boolean;
 

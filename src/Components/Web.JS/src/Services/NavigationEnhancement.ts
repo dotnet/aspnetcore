@@ -5,6 +5,7 @@ import { synchronizeDomContent } from '../Rendering/DomMerging/DomSync';
 import { synchronizeAttributes } from '../Rendering/DomMerging/AttributeSync';
 import { attachProgrammaticEnhancedNavigationHandler, handleClickForNavigationInterception, hasInteractiveRouter, isForSamePath, notifyEnhancedNavigationListeners, performScrollToElementOnTheSamePage, isSamePageWithHash } from './NavigationUtils';
 import { scheduleScrollReset, ScrollResetSchedule } from '../Rendering/Renderer';
+import { appendStreamingContent } from '../Rendering/StreamingRendering';
 
 /*
 In effect, we have two separate client-side navigation mechanisms:
@@ -210,7 +211,12 @@ function onDocumentSubmit(event: SubmitEvent) {
   }
 }
 
-export async function performEnhancedPageLoad(internalDestinationHref: string, interceptedLink: boolean, fetchOptions?: RequestInit, treatAsRedirectionFromMethod?: 'get' | 'post', changeUrl = true) {
+export function refreshPageForHotReload() {
+  // A fresh GET avoids resubmitting a form, and merging the result can retain interactive roots.
+  return performEnhancedPageLoad(location.href, /* interceptedLink */ false, { cache: 'no-store' }, undefined, /* changeUrl */ true, /* preserveDomForHotReload */ true);
+}
+
+export async function performEnhancedPageLoad(internalDestinationHref: string, interceptedLink: boolean, fetchOptions?: RequestInit, treatAsRedirectionFromMethod?: 'get' | 'post', changeUrl = true, preserveDomForHotReload = false) {
   performingEnhancedPageLoad = true;
 
   // First, stop any preceding enhanced page load
@@ -324,7 +330,7 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
         // For HTML responses, regardless of the status code, display it
         const parsedHtml = new DOMParser().parseFromString(initialContent, 'text/html');
         navigationEnhancementCallbacks.beforeDomUpdate(parsedHtml);
-        if (navigationEnhancementCallbacks.isDomPreservationDisabled()) {
+        if (!preserveDomForHotReload && navigationEnhancementCallbacks.isDomPreservationDisabled()) {
           if (isGetRequest) {
             retryEnhancedNavAsFullPageLoad(internalDestinationHref, /* warn */ false);
             return;
@@ -360,7 +366,7 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
     (streamingElementMarkup) => {
       const fragment = document.createRange().createContextualFragment(streamingElementMarkup);
       while (fragment.firstChild) {
-        document.body.appendChild(fragment.firstChild);
+        appendStreamingContent(fragment.firstChild, preserveDomForHotReload);
       }
     }
   );
