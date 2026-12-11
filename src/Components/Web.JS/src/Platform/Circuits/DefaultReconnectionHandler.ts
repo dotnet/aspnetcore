@@ -17,6 +17,15 @@ export class DefaultReconnectionHandler implements ReconnectionHandler {
 
   private _currentReconnectionProcess: ReconnectionProcess | null = null;
 
+  private readonly _onCircuitDisposed = () => {
+    try {
+      this.clearReconnectionProcess();
+    } catch (error) {
+      this._currentReconnectionProcess = null;
+      this._logger.log(LogLevel.Error, `Failed to clean up the paused circuit UI: ${error}`);
+    }
+  };
+
   private _reconnectionDisplay?: ReconnectDisplay;
 
   constructor(logger: Logger, overrideDisplay?: ReconnectDisplay, reconnectCallback?: () => Promise<boolean>, resumeCallback?: () => Promise<boolean>) {
@@ -45,9 +54,16 @@ export class DefaultReconnectionHandler implements ReconnectionHandler {
         remotePause,
       );
     }
+    // Retirement must clear the display without reporting a successful reconnection.
+    Blazor._internal.circuitEvents?.addEventListener('disposed', this._onCircuitDisposed);
   }
 
   onConnectionUp(): void {
+    this.clearReconnectionProcess();
+  }
+
+  private clearReconnectionProcess(): void {
+    Blazor._internal.circuitEvents?.removeEventListener('disposed', this._onCircuitDisposed);
     if (this._currentReconnectionProcess) {
       this._currentReconnectionProcess.dispose();
       this._currentReconnectionProcess = null;
@@ -114,7 +130,7 @@ class ReconnectionProcess {
       });
 
       if (this.isDisposed) {
-        break;
+        return;
       }
 
       try {
@@ -123,11 +139,14 @@ class ReconnectionProcess {
         // - false to mean we reached the server, but it rejected the connection (e.g., unknown circuit ID)
         // - exception to mean we didn't reach the server (this can be sync or async)
         const result = await this.reconnectCallback();
+        if (this.isDisposed) {
+          return;
+        }
         if (!result) {
           // Try to resume the circuit if the reconnect failed
           // If the server responded and refused to reconnect, stop auto-retrying.
           const resumeResult = await this.resumeCallback();
-          if (resumeResult) {
+          if (this.isDisposed || resumeResult) {
             return;
           }
 
@@ -136,12 +155,17 @@ class ReconnectionProcess {
         }
         return;
       } catch (err: unknown) {
+        if (this.isDisposed) {
+          return;
+        }
         // We got an exception so will try again momentarily
         this.logger.log(LogLevel.Error, err as Error);
       }
     }
 
-    this.reconnectDisplay.failed();
+    if (!this.isDisposed) {
+      this.reconnectDisplay.failed();
+    }
   }
 
   private async runTimer(totalTimeMs: number, intervalMs: number, callback: (remainingMs: number) => void): Promise<void> {
@@ -189,7 +213,7 @@ class ReconnectionProcess {
     const stepIfDocumentIsVisible = () => {
       // If the document becomes visible while the timeout is running, immediately
       // invoke the callback.
-      if (document.visibilityState === 'visible') {
+      if (!this.isDisposed && document.visibilityState === 'visible') {
         clearTimeout(timeoutId as number);
         callback(0);
         resolveTimerPromise();
