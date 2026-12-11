@@ -42,7 +42,7 @@ internal sealed class IpcSender
             }
 
             cachedWriter.Writer.Write(in renderBatch);
-            message = IpcCommon.Serialize(IpcCommon.OutgoingMessageType.RenderBatch, batchId, Convert.ToBase64String(arrayBuilder.Buffer, 0, arrayBuilder.Count));
+            message = IpcCommon.SerializeRenderBatch(batchId, arrayBuilder.Buffer, arrayBuilder.Count);
         }
         finally
         {
