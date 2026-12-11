@@ -604,10 +604,10 @@ internal sealed class OpenApiSchemaService(
 
     private static JsonNode ResolveReferences(JsonNode node, JsonNode rootSchema)
     {
-        return ResolveReferencesRecursive(node, rootSchema);
+        return ResolveReferencesRecursive(node, rootSchema, new HashSet<string>(StringComparer.Ordinal));
     }
 
-    private static JsonNode ResolveReferencesRecursive(JsonNode node, JsonNode rootSchema)
+    private static JsonNode ResolveReferencesRecursive(JsonNode node, JsonNode rootSchema, HashSet<string> resolvingReferences)
     {
         if (node is JsonObject jsonObject)
         {
@@ -619,11 +619,11 @@ internal sealed class OpenApiSchemaService(
                 try
                 {
                     // Resolve the reference path to the actual schema content
-                    // to avoid relative references
+                    // to avoid relative references. References nested inside the inlined schema are resolved as well, except for references that would create a cycle.
                     var resolvedNode = ResolveReference(refString, rootSchema);
-                    if (resolvedNode != null)
+                    if (resolvedNode != null && !resolvingReferences.Contains(refString))
                     {
-                        return resolvedNode.DeepClone();
+                        return ResolveReferencesRecursive(resolvedNode.DeepClone(), rootSchema, new HashSet<string>(resolvingReferences) { refString });
                     }
                 }
                 catch (InvalidOperationException)
@@ -642,7 +642,7 @@ internal sealed class OpenApiSchemaService(
             {
                 if (property.Value != null)
                 {
-                    var processedValue = ResolveReferencesRecursive(property.Value, rootSchema);
+                    var processedValue = ResolveReferencesRecursive(property.Value, rootSchema, resolvingReferences);
                     newObject[property.Key] = processedValue?.DeepClone();
                 }
                 else
@@ -659,7 +659,7 @@ internal sealed class OpenApiSchemaService(
             {
                 if (jsonArray[i] != null)
                 {
-                    var processedValue = ResolveReferencesRecursive(jsonArray[i]!, rootSchema);
+                    var processedValue = ResolveReferencesRecursive(jsonArray[i]!, rootSchema, resolvingReferences);
                     newArray.Add(processedValue?.DeepClone());
                 }
                 else
