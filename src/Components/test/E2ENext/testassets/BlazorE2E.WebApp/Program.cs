@@ -35,6 +35,9 @@ if (builder.Configuration[GlobalizationBindCases.CultureConfigurationKey] is { L
 
 builder.Services.AddScenarioServices();
 
+// The SSR form scenarios read the request through it.
+builder.Services.AddHttpContextAccessor();
+
 // Tests replace it to control the streaming scenarios.
 builder.Services.AddScoped<IStreamingControl, StreamingControl>();
 
@@ -154,6 +157,19 @@ app.Map("enhanced-nav/non-blazor-html-response", () => Results.Content(
 
 // An endpoint without content for its 404, which the status code page re-executes to the not-found page.
 app.Map("not-found-cases/trigger-404", (HttpResponse response) => { response.StatusCode = StatusCodes.Status404NotFound; });
+
+// An enhanced navigation to it never completes, so a form posted meanwhile replaces it. It ends when the browser aborts
+// the request.
+app.Map("forms/endpoint-that-never-finishes-rendering", async (HttpContext context) =>
+{
+    try
+    {
+        await Task.Delay(Timeout.Infinite, context.RequestAborted);
+    }
+    catch (OperationCanceledException)
+    {
+    }
+});
 
 var components = app.MapRazorComponents<App>()
     .AddAdditionalAssemblies(typeof(Routes).Assembly);
