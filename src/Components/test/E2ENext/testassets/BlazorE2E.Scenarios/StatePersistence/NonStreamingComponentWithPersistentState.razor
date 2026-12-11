@@ -1,0 +1,50 @@
+@*
+    Restores the state that its prerendering persisted with PersistentComponentState. Interactively, it shows whether it
+    found the state and its value, or "fresh" if it didn't. Prerendering on the server always shows the server's value.
+*@
+
+<p>Non streaming component with persistent state</p>
+
+<p id="interactive">Interactive: @(RendererInfo.IsInteractive)</p>
+<p id="interactive-runtime">Interactive runtime: @_interactiveRuntime</p>
+<p id="state-found">State found:@_stateFound</p>
+<p id="state-value">State value:@_stateValue</p>
+
+@code {
+    private bool _stateFound;
+    private string? _stateValue;
+    private string? _interactiveRuntime;
+
+    [Inject] public PersistentComponentState PersistentComponentState { get; set; } = default!;
+
+    [Parameter] public string? ServerState { get; set; }
+
+    protected override void OnInitialized()
+    {
+        PersistentComponentState.RegisterOnPersisting(PersistState);
+
+        _stateFound = PersistentComponentState.TryTakeFromJson<string>("NonStreamingComponentWithPersistentState", out _stateValue);
+
+        if (!_stateFound)
+        {
+            _stateValue = "fresh";
+        }
+
+        if (!RendererInfo.IsInteractive)
+        {
+            _interactiveRuntime = "none";
+            _stateFound = true;
+            _stateValue = ServerState ?? "restored";
+        }
+        else
+        {
+            _interactiveRuntime = OperatingSystem.IsBrowser() ? "wasm" : "server";
+        }
+    }
+
+    private Task PersistState()
+    {
+        PersistentComponentState.PersistAsJson("NonStreamingComponentWithPersistentState", _stateValue);
+        return Task.CompletedTask;
+    }
+}

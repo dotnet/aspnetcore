@@ -4,6 +4,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 using Microsoft.AspNetCore.Components.Testing;
+using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -54,7 +55,7 @@ public partial class ImageTest : ScenarioTest
     // where it runs on the server. The Selenium test counted the calls by patching Blazor._internal.BinaryMedia.
     [TestMethod]
     [RequiresCircuit]
-    [AppConfiguration("Logging:LogLevel:Microsoft.AspNetCore.Components.Media", "Debug")]
+    [ServerLogLevel("Microsoft.AspNetCore.Components.Media", LogLevel.Debug)]
     public async Task ImageCache_PersistsAcrossPageReloads()
     {
         var image = Page.Locator("#cached-jpg");

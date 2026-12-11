@@ -19,6 +19,7 @@ export function initialize(dotNetObjectReference) {
   onClick('add-root-component', () => addRootComponent(false));
   onClick('add-root-component-inside-blazor', () => addRootComponent(true));
   onClick('remove-root-component', removeRootComponent);
+  onClick('add-persistent-state-root-component', addPersistentStateRootComponent);
   onClick('show-initializer-call-log', showInitializerCallLog);
   onClick('set-non-js-root-parameters', setNonJSRootParameters);
   onClick('set-increment-amount', setIncrementAmount);
@@ -51,6 +52,15 @@ async function addRootComponent(intoBlazorUi) {
 
   const component = await Blazor.rootComponents.add(containerElement, 'my-dynamic-root-component', { incrementAmount: 1 });
   addedComponents.push({ component, containerElement });
+  setMessage(`Added component in ${containerElement.id}`);
+}
+
+async function addPersistentStateRootComponent() {
+  const containerElement = document.createElement('div');
+  containerElement.id = 'persistent-state-root-container';
+  document.body.appendChild(containerElement);
+
+  await Blazor.rootComponents.add(containerElement, 'persistent-state-counter', {});
   setMessage(`Added component in ${containerElement.id}`);
 }
 

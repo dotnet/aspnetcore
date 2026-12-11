@@ -22,6 +22,7 @@ public static class ScenarioJSComponentConfigurationExtensions
     public static void RegisterScenarioJSComponents(this IJSComponentConfiguration configuration)
     {
         configuration.RegisterForJavaScript<DynamicallyAddedRootComponent>("my-dynamic-root-component");
+        configuration.RegisterForJavaScript<PersistentStateCounter>("persistent-state-counter");
         configuration.RegisterForJavaScript<JavaScriptRootComponentParameterTypes>(
             "component-with-many-parameters",
             javaScriptInitializer: "myJsRootComponentInitializers.testInitializer");

@@ -1,0 +1,14 @@
+@*
+    A counter whose count is a [PersistentState] property. JavaScript adds it as a root component, so no prerendering
+    persisted any state for it.
+*@
+
+<p class="persistent-count">Current count: @CurrentCount</p>
+
+<button class="persistent-increment" @onclick="IncrementCount">Click me</button>
+
+@code {
+    [PersistentState] public int CurrentCount { get; set; }
+
+    private void IncrementCount() => CurrentCount++;
+}

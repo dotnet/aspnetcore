@@ -8,6 +8,7 @@ using BlazorE2E.Scenarios.Circuits;
 using BlazorE2E.Scenarios.Globalization;
 using BlazorE2E.Scenarios.MixedRenderModes;
 using BlazorE2E.Scenarios.Redirections;
+using BlazorE2E.Scenarios.StatePersistence;
 using BlazorE2E.Scenarios.Streaming;
 using BlazorE2E.Shared;
 using BlazorE2E.WebApp;
@@ -48,6 +49,7 @@ builder.Services.AddSession(options =>
 
 // Tests replace it to control the streaming scenarios.
 builder.Services.AddScoped<IStreamingControl, StreamingControl>();
+builder.Services.AddScoped<IStatePersistenceStreamingControl, StatePersistenceStreamingControl>();
 
 var razorComponents = builder.Services.AddRazorComponents();
 if (renderMode.UsesServer)

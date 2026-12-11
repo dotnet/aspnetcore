@@ -62,6 +62,23 @@ public partial class JSRootComponentsTest : ScenarioTest
         await AssertGlobalErrorStateAsync(hasGlobalError: false);
     }
 
+    // The Selenium StatePersistenceTest's PersistentStateIsSupportedInDynamicJSRoots: no prerendering persisted state for
+    // a root component that JavaScript adds, and its [PersistentState] property starts from its default.
+    [TestMethod]
+    public async Task CanAddRootComponentWithPersistentState()
+    {
+        await NavigateToScenarioAsync(ScenarioUrl);
+
+        await Page.Locator("#add-persistent-state-root-component").ClickAsync();
+        await Expect(Page.Locator("#message")).ToHaveTextAsync("Added component in persistent-state-root-container");
+
+        var container = Page.Locator("#persistent-state-root-container");
+        await Expect(container.Locator(".persistent-count")).ToHaveTextAsync("Current count: 0");
+        await container.Locator(".persistent-increment").ClickAsync();
+        await Expect(container.Locator(".persistent-count")).ToHaveTextAsync("Current count: 1");
+        await AssertGlobalErrorStateAsync(hasGlobalError: false);
+    }
+
     [TestMethod]
     public async Task CanAddAndRemoveMultipleRootComponentsToTheSameElement()
     {

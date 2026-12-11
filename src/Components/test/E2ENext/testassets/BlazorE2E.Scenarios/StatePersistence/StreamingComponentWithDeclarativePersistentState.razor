@@ -1,0 +1,53 @@
+@using Microsoft.Extensions.DependencyInjection
+@attribute [StreamRendering]
+@inject IServiceProvider Services
+@inject NavigationManager Navigation
+
+@*
+    Like NonStreamingComponentWithDeclarativePersistentState, but its prerendering streams: it shows "Streaming: True"
+    until the streaming control lets it finish (on the server only, where the control exists).
+*@
+
+<p>Streaming component with declarative persistent state</p>
+
+<p id="interactive">Interactive: @(RendererInfo.IsInteractive)</p>
+@if (_streaming)
+{
+    <p id="streaming">Streaming: @_streaming</p>
+}
+else
+{
+    <p id="interactive-runtime">Interactive runtime: @_interactiveRuntime</p>
+    <p id="state-value">State value:@EnhancedNavState</p>
+}
+
+<a id="enhanced-nav-update" href="@Navigation.GetUriWithQueryParameter("server-state", "updated")">With updated server state</a>
+
+@code {
+    private bool _streaming;
+    private string? _interactiveRuntime;
+
+    [Parameter, EditorRequired] public string StreamingId { get; set; } = default!;
+
+    [Parameter] public string? ServerState { get; set; }
+
+    [PersistentState(AllowUpdates = true)]
+    public string? EnhancedNavState { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!RendererInfo.IsInteractive)
+        {
+            _interactiveRuntime = "none";
+            _streaming = true;
+            await Services.GetRequiredService<IStatePersistenceStreamingControl>().WaitForEndAsync(StreamingId);
+            _streaming = false;
+            EnhancedNavState = ServerState;
+        }
+        else
+        {
+            EnhancedNavState ??= "not found";
+            _interactiveRuntime = OperatingSystem.IsBrowser() ? "wasm" : "server";
+        }
+    }
+}
