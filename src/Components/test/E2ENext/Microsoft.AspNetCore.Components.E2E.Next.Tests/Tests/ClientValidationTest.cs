@@ -213,6 +213,21 @@ public partial class ClientValidationTest : ScenarioTest
         await Expect(Page.Locator("form[novalidate]")).ToHaveCountAsync(0);
     }
 
+    // The server localizes the display names and messages for the request's culture into the form's carrier, so the
+    // browser shows them without a round trip. One request's culture doesn't leak into the next.
+    [TestMethod]
+    [ClientValidationLocalization]
+    public async Task LocalizedValidation_RoundTripsAcrossCultureSwitches()
+    {
+        await GoToClientValidationPageAsync("localized-validation?culture=fr");
+        await Page.Locator("#submit").ClickAsync();
+        await Expect(FieldMessage("Form.Email")).ToHaveTextAsync("Le champ Adresse e-mail est requis (fr)");
+
+        await GoToClientValidationPageAsync("localized-validation?culture=de");
+        await Page.Locator("#submit").ClickAsync();
+        await Expect(FieldMessage("Form.Email")).ToHaveTextAsync("Das Feld E-Mail-Adresse ist erforderlich (de)");
+    }
+
     private ILocator FieldMessage(string fieldName) => Page.Locator($"[data-valmsg-for='{fieldName}']");
 
     private async Task GoToClientValidationPageAsync(string page, bool expectTrackedForm = true, bool interceptSubmit = true)
