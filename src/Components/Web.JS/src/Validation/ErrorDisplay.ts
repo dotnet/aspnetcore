@@ -24,14 +24,14 @@ const defaultCssClassNames: CssClassNames = {
   summaryValid: 'validation-summary-valid',
 };
 
+const clientSummaryEntryAttribute = 'data-valmsg-client';
+
 /**
  * Manages visual feedback for validation: CSS classes on inputs, message element
  * content, ARIA attributes for accessibility, and the validation summary.
  */
 export class ErrorDisplay {
   private cssClasses: CssClassNames;
-
-  private clientSummaryEntries = new WeakSet<Node>();
 
   constructor() {
     this.cssClasses = defaultCssClassNames;
@@ -146,9 +146,10 @@ export class ErrorDisplay {
       return;
     }
 
+    // Server DOM merges remove this client-only attribute, including when reusing an existing li.
     // Reconciliation removes only our entries; validation itself replaces the whole summary.
     for (const child of Array.from(summaryElement.childNodes)) {
-      if (!preserveServerMessages || this.clientSummaryEntries.has(child)) {
+      if (!preserveServerMessages || (child instanceof Element && child.hasAttribute(clientSummaryEntryAttribute))) {
         summaryElement.removeChild(child);
       }
     }
@@ -174,7 +175,7 @@ export class ErrorDisplay {
         const li = document.createElement('li');
         li.className = 'validation-message';
         li.textContent = errorMessage;
-        this.clientSummaryEntries.add(li);
+        li.setAttribute(clientSummaryEntryAttribute, '');
         summaryElement.appendChild(li);
       }
 
