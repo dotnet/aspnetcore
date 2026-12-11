@@ -169,6 +169,112 @@ public class RemoteAuthenticatorCoreTests
     }
 
     [Fact]
+    public async Task AuthenticationManager_LoginCallback_ShowsRecoveryOnlyAfterOperationCompleted()
+    {
+        var originalUrl = "https://www.example.com/base/authentication/login-callback";
+        var (remoteAuthenticator, renderer, authServiceMock) = CreateAuthenticationManager(originalUrl);
+        var completion = new TaskCompletionSource<RemoteAuthenticationResult<RemoteAuthenticationState>>();
+        authServiceMock.CompleteSignInCallback = _ => completion.Task;
+        remoteAuthenticator.ApplicationPaths.LogInPath = "custom-login";
+
+        var parameters = ParameterView.FromDictionary(new Dictionary<string, object>
+        {
+            [_action] = RemoteAuthenticationActions.LogInCallback
+        });
+
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var pending = remoteAuthenticator.SetParametersAsync(parameters);
+            Assert.False(pending.IsCompleted);
+            Assert.DoesNotContain(renderer.GetFrames(remoteAuthenticator),
+                frame => frame.FrameType == RenderTreeFrameType.Element && frame.ElementName == "a");
+
+            await remoteAuthenticator.SetParametersAsync(parameters);
+            Assert.DoesNotContain(renderer.GetFrames(remoteAuthenticator),
+                frame => frame.FrameType == RenderTreeFrameType.Element && frame.ElementName == "a");
+
+            completion.SetResult(new RemoteAuthenticationResult<RemoteAuthenticationState>
+            {
+                Status = RemoteAuthenticationStatus.OperationCompleted
+            });
+            await pending;
+
+            Assert.Equal(originalUrl, remoteAuthenticator.Navigation.Uri);
+            Assert.Contains(renderer.GetFrames(remoteAuthenticator),
+                frame => frame.FrameType == RenderTreeFrameType.Attribute &&
+                    frame.AttributeName == "href" && Equals(frame.AttributeValue, "custom-login"));
+
+            await remoteAuthenticator.SetParametersAsync(ParameterView.FromDictionary(new Dictionary<string, object>
+            {
+                [nameof(remoteAuthenticator.CompletingLoggingIn)] = (RenderFragment)(builder => builder.AddContent(0, "Custom callback"))
+            }));
+
+            Assert.Contains(renderer.GetFrames(remoteAuthenticator),
+                frame => frame.FrameType == RenderTreeFrameType.Text && frame.TextContent == "Custom callback");
+            Assert.DoesNotContain(renderer.GetFrames(remoteAuthenticator),
+                frame => frame.FrameType == RenderTreeFrameType.Element && frame.ElementName == "a");
+        });
+    }
+
+    [Fact]
+    public async Task AuthenticationManager_LoginCallback_DoesNotShowRecoveryForStaleCompletion()
+    {
+        var (remoteAuthenticator, renderer, authServiceMock) = CreateAuthenticationManager(
+            "https://www.example.com/base/authentication/login-callback");
+        var completion = new TaskCompletionSource<RemoteAuthenticationResult<RemoteAuthenticationState>>();
+        authServiceMock.CompleteSignInCallback = _ => completion.Task;
+        var callbackParameters = ParameterView.FromDictionary(new Dictionary<string, object>
+        {
+            [_action] = RemoteAuthenticationActions.LogInCallback
+        });
+        var loggedOutParameters = ParameterView.FromDictionary(new Dictionary<string, object>
+        {
+            [_action] = RemoteAuthenticationActions.LogOutSucceeded
+        });
+
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await remoteAuthenticator.SetParametersAsync(loggedOutParameters);
+            var stalePending = remoteAuthenticator.SetParametersAsync(callbackParameters);
+            var staleCompletion = completion;
+            await remoteAuthenticator.SetParametersAsync(loggedOutParameters);
+
+            completion = new TaskCompletionSource<RemoteAuthenticationResult<RemoteAuthenticationState>>();
+            var pending = remoteAuthenticator.SetParametersAsync(callbackParameters);
+            staleCompletion.SetResult(new RemoteAuthenticationResult<RemoteAuthenticationState>
+            {
+                Status = RemoteAuthenticationStatus.OperationCompleted
+            });
+            await stalePending;
+
+            Assert.False(pending.IsCompleted);
+            Assert.DoesNotContain(renderer.GetFrames(remoteAuthenticator),
+                frame => frame.FrameType == RenderTreeFrameType.Element && frame.ElementName == "a");
+
+            completion.SetResult(new RemoteAuthenticationResult<RemoteAuthenticationState>
+            {
+                Status = RemoteAuthenticationStatus.OperationCompleted
+            });
+            await pending;
+            Assert.Contains(renderer.GetFrames(remoteAuthenticator),
+                frame => frame.FrameType == RenderTreeFrameType.Element && frame.ElementName == "a");
+
+            await remoteAuthenticator.SetParametersAsync(loggedOutParameters);
+            completion = new TaskCompletionSource<RemoteAuthenticationResult<RemoteAuthenticationState>>();
+            pending = remoteAuthenticator.SetParametersAsync(callbackParameters);
+            Assert.False(pending.IsCompleted);
+            Assert.DoesNotContain(renderer.GetFrames(remoteAuthenticator),
+                frame => frame.FrameType == RenderTreeFrameType.Element && frame.ElementName == "a");
+
+            completion.SetResult(new RemoteAuthenticationResult<RemoteAuthenticationState>
+            {
+                Status = RemoteAuthenticationStatus.OperationCompleted
+            });
+            await pending;
+        });
+    }
+
+    [Fact]
     public async Task AuthenticationManager_LoginCallback_NavigatesToReturnUrlFromStateOnSuccess()
     {
         // Arrange
@@ -832,6 +938,13 @@ public class RemoteAuthenticatorCoreTests
         }
 
         public int Attach(IComponent component) => AssignRootComponentId(component);
+
+        public IEnumerable<RenderTreeFrame> GetFrames(IComponent component)
+        {
+            var frames = GetCurrentRenderTreeFrames(GetComponentState(component).ComponentId);
+
+            return frames.Array.Take(frames.Count);
+        }
 
         private static readonly Dispatcher _dispatcher = Dispatcher.CreateDefault();
 
