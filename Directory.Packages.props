@@ -197,7 +197,6 @@ are expressed as central `<PackageVersion>` items.
       <ItemGroup Label="MSBuild">
         <PackageVersion Include="Microsoft.Build" Version="$(MicrosoftBuildVersion)" />
         <PackageVersion Include="Microsoft.Build.Framework" Version="$(MicrosoftBuildFrameworkVersion)" />
-        <PackageVersion Include="Microsoft.Build.Locator" Version="$(MicrosoftBuildLocatorVersion)" />
         <PackageVersion Include="Microsoft.Build.Utilities.Core" Version="$(MicrosoftBuildUtilitiesCoreVersion)" />
       </ItemGroup>
 
@@ -231,7 +230,6 @@ are expressed as central `<PackageVersion>` items.
         <PackageVersion Include="Mono.TextTemplating" Version="$(MonoTextTemplatingVersion)" />
         <PackageVersion Include="Moq" Version="$(MoqVersion)" />
         <PackageVersion Include="Newtonsoft.Json.Bson" Version="$(NewtonsoftJsonBsonVersion)" />
-        <PackageVersion Include="NSwag.ApiDescription.Client" Version="$(NSwagApiDescriptionClientVersion)" />
         <PackageVersion Include="NuGet.Frameworks" Version="$(NuGetFrameworksVersion)" />
         <PackageVersion Include="NuGet.Versioning" Version="$(NuGetVersioningVersion)" />
         <PackageVersion Include="Photino.NET" Version="$(PhotinoNETVersion)" />
@@ -298,7 +296,6 @@ are expressed as central `<PackageVersion>` items.
       </ItemGroup>
       <ItemGroup Label="Build and project-specific dependencies">
         <PackageVersion Include="Microsoft.AspNetCore.AspNetCoreModuleV2" Version="2.2.0" />
-        <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="11.0.0-rc.1.26425.128" />
         <PackageVersion Include="Microsoft.AspNetCore.Hosting" Version="2.2.0" />
         <PackageVersion Include="Microsoft.AspNetCore.HttpsPolicy" Version="2.2.0" />
         <PackageVersion Include="Microsoft.AspNetCore.ResponseCompression" Version="2.2.0" />
