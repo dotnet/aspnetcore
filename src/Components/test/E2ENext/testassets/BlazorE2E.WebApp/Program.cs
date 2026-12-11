@@ -118,6 +118,9 @@ if (isApiOrigin)
     builder.Services.AddApiOrigin();
 }
 
+// The browser configuration tests choose the options that the streaming interactivity page adds.
+builder.Services.AddSingleton<IStreamingInteractivityBrowserOptions, BrowserOptionsScenarios.StreamingInteractivity>();
+
 var app = builder.Build();
 
 // Like the Blazor Web App template: outside Development, an unhandled exception renders the error page. Tests run the app
@@ -256,6 +259,12 @@ var components = app.Configuration["Scenarios:RootComponent"] switch
     var rootComponent => throw new InvalidOperationException($"Unknown root component '{rootComponent}'."),
 };
 components.AddAdditionalAssemblies(typeof(Routes).Assembly);
+
+// The browser configuration tests choose the app's browser options.
+if (BrowserOptionsScenarios.HasAppOptions(app.Configuration))
+{
+    components.WithBrowserOptions(options => BrowserOptionsScenarios.Configure(options, app.Configuration));
+}
 if (renderMode.UsesServer)
 {
     components.AddInteractiveServerRenderMode(options => ServerEndpointScenarios.Configure(options, app.Configuration));

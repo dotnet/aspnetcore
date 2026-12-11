@@ -1,11 +1,29 @@
 @page "/forms/streaming-rendering"
+@page "/forms/streaming-rendering/{OperationId}"
 @attribute [StreamRendering]
+@attribute [ExcludeFromInteractiveRouting]
 @inject BlazorE2E.Scenarios.Streaming.IStreamingControl StreamingControl
+@inject IConfiguration Configuration
+@using System.Collections.Concurrent
+@using BlazorE2E.Scenarios.MixedRenderModes
 @using Microsoft.AspNetCore.Components.Forms
 
-@* The form's handler waits for the streaming control's 'end' step, so a streaming post shows its progress first. *@
+@* The form's handler waits for the streaming control's 'end' step, so a streaming post shows its progress first. With
+   Scenarios:BrowserOptions:DisableOnFormPost (the browser configuration tests), the responses to posts turn off DOM
+   preservation and count the posts of their operation, and the page has an interactive counter. *@
 
 <h2>Streaming rendering async form</h2>
+
+@if (DisableOnFormPost && HttpMethods.IsPost(HttpContext.Request.Method))
+{
+    <ConfigureBrowser Options="@BrowserOptionsScenarios.DisableDomPreservation" />
+    <p id="browser-options-post-count">@_postCount</p>
+}
+
+@if (DisableOnFormPost)
+{
+    <RenderModeCounter @rendermode="RenderMode.InteractiveServer" IdSuffix="form" IncrementAmount="1" />
+}
 
 <EditForm Enhance EditContext="_editContext" method="POST" OnValidSubmit="HandleSubmit" FormName="someform">
     <input id="send" type="submit" value="Send" />
@@ -21,9 +39,25 @@ else if (_submitted)
 }
 
 @code {
+    private static readonly ConcurrentDictionary<string, int> _postCounts = new();
+    private int _postCount;
     bool _submitted = false;
     bool _submitting = false;
     EditContext _editContext = new EditContext(new object());
+
+    [Parameter] public string? OperationId { get; set; }
+
+    [CascadingParameter] public HttpContext HttpContext { get; set; } = default!;
+
+    private bool DisableOnFormPost => Configuration.GetValue<bool>(BrowserOptionsScenarios.DisableOnFormPostKey);
+
+    protected override void OnInitialized()
+    {
+        if (DisableOnFormPost && HttpMethods.IsPost(HttpContext.Request.Method) && OperationId is { } operationId)
+        {
+            _postCount = _postCounts.AddOrUpdate(operationId, 1, (_, count) => count + 1);
+        }
+    }
 
     public async Task HandleSubmit()
     {

@@ -37,6 +37,8 @@ else
 </p>
 
 <div>
+    @BrowserOptions?.Render(hasCounters: !state.Counters.IsEmpty, isStreaming)
+
     @foreach (var counter in state.Counters)
     {
         <hr />
@@ -90,6 +92,12 @@ else
     [SupplyParameterFromQuery] public bool ShouldStream { get; set; }
 
     [SupplyParameterFromQuery] public bool DisableKeys { get; set; }
+
+    [Inject] private IServiceProvider Services { get; set; }
+
+    // The browser configuration tests' options, from the Blazor Web App.
+    private IStreamingInteractivityBrowserOptions BrowserOptions
+        => (IStreamingInteractivityBrowserOptions)Services.GetService(typeof(IStreamingInteractivityBrowserOptions));
 
     /// <summary>Sends the next state to the page's open streaming response.</summary>
     public static string UpdateStreamingState(string stateJson)

@@ -5,6 +5,7 @@
 export function beforeWebStart(options) {
   recordCircuitPausing(options);
   configureSignalRTransport(options);
+  configureBrowserOptionsFromQuery(options);
   configureRuntimeFromQuery(options, /* nested */ true);
   exposeUICulture(options);
   defineCustomElements();
@@ -48,6 +49,48 @@ function configureRuntimeFromQuery(options, isWebStart) {
     options.webAssembly.configureRuntime = configureRuntime;
   } else {
     options.configureRuntime = configureRuntime;
+  }
+}
+
+// BrowserConfiguration, on the pages whose URL has "initializer-*" query parameters: the initializer changes the options
+// that the server's browser configuration set, in place or by replacing the "ssr" object, and records that it ran. From
+// the Selenium suite's Components.TestServer initializer.
+function configureBrowserOptionsFromQuery(options) {
+  const query = new URLSearchParams(location.search);
+  if (![...query.keys()].some(key => key.startsWith('initializer-'))) {
+    return;
+  }
+
+  options.ssr ??= {};
+  if (query.has('initializer-circuit-log-trace')) {
+    options.circuit.logLevel = 0;
+    window.circuitLogInitializerRan = true;
+  }
+  if (query.has('initializer-preserve-dom')) {
+    options.ssr.disableDomPreservation = false;
+    window.preserveDomInitializerRan = true;
+  }
+  if (query.has('initializer-inactivity-timeout')) {
+    options.ssr.circuitInactivityTimeoutMs = 500;
+    window.inactivityTimeoutInitializerRan = true;
+  }
+  if (query.has('initializer-replace-ssr')) {
+    options.ssr = { ...options.ssr, disableDomPreservation: false, circuitInactivityTimeoutMs: 500 };
+    window.preserveDomInitializerRan = true;
+    window.inactivityTimeoutInitializerRan = true;
+  }
+  if (query.has('initializer-replace-and-update-ssr')) {
+    options.ssr = { ...options.ssr, disableDomPreservation: true, circuitInactivityTimeoutMs: 5000 };
+    options.ssr.disableDomPreservation = false;
+    options.ssr.circuitInactivityTimeoutMs = 500;
+    window.preserveDomInitializerRan = true;
+    window.inactivityTimeoutInitializerRan = true;
+  }
+  if (query.has('initializer-retry-interval')) {
+    options.circuit.reconnectionOptions.retryIntervalMilliseconds = () => {
+      window.retryIntervalInitializerRan = true;
+      return 200;
+    };
   }
 }
 
