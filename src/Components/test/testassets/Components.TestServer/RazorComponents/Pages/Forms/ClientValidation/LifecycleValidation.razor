@@ -31,6 +31,13 @@
         }
         <ValidationMessage For="() => _model.RequiredName" />
     }
+    else if (Scenario is "removal" or "server-summary-removal")
+    {
+        <DataAnnotationsValidator />
+        <LifecycleValidationLateInput RunId="@RunId" Model="_model" Remove="true"
+                                      ServerMessage="@(Scenario == "server-summary-removal" ? "Server validation failed." : null)" />
+        <ValidationSummary />
+    }
     else
     {
         <DataAnnotationsValidator />
@@ -51,7 +58,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (Scenario is not ("opt-out" or "replacement" or "streaming" or "deep-streaming"))
+        if (Scenario is not ("opt-out" or "replacement" or "streaming" or "deep-streaming" or "removal" or "server-summary-removal"))
         {
             throw new InvalidOperationException("Unknown lifecycle scenario.");
         }
@@ -62,7 +69,7 @@
             new(TaskCreationOptions.RunContinuationsAsynchronously),
         ];
 
-        if (Scenario is "streaming" or "deep-streaming")
+        if (Scenario is "streaming" or "deep-streaming" or "removal" or "server-summary-removal")
         {
             // Only the child has pending initialization; adding its input must not rerender us.
             return;

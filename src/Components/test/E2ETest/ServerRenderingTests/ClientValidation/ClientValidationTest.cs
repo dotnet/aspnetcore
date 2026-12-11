@@ -199,6 +199,64 @@ public class ClientValidationTest : ClientValidationTestBase
         }
     }
 
+    [Fact]
+    public async Task StreamingLastInputRemoval_ClearsClientValidationSummary()
+    {
+        var runId = Guid.NewGuid().ToString("N");
+        using var client = new HttpClient();
+        try
+        {
+            NavigateToLifecycleValidationPage("removal", runId, expectTrackedForm: true);
+            var summary = Browser.Exists(By.CssSelector("#lifecycle-form [data-valmsg-summary]"));
+            Browser.Exists(By.Id("late"));
+            Browser.Exists(By.Id("submit-lifecycle")).Click();
+            Browser.Equal("valid:false;errors:1", () => LifecycleProbeValue("result"));
+            Browser.Equal("Late name is required.", () => summary.Text);
+            Assert.Equal("0", LifecycleProbeValue("submits"));
+
+            await ReleaseValidationStageAsync(client, runId, 1);
+            Browser.Equal("1", () => Browser.Exists(By.Id("child-stage")).Text);
+            Browser.DoesNotExist(By.Id("late"));
+            Browser.DoesNotExist(By.CssSelector("#lifecycle-form blazor-client-validation-data"));
+            Assert.Equal(summary, Browser.Exists(By.CssSelector("#lifecycle-form [data-valmsg-summary]")));
+            Browser.Equal(0, () => summary.FindElements(By.TagName("li")).Count);
+            Browser.True(() => !summary.Displayed);
+            Assert.Contains("validation-summary-valid", summary.GetAttribute("class"));
+            Browser.Exists(By.Id("submit-lifecycle")).Click();
+            Browser.Equal("1", () => LifecycleProbeValue("submits"));
+        }
+        finally
+        {
+            await ReleaseValidationStagesAsync(client, runId);
+        }
+    }
+
+    [Fact]
+    public async Task StreamingLastInputRemoval_PreservesServerValidationSummary()
+    {
+        var runId = Guid.NewGuid().ToString("N");
+        using var client = new HttpClient();
+        try
+        {
+            NavigateToLifecycleValidationPage("server-summary-removal", runId, expectTrackedForm: true);
+            var summary = Browser.Exists(By.CssSelector("#lifecycle-form [data-valmsg-summary]"));
+            Browser.Equal("Server validation failed.", () => summary.Text);
+            Assert.True(summary.Displayed);
+
+            await ReleaseValidationStageAsync(client, runId, 1);
+            Browser.Equal("1", () => Browser.Exists(By.Id("child-stage")).Text);
+            Browser.DoesNotExist(By.Id("late"));
+            Browser.DoesNotExist(By.CssSelector("#lifecycle-form blazor-client-validation-data"));
+            Assert.Equal(summary, Browser.Exists(By.CssSelector("#lifecycle-form [data-valmsg-summary]")));
+            Browser.Equal("Server validation failed.", () => summary.Text);
+            Assert.True(summary.Displayed);
+        }
+        finally
+        {
+            await ReleaseValidationStagesAsync(client, runId);
+        }
+    }
+
     private void NavigateToLifecycleValidationPage(string scenario, string runId, bool expectTrackedForm = false)
     {
         // Keep the normal browser context for the existing tests. These responses deliberately

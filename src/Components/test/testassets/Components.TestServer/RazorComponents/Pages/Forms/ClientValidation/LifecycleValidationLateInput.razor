@@ -8,7 +8,7 @@ else
 {
     <p id="child-stage">@_stage</p>
 
-    @if (_stage > 0)
+    @if (Remove ? _stage == 0 : _stage > 0)
     {
         <InputText id="late" @bind-Value="Model.LateName" />
         <ValidationMessage For="() => Model.LateName" />
@@ -21,12 +21,22 @@ else
     [Parameter] public string RunId { get; set; } = default!;
     [Parameter] public LifecycleValidation.LifecycleModel Model { get; set; } = default!;
     [Parameter] public int Depth { get; set; }
+    [Parameter] public bool Remove { get; set; }
+    [Parameter] public string? ServerMessage { get; set; }
+
+    [CascadingParameter] private EditContext CurrentEditContext { get; set; } = default!;
 
     protected override async Task OnInitializedAsync()
     {
         if (Depth > 0)
         {
             return;
+        }
+
+        if (ServerMessage is not null)
+        {
+            var messages = new ValidationMessageStore(CurrentEditContext);
+            messages.Add(new FieldIdentifier(Model, string.Empty), ServerMessage);
         }
 
         await LifecycleValidation.WaitForStageAsync(RunId, 1);

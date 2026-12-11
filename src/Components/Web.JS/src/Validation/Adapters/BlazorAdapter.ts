@@ -136,11 +136,20 @@ function defineBlazorClientValidationDataElement(
     }
 
     private teardown(): void {
+      const forms = new Set<HTMLFormElement>();
       for (const input of this.registeredInputs.keys()) {
+        const state = engine.getElementState(input);
+        if (state) {
+          forms.add(state.form);
+        }
+
         engine.unregisterElement(input);
       }
 
       this.registeredInputs.clear();
+      for (const form of forms) {
+        engine.updateValidationSummary(form);
+      }
     }
 
     /**
