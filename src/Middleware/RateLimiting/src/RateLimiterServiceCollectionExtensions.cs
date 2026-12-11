@@ -3,6 +3,7 @@
 
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Microsoft.AspNetCore.Builder;
 
@@ -38,6 +39,7 @@ public static class RateLimiterServiceCollectionExtensions
 
         services.AddMetrics();
         services.AddSingleton<RateLimitingMetrics>();
+        services.TryAddSingleton<RateLimitingEndpointLimiterTracker>();
         return services;
     }
 }
