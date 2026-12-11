@@ -37,8 +37,13 @@ internal sealed class CertificateForwardingFeature : ITlsConnectionFeature
         {
             try
             {
-                var certificate = _options.HeaderConverter(_header.ToString());
-                _response.RegisterForDispose(certificate);
+                var converter = _options.HeaderConverter;
+                var certificate = converter(_header.ToString());
+                if (ReferenceEquals(converter, CertificateForwardingOptions.DefaultHeaderConverter))
+                {
+                    _response.RegisterForDispose(certificate);
+                }
+
                 _certificateTask = Task.FromResult<X509Certificate2?>(certificate);
                 return _certificateTask;
             }
