@@ -12,7 +12,7 @@ internal sealed class IsDirectoryMatch : UrlMatch
 
     public override MatchResults Evaluate(string pattern, RewriteContext context)
     {
-        var res = context.StaticFileProvider.GetDirectoryContents(pattern).Exists || context.StaticFileProvider.GetFileInfo(pattern).IsDirectory;
+        var res = context.StaticFileProvider.GetFileInfo(pattern).IsDirectory || context.StaticFileProvider.GetDirectoryContents(pattern).Exists;
         return new MatchResults(success: res != Negate);
     }
 }
