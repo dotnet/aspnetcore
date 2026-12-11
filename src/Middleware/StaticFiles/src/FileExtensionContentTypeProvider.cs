@@ -10,6 +10,8 @@ namespace Microsoft.AspNetCore.StaticFiles;
 /// </summary>
 public class FileExtensionContentTypeProvider : IContentTypeProvider
 {
+    private readonly Dictionary<string, string>.AlternateLookup<ReadOnlySpan<char>> _spanLookup;
+
     // Notes:
     // - This table was initially copied from IIS and has many legacy entries we will maintain for backwards compatibility.
     // - We only plan to add new entries where we expect them to be applicable to a majority of developers such as being
@@ -417,6 +419,13 @@ public class FileExtensionContentTypeProvider : IContentTypeProvider
     {
         ArgumentNullException.ThrowIfNull(mapping);
         Mappings = mapping;
+
+        // Only use the alternate lookup for an exact Dictionary<string, string> so a derived type
+        // that re-implements IDictionary<string, string>.TryGetValue keeps being called.
+        if (mapping.GetType() == typeof(Dictionary<string, string>))
+        {
+            ((Dictionary<string, string>)mapping).TryGetAlternateLookup(out _spanLookup);
+        }
     }
 
     /// <summary>
@@ -432,16 +441,23 @@ public class FileExtensionContentTypeProvider : IContentTypeProvider
     /// <returns>True if MIME type could be determined</returns>
     public bool TryGetContentType(string subpath, [MaybeNullWhen(false)] out string contentType)
     {
-        var extension = GetExtension(subpath);
-        if (extension == null)
+        var index = GetExtensionIndex(subpath);
+        if (index < 0)
         {
             contentType = null;
             return false;
         }
-        return Mappings.TryGetValue(extension, out contentType);
+
+        // Avoid allocating the extension substring when the mappings support span lookups.
+        if (_spanLookup.Dictionary is not null)
+        {
+            return _spanLookup.TryGetValue(subpath.AsSpan(index), out contentType);
+        }
+
+        return Mappings.TryGetValue(subpath.Substring(index), out contentType);
     }
 
-    private static string? GetExtension(string path)
+    private static int GetExtensionIndex(string path)
     {
         // Don't use Path.GetExtension as that may throw an exception if there are
         // invalid characters in the path. Invalid characters should be handled
@@ -449,15 +465,9 @@ public class FileExtensionContentTypeProvider : IContentTypeProvider
 
         if (string.IsNullOrWhiteSpace(path))
         {
-            return null;
+            return -1;
         }
 
-        int index = path.LastIndexOf('.');
-        if (index < 0)
-        {
-            return null;
-        }
-
-        return path.Substring(index);
+        return path.LastIndexOf('.');
     }
 }
