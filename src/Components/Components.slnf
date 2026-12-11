@@ -76,6 +76,7 @@
       "src\\Components\\test\\E2ENext\\Microsoft.AspNetCore.Components.E2E.Next.Tests\\Microsoft.AspNetCore.Components.E2E.Next.Tests.csproj",
       "src\\Components\\test\\E2ENext\\testassets\\BlazorE2E.Scenarios\\BlazorE2E.Scenarios.csproj",
       "src\\Components\\test\\E2ENext\\testassets\\BlazorE2E.StandaloneApp\\BlazorE2E.StandaloneApp.csproj",
+      "src\\Components\\test\\E2ENext\\testassets\\BlazorE2E.NotFoundApp\\BlazorE2E.NotFoundApp.csproj",
       "src\\Components\\test\\E2ENext\\testassets\\BlazorE2E.StandaloneHost\\BlazorE2E.StandaloneHost.csproj",
       "src\\Components\\test\\E2ENext\\testassets\\BlazorE2E.WebApp.Client\\BlazorE2E.WebApp.Client.csproj",
       "src\\Components\\test\\E2ENext\\testassets\\BlazorE2E.WebApp\\BlazorE2E.WebApp.csproj",

@@ -1,0 +1,55 @@
+@implements IDisposable
+@inject IConfiguration Configuration
+@inject NavigationManager NavigationManager
+
+@if (settings.CustomRouter)
+{
+    <CustomRouter>
+        <Found Context="routeData">
+            <RouteView RouteData="routeData" />
+        </Found>
+    </CustomRouter>
+}
+else if (settings.CustomPage)
+{
+    <Router AppAssembly="typeof(Routes).Assembly" NotFoundPage="typeof(CustomNotFoundPage)" OnNavigateAsync="OnNavigateAsync">
+        <Found Context="routeData">
+            <RouteView RouteData="routeData" />
+        </Found>
+    </Router>
+}
+else
+{
+    <Router AppAssembly="typeof(Routes).Assembly" OnNavigateAsync="OnNavigateAsync">
+        <Found Context="routeData">
+            <RouteView RouteData="routeData" />
+        </Found>
+        <NotFound><p id="not-found-fragment">There's nothing here</p></NotFound>
+    </Router>
+}
+
+@code {
+    private NotFoundSettings settings = new();
+
+    protected override void OnInitialized()
+    {
+        settings = NotFoundSettings.From(Configuration);
+        if (settings.AppSetsPath)
+        {
+            NavigationManager.OnNotFound += SetNotFoundPath;
+        }
+    }
+
+    // The app chooses the page that renders for "not found", by its route.
+    private void SetNotFoundPath(object? sender, NotFoundEventArgs e) => e.Path = CustomNotFoundPage.Route;
+
+    private async Task OnNavigateAsync(NavigationContext context)
+    {
+        if (settings.OnNavigateAsync)
+        {
+            await Task.Yield();
+        }
+    }
+
+    public void Dispose() => NavigationManager.OnNotFound -= SetNotFoundPath;
+}
