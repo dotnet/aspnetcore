@@ -1,0 +1,64 @@
+@page "/http/binary-requests"
+@using System.Net.Http
+@implements IDisposable
+
+@* From the Selenium suite's BinaryHttpRequestsComponent: gets 256 bytes with HttpClient, posts them back reversed, and
+   checks that the response has them in order. *@
+
+<p>URI: <input id="request-uri" @bind="uri" @bind:event="oninput" /></p>
+<button id="send-request" @onclick="SendRequestsAsync">Request</button>
+
+@if (responseStatus is not null)
+{
+    <p>Status: <span id="response-status">@responseStatus</span></p>
+    <p>Status text: <span id="response-status-text">@responseStatusText</span></p>
+}
+
+<p id="test-outcome">@testOutcome</p>
+
+@code {
+    private readonly HttpClient http = new();
+    private string uri = "";
+    private string? responseStatus;
+    private string? responseStatusText;
+    private string? testOutcome;
+
+    private async Task SendRequestsAsync()
+    {
+        responseStatus = null;
+        responseStatusText = null;
+        testOutcome = null;
+        try
+        {
+            var bytes = await http.GetByteArrayAsync(uri);
+            if (bytes.Length != 256)
+            {
+                testOutcome = $"Expected 256 bytes but got {bytes.Length}";
+                return;
+            }
+
+            var reversedBytes = bytes.Reverse().ToArray();
+            using var response = await http.PostAsync(uri, new ByteArrayContent(reversedBytes));
+            responseStatus = response.StatusCode.ToString();
+            responseStatusText = response.ReasonPhrase;
+            var doubleReversed = await response.Content.ReadAsByteArrayAsync();
+            for (var i = 0; i <= byte.MaxValue; i++)
+            {
+                if (doubleReversed[i] != (byte)i)
+                {
+                    testOutcome = $"Expected byte at index {i} to have value {i} but actually was {doubleReversed[i]}";
+                    return;
+                }
+            }
+
+            testOutcome = "Success";
+        }
+        catch (Exception ex)
+        {
+            responseStatus = "Error";
+            testOutcome = ex.ToString();
+        }
+    }
+
+    public void Dispose() => http.Dispose();
+}

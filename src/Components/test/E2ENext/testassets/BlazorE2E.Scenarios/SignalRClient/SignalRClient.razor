@@ -1,0 +1,64 @@
+@page "/signalr-client"
+@using Microsoft.AspNetCore.Http.Connections
+@using Microsoft.AspNetCore.SignalR.Client
+@implements IAsyncDisposable
+
+@* From the Selenium suite's SignalRClientComponent: the SignalR client connects to a hub with the chosen transport, and
+   the hub echoes a message. *@
+
+<p>
+    Hub URL: <input id="hub-url" @bind="hubUrl" @bind:event="oninput" />
+    <select id="transport-type" @bind="transportType">
+        <option value="@HttpTransportType.LongPolling">LongPolling</option>
+        <option value="@HttpTransportType.WebSockets">WebSockets</option>
+    </select>
+    <button id="hub-connect" @onclick="ConnectAsync">Connect</button>
+    <button id="hub-useragent" @onclick="GetUserAgentAsync">GetUserAgent</button>
+</p>
+
+<p id="useragent">@userAgent</p>
+
+<ul id="messages">
+    @foreach (var message in messages)
+    {
+        <li>@message</li>
+    }
+</ul>
+
+@code {
+    private readonly List<string> messages = new();
+    private string hubUrl = "";
+    private HttpTransportType transportType = HttpTransportType.LongPolling;
+    private HubConnection? hubConnection;
+    private string? userAgent;
+
+    private async Task ConnectAsync()
+    {
+        hubConnection = new HubConnectionBuilder()
+            .WithUrl(hubUrl, transportType)
+            .Build();
+
+        hubConnection.On<string, string>("ReceiveMessage", (user, message) => InvokeAsync(() =>
+        {
+            messages.Add($"{user}: {message}");
+            StateHasChanged();
+        }));
+
+        await hubConnection.StartAsync();
+        await hubConnection.SendAsync("SendMessage", "SignalR Client", $"Echo {transportType}");
+    }
+
+    // Browsers don't let scripts set User-Agent, so the client sends its own in X-SignalR-User-Agent.
+    private async Task GetUserAgentAsync()
+    {
+        userAgent = await hubConnection!.InvokeAsync<string>("GetHeaderValue", "X-SignalR-User-Agent");
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (hubConnection is not null)
+        {
+            await hubConnection.DisposeAsync();
+        }
+    }
+}
