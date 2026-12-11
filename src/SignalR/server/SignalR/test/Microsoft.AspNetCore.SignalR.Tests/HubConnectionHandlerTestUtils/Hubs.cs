@@ -508,6 +508,14 @@ public class DynamicTestHub : DynamicHub
     }
 }
 
+public class EscapedTargetHub : Hub
+{
+    public string Echo(string data) => data;
+
+    [HubMethodName(@"Ech\u006f")]
+    public string RawEscapedName(string data) => "wrong method";
+}
+
 public class HubT : Hub<ITest>
 {
     public override Task OnConnectedAsync()
