@@ -73,6 +73,34 @@ public class CircuitTests : ServerTestBase<BasicTestAppServerSiteFixture<ServerS
     }
 
     [Fact]
+    public void InitialCircuitStartupFailureRejectsWithoutSecondaryError()
+    {
+        Navigate($"{ServerPathBase}/?suppress-autostart");
+
+        var javascript = (IJavaScriptExecutor)Browser;
+        javascript.ExecuteScript("""
+            window.initialStartResult = 'pending';
+            window.initialStartError = '';
+            Blazor.start({
+                configureSignalR: builder => builder.withUrl('_blazor?failInitialCircuit=true')
+            }).then(() => {
+                window.initialStartResult = 'fulfilled';
+            }, error => {
+                window.initialStartResult = 'rejected';
+                window.initialStartError = error.message;
+            });
+            """);
+
+        Browser.Exists(By.CssSelector("#blazor-error-ui[style='display: block;']"));
+        Browser.Equal("rejected", () => (string)javascript.ExecuteScript("return window.initialStartResult"));
+        Assert.NotEmpty((string)javascript.ExecuteScript("return window.initialStartError"));
+
+        var entries = Browser.Manage().Logs.GetLog(LogType.Browser);
+        Assert.Contains(entries, entry => entry.Message.Contains("The uris provided are invalid.", StringComparison.Ordinal));
+        Assert.DoesNotContain(entries, entry => entry.Message.Contains("Circuit host not initialized.", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void OnLocationChanged_ReportsErrorForExceptionInUserCode()
     {
         Browser.MountTestComponent<NavigationFailureComponent>();

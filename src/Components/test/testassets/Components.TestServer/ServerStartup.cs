@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.SignalR;
 
 namespace TestServer;
 
@@ -30,7 +31,8 @@ public class ServerStartup
             options.RootComponents.RegisterForJavaScript<BasicTestApp.JavaScriptRootComponentParameterTypes>(
                 "component-with-many-parameters",
                 javaScriptInitializer: "myJsRootComponentInitializers.testInitializer");
-        });
+        })
+        .AddHubOptions(options => options.AddFilter<FailInitialCircuitHubFilter>());
         services.AddSingleton<ResourceRequestLog>();
         services.AddTransient<BasicTestApp.FormsTest.ValidationComponentDI.SaladChef>();
 
@@ -120,6 +122,29 @@ public class ServerStartup
         {
             context.DangerousEnableCompression = true;
             return originalFeature.AcceptAsync(context);
+        }
+    }
+
+    private sealed class FailInitialCircuitHubFilter : IHubFilter
+    {
+        public ValueTask<object?> InvokeMethodAsync(
+            HubInvocationContext invocation,
+            Func<HubInvocationContext, ValueTask<object?>> next)
+        {
+            if (invocation.HubMethodName == "StartCircuit" &&
+                invocation.Context.GetHttpContext()?.Request.Query.ContainsKey("failInitialCircuit") == true)
+            {
+                var arguments = invocation.HubMethodArguments.ToArray();
+                arguments[0] = "not-a-valid-base-uri";
+                invocation = new HubInvocationContext(
+                    invocation.Context,
+                    invocation.ServiceProvider,
+                    invocation.Hub,
+                    invocation.HubMethod,
+                    arguments);
+            }
+
+            return next(invocation);
         }
     }
 }
