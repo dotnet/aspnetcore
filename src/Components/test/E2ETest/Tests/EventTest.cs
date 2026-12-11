@@ -330,6 +330,19 @@ public class EventTest : ServerTestBase<ToggleExecutionModeServerFixture<Program
     }
 
     [Fact]
+    public void InputText_PreservesTypedCharactersWhenUpdatesAreLaggy()
+    {
+        Browser.MountTestComponent<InputTextLaggyTypingComponent>();
+
+        var input = Browser.Exists(By.TagName("input"));
+        var output = Browser.Exists(By.Id("test-result"));
+
+        SendKeysSequentially(input, "abcdefghijklmn");
+        Browser.Equal("abcdefghijklmn", () => output.Text);
+        Browser.Equal("abcdefghijklmn", () => input.GetDomProperty("value"));
+    }
+
+    [Fact]
     public void NonInteractiveElementWithDisabledAttributeDoesRespondToMouseEvents()
     {
         Browser.MountTestComponent<EventDisablingComponent>();
