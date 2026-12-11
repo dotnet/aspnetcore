@@ -1,1 +1,2 @@
 #nullable enable
+Microsoft.AspNetCore.SignalR.MessagePackHubProtocolOptions.RegisterType<T>() -> void

@@ -2,8 +2,12 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Buffers;
+using MessagePack;
+using MessagePack.Formatters;
+using MessagePack.Resolvers;
 using Microsoft.AspNetCore.Internal;
 using Microsoft.AspNetCore.SignalR.Protocol;
+using Microsoft.Extensions.Options;
 
 namespace Microsoft.AspNetCore.SignalR.Common.Tests.Internal.Protocol;
 
@@ -268,6 +272,276 @@ public class MessagePackHubProtocolTests : MessagePackHubProtocolTestBase
         Assert.Null(completion.Result);
         Assert.StartsWith("Error trying to deserialize result to Int32.", completion.Error);
         Assert.Equal("xyz", completion.InvocationId);
+    }
+
+    [Fact]
+    public void RegisteredTypesAndBuiltInsRoundTripWithStaticResolver()
+    {
+        var options = new MessagePackHubProtocolOptions
+        {
+            SerializerOptions = MessagePackSerializerOptions.Standard
+                .WithResolver(StaticTestResolver.Instance)
+                .WithSecurity(MessagePackSecurity.UntrustedData),
+        };
+        options.RegisterType<StaticPayload>();
+        options.RegisterType<StaticStruct>();
+        options.RegisterType<TestEnum>();
+
+        var protocol = new MessagePackHubProtocol(Options.Create(options));
+
+        var guid = new Guid("12345678-1234-5678-1234-567812345678");
+        var utcTime = new DateTime(2026, 6, 8, 12, 30, 0, DateTimeKind.Utc);
+        var dto = new DateTimeOffset(2026, 6, 8, 12, 30, 0, TimeSpan.FromHours(8));
+        var span = TimeSpan.FromSeconds(42);
+        var payload = new StaticPayload { Name = "aot", Count = 7 };
+        var structVal = new StaticStruct(3, 9);
+
+        var invocation = new InvocationMessage(
+            "inv-1",
+            "SendAll",
+            new object[]
+            {
+                payload,
+                structVal,
+                structVal,
+                null,
+                TestEnum.One,
+                TestEnum.One,
+                null,
+                "hello",
+                42,
+                99,
+                null,
+                true,
+                1234567890123L,
+                3.5d,
+                1.5f,
+                12.34m,
+                'Z',
+                new byte[] { 1, 2, 3 },
+                utcTime,
+                dto,
+                span,
+                guid,
+                guid,
+                null,
+            });
+
+        var parameterTypes = new[]
+        {
+            typeof(StaticPayload),
+            typeof(StaticStruct),
+            typeof(StaticStruct?),
+            typeof(StaticStruct?),
+            typeof(TestEnum),
+            typeof(TestEnum?),
+            typeof(TestEnum?),
+            typeof(string),
+            typeof(int),
+            typeof(int?),
+            typeof(int?),
+            typeof(bool),
+            typeof(long),
+            typeof(double),
+            typeof(float),
+            typeof(decimal),
+            typeof(char),
+            typeof(byte[]),
+            typeof(DateTime),
+            typeof(DateTimeOffset),
+            typeof(TimeSpan),
+            typeof(Guid),
+            typeof(Guid?),
+            typeof(Guid?),
+        };
+
+        var bytes = protocol.GetMessageBytes(invocation);
+        var seq = new ReadOnlySequence<byte>(bytes);
+        Assert.True(protocol.TryParseMessage(ref seq, new TestBinder(parameterTypes), out var parsed));
+
+        var parsedInvocation = Assert.IsType<InvocationMessage>(parsed);
+        Assert.Equal("inv-1", parsedInvocation.InvocationId);
+        Assert.Equal("SendAll", parsedInvocation.Target);
+        Assert.Equal(parameterTypes.Length, parsedInvocation.Arguments.Length);
+        Assert.Equal(payload, parsedInvocation.Arguments[0]);
+        Assert.Equal(structVal, parsedInvocation.Arguments[1]);
+        Assert.Equal(structVal, parsedInvocation.Arguments[2]);
+        Assert.Null(parsedInvocation.Arguments[3]);
+        Assert.Equal(TestEnum.One, parsedInvocation.Arguments[4]);
+        Assert.Equal(TestEnum.One, parsedInvocation.Arguments[5]);
+        Assert.Null(parsedInvocation.Arguments[6]);
+        Assert.Equal("hello", parsedInvocation.Arguments[7]);
+        Assert.Equal(42, parsedInvocation.Arguments[8]);
+        Assert.Equal(99, parsedInvocation.Arguments[9]);
+        Assert.Null(parsedInvocation.Arguments[10]);
+        Assert.Equal(true, parsedInvocation.Arguments[11]);
+        Assert.Equal(1234567890123L, parsedInvocation.Arguments[12]);
+        Assert.Equal(3.5d, parsedInvocation.Arguments[13]);
+        Assert.Equal(1.5f, parsedInvocation.Arguments[14]);
+        Assert.Equal(12.34m, parsedInvocation.Arguments[15]);
+        Assert.Equal('Z', parsedInvocation.Arguments[16]);
+        Assert.Equal(new byte[] { 1, 2, 3 }, parsedInvocation.Arguments[17]);
+        Assert.Equal(utcTime, parsedInvocation.Arguments[18]);
+        Assert.Equal(dto, parsedInvocation.Arguments[19]);
+        Assert.Equal(span, parsedInvocation.Arguments[20]);
+        Assert.Equal(guid, parsedInvocation.Arguments[21]);
+        Assert.Equal(guid, parsedInvocation.Arguments[22]);
+        Assert.Null(parsedInvocation.Arguments[23]);
+
+        // Verify wire bytes are byte-for-byte identical to the default protocol with the same SerializerOptions.
+        var baselineProtocol = new MessagePackHubProtocol(Options.Create(new MessagePackHubProtocolOptions
+        {
+            SerializerOptions = options.SerializerOptions,
+        }));
+        Assert.Equal(baselineProtocol.GetMessageBytes(invocation).ToArray(), bytes.ToArray());
+    }
+
+    [Fact]
+    public void BuiltInAndRegisteredTypesRespectCustomResolverInSerializerOptions()
+    {
+        var options = new MessagePackHubProtocolOptions
+        {
+            SerializerOptions = MessagePackSerializerOptions.Standard
+                .WithResolver(CompositeResolver.Create(
+                    new IMessagePackFormatter[] { new PrefixStringFormatter("custom:") },
+                    new IFormatterResolver[] { StaticTestResolver.Instance }))
+                .WithSecurity(MessagePackSecurity.UntrustedData),
+        };
+        options.RegisterType<StaticPayload>();
+
+        var protocol = new MessagePackHubProtocol(Options.Create(options));
+        var bytes = protocol.GetMessageBytes(CompletionMessage.WithResult("1", "value"));
+        var seq = new ReadOnlySequence<byte>(bytes);
+
+        Assert.True(protocol.TryParseMessage(ref seq, new TestBinder(paramTypes: null, returnType: typeof(string)), out var parsed));
+        var completion = Assert.IsType<CompletionMessage>(parsed);
+        Assert.Equal("custom:value", completion.Result);
+    }
+
+    [Fact]
+    public void RegisterTypeIsIdempotentAndSnapshottedOnProtocolCreation()
+    {
+        var options = new MessagePackHubProtocolOptions
+        {
+            SerializerOptions = MessagePackSerializerOptions.Standard
+                .WithResolver(StaticTestResolver.Instance)
+                .WithSecurity(MessagePackSecurity.UntrustedData),
+        };
+        options.RegisterType<StaticPayload>();
+        options.RegisterType<StaticPayload>();
+
+        var protocol = new MessagePackHubProtocol(Options.Create(options));
+
+        // Mutating options after construction should not affect the already-created protocol.
+        options.RegisterType<StaticStruct>();
+
+        var payload = new StaticPayload { Name = "snap", Count = 1 };
+        var bytes = protocol.GetMessageBytes(new StreamItemMessage("s1", payload));
+        var seq = new ReadOnlySequence<byte>(bytes);
+
+        Assert.True(protocol.TryParseMessage(ref seq, new TestBinder(paramTypes: null, returnType: typeof(StaticPayload)), out var parsed));
+        var item = Assert.IsType<StreamItemMessage>(parsed);
+        Assert.Equal(payload, item.Item);
+    }
+
+    private sealed record StaticPayload
+    {
+        public string Name { get; set; } = string.Empty;
+        public int Count { get; set; }
+    }
+
+    private readonly record struct StaticStruct(int X, int Y);
+
+    private sealed class StaticPayloadFormatter : IMessagePackFormatter<StaticPayload>
+    {
+        public void Serialize(ref MessagePackWriter writer, StaticPayload value, MessagePackSerializerOptions options)
+        {
+            if (value is null)
+            {
+                writer.WriteNil();
+                return;
+            }
+
+            writer.WriteArrayHeader(2);
+            writer.Write(value.Name);
+            writer.Write(value.Count);
+        }
+
+        public StaticPayload Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
+        {
+            if (reader.TryReadNil())
+            {
+                return null;
+            }
+
+            var len = reader.ReadArrayHeader();
+            Assert.Equal(2, len);
+            var name = reader.ReadString() ?? string.Empty;
+            var count = reader.ReadInt32();
+            return new StaticPayload { Name = name, Count = count };
+        }
+    }
+
+    private sealed class StaticStructFormatter : IMessagePackFormatter<StaticStruct>
+    {
+        public void Serialize(ref MessagePackWriter writer, StaticStruct value, MessagePackSerializerOptions options)
+        {
+            writer.WriteArrayHeader(2);
+            writer.Write(value.X);
+            writer.Write(value.Y);
+        }
+
+        public StaticStruct Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
+        {
+            var len = reader.ReadArrayHeader();
+            Assert.Equal(2, len);
+            return new StaticStruct(reader.ReadInt32(), reader.ReadInt32());
+        }
+    }
+
+    private sealed class StaticTestEnumFormatter : IMessagePackFormatter<TestEnum>
+    {
+        public void Serialize(ref MessagePackWriter writer, TestEnum value, MessagePackSerializerOptions options)
+            => writer.Write(value.ToString());
+
+        public TestEnum Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
+            => Enum.Parse<TestEnum>(reader.ReadString()!);
+    }
+
+    private sealed class PrefixStringFormatter : IMessagePackFormatter<string>
+    {
+        private readonly string _prefix;
+
+        public PrefixStringFormatter(string prefix) => _prefix = prefix;
+
+        public void Serialize(ref MessagePackWriter writer, string value, MessagePackSerializerOptions options)
+            => writer.Write(value is null ? null : _prefix + value);
+
+        public string Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
+            => reader.ReadString();
+    }
+
+    private sealed class StaticTestResolver : IFormatterResolver
+    {
+        public static readonly StaticTestResolver Instance = new();
+
+        public IMessagePackFormatter<T> GetFormatter<T>()
+        {
+            if (typeof(T) == typeof(StaticPayload))
+            {
+                return (IMessagePackFormatter<T>)(object)new StaticPayloadFormatter();
+            }
+            if (typeof(T) == typeof(StaticStruct))
+            {
+                return (IMessagePackFormatter<T>)(object)new StaticStructFormatter();
+            }
+            if (typeof(T) == typeof(TestEnum))
+            {
+                return (IMessagePackFormatter<T>)(object)new StaticTestEnumFormatter();
+            }
+
+            return BuiltinResolver.Instance.GetFormatter<T>();
+        }
     }
 
     public class ClientResultTestData

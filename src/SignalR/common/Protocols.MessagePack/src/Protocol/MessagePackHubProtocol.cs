@@ -5,6 +5,9 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+#if NETCOREAPP
+using System.Runtime.CompilerServices;
+#endif
 using MessagePack;
 using MessagePack.Formatters;
 using MessagePack.Resolvers;
@@ -47,7 +50,8 @@ public class MessagePackHubProtocol : IHubProtocol
     {
         ArgumentNullThrowHelper.ThrowIfNull(options);
 
-        _worker = new DefaultMessagePackHubProtocolWorker(options.Value.SerializerOptions);
+        var optionsValue = options.Value;
+        _worker = new DefaultMessagePackHubProtocolWorker(optionsValue.SerializerOptions, optionsValue.RegisteredTypes);
     }
 
     /// <inheritdoc />
@@ -68,11 +72,22 @@ public class MessagePackHubProtocol : IHubProtocol
     public ReadOnlyMemory<byte> GetMessageBytes(HubMessage message)
         => _worker.GetMessageBytes(message);
 
-    internal static MessagePackSerializerOptions CreateDefaultMessagePackSerializerOptions() =>
-        MessagePackSerializerOptions
+    internal static MessagePackSerializerOptions CreateDefaultMessagePackSerializerOptions()
+    {
+#if NETCOREAPP
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            throw new InvalidOperationException(
+                $"The default {nameof(MessagePackSerializerOptions)} is not supported when dynamic code is unavailable. " +
+                $"Configure {nameof(MessagePackHubProtocolOptions)}.{nameof(MessagePackHubProtocolOptions.SerializerOptions)} with an AOT-compatible resolver.");
+        }
+#endif
+
+        return MessagePackSerializerOptions
             .Standard
             .WithResolver(SignalRResolver.Instance)
             .WithSecurity(MessagePackSecurity.UntrustedData);
+    }
 
     internal sealed class SignalRResolver : IFormatterResolver
     {
