@@ -88,6 +88,19 @@ public partial class ValidationsGeneratorTestBase : LoggedTestBase
             .DisableRequireUniquePrefix();
     }
 
+    internal static Compilation RunGenerator(string source)
+    {
+        var inputCompilation = CSharpCompilation.Create("ValidationsGeneratorSample",
+            [CSharpSyntaxTree.ParseText(source, options: ParseOptions, path: "Program.cs")],
+            GetMetadataReferences(),
+            new CSharpCompilationOptions(OutputKind.ConsoleApplication));
+
+        var generator = new ValidationsGenerator();
+        var driver = CSharpGeneratorDriver.Create(generators: [generator.AsSourceGenerator()], parseOptions: ParseOptions);
+        _ = driver.RunGeneratorsAndUpdateCompilation(inputCompilation, out var compilation, out _);
+        return compilation;
+    }
+
     private static IEnumerable<MetadataReference> GetMetadataReferences()
         => AppDomain.CurrentDomain.GetAssemblies()
             .Where(assembly => !assembly.IsDynamic && !string.IsNullOrWhiteSpace(assembly.Location))
