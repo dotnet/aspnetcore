@@ -6,4 +6,11 @@
     Layout = "_Layout";
 }
 
-<component type="typeof(App)" render-mode="WebAssemblyPrerendered" />
+@if (Request.Query.ContainsKey("lazy"))
+{
+    <component type="typeof(App)" render-mode="WebAssemblyPrerendered" param-Value="@(new LazyTestContentPackage.LazyCounter.Payload { Text = "restored nondefault value" })" />
+}
+else
+{
+    <component type="typeof(App)" render-mode="WebAssemblyPrerendered" />
+}
