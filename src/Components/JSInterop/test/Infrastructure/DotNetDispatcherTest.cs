@@ -794,6 +794,57 @@ public class DotNetDispatcherTest
         Assert.IsType(expectedExceptionType, jsRuntime.LastCompletionResult.Exception);
     }
 
+    [Theory]
+    [InlineData(nameof(CompletedClass.CompletedTaskMethod))]
+    [InlineData(nameof(CompletedClass.CompletedValueTaskMethod))]
+    public void BeginInvoke_RespondsSynchronouslyWhenTaskAlreadyCompleted(string methodIdentifier)
+    {
+        var jsRuntime = new TestJSRuntime();
+
+        var callId = "123";
+        var resultTask = jsRuntime.NextInvocationTask;
+
+        // Invoke on a scheduler that never runs queued work, so only an inline response can complete the call.
+        var scheduler = new ManualTaskScheduler();
+        var invocation = Task.Factory.StartNew(
+            () => DotNetDispatcher.BeginInvokeDotNet(
+                jsRuntime,
+                new DotNetInvocationInfo(thisAssemblyName, methodIdentifier, default, callId),
+                default),
+            CancellationToken.None,
+            TaskCreationOptions.None,
+            scheduler);
+        scheduler.RunNext();
+
+        Assert.True(invocation.IsCompletedSuccessfully);
+        Assert.True(resultTask.IsCompleted);
+        Assert.Equal(callId, jsRuntime.LastCompletionCallId);
+        Assert.True(jsRuntime.LastCompletionResult.Success);
+        Assert.Equal("\"done\"", jsRuntime.LastCompletionResult.ResultJson);
+    }
+
+    [Theory]
+    [InlineData(nameof(CompletedClass.CompletedUnserializableTaskMethod))]
+    [InlineData(nameof(CompletedClass.PendingUnserializableTaskMethod))]
+    public async Task BeginInvoke_ReportsTaskResultSerializationFailure(string methodIdentifier)
+    {
+        var jsRuntime = new TestJSRuntime();
+        CompletedClass.PendingResultSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var callId = "123";
+        var resultTask = jsRuntime.NextInvocationTask;
+        DotNetDispatcher.BeginInvokeDotNet(
+            jsRuntime,
+            new DotNetInvocationInfo(thisAssemblyName, methodIdentifier, default, callId),
+            default);
+        CompletedClass.PendingResultSignal.SetResult();
+        await resultTask.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(callId, jsRuntime.LastCompletionCallId);
+        Assert.False(jsRuntime.LastCompletionResult.Success);
+        Assert.IsType<InvalidTimeZoneException>(jsRuntime.LastCompletionResult.Exception);
+    }
+
     [Fact]
     public async Task BeginInvoke_ThrowsWithInvalidArgsJson_WithCallId()
     {
@@ -1107,6 +1158,45 @@ public class DotNetDispatcherTest
 
         [JSInvokable]
         public static Task CanceledMethod() => Task.FromCanceled(new CancellationToken(canceled: true));
+    }
+
+    public class CompletedClass
+    {
+        [JSInvokable]
+        public static Task<string> CompletedTaskMethod() => Task.FromResult("done");
+
+        [JSInvokable]
+        public static ValueTask<string> CompletedValueTaskMethod() => ValueTask.FromResult("done");
+
+        public static TaskCompletionSource PendingResultSignal { get; set; } = new();
+
+        [JSInvokable]
+        public static Task<UnserializableResult> CompletedUnserializableTaskMethod() => Task.FromResult(new UnserializableResult());
+
+        [JSInvokable]
+        public static async Task<UnserializableResult> PendingUnserializableTaskMethod()
+        {
+            await PendingResultSignal.Task;
+            return new UnserializableResult();
+        }
+
+        public class UnserializableResult
+        {
+            public string Value => throw new InvalidTimeZoneException();
+        }
+    }
+
+    private sealed class ManualTaskScheduler : TaskScheduler
+    {
+        private readonly Queue<Task> _queue = new();
+
+        public void RunNext() => TryExecuteTask(_queue.Dequeue());
+
+        protected override IEnumerable<Task> GetScheduledTasks() => _queue;
+
+        protected override void QueueTask(Task task) => _queue.Enqueue(task);
+
+        protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued) => false;
     }
 
     public class GenericType<TValue>
