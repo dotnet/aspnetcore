@@ -1,0 +1,23 @@
+﻿<p>
+    <button class="increment" type="button" @onclick="IncrementCount">Click me</button>
+    Count: <span class="count">@count</span>
+</p>
+<p>
+    Is interactive: <span class="is-interactive">@isInteractive</span>
+</p>
+
+@code {
+    private int count;
+    private bool isInteractive;
+
+    private void IncrementCount() => count++;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            isInteractive = true;
+            StateHasChanged();
+        }
+    }
+}

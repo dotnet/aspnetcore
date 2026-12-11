@@ -1,0 +1,41 @@
+@implements IDisposable
+@inject NavigationManager NavigationManager
+
+<p>Value: @(Value ?? "(null)")</p>
+
+@if (interactive)
+{
+    <button id="button-increment" @onclick="Increment">Count: <span id="current-count">@count</span></button>
+    <button id="button-refresh" @onclick="Refresh">Refresh</button>
+    <p>Location changed count: <span id="location-changed-count">@locationChangedCount</span></p>
+}
+
+@code {
+    private bool interactive;
+    private int count;
+    private int locationChangedCount;
+
+    [Parameter] public string Value { get; set; }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            NavigationManager.LocationChanged += OnLocationChanged;
+            interactive = true;
+            StateHasChanged();
+        }
+    }
+
+    private void OnLocationChanged(object sender, LocationChangedEventArgs e)
+    {
+        locationChangedCount++;
+        StateHasChanged();
+    }
+
+    private void Increment() => count++;
+
+    private void Refresh() => NavigationManager.Refresh();
+
+    public void Dispose() => NavigationManager.LocationChanged -= OnLocationChanged;
+}

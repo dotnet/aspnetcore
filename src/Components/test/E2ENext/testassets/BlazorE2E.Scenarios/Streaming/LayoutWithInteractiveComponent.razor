@@ -1,0 +1,12 @@
+@inherits LayoutComponentBase
+@using BlazorE2E.Scenarios.EnhancedNav
+
+<NavLink href="streaming/interactive-in-layout">Streaming</NavLink>
+<NavLink href="streaming/interactive-in-layout/non-streaming">Non-streaming</NavLink>
+
+@* https://github.com/dotnet/aspnetcore/issues/52126 *@
+<ServerCounter @rendermode="RenderMode.InteractiveServer" />
+
+@Body
+
+<InteractiveCounterInLayout />

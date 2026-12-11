@@ -9,8 +9,9 @@ export function beforeWebStart(options) {
   markInitializerCallback('initializer-start', 'Before starting');
 }
 
-export function afterWebStarted() {
+export function afterWebStarted(blazor) {
   markInitializerCallback('initializer-end', 'After started');
+  listenForPreserveContentUpdates(blazor);
 }
 
 export function beforeStart() {
@@ -40,6 +41,27 @@ function recordCircuitPausing(options) {
       },
     },
   ];
+}
+
+// EnhancedNav/PreserveContent, on the pages whose URL has the "preserve-content" query parameter: lets the page count
+// Blazor's 'enhancedload' events while it listens. Blazor has an event registry once it has started.
+function listenForPreserveContentUpdates(blazor) {
+  if (!new URLSearchParams(location.search).has('preserve-content')) {
+    return;
+  }
+
+  const onEnhancedLoad = () => {
+    window.enhancedPageUpdateCount++;
+  };
+
+  window.listenForEnhancedUpdates = () => {
+    window.enhancedPageUpdateCount = 0;
+    blazor.addEventListener('enhancedload', onEnhancedLoad);
+  };
+
+  window.stopListeningForEnhancedUpdates = () => {
+    blazor.removeEventListener('enhancedload', onEnhancedLoad);
+  };
 }
 
 // JSInitializersTest checks that Blazor calls the app's initializer before and after it starts, on the pages whose URL

@@ -1,0 +1,22 @@
+@page "/forms/form-that-calls-navigation-manager-refresh"
+@attribute [ExcludeFromInteractiveRouting]
+@using Microsoft.AspNetCore.Components.Forms
+@inject NavigationManager Nav
+
+@* In the Web App, because it shows the request's method. *@
+
+<h3>Form That Calls NavigationManager.Refresh()</h3>
+
+<form data-enhance @onsubmit="@(() => Nav.Refresh())" @formname="form-refresh" method="post">
+    <AntiforgeryToken />
+    <button id="submit-button">Submit</button>
+</form>
+
+<p>Method: <span id="method">@HttpContext.Request.Method</span></p>
+<p>Guid: <span id="guid">@guid</span></p>
+
+@code {
+    private readonly Guid guid = Guid.NewGuid();
+
+    [CascadingParameter] public HttpContext HttpContext { get; set; } = default!;
+}

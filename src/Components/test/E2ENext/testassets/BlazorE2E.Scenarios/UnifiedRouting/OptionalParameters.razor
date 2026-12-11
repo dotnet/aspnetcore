@@ -1,0 +1,14 @@
+@page "/routing/optional/{parameter?}"
+
+<h3>OptionalParameters</h3>
+
+<p id="parameter-value">@(Parameter ?? "null")</p>
+
+@if (RendererInfo.IsInteractive)
+{
+    <p id="interactive">Rendered interactive.</p>
+}
+
+@code {
+    [Parameter] public string Parameter { get; set; }
+}
