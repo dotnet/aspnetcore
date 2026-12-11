@@ -8,6 +8,7 @@ import { synchronizeDomContent } from './DomMerging/DomSync';
 
 let getSsrOptions: () => SsrStartOptions | undefined;
 let navigationEnhancementCallbacks: NavigationEnhancementCallbacks;
+const hotReloadStreamingElements = new WeakSet<Node>();
 
 export function attachStreamingRenderingListener(options: () => SsrStartOptions | undefined, callbacks: NavigationEnhancementCallbacks) {
   navigationEnhancementCallbacks = callbacks;
@@ -19,6 +20,14 @@ export function attachStreamingRenderingListener(options: () => SsrStartOptions 
   // is present, and even listening for a later slotchange event doesn't work because the presence of <script> elements in the
   // content can cause slotchange to fire before the rest of the content is added.
   customElements.define('blazor-ssr-end', BlazorStreamingUpdate);
+}
+
+export function appendStreamingContent(node: Node, preserveDomForHotReload: boolean) {
+  if (preserveDomForHotReload) {
+    hotReloadStreamingElements.add(node);
+  }
+
+  document.body.appendChild(node);
 }
 
 class BlazorStreamingUpdate extends HTMLElement {
@@ -40,7 +49,7 @@ class BlazorStreamingUpdate extends HTMLElement {
           // ignore it if any enhanced nav has started yet. Fixes https://github.com/dotnet/aspnetcore/issues/50733
           const isFromEnhancedNav = node.getAttribute('enhanced-nav') === 'true';
           if (isFromEnhancedNav || hasNeverStartedAnyEnhancedPageLoad()) {
-            insertStreamingContentIntoDocument(componentId, node.content);
+            insertStreamingContentIntoDocument(componentId, node.content, hotReloadStreamingElements.has(blazorSsrElement));
           }
         } else {
           const isEnhancedNav = node.getAttribute('enhanced') === 'true';
@@ -94,7 +103,7 @@ function redirect(node: HTMLTemplateElement, changeUrl: boolean, isEnhancedNav: 
   }
 }
 
-function insertStreamingContentIntoDocument(componentIdAsString: string, docFrag: DocumentFragment): void {
+function insertStreamingContentIntoDocument(componentIdAsString: string, docFrag: DocumentFragment, preserveDomForHotReload: boolean): void {
   // Apply configuration before streamed components can activate.
   navigationEnhancementCallbacks.beforeDomUpdate(document);
   navigationEnhancementCallbacks.beforeDomUpdate(docFrag);
@@ -102,7 +111,7 @@ function insertStreamingContentIntoDocument(componentIdAsString: string, docFrag
   const markers = findStreamingMarkers(componentIdAsString);
   if (markers) {
     const { startMarker, endMarker } = markers;
-    synchronizeDomContent({ startExclusive: startMarker, endExclusive: endMarker }, docFrag, !getSsrOptions()?.disableDomPreservation);
+    synchronizeDomContent({ startExclusive: startMarker, endExclusive: endMarker }, docFrag, preserveDomForHotReload || !getSsrOptions()?.disableDomPreservation);
 
     navigationEnhancementCallbacks.documentUpdated();
   }

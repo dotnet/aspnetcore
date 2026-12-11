@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Net.Http;
+using System.Text.Json;
 using Components.TestServer.RazorComponents;
 using Microsoft.AspNetCore.Components.E2ETest;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure;
@@ -522,6 +524,53 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
 
         Browser.Click(By.Id("stop-streaming-link"));
 
+        AssertBrowserLogDoesNotContainErrors();
+    }
+
+    [Fact]
+    public async Task HotReloadPreservesInteractiveCounterThroughFinalStreamingUpdateWhenDomPreservationIsDisabled()
+    {
+        EnhancedNavigationTestUtil.SuppressEnhancedNavigation(this, true);
+        var initialState = Uri.EscapeDataString(JsonSerializer.Serialize(new
+        {
+            Counters = new[] { new { Id = 0, IncrementAmount = 1, RenderModeId = RenderModeId.ServerPrerendered } },
+            NextCounterId = 1,
+        }));
+        Navigate($"{ServerPathBase}/streaming-interactivity?ShouldStream=true&InitialState={initialState}");
+
+        Browser.Equal("Streaming", () => Browser.FindElement(By.Id("status")).Text);
+        var originalStatus = Browser.FindElement(By.Id("status"));
+        using var client = new HttpClient { BaseAddress = _serverFixture.RootUri };
+        using var initialCompletion = await client.GetAsync($"{ServerPathBase}/streaming-interactivity/end-response");
+        initialCompletion.EnsureSuccessStatusCode();
+        Browser.Equal("Not streaming", () => Browser.FindElement(By.Id("status")).Text);
+        Assert.NotEqual(originalStatus, Browser.FindElement(By.Id("status")));
+
+        Browser.Equal("True", () => Browser.FindElement(By.Id("is-interactive-0")).Text);
+        Browser.Click(By.Id("increment-0"));
+        Browser.Equal("1", () => Browser.FindElement(By.Id("count-0")).Text);
+        var originalDocument = Browser.FindElement(By.TagName("html"));
+        var js = (IJavaScriptExecutor)Browser;
+        Browser.Manage().Logs.GetLog(LogType.Browser);
+        js.ExecuteScript("""
+            window.hotReloadStreamingCompleted = false;
+            Blazor.addEventListener('enhancednavigationend', () => window.hotReloadStreamingCompleted = true);
+            Blazor._internal.hotReloadApplied();
+            """);
+
+        Browser.Equal("Streaming", () => Browser.FindElement(By.Id("status")).Text);
+        Browser.Equal("1", () => Browser.FindElement(By.Id("count-0")).Text);
+
+        using var hotReloadCompletion = await client.GetAsync($"{ServerPathBase}/streaming-interactivity/end-response");
+        hotReloadCompletion.EnsureSuccessStatusCode();
+        Browser.True(() => (bool)js.ExecuteScript("return window.hotReloadStreamingCompleted === true"));
+        Browser.Equal("Not streaming", () => Browser.FindElement(By.Id("status")).Text);
+        Browser.Equal("True", () => Browser.FindElement(By.Id("is-interactive-0")).Text);
+        Browser.Equal("1", () => Browser.FindElement(By.Id("count-0")).Text);
+        Assert.Equal(originalDocument, Browser.FindElement(By.TagName("html")));
+
+        Browser.Click(By.Id("increment-0"));
+        Browser.Equal("2", () => Browser.FindElement(By.Id("count-0")).Text);
         AssertBrowserLogDoesNotContainErrors();
     }
 

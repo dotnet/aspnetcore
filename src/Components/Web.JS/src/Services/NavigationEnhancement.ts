@@ -5,6 +5,7 @@ import { synchronizeDomContent } from '../Rendering/DomMerging/DomSync';
 import { synchronizeAttributes } from '../Rendering/DomMerging/AttributeSync';
 import { attachProgrammaticEnhancedNavigationHandler, handleClickForNavigationInterception, hasInteractiveRouter, isForSamePath, notifyEnhancedNavigationListeners, performScrollToElementOnTheSamePage, isSamePageWithHash } from './NavigationUtils';
 import { scheduleScrollReset, ScrollResetSchedule } from '../Rendering/Renderer';
+import { appendStreamingContent } from '../Rendering/StreamingRendering';
 
 /*
 In effect, we have two separate client-side navigation mechanisms:
@@ -365,7 +366,7 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
     (streamingElementMarkup) => {
       const fragment = document.createRange().createContextualFragment(streamingElementMarkup);
       while (fragment.firstChild) {
-        document.body.appendChild(fragment.firstChild);
+        appendStreamingContent(fragment.firstChild, preserveDomForHotReload);
       }
     }
   );
