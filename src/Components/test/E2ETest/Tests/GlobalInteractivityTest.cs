@@ -21,6 +21,69 @@ public class GlobalInteractivityTest(
     : ServerTestBase<BasicTestAppServerSiteFixture<RazorComponentEndpointsStartup<GlobalInteractivityApp>>>(browserFixture, serverFixture, output)
 {
 
+    [Fact]
+    public async Task NavigationLock_IsRemovedAfterNavigatingAwayFromResumedCircuit()
+    {
+        await InitializeAsync(BrowserFixture.NavigationPromptContext);
+        var gateId = Guid.NewGuid().ToString("N");
+        using var client = new HttpClient { BaseAddress = _serverFixture.RootUri };
+        var gatePath = $"/subdir/navigation-lock-resume-gate/{gateId}";
+        Navigate($"/subdir/globally-interactive/navigation-lock/true?navigationLockResumeGate={gateId}");
+        Browser.Equal("interactive server", () => Browser.Exists(By.Id("execution-mode")).Text);
+        Browser.Click(By.Id("navigation-lock-increment"));
+        Browser.Equal("1", () => Browser.Exists(By.Id("navigation-lock-count")).Text);
+
+        var javascript = (IJavaScriptExecutor)Browser;
+        var originalInstance = Browser.Exists(By.Id("navigation-lock-instance")).Text;
+        Browser.Navigate().Refresh();
+        Browser.Equal(originalInstance, () => Browser.Exists(By.Id("navigation-lock-instance")).Text);
+        Browser.Equal("1", () => Browser.Exists(By.Id("navigation-lock-count")).Text);
+
+        Assert.Equal(true, javascript.ExecuteAsyncScript("""
+            const callback = arguments[0];
+            Blazor.pauseCircuit().then(callback, error => callback(error.toString()));
+            """));
+        using (var response = await client.GetAsync($"{gatePath}/arm"))
+        {
+            response.EnsureSuccessStatusCode();
+        }
+
+        try
+        {
+            Assert.Equal(true, javascript.ExecuteAsyncScript("""
+                const callback = arguments[0];
+                Blazor.resumeCircuit().then(callback, error => callback(error.toString()));
+                """));
+            Browser.True(() => client.GetStringAsync($"{gatePath}/entered").GetAwaiter().GetResult() == "true");
+            Browser.Navigate().Refresh();
+            Browser.Equal(originalInstance, () => Browser.Exists(By.Id("navigation-lock-instance")).Text);
+        }
+        finally
+        {
+            using var response = await client.GetAsync($"{gatePath}/release");
+            response.EnsureSuccessStatusCode();
+        }
+
+        Browser.True(() => Browser.Exists(By.Id("navigation-lock-instance")).Text != originalInstance);
+        Browser.Equal("interactive server", () => Browser.Exists(By.Id("execution-mode")).Text);
+        Browser.Equal("0", () => Browser.Exists(By.Id("navigation-lock-count")).Text);
+        Browser.Click(By.Id("navigation-lock-increment"));
+        Browser.Equal("1", () => Browser.Exists(By.Id("navigation-lock-count")).Text);
+        var resumedInstance = Browser.Exists(By.Id("navigation-lock-instance")).Text;
+        Browser.Navigate().Refresh();
+        Browser.Equal(resumedInstance, () => Browser.Exists(By.Id("navigation-lock-instance")).Text);
+        Browser.Equal("1", () => Browser.Exists(By.Id("navigation-lock-count")).Text);
+
+        Browser.Click(By.Id("navigation-lock-leave"));
+        Browser.Equal("False", () => Browser.Exists(By.Id("navigation-lock-enabled")).Text);
+        Browser.Click(By.Id("navigation-lock-increment"));
+        Browser.Equal("2", () => Browser.Exists(By.Id("navigation-lock-count")).Text);
+        Browser.Navigate().Refresh();
+        Browser.Equal("interactive server", () => Browser.Exists(By.Id("execution-mode")).Text);
+        Browser.True(() => Browser.Exists(By.Id("navigation-lock-instance")).Text != resumedInstance);
+        Browser.Equal("0", () => Browser.Exists(By.Id("navigation-lock-count")).Text);
+    }
+
     [Theory]
     [InlineData("server", false)]
     [InlineData("webassembly", false)]

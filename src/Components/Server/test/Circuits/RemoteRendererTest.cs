@@ -26,6 +26,33 @@ public class RemoteRendererTest
     private readonly IDataProtectionProvider _ephemeralDataProtectionProvider = new EphemeralDataProtectionProvider();
 
     [Fact]
+    public async Task RenderAcknowledgementsWaitForSynchronousAfterRenderCallbacks()
+    {
+        var renderer = GetRemoteRenderer(CreateServiceProvider());
+        var afterRenderCalled = false;
+        var component = new TestComponent
+        {
+            OnAfterRenderComplete = () => afterRenderCalled = true
+        };
+        Task acknowledgement = Task.CompletedTask;
+        await renderer.Dispatcher.InvokeAsync(() =>
+        {
+            renderer.AssignRootComponentId(component);
+            component.TriggerRender();
+            acknowledgement = renderer.WaitForRenderAcknowledgementsAsync();
+        });
+
+        Assert.False(acknowledgement.IsCompleted);
+        Assert.False(afterRenderCalled);
+
+        await renderer.OnRenderCompletedAsync(2, null);
+        await acknowledgement;
+
+        Assert.True(afterRenderCalled);
+        await renderer.Dispatcher.InvokeAsync(renderer.WaitForRenderAcknowledgementsAsync);
+    }
+
+    [Fact]
     public void WritesAreBufferedWhenTheClientIsOffline()
     {
         // Arrange

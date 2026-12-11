@@ -27,6 +27,8 @@
     // but that can be suppressed via URL or attribute.
     private IComponentRenderMode? PageRenderMode
         => HttpContext.AcceptsInteractiveRouting() && !HttpContext.Request.Path.StartsWithSegments("/globally-interactive/static-via-url")
-        ? RenderMode.InteractiveWebAssembly
+        ? HttpContext.Request.Path.StartsWithSegments("/globally-interactive/navigation-lock")
+            ? RenderMode.InteractiveServer
+            : RenderMode.InteractiveWebAssembly
         : null;
 }

@@ -19,6 +19,7 @@ import { Blazor } from '../../GlobalExports';
 import { showErrorNotification } from '../../BootErrors';
 import { attachWebRendererInterop, detachWebRendererInterop, isRendererAttached } from '../../Rendering/WebRendererInteropMethods';
 import { sendJSDataStream } from './CircuitStreamingInterop';
+import { clearNavigationPrompts, getNavigationPromptIds } from '../../NavigationLock';
 
 export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
@@ -57,6 +58,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
   private _disconnectingState = new CircuitState<void>('disconnecting');
 
   private _persistedCircuitState?: { components: string, applicationState: string };
+
+  private _navigationPromptIdsToClear?: string[];
 
   private _isFirstRender = true;
 
@@ -195,6 +198,10 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     });
 
     connection.on('JS.EndUpdateRootComponents', (batchId: number) => {
+      if (this._navigationPromptIdsToClear) {
+        clearNavigationPrompts(this._navigationPromptIdsToClear);
+        this._navigationPromptIdsToClear = undefined;
+      }
       this._componentManager.onAfterUpdateRootComponents?.(batchId);
     });
 
@@ -466,6 +473,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       const persistedCircuitState = this._persistedCircuitState;
       this._persistedCircuitState = undefined;
 
+      const previousNavigationPromptIds = getNavigationPromptIds('Server');
+
       const newCircuitId = await this._connection!.invoke<string>(
         'ResumeCircuit',
         this._circuitId,
@@ -478,6 +487,9 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
         this._resumingState.complete(false);
         return resumingPromise;
       }
+
+      // Retire old locks only after replacement rendering and prompt registration.
+      this._navigationPromptIdsToClear = previousNavigationPromptIds;
 
       this._pausingState.transitionTo(false);
       this._resumingState.complete(true);
