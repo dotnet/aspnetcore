@@ -38,6 +38,14 @@ builder.Services.AddScenarioServices();
 // The SSR form scenarios read the request through it.
 builder.Services.AddHttpContextAccessor();
 
+// The session and TempData pages read and write the session. Tests choose the TempData provider with a service override.
+builder.Services.AddDistributedMemoryCache();
+builder.Services.AddSession(options =>
+{
+    options.Cookie.HttpOnly = true;
+    options.Cookie.IsEssential = true;
+});
+
 // Tests replace it to control the streaming scenarios.
 builder.Services.AddScoped<IStreamingControl, StreamingControl>();
 
@@ -94,6 +102,7 @@ var app = builder.Build();
 
 // Like the Blazor Web App template: requests that no endpoint handles render the router's NotFoundPage.
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+app.UseSession();
 app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapAppOptionsEndpoints();

@@ -12,7 +12,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// <summary>
 /// The server doesn't keep disconnected circuits, so a circuit that loses its connection resumes from the state that
 /// the server persisted. The counter's persisted state survives; the non-persisted counter skips the last snapshot.
-/// The Selenium suite had a subclass for each reconnection UI and one with HybridCache; the UI is a data row here.
+/// The Selenium suite had a subclass for each reconnection UI and one with HybridCache; they are data rows here.
 /// </summary>
 [TestClass]
 [RequiresCircuit]
@@ -29,9 +29,12 @@ public partial class ServerResumeTests : ScenarioTest
     private ILocator NonPersistedCount => Page.Locator("#non-persisted-counter");
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task CanResumeCircuitAfterDisconnection(bool useCustomReconnectionUI)
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    // The Selenium suite's HybridCacheServerResumeTests: the server persists circuits in HybridCache.
+    [DataRow(false, true)]
+    [HybridCacheStore(FromParameter = "useHybridCache")]
+    public async Task CanResumeCircuitAfterDisconnection(bool useCustomReconnectionUI, bool useHybridCache)
     {
         await NavigateToScenarioAsync(CircuitResumeExtensions.DisconnectionScenario(useCustomReconnectionUI));
         await Expect(NonPersistedCount).ToHaveTextAsync("5");
@@ -54,9 +57,12 @@ public partial class ServerResumeTests : ScenarioTest
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task CanResumeCircuitFromJavaScript(bool useCustomReconnectionUI)
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    // The Selenium suite's HybridCacheServerResumeTests: the server persists circuits in HybridCache.
+    [DataRow(false, true)]
+    [HybridCacheStore(FromParameter = "useHybridCache")]
+    public async Task CanResumeCircuitFromJavaScript(bool useCustomReconnectionUI, bool useHybridCache)
     {
         await NavigateToScenarioAsync(CircuitResumeExtensions.DisconnectionScenario(useCustomReconnectionUI));
         await Expect(NonPersistedCount).ToHaveTextAsync("5");
@@ -79,9 +85,12 @@ public partial class ServerResumeTests : ScenarioTest
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task CanResumeUngracefullyPauseGracefullyPauseUngracefullyAgain(bool useCustomReconnectionUI)
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    // The Selenium suite's HybridCacheServerResumeTests: the server persists circuits in HybridCache.
+    [DataRow(false, true)]
+    [HybridCacheStore(FromParameter = "useHybridCache")]
+    public async Task CanResumeUngracefullyPauseGracefullyPauseUngracefullyAgain(bool useCustomReconnectionUI, bool useHybridCache)
     {
         await NavigateToScenarioAsync(CircuitResumeExtensions.DisconnectionScenario(useCustomReconnectionUI));
         await Page.Locator("#increment-persistent-counter-count").ClickAsync();
@@ -101,9 +110,12 @@ public partial class ServerResumeTests : ScenarioTest
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task CanPauseGracefullyUngracefulPauseGracefullyPauseAgain(bool useCustomReconnectionUI)
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    // The Selenium suite's HybridCacheServerResumeTests: the server persists circuits in HybridCache.
+    [DataRow(false, true)]
+    [HybridCacheStore(FromParameter = "useHybridCache")]
+    public async Task CanPauseGracefullyUngracefulPauseGracefullyPauseAgain(bool useCustomReconnectionUI, bool useHybridCache)
     {
         await NavigateToScenarioAsync(CircuitResumeExtensions.DisconnectionScenario(useCustomReconnectionUI));
         await Page.Locator("#increment-persistent-counter-count").ClickAsync();
