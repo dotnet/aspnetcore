@@ -19,6 +19,7 @@ using Microsoft.AspNetCore.Components.Server;
 using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Mvc;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -196,6 +197,21 @@ app.Map("forms/endpoint-that-never-finishes-rendering", async (HttpContext conte
 
 // The target of a submit button's formaction, which overrides its form's action.
 app.Map("test-formaction", () => "Formaction url");
+
+// The target of the antiforgery scenarios' forms. The antiforgery middleware rejects posts without a valid token, in the
+// form or in a header.
+app.MapPost("api/antiforgery-form", (
+    [FromForm] string? value,
+    [FromForm(Name = "__RequestVerificationToken")] string? inFormCsrfToken,
+    [FromHeader(Name = "RequestVerificationToken")] string? inHeaderCsrfToken) =>
+{
+    if (string.IsNullOrEmpty(inFormCsrfToken) && string.IsNullOrEmpty(inHeaderCsrfToken))
+    {
+        throw new InvalidOperationException("Invalid POST to api/antiforgery-form!");
+    }
+
+    return TypedResults.Text($"<p id='pass'>Hello {HtmlEncoder.Default.Encode(value ?? "")}!</p>", "text/html");
+});
 
 var components = app.MapRazorComponents<App>()
     .AddAdditionalAssemblies(typeof(Routes).Assembly);
