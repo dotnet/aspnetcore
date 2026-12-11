@@ -27,6 +27,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 ///   <item>The server log that tests read with <see cref="ServerLog"/>, which includes unobserved task exceptions</item>
 ///   <item>Static method service overrides, in order (when <c>E2E_TEST_SERVICES_0_TYPE</c> + <c>E2E_TEST_SERVICES_0_METHOD</c>, and so on, are set)</item>
 ///   <item>The static web assets of the app's build output in every environment, not only in Development</item>
+///   <item>The test's session on the app's <c>IHttpClientFactory</c> calls to other apps on this machine</item>
 /// </list>
 /// <para>
 /// The <c>[assembly: HostingStartup]</c> attribute is NOT in this file — it is emitted by the
@@ -80,16 +81,21 @@ public sealed class TestReadinessHostingStartup : IHostingStartup
             overrides.Add(ResolveServiceOverride(overrideTypeName, overrideMethodName));
         }
 
-        if (overrides.Count > 0)
+        // Runs after the app has registered its own services.
+        DiagnosticListener.AllListeners.Subscribe(new TestServiceOverrideObserver(services =>
         {
-            DiagnosticListener.AllListeners.Subscribe(new TestServiceOverrideObserver(services =>
+            foreach (var configureServices in overrides)
             {
-                foreach (var configureServices in overrides)
-                {
-                    configureServices(services);
-                }
-            }));
-        }
+                configureServices(services);
+            }
+
+            // The app's calls to other apps on this machine carry the test's session. Only apps that use
+            // IHttpClientFactory have Microsoft.Extensions.Http, so the registration mustn't run in the others.
+            if (TestSessionForwarding.IsUsedBy(services))
+            {
+                TestSessionForwarding.AddTo(services);
+            }
+        }));
     }
 
     static Action<IServiceCollection> ResolveServiceOverride(string overrideTypeName, string overrideMethodName)

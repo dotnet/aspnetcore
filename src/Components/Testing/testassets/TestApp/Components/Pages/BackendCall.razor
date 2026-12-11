@@ -1,0 +1,21 @@
+@page "/backend-call"
+@rendermode InteractiveServer
+@inject IHttpClientFactory HttpClients
+
+<PageTitle>Backend Call</PageTitle>
+
+<h1>Backend Call</h1>
+
+<p role="status">@status</p>
+
+<button class="btn btn-primary" @onclick="CallBackendAsync">Call the backend</button>
+
+@code {
+    private string status = "Not called";
+
+    // Makes the backend log a message, from the circuit.
+    private async Task CallBackendAsync()
+    {
+        status = await HttpClients.CreateClient("backend").GetStringAsync("logging/Information?message=from-circuit");
+    }
+}

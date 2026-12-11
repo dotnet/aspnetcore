@@ -11,9 +11,16 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// to let the test control them.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The service is scoped. It's available in every app that loads the test infrastructure's hosting startup. The browser
 /// contexts that the test infrastructure creates identify the test on every request, so a request scope and a circuit
 /// scope both know their test. Work that no test sent, such as the app's background work, has no test.
+/// </para>
+/// <para>
+/// The app's calls through <c>IHttpClientFactory</c> clients to other apps on this machine, such as a backend API that
+/// the test also started, carry the test too. So the test can hold the backend's code with
+/// <see cref="UITest.GetServerLock(AppInstance, string)"/>, and fails if the backend logs an error for it.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>

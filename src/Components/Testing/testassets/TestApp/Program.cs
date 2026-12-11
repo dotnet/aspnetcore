@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Net.Http;
 using Microsoft.AspNetCore.Components.Server;
 using TestApp.Components;
 using TestApp.Services;
@@ -21,6 +22,9 @@ builder.Services.AddSingleton<IWeatherService, DefaultWeatherService>();
 
 // Tests set circuit options with [AppConfiguration("CircuitOptions:...")].
 builder.Services.Configure<CircuitOptions>(builder.Configuration.GetSection("CircuitOptions"));
+
+// Another app that this one calls, as a front end calls its backend, for tests of the test session on outgoing calls.
+builder.Services.AddHttpClient("backend", client => client.BaseAddress = new Uri(builder.Configuration["Backend:Url"] ?? "http://localhost/"));
 
 var app = builder.Build();
 
@@ -65,6 +69,10 @@ app.MapGet("/leak-faulted-task", async (string message) =>
         throw new InvalidOperationException(message);
     }
 });
+
+// Makes the backend log a message, from a request of this app.
+app.MapGet("/call-backend", (string message, IHttpClientFactory httpClients)
+    => httpClients.CreateClient("backend").GetStringAsync($"logging/Information?message={Uri.EscapeDataString(message)}"));
 
 // A file that the browser downloads, for tests of links that don't load a page.
 app.MapGet("/download", () => Results.File("Downloaded"u8.ToArray(), "text/plain", "downloaded.txt"));
