@@ -33,6 +33,17 @@
     </div>
 
     <div>
+        <button id="btn-timeout" @onclick="TestTimeout" disabled="@(!IsReady)">Test Timeout</button>
+        <span id="timeout-result">@TimeoutResult</span>
+    </div>
+
+    <div>
+        <button id="btn-create-cancellable" @onclick="CreateCancellable">Create Cancellable Worker</button>
+        <button id="btn-cancel-create" @onclick="CancelCreate">Cancel Create</button>
+        <span id="cancel-create-status">@CancelCreateStatus</span>
+    </div>
+
+    <div>
         <button id="btn-dispose" @onclick="DisposeWorker" disabled="@(!IsReady)">Dispose Worker</button>
         <span id="dispose-status">@DisposeStatus</span>
     </div>
@@ -44,7 +55,10 @@
     private string AddResult = "";
     private string EchoResult = "";
     private string ErrorResult = "";
+    private string TimeoutResult = "";
+    private string CancelCreateStatus = "";
     private string DisposeStatus = "";
+    private CancellationTokenSource? CreateCts;
 
     private bool IsReady => Worker != null && DisposeStatus != "Disposed";
 
@@ -103,6 +117,50 @@
             ErrorResult = ex.Message.Contains("Test exception") ? "Caught expected error" : $"Wrong error: {ex.Message}";
         }
     }
+
+    private async Task TestTimeout()
+    {
+        // The slow call times out while the fast call is still pending.
+        // The timeout must not affect the fast call.
+        var slow = Worker!.InvokeAsync<string>("TestWorkerExports.TestWorkerMethods.Delay", [2000, "slow"], timeoutMs: 200);
+        var fast = Worker.InvokeAsync<string>("TestWorkerExports.TestWorkerMethods.Delay", [500, "fast"], timeoutMs: 10000);
+
+        TimeoutResult = $"slow: {await GetResultOrError(slow)}, fast: {await GetResultOrError(fast)}";
+
+        static async Task<string> GetResultOrError(Task<string> call)
+        {
+            try
+            {
+                return await call;
+            }
+            catch (Exception ex)
+            {
+                return ex.Message.Contains("timed out") ? "timed out" : $"error: {ex.Message}";
+            }
+        }
+    }
+
+    private async Task CreateCancellable()
+    {
+        CreateCts = new CancellationTokenSource();
+        CancelCreateStatus = "Creating";
+        try
+        {
+            var worker = await WebWorkerClient.CreateAsync(JSRuntime, cancellationToken: CreateCts.Token);
+            await worker.DisposeAsync();
+            CancelCreateStatus = "Created";
+        }
+        catch (OperationCanceledException)
+        {
+            CancelCreateStatus = "Cancelled";
+        }
+        catch (Exception ex)
+        {
+            CancelCreateStatus = $"Error: {ex.Message}";
+        }
+    }
+
+    private void CancelCreate() => CreateCts?.Cancel();
 
     private async Task DisposeWorker()
     {
