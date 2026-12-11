@@ -41,6 +41,96 @@ public class JsInitializersTest : ServerTestBase<ToggleExecutionModeServerFixtur
         }
     }
 
+    [Fact]
+    public void InitializersCanCustomizeBootResourceLoading()
+    {
+        Browser.Exists(By.Id("initializer-end"));
+        if (_serverFixture.ExecutionMode is ExecutionMode.Client)
+        {
+            Browser.Exists(By.CssSelector("#total-requests td"));
+            Browser.True(() => (bool)((IJavaScriptExecutor)Browser).ExecuteScript(
+                """
+                return performance.getEntriesByType('resource').some(entry => {
+                    const url = new URL(entry.name);
+                    return url.pathname.includes('/_framework/dotnet.native.')
+                        && url.pathname.endsWith('.wasm')
+                        && url.searchParams.get('initializer') === 'true';
+                });
+                """));
+        }
+        else
+        {
+            Browser.DoesNotExist(By.Id("total-requests"));
+        }
+    }
+
+    [Fact]
+    public void InitializersCanCustomizeEnvironment()
+    {
+        Browser.Exists(By.Id("initializer-end"));
+        if (_serverFixture.ExecutionMode is ExecutionMode.Client)
+        {
+            Browser.MountTestComponent<ConfigurationComponent>();
+            Browser.Equal("InitializerTest", () => Browser.Exists(By.Id("environment")).Text);
+        }
+    }
+
+    [Fact]
+    public void InitializersCanCustomizeApplicationCulture()
+    {
+        Browser.Exists(By.Id("initializer-end"));
+        if (_serverFixture.ExecutionMode is ExecutionMode.Client)
+        {
+            Browser.MountTestComponent<LocalizedText>();
+            Browser.Equal("Culture is: fr-FR", () => Browser.Exists(By.Id("culture-name-display")).Text);
+            Browser.Equal("CultureUI is: fr-FR", () => Browser.Exists(By.Id("culture-ui-display")).Text);
+            Browser.Equal("Bonjour!", () => Browser.Exists(By.Id("message-display")).Text);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InitializersCanClearEnvironmentAndApplicationCulture(bool useNestedFormat)
+    {
+        Browser.Exists(By.Id("initializer-end"));
+        if (_serverFixture.ExecutionMode is ExecutionMode.Client)
+        {
+            Navigate(ServerPathBase);
+            Browser.MountTestComponent<ConfigurationComponent>();
+            var defaultEnvironment = Browser.Exists(By.Id("environment")).Text;
+            var defaultCulture = (string)((IJavaScriptExecutor)Browser).ExecuteScript("return navigator.languages[0]");
+
+            var query = useNestedFormat ? "?clear-options=true&nested-options=true" : "?clear-options=true";
+            Navigate(ServerPathBase + query + "#initializer");
+            Browser.Exists(By.Id("initializer-end"));
+
+            var js = (IJavaScriptExecutor)Browser;
+            Assert.Equal("Staging", js.ExecuteScript("return window.originalStartupConfig.environment"));
+            Assert.Equal("fr-FR", js.ExecuteScript("return window.originalStartupConfig.applicationCulture"));
+            Assert.Equal("true", js.ExecuteScript("return window.originalStartupConfig.configureRuntime"));
+            Assert.Equal(1L, js.ExecuteScript("return window.configureRuntimeCalls"));
+
+            Browser.MountTestComponent<ConfigurationComponent>();
+            Browser.Equal(defaultEnvironment, () => Browser.Exists(By.Id("environment")).Text);
+            Browser.MountTestComponent<LocalizedText>();
+            Browser.Equal($"Culture is: {defaultCulture}", () => Browser.Exists(By.Id("culture-name-display")).Text);
+            Browser.Equal($"CultureUI is: {defaultCulture}", () => Browser.Exists(By.Id("culture-ui-display")).Text);
+        }
+    }
+
+    [Fact]
+    public void InitializersCanConfigureRuntime()
+    {
+        Browser.Exists(By.Id("initializer-end"));
+        if (_serverFixture.ExecutionMode is ExecutionMode.Client)
+        {
+            Browser.MountTestComponent<ConfigureRuntime>();
+            Browser.Equal("initializer", () => Browser.Exists(By.Id("environment")).Text);
+            Assert.Equal(1L, ((IJavaScriptExecutor)Browser).ExecuteScript("return window.configureRuntimeCalls"));
+        }
+    }
+
     protected virtual string[] GetExpectedCallbacks()
     {
         return ["classic-before-start",
