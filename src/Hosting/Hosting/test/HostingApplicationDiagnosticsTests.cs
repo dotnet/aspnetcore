@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Diagnostics.Tracing;
@@ -8,6 +9,7 @@ using System.Globalization;
 using System.Net;
 using System.Reflection;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting.Server.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.Metadata;
@@ -1876,6 +1878,202 @@ public class HostingApplicationDiagnosticsTests : LoggedTest
         Assert.StartsWith("Request finished 1.1 POST http://localhost/hello - 404", endLog.Message);
     }
 
+    [Fact]
+    public async Task BeginRequest_WhenLoggingThrows_RollsBackStartedDiagnosticsAndResetsContext()
+    {
+        var hostingEventSource = new HostingEventSource(Guid.NewGuid().ToString());
+        using var eventListener = new TestCounterListener(LoggerFactory, hostingEventSource.Name, ["current-requests"]);
+        var timeout = !Debugger.IsAttached ? TimeSpan.FromSeconds(30) : Timeout.InfiniteTimeSpan;
+        using var timeoutTokenSource = new CancellationTokenSource(timeout);
+        var currentRequestValues = eventListener.GetCounterValues("current-requests", timeoutTokenSource.Token);
+
+        eventListener.EnableEvents(hostingEventSource, EventLevel.Informational, EventKeywords.None,
+            new Dictionary<string, string> { { "EventCounterIntervalSec", "1" } });
+
+        var testMeterFactory = new TestMeterFactory();
+        using var activeRequestsCollector = new MetricCollector<long>(testMeterFactory, HostingMetrics.MeterName, "http.server.active_requests");
+        using var requestDurationCollector = new MetricCollector<double>(testMeterFactory, HostingMetrics.MeterName, "http.server.request.duration");
+
+        var testSource = new ActivitySource(Path.GetRandomFileName());
+        Activity stoppedActivity = null;
+        using var activityListener = new ActivityListener
+        {
+            ShouldListenTo = activitySource => ReferenceEquals(activitySource, testSource),
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = activity => stoppedActivity = activity
+        };
+        ActivitySource.AddActivityListener(activityListener);
+
+        var diagnosticEvents = new List<string>();
+        var diagnosticListener = new DiagnosticListener("TestListener");
+        using var diagnosticSubscription = diagnosticListener.Subscribe(new CallbackDiagnosticListener(e => diagnosticEvents.Add(e.Key)));
+
+        var expectedException = new InvalidOperationException("Log failure");
+        var logger = new ThrowingLogger(throwOnEventId: LoggerEventIds.RequestStarting, exceptionToThrow: expectedException);
+
+        var hostingApplication = CreateApplication(
+            out var baseFeatures,
+            diagnosticListener: diagnosticListener,
+            activitySource: testSource,
+            logger: logger,
+            eventSource: hostingEventSource,
+            meterFactory: testMeterFactory,
+            configure: c =>
+            {
+                c.Request.Protocol = "HTTP/1.1";
+                c.Request.Scheme = "https";
+                c.Request.Method = "GET";
+                c.Request.Path = "/fail";
+            });
+
+        var pooledFeatures = new PooledHostContextFeatures(baseFeatures);
+
+        var ex = Assert.Throws<InvalidOperationException>(() => hostingApplication.CreateContext(pooledFeatures));
+        Assert.Same(expectedException, ex);
+
+        Assert.Collection(activeRequestsCollector.GetMeasurementSnapshot(),
+            m => Assert.Equal(1, m.Value),
+            m => Assert.Equal(-1, m.Value));
+        Assert.Empty(requestDurationCollector.GetMeasurementSnapshot());
+
+        await WaitForCounterValue(currentRequestValues, expectedValue: 0, Logger);
+
+        Assert.Null(Activity.Current);
+        Assert.NotNull(stoppedActivity);
+        Assert.Contains(HostingApplicationDiagnostics.ActivityName + ".Start", diagnosticEvents);
+        Assert.Contains(HostingApplicationDiagnostics.ActivityName + ".Stop", diagnosticEvents);
+        Assert.Equal(1, logger.DisposedScopeCount);
+
+        var hostContext = pooledFeatures.HostContext;
+        Assert.NotNull(hostContext);
+        Assert.False(hostContext.MetricsEnabled);
+        Assert.False(hostContext.EventLogEnabled);
+        Assert.False(hostContext.HasDiagnosticListener);
+        Assert.Null(hostContext.Activity);
+        Assert.Null(hostContext.Scope);
+        Assert.Null(hostContext.StartLog);
+        Assert.Equal(0, hostContext.StartTimestamp);
+    }
+
+    [Fact]
+    public void BeginRequest_WhenDiagnosticListenerActivityStartThrows_RollsBackMetricsAndStopsActivity()
+    {
+        var testMeterFactory = new TestMeterFactory();
+        using var activeRequestsCollector = new MetricCollector<long>(testMeterFactory, HostingMetrics.MeterName, "http.server.active_requests");
+
+        var testSource = new ActivitySource(Path.GetRandomFileName());
+        Activity stoppedActivity = null;
+        using var activityListener = new ActivityListener
+        {
+            ShouldListenTo = activitySource => ReferenceEquals(activitySource, testSource),
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = activity => stoppedActivity = activity
+        };
+        ActivitySource.AddActivityListener(activityListener);
+
+        var expectedException = new InvalidOperationException("DiagnosticListener failure");
+        var diagnosticListener = new DiagnosticListener("TestListener");
+        using var diagnosticSubscription = diagnosticListener.Subscribe(new CallbackDiagnosticListener(e =>
+        {
+            if (e.Key == HostingApplicationDiagnostics.ActivityName + ".Start")
+            {
+                throw expectedException;
+            }
+        }));
+
+        var hostingApplication = CreateApplication(
+            out var baseFeatures,
+            diagnosticListener: diagnosticListener,
+            activitySource: testSource,
+            meterFactory: testMeterFactory,
+            configure: c =>
+            {
+                c.Request.Protocol = "HTTP/1.1";
+                c.Request.Scheme = "http";
+                c.Request.Method = "POST";
+                c.Request.Path = "/fail-start";
+            });
+
+        var pooledFeatures = new PooledHostContextFeatures(baseFeatures);
+
+        var ex = Assert.Throws<InvalidOperationException>(() => hostingApplication.CreateContext(pooledFeatures));
+        Assert.Same(expectedException, ex);
+
+        Assert.Collection(activeRequestsCollector.GetMeasurementSnapshot(),
+            m => Assert.Equal(1, m.Value),
+            m => Assert.Equal(-1, m.Value));
+        Assert.Null(Activity.Current);
+        Assert.NotNull(stoppedActivity);
+        Assert.False(pooledFeatures.HostContext.MetricsEnabled);
+        Assert.Null(pooledFeatures.HostContext.Activity);
+    }
+
+    [Fact]
+    public async Task RequestEnd_WhenLoggingThrows_StillRecordsMetricsStopsActivityAndResetsContext()
+    {
+        var hostingEventSource = new HostingEventSource(Guid.NewGuid().ToString());
+        using var eventListener = new TestCounterListener(LoggerFactory, hostingEventSource.Name, ["current-requests"]);
+        var timeout = !Debugger.IsAttached ? TimeSpan.FromSeconds(30) : Timeout.InfiniteTimeSpan;
+        using var timeoutTokenSource = new CancellationTokenSource(timeout);
+        var currentRequestValues = eventListener.GetCounterValues("current-requests", timeoutTokenSource.Token);
+
+        eventListener.EnableEvents(hostingEventSource, EventLevel.Informational, EventKeywords.None,
+            new Dictionary<string, string> { { "EventCounterIntervalSec", "1" } });
+
+        var testMeterFactory = new TestMeterFactory();
+        using var activeRequestsCollector = new MetricCollector<long>(testMeterFactory, HostingMetrics.MeterName, "http.server.active_requests");
+        using var requestDurationCollector = new MetricCollector<double>(testMeterFactory, HostingMetrics.MeterName, "http.server.request.duration");
+
+        var testSource = new ActivitySource(Path.GetRandomFileName());
+        Activity stoppedActivity = null;
+        using var activityListener = new ActivityListener
+        {
+            ShouldListenTo = activitySource => ReferenceEquals(activitySource, testSource),
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = activity => stoppedActivity = activity
+        };
+        ActivitySource.AddActivityListener(activityListener);
+
+        var expectedException = new InvalidOperationException("Log finish failure");
+        var logger = new ThrowingLogger(throwOnEventId: LoggerEventIds.RequestFinished, exceptionToThrow: expectedException);
+
+        var hostingApplication = CreateApplication(
+            out var baseFeatures,
+            activitySource: testSource,
+            logger: logger,
+            eventSource: hostingEventSource,
+            meterFactory: testMeterFactory,
+            configure: c =>
+            {
+                c.Request.Protocol = "HTTP/1.1";
+                c.Request.Scheme = "https";
+                c.Request.Method = "GET";
+                c.Request.Path = "/finish-fail";
+            });
+
+        var pooledFeatures = new PooledHostContextFeatures(baseFeatures);
+        var context = hostingApplication.CreateContext(pooledFeatures);
+
+        var ex = Assert.Throws<InvalidOperationException>(() => hostingApplication.DisposeContext(context, exception: null));
+        Assert.Same(expectedException, ex);
+
+        Assert.Collection(activeRequestsCollector.GetMeasurementSnapshot(),
+            m => Assert.Equal(1, m.Value),
+            m => Assert.Equal(-1, m.Value));
+        Assert.Single(requestDurationCollector.GetMeasurementSnapshot());
+
+        await WaitForCounterValue(currentRequestValues, expectedValue: 0, Logger);
+
+        Assert.Null(Activity.Current);
+        Assert.NotNull(stoppedActivity);
+        Assert.Equal(1, logger.DisposedScopeCount);
+        Assert.False(context.MetricsEnabled);
+        Assert.False(context.EventLogEnabled);
+        Assert.Null(context.Activity);
+        Assert.Null(context.Scope);
+        Assert.Equal(0, context.StartTimestamp);
+    }
+
     private static void AssertProperty<T>(object o, string name)
     {
         Assert.NotNull(o);
@@ -2009,5 +2207,46 @@ public class HostingApplicationDiagnosticsTests : LoggedTest
         public void OnCompleted()
         {
         }
+    }
+
+    private sealed class ThrowingLogger(EventId throwOnEventId, Exception exceptionToThrow) : ILogger
+    {
+        public int DisposedScopeCount { get; private set; }
+
+        public IDisposable BeginScope<TState>(TState state) => new TrackingScope(this);
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception exception, Func<TState, Exception, string> formatter)
+        {
+            if (eventId == throwOnEventId)
+            {
+                throw exceptionToThrow;
+            }
+        }
+
+        private sealed class TrackingScope(ThrowingLogger owner) : IDisposable
+        {
+            public void Dispose() => owner.DisposedScopeCount++;
+        }
+    }
+
+    private sealed class PooledHostContextFeatures(IFeatureCollection features) : IHostContextContainer<HostingApplication.Context>, IFeatureCollection
+    {
+        public object this[Type key] { get => features[key]; set => features[key] = value; }
+
+        public HostingApplication.Context HostContext { get; set; }
+
+        public bool IsReadOnly => features.IsReadOnly;
+
+        public int Revision => features.Revision;
+
+        public TFeature Get<TFeature>() => features.Get<TFeature>();
+
+        public IEnumerator<KeyValuePair<Type, object>> GetEnumerator() => features.GetEnumerator();
+
+        public void Set<TFeature>(TFeature instance) => features.Set(instance);
+
+        IEnumerator IEnumerable.GetEnumerator() => features.GetEnumerator();
     }
 }

@@ -107,29 +107,39 @@ internal sealed class HostingApplication : IHttpApplication<HostingApplication.C
     public void DisposeContext(Context context, Exception? exception)
     {
         var httpContext = context.HttpContext!;
-        _diagnostics.RequestEnd(httpContext, exception, context);
-
-        if (_defaultHttpContextFactory != null)
+        try
         {
-            _defaultHttpContextFactory.Dispose((DefaultHttpContext)httpContext);
-
-            if (_defaultHttpContextFactory.HttpContextAccessor != null)
+            _diagnostics.RequestEnd(httpContext, exception, context);
+        }
+        finally
+        {
+            try
             {
-                // Clear the HttpContext if the accessor was used. It's likely that the lifetime extends
-                // past the end of the http request and we want to avoid changing the reference from under
-                // consumers.
-                context.HttpContext = null;
+                if (_defaultHttpContextFactory != null)
+                {
+                    _defaultHttpContextFactory.Dispose((DefaultHttpContext)httpContext);
+
+                    if (_defaultHttpContextFactory.HttpContextAccessor != null)
+                    {
+                        // Clear the HttpContext if the accessor was used. It's likely that the lifetime extends
+                        // past the end of the http request and we want to avoid changing the reference from under
+                        // consumers.
+                        context.HttpContext = null;
+                    }
+                }
+                else
+                {
+                    _httpContextFactory!.Dispose(httpContext);
+                }
+            }
+            finally
+            {
+                _diagnostics.ContextDisposed(context);
+
+                // Reset the context as it may be pooled
+                context.Reset();
             }
         }
-        else
-        {
-            _httpContextFactory!.Dispose(httpContext);
-        }
-
-        _diagnostics.ContextDisposed(context);
-
-        // Reset the context as it may be pooled
-        context.Reset();
     }
 
     internal sealed class Context
