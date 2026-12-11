@@ -69,17 +69,7 @@ internal partial class WebAssemblyRenderer
             }
 
             _webRootComponents.Add(ssrComponentId, component);
-            await _currentUpdateTask;
-
-            try
-            {
-                await component.RenderAsync(renderer);
-            }
-            catch (Exception ex)
-            {
-                onComponentInitializationFailed?.Invoke(ex);
-                throw;
-            }
+            await component.RenderAsync(renderer, _currentUpdateTask, onComponentInitializationFailed);
         }
 
         public Task UpdateRootComponentAsync(
@@ -147,6 +137,7 @@ internal partial class WebAssemblyRenderer
 
             private WebRootComponentParameters _latestParameters;
             private int _interactiveComponentId;
+            private bool _removed;
 
             public static WebRootComponent Create(
                 Renderer renderer,
@@ -239,19 +230,29 @@ internal partial class WebAssemblyRenderer
                 }
             }
 
-            public Task RenderAsync(Renderer renderer)
+            public async Task RenderAsync(Renderer renderer, Task updateTask, Action<Exception>? onComponentInitializationFailed = null)
             {
-                return renderer.RenderRootComponentAsync(_interactiveComponentId, _latestParameters.Parameters);
-            }
-
-            public async Task RenderAsync(Renderer renderer, Task updateTask)
-            {
+                var componentId = _interactiveComponentId;
+                var parameters = _latestParameters.Parameters;
                 await updateTask;
-                await renderer.RenderRootComponentAsync(_interactiveComponentId, _latestParameters.Parameters);
+
+                if (!_removed && componentId == _interactiveComponentId)
+                {
+                    try
+                    {
+                        await renderer.RenderRootComponentAsync(componentId, parameters);
+                    }
+                    catch (Exception ex) when (onComponentInitializationFailed is not null)
+                    {
+                        onComponentInitializationFailed(ex);
+                        throw;
+                    }
+                }
             }
 
             public void Remove(Renderer renderer)
             {
+                _removed = true;
                 renderer.RemoveRootComponent(_interactiveComponentId);
             }
         }
