@@ -20,9 +20,12 @@
 
     private string filter = string.Empty;
 
-    private List<Row> Visible => string.IsNullOrEmpty(filter)
-        ? All
-        : All.Where(r => r.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList();
+    private List<Row> Visible => filter switch
+    {
+        "" => All,
+        "not-tenth" => All.Where(r => r.Id % 10 != 0).ToList(),
+        _ => All.Where(r => r.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList()
+    };
 
     private sealed record Row(int Id, string Name);
 }

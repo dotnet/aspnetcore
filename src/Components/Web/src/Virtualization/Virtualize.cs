@@ -1070,7 +1070,16 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
                 var newFirstItem = Items!.ElementAtOrDefault(_itemsBefore);
                 // Use EqualityComparer<TItem>.Default so this works for value-type TItem;
                 // ReferenceEquals would always return false due to boxing.
-                if (newFirstItem != null && !EqualityComparer<TItem>.Default.Equals(_previousFirstLoadedItem, newFirstItem))
+                var previousFirstItemAtShiftedIndex = EqualityComparer<TItem>.Default.Equals(
+                    _previousFirstLoadedItem,
+                    Items!.ElementAtOrDefault(_itemsBefore + countDelta));
+                var previousLastItemAtShiftedIndex = _previousLastLoadedItem is not null
+                    && EqualityComparer<TItem>.Default.Equals(
+                        _previousLastLoadedItem,
+                        Items!.ElementAtOrDefault(_previousLastLoadedItemIndex + countDelta));
+                if (newFirstItem != null
+                    && !EqualityComparer<TItem>.Default.Equals(_previousFirstLoadedItem, newFirstItem)
+                    && (previousFirstItemAtShiftedIndex || previousLastItemAtShiftedIndex))
                 {
                     result = await AdjustForPrependAsync(countDelta, result.TotalItemCount, cancellationToken);
                 }
@@ -1144,7 +1153,7 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
             _loadedItems = result.Items;
             _loadedItemsStartIndex = _itemsBefore;
 
-            // For DefaultItemsProvider, capture the first loaded item so we can detect
+            // For DefaultItemsProvider, capture the first and last loaded items so we can detect
             // prepends via EqualityComparer<TItem>.Default (works for both reference and
             // value types — see comment on the comparison above).
             // For custom providers, _previousFirstLoadedItem is set during BuildRenderTree
@@ -1153,6 +1162,10 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
             {
                 _previousFirstLoadedItem = Items != null && _itemsBefore < Items.Count
                     ? Items.ElementAtOrDefault(_itemsBefore)
+                    : default;
+                _previousLastLoadedItemIndex = Math.Min(_itemsBefore + _visibleItemCapacity, result.TotalItemCount) - 1;
+                _previousLastLoadedItem = _previousLastLoadedItemIndex >= _itemsBefore
+                    ? Items!.ElementAtOrDefault(_previousLastLoadedItemIndex)
                     : default;
             }
 

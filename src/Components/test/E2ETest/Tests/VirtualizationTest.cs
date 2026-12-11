@@ -597,6 +597,120 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FilterGrowth_KeepsScrollPosition(bool useTable)
+    {
+        if (useTable)
+        {
+            Browser.MountTestComponent<VirtualizationFilterGrowthTable>();
+        }
+        else
+        {
+            Browser.MountTestComponent<VirtualizationFilterGrowth>();
+        }
+        var js = (IJavaScriptExecutor)Browser;
+
+        Browser.True(() => Browser.Exists(By.Id("filter-row-0")).Displayed, TimeSpan.FromSeconds(10));
+
+        Browser.Exists(By.Id("filter-input")).SendKeys("fizz");
+        Browser.Contains("334 rows", () => Browser.Exists(By.Id("visible-count")).Text);
+
+        ScrollContainerWithWheelTo(js, Browser.Exists(By.Id("filter-list")), 3000);
+        Browser.True(
+            () => (bool)js.ExecuteScript(
+                "return !document.getElementById('filter-row-0') && Array.from(document.querySelectorAll('[id^=\"filter-row-\"]')).some(el => parseInt(el.id.split('-').pop()) > 50);"),
+            TimeSpan.FromSeconds(10),
+            "The filtered window should render around row 300 before the list grows");
+        var scrollTopBeforeGrowth = (long)js.ExecuteScript("return Math.round(document.getElementById('filter-list').scrollTop)");
+
+        Browser.Exists(By.Id("clear-filter")).Click();
+        Browser.Contains("1000 rows", () => Browser.Exists(By.Id("visible-count")).Text);
+
+        Browser.True(
+            () => Browser.FindElements(By.Id("filter-row-100")).Any(element => element.Displayed),
+            TimeSpan.FromSeconds(10),
+            "Clearing the filter should keep the viewport at the same scroll offset");
+        Assert.InRange(
+            (long)js.ExecuteScript("return Math.round(document.getElementById('filter-list').scrollTop)"),
+            scrollTopBeforeGrowth - 30,
+            scrollTopBeforeGrowth + 30);
+    }
+
+    [Theory]
+    [InlineData("fizz", 334)]
+    [InlineData("not-tenth", 900)]
+    public void FilterGrowth_AtEndKeepsLastItemVisible(string filter, int filteredCount)
+    {
+        Browser.MountTestComponent<VirtualizationFilterGrowth>();
+
+        var container = Browser.Exists(By.Id("filter-list"));
+        var js = (IJavaScriptExecutor)Browser;
+        Browser.True(() => Browser.Exists(By.Id("filter-row-0")).Displayed, TimeSpan.FromSeconds(10));
+
+        Browser.Exists(By.Id("filter-input")).SendKeys(filter);
+        Browser.Contains($"{filteredCount} rows", () => Browser.Exists(By.Id("visible-count")).Text);
+
+        ScrollContainerWithWheelTo(js, container, 30000);
+        Browser.True(
+            () => (bool)js.ExecuteScript(
+                "var container = document.getElementById('filter-list'); return container.scrollTop + container.clientHeight >= container.scrollHeight - 2 && document.getElementById('filter-row-999') !== null;"),
+            TimeSpan.FromSeconds(10),
+            "The filtered list should be scrolled to its last item");
+
+        Browser.Exists(By.Id("clear-filter")).Click();
+        Browser.Contains("1000 rows", () => Browser.Exists(By.Id("visible-count")).Text);
+
+        Browser.True(
+            () => (bool)js.ExecuteScript(
+                "var container = document.getElementById('filter-list'); var row = document.getElementById('filter-row-999'); return row !== null && row.getBoundingClientRect().bottom <= container.getBoundingClientRect().bottom && row.getBoundingClientRect().bottom > container.getBoundingClientRect().bottom - 35;"),
+            TimeSpan.FromSeconds(10),
+            "Clearing the filter at the end should keep the last item visible at the end");
+    }
+
+    [Fact]
+    public void DynamicContent_PrependAndEditFirstLoadedItem_VisibleItemsStayInPlace()
+    {
+        Browser.MountTestComponent<VirtualizationPrependAndEdit>();
+
+        var container = Browser.Exists(By.Id("scroll-container"));
+        var js = (IJavaScriptExecutor)Browser;
+        ScrollContainerWithWheelTo(js, container, 5000);
+        Browser.True(
+            () => (bool)js.ExecuteScript(
+                "return !document.querySelector('#scroll-container [data-index=\"0\"]') && Array.from(document.querySelectorAll('#scroll-container .item')).some(el => parseInt(el.getAttribute('data-index')) > 50);"),
+            TimeSpan.FromSeconds(10));
+
+        var renderedItems = container.FindElements(By.CssSelector(".item"));
+        var firstLoadedIndex = renderedItems.First().GetDomAttribute("data-index");
+        var containerTop = container.Location.Y;
+        var containerHeight = container.Size.Height;
+        var firstVisibleItem = renderedItems.First(item =>
+        {
+            var relativeY = item.Location.Y - containerTop;
+            return relativeY >= 0 && relativeY < containerHeight;
+        });
+        var firstVisibleIndex = firstVisibleItem.GetDomAttribute("data-index");
+        var firstVisibleTopBefore = firstVisibleItem.Location.Y;
+
+        var editItemInput = Browser.Exists(By.Id("edit-item-index"));
+        editItemInput.Clear();
+        editItemInput.SendKeys(firstLoadedIndex);
+        Browser.Exists(By.Id("prepend-and-edit")).Click();
+        Browser.Contains($"updated item {firstLoadedIndex}", () => Browser.Exists(By.Id("status")).Text);
+
+        var updatedItem = container.FindElement(By.CssSelector($".item[data-index='{firstLoadedIndex}']"));
+        Browser.Contains($"Updated {firstLoadedIndex}", () => updatedItem.Text);
+        var firstVisibleTopAfter = container
+            .FindElement(By.CssSelector($".item[data-index='{firstVisibleIndex}']"))
+            .Location.Y;
+        Assert.True(
+            Math.Abs(firstVisibleTopAfter - firstVisibleTopBefore) < 5,
+            $"Visible item {firstVisibleIndex} should stay in place when prepending and editing the first loaded item. " +
+            $"Before Y: {firstVisibleTopBefore}, After Y: {firstVisibleTopAfter}");
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void CanLimitMaxItemsRendered(bool useAppContext)
