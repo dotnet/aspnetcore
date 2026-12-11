@@ -92,15 +92,16 @@ public class WebTransportHandshakeTests : Http3TestBase
     public async Task WebTransportHandshake_ExtendedConnectBeforeClientSettings_Succeeds()
     {
         var appCompletedTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var testContext = await CreateTestContextAsync(async context =>
+        _serviceContext.ServerOptions.EnableWebTransportAndH3Datagrams = true;
+
+        await Http3Api.InitializeConnectionAsync(async context =>
         {
-            var feature = context.Features.Get<IHttpWebTransportFeature>();
-            var webTransportSession = await feature.AcceptAsync(CancellationToken.None);
-            await webTransportSession.CloseAsync(WebTransportCloseError.SessionGone, CancellationToken.None);
+            #pragma warning disable CA2252 // WebTransport is a preview feature
+            var webTransportFeature = context.Features.GetRequiredFeature<IHttpWebTransportFeature>();
+            _ = await webTransportFeature.AcceptAsync(CancellationToken.None).DefaultTimeout();
+#pragma warning restore CA2252
             appCompletedTcs.SetResult(true);
         });
-
-        await InitializeConnectionAsync();
 
         var controlStream = await Http3Api.CreateControlStream();
         var controlStream2 = await Http3Api.GetInboundControlStream();
@@ -138,14 +139,15 @@ public class WebTransportHandshakeTests : Http3TestBase
     [Fact]
     public async Task WebTransportHandshake_ExtendedConnectBeforeClientSettings_SettingsMismatchStillRejects()
     {
-        await using var testContext = await CreateTestContextAsync(async context =>
-        {
-            var feature = context.Features.Get<IHttpWebTransportFeature>();
-            var webTransportSession = await feature.AcceptAsync(CancellationToken.None);
-            await webTransportSession.CloseAsync(WebTransportCloseError.SessionGone, CancellationToken.None);
-        });
+        _serviceContext.ServerOptions.EnableWebTransportAndH3Datagrams = true;
 
-        await InitializeConnectionAsync();
+        await Http3Api.InitializeConnectionAsync(async context =>
+        {
+            #pragma warning disable CA2252 // WebTransport is a preview feature
+            var webTransportFeature = context.Features.GetRequiredFeature<IHttpWebTransportFeature>();
+            _ = await webTransportFeature.AcceptAsync(CancellationToken.None).DefaultTimeout();
+#pragma warning restore CA2252
+        });
 
         var controlStream = await Http3Api.CreateControlStream();
         var controlStream2 = await Http3Api.GetInboundControlStream();
