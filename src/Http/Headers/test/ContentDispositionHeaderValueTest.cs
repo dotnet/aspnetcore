@@ -707,6 +707,30 @@ public class ContentDispositionHeaderValueTest
         Assert.Equal("UTF-8\'\'File%20%F0%9F%A4%A9%20name.txt", contentDisposition.Parameters[1].Value.AsSpan());
     }
 
+    [Theory]
+    [InlineData("form-data")]
+    [InlineData("Form-Data")]
+    [InlineData("FORM-DATA")]
+    public void IsFormDisposition_FormDataWithAnyCase_ReturnsTrue(string dispositionType)
+    {
+        var contentDisposition = ContentDispositionHeaderValue.Parse(dispositionType + "; name=\"title\"");
+
+        Assert.True(contentDisposition.IsFormDisposition());
+        Assert.False(contentDisposition.IsFileDisposition());
+    }
+
+    [Theory]
+    [InlineData("form-data")]
+    [InlineData("Form-Data")]
+    [InlineData("FORM-DATA")]
+    public void IsFileDisposition_FormDataWithAnyCase_ReturnsTrue(string dispositionType)
+    {
+        var contentDisposition = ContentDispositionHeaderValue.Parse(dispositionType + "; name=\"upload\"; filename=\"a.txt\"");
+
+        Assert.True(contentDisposition.IsFileDisposition());
+        Assert.False(contentDisposition.IsFormDisposition());
+    }
+
     public class ContentDispositionValue
     {
         public ContentDispositionValue(string value, string description, bool valid)
