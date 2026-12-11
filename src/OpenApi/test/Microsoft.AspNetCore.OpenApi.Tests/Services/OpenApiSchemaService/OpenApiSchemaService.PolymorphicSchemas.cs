@@ -516,3 +516,40 @@ public partial class OpenApiSchemaServiceTests : OpenApiDocumentServiceTestBase
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(actual), JsonNode.Parse(expected)));
     }
 }
+
+public partial class OpenApiSchemaServiceTests
+{
+    [Fact]
+    public async Task HandlesRecursiveTypesReachedThroughPolymorphicTypes()
+    {
+        // Arrange
+        var builder = CreateBuilder();
+        // Act
+        builder.MapGet("/root", () => new RecursiveTypeRoot());
+        // Assert
+        await VerifyOpenApiDocument(builder, document =>
+                                    {
+                                        // The recursive types reached through the polymorphic base type must have complete schemas instead of empty ones (dotnet/aspnetcore#71091).
+                                        Assert.True(document.Components.Schemas.TryGetValue("RecursiveTypePerson", out var personSchema));
+                                        Assert.True(personSchema.Properties.TryGetValue("casesB", out var casesB));
+                                        Assert.NotNull(casesB.Type);
+                                        Assert.True(casesB.Type.Value.HasFlag(JsonSchemaType.Array));
+                                        Assert.NotNull(casesB.Items);
+                                        Assert.Equal("RecursiveTypeCase", ((OpenApiSchemaReference)casesB.Items).Reference.Id);
+                                        Assert.True(document.Components.Schemas.TryGetValue("RecursiveTypeCompany", out var companySchema));
+                                        Assert.Contains("name", companySchema.Properties.Keys);
+                                        Assert.Contains("employees", companySchema.Properties.Keys);
+                                        Assert.True(document.Components.Schemas.TryGetValue("RecursiveTypeCase", out var caseSchema));
+                                        Assert.Equal("RecursiveTypePerson", ((OpenApiSchemaReference)caseSchema.Properties["person"]).Reference.Id);
+                                    });
+    }
+}
+
+// Types used by HandlesRecursiveTypesReachedThroughPolymorphicTypes (dotnet/aspnetcore#71091).
+[JsonPolymorphic]
+[JsonDerivedType(typeof(RecursiveTypeDerived), "derived")]
+internal class RecursiveTypeRoot { public List<RecursiveTypePerson>? People { get; set; } }
+internal class RecursiveTypeDerived : RecursiveTypeRoot { public RecursiveTypeRoot? Parent { get; set; } }
+internal class RecursiveTypePerson { public List<RecursiveTypeCase>? CasesA { get; set; } public List<RecursiveTypeCase>? CasesB { get; set; } public RecursiveTypeCompany? Company { get; set; } }
+internal class RecursiveTypeCase { public RecursiveTypePerson? Person { get; set; } }
+internal class RecursiveTypeCompany { public string? Name { get; set; } public List<RecursiveTypePerson>? Employees { get; set; } }
