@@ -22,6 +22,7 @@ import com.google.gson.stream.JsonReader;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Observable;
 import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import io.reactivex.rxjava3.subjects.*;
 import okhttp3.OkHttpClient;
@@ -32,10 +33,12 @@ import okhttp3.OkHttpClient;
 public class HubConnection implements AutoCloseable {
     static final long DEFAULT_SERVER_TIMEOUT = 30 * 1000;
     static final long DEFAULT_KEEP_ALIVE_INTERVAL = 15 * 1000;
+    static final long DEFAULT_REFRESH_BEFORE_EXPIRATION = 5 * 60 * 1000;
 
     private static final byte RECORD_SEPARATOR = 0x1e;
     private static final List<Type> emptyArray = new ArrayList<>();
     private static final int MAX_NEGOTIATE_ATTEMPTS = 100;
+    private static final String CONNECTION_TOKEN_HEADER = "X-SignalR-Connection-Token";
 
     private final CallbackMap handlers = new CallbackMap();
     private final HubProtocol protocol;
@@ -48,6 +51,10 @@ public class HubConnection implements AutoCloseable {
     private final OnReceiveCallBack callback;
     private final Single<String> accessTokenProvider;
     private final TransportEnum transportEnum;
+    // null when automatic authentication refresh is disabled
+    private final Long refreshBeforeExpiration;
+    private final List<OnAuthenticationRefreshedCallback> onAuthenticationRefreshedCallbackList = new CopyOnWriteArrayList<>();
+    private final List<OnAuthenticationRefreshFailedCallback> onAuthenticationRefreshFailedCallbackList = new CopyOnWriteArrayList<>();
 
     // These are all user-settable properties
     private String baseUrl;
@@ -123,7 +130,8 @@ public class HubConnection implements AutoCloseable {
 
     HubConnection(String url, Transport transport, boolean skipNegotiate, HttpClient httpClient, HubProtocol protocol,
                   Single<String> accessTokenProvider, long handshakeResponseTimeout, Map<String, String> headers, TransportEnum transportEnum,
-                  Action1<OkHttpClient.Builder> configureBuilder, long serverTimeout, long keepAliveInterval) {
+                  Action1<OkHttpClient.Builder> configureBuilder, long serverTimeout, long keepAliveInterval,
+                  Long refreshBeforeExpiration) {
         if (url == null || url.isEmpty()) {
             throw new IllegalArgumentException("A valid url is required.");
         }
@@ -164,6 +172,7 @@ public class HubConnection implements AutoCloseable {
 
         this.serverTimeout = serverTimeout;
         this.keepAliveInterval = keepAliveInterval;
+        this.refreshBeforeExpiration = refreshBeforeExpiration;
 
         this.callback = (payload) -> ReceiveLoop(payload);
     }
@@ -269,7 +278,11 @@ public class HubConnection implements AutoCloseable {
                 logger.debug("Starting HubConnection.");
                 Transport transport = customTransport;
                 if (transport == null) {
-                    Single<String> tokenProvider = negotiateResponse.getAccessToken() != null ? Single.just(negotiateResponse.getAccessToken()) : accessTokenProvider;
+                    // Read the server provided token on every use because an authentication refresh can replace it.
+                    Single<String> tokenProvider = Single.defer(() -> {
+                        String serverAccessToken = connectionState.serverAccessToken;
+                        return serverAccessToken != null ? Single.just(serverAccessToken) : accessTokenProvider;
+                    });
                     TransportEnum chosenTransport;
                     if (this.skipNegotiate) {
                         if (this.transportEnum != TransportEnum.WEBSOCKETS) {
@@ -281,7 +294,8 @@ public class HubConnection implements AutoCloseable {
                     }
                     switch (chosenTransport) {
                         case LONG_POLLING:
-                            transport = new LongPollingTransport(localHeaders, httpClient, tokenProvider);
+                            transport = new LongPollingTransport(localHeaders, httpClient, tokenProvider,
+                                sendAuthenticationRefresh(connectionState).ignoreElement());
                             break;
                         default:
                             transport = new WebSocketTransport(localHeaders, httpClient);
@@ -328,6 +342,7 @@ public class HubConnection implements AutoCloseable {
                                     if (negotiateResponse.getChosenTransport() != TransportEnum.LONG_POLLING) {
                                         connectionState.activatePingTimer();
                                     }
+                                    connectionState.scheduleAuthenticationRefresh(connectionState.initialTokenLifetimeInSeconds);
                                 } finally {
                                     this.state.unlock();
                                 }
@@ -374,6 +389,14 @@ public class HubConnection implements AutoCloseable {
                 throw new RuntimeException("Negotiate redirection limit exceeded.");
             }
 
+            // With a redirect, these can come from a different response than the one with the connection token.
+            if (response.getAccessToken() != null) {
+                this.state.getConnectionState().serverAccessToken = response.getAccessToken();
+            }
+            if (response.getTokenLifetimeInSeconds() != null) {
+                this.state.getConnectionState().initialTokenLifetimeInSeconds = response.getTokenLifetimeInSeconds();
+            }
+
             if (response.getRedirectUrl() == null) {
                 Set<String> transports = response.getAvailableTransports();
                 if (this.transportEnum == TransportEnum.ALL) {
@@ -399,6 +422,8 @@ public class HubConnection implements AutoCloseable {
                     connectionToken = response.getConnectionId();
                     this.state.getConnectionState().connectionId = connectionToken;
                 }
+
+                this.state.getConnectionState().connectionToken = connectionToken;
 
                 String finalUrl = Utils.appendQueryString(url, "id=" + connectionToken);
 
@@ -426,6 +451,7 @@ public class HubConnection implements AutoCloseable {
             }
 
             connectionState = this.state.getConnectionStateUnsynchronized(false);
+            connectionState.cancelAuthenticationRefresh();
 
             if (errorMessage != null) {
                 connectionState.stopError = errorMessage;
@@ -536,6 +562,94 @@ public class HubConnection implements AutoCloseable {
      */
     public Completable stop() {
         return stop(null);
+    }
+
+    /**
+     * Refreshes the authentication of the active connection without reconnecting.
+     * Gets a new token from the access token provider and sends it to the server, which must have authentication refresh enabled.
+     *
+     * @return A Completable that completes when the server has accepted the new token. The refresh starts even if the Completable isn't subscribed to.
+     */
+    public Completable refreshAuthentication() {
+        ConnectionState connectionState;
+        this.state.lock();
+        try {
+            if (this.state.getHubConnectionState() != HubConnectionState.CONNECTED) {
+                throw new RuntimeException("The 'refreshAuthentication' method cannot be called if the connection is not active.");
+            }
+            connectionState = this.state.getConnectionStateUnsynchronized(false);
+            if (connectionState.connectionToken == null) {
+                throw new RuntimeException("The 'refreshAuthentication' method cannot be called if the connection skipped negotiation.");
+            }
+        } finally {
+            this.state.unlock();
+        }
+
+        CompletableSubject subject = CompletableSubject.create();
+        sendAuthenticationRefresh(connectionState).subscribe(response -> {
+            Long tokenLifetimeInSeconds = response.getTokenLifetimeInSeconds();
+            this.state.lock();
+            try {
+                // The connection could have been stopped or restarted while waiting for the response.
+                if (this.state.getConnectionStateUnsynchronized(true) == connectionState) {
+                    connectionState.scheduleAuthenticationRefresh(tokenLifetimeInSeconds);
+                }
+            } finally {
+                this.state.unlock();
+            }
+
+            for (OnAuthenticationRefreshedCallback callback : onAuthenticationRefreshedCallbackList) {
+                try {
+                    callback.invoke(tokenLifetimeInSeconds);
+                } catch (Exception ex) {
+                    logger.warn("Invoking 'onAuthenticationRefreshed' method failed:", ex);
+                }
+            }
+            subject.onComplete();
+        }, error -> {
+            logger.error("Authentication refresh failed:", error);
+            for (OnAuthenticationRefreshFailedCallback callback : onAuthenticationRefreshFailedCallbackList) {
+                try {
+                    callback.invoke(error);
+                } catch (Exception ex) {
+                    logger.warn("Invoking 'onAuthenticationRefreshFailed' method failed:", ex);
+                }
+            }
+            subject.onError(error);
+        });
+
+        return subject;
+    }
+
+    private Single<AuthenticationRefreshResponse> sendAuthenticationRefresh(ConnectionState connectionState) {
+        // Always use the application's token and url here. If negotiate redirected us, the token and url it returned are only for the transport.
+        return accessTokenProvider.flatMap(token -> {
+            HttpRequest request = new HttpRequest();
+            request.addHeader(UserAgentHelper.getUserAgentName(), UserAgentHelper.createUserAgentString());
+            if (headers != null) {
+                request.addHeaders(headers);
+            }
+            if (!token.isEmpty()) {
+                request.addHeader("Authorization", "Bearer " + token);
+            }
+            request.addHeader(CONNECTION_TOKEN_HEADER, connectionState.connectionToken);
+
+            logger.debug("Refreshing authentication.");
+            return httpClient.post(Negotiate.resolveRefreshUrl(baseUrl), request);
+        }).map(response -> {
+            if (response.getStatusCode() != 200) {
+                throw new HttpRequestException(String.format("Unexpected status code returned from authentication refresh: %d %s.",
+                        response.getStatusCode(), response.getStatusText()), response.getStatusCode());
+            }
+            JsonReader reader = new JsonReader(new StringReader(new String(response.getContent().array(), StandardCharsets.UTF_8)));
+            AuthenticationRefreshResponse refreshResponse = new AuthenticationRefreshResponse(reader);
+
+            if (refreshResponse.getAccessToken() != null && !refreshResponse.getAccessToken().isEmpty()) {
+                connectionState.serverAccessToken = refreshResponse.getAccessToken();
+            }
+
+            return refreshResponse;
+        });
     }
 
     private void stopConnection(String errorMessage) {
@@ -865,6 +979,25 @@ public class HubConnection implements AutoCloseable {
         }
 
         onClosedCallbackList.add(callback);
+    }
+
+    /**
+     * Registers a callback to run after authentication has been refreshed, either automatically or by {@link #refreshAuthentication()}.
+     *
+     * @param callback A callback to run after authentication has been refreshed.
+     */
+    public void onAuthenticationRefreshed(OnAuthenticationRefreshedCallback callback) {
+        onAuthenticationRefreshedCallbackList.add(callback);
+    }
+
+    /**
+     * Registers a callback to run when an authentication refresh fails, either automatic or by {@link #refreshAuthentication()}.
+     * A failed refresh doesn't close the connection and isn't retried automatically.
+     *
+     * @param callback A callback to run when an authentication refresh fails.
+     */
+    public void onAuthenticationRefreshFailed(OnAuthenticationRefreshFailedCallback callback) {
+        onAuthenticationRefreshFailedCallbackList.add(callback);
     }
 
     /**
@@ -1395,11 +1528,18 @@ public class HubConnection implements AutoCloseable {
         private ScheduledExecutorService handshakeTimeout = null;
         private BehaviorSubject<InvocationMessage> messages = BehaviorSubject.create();
         private ExecutorService resultInvocationPool = null;
+        private Disposable authenticationRefreshTimer = null;
+        // Identifies the current timer, because a disposed timer can already be running and waiting for the lock.
+        private long authenticationRefreshTimerId = 0;
 
         public final Lock lock = new ReentrantLock();
         public final CompletableSubject handshakeResponseSubject = CompletableSubject.create();
         public Transport transport;
         public String connectionId;
+        public String connectionToken;
+        // The access token from the negotiate or refresh response. When set, the transport uses it instead of the access token provider.
+        public volatile String serverAccessToken;
+        public Long initialTokenLifetimeInSeconds;
         public String stopError;
         public Completable startTask;
 
@@ -1493,6 +1633,49 @@ public class HubConnection implements AutoCloseable {
             }, new Date(0), tickRate);
         }
 
+        // Must be called with the HubConnection state lock held
+        public void scheduleAuthenticationRefresh(Long tokenLifetimeInSeconds) {
+            if (refreshBeforeExpiration == null || tokenLifetimeInSeconds == null) {
+                return;
+            }
+
+            cancelAuthenticationRefresh();
+
+            // Wait for at least half of the lifetime, so that short-lived tokens don't cause constant refreshes.
+            long tokenLifetime = TimeUnit.SECONDS.toMillis(tokenLifetimeInSeconds);
+            long delay = Math.max(tokenLifetime / 2, tokenLifetime - refreshBeforeExpiration);
+            logger.debug("Scheduling an authentication refresh in {} milliseconds.", delay);
+            long timerId = ++this.authenticationRefreshTimerId;
+            this.authenticationRefreshTimer = Schedulers.io().scheduleDirect(() -> {
+                connection.state.lock();
+                try {
+                    if (connection.state.getConnectionStateUnsynchronized(true) != this || this.authenticationRefreshTimer == null
+                            || this.authenticationRefreshTimerId != timerId) {
+                        return;
+                    }
+                    // The timer has fired. Forget it so that stopping the connection doesn't interrupt this thread.
+                    this.authenticationRefreshTimer = null;
+                } finally {
+                    connection.state.unlock();
+                }
+
+                try {
+                    // Errors are logged and reported to the onAuthenticationRefreshFailed callbacks
+                    refreshAuthentication().onErrorComplete().subscribe();
+                } catch (RuntimeException e) {
+                    logger.debug("Skipping authentication refresh: {}", e.getMessage());
+                }
+            }, delay, TimeUnit.MILLISECONDS);
+        }
+
+        // Must be called with the HubConnection state lock held
+        public void cancelAuthenticationRefresh() {
+            if (this.authenticationRefreshTimer != null) {
+                this.authenticationRefreshTimer.dispose();
+                this.authenticationRefreshTimer = null;
+            }
+        }
+
         public void handleHandshake(ByteBuffer payload) {
             if (!handshakeReceived) {
                 List<Byte> handshakeByteList = new ArrayList<Byte>();
@@ -1540,6 +1723,7 @@ public class HubConnection implements AutoCloseable {
         public void close() {
             handshakeResponseSubject.onComplete();
             messages.onComplete();
+            cancelAuthenticationRefresh();
 
             if (pingTimer != null) {
                 pingTimer.cancel();
