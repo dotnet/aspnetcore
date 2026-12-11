@@ -17,10 +17,9 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// <para>
 /// This type is intentionally decoupled from any test framework: it does not read a
 /// test outcome or attach files itself. The save decision and the handling of saved
-/// artifacts are provided by <see cref="ITestArtifactManager"/>, so a source-generated adapter in the
-/// consumer test assembly can bridge the test framework's outcome/attachment APIs
-/// (for example MSTest's <c>TestContext.CurrentTestOutcome</c> and
-/// <c>TestContext.AddResultFile</c>) without the library taking a dependency on them.
+/// artifacts are provided by <see cref="ITestArtifactManager"/>, which the test implements from its test framework
+/// binding (<see cref="ITestFrameworkBinding"/>), so the library doesn't depend on a test framework's outcome and
+/// attachment APIs.
 /// </para>
 /// <para>
 /// <see cref="ITestArtifactManager.ShouldSaveArtifacts"/> is evaluated at disposal time,
