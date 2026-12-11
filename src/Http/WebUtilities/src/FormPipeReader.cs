@@ -371,7 +371,6 @@ public class FormPipeReader
             }
 
             scannedLength = 0;
-            resumeSkipped = 0;
 
             if (keyValuePair.IsSingleSegment)
             {
@@ -386,7 +385,7 @@ public class FormPipeReader
             var keyValueReader = new SequenceReader<byte>(keyValuePair);
             ReadOnlySequence<byte> value;
 
-            ReadOnlySequence<byte> key = default;
+            ReadOnlySequence<byte> key;
             var foundEquals = false;
             while (keyValueReader.TryReadTo(out key, equalsDelimiter))
             {
