@@ -53,3 +53,24 @@ public partial class ProtectedBrowserStorageUsageTest : ScenarioTest
         await Expect(count).ToHaveTextAsync("1");
     }
 }
+
+// Resolving ProtectedLocalStorage and ProtectedSessionStorage on a circuit. The Selenium test also expected
+// PlatformNotSupportedException with WebAssembly, but it ran only with server execution.
+[TestClass]
+[RequiresMixedRenderModes]
+public partial class ProtectedBrowserStorageInjectionTest : ScenarioTest
+{
+    [TestMethod]
+    [DataRow("local")]
+    [DataRow("session")]
+    public async Task CanInjectProtectedStorageOnTheServer(string storage)
+    {
+        await NavigateToScenarioAsync("protected-browser-storage/injection");
+        var message = Page.Locator("#message");
+        await Expect(message).ToHaveTextAsync("Waiting for injection...");
+
+        await Page.Locator($"#inject-{storage}").ClickAsync();
+
+        await Expect(message).ToHaveTextAsync("Success!");
+    }
+}

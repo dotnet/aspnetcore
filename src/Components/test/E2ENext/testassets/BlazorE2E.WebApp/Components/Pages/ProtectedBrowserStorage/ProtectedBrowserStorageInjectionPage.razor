@@ -1,0 +1,5 @@
+@page "/protected-browser-storage/injection"
+@attribute [ExcludeFromInteractiveRouting]
+
+@* The component resolves the protected storage services on the circuit. *@
+<ProtectedBrowserStorageInjectionComponent @rendermode="new InteractiveServerRenderMode(prerender: false)" />
