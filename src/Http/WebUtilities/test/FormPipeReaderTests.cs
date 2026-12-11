@@ -907,6 +907,82 @@ public class FormPipeReaderTests
         Assert.Equal("", dict["t"]);
     }
 
+    
+    [Theory
+     [MemberData(nameof(MultiByteEncodings))]
+    public void TryParseFormValues_DelimiterBytesInsideCharactersAreNotSplit(Encoding encoding)
+    {
+        // U+2605 followed by U+0100 contains the encoded '&' pattern across the character boundary
+        // (UTF-16LE bytes 05 26 00 01 contain 26 00), so the parser must not split the value there.
+        var data = encoding.GetBytes("a=\u2605\u0100");
+        KeyValueAccumulator accumulator = default;
+        var formReader = new FormPipeReader(null!, encoding);
+        var buffer = new ReadOnlySequence<byte>(data);
+        long scannedLength = 0;
+
+        formReader.ParseFormValues(ref buffer, ref accumulator, ref scannedLength, isFinalBlock: true);
+
+        Assert.True(buffer.IsEmpty);
+        Assert.Equal(1, accumulator.KeyCount);
+        var dict = accumulator.GetResults();
+        Assert.Equal("\u2605\u0100", dict["a"]);
+    }
+
+    [Theory]
+    [MemberData(nameof(MultiByteEncodings))]
+    public void TryParseFormValues_DelimiterBytesInsideCharactersAreNotSplitAcrossSegments(Encoding encoding)
+    {
+        // False '&' spans segments; a real '&' follows it.
+        var data = encoding.GetBytes("a=\u2605\u0100&b=2");
+        KeyValueAccumulator accumulator = default;
+        var formReader = new FormPipeReader(null!, encoding);
+        var buffer = ReadOnlySequenceFactory.SegmentPerByteFactory.CreateWithContent(data);
+        long scannedLength = 0;
+
+        formReader.ParseFormValues(ref buffer, ref accumulator, ref scannedLength, isFinalBlock: true);
+
+        Assert.True(buffer.IsEmpty);
+        Assert.Equal(2, accumulator.KeyCount);
+        var dict = accumulator.GetResults();
+        Assert.Equal("\u2605\u0100", dict["a"]);
+        Assert.Equal("2", dict["b"]);
+    }
+
+    [Theory]
+    [MemberData(nameof(MultiByteEncodings))]
+    public void TryParseFormValues_EqualsBytesInsideCharactersAreNotSplit(Encoding encoding)
+    {
+        // U+3D41 followed by U+0100 contains the encoded '=' pattern across the character boundary
+        // (UTF-16LE bytes 41 3D 00 01 contain 3D 00), so the parser must not split the key there.
+        var data = encoding.GetBytes("\u3D41\u0100=1");
+        KeyValueAccumulator accumulator = default;
+        var formReader = new FormPipeReader(null!, encoding);
+        var buffer = new ReadOnlySequence<byte>(data);
+        long scannedLength = 0;
+
+        formReader.ParseFormValues(ref buffer, ref accumulator, ref scannedLength, isFinalBlock: true);
+
+        Assert.True(buffer.IsEmpty);
+        Assert.Equal(1, accumulator.KeyCount);
+        var dict = accumulator.GetResults();
+        Assert.Equal("1", dict["\u3D41\u0100"]);
+    }
+
+    [Theory]
+    [MemberData(nameof(MultiByteEncodings))]
+    public async Task ReadFormAsync_MultiByteEncoding_DelimiterBytesInsideCharactersAreNotSplit(Encoding encoding)
+    {
+        // False '&' inside the value; a real '&' separates the pairs.
+        Pipe bodyPipe = new Pipe();
+        await bodyPipe.Writer.WriteAsync(encoding.GetBytes("a=\u2605\u0100&b=2"));
+        bodyPipe.Writer.Complete();
+
+        var formCollection = await ReadFormAsync(new FormPipeReader(bodyPipe.Reader, encoding));
+
+        Assert.Equal("\u2605\u0100", formCollection["a"].ToString());
+        Assert.Equal("2", formCollection["b"].ToString());
+    }
+
     public static TheoryData<ReadOnlySequence<byte>> IncompleteFormKeys =>
         new TheoryData<ReadOnlySequence<byte>>
         {
@@ -929,6 +1005,16 @@ public class FormPipeReaderTests
                      { Encoding.ASCII },
                      { Encoding.Unicode }
              };
+
+    // Encodings whose delimiters span multiple bytes. The encoded '&' and '=' byte patterns
+    // can also occur split across two adjacent characters, so these encodings exercise
+    // delimiter alignment in the parser.
+    public static TheoryData<Encoding> MultiByteEncodings =>
+        new TheoryData<Encoding>
+        {
+        { Encoding.Unicode },
+        { Encoding.UTF32 }
+    };
 
     internal virtual Task<Dictionary<string, StringValues>> ReadFormAsync(FormPipeReader reader)
     {
