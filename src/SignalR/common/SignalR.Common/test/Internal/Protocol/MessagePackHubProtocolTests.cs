@@ -285,110 +285,42 @@ public class MessagePackHubProtocolTests : MessagePackHubProtocolTestBase
         };
         options.RegisterType<StaticPayload>();
         options.RegisterType<StaticStruct>();
+        options.RegisterType<StaticStruct?>();
         options.RegisterType<TestEnum>();
+        options.RegisterType<TestEnum?>();
 
         var protocol = new MessagePackHubProtocol(Options.Create(options));
 
         var guid = new Guid("12345678-1234-5678-1234-567812345678");
         var utcTime = new DateTime(2026, 6, 8, 12, 30, 0, DateTimeKind.Utc);
         var dto = new DateTimeOffset(2026, 6, 8, 12, 30, 0, TimeSpan.FromHours(8));
-        var span = TimeSpan.FromSeconds(42);
         var payload = new StaticPayload { Name = "aot", Count = 7 };
         var structVal = new StaticStruct(3, 9);
 
-        var invocation = new InvocationMessage(
-            "inv-1",
-            "SendAll",
-            new object[]
-            {
-                payload,
-                structVal,
-                structVal,
-                null,
-                TestEnum.One,
-                TestEnum.One,
-                null,
-                "hello",
-                42,
-                99,
-                null,
-                true,
-                1234567890123L,
-                3.5d,
-                1.5f,
-                12.34m,
-                'Z',
-                new byte[] { 1, 2, 3 },
-                utcTime,
-                dto,
-                span,
-                guid,
-                guid,
-                null,
-            });
-
+        var args = new object[]
+        {
+            payload, structVal, structVal, null, TestEnum.One, TestEnum.One, null,
+            "hello", 42, 99, null, true, 1234567890123L, 3.5d, 1.5f, 12.34m, 'Z',
+            new byte[] { 1, 2, 3 }, utcTime, dto, TimeSpan.FromSeconds(42), guid, guid, null,
+        };
         var parameterTypes = new[]
         {
-            typeof(StaticPayload),
-            typeof(StaticStruct),
-            typeof(StaticStruct?),
-            typeof(StaticStruct?),
-            typeof(TestEnum),
-            typeof(TestEnum?),
-            typeof(TestEnum?),
-            typeof(string),
-            typeof(int),
-            typeof(int?),
-            typeof(int?),
-            typeof(bool),
-            typeof(long),
-            typeof(double),
-            typeof(float),
-            typeof(decimal),
-            typeof(char),
-            typeof(byte[]),
-            typeof(DateTime),
-            typeof(DateTimeOffset),
-            typeof(TimeSpan),
-            typeof(Guid),
-            typeof(Guid?),
-            typeof(Guid?),
+            typeof(StaticPayload), typeof(StaticStruct), typeof(StaticStruct?), typeof(StaticStruct?),
+            typeof(TestEnum), typeof(TestEnum?), typeof(TestEnum?),
+            typeof(string), typeof(int), typeof(int?), typeof(int?), typeof(bool), typeof(long),
+            typeof(double), typeof(float), typeof(decimal), typeof(char),
+            typeof(byte[]), typeof(DateTime), typeof(DateTimeOffset), typeof(TimeSpan),
+            typeof(Guid), typeof(Guid?), typeof(Guid?),
         };
 
+        var invocation = new InvocationMessage("inv-1", "SendAll", args);
         var bytes = protocol.GetMessageBytes(invocation);
         var seq = new ReadOnlySequence<byte>(bytes);
         Assert.True(protocol.TryParseMessage(ref seq, new TestBinder(parameterTypes), out var parsed));
 
         var parsedInvocation = Assert.IsType<InvocationMessage>(parsed);
-        Assert.Equal("inv-1", parsedInvocation.InvocationId);
-        Assert.Equal("SendAll", parsedInvocation.Target);
-        Assert.Equal(parameterTypes.Length, parsedInvocation.Arguments.Length);
-        Assert.Equal(payload, parsedInvocation.Arguments[0]);
-        Assert.Equal(structVal, parsedInvocation.Arguments[1]);
-        Assert.Equal(structVal, parsedInvocation.Arguments[2]);
-        Assert.Null(parsedInvocation.Arguments[3]);
-        Assert.Equal(TestEnum.One, parsedInvocation.Arguments[4]);
-        Assert.Equal(TestEnum.One, parsedInvocation.Arguments[5]);
-        Assert.Null(parsedInvocation.Arguments[6]);
-        Assert.Equal("hello", parsedInvocation.Arguments[7]);
-        Assert.Equal(42, parsedInvocation.Arguments[8]);
-        Assert.Equal(99, parsedInvocation.Arguments[9]);
-        Assert.Null(parsedInvocation.Arguments[10]);
-        Assert.Equal(true, parsedInvocation.Arguments[11]);
-        Assert.Equal(1234567890123L, parsedInvocation.Arguments[12]);
-        Assert.Equal(3.5d, parsedInvocation.Arguments[13]);
-        Assert.Equal(1.5f, parsedInvocation.Arguments[14]);
-        Assert.Equal(12.34m, parsedInvocation.Arguments[15]);
-        Assert.Equal('Z', parsedInvocation.Arguments[16]);
-        Assert.Equal(new byte[] { 1, 2, 3 }, parsedInvocation.Arguments[17]);
-        Assert.Equal(utcTime, parsedInvocation.Arguments[18]);
-        Assert.Equal(dto, parsedInvocation.Arguments[19]);
-        Assert.Equal(span, parsedInvocation.Arguments[20]);
-        Assert.Equal(guid, parsedInvocation.Arguments[21]);
-        Assert.Equal(guid, parsedInvocation.Arguments[22]);
-        Assert.Null(parsedInvocation.Arguments[23]);
+        Assert.Equal(args, parsedInvocation.Arguments);
 
-        // Verify wire bytes are byte-for-byte identical to the default protocol with the same SerializerOptions.
         var baselineProtocol = new MessagePackHubProtocol(Options.Create(new MessagePackHubProtocolOptions
         {
             SerializerOptions = options.SerializerOptions,
@@ -397,29 +329,46 @@ public class MessagePackHubProtocolTests : MessagePackHubProtocolTestBase
     }
 
     [Fact]
-    public void BuiltInAndRegisteredTypesRespectCustomResolverInSerializerOptions()
+    public void CustomNullableFormatterIsPreservedForBuiltInAndRegisteredTypes()
     {
-        var options = new MessagePackHubProtocolOptions
+        var serializerOptions = MessagePackSerializerOptions.Standard
+            .WithResolver(CompositeResolver.Create(
+                new IMessagePackFormatter[]
+                {
+                    new CustomNullableIntFormatter(),
+                    new CustomNullableStructFormatter(),
+                },
+                new IFormatterResolver[] { StaticTestResolver.Instance }))
+            .WithSecurity(MessagePackSecurity.UntrustedData);
+
+        // Built-in int? without any RegisterType call must still invoke the custom IMessagePackFormatter<int?>.
+        var defaultRegistrationProtocol = new MessagePackHubProtocol(Options.Create(new MessagePackHubProtocolOptions
         {
-            SerializerOptions = MessagePackSerializerOptions.Standard
-                .WithResolver(CompositeResolver.Create(
-                    new IMessagePackFormatter[] { new PrefixStringFormatter("custom:") },
-                    new IFormatterResolver[] { StaticTestResolver.Instance }))
-                .WithSecurity(MessagePackSecurity.UntrustedData),
-        };
-        options.RegisterType<StaticPayload>();
+            SerializerOptions = serializerOptions,
+        }));
+        var nilIntBytes = defaultRegistrationProtocol.GetMessageBytes(CompletionMessage.WithResult("1", null));
+        var nilIntSeq = new ReadOnlySequence<byte>(nilIntBytes);
+        Assert.True(defaultRegistrationProtocol.TryParseMessage(ref nilIntSeq, new TestBinder(paramTypes: null, returnType: typeof(int?)), out var nilIntParsed));
+        Assert.Equal(-1, Assert.IsType<CompletionMessage>(nilIntParsed).Result);
 
-        var protocol = new MessagePackHubProtocol(Options.Create(options));
-        var bytes = protocol.GetMessageBytes(CompletionMessage.WithResult("1", "value"));
-        var seq = new ReadOnlySequence<byte>(bytes);
+        var strIntBytes = defaultRegistrationProtocol.GetMessageBytes(CompletionMessage.WithResult("2", "77"));
+        var strIntSeq = new ReadOnlySequence<byte>(strIntBytes);
+        Assert.True(defaultRegistrationProtocol.TryParseMessage(ref strIntSeq, new TestBinder(paramTypes: null, returnType: typeof(int?)), out var strIntParsed));
+        Assert.Equal(77, Assert.IsType<CompletionMessage>(strIntParsed).Result);
 
-        Assert.True(protocol.TryParseMessage(ref seq, new TestBinder(paramTypes: null, returnType: typeof(string)), out var parsed));
-        var completion = Assert.IsType<CompletionMessage>(parsed);
-        Assert.Equal("custom:value", completion.Result);
+        // Registered StaticStruct? must invoke the custom IMessagePackFormatter<StaticStruct?> rather than bypassing it.
+        var registeredOptions = new MessagePackHubProtocolOptions { SerializerOptions = serializerOptions };
+        registeredOptions.RegisterType<StaticStruct?>();
+        var registeredProtocol = new MessagePackHubProtocol(Options.Create(registeredOptions));
+
+        var nilStructBytes = registeredProtocol.GetMessageBytes(CompletionMessage.WithResult("3", null));
+        var nilStructSeq = new ReadOnlySequence<byte>(nilStructBytes);
+        Assert.True(registeredProtocol.TryParseMessage(ref nilStructSeq, new TestBinder(paramTypes: null, returnType: typeof(StaticStruct?)), out var nilStructParsed));
+        Assert.Equal(new StaticStruct(-1, -1), Assert.IsType<CompletionMessage>(nilStructParsed).Result);
     }
 
     [Fact]
-    public void RegisterTypeIsIdempotentAndSnapshottedOnProtocolCreation()
+    public void RegisterTypeIsSnapshottedOnProtocolCreation()
     {
         var options = new MessagePackHubProtocolOptions
         {
@@ -431,8 +380,6 @@ public class MessagePackHubProtocolTests : MessagePackHubProtocolTestBase
         options.RegisterType<StaticPayload>();
 
         var protocol = new MessagePackHubProtocol(Options.Create(options));
-
-        // Mutating options after construction should not affect the already-created protocol.
         options.RegisterType<StaticStruct>();
 
         var payload = new StaticPayload { Name = "snap", Count = 1 };
@@ -440,8 +387,7 @@ public class MessagePackHubProtocolTests : MessagePackHubProtocolTestBase
         var seq = new ReadOnlySequence<byte>(bytes);
 
         Assert.True(protocol.TryParseMessage(ref seq, new TestBinder(paramTypes: null, returnType: typeof(StaticPayload)), out var parsed));
-        var item = Assert.IsType<StreamItemMessage>(parsed);
-        Assert.Equal(payload, item.Item);
+        Assert.Equal(payload, Assert.IsType<StreamItemMessage>(parsed).Item);
     }
 
     private sealed record StaticPayload
@@ -474,11 +420,8 @@ public class MessagePackHubProtocolTests : MessagePackHubProtocolTestBase
                 return null;
             }
 
-            var len = reader.ReadArrayHeader();
-            Assert.Equal(2, len);
-            var name = reader.ReadString() ?? string.Empty;
-            var count = reader.ReadInt32();
-            return new StaticPayload { Name = name, Count = count };
+            Assert.Equal(2, reader.ReadArrayHeader());
+            return new StaticPayload { Name = reader.ReadString() ?? string.Empty, Count = reader.ReadInt32() };
         }
     }
 
@@ -493,8 +436,7 @@ public class MessagePackHubProtocolTests : MessagePackHubProtocolTestBase
 
         public StaticStruct Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
         {
-            var len = reader.ReadArrayHeader();
-            Assert.Equal(2, len);
+            Assert.Equal(2, reader.ReadArrayHeader());
             return new StaticStruct(reader.ReadInt32(), reader.ReadInt32());
         }
     }
@@ -508,17 +450,50 @@ public class MessagePackHubProtocolTests : MessagePackHubProtocolTestBase
             => Enum.Parse<TestEnum>(reader.ReadString()!);
     }
 
-    private sealed class PrefixStringFormatter : IMessagePackFormatter<string>
+    private sealed class CustomNullableIntFormatter : IMessagePackFormatter<int?>
     {
-        private readonly string _prefix;
+        public void Serialize(ref MessagePackWriter writer, int? value, MessagePackSerializerOptions options)
+        {
+            if (value.HasValue)
+            {
+                writer.Write(value.Value);
+            }
+            else
+            {
+                writer.WriteNil();
+            }
+        }
 
-        public PrefixStringFormatter(string prefix) => _prefix = prefix;
+        public int? Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
+        {
+            if (reader.TryReadNil())
+            {
+                return -1;
+            }
 
-        public void Serialize(ref MessagePackWriter writer, string value, MessagePackSerializerOptions options)
-            => writer.Write(value is null ? null : _prefix + value);
+            return reader.NextMessagePackType == MessagePackType.String
+                ? int.Parse(reader.ReadString()!, System.Globalization.CultureInfo.InvariantCulture)
+                : reader.ReadInt32();
+        }
+    }
 
-        public string Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
-            => reader.ReadString();
+    private sealed class CustomNullableStructFormatter : IMessagePackFormatter<StaticStruct?>
+    {
+        public void Serialize(ref MessagePackWriter writer, StaticStruct? value, MessagePackSerializerOptions options)
+        {
+            if (!value.HasValue)
+            {
+                writer.WriteNil();
+                return;
+            }
+
+            new StaticStructFormatter().Serialize(ref writer, value.Value, options);
+        }
+
+        public StaticStruct? Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
+            => reader.TryReadNil()
+                ? new StaticStruct(-1, -1)
+                : new StaticStructFormatter().Deserialize(ref reader, options);
     }
 
     private sealed class StaticTestResolver : IFormatterResolver
@@ -535,9 +510,17 @@ public class MessagePackHubProtocolTests : MessagePackHubProtocolTestBase
             {
                 return (IMessagePackFormatter<T>)(object)new StaticStructFormatter();
             }
+            if (typeof(T) == typeof(StaticStruct?))
+            {
+                return (IMessagePackFormatter<T>)(object)new StaticNullableFormatter<StaticStruct>(new StaticStructFormatter());
+            }
             if (typeof(T) == typeof(TestEnum))
             {
                 return (IMessagePackFormatter<T>)(object)new StaticTestEnumFormatter();
+            }
+            if (typeof(T) == typeof(TestEnum?))
+            {
+                return (IMessagePackFormatter<T>)(object)new StaticNullableFormatter<TestEnum>(new StaticTestEnumFormatter());
             }
 
             return BuiltinResolver.Instance.GetFormatter<T>();

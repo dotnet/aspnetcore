@@ -14,7 +14,7 @@ internal delegate object? MessagePackDeserializeDelegate(ref MessagePackReader r
 
 internal readonly struct MessagePackTypeSerializer
 {
-    public MessagePackTypeSerializer(MessagePackSerializeDelegate serialize, MessagePackDeserializeDelegate deserialize)
+    private MessagePackTypeSerializer(MessagePackSerializeDelegate serialize, MessagePackDeserializeDelegate deserialize)
     {
         Serialize = serialize;
         Deserialize = deserialize;
@@ -23,6 +23,12 @@ internal readonly struct MessagePackTypeSerializer
     public MessagePackSerializeDelegate Serialize { get; }
 
     public MessagePackDeserializeDelegate Deserialize { get; }
+
+    public static MessagePackTypeSerializer Create<T>() => new(
+        static (ref MessagePackWriter writer, object value, MessagePackSerializerOptions options) =>
+            MessagePackSerializer.Serialize(ref writer, (T)value, options),
+        static (ref MessagePackReader reader, MessagePackSerializerOptions options) =>
+            MessagePackSerializer.Deserialize<T>(ref reader, options));
 }
 
 /// <summary>
@@ -59,26 +65,15 @@ public class MessagePackHubProtocolOptions
         }
     }
 
-    internal IReadOnlyDictionary<Type, MessagePackTypeSerializer>? RegisteredTypes => _registeredTypes;
+    internal Dictionary<Type, MessagePackTypeSerializer>? RegisteredTypes => _registeredTypes;
 
     /// <summary>
-    /// Registers a type for AOT-compatible MessagePack serialization and deserialization
-    /// without relying on dynamic code generation or reflection.
+    /// Registers a type for AOT-compatible MessagePack serialization and deserialization without dynamic code generation.
     /// </summary>
     /// <typeparam name="T">The type to register.</typeparam>
-    /// <remarks>
-    /// Built-in primitive and common framework types are supported automatically.
-    /// When using Native AOT or other environments where dynamic code generation is unavailable,
-    /// register custom hub argument, return, and stream item types here alongside an AOT-compatible
-    /// <see cref="SerializerOptions"/> resolver.
-    /// </remarks>
     public void RegisterType<T>()
     {
         _registeredTypes ??= new Dictionary<Type, MessagePackTypeSerializer>();
-        _registeredTypes[typeof(T)] = new MessagePackTypeSerializer(
-            static (ref MessagePackWriter writer, object value, MessagePackSerializerOptions options) =>
-                MessagePackSerializer.Serialize(ref writer, (T)value, options),
-            static (ref MessagePackReader reader, MessagePackSerializerOptions options) =>
-                MessagePackSerializer.Deserialize<T>(ref reader, options));
+        _registeredTypes[typeof(T)] = MessagePackTypeSerializer.Create<T>();
     }
 }

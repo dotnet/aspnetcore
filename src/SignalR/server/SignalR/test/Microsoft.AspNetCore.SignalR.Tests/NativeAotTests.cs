@@ -1,14 +1,20 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Buffers;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading.Channels;
+using MessagePack;
+using MessagePack.Formatters;
+using MessagePack.Resolvers;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.AspNetCore.SignalR.Protocol;
 using Microsoft.DotNet.RemoteExecutor;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -154,6 +160,124 @@ public partial class NativeAotTests : FunctionalTestBase
             var e = await Assert.ThrowsAsync<InvalidOperationException>(() => InProcessTestServer<Startup<EnumerableValueTypeMethodHub>>.StartServer(NullLoggerFactory.Instance));
             Assert.Contains("Method 'Microsoft.AspNetCore.SignalR.Tests.NativeAotTests+EnumerableValueTypeMethodHub.StreamValueType' is not supported with native AOT because it has a parameter of type 'System.Collections.Generic.IAsyncEnumerable`1[System.Single]'.", e.Message);
         });
+    }
+
+    [ConditionalFact]
+    [RemoteExecutionSupported]
+    public void MessagePackProtocolSupportsRegisteredTypesAndDiagnosticsWithoutDynamicCode()
+    {
+        RunNativeAotTest(static () =>
+        {
+            Assert.False(RuntimeFeature.IsDynamicCodeSupported);
+
+            var builder = new HubConnectionBuilder().AddMessagePackProtocol(options =>
+            {
+                options.SerializerOptions = new MessagePackSerializerOptions(AotMessagePackResolver.Instance)
+                    .WithSecurity(MessagePackSecurity.UntrustedData);
+                options.RegisterType<AotMessagePackPayload>();
+                options.RegisterType<AotMessagePackPoint>();
+                options.RegisterType<AotMessagePackPoint?>();
+            });
+            using var serviceProvider = builder.Services.BuildServiceProvider();
+            var protocol = serviceProvider.GetRequiredService<IHubProtocol>();
+
+            var payload = new AotMessagePackPayload("ok", 5);
+            var point = new AotMessagePackPoint(1, 2);
+            var args = new object[] { payload, point, point, null, "text", 42, null };
+            var paramTypes = new[]
+            {
+                typeof(AotMessagePackPayload), typeof(AotMessagePackPoint), typeof(AotMessagePackPoint?), typeof(AotMessagePackPoint?),
+                typeof(string), typeof(int?), typeof(int?),
+            };
+
+            var bytes = protocol.GetMessageBytes(new InvocationMessage("1", "Echo", args));
+            var seq = new ReadOnlySequence<byte>(bytes);
+            Assert.True(protocol.TryParseMessage(ref seq, new AotMessagePackBinder(paramTypes), out var parsed));
+            Assert.Equal(args, Assert.IsType<InvocationMessage>(parsed).Arguments);
+
+            var unregisteredEx = Assert.Throws<NotSupportedException>(() =>
+                protocol.GetMessageBytes(CompletionMessage.WithResult("2", new UnregisteredMessagePackPayload())));
+            Assert.Contains("RegisterType<UnregisteredMessagePackPayload>()", unregisteredEx.Message);
+
+            var nullableSeq = new ReadOnlySequence<byte>(protocol.GetMessageBytes(new InvocationMessage("3", "Echo", new object[] { null })));
+            Assert.True(protocol.TryParseMessage(ref nullableSeq, new AotMessagePackBinder(new[] { typeof(UnregisteredMessagePackStruct?) }), out var failureParsed));
+            var bindingFailure = Assert.IsType<InvocationBindingFailureMessage>(failureParsed);
+            Assert.Contains("RegisterType<UnregisteredMessagePackStruct?>()", bindingFailure.BindingFailure.SourceException.ToString());
+
+            var defaultOptionsEx = Assert.Throws<InvalidOperationException>(() => new MessagePackHubProtocol());
+            Assert.Contains(nameof(MessagePackHubProtocolOptions.SerializerOptions), defaultOptionsEx.Message);
+
+            return Task.CompletedTask;
+        });
+    }
+
+    private sealed record AotMessagePackPayload(string Name, int Count);
+    private readonly record struct AotMessagePackPoint(int X, int Y);
+    private sealed class UnregisteredMessagePackPayload { }
+    private readonly record struct UnregisteredMessagePackStruct(int V);
+
+    private sealed class AotMessagePackBinder(IReadOnlyList<Type> paramTypes, Type returnType = null) : IInvocationBinder
+    {
+        public IReadOnlyList<Type> GetParameterTypes(string methodName) => paramTypes;
+        public Type GetReturnType(string invocationId) => returnType ?? typeof(object);
+        public Type GetStreamItemType(string streamId) => typeof(object);
+    }
+
+    private sealed class AotMessagePackPayloadFormatter : IMessagePackFormatter<AotMessagePackPayload>
+    {
+        public void Serialize(ref MessagePackWriter writer, AotMessagePackPayload value, MessagePackSerializerOptions options)
+        {
+            if (value is null) { writer.WriteNil(); return; }
+            writer.WriteArrayHeader(2);
+            writer.Write(value.Name);
+            writer.Write(value.Count);
+        }
+
+        public AotMessagePackPayload Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
+        {
+            if (reader.TryReadNil()) { return null; }
+            reader.ReadArrayHeader();
+            return new AotMessagePackPayload(reader.ReadString(), reader.ReadInt32());
+        }
+    }
+
+    private sealed class AotMessagePackPointFormatter : IMessagePackFormatter<AotMessagePackPoint>
+    {
+        public void Serialize(ref MessagePackWriter writer, AotMessagePackPoint value, MessagePackSerializerOptions options)
+        {
+            writer.WriteArrayHeader(2);
+            writer.Write(value.X);
+            writer.Write(value.Y);
+        }
+
+        public AotMessagePackPoint Deserialize(ref MessagePackReader reader, MessagePackSerializerOptions options)
+        {
+            reader.ReadArrayHeader();
+            return new AotMessagePackPoint(reader.ReadInt32(), reader.ReadInt32());
+        }
+    }
+
+    private sealed class AotMessagePackResolver : IFormatterResolver
+    {
+        public static readonly AotMessagePackResolver Instance = new();
+
+        public IMessagePackFormatter<T> GetFormatter<T>()
+        {
+            if (typeof(T) == typeof(AotMessagePackPayload))
+            {
+                return (IMessagePackFormatter<T>)(object)new AotMessagePackPayloadFormatter();
+            }
+            if (typeof(T) == typeof(AotMessagePackPoint))
+            {
+                return (IMessagePackFormatter<T>)(object)new AotMessagePackPointFormatter();
+            }
+            if (typeof(T) == typeof(AotMessagePackPoint?))
+            {
+                return (IMessagePackFormatter<T>)(object)new StaticNullableFormatter<AotMessagePackPoint>(new AotMessagePackPointFormatter());
+            }
+
+            return BuiltinResolver.Instance.GetFormatter<T>();
+        }
     }
 
     private static void RunNativeAotTest(Func<Task> test)
