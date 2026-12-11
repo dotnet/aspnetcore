@@ -69,18 +69,25 @@ internal sealed class DataSourceDependentCache<T> : IDisposable where T : class
 
     public void Dispose()
     {
+        IDisposable? registration;
         lock (_lock)
         {
-            if (!_disposed)
+            if (_disposed)
             {
-                _disposable?.Dispose();
-                _disposable = null;
-
-                // Tracking whether we're disposed or not prevents a race-condition
-                // between disposal and Initialize(). If a change callback fires after
-                // we dispose, then we don't want to reregister.
-                _disposed = true;
+                return;
             }
+
+            // Tracking whether we're disposed or not prevents a race-condition
+            // between disposal and Initialize(). If a change callback fires after
+            // we dispose, then we don't want to reregister.
+            _disposed = true;
+            registration = _disposable;
+            _disposable = null;
         }
+
+        // Disposing a registration waits for a change callback that has already started, and that callback
+        // needs the lock to finish. Disposing it outside the lock lets the callback complete instead of
+        // deadlocking the thread that is disposing the host.
+        registration?.Dispose();
     }
 }
