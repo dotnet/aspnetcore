@@ -69,13 +69,29 @@ public partial class GlobalInteractivityTest : ScenarioTest
     [RequiresGlobalInteractivity]
     public async Task CanRenderNotFoundInteractive()
     {
-        // The "true" rows of the legacy test; its other rows need an app without a NotFoundPage.
+        // The Selenium test's rows with a custom page; the app's router has its NotFoundPage.
         await NavigateToScenarioAsync("globally-interactive/render-not-found");
 
         await Page.Locator("#trigger-not-found").ClickAsync();
 
         await Expect(Page.Locator("#not-found")).ToHaveTextAsync("Not found");
         await Expect(Page.Locator("#test-info")).ToHaveCountAsync(0);
+    }
+
+    // The Selenium test's rows without a custom page: without a NotFoundPage, the interactive router renders nothing for
+    // "not found", so the page stays.
+    [TestMethod]
+    [RequiresGlobalInteractivity]
+    [RequiresWebApp]
+    [AppConfiguration("Scenarios:NotFoundPage", "false")]
+    public async Task CanRenderNotFoundInteractive_WithoutNotFoundPage()
+    {
+        await NavigateToScenarioAsync("globally-interactive/render-not-found");
+
+        await Page.RunAndWaitForBlazorEventsAsync(() => Page.Locator("#trigger-not-found").ClickAsync());
+
+        await Expect(Page.Locator("#test-info")).ToHaveTextAsync("Any content");
+        await Expect(Page.Locator("#not-found")).ToHaveCountAsync(0);
     }
 
     [TestMethod]

@@ -24,11 +24,11 @@
 
     @if (PageRenderMode is { } pageRenderMode)
     {
-        <Routes PageRenderMode="pageRenderMode" />
+        <Routes PageRenderMode="pageRenderMode" UseNotFoundPage="UseNotFoundPage" />
     }
     else
     {
-        <Routes @rendermode="GlobalRenderMode" />
+        <Routes @rendermode="GlobalRenderMode" UseNotFoundPage="UseNotFoundPage" />
     }
 
     @* Static, so it exists before Blazor renders anything, for errors that happen while Blazor starts. App.razor.css hides it,
@@ -51,6 +51,11 @@
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    [Inject] private IConfiguration Configuration { get; set; } = default!;
+
+    // Tests turn off the router's NotFoundPage with [AppConfiguration("Scenarios:NotFoundPage", "false")].
+    private bool UseNotFoundPage => Configuration.GetValue("Scenarios:NotFoundPage", defaultValue: true);
 
     // Pages with [ExcludeFromInteractiveRouting] render statically, so they can render components with their own
     // render modes.

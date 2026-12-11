@@ -4,7 +4,7 @@
 
 @* The router renders each page through ScenarioPage, with the page's route values, so that the page can become
    interactive individually. FocusOnNavigate focuses the element of a page that asks for it with data-focus-on-navigate. *@
-<Router AppAssembly="typeof(Routes).Assembly" NotFoundPage="typeof(NotFound)" OnNavigateAsync="OnNavigateAsync" Navigating="Navigating">
+<Router AppAssembly="typeof(Routes).Assembly" NotFoundPage="@(UseNotFoundPage ? typeof(NotFound) : null)" OnNavigateAsync="OnNavigateAsync" Navigating="Navigating">
     <Found Context="routeData">
         <LayoutView Layout="typeof(ScenarioLayout)">
             <ScenarioPage PageType="@routeData.PageType.AssemblyQualifiedName" @attributes="routeData.RouteValues" @rendermode="PageRenderMode" />
@@ -22,6 +22,11 @@
     /// The render mode of each page when the host renders the router statically with per-page interactivity.
     /// </summary>
     [Parameter] public IComponentRenderMode PageRenderMode { get; set; }
+
+    /// <summary>
+    /// Whether the router renders <see cref="NotFound"/> for "not found". The Blazor Web App lets tests turn it off.
+    /// </summary>
+    [Parameter] public bool UseNotFoundPage { get; set; } = true;
 
     // OnNavigateAsync and Navigating only apply in the RouterTest/OnNavigateCases scenario, which enables them. The
     // handler's EventCallback renders this component again when the router calls it, like an app's OnNavigateAsync
