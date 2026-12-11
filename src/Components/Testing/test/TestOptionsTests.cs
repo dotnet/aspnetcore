@@ -75,7 +75,7 @@ public class TestOptionsTests
     public void ResolveOptionsWithoutApp_AppOptions_FailsClearly()
     {
         var exception = Assert.Throws<InvalidOperationException>(() => ContextTest.ResolveOptionsWithoutApp(
-            typeof(OptionsTests), UITestCase.Resolve(typeof(OptionsTests), nameof(OptionsTests.UsesTheClass), [])));
+            typeof(OptionsTests), new UITestCase(typeof(OptionsTests).GetMethod(nameof(OptionsTests.UsesTheClass))!, [])));
 
         Assert.StartsWith("OptionsTests declares options for its app (", exception.Message);
         Assert.Contains("Derive from ContextTest<TApp> or PageTest<TApp>", exception.Message);
@@ -86,14 +86,14 @@ public class TestOptionsTests
     {
         var options = ContextTest.ResolveOptionsWithoutApp(
             typeof(OptionsWithoutAppTests),
-            UITestCase.Resolve(typeof(OptionsWithoutAppTests), nameof(OptionsWithoutAppTests.StartsBlazor), []));
+            new UITestCase(typeof(OptionsWithoutAppTests).GetMethod(nameof(OptionsWithoutAppTests.StartsBlazor))!, []));
 
         Assert.True(options.App.IsEmpty);
         Assert.False(options.BlazorStart.IsEmpty);
     }
 
     private static TestOptions Resolve<TTest>(string methodName, params object[] arguments)
-        => TestOptions.Resolve(typeof(TTest), UITestCase.Resolve(typeof(TTest), methodName, arguments));
+        => TestOptions.Resolve(typeof(TTest), new UITestCase(typeof(TTest).GetMethod(methodName)!, arguments));
 
     [AppConfiguration(AssemblyKey, "class")]
     [AppConfiguration("Class", "class")]

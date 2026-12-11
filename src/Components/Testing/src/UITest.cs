@@ -1,7 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
@@ -17,11 +16,11 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// <para>
 /// This type deliberately has no dependency on any test framework. A test class opts in
 /// to the E2E infrastructure by deriving from a capability base (<see cref="PlaywrightTest"/>,
-/// <see cref="BrowserTest"/>, <see cref="ContextTest"/>, or <see cref="PageTest"/>) and
-/// applying <see cref="UITestAttribute"/>. The bundled source generator then emits the
-/// test-framework binding (for MSTest: <c>[TestClass]</c>, the <c>TestContext</c> property,
-/// and the <c>[TestInitialize]</c>/<c>[TestCleanup]</c> hooks) onto the consumer's
-/// <c>partial</c> class, calling the lifecycle methods below in the correct base-first order.
+/// <see cref="BrowserTest"/>, <see cref="ContextTest"/>, or <see cref="PageTest"/>), and is
+/// declared <c>partial</c>. The bundled source generator then emits the test-framework binding
+/// (for MSTest: <c>[TestClass]</c> unless the class has it, the <c>TestContext</c> property,
+/// and the <c>[TestInitialize]</c>/<c>[TestCleanup]</c> hooks) onto each non-abstract class with
+/// test methods, calling the lifecycle methods below in the correct base-first order.
 /// </para>
 /// <para>
 /// Derived classes override <see cref="InitializeCoreAsync"/> / <see cref="CleanupCoreAsync"/>
@@ -37,48 +36,68 @@ public abstract class UITest : IAsyncDisposable
     private readonly HashSet<AppInstance> _dedicatedServers = new();
     private readonly Dictionary<AppInstance, ServerLogs?> _serverLogs = new();
     private UITestCase? _testCase;
+    private TestArtifacts? _artifacts;
+    private int _initializeStarted;
+    private int _cleanupStarted;
 
     /// <summary>
-    /// Gets the test method that is running and its arguments. The test framework binding sets it before
-    /// <see cref="InitializeCoreAsync"/> runs, so base classes can set up a test from its attributes and arguments.
+    /// Gets the test method that is running and its arguments, from the test framework, so base classes can set up a
+    /// test from its attributes and arguments.
     /// </summary>
-    protected UITestCase TestCase => _testCase ?? throw new InvalidOperationException(
-        $"The running test isn't known yet. It's available from {nameof(InitializeCoreAsync)} on, in classes annotated with {nameof(UITestAttribute)}.");
+    protected UITestCase TestCase => _testCase ??= new(Binding.TestMethod, Binding.TestArguments);
 
-    /// <summary>
-    /// Records the running test for <see cref="TestCase"/>. The test framework binding that
-    /// <see cref="UITestAttribute"/> generates calls it; tests don't need to.
-    /// </summary>
-    /// <param name="testMethodName">The name of the test method.</param>
-    /// <param name="arguments">The arguments of a data-driven test, or <see langword="null"/>.</param>
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    protected void SetTestCase(string testMethodName, object?[]? arguments)
-    {
-        ArgumentNullException.ThrowIfNull(testMethodName);
-        _testCase = UITestCase.Resolve(GetType(), testMethodName, arguments);
-    }
+    // The test framework binding that the source generator emits into the test class.
+    internal ITestFrameworkBinding Binding => this as ITestFrameworkBinding ?? throw new InvalidOperationException(
+        $"{GetType().FullName} isn't bound to a test framework. The source generator binds the non-abstract classes that " +
+        "derive from UITest and have test methods; make the class partial, and check the build's warnings.");
 
-    /// <summary>
-    /// Records whether the test method passed, before <see cref="CleanupCoreAsync"/> runs. The test framework binding
-    /// that <see cref="UITestAttribute"/> generates calls it; tests don't need to.
-    /// </summary>
-    /// <param name="passed"><see langword="true"/> if the test method passed.</param>
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    protected void SetTestMethodOutcome(bool passed) => TestMethodPassed = passed;
-
-    internal UITestCase? CurrentTestCase => _testCase;
+    internal UITestCase? CurrentTestCase => this is ITestFrameworkBinding ? TestCase : null;
 
     // Identifies the test's requests to the apps, so that they attribute what they log for them to the test.
     internal string TestSessionId { get; } = Guid.NewGuid().ToString("N");
 
     // Whether the test method passed, as far as known. Cleanup checks that would fail a passing test only report when
     // the test method has already failed, so they don't hide the original failure.
-    internal bool TestMethodPassed { get; private set; } = true;
+    internal bool TestMethodPassed
+        => this is not ITestFrameworkBinding binding || binding.Outcome is TestOutcome.Passed or TestOutcome.NotCompleted;
 
-    internal ITestArtifactManager ArtifactManager
-        => this as ITestArtifactManager
-            ?? throw new InvalidOperationException(
-                $"{GetType().FullName} must be annotated with UITestAttribute.");
+    // Whether the cleanup checks failed the test, so that its artifacts are kept.
+    internal bool CleanupFailed { get; private set; }
+
+    internal CancellationToken TestCancellation
+        => this is ITestFrameworkBinding binding ? binding.TestCancellation : CancellationToken.None;
+
+    internal TextWriter Output => this is ITestFrameworkBinding binding ? binding.Output : Console.Out;
+
+    internal ITestArtifactManager ArtifactManager => _artifacts ??= new(this);
+
+    // Initializes the test once, for the test framework binding.
+    internal async Task RunInitializeAsync()
+    {
+        if (Interlocked.Exchange(ref _initializeStarted, 1) == 0)
+        {
+            await InitializeCoreAsync().ConfigureAwait(false);
+        }
+    }
+
+    // Checks and cleans up the test once, if its initialization started, for the test framework binding.
+    internal async Task RunCleanupAsync()
+    {
+        if (Volatile.Read(ref _initializeStarted) == 0 || Interlocked.Exchange(ref _cleanupStarted, 1) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await CleanupCoreAsync().ConfigureAwait(false);
+        }
+        catch
+        {
+            CleanupFailed = true;
+            throw;
+        }
+    }
 
     internal T RegisterForDisposal<T>(T disposable) where T : IAsyncDisposable
     {
@@ -102,7 +121,10 @@ public abstract class UITest : IAsyncDisposable
     /// </remarks>
     /// <typeparam name="TApp">Any public type from the app's assembly.</typeparam>
     /// <param name="options">The options to start the app with, or <see langword="null"/> for the defaults.</param>
-    /// <param name="cancellationToken">Stops waiting for the app. Another test that waits for the same instance still gets it.</param>
+    /// <param name="cancellationToken">
+    /// Stops waiting for the app, as the test framework's cancellation of the test also does. Another test that waits for
+    /// the same instance still gets it.
+    /// </param>
     /// <returns>The running app.</returns>
     protected Task<AppInstance> StartAppAsync<TApp>(AppStartOptions? options = null, CancellationToken cancellationToken = default)
         => StartAppCoreAsync<TApp>(options is null ? null : target => target.Override(options), cancellationToken);
@@ -116,7 +138,10 @@ public abstract class UITest : IAsyncDisposable
     /// </remarks>
     /// <typeparam name="TApp">Any public type from the app's assembly.</typeparam>
     /// <param name="configure">Sets the options to start the app with.</param>
-    /// <param name="cancellationToken">Stops waiting for the app. Another test that waits for the same instance still gets it.</param>
+    /// <param name="cancellationToken">
+    /// Stops waiting for the app, as the test framework's cancellation of the test also does. Another test that waits for
+    /// the same instance still gets it.
+    /// </param>
     /// <returns>The running app.</returns>
     protected Task<AppInstance> StartAppAsync<TApp>(Action<AppStartOptions> configure, CancellationToken cancellationToken = default)
     {
@@ -126,6 +151,12 @@ public abstract class UITest : IAsyncDisposable
 
     private async Task<AppInstance> StartAppCoreAsync<TApp>(Action<AppStartOptions>? configure, CancellationToken cancellationToken)
     {
+        var testCancellation = TestCancellation;
+        using var linkedCancellation = cancellationToken.CanBeCanceled && testCancellation.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, testCancellation)
+            : null;
+        cancellationToken = linkedCancellation?.Token ?? (cancellationToken.CanBeCanceled ? cancellationToken : testCancellation);
+
         var factory = await AppFactories.GetAsync(GetType().Assembly).WaitAsync(cancellationToken).ConfigureAwait(false);
 
         var appName = typeof(TApp).Assembly.GetName().Name
@@ -296,7 +327,7 @@ public abstract class UITest : IAsyncDisposable
     {
         var reports = new List<string>();
         await CollectUnexpectedErrorsAsync(reports).ConfigureAwait(false);
-        await UnexpectedErrors.ReportAsync(reports, TestMethodPassed, Console.Out).ConfigureAwait(false);
+        await UnexpectedErrors.ReportAsync(reports, TestMethodPassed, Output).ConfigureAwait(false);
     }
 
     // Adds the errors that the test doesn't expect to the reports. Base classes add their own sources.

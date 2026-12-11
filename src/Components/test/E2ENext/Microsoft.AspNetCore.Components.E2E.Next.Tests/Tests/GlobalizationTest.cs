@@ -13,7 +13,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // Binding numbers and dates in the culture of the app's .NET code, with the renderer of the run's configuration. Text
 // fields use the culture's formats, and number and date fields use the browser's culture-invariant formats.
-[UITest]
+[TestClass]
 [RequiresInteractivity]
 [ScenarioCulture(FromParameter = "culture")]
 public partial class GlobalizationTest : ScenarioTest

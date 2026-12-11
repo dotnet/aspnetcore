@@ -8,7 +8,6 @@ using TestApp.Components;
 
 namespace TestApp.E2E.Tests.Tests;
 
-[UITest]
 public partial class HomePageTests : BrowserTest
 {
     private AppInstance _server = null!;

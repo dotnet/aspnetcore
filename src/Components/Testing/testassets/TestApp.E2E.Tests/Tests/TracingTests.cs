@@ -1,8 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Reflection;
 using Microsoft.AspNetCore.Components.Testing;
-using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
@@ -10,7 +10,7 @@ using TestApp.Components;
 namespace TestApp.E2E.Tests.Tests;
 
 // Validates the tracing infrastructure.
-[UITest]
+[TestClass]
 public partial class TracingTests : BrowserTest
 {
     private AppInstance _server = null!;
@@ -82,8 +82,7 @@ public partial class TracingTests : BrowserTest
     {
         var context = await NewAppContextAsync(_server);
 
-        var testName = TestContext.TestName ?? "unknown";
-        var expectedDir = TestArtifactDirectory.GetPath(testName);
+        var expectedDir = GetArtifactDirectory();
 
         Assert.IsTrue(Directory.Exists(expectedDir),
             $"Expected artifact directory to exist at: {expectedDir}");
@@ -98,9 +97,7 @@ public partial class TracingTests : BrowserTest
     {
         const string stdoutMarker = "Intentional startup failure stdout";
         const string stderrMarker = "Intentional startup failure stderr";
-        var artifactRoot = Path.Combine(
-            TestArtifactDirectory.GetPath(TestContext.TestName ?? "unknown"),
-            "server-output");
+        var artifactRoot = Path.Combine(GetArtifactDirectory(), "server-output");
         var existingFiles = Directory.Exists(artifactRoot)
             ? Directory.GetFiles(artifactRoot, "*", SearchOption.AllDirectories).ToHashSet()
             : [];
@@ -121,5 +118,17 @@ public partial class TracingTests : BrowserTest
         Assert.IsTrue(newFiles.Any(path =>
             path.EndsWith(".stderr.log", StringComparison.Ordinal) &&
             File.ReadAllText(path).Contains(stderrMarker, StringComparison.Ordinal)));
+    }
+
+    // The test's artifact directory: under E2E_ARTIFACTS_DIR, or else the build's E2EArtifactsPath, by test method name.
+    private string GetArtifactDirectory()
+    {
+        var root = Environment.GetEnvironmentVariable("E2E_ARTIFACTS_DIR") is { Length: > 0 } directory
+            ? directory
+            : Path.Combine(
+                AppContext.BaseDirectory,
+                typeof(TracingTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+                    .Single(metadata => metadata.Key == "Microsoft.AspNetCore.Components.Testing.ArtifactsPath").Value!);
+        return Path.Combine(root, TestContext.TestName!);
     }
 }

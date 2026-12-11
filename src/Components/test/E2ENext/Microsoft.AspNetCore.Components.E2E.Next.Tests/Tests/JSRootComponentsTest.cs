@@ -9,7 +9,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
-[UITest]
+[TestClass]
 [RequiresInteractivity]
 // With Auto, the Blazor Web App registers the JavaScript components on the server only when a test asks for it.
 [AppConfiguration(ScenarioJSComponentConfigurationExtensions.RegisterOnServerConfigurationKey, "true")]

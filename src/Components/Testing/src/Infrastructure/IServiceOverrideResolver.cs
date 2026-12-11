@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.ComponentModel;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
@@ -26,7 +27,8 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// to reflection for any unresolved overrides.
 /// </para>
 /// </remarks>
-public interface IE2EServiceOverrideResolver
+[EditorBrowsable(EditorBrowsableState.Never)]
+public interface IServiceOverrideResolver
 {
     /// <summary>
     /// Attempts to resolve a service override method by its assembly-qualified

@@ -8,7 +8,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
-[UITest]
+[TestClass]
 [RequiresInteractivity]
 // The exception is unhandled on purpose. When the page runs on the server, it also ends the circuit, which the app logs.
 [AllowErrors(ExceptionMessage)]

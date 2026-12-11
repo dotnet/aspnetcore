@@ -8,7 +8,7 @@ using TestApp.Components;
 
 namespace TestApp.E2E.Tests.Tests;
 
-[UITest]
+[TestClass]
 public partial class ProxyTests : BrowserTest
 {
     // The URLs that the app generates, such as redirections, must be on the origin that the browser uses.

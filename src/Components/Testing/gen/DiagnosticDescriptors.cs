@@ -39,12 +39,12 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
-    internal static readonly DiagnosticDescriptor TestClassNotAnnotated = new(
+    internal static readonly DiagnosticDescriptor TestClassNotPartial = new(
         "E2E005",
-        "Test class isn't annotated with [UITest]",
-        "'{0}' has test methods, but without [UITest] they don't run with the test infrastructure. Annotate the class with [UITest] and make it partial, or make it abstract.",
+        "Test class isn't partial",
+        "'{0}' has test methods, so the test infrastructure generates its test framework binding into it, which needs '{1}' to be partial. Make '{1}' partial, or make '{0}' abstract.",
         "Microsoft.AspNetCore.Components.Testing",
-        DiagnosticSeverity.Warning,
+        DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
     internal static readonly DiagnosticDescriptor AppOptionWithoutApp = new(
@@ -83,6 +83,14 @@ internal static class DiagnosticDescriptors
         "E2E010",
         "Test option takes its value from a parameter of the wrong type",
         "[{0}] needs a {1} value, but parameter '{2}' of test method '{3}' is a {4}",
+        "Microsoft.AspNetCore.Components.Testing",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor GenericTestClass = new(
+        "E2E011",
+        "Test class is generic",
+        "'{0}' has test methods, but the test framework can't create a generic class to run them. Make '{0}' abstract, and derive non-generic test classes from it.",
         "Microsoft.AspNetCore.Components.Testing",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);

@@ -9,7 +9,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // The cases matter most for trimmed WebAssembly apps, but they run wherever the page renders, including statically on the
 // server.
-[UITest]
+[TestClass]
 public partial class JsonSerializationTest : ScenarioTest
 {
     [TestMethod]

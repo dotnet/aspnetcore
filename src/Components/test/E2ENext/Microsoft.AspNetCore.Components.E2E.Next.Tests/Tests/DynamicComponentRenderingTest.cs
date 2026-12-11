@@ -8,7 +8,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
-[UITest]
+[TestClass]
 [RequiresInteractivity]
 public partial class DynamicComponentRenderingTest : ScenarioTest
 {

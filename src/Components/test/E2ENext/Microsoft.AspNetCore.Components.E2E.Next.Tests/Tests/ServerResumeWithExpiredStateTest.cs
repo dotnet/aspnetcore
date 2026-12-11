@@ -13,7 +13,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// Persisted circuit state expires right away, including the state that the client holds after a pause, so resuming
 /// fails and the page reloads.
 /// </summary>
-[UITest]
+[TestClass]
 [RequiresCircuit]
 // The resume steps wait for the end of the pause and for the circuit's eviction through the server log (see
 // CircuitResumeExtensions).

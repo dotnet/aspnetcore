@@ -12,7 +12,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // Streaming rendering of static pages. The test holds each step of the pages' server code with a server lock, so it
 // observes each state of a streaming response at the time it chooses.
-[UITest]
+[TestClass]
 [RequiresStaticRendering]
 public partial class StreamingRenderingTest : ScenarioTest
 {

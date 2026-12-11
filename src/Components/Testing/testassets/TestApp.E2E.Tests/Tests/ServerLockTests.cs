@@ -14,7 +14,7 @@ namespace TestApp.E2E.Tests.Tests;
 
 // Locks that a test holds on the app's code: the weather service waits for the test to release its lock, in requests
 // and in circuits.
-[UITest]
+[TestClass]
 public partial class ServerLockTests : PageTest<App>
 {
     protected override Task ConfigureAppAsync(TestOptions options)

@@ -10,7 +10,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // Only the server hides the details of .NET exceptions from the browser, unless CircuitOptions.DetailedErrors is on. The
 // hosts run in Development, which turns it on, so the test turns it off.
-[UITest]
+[TestClass]
 [RequiresCircuit]
 [AppConfiguration("DetailedErrors", "false")]
 public partial class ServerInteropTestDefaultExceptionsBehavior : ScenarioTest

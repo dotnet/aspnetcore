@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
 using Microsoft.AspNetCore.Hosting;
@@ -29,7 +30,8 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// source generator into the consuming test assembly.
 /// </para>
 /// </remarks>
-public class TestReadinessHostingStartup : IHostingStartup
+[EditorBrowsable(EditorBrowsableState.Never)]
+public sealed class TestReadinessHostingStartup : IHostingStartup
 {
     /// <inheritdoc />
     public void Configure(IWebHostBuilder builder)
@@ -140,7 +142,7 @@ public class TestReadinessHostingStartup : IHostingStartup
                 return null;
             }
 
-            var resolver = (IE2EServiceOverrideResolver)Activator.CreateInstance(resolverType)!;
+            var resolver = (IServiceOverrideResolver)Activator.CreateInstance(resolverType)!;
             return resolver.TryResolve(overrideTypeName, overrideMethodName);
         }
         catch

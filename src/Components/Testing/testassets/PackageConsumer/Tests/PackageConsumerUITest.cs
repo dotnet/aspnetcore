@@ -6,7 +6,6 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace PackageConsumer.Tests;
 
-[UITest]
 public partial class PackageConsumerUITest : UITest
 {
     [TestMethod]

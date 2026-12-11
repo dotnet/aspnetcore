@@ -140,8 +140,13 @@ public abstract class ContextTest<TApp> : ContextTest
     /// to choose the app at run time.
     /// </summary>
     /// <param name="options">The options to start the app with.</param>
+    /// <param name="cancellationToken">
+    /// Stops waiting for the app, as the test framework's cancellation of the test also does. The class passes the test's
+    /// cancellation.
+    /// </param>
     /// <returns>The running app.</returns>
-    protected virtual Task<AppInstance> StartAppAsync(AppStartOptions options) => StartAppAsync<TApp>(options);
+    protected virtual Task<AppInstance> StartAppAsync(AppStartOptions options, CancellationToken cancellationToken = default)
+        => StartAppAsync<TApp>(options, cancellationToken);
 
     /// <summary>
     /// Creates another browser context like <see cref="ContextTest.Context"/>, for example for a second user. The test
@@ -160,7 +165,7 @@ public abstract class ContextTest<TApp> : ContextTest
     {
         _options = TestOptions.Resolve(GetType(), TestCase);
         await ConfigureAppAsync(_options).ConfigureAwait(false);
-        _app = await StartAppAsync(_options.App).ConfigureAwait(false);
+        _app = await StartAppAsync(_options.App, TestCancellation).ConfigureAwait(false);
         return await NewAppContextAsync().ConfigureAwait(false);
     }
 

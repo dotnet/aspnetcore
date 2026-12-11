@@ -95,7 +95,7 @@ public abstract partial class ScenarioTest : PageTest<BlazorE2E.WebApp.AppRender
     /// instance that already runs with them. Call it with new options to start another instance, for example as another
     /// origin.
     /// </summary>
-    protected override Task<AppInstance> StartAppAsync(AppStartOptions options)
+    protected override Task<AppInstance> StartAppAsync(AppStartOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (options.Configuration.Keys.FirstOrDefault(key => key.StartsWith(RunConfigurationPrefix, StringComparison.OrdinalIgnoreCase)) is { } reservedKey)
@@ -116,11 +116,11 @@ public abstract partial class ScenarioTest : PageTest<BlazorE2E.WebApp.AppRender
                 options.Configuration[BlazorE2E.WebApp.AppRenderMode.RenderModeKey] = configuration.RenderMode.ToString();
                 options.Configuration[BlazorE2E.WebApp.AppRenderMode.InteractivityKey] = configuration.Interactivity.ToString();
                 options.Configuration[BlazorE2E.WebApp.AppRenderMode.PrerenderKey] = configuration.Prerender ? "true" : "false";
-                return StartAppAsync<BlazorE2E.WebApp.AppRenderMode>(options);
+                return StartAppAsync<BlazorE2E.WebApp.AppRenderMode>(options, cancellationToken);
             case HostingModel.StandaloneWebAssembly:
-                return StartAppAsync<BlazorE2E.StandaloneHost.Program>(options);
+                return StartAppAsync<BlazorE2E.StandaloneHost.Program>(options, cancellationToken);
             case HostingModel.WebView:
-                return StartAppAsync<BlazorE2E.WebViewHost.Program>(options);
+                return StartAppAsync<BlazorE2E.WebViewHost.Program>(options, cancellationToken);
             default:
                 throw new InvalidOperationException($"Unsupported hosting model '{configuration.HostingModel}'.");
         }

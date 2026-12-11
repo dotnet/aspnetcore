@@ -8,7 +8,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace AIApp.E2E.Tests.Tests;
 
-[UITest]
+[TestClass]
 public partial class FunctionApprovalTests : BrowserTest
 {
     [TestMethod]

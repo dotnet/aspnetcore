@@ -7,7 +7,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
-[UITest]
+[TestClass]
 public partial class JsInitializersTest : ScenarioTest
 {
     // The scenarios have three initializers besides their main one: classic (beforeStart, afterStarted), classic and

@@ -13,7 +13,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // Reconnection of a page's circuit after its connection closes, with Server components that enhanced navigations add,
 // update and remove on a statically rendered page. The test holds the reconnection, so it observes the page while it's
 // disconnected, and then lets it reconnect.
-[UITest]
+[TestClass]
 [RequiresMixedRenderModes]
 public partial class CircuitReconnectionTest : ScenarioTest
 {

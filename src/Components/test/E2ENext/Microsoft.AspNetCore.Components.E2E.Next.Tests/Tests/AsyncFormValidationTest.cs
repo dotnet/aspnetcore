@@ -14,7 +14,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // component's own TaskCompletionSource gates (AsyncValidationComponent), or the scoped AsyncValidationGate service
 // (the DataAnnotations components). The DataAnnotations components also show which path validates their model, which
 // the tests check; the Selenium tests couldn't tell the two paths apart.
-[UITest]
+[TestClass]
 [RequiresInteractivity]
 public partial class AsyncFormValidationTest : ScenarioTest
 {

@@ -120,7 +120,7 @@ public class StartupHookGeneratorTests
         var source = resolver.GetText(TestContext.Current.CancellationToken).ToString();
 
         Assert.Contains("class ServiceOverrideResolver", source);
-        Assert.Contains("IE2EServiceOverrideResolver", source);
+        Assert.Contains("IServiceOverrideResolver", source);
         Assert.Contains("return null;", source);
         // No switch cases
         Assert.DoesNotContain("return methodName switch", source);
@@ -514,7 +514,7 @@ public class StartupHookGeneratorTests
             }
             namespace Microsoft.AspNetCore.Components.Testing.Infrastructure
             {
-                public interface IE2EServiceOverrideResolver
+                public interface IServiceOverrideResolver
                 {
                     System.Action<Microsoft.Extensions.DependencyInjection.IServiceCollection> TryResolve(
                         string assemblyQualifiedTypeName, string methodName);
@@ -554,6 +554,20 @@ public class StartupHookGeneratorTests
             {
                 public class TestMethodAttribute : System.Attribute { }
                 public class DataTestMethodAttribute : TestMethodAttribute { }
+                public class TestClassAttribute : System.Attribute { }
+                public class TestInitializeAttribute : System.Attribute { }
+                public class TestCleanupAttribute : System.Attribute { }
+                public enum UnitTestOutcome { Failed, Inconclusive, Passed, InProgress, Error, Timeout, Aborted, Unknown, NotRunnable, NotFound, Ignored }
+                public abstract class TestContext
+                {
+                    public virtual string TestName { get; }
+                    public virtual object[] TestData { get; set; }
+                    public virtual UnitTestOutcome CurrentTestOutcome { get; }
+                    public virtual System.Threading.CancellationToken CancellationToken { get; }
+                    public abstract void AddResultFile(string fileName);
+                    public abstract void WriteLine(string message);
+                    public abstract void WriteLine(string format, params object[] args);
+                }
             }
             """;
 

@@ -11,7 +11,7 @@ namespace DojoClient.E2E.Tests.Tests;
 
 // The browser reaches AGUIDojoApi through DojoClient's real AGUIChatClient. Only the API model
 // is recorded, so tool declaration, streamed SSE events, invocation, and continuation stay real.
-[UITest]
+[TestClass]
 public partial class ToolBasedGenerativeUIScenarioTests : BrowserTest
 {
     private const string HaikuPrompt = "Write me a haiku about nature";

@@ -10,7 +10,7 @@ namespace TestApp.E2E.Tests.Tests;
 
 // The test base classes record the console of the contexts that they create, and fail the test at the end if the
 // console logged an error that the test doesn't expect. Tests here that log errors pass only because they expect them.
-[UITest]
+[TestClass]
 public partial class BrowserConsoleTests : BrowserTest
 {
     private AppInstance _server = null!;

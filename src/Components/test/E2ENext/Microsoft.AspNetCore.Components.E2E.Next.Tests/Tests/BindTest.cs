@@ -17,7 +17,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // assume, so that the values they type mean the same on every machine. Text fields commit their value on change: the
 // tests change a value with ChangeValueAsync, which fills the field and takes the focus away from it, as the Selenium
 // tests typed a value and a tab.
-[UITest]
+[TestClass]
 [RequiresInteractivity]
 [ScenarioCulture(AppCulture)]
 public partial class BindTest : ScenarioTest

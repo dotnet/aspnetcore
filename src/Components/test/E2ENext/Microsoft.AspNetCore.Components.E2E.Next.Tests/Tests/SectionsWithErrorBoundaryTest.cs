@@ -8,7 +8,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
-[UITest]
+[TestClass]
 [RequiresInteractivity]
 // The section content throws on purpose, and error boundaries log the exceptions that they catch: to the browser console,
 // or with WebView, to the app's log.

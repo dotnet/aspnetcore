@@ -14,7 +14,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// the server persisted. The counter's persisted state survives; the non-persisted counter skips the last snapshot.
 /// The Selenium suite had a subclass for each reconnection UI and one with HybridCache; the UI is a data row here.
 /// </summary>
-[UITest]
+[TestClass]
 [RequiresCircuit]
 // The resume steps wait for the end of the pause and for the circuit's eviction through the server log (see
 // CircuitResumeExtensions).

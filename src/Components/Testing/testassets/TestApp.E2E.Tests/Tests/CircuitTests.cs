@@ -10,7 +10,7 @@ using TestApp.Components;
 namespace TestApp.E2E.Tests.Tests;
 
 // The circuit of a page that the test disconnects, and the reconnection UI that Blazor shows meanwhile.
-[UITest]
+[TestClass]
 public partial class CircuitTests : PageTest<App>
 {
     private const string CircuitHostCategory = "Microsoft.AspNetCore.Components.Server.Circuits.CircuitHost";

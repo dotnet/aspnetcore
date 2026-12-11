@@ -11,7 +11,7 @@ namespace TestApp.E2E.Tests.Tests;
 
 // The test base classes start a server log for each app that a test starts. The test fails if the app logs an error for
 // the test's requests that the test doesn't expect, so tests here that log errors pass only because they expect them.
-[UITest]
+[TestClass]
 public partial class ServerLogTests : BrowserTest
 {
     private AppInstance _server = null!;

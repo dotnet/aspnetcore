@@ -12,7 +12,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // Redirections from server-side code during static rendering, with and without streaming and enhanced navigation.
 // Each case runs with NavigationManager throwing NavigationException to stop rendering (the default) and without.
-[UITest]
+[TestClass]
 [RequiresStaticRendering]
 [AppContextSwitch(FrameworkSwitches.DisableThrowNavigationException, FromParameter = "disableThrowNavigationException")]
 public partial class RedirectionTest : ScenarioTest

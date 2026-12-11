@@ -232,7 +232,7 @@ internal class StartupHookGenerator : IIncrementalGenerator
         sb.AppendLine();
         sb.AppendLine("namespace Microsoft.AspNetCore.Components.Testing.Generated;");
         sb.AppendLine();
-        sb.AppendLine("internal sealed class ServiceOverrideResolver : global::Microsoft.AspNetCore.Components.Testing.Infrastructure.IE2EServiceOverrideResolver");
+        sb.AppendLine("internal sealed class ServiceOverrideResolver : global::Microsoft.AspNetCore.Components.Testing.Infrastructure.IServiceOverrideResolver");
         sb.AppendLine("{");
         sb.AppendLine("    public global::System.Action<global::Microsoft.Extensions.DependencyInjection.IServiceCollection>? TryResolve(");
         sb.AppendLine("        string assemblyQualifiedTypeName, string methodName)");

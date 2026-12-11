@@ -12,7 +12,7 @@ public class TracingSessionTests : IDisposable
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "TracingSessionTests", Guid.NewGuid().ToString("N"));
     private readonly Mock<ITracing> _tracing = new();
     private readonly Mock<IBrowserContext> _context = new();
-    private readonly Mock<ITestArtifactManager> _artifactManager = new();
+    private readonly FakeArtifactManager _artifactManager = new();
 
     public TracingSessionTests()
     {
@@ -50,9 +50,9 @@ public class TracingSessionTests : IDisposable
     public async Task KeepsTheTraceAccordingToTheModeAndOutcome(string traceSetting, bool testFailed, bool expectKept)
     {
         var mode = TracingSession.ParseTraceMode(traceSetting);
-        _artifactManager.Setup(manager => manager.ShouldSaveArtifacts()).Returns(testFailed);
+        _artifactManager.ShouldSave = testFailed;
 
-        await using (await TracingSession.StartAsync(_context.Object, _directory, recordVideo: false, _artifactManager.Object, mode))
+        await using (await TracingSession.StartAsync(_context.Object, _directory, recordVideo: false, _artifactManager, mode))
         {
             _tracing.Verify(tracing => tracing.StartAsync(It.IsAny<TracingStartOptions>()), Times.Once());
         }
@@ -61,12 +61,12 @@ public class TracingSessionTests : IDisposable
         if (expectKept)
         {
             _tracing.Verify(tracing => tracing.StopAsync(It.Is<TracingStopOptions>(options => options != null && options.Path == tracePath)), Times.Once());
-            _artifactManager.Verify(manager => manager.AddArtifacts(new[] { tracePath }), Times.Once());
+            Assert.Equal([tracePath], Assert.Single(_artifactManager.Added));
         }
         else
         {
             _tracing.Verify(tracing => tracing.StopAsync(It.Is<TracingStopOptions>(options => options == null || options.Path == null)), Times.Once());
-            _artifactManager.Verify(manager => manager.AddArtifacts(It.IsAny<IReadOnlyList<string>>()), Times.Never());
+            Assert.Empty(_artifactManager.Added);
         }
     }
 
@@ -75,16 +75,29 @@ public class TracingSessionTests : IDisposable
     [InlineData(true)]
     public async Task Off_DoesNotTrace(bool testFailed)
     {
-        _artifactManager.Setup(manager => manager.ShouldSaveArtifacts()).Returns(testFailed);
+        _artifactManager.ShouldSave = testFailed;
 
-        await using (await TracingSession.StartAsync(_context.Object, _directory, recordVideo: false, _artifactManager.Object, TraceMode.Off))
+        await using (await TracingSession.StartAsync(_context.Object, _directory, recordVideo: false, _artifactManager, TraceMode.Off))
         {
         }
 
         _tracing.Verify(tracing => tracing.StartAsync(It.IsAny<TracingStartOptions>()), Times.Never());
         _tracing.Verify(tracing => tracing.StopAsync(It.IsAny<TracingStopOptions>()), Times.Never());
-        _artifactManager.Verify(manager => manager.AddArtifacts(It.IsAny<IReadOnlyList<string>>()), Times.Never());
+        Assert.Empty(_artifactManager.Added);
         Assert.False(Directory.Exists(_directory));
+    }
+
+    private sealed class FakeArtifactManager : ITestArtifactManager
+    {
+        public bool ShouldSave { get; set; }
+
+        public List<IReadOnlyList<string>> Added { get; } = [];
+
+        public bool ShouldSaveArtifacts() => ShouldSave;
+
+        public string CreateArtifactDirectory(string category) => throw new NotSupportedException();
+
+        public void AddArtifacts(IReadOnlyList<string> paths) => Added.Add(paths);
     }
 
     public void Dispose()

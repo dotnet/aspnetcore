@@ -8,7 +8,7 @@ using PlatformTestApp.Components;
 
 namespace PlatformTestApp.E2E.Tests.Tests;
 
-[UITest]
+[TestClass]
 public partial class StorageTests : BrowserTest
 {
     private static readonly string[] StoragePaths = ["/storage-server", "/storage-wasm"];

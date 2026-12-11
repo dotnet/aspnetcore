@@ -6,7 +6,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace TestApp.E2E.Tests.Tests;
 
-[UITest]
+[TestClass]
 public partial class LifecycleTests : UITest
 {
     private bool _initialized;

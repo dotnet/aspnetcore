@@ -11,7 +11,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // Each action waits until Blazor has handled the events that it dispatched, so the log then shows everything that the
 // action caused, including a check that an event had no effect, and a toggle's flags are on the page.
-[UITest]
+[TestClass]
 [RequiresInteractivity]
 public partial class EventBubblingTest : ScenarioTest
 {

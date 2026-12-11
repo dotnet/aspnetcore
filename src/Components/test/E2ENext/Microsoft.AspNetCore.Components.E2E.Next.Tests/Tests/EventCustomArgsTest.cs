@@ -13,7 +13,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // Each test loads the page, so it starts with no custom event registrations. Each action waits until Blazor has handled
 // the events that it dispatched, so a registration or a flag is in place for the next action, and the log then shows
 // everything that the action caused.
-[UITest]
+[TestClass]
 [RequiresInteractivity]
 public partial class EventCustomArgsTest : ScenarioTest
 {

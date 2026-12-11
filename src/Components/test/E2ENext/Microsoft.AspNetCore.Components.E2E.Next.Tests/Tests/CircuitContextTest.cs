@@ -12,7 +12,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// Component methods run in the context of the circuit's inbound activity (see
 /// <c>CircuitHandler.CreateInboundActivityHandler</c>), whether the component renders when the page loads or later.
 /// </summary>
-[UITest]
+[TestClass]
 [RequiresCircuit]
 public partial class CircuitContextTest : ScenarioTest
 {

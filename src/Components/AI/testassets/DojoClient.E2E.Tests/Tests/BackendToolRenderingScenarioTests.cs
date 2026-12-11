@@ -11,7 +11,7 @@ namespace DojoClient.E2E.Tests.Tests;
 
 // The browser and DojoClient use the real AG-UI HTTP/SSE transport. Only the model inside
 // AGUIDojoApi is replaced so the server still executes get_weather through function invocation.
-[UITest]
+[TestClass]
 public partial class BackendToolRenderingScenarioTests : BrowserTest
 {
     private AppInstance _api = null!;

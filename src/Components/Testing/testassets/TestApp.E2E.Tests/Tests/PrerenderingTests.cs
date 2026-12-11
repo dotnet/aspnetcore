@@ -10,7 +10,7 @@ using TestApp.Components;
 namespace TestApp.E2E.Tests.Tests;
 
 // Verifying prerendered content by holding blazor.web.js via ResourceLock.
-[UITest]
+[TestClass]
 public partial class PrerenderingTests : BrowserTest
 {
     private AppInstance _server = null!;

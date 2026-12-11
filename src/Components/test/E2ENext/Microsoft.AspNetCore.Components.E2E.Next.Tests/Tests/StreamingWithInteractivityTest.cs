@@ -11,7 +11,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // Interactive components that an enhanced navigation adds to a statically rendered page that streams. Blazor activates
 // them only once the response ends, so that it activates the components of the final content. The test holds the end of
 // the response with a server lock.
-[UITest]
+[TestClass]
 [RequiresMixedRenderModes]
 public partial class StreamingWithInteractivityTest : ScenarioTest
 {

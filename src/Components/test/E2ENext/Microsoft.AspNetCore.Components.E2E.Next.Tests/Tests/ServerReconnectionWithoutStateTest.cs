@@ -13,7 +13,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// The server neither keeps disconnected circuits nor persists their state, so a circuit that loses its connection
 /// can't come back: the page reloads. A pause from the client still works, because the client holds the state.
 /// </summary>
-[UITest]
+[TestClass]
 [RequiresCircuit]
 // The resume steps wait for the end of the pause and for the circuit's eviction through the server log (see
 // CircuitResumeExtensions).

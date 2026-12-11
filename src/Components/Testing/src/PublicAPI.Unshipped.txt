@@ -1,4 +1,10 @@
 #nullable enable
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.IE2EServiceOverrideResolver
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.IE2EServiceOverrideResolver.TryResolve(string! assemblyQualifiedTypeName, string! methodName) -> System.Action<Microsoft.Extensions.DependencyInjection.IServiceCollection!>?
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestArtifactManager
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestArtifactManager.AddArtifacts(System.Collections.Generic.IReadOnlyList<string!>! paths) -> void
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestArtifactManager.CreateArtifactDirectory(string! category) -> string!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestArtifactManager.ShouldSaveArtifacts() -> bool
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.PlaywrightExtensions
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.RemoteLock
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.RemoteLock.DisposeAsync() -> System.Threading.Tasks.ValueTask
@@ -27,6 +33,7 @@
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions.ReadinessTimeoutMs.get -> int
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions.ReadinessTimeoutMs.set -> void
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions.ServerStartOptions() -> void
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestArtifactDirectory
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockClient
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockClient.Lock(string! name) -> Microsoft.AspNetCore.Components.Testing.Infrastructure.RemoteLock!
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockProvider
@@ -69,6 +76,7 @@
 *REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.PlaywrightExtensions.WaitForInteractiveAsync(this Microsoft.Playwright.IPage! page, string! selector) -> System.Threading.Tasks.Task!
 *REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.PlaywrightExtensions.WithServerRouting(this Microsoft.Playwright.BrowserNewContextOptions! options, Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance! server) -> Microsoft.Playwright.BrowserNewContextOptions!
 *REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.ResourceLock.CreateAsync(Microsoft.Playwright.IPage! page, System.Text.RegularExpressions.Regex! urlPattern) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.ResourceLock!>!
+*REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestArtifactDirectory.GetPath(string! testName) -> string!
 *REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockClient.CreateAsync(Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance! server, Microsoft.Playwright.IBrowserContext! context) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockClient!>!
 *REMOVED*static Microsoft.AspNetCore.Components.Testing.Playwright.PlaywrightTest.EnsurePlaywrightAsync() -> System.Threading.Tasks.Task<Microsoft.Playwright.IPlaywright!>!
 *REMOVED*static Microsoft.AspNetCore.Components.Testing.Playwright.PlaywrightTest.Expect(Microsoft.Playwright.IAPIResponse! response) -> Microsoft.Playwright.IAPIResponseAssertions!
@@ -187,6 +195,21 @@ Microsoft.AspNetCore.Components.Testing.ContextTest<TApp>.ServerLog.get -> Micro
 Microsoft.AspNetCore.Components.Testing.DedicatedAppAttribute
 Microsoft.AspNetCore.Components.Testing.DedicatedAppAttribute.DedicatedAppAttribute() -> void
 Microsoft.AspNetCore.Components.Testing.FormFieldExtensions
+Microsoft.AspNetCore.Components.Testing.Infrastructure.IServiceOverrideResolver
+Microsoft.AspNetCore.Components.Testing.Infrastructure.IServiceOverrideResolver.TryResolve(string! assemblyQualifiedTypeName, string! methodName) -> System.Action<Microsoft.Extensions.DependencyInjection.IServiceCollection!>?
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.AddResultFile(string! path) -> void
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.Outcome.get -> Microsoft.AspNetCore.Components.Testing.Infrastructure.TestOutcome
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.Output.get -> System.IO.TextWriter!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.TestArguments.get -> System.Collections.Generic.IReadOnlyList<object?>!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.TestCancellation.get -> System.Threading.CancellationToken
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.TestMethod.get -> System.Reflection.MethodInfo!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBinding
+Microsoft.AspNetCore.Components.Testing.Infrastructure.TestOutcome
+Microsoft.AspNetCore.Components.Testing.Infrastructure.TestOutcome.Failed = 2 -> Microsoft.AspNetCore.Components.Testing.Infrastructure.TestOutcome
+Microsoft.AspNetCore.Components.Testing.Infrastructure.TestOutcome.NotCompleted = 0 -> Microsoft.AspNetCore.Components.Testing.Infrastructure.TestOutcome
+Microsoft.AspNetCore.Components.Testing.Infrastructure.TestOutcome.Passed = 1 -> Microsoft.AspNetCore.Components.Testing.Infrastructure.TestOutcome
+Microsoft.AspNetCore.Components.Testing.Infrastructure.TestOutcome.Skipped = 3 -> Microsoft.AspNetCore.Components.Testing.Infrastructure.TestOutcome
 Microsoft.AspNetCore.Components.Testing.PageTest
 Microsoft.AspNetCore.Components.Testing.PageTest.Page.get -> Microsoft.Playwright.IPage!
 Microsoft.AspNetCore.Components.Testing.PageTest.PageTest() -> void
@@ -255,14 +278,10 @@ Microsoft.AspNetCore.Components.Testing.TestSessionContext.WaitForLockAsync(stri
 Microsoft.AspNetCore.Components.Testing.UITest
 Microsoft.AspNetCore.Components.Testing.UITest.GetServerLock(Microsoft.AspNetCore.Components.Testing.AppInstance! app, string! name) -> Microsoft.AspNetCore.Components.Testing.ServerLock!
 Microsoft.AspNetCore.Components.Testing.UITest.GetServerLog(Microsoft.AspNetCore.Components.Testing.AppInstance! app, Microsoft.AspNetCore.Components.Testing.ServerLogScope scope = Microsoft.AspNetCore.Components.Testing.ServerLogScope.Test) -> Microsoft.AspNetCore.Components.Testing.ServerLog!
-Microsoft.AspNetCore.Components.Testing.UITest.SetTestCase(string! testMethodName, object?[]? arguments) -> void
-Microsoft.AspNetCore.Components.Testing.UITest.SetTestMethodOutcome(bool passed) -> void
 Microsoft.AspNetCore.Components.Testing.UITest.StartAppAsync<TApp>(Microsoft.AspNetCore.Components.Testing.AppStartOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.AppInstance!>!
 Microsoft.AspNetCore.Components.Testing.UITest.StartAppAsync<TApp>(System.Action<Microsoft.AspNetCore.Components.Testing.AppStartOptions!>! configure, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.AppInstance!>!
 Microsoft.AspNetCore.Components.Testing.UITest.TestCase.get -> Microsoft.AspNetCore.Components.Testing.UITestCase!
 Microsoft.AspNetCore.Components.Testing.UITest.UITest() -> void
-Microsoft.AspNetCore.Components.Testing.UITestAttribute
-Microsoft.AspNetCore.Components.Testing.UITestAttribute.UITestAttribute() -> void
 Microsoft.AspNetCore.Components.Testing.UITestCase
 Microsoft.AspNetCore.Components.Testing.UITestCase.Arguments.get -> System.Collections.Generic.IReadOnlyList<object?>!
 Microsoft.AspNetCore.Components.Testing.UITestCase.GetArgument<T>(string! parameterName) -> T
@@ -306,6 +325,9 @@ static Microsoft.AspNetCore.Components.Testing.BlazorStartExtensions.ConfigureBl
 static Microsoft.AspNetCore.Components.Testing.BlazorStartExtensions.StartBlazorAsync(this Microsoft.Playwright.IPage! page) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.BrowserConsoleExtensions.GetBrowserConsole(this Microsoft.Playwright.IBrowserContext! context) -> Microsoft.AspNetCore.Components.Testing.BrowserConsole!
 static Microsoft.AspNetCore.Components.Testing.FormFieldExtensions.ChangeValueAsync(this Microsoft.Playwright.ILocator! field, string! value) -> System.Threading.Tasks.Task!
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBinding.CleanupAsync(Microsoft.AspNetCore.Components.Testing.UITest! test) -> System.Threading.Tasks.Task!
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBinding.FindTestMethod(System.Type! testClass, string! methodName, System.Collections.Generic.IReadOnlyList<object?>! arguments, System.Type! testMethodAttribute) -> System.Reflection.MethodInfo!
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBinding.InitializeAsync(Microsoft.AspNetCore.Components.Testing.UITest! test) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.PageVisibilityExtensions.SetVisibilityAsync(this Microsoft.Playwright.IPage! page, bool hidden) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.IAPIResponse! response, string! message) -> Microsoft.Playwright.IAPIResponseAssertions!
 static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.IAPIResponse! response) -> Microsoft.Playwright.IAPIResponseAssertions!
@@ -318,6 +340,6 @@ static Microsoft.AspNetCore.Components.Testing.WebAssemblyDownloadLock.CreateAsy
 virtual Microsoft.AspNetCore.Components.Testing.ContextTest.ConfigureContextAsync(Microsoft.Playwright.IBrowserContext! context) -> System.Threading.Tasks.Task!
 virtual Microsoft.AspNetCore.Components.Testing.ContextTest.ContextOptions() -> Microsoft.Playwright.BrowserNewContextOptions!
 virtual Microsoft.AspNetCore.Components.Testing.ContextTest<TApp>.ConfigureAppAsync(Microsoft.AspNetCore.Components.Testing.TestOptions! options) -> System.Threading.Tasks.Task!
-virtual Microsoft.AspNetCore.Components.Testing.ContextTest<TApp>.StartAppAsync(Microsoft.AspNetCore.Components.Testing.AppStartOptions! options) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.AppInstance!>!
+virtual Microsoft.AspNetCore.Components.Testing.ContextTest<TApp>.StartAppAsync(Microsoft.AspNetCore.Components.Testing.AppStartOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.AppInstance!>!
 virtual Microsoft.AspNetCore.Components.Testing.UITest.CleanupCoreAsync() -> System.Threading.Tasks.Task!
 virtual Microsoft.AspNetCore.Components.Testing.UITest.InitializeCoreAsync() -> System.Threading.Tasks.Task!

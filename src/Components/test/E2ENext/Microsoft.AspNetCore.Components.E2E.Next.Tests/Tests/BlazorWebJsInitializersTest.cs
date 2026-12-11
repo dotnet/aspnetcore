@@ -9,7 +9,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // The page renders statically and starts a Server component, a WebAssembly component, both, or neither, so the test needs
 // an app with both runtimes.
-[UITest]
+[TestClass]
 [RequiresMixedRenderModes]
 public partial class BlazorWebJsInitializersTest : ScenarioTest
 {

@@ -14,7 +14,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// paused UI, and resumes in a new circuit when the user asks. The scenario's buttons start the steps that must happen
 /// in one JavaScript turn, which the Selenium tests ran with injected scripts (and <c>DotNet.invokeMethodAsync</c>).
 /// </summary>
-[UITest]
+[TestClass]
 [RequiresCircuit]
 // The pause steps wait for the end of the pause in the page through the console, and on the server through the server log
 // (see CircuitResumeExtensions).

@@ -9,7 +9,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // The server prerenders HeadOutlet and the page, and then they become interactive. With per-page interactivity, the host
 // renders HeadOutlet statically, so only a prerendered page title reaches it.
-[UITest]
+[TestClass]
 [RequiresServerSideRendering]
 [RequiresGlobalInteractivity]
 public partial class HeadModificationPrerenderingTest : ScenarioTest

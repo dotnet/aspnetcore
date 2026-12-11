@@ -11,7 +11,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // Tests how the Auto render mode chooses between Server and WebAssembly, based on the browser's earlier visits and
 // on the other interactive components on the page.
-[UITest]
+[TestClass]
 [RequiresMixedRenderModes]
 public partial class AutoRenderModeTest : ScenarioTest
 {

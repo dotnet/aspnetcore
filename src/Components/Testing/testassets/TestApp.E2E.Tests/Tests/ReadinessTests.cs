@@ -11,7 +11,7 @@ namespace TestApp.E2E.Tests.Tests;
 
 // The pages are prerendered, so their buttons show before Blazor handles their clicks. The tests hold what an interactive
 // renderer needs, the circuit's connection or the WebAssembly runtime, to show that the waits don't finish too early.
-[UITest]
+[TestClass]
 public partial class ReadinessTests : BrowserTest
 {
     private static readonly TimeSpan NotReadyTimeout = TimeSpan.FromMilliseconds(500);

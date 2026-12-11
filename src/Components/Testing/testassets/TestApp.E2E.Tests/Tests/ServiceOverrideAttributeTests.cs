@@ -9,7 +9,7 @@ using TestApp.E2E.Tests.ServiceOverrides;
 namespace TestApp.E2E.Tests.Tests;
 
 // Tests of an app with two service overrides, one that a class attribute declares and one that ConfigureAppAsync adds.
-[UITest]
+[TestClass]
 [ServiceOverride(typeof(TestOverrides), nameof(TestOverrides.FakeWeather))]
 public partial class ServiceOverrideAttributeTests : PageTest<App>
 {

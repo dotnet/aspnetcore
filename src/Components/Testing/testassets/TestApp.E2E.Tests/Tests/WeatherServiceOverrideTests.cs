@@ -10,7 +10,7 @@ using TestApp.E2E.Tests.ServiceOverrides;
 namespace TestApp.E2E.Tests.Tests;
 
 // Tests that run against the app with the FakeWeather service override.
-[UITest]
+[TestClass]
 public partial class WeatherServiceOverrideTests : BrowserTest
 {
     private AppInstance _server = null!;

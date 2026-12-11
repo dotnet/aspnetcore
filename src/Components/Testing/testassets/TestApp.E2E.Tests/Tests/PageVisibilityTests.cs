@@ -7,7 +7,7 @@ using TestApp.Components;
 
 namespace TestApp.E2E.Tests.Tests;
 
-[UITest]
+[TestClass]
 public partial class PageVisibilityTests : PageTest<App>
 {
     [TestMethod]

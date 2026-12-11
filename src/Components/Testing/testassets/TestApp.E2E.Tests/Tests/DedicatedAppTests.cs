@@ -10,7 +10,7 @@ namespace TestApp.E2E.Tests.Tests;
 
 // What the app logs outside of requests, such as the unobserved task exceptions that the runtime reports when it finalizes
 // faulted tasks, belongs to a test only if the app is dedicated to it.
-[UITest]
+[TestClass]
 public partial class DedicatedAppTests : BrowserTest
 {
     [TestMethod]

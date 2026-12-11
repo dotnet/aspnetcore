@@ -9,7 +9,7 @@ using TestApp.Components;
 namespace TestApp.E2E.Tests.Tests;
 
 // Tests that validate E2E testing works across all Blazor render modes.
-[UITest]
+[TestClass]
 public partial class RenderModeTests : BrowserTest
 {
     private AppInstance _server = null!;

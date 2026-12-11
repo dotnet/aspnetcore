@@ -1,9 +1,11 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Generic;
+using System.Linq;
 using System.Text;
-using System.Threading;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Microsoft.AspNetCore.Components.Testing.Generators;
@@ -12,136 +14,275 @@ namespace Microsoft.AspNetCore.Components.Testing.Generators;
 /// Emits the MSTest binding for E2E UI tests into the consumer test assembly so the shipping
 /// library itself needs no test-framework dependency.
 /// </summary>
+/// <remarks>
+/// Every non-abstract partial class that derives from UITest and has test methods gets the binding, unless a base class
+/// has it, and [TestClass] unless it has the attribute. The analyzer reports the classes that it can't bind.
+/// </remarks>
 [Generator]
 internal sealed class UITestGenerator : IIncrementalGenerator
 {
-    private const string UITestAttributeMetadataName =
-        "Microsoft.AspNetCore.Components.Testing.UITestAttribute";
-
-    private const string TestContextMetadataName =
-        "Microsoft.VisualStudio.TestTools.UnitTesting.TestContext";
+    private const string MSTest = "global::Microsoft.VisualStudio.TestTools.UnitTesting.";
+    private const string Infrastructure = "global::Microsoft.AspNetCore.Components.Testing.Infrastructure.";
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        // True only when the consuming compilation references MSTest. All MSTest-specific
-        // output is gated on this so referencing the package from a non-test project is inert.
-        var hasMSTest = context.CompilationProvider.Select(
-            static (compilation, _) => compilation.GetTypeByMetadataName(TestContextMetadataName) is not null);
+        var model = context.CompilationProvider.Select(static (compilation, _) => UITestClassModel.Create(compilation));
 
-        var classes = context.SyntaxProvider.ForAttributeWithMetadataName(
-                UITestAttributeMetadataName,
-                predicate: static (node, _) => node is ClassDeclarationSyntax,
-                transform: static (ctx, _) => GetUITestClass(ctx))
-            .Where(static c => c is not null);
+        var targets = context.SyntaxProvider.CreateSyntaxProvider(
+                predicate: static (node, _) => node is ClassDeclarationSyntax { BaseList: not null } declaration &&
+                    declaration.Modifiers.Any(SyntaxKind.PartialKeyword),
+                transform: static (syntaxContext, cancellationToken) =>
+                    syntaxContext.SemanticModel.GetDeclaredSymbol(syntaxContext.Node, cancellationToken) as INamedTypeSymbol)
+            .Combine(model)
+            .Select(static (pair, _) => pair.Left is { } type && pair.Right is { } classModel ? GetTarget(type, classModel) : null)
+            .Where(static target => target is not null)
+            .Collect();
 
-        context.RegisterSourceOutput(classes.Combine(hasMSTest), static (spc, pair) =>
+        context.RegisterSourceOutput(targets, static (spc, targets) =>
         {
-            if (pair.Right && pair.Left is UITestClass target)
+            // A class with several partial declarations appears once per declaration.
+            foreach (var target in targets.Distinct())
             {
-                spc.AddSource($"{target.HintName}.g.cs", EmitClassBinding(target));
+                spc.AddSource($"{target!.HintName}.UITest.g.cs", Emit(target));
             }
         });
     }
 
-    private static UITestClass? GetUITestClass(GeneratorAttributeSyntaxContext context)
+    private static BindingTarget? GetTarget(INamedTypeSymbol type, UITestClassModel model)
     {
-        if (context.TargetSymbol is not INamedTypeSymbol type)
+        if (model.TestClassAttribute is null ||
+            model.TestContext is null ||
+            !model.IsTestClass(type) ||
+            UITestClassModel.IsGeneric(type) ||
+            UITestClassModel.GetNonPartialType(type) is not null)
         {
             return null;
         }
 
-        var ns = type.ContainingNamespace is { IsGlobalNamespace: false } n
-            ? n.ToDisplayString()
-            : null;
+        var needsBinding = model.NeedsBinding(type);
+        var needsTestClass = model.NeedsTestClassAttribute(type);
+        if (!needsBinding && !needsTestClass)
+        {
+            return null;
+        }
 
-        var hintName = (ns is null ? type.Name : ns + "." + type.Name) + ".UITest";
-        return new UITestClass(ns, type.Name, hintName);
+        var containingTypes = new List<string>();
+        var names = new List<string> { type.Name };
+        for (var current = type.ContainingType; current is not null; current = current.ContainingType)
+        {
+            containingTypes.Insert(0, $"partial {GetKeyword(current)} {current.Name}");
+            names.Insert(0, current.Name);
+        }
+
+        string? ns = null;
+        if (type.ContainingNamespace is { IsGlobalNamespace: false } containingNamespace)
+        {
+            ns = containingNamespace.ToDisplayString();
+            names.Insert(0, ns);
+        }
+
+        return new BindingTarget(
+            ns,
+            string.Join("\n", containingTypes),
+            type.Name,
+            string.Join(".", names),
+            needsBinding,
+            needsTestClass,
+            emitTestContextProperty: needsBinding && !model.HasTestContextProperty(type),
+            hasCancellationToken: model.TestContext.GetMembers("CancellationToken").OfType<IPropertySymbol>().Any());
     }
 
-    private static string EmitClassBinding(UITestClass target)
+    private static string GetKeyword(INamedTypeSymbol type) => type switch
+    {
+        { IsRecord: true, TypeKind: TypeKind.Struct } => "record struct",
+        { IsRecord: true } => "record",
+        { TypeKind: TypeKind.Struct } => "struct",
+        { TypeKind: TypeKind.Interface } => "interface",
+        _ => "class",
+    };
+
+    private static string Emit(BindingTarget target)
     {
         var sb = new StringBuilder();
         sb.AppendLine("// <auto-generated/>");
         sb.AppendLine("#nullable enable");
-        sb.AppendLine("using System;");
-        sb.AppendLine("using System.Collections.Generic;");
-        sb.AppendLine("using System.IO;");
-        sb.AppendLine("using Microsoft.AspNetCore.Components.Testing.Infrastructure;");
-        sb.AppendLine("using Microsoft.VisualStudio.TestTools.UnitTesting;");
         sb.AppendLine();
 
+        var indent = "";
+        var openBlocks = 0;
         if (target.Namespace is not null)
         {
-            sb.Append("namespace ").Append(target.Namespace).AppendLine(";");
-            sb.AppendLine();
+            sb.Append("namespace ").AppendLine(target.Namespace);
+            sb.AppendLine("{");
+            indent += "    ";
+            openBlocks++;
         }
 
-        sb.Append("[TestClass]").AppendLine();
-        sb.Append("partial class ").Append(target.Name).AppendLine(" : ITestArtifactManager");
-        sb.AppendLine("{");
-        sb.AppendLine("    private bool __uiTestCleanupFailed;");
+        foreach (var containingType in target.ContainingTypes.Split(['\n'], System.StringSplitOptions.RemoveEmptyEntries))
+        {
+            sb.Append(indent).AppendLine(containingType);
+            sb.Append(indent).AppendLine("{");
+            indent += "    ";
+            openBlocks++;
+        }
+
+        if (target.NeedsTestClass)
+        {
+            sb.Append(indent).Append('[').Append(MSTest).AppendLine("TestClass]");
+        }
+
+        sb.Append(indent).Append("partial class ").Append(target.Name);
+        if (target.NeedsBinding)
+        {
+            sb.Append(" : ").Append(Infrastructure).Append("ITestFrameworkBinding");
+        }
+
         sb.AppendLine();
-        sb.AppendLine("    /// <summary>The MSTest test context for the current test (injected by MSTest).</summary>");
-        sb.AppendLine("    public TestContext TestContext { get; set; } = null!;");
-        sb.AppendLine();
-        sb.AppendLine("    bool ITestArtifactManager.ShouldSaveArtifacts()");
-        sb.AppendLine("        => __uiTestCleanupFailed ||");
-        sb.AppendLine("            TestContext.CurrentTestOutcome is not (UnitTestOutcome.Passed or UnitTestOutcome.Inconclusive);");
-        sb.AppendLine();
-        sb.AppendLine("    string ITestArtifactManager.CreateArtifactDirectory(string category)");
-        sb.AppendLine("        => Path.Combine(");
-        sb.AppendLine("            TestArtifactDirectory.GetPath(TestContext.TestName ?? \"unknown\"),");
-        sb.AppendLine("            category,");
-        sb.AppendLine("            Guid.NewGuid().ToString(\"N\"));");
-        sb.AppendLine();
-        sb.AppendLine("    void ITestArtifactManager.AddArtifacts(IReadOnlyList<string> paths)");
-        sb.AppendLine("    {");
-        sb.AppendLine("        foreach (var path in paths)");
-        sb.AppendLine("        {");
-        sb.AppendLine("            TestContext.AddResultFile(path);");
-        sb.AppendLine("        }");
-        sb.AppendLine("    }");
-        sb.AppendLine();
-        sb.AppendLine("    [TestInitialize]");
-        sb.AppendLine("    public global::System.Threading.Tasks.Task __UITestInitializeAsync()");
-        sb.AppendLine("    {");
-        sb.AppendLine("        SetTestCase(TestContext.TestName ?? string.Empty, TestContext.TestData);");
-        sb.AppendLine("        return InitializeCoreAsync();");
-        sb.AppendLine("    }");
-        sb.AppendLine();
-        sb.AppendLine("    [TestCleanup]");
-        sb.AppendLine("    public async global::System.Threading.Tasks.Task __UITestCleanupAsync()");
-        sb.AppendLine("    {");
-        sb.AppendLine("        SetTestMethodOutcome(TestContext.CurrentTestOutcome is UnitTestOutcome.Passed);");
-        sb.AppendLine("        try");
-        sb.AppendLine("        {");
-        sb.AppendLine("            await CleanupCoreAsync().ConfigureAwait(false);");
-        sb.AppendLine("        }");
-        sb.AppendLine("        catch");
-        sb.AppendLine("        {");
-        sb.AppendLine("            __uiTestCleanupFailed = true;");
-        sb.AppendLine("            throw;");
-        sb.AppendLine("        }");
-        sb.AppendLine("    }");
-        sb.AppendLine("}");
+        sb.Append(indent).AppendLine("{");
+        if (target.NeedsBinding)
+        {
+            foreach (var line in GetBindingMembers(target))
+            {
+                sb.Append(line.Length == 0 ? "" : indent + "    ").AppendLine(line);
+            }
+        }
+
+        sb.Append(indent).AppendLine("}");
+
+        for (var i = 0; i < openBlocks; i++)
+        {
+            indent = indent.Substring(4);
+            sb.Append(indent).AppendLine("}");
+        }
 
         return sb.ToString();
     }
 
-    private sealed record UITestClass
+    private static List<string> GetBindingMembers(BindingTarget target)
     {
-        public UITestClass(string? @namespace, string name, string hintName)
+        var cancellation = target.HasCancellationToken ? "CancellationToken" : "CancellationTokenSource.Token";
+        var lines = new List<string>
+        {
+            "private global::System.Reflection.MethodInfo? __uiTestMethod;",
+            "private global::System.IO.TextWriter? __uiTestOutput;",
+            "",
+        };
+
+        if (target.EmitTestContextProperty)
+        {
+            lines.AddRange(
+            [
+                "/// <summary>The MSTest test context for the current test (injected by MSTest).</summary>",
+                $"public {MSTest}TestContext TestContext {{ get; set; }} = null!;",
+                "",
+            ]);
+        }
+
+        lines.AddRange(
+        [
+            "// A method rather than a property: MSTest rejects classes with other properties whose names end with TestContext.",
+            $"private {MSTest}TestContext __UITestGetContext() => TestContext ?? throw new global::System.InvalidOperationException(",
+            "    \"The test isn't running yet: MSTest sets TestContext before it initializes the test.\");",
+            "",
+            $"global::System.Reflection.MethodInfo {Infrastructure}ITestFrameworkBinding.TestMethod",
+            $"    => __uiTestMethod ??= {Infrastructure}TestFrameworkBinding.FindTestMethod(",
+            $"        GetType(), __UITestGetContext().TestName ?? string.Empty, (({Infrastructure}ITestFrameworkBinding)this).TestArguments, typeof({MSTest}TestMethodAttribute));",
+            "",
+            $"global::System.Collections.Generic.IReadOnlyList<object?> {Infrastructure}ITestFrameworkBinding.TestArguments",
+            "    => (global::System.Collections.Generic.IReadOnlyList<object?>?)__UITestGetContext().TestData ?? global::System.Array.Empty<object?>();",
+            "",
+            $"{Infrastructure}TestOutcome {Infrastructure}ITestFrameworkBinding.Outcome => __UITestGetContext().CurrentTestOutcome switch",
+            "{",
+            $"    {MSTest}UnitTestOutcome.Passed => {Infrastructure}TestOutcome.Passed,",
+            $"    {MSTest}UnitTestOutcome.InProgress or {MSTest}UnitTestOutcome.Unknown => {Infrastructure}TestOutcome.NotCompleted,",
+            $"    {MSTest}UnitTestOutcome.Inconclusive => {Infrastructure}TestOutcome.Skipped,",
+            $"    _ => {Infrastructure}TestOutcome.Failed,",
+            "};",
+            "",
+            $"global::System.Threading.CancellationToken {Infrastructure}ITestFrameworkBinding.TestCancellation => __UITestGetContext().{cancellation};",
+            "",
+            $"global::System.IO.TextWriter {Infrastructure}ITestFrameworkBinding.Output => __uiTestOutput ??= new __UITestOutputWriter(__UITestGetContext());",
+            "",
+            $"void {Infrastructure}ITestFrameworkBinding.AddResultFile(string path) => __UITestGetContext().AddResultFile(path);",
+            "",
+            $"[{MSTest}TestInitialize]",
+            $"public global::System.Threading.Tasks.Task __UITestInitializeAsync() => {Infrastructure}TestFrameworkBinding.InitializeAsync(this);",
+            "",
+            $"[{MSTest}TestCleanup]",
+            $"public global::System.Threading.Tasks.Task __UITestCleanupAsync() => {Infrastructure}TestFrameworkBinding.CleanupAsync(this);",
+            "",
+            "// Writes complete lines to the test's output, which MSTest records by line.",
+            "private sealed class __UITestOutputWriter : global::System.IO.TextWriter",
+            "{",
+            $"    private readonly {MSTest}TestContext _context;",
+            "    private readonly global::System.Text.StringBuilder _line = new global::System.Text.StringBuilder();",
+            "",
+            $"    public __UITestOutputWriter({MSTest}TestContext context) => _context = context;",
+            "",
+            "    public override global::System.Text.Encoding Encoding => global::System.Text.Encoding.UTF8;",
+            "",
+            "    public override void Write(char value)",
+            "    {",
+            "        if (value == '\\n')",
+            "        {",
+            "            WriteLineToContext();",
+            "        }",
+            "        else if (value != '\\r')",
+            "        {",
+            "            _line.Append(value);",
+            "        }",
+            "    }",
+            "",
+            "    public override void Flush()",
+            "    {",
+            "        if (_line.Length > 0)",
+            "        {",
+            "            WriteLineToContext();",
+            "        }",
+            "    }",
+            "",
+            "    private void WriteLineToContext()",
+            "    {",
+            "        _context.WriteLine(_line.ToString());",
+            "        _line.Clear();",
+            "    }",
+            "}",
+        ]);
+
+        return lines;
+    }
+
+    private sealed record BindingTarget
+    {
+        public BindingTarget(string? @namespace, string containingTypes, string name, string hintName, bool needsBinding,
+            bool needsTestClass, bool emitTestContextProperty, bool hasCancellationToken)
         {
             Namespace = @namespace;
+            ContainingTypes = containingTypes;
             Name = name;
             HintName = hintName;
+            NeedsBinding = needsBinding;
+            NeedsTestClass = needsTestClass;
+            EmitTestContextProperty = emitTestContextProperty;
+            HasCancellationToken = hasCancellationToken;
         }
 
         public string? Namespace { get; }
+
+        // The declarations of the types that contain the class, outermost first, one per line.
+        public string ContainingTypes { get; }
 
         public string Name { get; }
 
         public string HintName { get; }
 
+        public bool NeedsBinding { get; }
+
+        public bool NeedsTestClass { get; }
+
+        public bool EmitTestContextProperty { get; }
+
+        // Whether MSTest's TestContext has CancellationToken, which older versions only have through CancellationTokenSource.
+        public bool HasCancellationToken { get; }
     }
 }

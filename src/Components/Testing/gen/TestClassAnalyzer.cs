@@ -20,7 +20,8 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
         ImmutableArray.Create(
-            DiagnosticDescriptors.TestClassNotAnnotated,
+            DiagnosticDescriptors.TestClassNotPartial,
+            DiagnosticDescriptors.GenericTestClass,
             DiagnosticDescriptors.AppOptionWithoutApp,
             DiagnosticDescriptors.TestOptionHasNoEffect,
             DiagnosticDescriptors.FromParameterNotFound,
@@ -35,12 +36,13 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
         {
             if (KnownTypes.Create(context.Compilation) is { } types)
             {
-                context.RegisterSymbolAction(symbolContext => AnalyzeType(symbolContext, types), SymbolKind.NamedType);
+                var classModel = UITestClassModel.Create(context.Compilation);
+                context.RegisterSymbolAction(symbolContext => AnalyzeType(symbolContext, types, classModel), SymbolKind.NamedType);
             }
         });
     }
 
-    private static void AnalyzeType(SymbolAnalysisContext context, KnownTypes types)
+    private static void AnalyzeType(SymbolAnalysisContext context, KnownTypes types, UITestClassModel? classModel)
     {
         var type = (INamedTypeSymbol)context.Symbol;
         if (type.TypeKind != TypeKind.Class || !InheritsFrom(type, types.UITest))
@@ -48,12 +50,19 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        if (!type.IsAbstract &&
-            types.TestMethodAttribute is { } testMethodAttribute &&
-            !type.GetAttributes().Any(attribute => SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, types.UITestAttribute)) &&
-            HasTestMethods(type, testMethodAttribute))
+        // The classes that the test framework runs get a generated binding (see UITestGenerator).
+        if (classModel is not null && classModel.IsTestClass(type))
         {
-            context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.TestClassNotAnnotated, type.Locations[0], type.Name));
+            if (UITestClassModel.IsGeneric(type))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(DiagnosticDescriptors.GenericTestClass, type.Locations[0], type.Name));
+            }
+            else if ((classModel.NeedsBinding(type) || classModel.NeedsTestClassAttribute(type)) &&
+                UITestClassModel.GetNonPartialType(type) is { } nonPartialType)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    DiagnosticDescriptors.TestClassNotPartial, type.Locations[0], type.Name, nonPartialType.Name));
+            }
         }
 
         var appliesOptions = InheritsFrom(type, types.ContextTest);
@@ -239,23 +248,6 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
     private static bool IsTestMethod(IMethodSymbol method, INamedTypeSymbol testMethodAttribute)
         => method.GetAttributes().Any(attribute => InheritsFrom(attribute.AttributeClass, testMethodAttribute));
 
-    // Whether the class has test methods, including those that it inherits.
-    private static bool HasTestMethods(INamedTypeSymbol type, INamedTypeSymbol testMethodAttribute)
-    {
-        for (var current = type; current is not null; current = current.BaseType)
-        {
-            foreach (var method in current.GetMembers().OfType<IMethodSymbol>())
-            {
-                if (method.GetAttributes().Any(attribute => InheritsFrom(attribute.AttributeClass, testMethodAttribute)))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
     private static bool InheritsFrom(INamedTypeSymbol? type, INamedTypeSymbol baseType)
     {
         for (var current = type; current is not null; current = current.BaseType)
@@ -276,11 +268,10 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
 
     private sealed class KnownTypes
     {
-        private KnownTypes(Compilation compilation, INamedTypeSymbol uiTest, INamedTypeSymbol uiTestAttribute, INamedTypeSymbol contextTest,
+        private KnownTypes(Compilation compilation, INamedTypeSymbol uiTest, INamedTypeSymbol contextTest,
             INamedTypeSymbol contextTestOfTApp, INamedTypeSymbol testOptionAttribute)
         {
             UITest = uiTest;
-            UITestAttribute = uiTestAttribute;
             ContextTest = contextTest;
             ContextTestOfTApp = contextTestOfTApp;
             TestOptionAttribute = testOptionAttribute;
@@ -292,8 +283,6 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
         }
 
         public INamedTypeSymbol UITest { get; }
-
-        public INamedTypeSymbol UITestAttribute { get; }
 
         public INamedTypeSymbol ContextTest { get; }
 
@@ -317,11 +306,10 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
 
         public static KnownTypes? Create(Compilation compilation)
             => Get(compilation, "UITest") is { } uiTest &&
-                Get(compilation, "UITestAttribute") is { } uiTestAttribute &&
                 Get(compilation, "ContextTest") is { } contextTest &&
                 Get(compilation, "ContextTest`1") is { } contextTestOfTApp &&
                 Get(compilation, "TestOptionAttribute") is { } testOptionAttribute
-                    ? new KnownTypes(compilation, uiTest, uiTestAttribute, contextTest, contextTestOfTApp, testOptionAttribute)
+                    ? new KnownTypes(compilation, uiTest, contextTest, contextTestOfTApp, testOptionAttribute)
                     : null;
 
         private static INamedTypeSymbol? Get(Compilation compilation, string name)

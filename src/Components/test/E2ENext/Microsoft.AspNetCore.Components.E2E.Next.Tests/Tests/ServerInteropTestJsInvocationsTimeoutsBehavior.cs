@@ -9,7 +9,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // The legacy test ran only on the server, but canceling a JavaScript call and ignoring its late completion is the same
 // JSRuntime code for every renderer, so it runs in every interactive configuration.
-[UITest]
+[TestClass]
 [RequiresInteractivity]
 public partial class ServerInteropTestJsInvocationsTimeoutsBehavior : ScenarioTest
 {

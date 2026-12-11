@@ -10,7 +10,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // Migrated from EventTest and its subclass ServerEventTest. The test configurations cover both renderers and the others.
-[UITest]
+[TestClass]
 [RequiresInteractivity]
 public partial class EventTest : ScenarioTest
 {

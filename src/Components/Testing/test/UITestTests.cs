@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Reflection;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
@@ -38,11 +39,9 @@ public class UITestTests
     }
 
     [Fact]
-    public void SetTestCase_ResolvesTheTestMethodAndItsArguments()
+    public void TestCase_IsTheBindingsTestMethodAndArguments()
     {
-        var test = new TestUITest();
-
-        test.SetRunningTest(nameof(TestUITest.DataDrivenTest), [true, "row"]);
+        var test = new TestUITest { TestMethod = typeof(TestUITest).GetMethod(nameof(TestUITest.DataDrivenTest))!, TestArguments = [true, "row"] };
 
         Assert.Equal(nameof(TestUITest.DataDrivenTest), test.RunningTest.Method.Name);
         Assert.True(test.RunningTest.GetArgument<bool>("isEnabled"));
@@ -50,20 +49,9 @@ public class UITestTests
     }
 
     [Fact]
-    public void SetTestCase_WithOverloads_ResolvesTheOneMatchingTheArgumentCount()
-    {
-        var test = new TestUITest();
-
-        test.SetRunningTest(nameof(TestUITest.OverloadedTest), [1]);
-
-        Assert.Single(test.RunningTest.Method.GetParameters());
-    }
-
-    [Fact]
     public void GetArgument_UnknownParameter_FailsClearly()
     {
-        var test = new TestUITest();
-        test.SetRunningTest(nameof(TestUITest.DataDrivenTest), [true, "row"]);
+        var test = new TestUITest { TestMethod = typeof(TestUITest).GetMethod(nameof(TestUITest.DataDrivenTest))!, TestArguments = [true, "row"] };
 
         var exception = Assert.Throws<InvalidOperationException>(() => test.RunningTest.GetArgument<bool>("unknown"));
 
@@ -71,43 +59,211 @@ public class UITestTests
     }
 
     [Fact]
-    public void TestCase_BeforeTheBindingSetsIt_FailsClearly()
+    public void TestCase_WithoutABinding_FailsClearly()
     {
-        var test = new TestUITest();
+        var test = new UnboundUITest();
 
         var exception = Assert.Throws<InvalidOperationException>(() => test.RunningTest);
 
-        Assert.Contains("isn't known yet", exception.Message);
+        Assert.Contains("isn't bound to a test framework", exception.Message);
     }
 
-    private sealed class TestUITest : UITest, ITestArtifactManager
+    [Fact]
+    public void FindTestMethod_FindsTheOnlyTestMethodWithTheName()
+    {
+        var method = TestFrameworkBinding.FindTestMethod(typeof(TestUITest), nameof(TestUITest.DataDrivenTest), [true, "row"], typeof(TestMarkerAttribute));
+
+        Assert.Equal(typeof(TestUITest).GetMethod(nameof(TestUITest.DataDrivenTest)), method);
+    }
+
+    [Theory]
+    [InlineData(new object[0], 0)]
+    [InlineData(new object[] { 1 }, 1)]
+    public void FindTestMethod_ChoosesTheOverloadThatTakesTheArgumentCount(object[] arguments, int parameterCount)
+    {
+        var method = TestFrameworkBinding.FindTestMethod(typeof(TestUITest), nameof(TestUITest.OverloadedTest), arguments, typeof(TestMarkerAttribute));
+
+        Assert.Equal(parameterCount, method.GetParameters().Length);
+    }
+
+    [Theory]
+    [InlineData(1, typeof(int))]
+    [InlineData("one", typeof(string))]
+    public void FindTestMethod_ChoosesTheOverloadThatTakesTheArgumentTypes(object argument, Type parameterType)
+    {
+        var method = TestFrameworkBinding.FindTestMethod(typeof(TestUITest), nameof(TestUITest.TypedTest), [argument], typeof(TestMarkerAttribute));
+
+        Assert.Equal(parameterType, Assert.Single(method.GetParameters()).ParameterType);
+    }
+
+    [Fact]
+    public void FindTestMethod_IgnoresMethodsThatArentTestMethods()
+    {
+        var method = TestFrameworkBinding.FindTestMethod(typeof(TestUITest), nameof(TestUITest.PartlyTestMethod), [], typeof(TestMarkerAttribute));
+
+        Assert.Equal(typeof(DerivedTestMarkerAttribute), method.GetCustomAttribute<TestMarkerAttribute>()!.GetType());
+    }
+
+    [Fact]
+    public void FindTestMethod_FailsClearlyWhenTheArgumentsDontChooseAnOverload()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => TestFrameworkBinding.FindTestMethod(typeof(TestUITest), nameof(TestUITest.TypedTest), [1.5], typeof(TestMarkerAttribute)));
+
+        Assert.Contains("Could not find a single test method named 'TypedTest'", exception.Message);
+    }
+
+    [Fact]
+    public async Task Lifecycle_InitializesAndCleansUpOnce()
+    {
+        var test = new TestUITest();
+
+        await TestFrameworkBinding.InitializeAsync(test);
+        await TestFrameworkBinding.InitializeAsync(test);
+        await TestFrameworkBinding.CleanupAsync(test);
+        await TestFrameworkBinding.CleanupAsync(test);
+
+        Assert.Equal(1, test.InitializeCount);
+        Assert.Equal(1, test.CleanupCount);
+    }
+
+    [Fact]
+    public async Task Lifecycle_CleansUpAfterAFailedInitialization()
+    {
+        var test = new TestUITest { FailInitialization = true };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => TestFrameworkBinding.InitializeAsync(test));
+        await TestFrameworkBinding.CleanupAsync(test);
+
+        Assert.Equal(1, test.CleanupCount);
+    }
+
+    [Fact]
+    public async Task Lifecycle_DoesNotCleanUpATestThatDidNotInitialize()
+    {
+        var test = new TestUITest();
+
+        await TestFrameworkBinding.CleanupAsync(test);
+
+        Assert.Equal(0, test.CleanupCount);
+    }
+
+    [Theory]
+    [InlineData(TestOutcome.Passed, false)]
+    [InlineData(TestOutcome.Skipped, false)]
+    [InlineData(TestOutcome.Failed, true)]
+    [InlineData(TestOutcome.NotCompleted, true)]
+    public void Artifacts_AreKeptUnlessTheTestPassedOrWasSkipped(TestOutcome outcome, bool expected)
+    {
+        var test = new TestUITest { Outcome = outcome };
+
+        Assert.Equal(expected, test.ShouldSaveArtifacts);
+    }
+
+    [Fact]
+    public async Task Artifacts_AreKeptWhenCleanupFailsAPassingTest()
+    {
+        var test = new TestUITest { Outcome = TestOutcome.Passed, FailCleanup = true };
+        await TestFrameworkBinding.InitializeAsync(test);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => TestFrameworkBinding.CleanupAsync(test));
+
+        Assert.True(test.ShouldSaveArtifacts);
+    }
+
+    [AttributeUsage(AttributeTargets.Method)]
+    private class TestMarkerAttribute : Attribute;
+
+    private sealed class DerivedTestMarkerAttribute : TestMarkerAttribute;
+
+    private sealed class UnboundUITest : UITest
+    {
+        public UITestCase RunningTest => TestCase;
+    }
+
+    private sealed class TestUITest : UITest, ITestFrameworkBinding
     {
         public UITestCase RunningTest => TestCase;
 
-        public void SetRunningTest(string testMethodName, object[] arguments) => SetTestCase(testMethodName, arguments);
+        public bool ShouldSaveArtifacts => ArtifactManager.ShouldSaveArtifacts();
 
+        public int InitializeCount { get; private set; }
+
+        public int CleanupCount { get; private set; }
+
+        public bool FailInitialization { get; init; }
+
+        public bool FailCleanup { get; init; }
+
+        public MethodInfo TestMethod { get; init; } = typeof(TestUITest).GetMethod(nameof(PartlyTestMethod), [])!;
+
+        public IReadOnlyList<object> TestArguments { get; init; } = [];
+
+        public TestOutcome Outcome { get; init; } = TestOutcome.Passed;
+
+        CancellationToken ITestFrameworkBinding.TestCancellation => CancellationToken.None;
+
+        TextWriter ITestFrameworkBinding.Output { get; } = new StringWriter();
+
+        [TestMarker]
         public void DataDrivenTest(bool isEnabled, string name)
         {
         }
 
+        [TestMarker]
         public void OverloadedTest()
         {
         }
 
+        [TestMarker]
         public void OverloadedTest(int value)
+        {
+        }
+
+        [TestMarker]
+        public void TypedTest(int value)
+        {
+        }
+
+        [TestMarker]
+        public void TypedTest(string value)
+        {
+        }
+
+        public void PartlyTestMethod(int value)
+        {
+        }
+
+        [DerivedTestMarker]
+        public void PartlyTestMethod()
         {
         }
 
         public T Register<T>(T disposable) where T : IAsyncDisposable
             => RegisterForDisposal(disposable);
 
-        bool ITestArtifactManager.ShouldSaveArtifacts() => false;
-
-        string ITestArtifactManager.CreateArtifactDirectory(string category)
-            => Path.Combine(Path.GetTempPath(), category, Guid.NewGuid().ToString("N"));
-
-        void ITestArtifactManager.AddArtifacts(IReadOnlyList<string> paths)
+        public void AddResultFile(string path)
         {
+        }
+
+        protected internal override async Task InitializeCoreAsync()
+        {
+            await base.InitializeCoreAsync();
+            InitializeCount++;
+            if (FailInitialization)
+            {
+                throw new InvalidOperationException("Initialization failed.");
+            }
+        }
+
+        protected internal override async Task CleanupCoreAsync()
+        {
+            CleanupCount++;
+            await base.CleanupCoreAsync();
+            if (FailCleanup)
+            {
+                throw new InvalidOperationException("Cleanup failed.");
+            }
         }
     }
 

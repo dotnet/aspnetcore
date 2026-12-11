@@ -11,7 +11,7 @@ namespace DojoClient.E2E.Tests.Tests;
 
 // The browser and DojoClient use the real AG-UI HTTP/SSE transport. Only the model inside
 // AGUIDojoApi is replaced so task selection and continuation cross the protocol boundary.
-[UITest]
+[TestClass]
 public partial class HumanInTheLoopScenarioTests : BrowserTest
 {
     private const string ApprovalPrompt = "Please plan a trip to mars in 5 steps.";

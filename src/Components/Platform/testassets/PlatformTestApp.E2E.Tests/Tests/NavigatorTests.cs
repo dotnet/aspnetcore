@@ -9,7 +9,7 @@ using PlatformTestApp.Components;
 
 namespace PlatformTestApp.E2E.Tests.Tests;
 
-[UITest]
+[TestClass]
 public partial class NavigatorTests : BrowserTest
 {
     private static readonly string[] NavigatorPaths = ["/navigator-server", "/navigator-wasm"];

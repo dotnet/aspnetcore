@@ -11,7 +11,7 @@ namespace DojoClient.E2E.Tests.Tests;
 
 // The browser edits typed state in DojoClient, which serializes it through AGUIChatClient.
 // Only the API's model is recorded; thread identity, state, HTTP, and SSE remain real.
-[UITest]
+[TestClass]
 public partial class SharedStateScenarioTests : BrowserTest
 {
     private AppInstance _api = null!;

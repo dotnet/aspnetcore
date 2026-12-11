@@ -51,21 +51,4 @@ public sealed class UITestCase
     }
 
     private string DisplayName => $"{Method.DeclaringType?.Name}.{Method.Name}";
-
-    internal static UITestCase Resolve(Type testClass, string testMethodName, object?[]? arguments)
-    {
-        var argumentCount = arguments?.Length ?? 0;
-        var candidates = testClass
-            .GetMethods(BindingFlags.Public | BindingFlags.Instance)
-            .Where(method => method.Name == testMethodName)
-            .ToArray();
-
-        var method = candidates.Length == 1
-            ? candidates[0]
-            : candidates.SingleOrDefault(method => method.GetParameters().Length == argumentCount)
-                ?? throw new InvalidOperationException(
-                    $"Could not find a single test method named '{testMethodName}' with {argumentCount} parameters on '{testClass.Name}'.");
-
-        return new(method, arguments ?? []);
-    }
 }

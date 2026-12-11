@@ -12,7 +12,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // enhanced navigations, and after streaming. The app's router focuses the element with data-focus-on-navigate. The
 // Selenium suite ran these tests in a statically rendered app; here they run with static rendering, and the test of an
 // interactive component in the configuration that runs mixed render modes.
-[UITest]
+[TestClass]
 public partial class FocusOnNavigateTest : ScenarioTest
 {
     // The streaming page waits for its end with a server lock.

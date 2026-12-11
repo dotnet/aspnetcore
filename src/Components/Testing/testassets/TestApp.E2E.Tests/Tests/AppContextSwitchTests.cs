@@ -9,7 +9,7 @@ using TestApp.Components;
 namespace TestApp.E2E.Tests.Tests;
 
 // Tests that AppStartOptions.AppContextSwitches reach the app process.
-[UITest]
+[TestClass]
 public partial class AppContextSwitchTests : BrowserTest
 {
     private const string SwitchName = "TestApp.E2E.Tests.TestSwitch";

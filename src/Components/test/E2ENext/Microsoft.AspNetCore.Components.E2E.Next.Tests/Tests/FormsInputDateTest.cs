@@ -18,7 +18,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // the browser context's (BrowserNewContextOptions.Locale doesn't change it), and the values are the same with either
 // order and with 12-hour or 24-hour times, like the Selenium tests' values. The tests check the validation messages that
 // the user sees, as FormsTest does.
-[UITest]
+[TestClass]
 [RequiresInteractivity]
 public partial class FormsInputDateTest : ScenarioTest
 {

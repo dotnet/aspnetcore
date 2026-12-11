@@ -8,7 +8,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // Migrated from InputFocusTest in InputActionsTest.cs.
-[UITest]
+[TestClass]
 [RequiresInteractivity]
 public partial class InputFocusTest : ScenarioTest
 {

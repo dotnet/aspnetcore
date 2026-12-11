@@ -14,7 +14,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// while (200 ms here), and resumes it when the tab is visible again. The page's visibility is emulated (see
 /// <see cref="PageVisibilityExtensions.SetVisibilityAsync"/>).
 /// </summary>
-[UITest]
+[TestClass]
 [RequiresCircuit]
 [AppConfiguration("CircuitOptions:DisconnectedCircuitMaxRetained", "0")]
 // The steps wait for the end of the pause in the page through the console, and on the server through the server log (see
@@ -98,7 +98,7 @@ public partial class AutoPauseTests : ScenarioTest
 /// Auto-pause starts with the circuit when an enhanced navigation from a static page adds the first Server component,
 /// and the auto-pause configuration comes with the navigation's response.
 /// </summary>
-[UITest]
+[TestClass]
 [RequiresMixedRenderModes]
 [AppConfiguration("CircuitOptions:DisconnectedCircuitMaxRetained", "0")]
 [BlazorStartOption("circuit.logLevel", 2)]

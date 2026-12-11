@@ -16,7 +16,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // standalone and WebView apps, the router is interactive and navigates within the document, as in the Selenium suite.
 // With static rendering, the router renders on the server and links navigate with enhanced navigation. Tests that need
 // an interactive page or an interactive router say so with a condition.
-[UITest]
+[TestClass]
 // Per-page routing coverage is deferred (MIGRATION-EXPLORATION-LOG.md, G7): the Selenium suite never ran these tests
 // with per-page interactivity, and with it the suite's pages aren't their own interactive roots.
 [ExcludesPerPageInteractivity]

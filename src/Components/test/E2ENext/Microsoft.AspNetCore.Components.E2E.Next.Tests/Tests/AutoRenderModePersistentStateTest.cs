@@ -9,7 +9,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // The server persists prerendered state for Auto components for both Server and WebAssembly, because it can't know
 // which one the browser will use. These tests restore it on each of them.
-[UITest]
+[TestClass]
 [RequiresMixedRenderModes]
 public partial class AutoRenderModePersistentStateTest : ScenarioTest
 {

@@ -13,7 +13,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // (https://github.com/dotnet/aspnetcore/pull/65029). Each renderer encodes render batches its own way, so they run in
 // every interactive configuration. CanUseAddMultipleAttributes_BoolAndStringValues was the same as
 // ComponentRenderingTest.CanUseAddMultipleAttributes, which covers it.
-[UITest]
+[TestClass]
 [RequiresInteractivity]
 public partial class WebAssemblyRenderingTest : ScenarioTest
 {
