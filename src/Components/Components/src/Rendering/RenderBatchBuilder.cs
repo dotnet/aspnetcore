@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using Microsoft.AspNetCore.Components.RenderTree;
+using Microsoft.AspNetCore.Components.Routing;
 
 namespace Microsoft.AspNetCore.Components.Rendering;
 
@@ -17,6 +18,8 @@ internal sealed class RenderBatchBuilder : IDisposable
     // for this RenderBatchBuilder. This is to prevent invalid reads from arrays that
     // may have been returned to the shared pool.
     private int _parameterViewValidityStamp;
+    private Dictionary<int, RouteQueryRender>? _routeQueryRenders;
+    internal Queue<(ComponentState Component, ParameterView Parameters, RouteQueryRender? Route)>? DeferredRouteParameters;
 
     // Primary result data
     public ArrayBuilder<RenderTreeDiff> UpdatedComponentDiffs { get; } = new ArrayBuilder<RenderTreeDiff>();
@@ -37,6 +40,74 @@ internal sealed class RenderBatchBuilder : IDisposable
 
     public int ParameterViewValidityStamp => _parameterViewValidityStamp;
 
+    internal RouteQueryRender? GetRouteQueryRender(int componentId)
+        => _routeQueryRenders is not null && _routeQueryRenders.TryGetValue(componentId, out var render) ? render : null;
+
+    internal void SupplyRetainedComponentParameters(ComponentState component, ParameterView parameters, RouteQueryRender? route)
+    {
+        if (MustDeferRouteParameters(component, route))
+        {
+            // Finish already queued renders before changing the parameters they might read.
+            (DeferredRouteParameters ??= new()).Enqueue((component, parameters.Clone(ParameterViewLifetime.Unbound), route));
+            return;
+        }
+
+        SetRouteQueryRender(component, route);
+        component.SetDirectParameters(parameters);
+    }
+
+    private bool MustDeferRouteParameters(ComponentState component, RouteQueryRender? route)
+    {
+        if (DeferredRouteParameters is { Count: > 0 } deferred)
+        {
+            foreach (var entry in deferred)
+            {
+                if (entry.Component == component)
+                {
+                    return true;
+                }
+            }
+        }
+
+        if (route is not null || GetRouteQueryRender(component.ComponentId) is not null)
+        {
+            foreach (var entry in ComponentRenderQueue)
+            {
+                if (entry.ComponentState == component && entry.RouteQueryRender != route)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    internal void ClearRouteQueryRenders() => _routeQueryRenders?.Clear();
+
+    internal void SetRouteQueryRender(ComponentState child, RouteQueryRender? render)
+    {
+        if (render is null && _routeQueryRenders is not { Count: > 0 })
+        {
+            return;
+        }
+
+        // Section content follows its declaring component, not the outlet that renders it.
+        if (child.LogicalParentComponentState is { } logicalParent && logicalParent != child.ParentComponentState)
+        {
+            render = GetRouteQueryRender(logicalParent.ComponentId);
+        }
+
+        if (render is not null)
+        {
+            (_routeQueryRenders ??= new())[child.ComponentId] = render;
+        }
+        else
+        {
+            _routeQueryRenders?.Remove(child.ComponentId);
+        }
+    }
+
     internal StackObjectPool<Dictionary<object, KeyedItemInfo>> KeyedItemInfoDictionaryPool { get; }
         = new StackObjectPool<Dictionary<object, KeyedItemInfo>>(maxPreservedItems: 10, () => new Dictionary<object, KeyedItemInfo>());
 
@@ -56,6 +127,8 @@ internal sealed class RenderBatchBuilder : IDisposable
         DisposedEventHandlerIds.Clear();
         AttributeDiffSet.Clear();
         NamedEventChanges?.Clear();
+        ClearRouteQueryRenders();
+        DeferredRouteParameters?.Clear();
     }
 
     public RenderBatch ToBatch()

@@ -1,7 +1,9 @@
 ﻿@using Microsoft.AspNetCore.Components.Rendering
+@using Microsoft.AspNetCore.Components.Routing
 @using System.Web
 @inject NavigationManager NavigationManager
 <p id="non-js-root-parameter">@NonJSRootParameter</p>
+<p id="root-query-parameter">@QueryParameter</p>
 
 <p id="session-storage-marker"></p>
 <div id="test-selector">
@@ -185,6 +187,9 @@
     public string NonJSRootParameter { get; set; } = "Initial non-JS root value";
 
     string SelectedComponentTypeName { get; set; } = "none";
+
+    [SupplyParameterFromQuery(Name = "l")]
+    public string QueryParameter { get; set; }
 
     Type SelectedComponentType
         => SelectedComponentTypeName == "none" ? null : Type.GetType(GetSelectedComponentTypeName(), throwOnError: true);
