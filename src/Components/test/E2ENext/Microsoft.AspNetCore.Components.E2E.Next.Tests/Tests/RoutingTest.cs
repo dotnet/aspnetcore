@@ -124,6 +124,29 @@ public partial class RoutingTest : ScenarioTest
         }
     }
 
+    // A page in a class library that the router's AdditionalAssemblies include (the Blazor Web App maps it as an endpoint
+    // too), and a page in a library that the scenarios reference but the router doesn't search.
+    [TestMethod]
+    public async Task RoutingToComponentOutsideMainAppWorksWithAdditionalAssemblySpecified()
+    {
+        await NavigateToScenarioAsync("routing/page-from-router-library");
+
+        await Expect(Page.Locator("div.special-style")).ToContainTextAsync("This component is in a class library");
+    }
+
+    [TestMethod]
+    public async Task RoutingToComponentOutsideMainAppDoesNotWork()
+    {
+        await NavigateToScenarioAsync("routing/page-from-other-library");
+
+        await Expect(Page.Locator("#not-found")).ToHaveTextAsync("Not found");
+        await Expect(Page.Locator("#page-from-other-library")).ToHaveCountAsync(0);
+        if (TestRoot.Configuration.HostingModel is HostingModel.WebApp)
+        {
+            await BrowserConsole.WaitForErrorAsync("the server responded with a status of 404");
+        }
+    }
+
     [TestMethod]
     public async Task CanFollowLinkToOtherPage()
     {

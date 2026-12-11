@@ -39,6 +39,17 @@ public partial class InteractivityTest : ScenarioTest
         Assert.AreEqual(expectedKind, navigation.Kind);
     }
 
+    // The page renders a WebAssembly component from a class library that no WebAssembly code references by type, so
+    // WebAssembly loads the library's assembly when the server asks it to render the component.
+    [TestMethod]
+    [RequiresMixedRenderModes]
+    public async Task CanRenderInteractiveWebAssemblyComponentFromRazorClassLibraryThatIsNotExplicitlyReferenced()
+    {
+        await Page.GotoAsync("libraries/not-explicitly-referenced-in-wasm-code");
+
+        await Expect(Page.Locator("#success")).ToHaveTextAsync("Running in WebAssembly.");
+    }
+
     // CacheView caches content with an interactive Server counter, with the counter's render mode at the call site or on
     // its type. A cache hit serves the cached content (the same GUID), and its counter still becomes interactive, each
     // time with its own state.

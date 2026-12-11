@@ -258,7 +258,7 @@ var components = app.Configuration["Scenarios:RootComponent"] switch
     "NamedForm" => app.MapRazorComponents<NamedFormApp>(),
     var rootComponent => throw new InvalidOperationException($"Unknown root component '{rootComponent}'."),
 };
-components.AddAdditionalAssemblies(typeof(Routes).Assembly);
+components.AddAdditionalAssemblies([typeof(Routes).Assembly, .. Routes.RouterAdditionalAssemblies]);
 
 // The browser configuration tests choose the app's browser options.
 if (BrowserOptionsScenarios.HasAppOptions(app.Configuration))

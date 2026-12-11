@@ -4,7 +4,7 @@
 
 @* The router renders each page through ScenarioPage, with the page's route values, so that the page can become
    interactive individually. FocusOnNavigate focuses the element of a page that asks for it with data-focus-on-navigate. *@
-<Router AppAssembly="typeof(Routes).Assembly" NotFoundPage="@(UseNotFoundPage ? typeof(NotFound) : null)" OnNavigateAsync="OnNavigateAsync" Navigating="Navigating">
+<Router AppAssembly="typeof(Routes).Assembly" AdditionalAssemblies="RouterAdditionalAssemblies" NotFoundPage="@(UseNotFoundPage ? typeof(NotFound) : null)" OnNavigateAsync="OnNavigateAsync" Navigating="Navigating">
     <Found Context="routeData">
         <LayoutView Layout="typeof(ScenarioLayout)">
             <ScenarioPage PageType="@routeData.PageType.AssemblyQualifiedName" @attributes="routeData.RouteValues" @rendermode="PageRenderMode" />
@@ -16,6 +16,11 @@
 <OnNavigateStatus Rerender="@(() => rerenderCount++)" RerenderCount="rerenderCount" />
 
 @code {
+    /// <summary>
+    /// The other assemblies with pages: a class library (RoutingTest). The hosts that map pages as endpoints add them too.
+    /// </summary>
+    public static readonly System.Reflection.Assembly[] RouterAdditionalAssemblies = [typeof(BlazorE2E.RouterLibrary.PageFromRouterLibrary).Assembly];
+
     private int rerenderCount;
 
     /// <summary>

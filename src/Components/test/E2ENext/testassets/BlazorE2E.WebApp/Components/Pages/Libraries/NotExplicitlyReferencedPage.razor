@@ -1,0 +1,6 @@
+@page "/libraries/not-explicitly-referenced-in-wasm-code"
+@attribute [ExcludeFromInteractiveRouting]
+
+@* A WebAssembly component from a class library that no WebAssembly code references by type. *@
+
+<BlazorE2E.OtherLibrary.NotExplicitlyLoadedFromWasmCode @rendermode="RenderMode.InteractiveWebAssembly" />
