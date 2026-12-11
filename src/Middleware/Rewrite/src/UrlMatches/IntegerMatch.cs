@@ -10,20 +10,19 @@ internal sealed class IntegerMatch : UrlMatch
 {
     private readonly int _value;
     private readonly IntegerOperationType _operation;
-    public IntegerMatch(int value, IntegerOperationType operation)
+    public IntegerMatch(int value, IntegerOperationType operation, bool negate = false)
     {
         _value = value;
         _operation = operation;
+        Negate = negate;
     }
 
-    public IntegerMatch(string value, IntegerOperationType operation)
+    public IntegerMatch(string value, IntegerOperationType operation, bool negate = false)
     {
-        int compValue;
-        if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out compValue))
+        if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out _value))
         {
-            throw new FormatException(Resources.Error_IntegerMatch_FormatExceptionMessage);
+            throw new ArgumentOutOfRangeException(nameof(value));
         }
-        _value = compValue;
 
         if (operation < IntegerOperationType.Equal || operation > IntegerOperationType.NotEqual)
         {
@@ -31,33 +30,44 @@ internal sealed class IntegerMatch : UrlMatch
         }
 
         _operation = operation;
+        Negate = negate;
     }
 
     public override MatchResults Evaluate(string input, RewriteContext context)
     {
-        int compValue;
-        if (!int.TryParse(input, NumberStyles.None, CultureInfo.InvariantCulture, out compValue))
+        bool matched;
+        if (!int.TryParse(input, NumberStyles.Integer, CultureInfo.InvariantCulture, out var inputValue))
         {
-            return MatchResults.EmptyFailure;
+            matched = false;
+        }
+        else
+        {
+            switch (_operation)
+            {
+                case IntegerOperationType.Equal:
+                    matched = inputValue == _value;
+                    break;
+                case IntegerOperationType.Greater:
+                    matched = inputValue > _value;
+                    break;
+                case IntegerOperationType.GreaterEqual:
+                    matched = inputValue >= _value;
+                    break;
+                case IntegerOperationType.Less:
+                    matched = inputValue < _value;
+                    break;
+                case IntegerOperationType.LessEqual:
+                    matched = inputValue <= _value;
+                    break;
+                case IntegerOperationType.NotEqual:
+                    matched = inputValue != _value;
+                    break;
+                default:
+                    Debug.Fail("This is never reached.");
+                    throw new InvalidOperationException(); // Will never be thrown
+            }
         }
 
-        switch (_operation)
-        {
-            case IntegerOperationType.Equal:
-                return compValue == _value ? MatchResults.EmptySuccess : MatchResults.EmptyFailure;
-            case IntegerOperationType.Greater:
-                return compValue > _value ? MatchResults.EmptySuccess : MatchResults.EmptyFailure;
-            case IntegerOperationType.GreaterEqual:
-                return compValue >= _value ? MatchResults.EmptySuccess : MatchResults.EmptyFailure;
-            case IntegerOperationType.Less:
-                return compValue < _value ? MatchResults.EmptySuccess : MatchResults.EmptyFailure;
-            case IntegerOperationType.LessEqual:
-                return compValue <= _value ? MatchResults.EmptySuccess : MatchResults.EmptyFailure;
-            case IntegerOperationType.NotEqual:
-                return compValue != _value ? MatchResults.EmptySuccess : MatchResults.EmptyFailure;
-            default:
-                Debug.Fail("This is never reached.");
-                throw new InvalidOperationException(); // Will never be thrown
-        }
+        return matched != Negate ? MatchResults.EmptySuccess : MatchResults.EmptyFailure;
     }
 }
