@@ -3,6 +3,7 @@
 
 using BlazorE2E.Scenarios;
 using BlazorE2E.Scenarios.ErrorNotification;
+using BlazorE2E.Scenarios.Globalization;
 using BlazorE2E.Scenarios.MixedRenderModes;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
@@ -18,5 +19,6 @@ builder.Services.AddSingleton<InteractiveWebAssemblyService>();
 builder.Services.AddSingleton<InteractiveAutoService>();
 
 var host = builder.Build();
+ScenarioUICulture.ApplyInWebAssembly(host.Services);
 await StartupErrors.ThrowIfRequestedAsync(host.Services.GetRequiredService<NavigationManager>());
 await host.RunAsync();

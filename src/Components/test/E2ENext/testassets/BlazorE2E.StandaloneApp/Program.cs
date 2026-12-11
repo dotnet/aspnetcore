@@ -3,6 +3,7 @@
 
 using BlazorE2E.Scenarios;
 using BlazorE2E.Scenarios.ErrorNotification;
+using BlazorE2E.Scenarios.Globalization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
@@ -15,5 +16,6 @@ builder.RootComponents.Add<HeadOutlet>("head::after");
 builder.RootComponents.RegisterScenarioJSComponents();
 
 var host = builder.Build();
+ScenarioUICulture.ApplyInWebAssembly(host.Services);
 await StartupErrors.ThrowIfRequestedAsync(host.Services.GetRequiredService<NavigationManager>());
 await host.RunAsync();

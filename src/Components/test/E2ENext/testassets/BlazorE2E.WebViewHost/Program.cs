@@ -28,6 +28,11 @@ public class Program
             CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo(culture);
         }
 
+        if (builder.Configuration[ScenarioUICulture.ConfigurationKey] is { Length: > 0 } uiCulture)
+        {
+            CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo(uiCulture);
+        }
+
         var app = builder.Build();
 
         // The app's services, separate from the host's like in a native app. Logs go to the host's console.

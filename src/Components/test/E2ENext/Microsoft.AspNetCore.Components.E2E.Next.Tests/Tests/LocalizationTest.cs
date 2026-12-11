@@ -27,4 +27,45 @@ public partial class LocalizationTest : ScenarioTest
         await Expect(Page.Locator("#culture-name-display")).ToHaveTextAsync($"Culture is: {culture}");
         await Expect(Page.Locator("#message-display")).ToHaveTextAsync(message);
     }
+
+    // Resources follow the UI culture. In WebAssembly, the app sets a UI culture other than Blazor's applicationCulture
+    // before it runs, and Blazor loads its resources.
+    [TestMethod]
+    [DataRow("en-US", "fr-FR", "Bonjour!")]
+    [DataRow("fr-FR", "en-US", "Hello!")]
+    [ScenarioCulture(FromParameter = "culture", UICultureFromParameter = "uiCulture")]
+    public async Task CanSetCultureAndDifferentiateBetweenCurrentAndUICulture(string culture, string uiCulture, string message)
+    {
+        await NavigateToScenarioAsync("localization/localized-text");
+
+        await Expect(Page.Locator("#culture-name-display")).ToHaveTextAsync($"Culture is: {culture}");
+        await Expect(Page.Locator("#culture-ui-display")).ToHaveTextAsync($"CultureUI is: {uiCulture}");
+        await Expect(Page.Locator("#message-display")).ToHaveTextAsync(message);
+    }
+
+    // The server prerenders a WebAssembly component in the request's culture (fr-FR) and UI culture (es-ES). With
+    // Components:UseCultureFromServer, WebAssembly runs it in them too; without it, in the browser's language (the
+    // context's en-US locale).
+    [TestMethod]
+    [RequiresMixedRenderModes]
+    [RequestLocalization]
+    [StartBlazorManually]
+    [DataRow(true)]
+    [DataRow(false)]
+    [AppConfiguration("Components:UseCultureFromServer", FromParameter = nameof(useCultureFromServer))]
+    public async Task WebAssemblyComponent_UsesCultureFromServer_WhenEnabled(bool useCultureFromServer)
+    {
+        await Page.GotoAsync("localization/culture-from-server?culture=fr-FR&ui-culture=es-ES");
+
+        await Expect(Page.Locator("#render-state")).ToHaveTextAsync("Prerender");
+        await Expect(Page.Locator("#culture-set")).ToHaveTextAsync("fr-FR");
+        await Expect(Page.Locator("#culture-ui-set")).ToHaveTextAsync("es-ES");
+
+        await Page.StartBlazorAsync();
+
+        var (expectedCulture, expectedUICulture) = useCultureFromServer ? ("fr-FR", "es-ES") : ("en-US", "en-US");
+        await Expect(Page.Locator("#render-state")).ToHaveTextAsync("Interactive");
+        await Expect(Page.Locator("#culture-set")).ToHaveTextAsync(expectedCulture);
+        await Expect(Page.Locator("#culture-ui-set")).ToHaveTextAsync(expectedUICulture);
+    }
 }

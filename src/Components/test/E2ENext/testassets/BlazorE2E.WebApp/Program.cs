@@ -36,6 +36,11 @@ if (builder.Configuration[GlobalizationBindCases.CultureConfigurationKey] is { L
     CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo(culture);
 }
 
+if (builder.Configuration[ScenarioUICulture.ConfigurationKey] is { Length: > 0 } uiCulture)
+{
+    CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo(uiCulture);
+}
+
 builder.Services.AddScenarioServices();
 
 // The SSR form scenarios read the request through it.

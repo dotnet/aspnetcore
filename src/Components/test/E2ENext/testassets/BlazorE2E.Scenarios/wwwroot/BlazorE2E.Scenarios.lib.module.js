@@ -5,6 +5,7 @@
 export function beforeWebStart(options) {
   recordCircuitPausing(options);
   configureRuntimeFromQuery(options, /* nested */ true);
+  exposeUICulture(options);
   defineCustomElements();
   defineJSRootComponentInitializers(window.Blazor);
   markInitializerCallback('initializer-start', 'Before starting');
@@ -17,6 +18,7 @@ export function afterWebStarted(blazor) {
 
 export function beforeStart(options) {
   configureRuntimeFromQuery(options, /* nested */ false);
+  exposeUICulture(options);
   defineCustomElements();
   defineJSRootComponentInitializers(window.Blazor);
   markInitializerCallback('initializer-start', 'Before starting');
@@ -46,6 +48,13 @@ function configureRuntimeFromQuery(options, isWebStart) {
   } else {
     options.configureRuntime = configureRuntime;
   }
+}
+
+// Globalization, when the test runs the scenarios in a UI culture that isn't their culture (the "scenarios.uiCulture"
+// option of Blazor.start): Blazor's applicationCulture sets both cultures of WebAssembly's .NET code, so the app reads the
+// UI culture from here and sets it before it runs (ScenarioUICulture).
+function exposeUICulture(options) {
+  window.getScenarioUICulture = () => options?.scenarios?.uiCulture ?? null;
 }
 
 // Circuits/AutoPause, on the pages whose URL has the "auto-pause-delay-ms" query parameter: records each call of the
