@@ -180,7 +180,7 @@ public class ConnectionLimitTests : LoggedTest
                 var failed = server.CreateConnection();
                 disposables.Push(failed);
                 await failed.SendEmptyGetWithUpgrade();
-                await failed.Receive("HTTP/1.1 500 Internal Server Error");
+                await failed.Receive("HTTP/1.1 500 Internal Server Error", "Content-Length: 0", $"Date: {server.Context.DateHeaderValue}", "", "");
 
                 // 2. The failed connection still counts against MaxConcurrentConnections, so a second one is rejected.
                 using (var second = server.CreateConnection())
