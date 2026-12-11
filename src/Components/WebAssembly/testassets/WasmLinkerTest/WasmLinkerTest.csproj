@@ -8,6 +8,16 @@
     <UsingMicrosoftNETSdkWebAssembly>true</UsingMicrosoftNETSdkWebAssembly>
     <PublishTrimmed>true</PublishTrimmed>
   </PropertyGroup>
+
+  <!-- The linker checks managed assemblies, not native runtime assets. -->
+  <Target Name="ExcludeNativeRuntimePackAssets" AfterTargets="ResolveRuntimePackAssets">
+    <ItemGroup>
+      <_NativeRuntimePackAsset Include="@(RuntimePackAsset->WithMetadataValue('AssetType', 'native'))" />
+      <RuntimePackAsset Remove="@(_NativeRuntimePackAsset)" />
+      <ReferenceCopyLocalPaths Remove="@(_NativeRuntimePackAsset)" />
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
     <ProjectReference Include="$(RepoRoot)src\Components\Authorization\src\Microsoft.AspNetCore.Components.Authorization.csproj" />
     <ProjectReference Include="$(RepoRoot)src\Components\Components\src\Microsoft.AspNetCore.Components.csproj" />
