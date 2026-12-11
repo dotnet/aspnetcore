@@ -311,6 +311,21 @@ public partial class InteractiveRootComponentTest : ScenarioTest
         }
     }
 
+    // The circuit ends because the page has no Server components left, so the reconnection handler doesn't run. When it
+    // runs, it shows its UI in the JavaScript task that logs the disconnection, so the UI's state is final once the
+    // console has the message (the Selenium test waited 5 seconds for a reconnection instead).
+    [TestMethod]
+    public async Task ReconnectionHandler_DoesNotRun_AfterIntentionallyShuttingDownTheCircuit()
+    {
+        await GoToCountersAsync();
+        await StartServerCounterAsync(0);
+
+        await BrowserConsole.RunAndWaitForMessageAsync(() => ClickAsync("remove-counter-link-0"), Disconnected);
+        await BrowserConsole.AssertNoUnexpectedErrorsAsync();
+
+        Assert.IsFalse(await Page.GetReconnectionUI().IsVisibleAsync(), "The reconnection UI showed after the circuit ended intentionally.");
+    }
+
     [TestMethod]
     public async Task DotNetObjectReference_CannotBeUsed_AfterCircuitShutsDown()
     {
