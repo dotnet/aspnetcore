@@ -37,6 +37,7 @@ internal sealed partial class WebAssemblyRenderer : WebRenderer
     private RenderBatchWriter? _renderBatchWriter;
     private static readonly RendererInfo _componentPlatform = new("WebAssembly", isInteractive: true);
     private bool _isDeferringInitialRootComponentRender;
+    private bool _isTrackingInitialStateTasks;
     private TaskCompletionSource? _deferredInitialRootComponentRenderCompletionSource;
     private Queue<(TaskCompletionSource Completion, PrerenderComponentApplicationStore? Store)>? _pendingStateUpdates;
 
@@ -105,8 +106,8 @@ internal sealed partial class WebAssemblyRenderer : WebRenderer
         {
             if (_pendingStateUpdates is not null || _initialStateStore.ExistingState.Count > 0)
             {
-                // Leave initial state available until startup renders finish. Removals still run above,
-                // since disposing a component can be what lets its initialization finish.
+                // Leave initial state available until mounted components finish their startup renders.
+                // Removals still run immediately so disposed components stop holding up queued updates.
                 (_pendingStateUpdates ??= new()).Enqueue((taskCompletionSource, store));
             }
             else
@@ -120,6 +121,7 @@ internal sealed partial class WebAssemblyRenderer : WebRenderer
 
     internal void ClearInitialStateAndApplyPendingUpdates()
     {
+        _isTrackingInitialStateTasks = false;
         _initialStateStore.ExistingState.Clear();
         if (_pendingStateUpdates is { } updates)
         {
@@ -184,6 +186,7 @@ internal sealed partial class WebAssemblyRenderer : WebRenderer
         }
 
         _isDeferringInitialRootComponentRender = true;
+        _isTrackingInitialStateTasks = _initialStateStore.ExistingState.Count > 0;
     }
 
     internal void EndInitialRootComponentRender()
@@ -216,6 +219,29 @@ internal sealed partial class WebAssemblyRenderer : WebRenderer
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
+    }
+
+    protected override void AddPendingTask(ComponentState? componentState, Task task)
+    {
+        if (_isTrackingInitialStateTasks && !task.IsCompleted && componentState is WebAssemblyComponentState webAssemblyComponentState)
+        {
+            task = WaitForStartupTaskAsync(task, webAssemblyComponentState.DisposalStarted);
+        }
+
+        base.AddPendingTask(componentState, task);
+    }
+
+    private async Task WaitForStartupTaskAsync(Task task, Task disposalStarted)
+    {
+        if (await Task.WhenAny(task, disposalStarted) == task)
+        {
+            await task;
+        }
+        else
+        {
+            // End the quiescence wait, not the component's task.
+            ObserveActivationFault(task);
+        }
     }
 
     /// <inheritdoc />

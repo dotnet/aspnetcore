@@ -1,6 +1,9 @@
 @page "/persistent-state/wasm-startup"
 
-<TestContentPackage.PersistentComponents.WebAssemblyStartupStateGate @rendermode="RenderMode.InteractiveWebAssembly" />
+@if (!Destination || !RemoveGate)
+{
+    <TestContentPackage.PersistentComponents.WebAssemblyStartupStateGate @rendermode="RenderMode.InteractiveWebAssembly" />
+}
 
 @if (Destination)
 {
@@ -11,10 +14,13 @@
 else
 {
     <TestContentPackage.Counter @rendermode="@(new InteractiveWebAssemblyRenderMode(prerender: false))" IncrementAmount="1" IdSuffix="wasm-startup-outgoing" DisposeBrowserConsoleMessage="WebAssembly startup outgoing root disposed" />
-    <a id="wasm-startup-navigate" href="persistent-state/wasm-startup?destination=true">Go to destination</a>
+    <a id="wasm-startup-navigate" href="@($"persistent-state/wasm-startup?destination=true&removeGate={RemoveGate}")">Go to destination</a>
 }
 
 @code {
     [SupplyParameterFromQuery]
     public bool Destination { get; set; }
+
+    [SupplyParameterFromQuery]
+    public bool RemoveGate { get; set; }
 }

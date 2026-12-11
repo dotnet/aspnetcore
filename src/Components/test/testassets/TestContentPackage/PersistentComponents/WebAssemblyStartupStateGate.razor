@@ -37,6 +37,9 @@
     public void Dispose()
     {
         _subscription.Dispose();
-        _release.TrySetCanceled();
+        if (OperatingSystem.IsBrowser() && !_release.Task.IsCompleted)
+        {
+            Console.WriteLine("WebAssembly startup gate disposed while initialization was pending");
+        }
     }
 }
