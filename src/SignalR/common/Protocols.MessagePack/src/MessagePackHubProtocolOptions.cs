@@ -71,6 +71,11 @@ public class MessagePackHubProtocolOptions
     /// Registers a type for AOT-compatible MessagePack serialization and deserialization without dynamic code generation.
     /// </summary>
     /// <typeparam name="T">The type to register.</typeparam>
+    /// <remarks>
+    /// Outbound serialization dispatches by each value's concrete runtime type, whereas inbound deserialization
+    /// dispatches by the declared parameter, return, or stream item type. When those differ (for example, sending
+    /// a <see cref="List{T}"/> for a declared <see cref="IReadOnlyList{T}"/>), register and provide formatters for both.
+    /// </remarks>
     public void RegisterType<T>()
     {
         _registeredTypes ??= new Dictionary<Type, MessagePackTypeSerializer>();

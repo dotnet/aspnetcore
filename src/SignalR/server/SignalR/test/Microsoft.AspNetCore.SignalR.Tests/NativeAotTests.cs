@@ -170,13 +170,16 @@ public partial class NativeAotTests : FunctionalTestBase
         {
             Assert.False(RuntimeFeature.IsDynamicCodeSupported);
 
-            var builder = new HubConnectionBuilder().AddMessagePackProtocol(options =>
+            var serializerOptions = new MessagePackSerializerOptions(AotMessagePackResolver.Instance)
+                .WithSecurity(MessagePackSecurity.UntrustedData);
+
+            var builder = new HubConnectionBuilder().AddMessagePackProtocol(serializerOptions, options =>
             {
-                options.SerializerOptions = new MessagePackSerializerOptions(AotMessagePackResolver.Instance)
-                    .WithSecurity(MessagePackSecurity.UntrustedData);
                 options.RegisterType<AotMessagePackPayload>();
                 options.RegisterType<AotMessagePackPoint>();
                 options.RegisterType<AotMessagePackPoint?>();
+                options.RegisterType<List<AotMessagePackPayload>>();
+                options.RegisterType<IReadOnlyList<AotMessagePackPayload>>();
             });
             using var serviceProvider = builder.Services.BuildServiceProvider();
             var protocol = serviceProvider.GetRequiredService<IHubProtocol>();
@@ -194,6 +197,24 @@ public partial class NativeAotTests : FunctionalTestBase
             var seq = new ReadOnlySequence<byte>(bytes);
             Assert.True(protocol.TryParseMessage(ref seq, new AotMessagePackBinder(paramTypes), out var parsed));
             Assert.Equal(args, Assert.IsType<InvocationMessage>(parsed).Arguments);
+
+            // Concrete outbound runtime type (List<T>) round-tripped into declared inbound type (IReadOnlyList<T>).
+            var listResult = new List<AotMessagePackPayload> { payload };
+            var listBytes = protocol.GetMessageBytes(CompletionMessage.WithResult("1b", listResult));
+            var listSeq = new ReadOnlySequence<byte>(listBytes);
+            Assert.True(protocol.TryParseMessage(ref listSeq, new AotMessagePackBinder(Array.Empty<Type>(), typeof(IReadOnlyList<AotMessagePackPayload>)), out var listParsed));
+            Assert.Equal(listResult, Assert.IsAssignableFrom<IReadOnlyList<AotMessagePackPayload>>(Assert.IsType<CompletionMessage>(listParsed).Result));
+
+            // Registering only the declared interface misses the concrete runtime type on outbound serialization.
+            var interfaceOnlyBuilder = new HubConnectionBuilder().AddMessagePackProtocol(serializerOptions, options =>
+            {
+                options.RegisterType<IReadOnlyList<AotMessagePackPayload>>();
+            });
+            using var interfaceOnlySp = interfaceOnlyBuilder.Services.BuildServiceProvider();
+            var interfaceOnlyProtocol = interfaceOnlySp.GetRequiredService<IHubProtocol>();
+            var concreteMissingEx = Assert.Throws<NotSupportedException>(() =>
+                interfaceOnlyProtocol.GetMessageBytes(CompletionMessage.WithResult("1c", listResult)));
+            Assert.Contains("RegisterType<List`1>()", concreteMissingEx.Message);
 
             var unregisteredEx = Assert.Throws<NotSupportedException>(() =>
                 protocol.GetMessageBytes(CompletionMessage.WithResult("2", new UnregisteredMessagePackPayload())));
@@ -274,6 +295,14 @@ public partial class NativeAotTests : FunctionalTestBase
             if (typeof(T) == typeof(AotMessagePackPoint?))
             {
                 return (IMessagePackFormatter<T>)(object)new StaticNullableFormatter<AotMessagePackPoint>(new AotMessagePackPointFormatter());
+            }
+            if (typeof(T) == typeof(List<AotMessagePackPayload>))
+            {
+                return (IMessagePackFormatter<T>)(object)new ListFormatter<AotMessagePackPayload>();
+            }
+            if (typeof(T) == typeof(IReadOnlyList<AotMessagePackPayload>))
+            {
+                return (IMessagePackFormatter<T>)(object)new InterfaceReadOnlyListFormatter<AotMessagePackPayload>();
             }
 
             return BuiltinResolver.Instance.GetFormatter<T>();
