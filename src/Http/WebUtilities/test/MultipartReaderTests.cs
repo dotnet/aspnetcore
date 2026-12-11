@@ -255,6 +255,17 @@ public class MultipartReaderTests
     }
 
     [Fact]
+    public async Task MultipartReader_HeadersLengthLimit_UsesUtf8BytesForRemainingBudget()
+    {
+        var body = $"--{Boundary}\r\nX-A: 012345678\u00e9\r\nX-B: 0123456789012\r\n\r\nbody\r\n--{Boundary}--\r\n";
+        using var stream = MakeStream(body);
+        var reader = new MultipartReader(Boundary, stream) { HeadersLengthLimit = 32 };
+
+        var exception = await Assert.ThrowsAsync<InvalidDataException>(() => reader.ReadNextSectionAsync());
+        Assert.Equal("Line length limit 16 exceeded.", exception.Message);
+    }
+
+    [Fact]
     public async Task MultipartReader_HeaderLineSpanningMultipleBuffers_EnforcesHeadersLengthLimit()
     {
         // A single header line that is much larger than the internal read buffer (4 KiB) and
