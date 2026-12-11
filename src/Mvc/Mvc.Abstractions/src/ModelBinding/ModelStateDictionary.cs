@@ -519,8 +519,18 @@ public class ModelStateDictionary : IReadOnlyDictionary<string, ModelStateEntry?
         var entries = FindKeysWithPrefix(key ?? string.Empty);
         foreach (var entry in entries)
         {
+            ErrorCount -= entry.Value.Errors.Count;
             entry.Value.Errors.Clear();
             entry.Value.ValidationState = ModelValidationState.Unvalidated;
+        }
+
+        // The TooManyModelErrorsException is recorded under the empty key. Once it has been cleared,
+        // allow it to be recorded again if the error limit is reached again.
+        if (HasRecordedMaxModelError &&
+            (!TryGetValue(string.Empty, out var rootEntry) ||
+             !rootEntry.Errors.Any(error => error.Exception is TooManyModelErrorsException)))
+        {
+            HasRecordedMaxModelError = false;
         }
     }
 
