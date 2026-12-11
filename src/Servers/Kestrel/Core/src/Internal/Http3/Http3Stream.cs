@@ -939,7 +939,14 @@ internal abstract partial class Http3Stream : HttpProtocol, IHttp3Stream, IHttpS
             // ClientPeerSettings still holds the protocol defaults. Wait for SETTINGS
             // (or for the control stream to end) before evaluating the mismatch below,
             // otherwise a compliant client is aborted with H3_SETTINGS_ERROR.
-            await _context.ClientPeerSettings.SettingsReceived;
+            try
+            {
+                await _context.ClientPeerSettings.SettingsReceived.WaitAsync(RequestAborted);
+            }
+    catch (OperationCanceledException) when (IsAborted)
+            {
+                return;
+            }
 
             if (_context.ClientPeerSettings.EnableWebTransport != _context.ServerPeerSettings.EnableWebTransport)
             {
