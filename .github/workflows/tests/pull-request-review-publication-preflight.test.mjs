@@ -23,7 +23,9 @@ assert.match(source, /Use the reviews, threads, and comments as the skill's earl
 assert.match(source, /`path` set to `"single-reviewer"` and arrays `newFindings`,\s+`existingFeedbackCoverage`, and `unresolved`\./);
 assert.match(source, /one `create_pull_request_review_comment` per `newFindings` entry that is\s+not `summaryOnly`, in order, anchoring it at `path` and `line`/);
 assert.match(source, /`confidence` \(`verified` or `question`\),\s+`claim`, and `body`/);
-assert.match(source, /anchoring it at `path` and `line` and including `severity`, `claim`, and `body`\.\s+Keep confidence labels in the structured result only; omit them from inline comments and review text\./);
+assert.match(source, /`severity` \(`P0`, `P1`, `P2`, or `P3`\)/);
+assert.match(source, /anchoring it at `path` and `line` with comment `body` formatted as\s+`\*\*\[<severity>\]\*\* <claim>` on the first line, a blank line, and the finding's `body`[^.]*\.\s+Keep confidence labels in the structured result only; omit them from inline comments and review text\./);
+assert.match(source, /``- \[P2\] `path\[:line\]`: claim`` \(substituting the finding's `P0`–`P3`\s+`severity`\)\./);
 assert.match(source, /Encode the skill's clarifying questions as `confidence: question`\./);
 assert.match(source, /Put unresolved candidates\s+only in `unresolved`, with the evidence each still needs; never publish them\./);
 assert.match(source, /`NO_FINDINGS`: invoke `noop` exactly once, with no review or status-comment output\.\s+Use this path when the review completed with no publishable findings, even if `unresolved` is nonempty\./);
@@ -108,6 +110,10 @@ const findings = (count, body) => ({
 });
 const cases = [
   ['one finding', findings(1), true],
+  ['inline comment with non-canonical severity prefix is not hard-failed', {
+    items: [{ type: 'create_pull_request_review_comment', body: '**Medium** Retain the removed check.' }, review()],
+    errors: [],
+  }, true],
   ['20 inline findings', findings(20), true],
   ['20 inline findings plus summary overflow', findings(20, summary), true],
   ['summary-only finding', findings(0, `Review summary.\r\n\r\n${summary.replaceAll('\n', '\r\n')}\r\n\r\n`), true],
