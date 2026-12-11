@@ -88,6 +88,96 @@ public class WebTransportHandshakeTests : Http3TestBase
         Assert.True(await appCompletedTcs.Task);
     }
 
+    [Fact]
+    public async Task WebTransportHandshake_ExtendedConnectBeforeClientSettings_Succeeds()
+    {
+        var appCompletedTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _serviceContext.ServerOptions.EnableWebTransportAndH3Datagrams = true;
+
+        await Http3Api.InitializeConnectionAsync(async context =>
+        {
+            #pragma warning disable CA2252 // WebTransport is a preview feature
+            var webTransportFeature = context.Features.GetRequiredFeature<IHttpWebTransportFeature>();
+            _ = await webTransportFeature.AcceptAsync(CancellationToken.None).DefaultTimeout();
+#pragma warning restore CA2252
+            appCompletedTcs.SetResult(true);
+        });
+
+        var controlStream = await Http3Api.CreateControlStream();
+        var controlStream2 = await Http3Api.GetInboundControlStream();
+        var serverSettings = await controlStream2.ExpectSettingsAsync();
+        Assert.Equal(1, serverSettings[(long)Http3SettingType.EnableWebTransport]);
+
+        // Send the extended CONNECT before the client SETTINGS frame. The server must
+        // wait for SETTINGS instead of aborting with H3_SETTINGS_ERROR based on the
+        // protocol defaults.
+        var requestStream = await Http3Api.CreateRequestStream(new[]
+        {
+            new KeyValuePair<string, string>(InternalHeaderNames.Method, "CONNECT"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Protocol, "webtransport"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "server.example.com"),
+            new KeyValuePair<string, string>(HeaderNames.Origin, "server.example.com"),
+            new KeyValuePair<string, string>(WebTransportSession.CurrentSupportedVersion, "1")
+        });
+
+        await requestStream.OnStreamCreatedTask.DefaultTimeout();
+        var settings = new Http3PeerSettings()
+        {
+            EnableWebTransport = 1,
+            H3Datagram = 1,
+        };
+        await controlStream.SendSettingsAsync(settings.GetNonProtocolDefaults());
+
+        var response = await requestStream.ExpectHeadersAsync();
+        Assert.Equal((int)HttpStatusCode.OK, Convert.ToInt32(response[InternalHeaderNames.Status], null));
+
+        await requestStream.OnDisposedTask.DefaultTimeout();
+        Assert.True(await appCompletedTcs.Task);
+    }
+
+    [Fact]
+    public async Task WebTransportHandshake_ExtendedConnectBeforeClientSettings_SettingsMismatchStillRejects()
+    {
+        _serviceContext.ServerOptions.EnableWebTransportAndH3Datagrams = true;
+
+        await Http3Api.InitializeConnectionAsync(async context =>
+        {
+            #pragma warning disable CA2252 // WebTransport is a preview feature
+            var webTransportFeature = context.Features.GetRequiredFeature<IHttpWebTransportFeature>();
+            _ = await webTransportFeature.AcceptAsync(CancellationToken.None).DefaultTimeout();
+#pragma warning restore CA2252
+        });
+
+        var controlStream = await Http3Api.CreateControlStream();
+        var controlStream2 = await Http3Api.GetInboundControlStream();
+        var serverSettings = await controlStream2.ExpectSettingsAsync();
+        Assert.Equal(1, serverSettings[(long)Http3SettingType.EnableWebTransport]);
+
+        var requestStream = await Http3Api.CreateRequestStream(new[]
+        {
+            new KeyValuePair<string, string>(InternalHeaderNames.Method, "CONNECT"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Protocol, "webtransport"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "server.example.com"),
+            new KeyValuePair<string, string>(HeaderNames.Origin, "server.example.com"),
+            new KeyValuePair<string, string>(WebTransportSession.CurrentSupportedVersion, "1")
+        });
+
+        await requestStream.OnStreamCreatedTask.DefaultTimeout();
+        // The client settings do not enable WebTransport, so once they arrive the
+        // extended CONNECT must still be rejected with H3_SETTINGS_ERROR.
+        var settings = new Http3PeerSettings()
+        {
+            H3Datagram = 1,
+        };
+        await controlStream.SendSettingsAsync(settings.GetNonProtocolDefaults());
+
+        await requestStream.WaitForStreamErrorAsync(Http3ErrorCode.SettingsError);
+    }
+
     [Theory]
     [InlineData(
         ((long)Http3ErrorCode.ProtocolError),

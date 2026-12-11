@@ -933,6 +933,21 @@ internal abstract partial class Http3Stream : HttpProtocol, IHttp3Stream, IHttpS
                 throw new Http3StreamErrorException(CoreStrings.Http3MissingAuthorityOrPathPseudoHeaders, Http3ErrorCode.ProtocolError);
             }
 
+            // The client SETTINGS frame is delivered on the control stream, which is
+            // processed independently of request streams. An extended CONNECT can
+            // therefore be processed before SETTINGS has been applied, in which case
+            // ClientPeerSettings still holds the protocol defaults. Wait for SETTINGS
+            // (or for the control stream to end) before evaluating the mismatch below,
+            // otherwise a compliant client is aborted with H3_SETTINGS_ERROR.
+            try
+            {
+                await _context.ClientPeerSettings.SettingsReceived.WaitAsync(RequestAborted);
+            }
+    catch (OperationCanceledException) when (IsAborted)
+            {
+                return;
+            }
+
             if (_context.ClientPeerSettings.EnableWebTransport != _context.ServerPeerSettings.EnableWebTransport)
             {
                 throw new Http3StreamErrorException(CoreStrings.FormatHttp3WebTransportStatusMismatch(_context.ClientPeerSettings.EnableWebTransport == 1, _context.ServerPeerSettings.EnableWebTransport == 1), Http3ErrorCode.SettingsError);

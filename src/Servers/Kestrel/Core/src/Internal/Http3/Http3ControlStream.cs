@@ -250,6 +250,14 @@ internal abstract class Http3ControlStream : IHttp3Stream, IThreadPoolWorkItem
             await _context.StreamContext.DisposeAsync();
 
             ApplyCompletionFlag(StreamCompletionFlags.Completed);
+            if (_headerType == ControlStreamTypeId)
+            {
+                // If the control stream ends before SETTINGS arrives, release any
+                // request stream waiting on the client settings so it can fail with
+                // the settings mismatch instead of hanging.
+                _context.ClientPeerSettings.MarkSettingsReceived();
+            }
+
             _context.StreamLifetimeHandler.OnStreamCompleted(this);
         }
     }
@@ -282,6 +290,14 @@ internal abstract class Http3ControlStream : IHttp3Stream, IThreadPoolWorkItem
 
                         examined = framePayload.End;
                         await ProcessHttp3ControlStream(incomingFrame, isContinuedFrame, framePayload, out consumed);
+
+                    if (_haveReceivedSettingsFrame && incomingFrame.RemainingLength == framePayload.Length)
+                    {
+                        // The SETTINGS frame has been fully processed. Release any request
+                        // stream waiting to evaluate the client settings (e.g. an extended
+                        // CONNECT that was processed before SETTINGS arrived).
+                        _context.ClientPeerSettings.MarkSettingsReceived();
+                    }
 
                         if (incomingFrame.RemainingLength == framePayload.Length)
                         {
