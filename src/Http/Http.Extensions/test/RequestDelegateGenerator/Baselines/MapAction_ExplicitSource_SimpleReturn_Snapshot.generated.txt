@@ -581,6 +581,12 @@ namespace Microsoft.AspNetCore.Http.Generated
         [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode", Justification = "See above.")]
         private static Task WriteJsonResponseAsync<T>(HttpResponse response, T? value, JsonTypeInfo<T?> jsonTypeInfo)
         {
+            if (value is global::System.Runtime.CompilerServices.IUnion { Value: IResult result } &&
+                global::Microsoft.AspNetCore.Internal.UnionResultClassifier.GetCaseTypes(value.GetType()) is not null)
+            {
+                return result.ExecuteAsync(response.HttpContext);
+            }
+
             var runtimeType = value?.GetType();
 
             if (jsonTypeInfo.ShouldUseWith(runtimeType))

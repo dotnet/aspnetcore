@@ -126,10 +126,13 @@ internal static class StaticRouteHandlerModelEmitter
             codeWriter.StartBlock();
             codeWriter.WriteLine($@"httpContext.Response.ContentType ??= ""text/plain; charset=utf-8"";");
             codeWriter.EndBlock();
-            codeWriter.WriteLine("else");
-            codeWriter.StartBlock();
-            codeWriter.WriteLine($@"httpContext.Response.ContentType ??= ""application/json; charset=utf-8"";");
-            codeWriter.EndBlock();
+            if (responseType.SpecialType == SpecialType.System_String)
+            {
+                codeWriter.WriteLine("else");
+                codeWriter.StartBlock();
+                codeWriter.WriteLine($@"httpContext.Response.ContentType ??= ""application/json; charset=utf-8"";");
+                codeWriter.EndBlock();
+            }
         }
     }
 
@@ -155,7 +158,7 @@ internal static class StaticRouteHandlerModelEmitter
         }
         else if (!endpointResponse.HasNoResponse)
         {
-            codeWriter.WriteLine($"{returnOrAwait} {endpointResponse.EmitJsonResponse()}");
+            codeWriter.WriteLine($"{returnOrAwait} {EmitUnionResultDispatch(endpointResponse, endpointResponse.EmitJsonResponse())};");
         }
         else if (!endpointResponse.IsAwaitable && endpointResponse.HasNoResponse)
         {
@@ -193,9 +196,24 @@ internal static class StaticRouteHandlerModelEmitter
         codeWriter.WriteLine($"var result = await filteredInvocation({invocationCreator}{invocationGenericArgs}(httpContext{argumentList}));");
         codeWriter.WriteLine("if (result is not null)");
         codeWriter.StartBlock();
-        codeWriter.WriteLine("await GeneratedRouteBuilderExtensionsCore.ExecuteReturnAsync(result, httpContext, objectJsonTypeInfo);");
+        codeWriter.WriteLine($"await {EmitUnionResultDispatch(endpoint.Response, "GeneratedRouteBuilderExtensionsCore.ExecuteReturnAsync(result, httpContext, objectJsonTypeInfo)")};");
         codeWriter.EndBlock();
         codeWriter.EndBlock(); // End handler method block
+    }
+
+    private static string EmitUnionResultDispatch(EndpointResponse? response, string fallback)
+    {
+        if (response is { IsUnionResult: true })
+        {
+            var unionType = response.GetUnionType()!;
+            var typeName = unionType.ToDisplayString(EmitterConstants.DisplayFormatWithoutNullability);
+            var runtimeTypeCheck = unionType.IsValueType || unionType.IsSealed
+                ? ""
+                : $" && (unionResult.GetType() == typeof({typeName}) || global::Microsoft.AspNetCore.Internal.UnionResultClassifier.GetCaseTypes(unionResult.GetType()) is not null)";
+            return $"(result is {typeName} unionResult && ((global::System.Runtime.CompilerServices.IUnion)unionResult).Value is IResult activeResult{runtimeTypeCheck} ? activeResult.ExecuteAsync(httpContext) : {fallback})";
+        }
+
+        return fallback;
     }
 
     private static void EmitBuiltinResponseTypeMetadata(this Endpoint endpoint, CodeWriter codeWriter)
@@ -205,7 +223,7 @@ internal static class StaticRouteHandlerModelEmitter
             return;
         }
 
-        if (response.HasNoResponse || response.IsIResult)
+        if (response.HasNoResponse || response.IsIResult || response.IsUnionResult)
         {
             return;
         }
@@ -232,6 +250,15 @@ internal static class StaticRouteHandlerModelEmitter
         if (response.IsEndpointMetadataProvider)
         {
             codeWriter.WriteLine($"PopulateMetadataForEndpoint<{responseType.ToDisplayString(EmitterConstants.DisplayFormat)}>(methodInfo, options.EndpointBuilder);");
+        }
+        else if (response.IsUnionResult && response.UnionResultCaseMetadataProviderTypes is { Count: > 0 } unionCaseTypes)
+        {
+            // All-result union without its own IEndpointMetadataProvider: each case type's
+            // provider runs, mirroring EndpointMetadataPopulator.PopulateMetadata.
+            foreach (var caseType in unionCaseTypes)
+            {
+                codeWriter.WriteLine($"PopulateMetadataForEndpoint<{caseType.ToDisplayString(EmitterConstants.DisplayFormat)}>(methodInfo, options.EndpointBuilder);");
+            }
         }
     }
     private static void EmitCallsToMetadataProvidersForParameters(this Endpoint endpoint, CodeWriter codeWriter)
