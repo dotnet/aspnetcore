@@ -219,3 +219,48 @@ public partial class WebAssemblyConfigureRuntimeTest : ScenarioTest
         await Expect(Page.Locator("#build-configuration")).ToHaveTextAsync("Release");
     }
 }
+
+/// <summary>
+/// The WebAssembly app reads appsettings.json and appsettings.{Environment}.json from its wwwroot, for its environment
+/// ([ScenarioEnvironment]). The Selenium suite's WebAssemblyEnvironmentTest is the Staging test. Its
+/// WebAssemblyConfiguration_DoesNotRequireAppSettingsInVfs isn't here: it detected the runtime with an internal API that
+/// no longer exists, and with Mono, which loads the settings into its file system, its claim doesn't apply.
+/// </summary>
+[TestClass]
+[RequiresWebAssembly]
+public partial class WebAssemblyConfigurationTest : ScenarioTest
+{
+    [TestMethod]
+    public Task ReadsDevelopmentSettings() => AssertSettingsAsync("Development", "Development key2-value", "Development key3-value");
+
+    [TestMethod]
+    [ScenarioEnvironment("Production")]
+    public Task ReadsProductionSettings() => AssertSettingsAsync("Production", "Prod key2-value", "Prod key3-value");
+
+    // There's no appsettings.Staging.json.
+    [TestMethod]
+    [ScenarioEnvironment("Staging")]
+    public Task ReadsDefaultSettingsInStaging() => AssertSettingsAsync("Staging", "Default key2-value", "");
+
+    [TestMethod]
+    public async Task CanChangeConfigurationValues()
+    {
+        await NavigateToScenarioAsync("config/configuration");
+        await Expect(Page.Locator("#key1")).ToHaveTextAsync("Default key1-value");
+
+        await Page.Locator("#key1-input").FillAsync("newValue");
+        await Page.Locator("#trigger-change").ClickAsync();
+
+        await Expect(Page.Locator("#key1")).ToHaveTextAsync("newValue");
+    }
+
+    private async Task AssertSettingsAsync(string environment, string key2, string key3)
+    {
+        await NavigateToScenarioAsync("config/configuration");
+
+        await Expect(Page.Locator("#environment")).ToHaveTextAsync(environment);
+        await Expect(Page.Locator("#key1")).ToHaveTextAsync("Default key1-value");
+        await Expect(Page.Locator("#key2")).ToHaveTextAsync(key2);
+        await Expect(Page.Locator("#key3")).ToHaveTextAsync(key3);
+    }
+}
