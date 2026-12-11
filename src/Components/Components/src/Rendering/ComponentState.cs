@@ -191,6 +191,8 @@ public class ComponentState : IAsyncDisposable
             parameters.CaptureSnapshot(_latestDirectParametersSnapshot);
         }
 
+        // Distinguish parent deliveries, including empty ones, from internal lifecycle-only calls.
+        parameters = parameters.WithDirectParameterUpdate();
         if (_hasCascadingParameters)
         {
             parameters = parameters.WithCascadingParameters(_cascadingParameters);

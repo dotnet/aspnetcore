@@ -366,10 +366,10 @@ public partial class ParameterViewTest
     }
 
     [Fact]
-    public void CaptureUnmatchedValues_IsResetToNull_WhenNoUnmatchedValuesAreSupplied()
+    public void CaptureUnmatchedValues_IsResetToEmpty_WhenNoUnmatchedValuesAreSupplied()
     {
         // Regression for issue #56463: a render that supplies only direct parameters (no unmatched)
-        // must reset the previously-captured CaptureUnmatchedValues to null so the renderer emits
+        // must reset the previously-captured CaptureUnmatchedValues so the renderer emits
         // RemoveAttribute edits for the omitted attributes.
         var target = new HasCaptureUnmatchedValuesProperty
         {
@@ -383,7 +383,8 @@ public partial class ParameterViewTest
         parameters.SetParameterProperties(target);
 
         Assert.Equal("hi", target.StringProp);
-        Assert.Null(target.CaptureUnmatchedValues);
+        Assert.NotNull(target.CaptureUnmatchedValues);
+        Assert.Empty(target.CaptureUnmatchedValues);
     }
 
     [Fact]
