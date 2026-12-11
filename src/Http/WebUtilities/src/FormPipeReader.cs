@@ -89,7 +89,7 @@ public class FormPipeReader
         // bytes. Probe characters from across the BMP; if any of them encodes to
         // a different length, the encoding is variable-width and a fixed
         // alignment cannot be assumed.
-        if (_encoding.GetMaxByteCount(1) != delimiterLength)
+        if (_encoding.CodePage is not (1200 or 1201 or 12000 or 12001))
         {
             return 1;
         }
@@ -394,6 +394,7 @@ public class FormPipeReader
                 if (IsDelimiterAligned(keyValueReader.Consumed - equalsDelimiter.Length))
                 {
                     foundEquals = true;
+                    key = keyValuePair.Slice(0, keyValueReader.Consumed - equalsDelimiter.Length);
                     break;
                 }
             }

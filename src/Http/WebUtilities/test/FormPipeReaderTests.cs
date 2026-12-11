@@ -908,7 +908,7 @@ public class FormPipeReaderTests
     }
 
     
-    [Theory
+    [Theory]
      [MemberData(nameof(MultiByteEncodings))]
     public void TryParseFormValues_DelimiterBytesInsideCharactersAreNotSplit(Encoding encoding)
     {
