@@ -1,7 +1,10 @@
 @page "/media/image"
 @using System.IO
 @using Microsoft.AspNetCore.Components.Media
+@using Microsoft.Extensions.DependencyInjection
+@using BlazorE2E.Scenarios.Streaming
 @implements IAsyncDisposable
+@inject IServiceProvider Services
 
 <h3>Image Component Tests</h3>
 
@@ -15,6 +18,7 @@
     <button id="load-cached-jpg" @onclick="LoadCachedJpg">Load Cached JPG</button>
     <button id="load-invalid-mime" @onclick="LoadInvalidMimeImage">Load Invalid MIME</button>
     <button id="load-templated-image" @onclick="LoadTemplatedImage">Load Templated Image</button>
+    <button id="load-gated-png" @onclick="LoadGatedPng">Load Gated PNG</button>
 
     <div id="test-status">
         Status: <span id="current-status">@_currentStatus</span>
@@ -50,6 +54,12 @@
 {
     <h4>Error Image</h4>
     <Image @ref="_errorRef" id="error-image" Source="@_errorSource" />
+}
+@if (_gatedPngVisible)
+{
+    @* Its bytes come once the streaming control's 'end' step continues (a server lock in the tests). *@
+    <h4>Gated PNG</h4>
+    <Image id="gated-png" Source="@_gatedPngSource" />
 }
 @if (_cachedJpgVisible)
 {
@@ -108,6 +118,8 @@
     private bool _pair2Visible;
     private bool _errorImage;
     private bool _cachedJpgVisible;
+    private bool _gatedPngVisible;
+    private MediaSource _gatedPngSource = new MediaSource(new byte[0], string.Empty, string.Empty);
     private bool _invalidMimeImage;
     private bool _templatedImageVisible;
 
@@ -183,6 +195,14 @@
         _cachedJpgSource = new MediaSource(TestJpgData, "image/jpeg", "single-cached-jpg");
         _cachedJpgVisible = true;
         _currentStatus = "Cached JPG loaded";
+    }
+
+    // Nothing provides the streaming control in WebAssembly or a web view, so there the bytes come at once.
+    private void LoadGatedPng()
+    {
+        var control = Services.GetService<IStreamingControl>();
+        _gatedPngSource = new MediaSource(new GatedStream(TestPngData, () => control?.WaitForEndAsync() ?? Task.CompletedTask), "image/png", "gated-png");
+        _gatedPngVisible = true;
     }
 
     private void LoadInvalidMimeImage()

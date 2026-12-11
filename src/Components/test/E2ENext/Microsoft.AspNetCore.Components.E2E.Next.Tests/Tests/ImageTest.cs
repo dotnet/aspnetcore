@@ -18,10 +18,59 @@ public partial class ImageTest : ScenarioTest
 
     private ILocator Status => Page.Locator("#current-status");
 
+    // The gated image's bytes wait for the test's server lock.
+    protected override Task ConfigureAppAsync(TestOptions options)
+    {
+        options.App.ConfigureTestServices(LockedStreamingControl.Register);
+        return Task.CompletedTask;
+    }
+
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
         await NavigateToScenarioAsync("media/image");
+    }
+
+    // The Selenium test delayed the load by patching Blazor._internal.BinaryMedia; here the image's .NET stream waits for
+    // a server lock, so it runs where .NET renders on the server.
+    [TestMethod]
+    [RequiresCircuit]
+    public async Task Image_CompletesLoad_AfterArtificialDelay()
+    {
+        var image = Page.Locator("#gated-png");
+        await Page.Locator("#load-gated-png").ClickAsync();
+
+        await GetServerLock(LockedStreamingControl.End).WaitUntilReachedAsync();
+        await Expect(image).ToHaveAttributeAsync("data-state", "loading");
+        await Expect(image).Not.ToHaveAttributeAsync("src", BlobUrl);
+
+        await GetServerLock(LockedStreamingControl.End).ReleaseAsync();
+
+        await Expect(image).ToHaveAttributeAsync("src", BlobUrl);
+        await Expect(image).Not.ToHaveAttributeAsync("data-state", new Regex(".+"));
+    }
+
+    // The second load comes from the browser's cache, not from .NET's stream: the component logs which (at Debug level)
+    // where it runs on the server. The Selenium test counted the calls by patching Blazor._internal.BinaryMedia.
+    [TestMethod]
+    [RequiresCircuit]
+    [AppConfiguration("Logging:LogLevel:Microsoft.AspNetCore.Components.Media", "Debug")]
+    public async Task ImageCache_PersistsAcrossPageReloads()
+    {
+        var image = Page.Locator("#cached-jpg");
+        await ServerLog.RunAndWaitForEventAsync(() => Page.Locator("#load-cached-jpg").ClickAsync(), "LoadSuccess");
+        await Expect(image).ToHaveAttributeAsync("src", BlobUrl);
+        var firstSource = await image.GetAttributeAsync("src");
+
+        await Page.ReloadAsync();
+        await Page.WaitForBlazorReadyAsync();
+        await ServerLog.RunAndWaitForEventAsync(() => Page.Locator("#load-cached-jpg").ClickAsync(), "CacheHit");
+        await ServerLog.WaitForEventAsync("LoadSuccess");
+
+        await Expect(image).ToHaveAttributeAsync("src", BlobUrl);
+        Assert.AreNotEqual(firstSource, await image.GetAttributeAsync("src"));
+        var streamStarts = (await ServerLog.GetEntriesAsync()).Count(entry => entry.EventId.Name == "StreamStart" && entry.Message.Contains("single-cached-jpg", StringComparison.Ordinal));
+        Assert.AreEqual(1, streamStarts, "Only the first load streams the image from .NET.");
     }
 
     [TestMethod]

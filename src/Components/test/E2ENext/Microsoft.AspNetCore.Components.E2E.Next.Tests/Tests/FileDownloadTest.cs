@@ -41,6 +41,20 @@ public partial class FileDownloadTest : ScenarioTest
         await Expect(Page.Locator("#download-link")).Not.ToHaveAttributeAsync("data-state", new System.Text.RegularExpressions.Regex(".+"));
     }
 
+    // The source's stream fails when the download reads it. The Selenium test made the download fail by patching
+    // Blazor._internal.BinaryMedia.downloadAsync.
+    [TestMethod]
+    public async Task ErrorDownload_SetsErrorState()
+    {
+        await Page.Locator("#show-error-download").ClickAsync();
+        var link = Page.Locator("#error-download-link");
+
+        await link.ClickAsync();
+
+        await Expect(link).ToHaveAttributeAsync("data-state", "error");
+        Assert.AreEqual(0, downloads.Count, string.Join(", ", downloads.Select(d => d.SuggestedFilename)));
+    }
+
     [TestMethod]
     public async Task BlankFileName_SuppressesDownload()
     {
