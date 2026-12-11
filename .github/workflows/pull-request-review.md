@@ -559,8 +559,13 @@ Determine the structured result before selecting the safe output below. Return i
 First line: exactly `STATUS: FINDINGS`, `STATUS: NO_FINDINGS`, `STATUS: BLOCKED`, or `STATUS: INCOMPLETE`.
 Then emit one strict JSON object with `path` set to `"single-reviewer"` and arrays `newFindings`,
 `existingFeedbackCoverage`, and `unresolved`. `FINDINGS` requires at least one entry in
-`newFindings`, each with `path`, `severity`, `confidence` (`verified` or `question`),
+`newFindings`, each with `path`, `severity` (`P0`, `P1`, `P2`, or `P3`), `confidence` (`verified` or `question`),
 `claim`, and `body` explaining the mechanism, effect, and suggested fix or clarifying question.
+Use only `P0`–`P3` for `severity` (never `Critical`, `High`, `Medium`, or `Low`): `P0` critical
+(widespread crash, outage, or data loss/corruption), `P1` major (breakage in a common supported
+scenario or broad compatibility regression), `P2` material (correctness or contract defect with
+limited scope), `P3` minor (low-impact defect that still meets the material-finding bar; not
+style nits).
 Include a positive integer `line` on an added or modified RIGHT-side line for each inline finding. Set `summaryOnly: true` when
 there is no certain inline anchor or the inline limit is reached; keep `path`, and include `line`
 when it is known. There is no cap on `newFindings`. `NO_FINDINGS` requires an empty `newFindings` array.
@@ -609,17 +614,20 @@ publication. Neither read is atomic with publication; the trusted `commit-id` pi
 attribution to the reviewed SHA if a push races the in-job check.
 
 For `FINDINGS`, emit one `create_pull_request_review_comment` per `newFindings` entry that is
-not `summaryOnly`, in order, anchoring it at `path` and `line` and including `severity`, `claim`, and `body`.
+not `summaryOnly`, in order, anchoring it at `path` and `line` with comment `body` formatted as
+`**[<severity>]** <claim>` on the first line, a blank line, and the finding's `body` (do not use
+other severity labels or prefix formats).
 Keep confidence labels in the structured result only; omit them from inline comments and review text.
 Then emit exactly one `submit_pull_request_review` with event `COMMENT`. Use only
 the triggering PR and include the frozen SHA in the review text. Both handlers are pinned by
 trusted configuration to that SHA; never override their target or commit. The final review
 summarizes the validated new findings, existing-feedback coverage, test boundary, and limitations.
 A short limitations note may mention material uncertainty without listing unresolved candidates.
-If more than 20 findings have certain anchors, use inline comments for the 20 most severe and
-mark the rest `summaryOnly`. Never emit more than 20 inline comments. Include summary-only
+If more than 20 findings have certain anchors, use inline comments for the 20 most severe
+(`P0` before `P1`, `P2`, `P3`) and mark the rest `summaryOnly`. Never emit more than 20 inline comments. Include summary-only
 findings under the exact heading `## Findings without an inline comment`, one compact Markdown
-bullet per finding in the form ``- [P2] `path[:line]`: claim``. Do not include any other text in
+bullet per finding in the form ``- [P2] `path[:line]`: claim`` (substituting the finding's `P0`–`P3`
+`severity`). Do not include any other text in
 this section. A review with no inline comments must include this section with at least one
 finding. Keep the review body at or below 65,536 characters and keep the full structured result
 in the final message.
