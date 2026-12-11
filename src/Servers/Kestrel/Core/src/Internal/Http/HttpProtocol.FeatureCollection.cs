@@ -278,8 +278,6 @@ internal partial class HttpProtocol
         KestrelEventSource.Log.RequestUpgradedStart(this);
         ServiceContext.Metrics.RequestUpgradedStart(_context.MetricsContext);
 
-        ConnectionFeatures.Get<IDecrementConcurrentConnectionCountFeature>()?.ReleaseConnection();
-
         StatusCode = StatusCodes.Status101SwitchingProtocols;
         ReasonPhrase = "Switching Protocols";
         ResponseHeaders.Connection = HeaderNames.Upgrade;
@@ -298,6 +296,8 @@ internal partial class HttpProtocol
 
             throw;
         }
+
+        ConnectionFeatures.Get<IDecrementConcurrentConnectionCountFeature>()?.ReleaseConnection();
 
         return _bodyControl!.Upgrade();
     }

@@ -139,13 +139,64 @@ public class ConnectionLimitTests : LoggedTest
                 disposables.Push(failed);
                 await failed.SendEmptyGetWithUpgrade();
                 // The throwing OnStarting makes Kestrel write a 500. Keep this connection OPEN.
-                await failed.ReceiveStartsWith("HTTP/1.1 500 Internal Server Error");
+                await failed.Receive("HTTP/1.1 500 Internal Server Error");
 
                 // Second upgrade must succeed, because the slot was released even though 'failed' is still open
                 var upgraded = server.CreateConnection();
                 disposables.Push(upgraded);
                 await upgraded.SendEmptyGetWithUpgrade();
-                await upgraded.ReceiveStartsWith("HTTP/1.1 101 Switching Protocols");
+                await upgraded.Receive("HTTP/1.1 101 Switching Protocols");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task FailedUpgradeReleasesConcurrentConnectionSlot()
+    {
+        var failFirstUpgrade = true;
+
+        await using (var server = CreateServerWithMaxConnections(async context =>
+        {
+            var feature = context.Features.Get<IHttpUpgradeFeature>();
+            if (feature.IsUpgradableRequest && failFirstUpgrade)
+            {
+                failFirstUpgrade = false;
+                context.Response.OnStarting(() => throw new InvalidOperationException("boom"));
+
+                try
+                {
+                    await feature.UpgradeAsync();
+                }
+                catch (InvalidOperationException)
+                {
+                    // expected: the upgrade failed before the response started
+                }
+            }
+        }, max: 1))
+        {
+            using (var disposables = new DisposableStack<InMemoryConnection>())
+            {
+                // 1. The upgrade fails because OnStarting throws -> 500. Keep this connection OPEN.
+                var failed = server.CreateConnection();
+                disposables.Push(failed);
+                await failed.SendEmptyGetWithUpgrade();
+                await failed.Receive("HTTP/1.1 500 Internal Server Error");
+
+                // 2. The failed connection still counts against MaxConcurrentConnections, so a second one is rejected.
+                using (var second = server.CreateConnection())
+                {
+                    try
+                    {
+                        await second.SendEmptyGetAsKeepAlive();
+                    }
+                    catch { }
+
+                    await second.WaitForConnectionClose();
+                }
+
+                // 3. The failed connection still serves a normal request.
+                await failed.SendEmptyGetAsKeepAlive();
+                await failed.Receive("HTTP/1.1 200 OK");
             }
         }
     }
@@ -280,7 +331,7 @@ public class ConnectionLimitTests : LoggedTest
         serviceContext.ServerOptions.Limits.MaxConcurrentConnections = max;
         if (maxUpgraded.HasValue)
         {
-            serviceContext.ServerOptions.Limits.MaxConcurrentUpgradedConnections = maxUpgraded;
+            serviceContext.ConnectionManager = new ConnectionManager(serviceContext.Log, ResourceCounter.Quota(maxUpgraded.Value));
         }
         return new TestServer(app, serviceContext);
     }
