@@ -100,6 +100,13 @@ if (renderMode.UsesServer && renderMode.UsesWebAssembly)
 
 var app = builder.Build();
 
+// Like the Blazor Web App template: outside Development, an unhandled exception renders the error page. Tests run the app
+// in Production with [AppEnvironment] to check it.
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler("/error", createScopeForErrors: true);
+}
+
 // Like the Blazor Web App template: requests that no endpoint handles render the router's NotFoundPage.
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseSession();
