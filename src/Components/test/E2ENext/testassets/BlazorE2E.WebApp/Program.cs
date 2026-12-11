@@ -215,6 +215,18 @@ app.Map("forms/endpoint-that-never-finishes-rendering", async (HttpContext conte
 // The target of a submit button's formaction, which overrides its form's action.
 app.Map("test-formaction", () => "Formaction url");
 
+// The WebSocket compression scenarios: a page with another Content-Security-Policy header, which the frame-ancestors
+// policy of the Server render mode joins.
+app.Use((context, next) =>
+{
+    if (context.Request.Query.ContainsKey("add-csp"))
+    {
+        context.Response.Headers.Append("Content-Security-Policy", "script-src 'self' 'unsafe-inline'");
+    }
+
+    return next(context);
+});
+
 // The target of the antiforgery scenarios' forms. The antiforgery middleware rejects posts without a valid token, in the
 // form or in a header.
 app.MapPost("api/antiforgery-form", (
@@ -246,7 +258,7 @@ var components = app.Configuration["Scenarios:RootComponent"] switch
 components.AddAdditionalAssemblies(typeof(Routes).Assembly);
 if (renderMode.UsesServer)
 {
-    components.AddInteractiveServerRenderMode();
+    components.AddInteractiveServerRenderMode(options => ServerEndpointScenarios.Configure(options, app.Configuration));
 }
 
 if (renderMode.UsesWebAssembly)

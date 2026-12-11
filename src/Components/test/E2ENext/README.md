@@ -65,6 +65,8 @@ Each distinct set of app options runs in its own app instance, which every test 
 - For values only known at run time, such as the URL of another app, override `ConfigureAppAsync(TestOptions options)` and set `options.App`. `StartAppAsync(new AppStartOptions())` returns the run's app without options, for example to use as another origin.
 - The Blazor Web App binds `CircuitOptions` to the `CircuitOptions` configuration section, so tests set circuit options with `[AppConfiguration("CircuitOptions:RootComponents:MaxJSRootComponents", "5")]`. `[AppConfiguration("DetailedErrors", "false")]` turns off the detailed errors that the hosts' Development environment turns on.
 - The Blazor Web App also binds `RazorComponentsServiceOptions` to `RazorComponents` (for example `RazorComponents:MaxFormMappingCollectionSize`), and reads `Scenarios:NotFoundPage` (the router without its `NotFoundPage`) and `Scenarios:RootComponent` (another root component than `App`, such as `NamedForm`).
+- The Server render mode's endpoint options come from `Scenarios:ServerTransports` (the SignalR transports that the server accepts) and `Scenarios:WebSocketCompression:*` (see `ServerEndpointScenarios` and `[WebSocketCompression]`). The client's transport is the scenarios' `scenarios.signalRTransport` start option, which their JavaScript initializer turns into a `configureSignalR` callback.
+- `Scenarios:ApiOrigin` makes an instance the API origin of the HTTP and SignalR client scenarios, with CORS. Tests derive from `ApiOriginScenarioTest`, which starts that instance and passes its direct URL, another origin than the test proxy's.
 
 The options apply to the app's .NET process, not to WebAssembly code in the browser. `AppOptionsTest` checks that they reach the app.
 

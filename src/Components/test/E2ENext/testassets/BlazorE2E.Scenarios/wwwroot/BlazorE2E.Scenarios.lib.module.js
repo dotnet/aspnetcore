@@ -4,6 +4,7 @@
 
 export function beforeWebStart(options) {
   recordCircuitPausing(options);
+  configureSignalRTransport(options);
   configureRuntimeFromQuery(options, /* nested */ true);
   exposeUICulture(options);
   defineCustomElements();
@@ -48,6 +49,33 @@ function configureRuntimeFromQuery(options, isWebStart) {
   } else {
     options.configureRuntime = configureRuntime;
   }
+}
+
+// Circuits/Transports, when the test chooses how the circuit's SignalR connection starts (the "scenarios.signalRTransport"
+// option of Blazor.start, which can't take functions from a test): debug logging, and the transport that the client
+// allows ("LongPolling" or "WebSockets"), or a WebSocket that fails to connect ("RejectWebSockets"). "Default" keeps the
+// transports. From the Selenium suite's Transports page.
+function configureSignalRTransport(options) {
+  const transport = options?.scenarios?.signalRTransport;
+  if (!transport) {
+    return;
+  }
+
+  options.circuit ??= {};
+  options.circuit.configureSignalR = builder => {
+    builder.configureLogging('debug');
+    switch (transport) {
+      case 'LongPolling':
+        builder.withUrl('_blazor', 4);
+        break;
+      case 'WebSockets':
+        builder.withUrl('_blazor', 1);
+        break;
+      case 'RejectWebSockets':
+        builder.withUrl('_blazor', { WebSocket: function WebSocketNotAllowed() { throw new Error("Don't allow Websockets."); } });
+        break;
+    }
+  };
 }
 
 // Globalization, when the test runs the scenarios in a UI culture that isn't their culture (the "scenarios.uiCulture"
