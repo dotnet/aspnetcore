@@ -122,6 +122,7 @@ public class WebTransportHandshakeTests : Http3TestBase
             new KeyValuePair<string, string>(WebTransportSession.CurrentSupportedVersion, "1")
         });
 
+        await requestStream.OnStreamCreatedTask.DefaultTimeout();
         var settings = new Http3PeerSettings()
         {
             EnableWebTransport = 1,
@@ -165,6 +166,7 @@ public class WebTransportHandshakeTests : Http3TestBase
             new KeyValuePair<string, string>(WebTransportSession.CurrentSupportedVersion, "1")
         });
 
+        await requestStream.OnStreamCreatedTask.DefaultTimeout();
         // The client settings do not enable WebTransport, so once they arrive the
         // extended CONNECT must still be rejected with H3_SETTINGS_ERROR.
         var settings = new Http3PeerSettings()
