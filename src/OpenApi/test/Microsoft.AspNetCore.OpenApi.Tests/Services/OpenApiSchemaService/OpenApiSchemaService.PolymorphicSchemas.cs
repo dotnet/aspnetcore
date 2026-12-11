@@ -549,8 +549,8 @@ public partial class OpenApiSchemaServiceTests
 // Types used by HandlesRecursiveTypesReachedThroughPolymorphicTypes (dotnet/aspnetcore#71091).
 [JsonPolymorphic]
 [JsonDerivedType(typeof(RecursiveTypeDerived), "derived")]
-internal class RecursiveTypeRoot { public List<RecursiveTypePerson>? People { get; set; } }
-internal class RecursiveTypeDerived : RecursiveTypeRoot { public RecursiveTypeRoot? Parent { get; set; } }
-internal class RecursiveTypePerson { public List<RecursiveTypeCase>? CasesA { get; set; } public List<RecursiveTypeCase>? CasesB { get; set; } public RecursiveTypeCompany? Company { get; set; } }
-internal class RecursiveTypeCase { public RecursiveTypePerson? Person { get; set; } }
-internal class RecursiveTypeCompany { public string? Name { get; set; } public List<RecursiveTypePerson>? Employees { get; set; } }
+internal class RecursiveTypeRoot { public List<RecursiveTypePerson> People { get; set; } }
+internal class RecursiveTypeDerived : RecursiveTypeRoot { public RecursiveTypeRoot Parent { get; set; } }
+internal class RecursiveTypePerson { public List<RecursiveTypeCase> CasesA { get; set; } public List<RecursiveTypeCase> CasesB { get; set; } public RecursiveTypeCompany Company { get; set; } }
+internal class RecursiveTypeCase { public RecursiveTypePerson Person { get; set; } }
+internal class RecursiveTypeCompany { public string Name { get; set; } public List<RecursiveTypePerson> Employees { get; set; } }
