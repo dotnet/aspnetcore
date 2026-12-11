@@ -1813,6 +1813,61 @@ public class EndpointHtmlRendererTest
         }
     }
 
+    [Fact]
+    public async Task PrerenderedState_SkipsPersistentStateProperty_OnStaticComponent_ForMultipleRenderModes()
+    {
+        var services = CreatePersistentStateServiceProvider();
+        var renderer = GetEndpointHtmlRenderer(services);
+        var declaredRenderModesMetadata = new ConfiguredRenderModesMetadata([RenderMode.InteractiveServer, RenderMode.InteractiveWebAssembly]);
+        var endpoint = new Endpoint((context) => Task.CompletedTask, new EndpointMetadataCollection(declaredRenderModesMetadata),
+            "TestEndpoint");
+
+        var httpContext = GetHttpContext(new DefaultHttpContext { RequestServices = services });
+        httpContext.SetEndpoint(endpoint);
+
+        var component = new PersistentStatePropertyComponent();
+        var id = renderer.AssignRootComponentId(component);
+        await renderer.Dispatcher.InvokeAsync(() => renderer.RenderRootComponentAsync(id, ParameterView.Empty));
+
+        var content = await renderer.PrerenderPersistedStateAsync(httpContext);
+
+        Assert.Equal("value", component.Value);
+        Assert.NotNull(content);
+        var stateContent = Assert.IsType<EndpointHtmlRenderer.ComponentStateHtmlContent>(content);
+        Assert.Null(stateContent.ServerStore);
+        Assert.Null(stateContent.WebAssemblyStore);
+    }
+
+    [Fact]
+    public async Task PrerenderedState_PersistsInteractiveComponent_WithStaticPersistentStateProperty_ForMultipleRenderModes()
+    {
+        var services = CreatePersistentStateServiceProvider();
+        var renderer = GetEndpointHtmlRenderer(services);
+        var declaredRenderModesMetadata = new ConfiguredRenderModesMetadata([RenderMode.InteractiveServer, RenderMode.InteractiveWebAssembly]);
+        var endpoint = new Endpoint((context) => Task.CompletedTask, new EndpointMetadataCollection(declaredRenderModesMetadata),
+            "TestEndpoint");
+
+        var httpContext = GetHttpContext(new DefaultHttpContext { RequestServices = services });
+        httpContext.SetEndpoint(endpoint);
+
+        var staticId = renderer.AssignRootComponentId(new PersistentStatePropertyComponent());
+        var ssrBoundary = new SSRRenderModeBoundary(httpContext, typeof(PersistentStatePropertyComponent), RenderMode.InteractiveServer);
+        var interactiveId = renderer.AssignRootComponentId(ssrBoundary);
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            await renderer.RenderRootComponentAsync(staticId, ParameterView.Empty);
+            await renderer.RenderRootComponentAsync(interactiveId, ParameterView.Empty);
+        });
+
+        var content = await renderer.PrerenderPersistedStateAsync(httpContext);
+
+        Assert.NotNull(content);
+        var stateContent = Assert.IsType<EndpointHtmlRenderer.ComponentStateHtmlContent>(content);
+        Assert.NotNull(stateContent.ServerStore);
+        Assert.NotNull(stateContent.ServerStore.PersistedState);
+        Assert.Null(stateContent.WebAssemblyStore);
+    }
+
     private string AssertAndStripBrowserConfiguration(string content)
     {
         var wasmOptionsMatch = Regex.Match(content, BrowserConfigurationPattern);
@@ -1948,6 +2003,16 @@ public class EndpointHtmlRendererTest
         }
     }
 
+    class PersistentStatePropertyComponent : ComponentBase
+    {
+        [PersistentState] public string Value { get; set; }
+
+        protected override void OnInitialized()
+        {
+            Value ??= "value";
+        }
+    }
+
     private static string HtmlContentToString(IHtmlAsyncContent result)
     {
         var writer = new StringWriter();
@@ -2030,6 +2095,14 @@ public class EndpointHtmlRendererTest
         services.AddScoped<ResourcePreloadService>();
         services.AddSingleton<IHostEnvironment>(new TestEnvironment(Environments.Development));
         return services;
+    }
+
+    private static ServiceProvider CreatePersistentStateServiceProvider()
+    {
+        var services = CreateDefaultServiceCollection();
+        services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
+        services.AddSupplyValueFromPersistentComponentStateProvider();
+        return services.BuildServiceProvider();
     }
 
     private class RedirectComponent : ComponentBase
