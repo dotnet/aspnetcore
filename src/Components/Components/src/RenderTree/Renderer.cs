@@ -1155,7 +1155,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
         }
     }
 
-    private async Task GetErrorHandledTask(Task taskToHandle, ComponentState? owningComponentState, Func<Exception, bool>? isCallbackFault = null)
+    private async Task GetErrorHandledTask(Task taskToHandle, ComponentState? owningComponentState, Func<Exception, bool>? isCallbackFault = null, ComponentState? receiverComponentState = null)
     {
         try
         {
@@ -1167,7 +1167,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
             // and turn it into cancellation. Only ignore genuine cancellations.
             if (!taskToHandle.IsCanceled || isCallbackFault?.Invoke(ex) == true)
             {
-                HandleExceptionViaErrorBoundary(ex, owningComponentState);
+                HandleExceptionViaErrorBoundary(ex, isCallbackFault is null || isCallbackFault(ex) ? owningComponentState : receiverComponentState);
             }
         }
     }
@@ -1200,7 +1200,13 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
 
         // Retain the error source before user code can render and dispose it.
         var componentState = GetRequiredComponentState(componentId);
-        Func<Exception, bool>? isCallbackFault;
+        ComponentState? receiverComponentState = componentState;
+        if (callback.Receiver is IComponent receiverComponent)
+        {
+            _componentStateByComponent.TryGetValue(receiverComponent, out receiverComponentState);
+        }
+
+        Func<Exception, bool>? isCallbackFault = null;
         Task task;
         try
         {
@@ -1208,11 +1214,11 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
         }
         catch (Exception exception)
         {
-            HandleExceptionViaErrorBoundary(exception, componentState);
+            HandleExceptionViaErrorBoundary(exception, isCallbackFault is null || isCallbackFault(exception) ? componentState : receiverComponentState);
             return Task.CompletedTask;
         }
 
-        return GetErrorHandledTask(task, componentState, isCallbackFault);
+        return GetErrorHandledTask(task, componentState, isCallbackFault, receiverComponentState);
     }
 
     /// <summary>

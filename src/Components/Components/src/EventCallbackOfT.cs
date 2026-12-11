@@ -65,10 +65,21 @@ public readonly struct EventCallback<TValue> : IEventCallback
 
         var callback = Delegate;
         Task? callbackTask = null;
-        isCallbackFault = exception => callbackTask is { IsFaulted: true }
-            && ReferenceEquals(callbackTask.Exception!.InnerException, exception);
+        Exception? callbackException = null;
+        isCallbackFault = exception => ReferenceEquals(callbackException, exception)
+            || (callbackTask is { IsFaulted: true } && ReferenceEquals(callbackTask.Exception!.InnerException, exception));
         var workItem = new EventCallbackWorkItem((Func<object?, Task>)(value =>
-            callbackTask = EventCallbackWorkItem.InvokeAsync(callback, value)));
+        {
+            try
+            {
+                return callbackTask = EventCallbackWorkItem.InvokeAsync(callback, value);
+            }
+            catch (Exception exception)
+            {
+                callbackException = exception;
+                throw;
+            }
+        }));
 
         return Receiver.HandleEventAsync(workItem, arg);
     }

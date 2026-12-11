@@ -29,6 +29,8 @@ public class InputFile : ComponentBase, IInputFileJsCallbacks, IDisposable
     /// handler. Unlike ordinary DOM events, the error boundary is determined by this component's
     /// location, not the component that owns the callback. A canceled callback task is ignored, but a
     /// task faulted with an <see cref="OperationCanceledException"/> is treated as an error.
+    /// Failures in a component receiver's own event processing, such as a render failure, are handled
+    /// according to the receiver's location.
     /// Without an error boundary, an unhandled exception terminates a Blazor Server circuit.
     /// </remarks>
     [Parameter]
