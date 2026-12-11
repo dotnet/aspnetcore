@@ -303,7 +303,7 @@ public class JwtBearerHandler : AuthenticationHandler<JwtBearerOptions>
         }
         else
         {
-            // https://tools.ietf.org/html/rfc6750#section-3.1
+            // https://tools.ietf.org/html/rfc6750#section-3
             // WWW-Authenticate: Bearer realm="example", error="invalid_token", error_description="The access token expired"
             var builder = new StringBuilder(Options.Challenge);
             if (Options.Challenge.IndexOf(' ') > 0)
@@ -314,7 +314,7 @@ public class JwtBearerHandler : AuthenticationHandler<JwtBearerOptions>
             if (!string.IsNullOrEmpty(eventContext.Error))
             {
                 builder.Append(" error=\"");
-                builder.Append(eventContext.Error);
+                AppendErrorValue(builder, eventContext.Error);
                 builder.Append('\"');
             }
             if (!string.IsNullOrEmpty(eventContext.ErrorDescription))
@@ -325,7 +325,7 @@ public class JwtBearerHandler : AuthenticationHandler<JwtBearerOptions>
                 }
 
                 builder.Append(" error_description=\"");
-                builder.Append(eventContext.ErrorDescription);
+                AppendErrorValue(builder, eventContext.ErrorDescription);
                 builder.Append('\"');
             }
             if (!string.IsNullOrEmpty(eventContext.ErrorUri))
@@ -342,6 +342,16 @@ public class JwtBearerHandler : AuthenticationHandler<JwtBearerOptions>
             }
 
             Response.Headers.Append(HeaderNames.WWWAuthenticate, builder.ToString());
+        }
+    }
+
+    private static void AppendErrorValue(StringBuilder builder, string value)
+    {
+        foreach (var character in value)
+        {
+            // RFC 6750: Values for the "error" and "error_description" attributes (specified in Appendixes A.7 and A.8
+            // of [RFC6749]) MUST NOT include characters outside the set %x20-21 / %x23-5B / %x5D-7E.
+            builder.Append(character is (>= '\x20' and <= '\x21') or (>= '\x23' and <= '\x5B') or (>= '\x5D' and <= '\x7E') ? character : '?');
         }
     }
 
