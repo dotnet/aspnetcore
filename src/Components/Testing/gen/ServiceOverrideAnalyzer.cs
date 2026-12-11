@@ -30,7 +30,7 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
         context.RegisterSyntaxNodeAction(AnalyzeAttribute, SyntaxKind.Attribute);
     }
 
-    // [ServiceOverride(typeof(T), "MethodName")] names the method like ConfigureServices(typeof(T), "MethodName").
+    // [ServiceOverride(typeof(T), "MethodName")] names the method like ConfigureTestServices(typeof(T), "MethodName").
     static void AnalyzeAttribute(SyntaxNodeAnalysisContext context)
     {
         var attribute = (AttributeSyntax)context.Node;
@@ -65,8 +65,8 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
     {
         var invocation = (InvocationExpressionSyntax)context.Node;
 
-        // Fast path: check if the method name looks like ConfigureServices
-        if (GetInvokedMethodName(invocation) != "ConfigureServices")
+        // Fast path: check if the method name looks like ConfigureTestServices
+        if (GetInvokedMethodName(invocation) != "ConfigureTestServices")
         {
             return;
         }
@@ -78,19 +78,19 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        // Only analyze ServerStartOptions.ConfigureServices calls
-        if (method.Name != "ConfigureServices" ||
+        // Only analyze AppStartOptions.ConfigureTestServices calls
+        if (method.Name != "ConfigureTestServices" ||
             method.ContainingType?.ToDisplayString() !=
-                "Microsoft.AspNetCore.Components.Testing.ServerStartOptions")
+                "Microsoft.AspNetCore.Components.Testing.AppStartOptions")
         {
             return;
         }
 
-        // Skip calls within ServerStartOptions itself (generic → non-generic forwarding)
+        // Skip calls within AppStartOptions itself, which forward non-constant parameters
         var containingSymbol = semanticModel.GetEnclosingSymbol(
             invocation.SpanStart, context.CancellationToken);
         if (containingSymbol?.ContainingType?.ToDisplayString() ==
-            "Microsoft.AspNetCore.Components.Testing.ServerStartOptions")
+            "Microsoft.AspNetCore.Components.Testing.AppStartOptions")
         {
             return;
         }
@@ -100,7 +100,7 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
 
         if (!method.IsGenericMethod && method.Parameters.Length == 1)
         {
-            // ConfigureServices(Action<IServiceCollection>): the delegate runs in the app's process.
+            // ConfigureTestServices(Action<IServiceCollection>): the delegate runs in the app's process.
             if (semanticModel.GetOperation(invocation, context.CancellationToken) is IInvocationOperation { Arguments.Length: 1 } operation &&
                 operation.Arguments[0].Value is IDelegateCreationOperation { Target: var target } &&
                 GetCapturedState(target) is { } captured)
@@ -115,15 +115,7 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        if (method.IsGenericMethod && method.TypeArguments.Length == 1)
-        {
-            overrideType = method.TypeArguments[0];
-            if (invocation.ArgumentList.Arguments.Count >= 1)
-            {
-                methodNameExpr = invocation.ArgumentList.Arguments[0].Expression;
-            }
-        }
-        else if (!method.IsGenericMethod && method.Parameters.Length == 2)
+        if (!method.IsGenericMethod && method.Parameters.Length == 2)
         {
             if (invocation.ArgumentList.Arguments.Count >= 2)
             {
@@ -197,7 +189,7 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    // Describes the state that a delegate passed to ConfigureServices captures, or returns null if it captures none.
+    // Describes the state that a delegate passed to ConfigureTestServices captures, or returns null if it captures none.
     static string? GetCapturedState(IOperation target)
     {
         switch (target)

@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 
 namespace TestApp.E2E.Tests.Tests;
 
@@ -17,10 +16,10 @@ public partial class FormFieldTests : BrowserTest
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        var server = await StartServerAsync<App>(TestRoot.Servers);
+        var server = await StartAppAsync<App>();
         var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(server));
         _page = await context.NewPageAsync();
-        await _page.GotoAndWaitForBlazorReadyAsync($"{server.TestUrl}/bound-fields");
+        await _page.GotoAndWaitForBlazorReadyAsync($"{server.Url}/bound-fields");
     }
 
     // A text field fires change only when it loses the focus, while filling a date field fires change already.

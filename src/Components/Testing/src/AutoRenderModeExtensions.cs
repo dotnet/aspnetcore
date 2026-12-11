@@ -19,7 +19,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// </para>
 /// <code>
 /// await context.PrepareAutoRenderModeVisitAsync(server, AutoRenderModeVisit.FirstVisit);
-/// await page.GotoAsync($"{server.TestUrl}/counter");
+/// await page.GotoAsync($"{server.Url}/counter");
 /// await Expect(page.Locator("#renderer")).ToHaveTextAsync("Server");
 ///
 /// await page.WaitForAutoRenderModeResourcesCachedAsync();
@@ -31,7 +31,7 @@ public static class AutoRenderModeExtensions
 {
     private const string VisitPreparationPath = "/_components-testing/auto-render-mode-visit";
 
-    private static readonly ConditionalWeakTable<ServerInstance, ReturningVisitCache> s_returningVisitCaches = new();
+    private static readonly ConditionalWeakTable<AppInstance, ReturningVisitCache> s_returningVisitCaches = new();
 
     /// <summary>
     /// Sets up the browser context so that the next page load of the app behaves like the given visit for
@@ -44,28 +44,28 @@ public static class AutoRenderModeExtensions
     /// </para>
     /// <para>
     /// <see cref="AutoRenderModeVisit.ReturningVisit"/> needs the resource hash of the app's current build, which the
-    /// browser records during a real visit. The first time it's prepared for <paramref name="server"/>, this method
+    /// browser records during a real visit. The first time it's prepared for <paramref name="app"/>, this method
     /// visits <paramref name="warmUpRelativeUrl"/> in a separate browser context, waits until the browser has
     /// cached the app's WebAssembly resources, and reuses the result for later calls with the same
-    /// <paramref name="server"/>.
+    /// <paramref name="app"/>.
     /// </para>
     /// </remarks>
     /// <param name="context">The browser context to set up.</param>
-    /// <param name="server">The app that the browser context visits.</param>
+    /// <param name="app">The app that the browser context visits.</param>
     /// <param name="visit">The visit to simulate.</param>
     /// <param name="warmUpRelativeUrl">
-    /// The URL, relative to <see cref="ServerInstance.TestUrl"/>, of a page that renders a component with the
+    /// The URL, relative to <see cref="AppInstance.Url"/>, of a page that renders a component with the
     /// Interactive Auto or Interactive WebAssembly render mode. Only used for
     /// <see cref="AutoRenderModeVisit.ReturningVisit"/>.
     /// </param>
     public static async Task PrepareAutoRenderModeVisitAsync(
         this IBrowserContext context,
-        ServerInstance server,
+        AppInstance app,
         AutoRenderModeVisit visit,
         string warmUpRelativeUrl = "/")
     {
         ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(server);
+        ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(warmUpRelativeUrl);
 
         switch (visit)
@@ -73,23 +73,23 @@ public static class AutoRenderModeExtensions
             case AutoRenderModeVisit.FirstVisit:
                 // A new context remembers nothing, so it only needs a page on the app's origin when an earlier load
                 // left entries behind.
-                if (await HasResourceHashEntriesAsync(context, server).ConfigureAwait(false))
+                if (await HasResourceHashEntriesAsync(context, app).ConfigureAwait(false))
                 {
-                    await EvaluateOnAppOriginAsync(context, server, WebAssemblyResources.RemoveResourceHashEntriesScript, arg: null)
+                    await EvaluateOnAppOriginAsync(context, app, WebAssemblyResources.RemoveResourceHashEntriesScript, arg: null)
                         .ConfigureAwait(false);
                 }
                 break;
 
             case AutoRenderModeVisit.ReturningVisit:
-                var entriesJson = await GetReturningVisitEntriesAsync(context, server, warmUpRelativeUrl).ConfigureAwait(false);
-                await EvaluateOnAppOriginAsync(context, server, WebAssemblyResources.ReplaceResourceHashEntriesScript, entriesJson)
+                var entriesJson = await GetReturningVisitEntriesAsync(context, app, warmUpRelativeUrl).ConfigureAwait(false);
+                await EvaluateOnAppOriginAsync(context, app, WebAssemblyResources.ReplaceResourceHashEntriesScript, entriesJson)
                     .ConfigureAwait(false);
                 break;
 
             case AutoRenderModeVisit.ReturningVisitAfterAppUpdate:
                 await EvaluateOnAppOriginAsync(
                     context,
-                    server,
+                    app,
                     WebAssemblyResources.ReplaceResourceHashEntriesScript,
                     WebAssemblyResources.OutdatedResourceHashEntriesJson).ConfigureAwait(false);
                 break;
@@ -133,7 +133,7 @@ public static class AutoRenderModeExtensions
 
     private static Task<string> GetReturningVisitEntriesAsync(
         IBrowserContext context,
-        ServerInstance server,
+        AppInstance server,
         string warmUpRelativeUrl)
     {
         var browser = context.Browser ?? throw new InvalidOperationException(
@@ -155,10 +155,10 @@ public static class AutoRenderModeExtensions
 
     private static async Task<string> CaptureReturningVisitEntriesAsync(
         IBrowser browser,
-        ServerInstance server,
+        AppInstance server,
         string warmUpRelativeUrl)
     {
-        var warmUpUrl = $"{server.TestUrl.TrimEnd('/')}/{warmUpRelativeUrl.TrimStart('/')}";
+        var warmUpUrl = $"{server.Url.TrimEnd('/')}/{warmUpRelativeUrl.TrimStart('/')}";
         await using var context = await browser.NewContextAsync(new BrowserNewContextOptions().WithServerRouting(server))
             .ConfigureAwait(false);
         var page = await context.NewPageAsync().ConfigureAwait(false);
@@ -180,7 +180,7 @@ public static class AutoRenderModeExtensions
         return await page.EvaluateAsync<string>(WebAssemblyResources.ReadResourceHashEntriesScript).ConfigureAwait(false);
     }
 
-    private static async Task<bool> HasResourceHashEntriesAsync(IBrowserContext context, ServerInstance server)
+    private static async Task<bool> HasResourceHashEntriesAsync(IBrowserContext context, AppInstance server)
     {
         var origin = GetOrigin(server);
         using var storageState = JsonDocument.Parse(await context.StorageStateAsync().ConfigureAwait(false));
@@ -208,7 +208,7 @@ public static class AutoRenderModeExtensions
 
     // Local storage belongs to an origin, so it can only be changed from a page on that origin. The page's document
     // is fulfilled locally, so the app doesn't see the request and doesn't start.
-    private static async Task EvaluateOnAppOriginAsync(IBrowserContext context, ServerInstance server, string script, object? arg)
+    private static async Task EvaluateOnAppOriginAsync(IBrowserContext context, AppInstance server, string script, object? arg)
     {
         var url = GetOrigin(server) + VisitPreparationPath;
         var page = await context.NewPageAsync().ConfigureAwait(false);
@@ -230,7 +230,7 @@ public static class AutoRenderModeExtensions
         }
     }
 
-    private static string GetOrigin(ServerInstance server) => new Uri(server.TestUrl).GetLeftPart(UriPartial.Authority);
+    private static string GetOrigin(AppInstance server) => new Uri(server.Url).GetLeftPart(UriPartial.Authority);
 
     private sealed class ReturningVisitCache
     {

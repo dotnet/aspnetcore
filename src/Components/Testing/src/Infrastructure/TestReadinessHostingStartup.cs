@@ -57,9 +57,9 @@ public class TestReadinessHostingStartup : IHostingStartup
 
         // Wire up the service overrides that the env vars name, in order.
         var overrides = new List<Action<IServiceCollection>>();
-        for (var i = 0; Environment.GetEnvironmentVariable(ServerStartOptions.ServiceOverride.GetTypeVariable(i)) is { Length: > 0 } overrideTypeName; i++)
+        for (var i = 0; Environment.GetEnvironmentVariable(AppStartOptions.ServiceOverride.GetTypeVariable(i)) is { Length: > 0 } overrideTypeName; i++)
         {
-            var overrideMethodName = Environment.GetEnvironmentVariable(ServerStartOptions.ServiceOverride.GetMethodVariable(i))
+            var overrideMethodName = Environment.GetEnvironmentVariable(AppStartOptions.ServiceOverride.GetMethodVariable(i))
                 ?? throw new InvalidOperationException($"The service override of type '{overrideTypeName}' has no method.");
             overrides.Add(ResolveServiceOverride(overrideTypeName, overrideMethodName));
         }
@@ -111,7 +111,7 @@ public class TestReadinessHostingStartup : IHostingStartup
         try
         {
             // The generated resolver lives in the test assembly, which is identified
-            // by ASPNETCORE_HOSTINGSTARTUPASSEMBLIES (set by ServerInstance).
+            // by ASPNETCORE_HOSTINGSTARTUPASSEMBLIES (set by AppInstance).
             var assemblyName = Environment.GetEnvironmentVariable("ASPNETCORE_HOSTINGSTARTUPASSEMBLIES");
             if (string.IsNullOrEmpty(assemblyName))
             {

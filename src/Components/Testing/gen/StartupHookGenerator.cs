@@ -23,9 +23,9 @@ internal class StartupHookGenerator : IIncrementalGenerator
             ctx.AddSource("HostingStartupAttribute.g.cs", HostingStartupAttributeSource);
         });
 
-        // Detect ConfigureServices callsites and [ServiceOverride] attributes, and emit a resolver
+        // Detect ConfigureTestServices callsites and [ServiceOverride] attributes, and emit a resolver
         var callsites = context.SyntaxProvider.CreateSyntaxProvider(
-                predicate: IsConfigureServicesCandidate,
+                predicate: IsConfigureTestServicesCandidate,
                 transform: ExtractCallsite)
             .Where(static x => x is not null);
 
@@ -67,15 +67,15 @@ internal class StartupHookGenerator : IIncrementalGenerator
         return CreateCallsite(semanticModel, overrideType, methodName);
     }
 
-    static bool IsConfigureServicesCandidate(SyntaxNode node, CancellationToken ct)
+    static bool IsConfigureTestServicesCandidate(SyntaxNode node, CancellationToken ct)
     {
         if (node is not InvocationExpressionSyntax invocation)
         {
             return false;
         }
 
-        // Fast path: check if the method name looks like ConfigureServices
-        return GetInvokedMethodName(invocation) == "ConfigureServices";
+        // Fast path: check if the method name looks like ConfigureTestServices
+        return GetInvokedMethodName(invocation) == "ConfigureTestServices";
     }
 
     static string GetInvokedMethodName(InvocationExpressionSyntax invocation)
@@ -110,19 +110,18 @@ internal class StartupHookGenerator : IIncrementalGenerator
             return null;
         }
 
-        // Verify it's ServerStartOptions.ConfigureServices
-        if (method.Name != "ConfigureServices" ||
+        // Verify it's AppStartOptions.ConfigureTestServices
+        if (method.Name != "ConfigureTestServices" ||
             method.ContainingType?.ToDisplayString() !=
-                "Microsoft.AspNetCore.Components.Testing.ServerStartOptions")
+                "Microsoft.AspNetCore.Components.Testing.AppStartOptions")
         {
             return null;
         }
 
-        // Skip calls within ServerStartOptions itself (the generic overload
-        // forwards to the non-generic overload with a non-constant parameter)
+        // Skip calls within AppStartOptions itself, which forward non-constant parameters
         var containingSymbol = semanticModel.GetEnclosingSymbol(invocation.SpanStart, ct);
         if (containingSymbol?.ContainingType?.ToDisplayString() ==
-            "Microsoft.AspNetCore.Components.Testing.ServerStartOptions")
+            "Microsoft.AspNetCore.Components.Testing.AppStartOptions")
         {
             return null;
         }
@@ -131,18 +130,9 @@ internal class StartupHookGenerator : IIncrementalGenerator
         ExpressionSyntax? methodNameExpr = null;
         string? methodName = null;
 
-        if (method.IsGenericMethod && method.TypeArguments.Length == 1)
+        if (!method.IsGenericMethod && method.Parameters.Length == 2)
         {
-            // Generic: ConfigureServices<T>("methodName")
-            overrideType = method.TypeArguments[0];
-            if (invocation.ArgumentList.Arguments.Count >= 1)
-            {
-                methodNameExpr = invocation.ArgumentList.Arguments[0].Expression;
-            }
-        }
-        else if (!method.IsGenericMethod && method.Parameters.Length == 2)
-        {
-            // Non-generic: ConfigureServices(typeof(T), "methodName")
+            // ConfigureTestServices(typeof(T), "methodName")
             if (invocation.ArgumentList.Arguments.Count >= 2)
             {
                 var typeArg = invocation.ArgumentList.Arguments[0].Expression;
@@ -157,7 +147,7 @@ internal class StartupHookGenerator : IIncrementalGenerator
         }
         else if (!method.IsGenericMethod && method.Parameters.Length == 1 && invocation.ArgumentList.Arguments.Count == 1)
         {
-            // Delegate: ConfigureServices(TestServices.UseTestCatalog). A static method group is bound here; the app
+            // Delegate: ConfigureTestServices(TestServices.UseTestCatalog). A static method group is bound here; the app
             // finds the method that a lambda compiles to by reflection.
             if (semanticModel.GetSymbolInfo(invocation.ArgumentList.Arguments[0].Expression, ct).Symbol is
                 IMethodSymbol { IsStatic: true, MethodKind: MethodKind.Ordinary } target)
@@ -295,7 +285,7 @@ internal class StartupHookGenerator : IIncrementalGenerator
             {
                 // Set the AppContext switches that the test requested for this app before any app or framework code
                 // runs, because the framework caches some switches the first time it reads them.
-                // ServerStartOptions.AppContextSwitches formats them as 'name=true;name=false'.
+                // AppStartOptions.AppContextSwitches formats them as 'name=true;name=false'.
                 var appContextSwitches = Environment.GetEnvironmentVariable("E2E_APPCONTEXT_SWITCHES");
                 if (!string.IsNullOrEmpty(appContextSwitches))
                 {

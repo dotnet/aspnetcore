@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 
 namespace TestApp.E2E.Tests.Tests;
 
@@ -14,12 +13,12 @@ namespace TestApp.E2E.Tests.Tests;
 [UITest]
 public partial class PrerenderingTests : BrowserTest
 {
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
+        _server = await StartAppAsync<App>();
     }
 
     [TestMethod]
@@ -31,7 +30,7 @@ public partial class PrerenderingTests : BrowserTest
         await using var blazorScript = await ResourceLock.CreateAsync(
             page, new Regex("blazor\\.web.*\\.js"));
 
-        await page.GotoAsync(_server.TestUrl, new() { WaitUntil = WaitUntilState.Commit });
+        await page.GotoAsync(_server.Url, new() { WaitUntil = WaitUntilState.Commit });
 
         await blazorScript.WaitForRequestAsync();
 
@@ -66,7 +65,7 @@ public partial class PrerenderingTests : BrowserTest
         await using var blazorScript = await ResourceLock.CreateAsync(
             page, new Regex("blazor\\.web.*\\.js"));
 
-        await page.GotoAsync($"{_server.TestUrl}/weather",
+        await page.GotoAsync($"{_server.Url}/weather",
             new() { WaitUntil = WaitUntilState.Commit });
 
         await blazorScript.WaitForRequestAsync();

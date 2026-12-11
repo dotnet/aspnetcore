@@ -7,7 +7,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
 /// Sets a configuration value of the test's app (see
-/// <see cref="ServerStartOptions.Configuration"/>).
+/// <see cref="AppStartOptions.Configuration"/>).
 /// </summary>
 /// <example>
 /// <code>

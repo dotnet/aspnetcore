@@ -7,7 +7,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
 /// The test that the app's current work is for: the test that sent the request, or whose page the circuit belongs to.
-/// Inject it into the services that a test overrides (see <see cref="ServerStartOptions.ConfigureServices(Action{Microsoft.Extensions.DependencyInjection.IServiceCollection})"/>)
+/// Inject it into the services that a test overrides (see <see cref="AppStartOptions.ConfigureTestServices(Action{Microsoft.Extensions.DependencyInjection.IServiceCollection})"/>)
 /// to let the test control them.
 /// </summary>
 /// <remarks>

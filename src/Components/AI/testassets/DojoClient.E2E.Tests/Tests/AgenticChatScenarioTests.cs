@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using AGUIDojoApi;
-using DojoClient.E2E.Tests.Fixtures;
 using DojoClient.E2E.Tests.ServiceOverrides;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
@@ -22,8 +21,8 @@ public partial class AgenticChatScenarioTests : BrowserTest
     private const string Background =
         "linear-gradient(135deg, #ff9a9e, #fad0c4)";
 
-    private ServerInstance _api = null!;
-    private ServerInstance _ui = null!;
+    private AppInstance _api = null!;
+    private AppInstance _ui = null!;
     private ApiCheckpointClient _checkpoints = null!;
     private IPage _page = null!;
     private string _runId = null!;
@@ -36,26 +35,26 @@ public partial class AgenticChatScenarioTests : BrowserTest
         // shared while the checkpoint gates stay isolated per test and per run.
         _runId = Guid.NewGuid().ToString("N")[..8];
 
-        _api = await StartServerAsync<AGUIDojoApiAssembly>(TestRoot.Servers, options =>
+        _api = await StartAppAsync<AGUIDojoApiAssembly>(options =>
         {
             var usesClientToolRecording = TestContext.TestName?.Contains(
                 "ClientTool",
                 StringComparison.Ordinal) == true;
             if (usesClientToolRecording)
             {
-                options.ConfigureServices<DojoModelOverrides>(
+                options.ConfigureTestServices(typeof(DojoModelOverrides), 
                     nameof(DojoModelOverrides.AgenticChatClientTool));
             }
             else
             {
-                options.ConfigureServices<DojoModelOverrides>(
+                options.ConfigureTestServices(typeof(DojoModelOverrides), 
                     nameof(DojoModelOverrides.AgenticChat));
             }
         });
 
-        _ui = await StartServerAsync<global::DojoClient.Components.App>(TestRoot.Servers, options =>
+        _ui = await StartAppAsync<global::DojoClient.Components.App>(options =>
         {
-            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.AppUrl;
+            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.DirectUrl;
         });
 
         _checkpoints = new ApiCheckpointClient(_api);
@@ -140,7 +139,7 @@ public partial class AgenticChatScenarioTests : BrowserTest
         var secondContext = await NewContext(
             new BrowserNewContextOptions().WithServerRouting(_ui));
         var secondPage = await secondContext.NewPageAsync();
-        await secondPage.GotoAsync($"{_ui.TestUrl}/agentic_chat");
+        await secondPage.GotoAsync($"{_ui.Url}/agentic_chat");
         await secondPage.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
 
         await SendAsync(Prompt(BackgroundPrompt));
@@ -161,7 +160,7 @@ public partial class AgenticChatScenarioTests : BrowserTest
 
     private async Task GoToScenarioAsync()
     {
-        await _page.GotoAsync($"{_ui.TestUrl}/agentic_chat");
+        await _page.GotoAsync($"{_ui.Url}/agentic_chat");
         await _page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
     }
 

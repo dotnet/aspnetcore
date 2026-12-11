@@ -8,8 +8,7 @@ using TestApp.Components;
 
 namespace TestApp.E2E.Tests.Tests;
 
-// Tests of the app that PageTest<TApp> starts for each test, with the options that the test declares. The class doesn't
-// use TestRoot: the base class starts the app with the factory that the test assembly shares.
+// Tests of the app that PageTest<TApp> starts for each test, with the options that the test declares.
 [UITest]
 [AppConfiguration(ClassKey, "class")]
 public partial class PageTestWithAppTests : PageTest<App>

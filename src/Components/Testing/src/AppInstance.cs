@@ -13,17 +13,15 @@ using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
-/// Represents a running app instance started by the E2E test infrastructure.
-/// Each instance has a unique <see cref="Id"/> used for YARP proxy routing
-/// via the <c>X-Test-Backend</c> header.
+/// A running copy of an app under test: a process that the test infrastructure started from the test assembly's manifest
+/// with one set of options, and that browser contexts reach through the test proxy.
 /// </summary>
 /// <remarks>
-/// Disposing a <see cref="ServerInstance"/> kills the app process and unregisters
-/// it from the proxy. Instances are typically disposed by the <see cref="ServerFactory{TTestAssembly}"/>
-/// when the collection is torn down, but tests can also dispose them early for
-/// explicit lifecycle control.
+/// Tests that start the same app with the same options share an instance, unless the options ask for one that is
+/// dedicated to a test (<see cref="AppStartOptions.Dedicated"/>). The test infrastructure stops shared instances when the
+/// test process exits, and a dedicated instance when its test ends.
 /// </remarks>
-public class ServerInstance : IAsyncDisposable
+public sealed class AppInstance
 {
     private Process? _process;
     private readonly string _proxyUrl;
@@ -31,35 +29,37 @@ public class ServerInstance : IAsyncDisposable
     private readonly StringBuilder _stdoutBuffer = new();
     private readonly StringBuilder _stderrBuffer = new();
 
-    /// <summary>
-    /// Unique identifier for this server instance (used for <c>X-Test-Backend</c> header).
-    /// </summary>
-    public string Id { get; } = Guid.NewGuid().ToString("N")[..8];
+    // Identifies the instance to the proxy, which routes the requests with this X-Test-Backend header value to it.
+    internal string Id { get; } = Guid.NewGuid().ToString("N")[..8];
 
     /// <summary>
-    /// The app name (matches the key in the E2E manifest).
+    /// Gets the name of the app, as the test assembly's manifest names it.
     /// </summary>
-    public string AppName { get; }
+    public string Name { get; }
 
     /// <summary>
-    /// Direct URL of the app process (random port, localhost).
+    /// Gets the URL of the app process itself, on a random local port. Requests to it don't go through the test proxy.
     /// </summary>
-    public string AppUrl { get; private set; } = "";
+    /// <remarks>
+    /// Use it for clients that call the app directly, such as another app that the test starts and configures with
+    /// this URL. Browser contexts use <see cref="Url"/>.
+    /// </remarks>
+    public string DirectUrl { get; private set; } = "";
 
     /// <summary>
-    /// Public-facing URL from the manifest (for OAuth redirect URIs, etc.).
+    /// Gets the public URL that the manifest declares for the app, for example for OAuth redirect URIs.
     /// </summary>
     public string? PublicUrl { get; private set; }
 
     /// <summary>
-    /// URL that tests should navigate to. Always routes through the proxy.
-    /// Tests must set <c>ExtraHTTPHeaders["X-Test-Backend"] = Id</c> to reach this instance.
+    /// Gets the URL that browser contexts use to reach the app, through the test proxy. Browser contexts that the test
+    /// infrastructure creates for the app have it as their base URL, so pages can navigate with relative URLs.
     /// </summary>
-    public string TestUrl => _proxyUrl;
+    public string Url => _proxyUrl;
 
     internal string Key { get; }
 
-    // Whether the instance belongs to a single test (ServerStartOptions.Dedicated), which stops it when it ends.
+    // Whether the instance belongs to a single test (AppStartOptions.Dedicated), which stops it when it ends.
     internal bool IsDedicated { get; init; }
 
     /// <summary>
@@ -71,19 +71,19 @@ public class ServerInstance : IAsyncDisposable
     /// as an error. The runtime collects garbage whenever it decides to, so call this method to observe such outcomes
     /// deterministically. It collects what is unreachable when the app handles the call, so call it once the operation
     /// under test has finished. The app's background work and other tests leave garbage too, so to own what the
-    /// finalizers log, the test needs a dedicated instance (see <see cref="ServerStartOptions.Dedicated"/>).
+    /// finalizers log, the test needs a dedicated instance (see <see cref="AppStartOptions.Dedicated"/>).
     /// </remarks>
     /// <param name="cancellationToken">Cancels the call.</param>
     public async Task CollectGarbageAsync(CancellationToken cancellationToken = default)
     {
         using var response = await s_testInfrastructureClient
-            .PostAsync($"{AppUrl}{TestInfrastructureStartupFilter.GarbageCollectionPath}", content: null, cancellationToken)
+            .PostAsync($"{DirectUrl}{TestInfrastructureStartupFilter.GarbageCollectionPath}", content: null, cancellationToken)
             .ConfigureAwait(false);
 
         if (response.StatusCode is not HttpStatusCode.NoContent)
         {
             throw new InvalidOperationException(
-                $"The app '{AppName}' didn't collect garbage ({(int)response.StatusCode}). The test infrastructure does it only in apps " +
+                $"The app '{Name}' didn't collect garbage ({(int)response.StatusCode}). The test infrastructure does it only in apps " +
                 "that load its hosting startup, which apps that use WebApplication.CreateSlimBuilder and compiled (Native AOT) harnesses don't.");
         }
     }
@@ -93,7 +93,7 @@ public class ServerInstance : IAsyncDisposable
     internal async Task ReleaseLockAsync(string key)
     {
         using var response = await s_testInfrastructureClient
-            .PostAsync($"{AppUrl}{TestInfrastructureStartupFilter.LockReleasePath}?key={Uri.EscapeDataString(key)}", content: null)
+            .PostAsync($"{DirectUrl}{TestInfrastructureStartupFilter.LockReleasePath}?key={Uri.EscapeDataString(key)}", content: null)
             .ConfigureAwait(false);
         EnsureTestInfrastructureResponse(response, "release the lock");
     }
@@ -101,7 +101,7 @@ public class ServerInstance : IAsyncDisposable
     // Returns false if the app's code didn't reach the lock within the timeout.
     internal async Task<bool> WaitUntilLockReachedAsync(string key, TimeSpan timeout)
     {
-        var url = $"{AppUrl}{TestInfrastructureStartupFilter.LockReachedPath}?key={Uri.EscapeDataString(key)}" +
+        var url = $"{DirectUrl}{TestInfrastructureStartupFilter.LockReachedPath}?key={Uri.EscapeDataString(key)}" +
             $"&timeoutMs={(long)timeout.TotalMilliseconds}";
         using var response = await s_testInfrastructureClient.GetAsync(url).ConfigureAwait(false);
         if (response.StatusCode is HttpStatusCode.RequestTimeout)
@@ -118,14 +118,14 @@ public class ServerInstance : IAsyncDisposable
         if (response.StatusCode is not HttpStatusCode.OK)
         {
             throw new InvalidOperationException(
-                $"The app '{AppName}' didn't {action} ({(int)response.StatusCode}). The test infrastructure provides locks only in apps " +
+                $"The app '{Name}' didn't {action} ({(int)response.StatusCode}). The test infrastructure provides locks only in apps " +
                 "that load its hosting startup, which apps that use WebApplication.CreateSlimBuilder and compiled (Native AOT) harnesses don't.");
         }
     }
 
-    internal ServerInstance(string appName, string key, string proxyUrl, Action<string>? onDisposed)
+    internal AppInstance(string appName, string key, string proxyUrl, Action<string>? onDisposed)
     {
-        AppName = appName;
+        Name = appName;
         Key = key;
         _proxyUrl = proxyUrl;
         _onDisposed = onDisposed;
@@ -133,14 +133,14 @@ public class ServerInstance : IAsyncDisposable
 
     internal async Task LaunchAsync(
         E2EAppEntry appEntry,
-        ServerStartOptions options,
+        AppStartOptions options,
         string testAssemblyLocation,
         string testAssemblyName,
         string readyUrl,
         Task readySignal)
     {
         var port = GetAvailablePort();
-        AppUrl = $"http://localhost:{port}";
+        DirectUrl = $"http://localhost:{port}";
         PublicUrl = appEntry.PublicUrl;
 
         var startInfo = BuildProcessStartInfo(appEntry);
@@ -148,7 +148,7 @@ public class ServerInstance : IAsyncDisposable
         var environment = BuildProcessEnvironment(
             appEntry,
             options,
-            AppUrl,
+            DirectUrl,
             testAssemblyLocation,
             testAssemblyName,
             readyUrl);
@@ -160,12 +160,12 @@ public class ServerInstance : IAsyncDisposable
 
         _process = Process.Start(startInfo)!;
 
-        _ = DrainStreamAsync(_process.StandardOutput, $"[{AppName}:{Id}] ", _stdoutBuffer);
-        _ = DrainStreamAsync(_process.StandardError, $"[{AppName}:{Id} ERR] ", _stderrBuffer);
+        _ = DrainStreamAsync(_process.StandardOutput, $"[{Name}:{Id}] ", _stdoutBuffer);
+        _ = DrainStreamAsync(_process.StandardError, $"[{Name}:{Id} ERR] ", _stderrBuffer);
 
         // Wait for the app to signal readiness via the callback, with timeout as fallback.
         // Also monitor for early process exit to fail fast with diagnostics.
-        var timeoutTask = Task.Delay(options.ReadinessTimeoutMs);
+        var timeoutTask = Task.Delay(options.StartupTimeout);
         var processExitTask = _process.WaitForExitStatusAsync();
         var completed = await Task.WhenAny(readySignal, timeoutTask, processExitTask).ConfigureAwait(false);
 
@@ -175,7 +175,7 @@ public class ServerInstance : IAsyncDisposable
             await Task.Delay(100).ConfigureAwait(false);
             var output = GetCapturedOutput();
             throw new InvalidOperationException(
-                $"App '{AppName}' process exited with code {_process.ExitCode} before signaling readiness. " +
+                $"App '{Name}' process exited with code {_process.ExitCode} before signaling readiness. " +
                 $"Command: {appEntry.Executable} {appEntry.Arguments}.\n" +
                 $"--- Captured output ---\n{output}");
         }
@@ -184,15 +184,16 @@ public class ServerInstance : IAsyncDisposable
         {
             var output = GetCapturedOutput();
             throw new TimeoutException(
-                $"App '{AppName}' did not signal readiness within {options.ReadinessTimeoutMs}ms. " +
+                $"App '{Name}' did not signal readiness within {options.StartupTimeout.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)} seconds. " +
                 $"Process still running: {!_process.HasExited}. " +
                 $"Command: {appEntry.Executable} {appEntry.Arguments}.\n" +
                 $"--- Captured output ---\n{output}");
         }
     }
 
-    /// <inheritdoc/>
-    public async ValueTask DisposeAsync()
+    // Stops the app process and unregisters it from the proxy. The factory stops shared instances; a test stops its
+    // dedicated instance when it ends.
+    internal async ValueTask DisposeAsync()
     {
         _onDisposed?.Invoke(Key);
 
@@ -207,7 +208,7 @@ public class ServerInstance : IAsyncDisposable
 
     /// <summary>
     /// Writes the captured stdout and stderr buffers to two files
-    /// (<c>{AppName}-{Id}.stdout.log</c>, <c>{AppName}-{Id}.stderr.log</c>) under
+    /// (<c>{Name}-{Id}.stdout.log</c>, <c>{Name}-{Id}.stderr.log</c>) under
     /// <paramref name="directory"/>. The directory is created if it does not exist.
     /// </summary>
     /// <param name="directory">Destination directory.</param>
@@ -215,8 +216,8 @@ public class ServerInstance : IAsyncDisposable
     internal IReadOnlyList<string> WriteCapturedOutputTo(string directory)
     {
         Directory.CreateDirectory(directory);
-        var stdoutPath = Path.Combine(directory, $"{AppName}-{Id}.stdout.log");
-        var stderrPath = Path.Combine(directory, $"{AppName}-{Id}.stderr.log");
+        var stdoutPath = Path.Combine(directory, $"{Name}-{Id}.stdout.log");
+        var stderrPath = Path.Combine(directory, $"{Name}-{Id}.stderr.log");
         lock (_stdoutBuffer)
         {
             File.WriteAllText(stdoutPath, _stdoutBuffer.ToString());
@@ -231,13 +232,13 @@ public class ServerInstance : IAsyncDisposable
     internal IReadOnlyList<string> WriteStartupFailureArtifacts(string directory, Exception exception)
     {
         var paths = new List<string>(WriteCapturedOutputTo(directory));
-        var startupPath = Path.Combine(directory, $"{AppName}-{Id}.startup.log");
+        var startupPath = Path.Combine(directory, $"{Name}-{Id}.startup.log");
         File.WriteAllText(startupPath, exception.ToString());
         paths.Insert(0, startupPath);
         return paths;
     }
 
-    internal static string ComputeKey(string appName, ServerStartOptions options)
+    internal static string ComputeKey(string appName, AppStartOptions options)
     {
         var sb = new StringBuilder(appName);
 
@@ -275,22 +276,22 @@ public class ServerInstance : IAsyncDisposable
         return sb.ToString();
     }
 
-    // ServerStartOptions.ServerLogLevels as the configuration of the server log's logger provider, which the standard
+    // AppStartOptions.ServerLogLevels as the configuration of the server log's logger provider, which the standard
     // logging configuration applies to that provider only.
-    internal static IEnumerable<KeyValuePair<string, string>> GetServerLogLevelVariables(ServerStartOptions options)
+    internal static IEnumerable<KeyValuePair<string, string>> GetServerLogLevelVariables(AppStartOptions options)
         => options.ServerLogLevels.Select(entry => new KeyValuePair<string, string>(
             $"Logging__{ServerLogProvider.Alias}__LogLevel__{entry.Key}",
             entry.Value.ToString()));
 
-    // ServerStartOptions.Configuration as environment variables, which the app's default configuration reads.
-    internal static IEnumerable<KeyValuePair<string, string>> GetConfigurationVariables(ServerStartOptions options)
+    // AppStartOptions.Configuration as environment variables, which the app's default configuration reads.
+    internal static IEnumerable<KeyValuePair<string, string>> GetConfigurationVariables(AppStartOptions options)
         => options.Configuration.Select(entry => new KeyValuePair<string, string>(entry.Key.Replace(":", "__"), entry.Value));
 
     // The startup hook that StartupHookGenerator emits reads this variable, so the format is shared with it:
     // 'name=true;name=false', sorted by name.
     internal const string AppContextSwitchesVariable = "E2E_APPCONTEXT_SWITCHES";
 
-    internal static string FormatAppContextSwitches(IReadOnlyDictionary<string, bool> switches)
+    internal static string FormatAppContextSwitches(IDictionary<string, bool> switches)
     {
         foreach (var name in switches.Keys)
         {
@@ -308,7 +309,7 @@ public class ServerInstance : IAsyncDisposable
 
     internal static IReadOnlyDictionary<string, string> BuildProcessEnvironment(
         E2EAppEntry appEntry,
-        ServerStartOptions options,
+        AppStartOptions options,
         string appUrl,
         string testAssemblyLocation,
         string testAssemblyName,
@@ -324,21 +325,21 @@ public class ServerInstance : IAsyncDisposable
         if (isCompiledHarness && options.ServiceOverrides.Count > 0)
         {
             throw new InvalidOperationException(
-                "ServerStartOptions.ConfigureServices cannot be used with a compiled E2E harness. " +
+                "AppStartOptions.ConfigureTestServices cannot be used with a compiled E2E harness. " +
                 "The override method lives in the managed test assembly and cannot be loaded by a Native AOT app.");
         }
 
         if (isCompiledHarness && options.AppContextSwitches.Count > 0)
         {
             throw new InvalidOperationException(
-                "ServerStartOptions.AppContextSwitches cannot be used with a compiled E2E harness. " +
+                "AppStartOptions.AppContextSwitches cannot be used with a compiled E2E harness. " +
                 "The switches are set by the startup hook in the managed test assembly, which a Native AOT app doesn't load.");
         }
 
         if (isCompiledHarness && options.ServerLogLevels.Count > 0)
         {
             throw new InvalidOperationException(
-                "ServerStartOptions.ServerLogLevels cannot be used with a compiled E2E harness, which doesn't record the server log.");
+                "AppStartOptions.ServerLogLevels cannot be used with a compiled E2E harness, which doesn't record the server log.");
         }
 
         // Build unified environment: infrastructure, then manifest, then options.
@@ -368,8 +369,8 @@ public class ServerInstance : IAsyncDisposable
         // Service overrides: static methods (WAF-like), in the order that the app applies them.
         for (var i = 0; i < options.ServiceOverrides.Count; i++)
         {
-            environment[ServerStartOptions.ServiceOverride.GetTypeVariable(i)] = options.ServiceOverrides[i].TypeName;
-            environment[ServerStartOptions.ServiceOverride.GetMethodVariable(i)] = options.ServiceOverrides[i].MethodName;
+            environment[AppStartOptions.ServiceOverride.GetTypeVariable(i)] = options.ServiceOverrides[i].TypeName;
+            environment[AppStartOptions.ServiceOverride.GetMethodVariable(i)] = options.ServiceOverrides[i].MethodName;
         }
 
         foreach (var (key, value) in appEntry.EnvironmentVariables)

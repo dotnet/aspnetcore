@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 
 namespace TestApp.E2E.Tests.Tests;
 
@@ -13,13 +12,13 @@ namespace TestApp.E2E.Tests.Tests;
 [UITest]
 public partial class RenderModeTests : BrowserTest
 {
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
     private IPage _page = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
+        _server = await StartAppAsync<App>();
         var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
         _page = await context.NewPageAsync();
     }
@@ -27,7 +26,7 @@ public partial class RenderModeTests : BrowserTest
     [TestMethod]
     public async Task StaticSSR_RendersContent()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/static-info");
+        await _page.GotoAsync($"{_server.Url}/static-info");
 
         await Expect(_page).ToHaveTitleAsync("Static Info");
         await Expect(_page.Locator("h1")).ToHaveTextAsync("Static Info");
@@ -40,7 +39,7 @@ public partial class RenderModeTests : BrowserTest
     [TestMethod]
     public async Task StaticSSR_WeatherPage_StreamRenders()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/weather");
+        await _page.GotoAsync($"{_server.Url}/weather");
 
         var table = _page.Locator("table.table");
         await Expect(table).ToBeVisibleAsync();
@@ -51,7 +50,7 @@ public partial class RenderModeTests : BrowserTest
     [TestMethod]
     public async Task InteractiveServer_CounterWorks()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/server-counter");
+        await _page.GotoAsync($"{_server.Url}/server-counter");
 
         await Expect(_page).ToHaveTitleAsync("Server Counter");
         await Expect(_page.Locator("h1")).ToHaveTextAsync("Server Counter");
@@ -70,7 +69,7 @@ public partial class RenderModeTests : BrowserTest
     [TestMethod]
     public async Task InteractiveWebAssembly_CounterWorks()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/wasm-counter");
+        await _page.GotoAsync($"{_server.Url}/wasm-counter");
 
         await Expect(_page).ToHaveTitleAsync("WASM Counter");
         await Expect(_page.Locator("h1")).ToHaveTextAsync("WASM Counter");
@@ -89,7 +88,7 @@ public partial class RenderModeTests : BrowserTest
     [TestMethod]
     public async Task InteractiveAuto_CounterWorks()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/auto-counter");
+        await _page.GotoAsync($"{_server.Url}/auto-counter");
 
         await Expect(_page).ToHaveTitleAsync("Auto Counter");
 
@@ -107,7 +106,7 @@ public partial class RenderModeTests : BrowserTest
     [TestMethod]
     public async Task Navigation_AcrossRenderModes_Works()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/static-info");
+        await _page.GotoAsync($"{_server.Url}/static-info");
         await Expect(_page.Locator("h1")).ToHaveTextAsync("Static Info");
 
         await _page.GetByText("Server Counter").ClickAsync();

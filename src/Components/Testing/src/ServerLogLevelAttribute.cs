@@ -8,7 +8,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// <summary>
 /// Makes the test's app record the entries of a log category for the test's server log from <see cref="Level"/> on, for
 /// example the debug events of <c>Microsoft.AspNetCore.Components.Server</c>. Other categories keep the app's levels
-/// (see <see cref="ServerStartOptions.ServerLogLevels"/>).
+/// (see <see cref="AppStartOptions.ServerLogLevels"/>).
 /// </summary>
 /// <example>
 /// <code>

@@ -24,7 +24,7 @@ public partial class StreamingRenderingTest : ScenarioTest
 
     protected override Task ConfigureAppAsync(TestOptions options)
     {
-        options.App.ConfigureServices(LockedStreamingControl.Register);
+        options.App.ConfigureTestServices(LockedStreamingControl.Register);
         return Task.CompletedTask;
     }
 

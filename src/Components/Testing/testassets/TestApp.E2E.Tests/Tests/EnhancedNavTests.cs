@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 
 namespace TestApp.E2E.Tests.Tests;
 
@@ -13,13 +12,13 @@ namespace TestApp.E2E.Tests.Tests;
 [UITest]
 public partial class EnhancedNavTests : BrowserTest
 {
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
     private IPage _page = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
+        _server = await StartAppAsync<App>();
         var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
         _page = await context.NewPageAsync();
     }
@@ -27,7 +26,7 @@ public partial class EnhancedNavTests : BrowserTest
     [TestMethod]
     public async Task NavLink_TriggersEnhancedNavigation_ToCounterPage()
     {
-        await _page.GotoAndWaitForBlazorReadyAsync(_server.TestUrl);
+        await _page.GotoAndWaitForBlazorReadyAsync(_server.Url);
 
         var enhancedNav = await _page.RunAndWaitForBlazorNavigationAsync(() => _page.GetByRole(AriaRole.Link, new() { Name = "Counter", Exact = true }).ClickAsync());
         Assert.AreEqual(BlazorNavigationKind.Enhanced, enhancedNav.Kind);
@@ -41,7 +40,7 @@ public partial class EnhancedNavTests : BrowserTest
     [TestMethod]
     public async Task NavLink_TriggersEnhancedNavigation_ToWeatherPage()
     {
-        await _page.GotoAndWaitForBlazorReadyAsync(_server.TestUrl);
+        await _page.GotoAndWaitForBlazorReadyAsync(_server.Url);
 
         var enhancedNav = await _page.RunAndWaitForBlazorNavigationAsync(() => _page.GetByRole(AriaRole.Link, new() { Name = "Weather" }).ClickAsync());
         Assert.AreEqual(BlazorNavigationKind.Enhanced, enhancedNav.Kind);
@@ -55,7 +54,7 @@ public partial class EnhancedNavTests : BrowserTest
     [TestMethod]
     public async Task SequentialEnhancedNav_PatchesDOMMultipleTimes()
     {
-        await _page.GotoAndWaitForBlazorReadyAsync(_server.TestUrl);
+        await _page.GotoAndWaitForBlazorReadyAsync(_server.Url);
 
         var nav1 = await _page.RunAndWaitForBlazorNavigationAsync(() => _page.GetByRole(AriaRole.Link, new() { Name = "Counter", Exact = true }).ClickAsync());
         Assert.AreEqual(BlazorNavigationKind.Enhanced, nav1.Kind);

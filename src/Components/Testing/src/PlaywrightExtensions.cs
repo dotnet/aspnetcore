@@ -28,13 +28,13 @@ public static class PlaywrightExtensions
 
     /// <summary>
     /// Sets the <c>X-Test-Backend</c> header on browser context options
-    /// so the YARP proxy routes requests to the correct <see cref="ServerInstance"/>.
+    /// so the YARP proxy routes requests to the correct <see cref="AppInstance"/>.
     /// </summary>
     /// <param name="options">The browser context options to configure.</param>
     /// <param name="server">The server instance to route traffic to.</param>
     /// <returns>The same <paramref name="options"/> instance for chaining.</returns>
     public static BrowserNewContextOptions WithServerRouting(
-        this BrowserNewContextOptions options, ServerInstance server)
+        this BrowserNewContextOptions options, AppInstance server)
     {
         var headers = options.ExtraHTTPHeaders?.ToDictionary(h => h.Key, h => h.Value)
             ?? new Dictionary<string, string>();
@@ -92,7 +92,7 @@ public static class PlaywrightExtensions
     /// <returns>A <see cref="TracedContext"/> wrapping the browser context and tracing session.</returns>
     internal static async Task<TracedContext> NewTracedContextAsync(
         IBrowser browser,
-        ServerInstance? server,
+        AppInstance? server,
         string artifactDir,
         ITestArtifactManager artifactManager,
         BrowserNewContextOptions? options = null)
@@ -117,7 +117,7 @@ public static class PlaywrightExtensions
     }
 
     /// <summary>
-    /// Variant of <see cref="NewTracedContextAsync(IBrowser, ServerInstance, string, ITestArtifactManager, BrowserNewContextOptions?)"/>
+    /// Variant of <see cref="NewTracedContextAsync(IBrowser, AppInstance, string, ITestArtifactManager, BrowserNewContextOptions?)"/>
     /// that starts tracing on an existing <paramref name="context"/> instead of creating a
     /// new one. Use this when you need to configure the context yourself (e.g. with
     /// custom cookies, viewport, etc.) before tracing begins.

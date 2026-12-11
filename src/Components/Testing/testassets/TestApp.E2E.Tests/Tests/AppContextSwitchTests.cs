@@ -5,11 +5,10 @@ using System.Net.Http;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 
 namespace TestApp.E2E.Tests.Tests;
 
-// Tests that ServerStartOptions.AppContextSwitches reach the app process.
+// Tests that AppStartOptions.AppContextSwitches reach the app process.
 [UITest]
 public partial class AppContextSwitchTests : BrowserTest
 {
@@ -20,7 +19,7 @@ public partial class AppContextSwitchTests : BrowserTest
     [DataRow(false)]
     public async Task AppContextSwitch_IsSetInTheAppProcess(bool isEnabled)
     {
-        var server = await StartServerAsync<App>(TestRoot.Servers, options => options.AppContextSwitches[SwitchName] = isEnabled);
+        var server = await StartAppAsync<App>(options => options.AppContextSwitches[SwitchName] = isEnabled);
 
         Assert.AreEqual(isEnabled ? "true" : "false", await GetSwitchAsync(server));
     }
@@ -28,14 +27,14 @@ public partial class AppContextSwitchTests : BrowserTest
     [TestMethod]
     public async Task AppContextSwitch_IsUnsetWithoutTheOption()
     {
-        var server = await StartServerAsync<App>(TestRoot.Servers);
+        var server = await StartAppAsync<App>();
 
         Assert.AreEqual("unset", await GetSwitchAsync(server));
     }
 
-    private static async Task<string> GetSwitchAsync(ServerInstance server)
+    private static async Task<string> GetSwitchAsync(AppInstance server)
     {
         using var client = new HttpClient();
-        return await client.GetStringAsync($"{server.AppUrl}/_test/appcontext-switch/{SwitchName}");
+        return await client.GetStringAsync($"{server.DirectUrl}/_test/appcontext-switch/{SwitchName}");
     }
 }

@@ -118,7 +118,7 @@ public abstract class BrowserTest : PlaywrightTest
     /// <param name="options">Optional browser-context options.</param>
     /// <returns>The traced browser context.</returns>
     protected async Task<IBrowserContext> NewTracedContextAsync(
-        ServerInstance server,
+        AppInstance server,
         BrowserNewContextOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(server);
@@ -126,7 +126,7 @@ public abstract class BrowserTest : PlaywrightTest
     }
 
     // Creates a traced browser context, routed to server when the test has one, and tracks it like NewContext does.
-    internal async Task<IBrowserContext> NewTracedContextCoreAsync(ServerInstance? server, BrowserNewContextOptions? options)
+    internal async Task<IBrowserContext> NewTracedContextCoreAsync(AppInstance? server, BrowserNewContextOptions? options)
     {
         var directory = ArtifactManager.CreateArtifactDirectory("browser");
         options = WithTestSession(options ?? new());
@@ -193,9 +193,9 @@ public abstract class BrowserTest : PlaywrightTest
             new() { Name = ServerLogRecorder.SessionCookie, Value = TestSessionId, Url = "http://localhost", HttpOnly = true },
         };
 
-        if (options.ExtraHTTPHeaders?.FirstOrDefault(header => header.Key == ServerFactory.BackendHeader).Value is { } backend)
+        if (options.ExtraHTTPHeaders?.FirstOrDefault(header => header.Key == AppFactory.BackendHeader).Value is { } backend)
         {
-            cookies.Add(new() { Name = ServerFactory.BackendCookie, Value = backend, Url = "http://localhost", HttpOnly = true });
+            cookies.Add(new() { Name = AppFactory.BackendCookie, Value = backend, Url = "http://localhost", HttpOnly = true });
         }
 
         await context.AddCookiesAsync(cookies).ConfigureAwait(false);

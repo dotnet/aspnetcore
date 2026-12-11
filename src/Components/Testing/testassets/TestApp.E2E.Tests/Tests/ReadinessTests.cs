@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 
 namespace TestApp.E2E.Tests.Tests;
 
@@ -17,13 +16,13 @@ public partial class ReadinessTests : BrowserTest
 {
     private static readonly TimeSpan NotReadyTimeout = TimeSpan.FromMilliseconds(500);
 
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
     private IPage _page = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
+        _server = await StartAppAsync<App>();
         var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
         _page = await context.NewPageAsync();
     }
@@ -33,10 +32,10 @@ public partial class ReadinessTests : BrowserTest
     {
         await using var negotiation = await ResourceLock.CreateAsync(_page, new Regex("/_blazor/negotiate"));
         await Assert.ThrowsExactlyAsync<TimeoutException>(
-            () => _page.GotoAndWaitForBlazorReadyAsync($"{_server.TestUrl}/server-counter", NotReadyTimeout));
+            () => _page.GotoAndWaitForBlazorReadyAsync($"{_server.Url}/server-counter", NotReadyTimeout));
 
         await negotiation.ReleaseAsync();
-        var response = await _page.GotoAndWaitForBlazorReadyAsync($"{_server.TestUrl}/server-counter");
+        var response = await _page.GotoAndWaitForBlazorReadyAsync($"{_server.Url}/server-counter");
         Assert.AreEqual(200, response?.Status);
         await _page.GetByRole(AriaRole.Button, new() { Name = "Click me" }).ClickAsync();
         await Expect(_page.Locator("p[role='status']")).ToHaveTextAsync("Current count: 1");
@@ -46,7 +45,7 @@ public partial class ReadinessTests : BrowserTest
     public async Task WaitForBlazorReadyAsync_WaitsForTheCircuit()
     {
         await using var negotiation = await ResourceLock.CreateAsync(_page, new Regex("/_blazor/negotiate"));
-        await _page.GotoAsync($"{_server.TestUrl}/server-counter");
+        await _page.GotoAsync($"{_server.Url}/server-counter");
         await negotiation.WaitForRequestAsync();
 
         var exception = await Assert.ThrowsExactlyAsync<TimeoutException>(() => _page.WaitForBlazorReadyAsync(NotReadyTimeout));
@@ -62,7 +61,7 @@ public partial class ReadinessTests : BrowserTest
     public async Task WaitForBlazorReadyAsync_WaitsForTheWebAssemblyRuntime()
     {
         await using var download = await WebAssemblyDownloadLock.CreateAsync(_page);
-        await _page.GotoAsync($"{_server.TestUrl}/wasm-counter");
+        await _page.GotoAsync($"{_server.Url}/wasm-counter");
         await download.WaitForDownloadRequestAsync();
 
         var exception = await Assert.ThrowsExactlyAsync<TimeoutException>(() => _page.WaitForBlazorReadyAsync(NotReadyTimeout));
@@ -79,7 +78,7 @@ public partial class ReadinessTests : BrowserTest
     {
         // The page has no interactive components, so only Blazor's start makes its links enhanced.
         await _page.Context.ConfigureBlazorStartAsync(startManually: true);
-        await _page.GotoAsync($"{_server.TestUrl}/static-info");
+        await _page.GotoAsync($"{_server.Url}/static-info");
 
         var exception = await Assert.ThrowsExactlyAsync<TimeoutException>(() => _page.WaitForBlazorReadyAsync(NotReadyTimeout));
         StringAssert.Contains(exception.Message, "Blazor hasn't started.");
@@ -94,7 +93,7 @@ public partial class ReadinessTests : BrowserTest
     [TestMethod]
     public async Task WaitForBlazorReadyAsync_WaitsForTheCircuitToReconnect()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/server-counter");
+        await _page.GotoAsync($"{_server.Url}/server-counter");
         await _page.WaitForBlazorReadyAsync();
         var button = _page.GetByRole(AriaRole.Button, new() { Name = "Click me" });
         await button.ClickAsync();
@@ -114,7 +113,7 @@ public partial class ReadinessTests : BrowserTest
     [TestMethod]
     public async Task WaitForBlazorStartedAsync_FailsForAPageWithoutBlazor()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/_test/request-host");
+        await _page.GotoAsync($"{_server.Url}/_test/request-host");
 
         var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => _page.WaitForBlazorStartedAsync(NotReadyTimeout));
         StringAssert.Contains(exception.Message, "without a Blazor script");
@@ -124,7 +123,7 @@ public partial class ReadinessTests : BrowserTest
     public async Task WaitForInteractiveAsync_WaitsOnlyForTheElementsComponent()
     {
         await using var download = await WebAssemblyDownloadLock.CreateAsync(_page);
-        await _page.GotoAsync($"{_server.TestUrl}/mixed-counters");
+        await _page.GotoAsync($"{_server.Url}/mixed-counters");
         await download.WaitForDownloadRequestAsync();
 
         var serverButton = _page.Locator("#server-counter button");
@@ -146,7 +145,7 @@ public partial class ReadinessTests : BrowserTest
     [DataRow("wasm-counter")]
     public async Task RunAndWaitForBlazorEventsAsync_ReturnsTheEventsOnceThePageShowsWhatTheyRendered(string path)
     {
-        await _page.GotoAndWaitForBlazorReadyAsync($"{_server.TestUrl}/{path}");
+        await _page.GotoAndWaitForBlazorReadyAsync($"{_server.Url}/{path}");
 
         var events = await _page.RunAndWaitForBlazorEventsAsync(() => _page.GetByRole(AriaRole.Button, new() { Name = "Click me" }).ClickAsync());
 
@@ -157,7 +156,7 @@ public partial class ReadinessTests : BrowserTest
     [TestMethod]
     public async Task RunAndWaitForBlazorEventsAsync_ReturnsNoEventsForAnElementWithoutHandlers()
     {
-        await _page.GotoAndWaitForBlazorReadyAsync($"{_server.TestUrl}/server-counter");
+        await _page.GotoAndWaitForBlazorReadyAsync($"{_server.Url}/server-counter");
 
         var events = await _page.RunAndWaitForBlazorEventsAsync(() => _page.Locator("p[role='status']").ClickAsync());
 
@@ -167,7 +166,7 @@ public partial class ReadinessTests : BrowserTest
     [TestMethod]
     public async Task WaitForInteractiveRouterAsync_WaitsUntilBlazorHandlesThePagesNavigations()
     {
-        await _page.GotoAndWaitForBlazorReadyAsync($"{_server.TestUrl}/navigation-interception");
+        await _page.GotoAndWaitForBlazorReadyAsync($"{_server.Url}/navigation-interception");
         await Assert.ThrowsExactlyAsync<TimeoutException>(() => _page.WaitForInteractiveRouterAsync(NotReadyTimeout));
 
         await _page.RunAndWaitForBlazorEventsAsync(
@@ -182,7 +181,7 @@ public partial class ReadinessTests : BrowserTest
     [TestMethod]
     public async Task RunAndWaitForBlazorEventsAsync_LeavesAFailedDispatchUncaught()
     {
-        await _page.GotoAndWaitForBlazorReadyAsync($"{_server.TestUrl}/server-counter");
+        await _page.GotoAndWaitForBlazorReadyAsync($"{_server.Url}/server-counter");
 
         // Dispatches an event that fails in .NET, like one that a framework bug makes throw. Blazor doesn't handle the
         // failure, so the browser reports it as uncaught, and the wait must not hide it.
@@ -201,7 +200,7 @@ public partial class ReadinessTests : BrowserTest
     [TestMethod]
     public async Task RunAndWaitForBlazorNavigationAsync_WaitsForTheComponentsOfTheNewPage()
     {
-        await _page.GotoAsync(_server.TestUrl);
+        await _page.GotoAsync(_server.Url);
         await _page.WaitForBlazorReadyAsync();
 
         await using var negotiation = await ResourceLock.CreateAsync(_page, new Regex("/_blazor/negotiate"));
@@ -219,12 +218,12 @@ public partial class ReadinessTests : BrowserTest
     [TestMethod]
     public async Task RunAndWaitForBlazorNavigationAsync_ReportsTheKindOfNavigation()
     {
-        await _page.GotoAsync(_server.TestUrl);
+        await _page.GotoAsync(_server.Url);
         await _page.WaitForBlazorReadyAsync();
 
         var enhanced = await _page.RunAndWaitForBlazorNavigationAsync(
             () => _page.GetByRole(AriaRole.Link, new() { Name = "Static Info" }).ClickAsync());
-        var fullPageLoad = await _page.RunAndWaitForBlazorNavigationAsync(() => _page.GotoAsync($"{_server.TestUrl}/weather"));
+        var fullPageLoad = await _page.RunAndWaitForBlazorNavigationAsync(() => _page.GotoAsync($"{_server.Url}/weather"));
         var sameDocument = await _page.RunAndWaitForBlazorNavigationAsync(() => _page.EvaluateAsync("() => location.hash = 'details'"));
 
         Assert.AreEqual(BlazorNavigationKind.Enhanced, enhanced.Kind);
@@ -238,7 +237,7 @@ public partial class ReadinessTests : BrowserTest
     [TestMethod]
     public async Task RunAndWaitForBlazorNavigationAsync_WaitsForTheFullPageLoadThatAnEnhancedNavigationFallsBackTo()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/static-info");
+        await _page.GotoAsync($"{_server.Url}/static-info");
         await _page.WaitForBlazorReadyAsync();
 
         // The endpoint doesn't render a Blazor page, so enhanced navigation loads it in full.
@@ -252,7 +251,7 @@ public partial class ReadinessTests : BrowserTest
     [TestMethod]
     public async Task WaitForBlazorReadyAsync_IsReadyAfterALinkDownloadsAFile()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/static-info");
+        await _page.GotoAsync($"{_server.Url}/static-info");
         await _page.WaitForBlazorReadyAsync();
 
         // Enhanced navigation falls back to loading the link in full, which downloads the file and keeps the page.
@@ -266,7 +265,7 @@ public partial class ReadinessTests : BrowserTest
     [TestMethod]
     public async Task RunAndWaitForBlazorNavigationAsync_ReportsAReloadAsAFullPageLoad()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/static-info");
+        await _page.GotoAsync($"{_server.Url}/static-info");
         await _page.WaitForBlazorReadyAsync();
 
         var navigation = await _page.RunAndWaitForBlazorNavigationAsync(
@@ -279,7 +278,7 @@ public partial class ReadinessTests : BrowserTest
     [TestMethod]
     public async Task RunAndWaitForBlazorNavigationAsync_IgnoresTheUrlChangeBeforeAPageLoad()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/static-info");
+        await _page.GotoAsync($"{_server.Url}/static-info");
         await _page.WaitForBlazorReadyAsync();
 
         // To reload the current URL, Blazor changes the URL in the document first. Reloading a URL that downloads a file
@@ -296,7 +295,7 @@ public partial class ReadinessTests : BrowserTest
     [TestMethod]
     public async Task RunAndWaitForBlazorNavigationAsync_FailsWhenTheActionDoesNotNavigate()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/static-info");
+        await _page.GotoAsync($"{_server.Url}/static-info");
 
         var exception = await Assert.ThrowsExactlyAsync<TimeoutException>(
             () => _page.RunAndWaitForBlazorNavigationAsync(() => Task.CompletedTask, NotReadyTimeout));

@@ -11,7 +11,7 @@ public enum ServerLogScope
     /// <summary>
     /// The entries that the app logged while it handled the test's requests and circuits. Other tests and the app's
     /// background work can't affect them, so this is the scope to assert on. In an app instance that is dedicated to the
-    /// test (<see cref="ServerStartOptions.Dedicated"/>), it's everything that the app logged, including its background
+    /// test (<see cref="AppStartOptions.Dedicated"/>), it's everything that the app logged, including its background
     /// work and finalizers.
     /// </summary>
     Test,
@@ -19,7 +19,7 @@ public enum ServerLogScope
     /// <summary>
     /// Every entry that the app logged since the test started, including its background work and, in an instance that
     /// tests share, what earlier tests left behind. Use it to investigate a failure. To assert on what the app logs outside
-    /// of requests, give the test a dedicated instance (<see cref="ServerStartOptions.Dedicated"/>).
+    /// of requests, give the test a dedicated instance (<see cref="AppStartOptions.Dedicated"/>).
     /// </summary>
     App,
 }

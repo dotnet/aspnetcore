@@ -6,20 +6,19 @@ using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 
 namespace TestApp.E2E.Tests.Tests;
 
 [UITest]
 public partial class BlazorStartTests : BrowserTest
 {
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
     private IBrowserContext _context = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
+        _server = await StartAppAsync<App>();
         _context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
     }
 
@@ -35,7 +34,7 @@ public partial class BlazorStartTests : BrowserTest
             ["ssr"] = new JsonObject { ["disableDomPreservation"] = disableDomPreservation },
         });
         var page = await _context.NewPageAsync();
-        await page.GotoAndWaitForBlazorReadyAsync(_server.TestUrl);
+        await page.GotoAndWaitForBlazorReadyAsync(_server.Url);
         await page.EvaluateAsync("() => document.querySelector('nav').__originalNav = true");
 
         await page.GetByRole(AriaRole.Link, new() { Name = "Static Info" }).ClickAsync();
@@ -49,7 +48,7 @@ public partial class BlazorStartTests : BrowserTest
     {
         await _context.ConfigureBlazorStartAsync(startManually: true);
         var page = await _context.NewPageAsync();
-        await page.GotoAsync($"{_server.TestUrl}/server-counter");
+        await page.GotoAsync($"{_server.Url}/server-counter");
 
         // Blazor handles events only once it has started.
         var button = page.GetByRole(AriaRole.Button, new() { Name = "Click me" });

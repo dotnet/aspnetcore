@@ -9,7 +9,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// <remarks>
 /// The Interactive Auto render mode chooses between Interactive Server and Interactive WebAssembly based on what the
 /// browser remembers from earlier visits to the app. Use
-/// <see cref="AutoRenderModeExtensions.PrepareAutoRenderModeVisitAsync(Microsoft.Playwright.IBrowserContext, ServerInstance, AutoRenderModeVisit, string)"/>
+/// <see cref="AutoRenderModeExtensions.PrepareAutoRenderModeVisitAsync(Microsoft.Playwright.IBrowserContext, AppInstance, AutoRenderModeVisit, string)"/>
 /// to choose the visit for a browser context.
 /// </remarks>
 public enum AutoRenderModeVisit

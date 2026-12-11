@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 
 namespace TestApp.E2E.Tests.Tests;
 
@@ -14,12 +13,12 @@ namespace TestApp.E2E.Tests.Tests;
 [UITest]
 public partial class TracingTests : BrowserTest
 {
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
+        _server = await StartAppAsync<App>();
     }
 
     [TestMethod]
@@ -28,7 +27,7 @@ public partial class TracingTests : BrowserTest
         var context = await NewTracedContextAsync(_server);
 
         var page = await context.NewPageAsync();
-        await page.GotoAsync(_server.TestUrl);
+        await page.GotoAsync(_server.Url);
 
         await Expect(page).ToHaveTitleAsync("Home");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Hello, world!");
@@ -40,7 +39,7 @@ public partial class TracingTests : BrowserTest
         var context = await NewTracedContextAsync(_server);
         var page = await context.NewPageAsync();
 
-        await page.GotoAsync($"{_server.TestUrl}/counter");
+        await page.GotoAsync($"{_server.Url}/counter");
 
         var button = page.GetByRole(AriaRole.Button, new() { Name = "Click me" });
         await Expect(button).ToBeVisibleAsync();
@@ -59,7 +58,7 @@ public partial class TracingTests : BrowserTest
         var context = await NewTracedContextAsync(_server);
 
         var page = await context.NewPageAsync();
-        await page.GotoAsync(_server.TestUrl);
+        await page.GotoAsync(_server.Url);
         await Expect(page.Locator("h1")).ToHaveTextAsync("Hello, world!");
     }
 
@@ -73,7 +72,7 @@ public partial class TracingTests : BrowserTest
         await TraceAsync(context);
 
         var page = await context.NewPageAsync();
-        await page.GotoAsync(_server.TestUrl);
+        await page.GotoAsync(_server.Url);
         await Expect(page.Locator("h1")).ToHaveTextAsync("Hello, world!");
     }
 
@@ -89,7 +88,7 @@ public partial class TracingTests : BrowserTest
             $"Expected artifact directory to exist at: {expectedDir}");
 
         var page = await context.NewPageAsync();
-        await page.GotoAsync(_server.TestUrl);
+        await page.GotoAsync(_server.Url);
         await Expect(page.Locator("h1")).ToHaveTextAsync("Hello, world!");
     }
 
@@ -106,9 +105,7 @@ public partial class TracingTests : BrowserTest
             : [];
 
         var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
-            () => StartServerAsync<App>(
-                TestRoot.Servers,
-                options => options.EnvironmentVariables["E2E_FAIL_ON_STARTUP"] = "1"));
+            () => StartAppAsync<App>(options => options.EnvironmentVariables["E2E_FAIL_ON_STARTUP"] = "1"));
 
         Assert.Contains("Intentional startup failure", exception.Message);
 

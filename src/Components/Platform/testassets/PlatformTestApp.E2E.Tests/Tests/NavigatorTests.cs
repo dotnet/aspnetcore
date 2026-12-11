@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PlatformTestApp.Components;
-using PlatformTestApp.E2E.Tests.Fixtures;
 
 namespace PlatformTestApp.E2E.Tests.Tests;
 
@@ -15,14 +14,14 @@ public partial class NavigatorTests : BrowserTest
 {
     private static readonly string[] NavigatorPaths = ["/navigator-server", "/navigator-wasm"];
 
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
     private IBrowserContext _context = null!;
     private IPage _page = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
+        _server = await StartAppAsync<App>();
         // Values other than the defaults show that each one comes from the browser.
         var options = new BrowserNewContextOptions
         {
@@ -68,7 +67,7 @@ public partial class NavigatorTests : BrowserTest
 
     private async Task NavigateAsync(string path, string interactiveSelector)
     {
-        await _page.GotoAsync($"{_server.TestUrl}{path}");
+        await _page.GotoAsync($"{_server.Url}{path}");
         await _page.WaitForInteractiveAsync(interactiveSelector);
     }
 

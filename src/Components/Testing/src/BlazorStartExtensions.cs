@@ -22,7 +22,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// {
 ///     ["ssr"] = new JsonObject { ["disableDomPreservation"] = true },
 /// });
-/// await page.GotoAsync(server.TestUrl);
+/// await page.GotoAsync(server.Url);
 /// </code>
 /// </remarks>
 public static class BlazorStartExtensions

@@ -5,7 +5,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
 /// Sets an <see cref="AppContext"/> switch in the test's app process before the app starts (see
-/// <see cref="ServerStartOptions.AppContextSwitches"/>).
+/// <see cref="AppStartOptions.AppContextSwitches"/>).
 /// </summary>
 /// <example>
 /// <code>

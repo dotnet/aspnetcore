@@ -6,7 +6,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// <summary>
 /// Gives the test an app instance of its own, which starts for the test and stops when it ends. Everything that the app
 /// logs belongs to the test, including what it logs outside of the test's requests, such as unobserved task exceptions
-/// (see <see cref="ServerStartOptions.Dedicated"/>).
+/// (see <see cref="AppStartOptions.Dedicated"/>).
 /// </summary>
 /// <example>
 /// <code>

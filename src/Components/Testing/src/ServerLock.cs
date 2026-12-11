@@ -12,7 +12,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// <para>
 /// The test holds each of its locks from its start, so the app's code waits even if it reaches the lock before the test
 /// asks for it. The test releases its locks when it ends. Get a lock with
-/// <see cref="UITest.GetServerLock(ServerInstance, string)"/> or
+/// <see cref="UITest.GetServerLock(AppInstance, string)"/> or
 /// <see cref="ContextTest{TApp}.GetServerLock(string)"/>.
 /// </para>
 /// <para>
@@ -33,11 +33,11 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// </example>
 public sealed class ServerLock : IAsyncDisposable
 {
-    private readonly ServerInstance _server;
+    private readonly AppInstance _server;
     private readonly string _key;
     private bool _released;
 
-    internal ServerLock(ServerInstance server, string session, string name)
+    internal ServerLock(AppInstance server, string session, string name)
     {
         _server = server;
         _key = TestSessionContext.GetLockKey(session, name);
@@ -58,7 +58,7 @@ public sealed class ServerLock : IAsyncDisposable
         if (!await _server.WaitUntilLockReachedAsync(_key, actualTimeout).ConfigureAwait(false))
         {
             throw new TimeoutException(
-                $"The app '{_server.AppName}' didn't reach the lock '{Name}' within {actualTimeout.TotalSeconds:0.###} seconds. " +
+                $"The app '{_server.Name}' didn't reach the lock '{Name}' within {actualTimeout.TotalSeconds:0.###} seconds. " +
                 $"Check that the app's code waits on it with {nameof(TestSessionContext)}.{nameof(TestSessionContext.WaitForLockAsync)} " +
                 "for the test's request.");
         }

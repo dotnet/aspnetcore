@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 
 namespace TestApp.E2E.Tests.Tests;
 
@@ -14,7 +13,7 @@ namespace TestApp.E2E.Tests.Tests;
 [UITest]
 public partial class BrowserConsoleTests : BrowserTest
 {
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
     private IBrowserContext _context = null!;
     private IPage _page = null!;
 
@@ -23,10 +22,10 @@ public partial class BrowserConsoleTests : BrowserTest
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
+        _server = await StartAppAsync<App>();
         _context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
         _page = await _context.NewPageAsync();
-        await _page.GotoAsync(_server.TestUrl);
+        await _page.GotoAsync(_server.Url);
     }
 
     [TestMethod]
@@ -34,7 +33,7 @@ public partial class BrowserConsoleTests : BrowserTest
     {
         await _page.EvaluateAsync("() => { console.debug('debug'); console.log('log'); console.warn('warning'); }");
         var secondPage = await _context.NewPageAsync();
-        await secondPage.GotoAsync(_server.TestUrl);
+        await secondPage.GotoAsync(_server.Url);
         await secondPage.EvaluateAsync("() => console.info('info from the second page')");
 
         var messages = (await BrowserConsole.GetMessagesAsync())

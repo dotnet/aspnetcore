@@ -15,7 +15,7 @@ public partial class ServiceOverrideAttributeTests : PageTest<App>
 {
     protected override Task ConfigureAppAsync(TestOptions options)
     {
-        options.App.ConfigureServices(TestOverrides.AddResponseHeader);
+        options.App.ConfigureTestServices(TestOverrides.AddResponseHeader);
         return Task.CompletedTask;
     }
 

@@ -13,9 +13,9 @@ namespace DojoClient.E2E.Tests.ServiceOverrides;
 // Keys are namespaced by the message the test typed, which makes them unique per run.
 internal sealed class ApiCheckpointClient
 {
-    private readonly ServerInstance _api;
+    private readonly AppInstance _api;
 
-    public ApiCheckpointClient(ServerInstance api)
+    public ApiCheckpointClient(AppInstance api)
     {
         ArgumentNullException.ThrowIfNull(api);
         _api = api;
@@ -26,7 +26,7 @@ internal sealed class ApiCheckpointClient
         var key = RecordedChatClient.GetLockKey(lastUserMessage, frameName);
         using var client = new HttpClient();
         using var response = await client.PostAsync(
-            $"{_api.AppUrl}/_test/lock/release?key={Uri.EscapeDataString(key)}",
+            $"{_api.DirectUrl}/_test/lock/release?key={Uri.EscapeDataString(key)}",
             content: null);
         response.EnsureSuccessStatusCode();
     }

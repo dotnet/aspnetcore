@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 
 namespace TestApp.E2E.Tests.Tests;
 
@@ -14,14 +13,14 @@ namespace TestApp.E2E.Tests.Tests;
 [UITest]
 public partial class AutoRenderModeTests : BrowserTest
 {
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
     private IBrowserContext _context = null!;
     private IPage _page = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
+        _server = await StartAppAsync<App>();
         _context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
         _page = await _context.NewPageAsync();
     }
@@ -31,7 +30,7 @@ public partial class AutoRenderModeTests : BrowserTest
     {
         await _context.PrepareAutoRenderModeVisitAsync(_server, AutoRenderModeVisit.FirstVisit);
 
-        await _page.GotoAsync($"{_server.TestUrl}/auto-counter");
+        await _page.GotoAsync($"{_server.Url}/auto-counter");
         await Expect(_page.Locator("#renderer")).ToHaveTextAsync("Server");
 
         await _page.WaitForAutoRenderModeResourcesCachedAsync();
@@ -44,7 +43,7 @@ public partial class AutoRenderModeTests : BrowserTest
     {
         await _context.PrepareAutoRenderModeVisitAsync(_server, AutoRenderModeVisit.ReturningVisit, "/auto-counter");
 
-        await _page.GotoAsync($"{_server.TestUrl}/auto-counter");
+        await _page.GotoAsync($"{_server.Url}/auto-counter");
         await Expect(_page.Locator("#renderer")).ToHaveTextAsync("WebAssembly");
     }
 
@@ -58,7 +57,7 @@ public partial class AutoRenderModeTests : BrowserTest
         await otherContext.PrepareAutoRenderModeVisitAsync(_server, AutoRenderModeVisit.ReturningVisit, "/static-info");
 
         var otherPage = await otherContext.NewPageAsync();
-        await otherPage.GotoAsync($"{_server.TestUrl}/auto-counter");
+        await otherPage.GotoAsync($"{_server.Url}/auto-counter");
         await Expect(otherPage.Locator("#renderer")).ToHaveTextAsync("WebAssembly");
     }
 
@@ -67,7 +66,7 @@ public partial class AutoRenderModeTests : BrowserTest
     {
         await _context.PrepareAutoRenderModeVisitAsync(_server, AutoRenderModeVisit.ReturningVisitAfterAppUpdate);
 
-        await _page.GotoAsync($"{_server.TestUrl}/auto-counter");
+        await _page.GotoAsync($"{_server.Url}/auto-counter");
         await Expect(_page.Locator("#renderer")).ToHaveTextAsync("Server");
 
         await _page.WaitForAutoRenderModeResourcesCachedAsync();
@@ -79,7 +78,7 @@ public partial class AutoRenderModeTests : BrowserTest
     public async Task FirstVisit_ForgetsResourcesCachedByAnEarlierVisit()
     {
         await _context.PrepareAutoRenderModeVisitAsync(_server, AutoRenderModeVisit.ReturningVisit, "/auto-counter");
-        await _page.GotoAsync($"{_server.TestUrl}/auto-counter");
+        await _page.GotoAsync($"{_server.Url}/auto-counter");
         await Expect(_page.Locator("#renderer")).ToHaveTextAsync("WebAssembly");
 
         await _context.PrepareAutoRenderModeVisitAsync(_server, AutoRenderModeVisit.FirstVisit);
@@ -93,7 +92,7 @@ public partial class AutoRenderModeTests : BrowserTest
         await _context.PrepareAutoRenderModeVisitAsync(_server, AutoRenderModeVisit.FirstVisit);
         await using var downloads = await WebAssemblyDownloadLock.CreateAsync(_page);
 
-        await _page.GotoAsync($"{_server.TestUrl}/auto-counter");
+        await _page.GotoAsync($"{_server.Url}/auto-counter");
         await downloads.WaitForDownloadRequestAsync();
         await Expect(_page.Locator("#renderer")).ToHaveTextAsync("Server");
         await _page.GetByRole(AriaRole.Button, new() { Name = "Click me" }).ClickAsync();
@@ -109,7 +108,7 @@ public partial class AutoRenderModeTests : BrowserTest
         await _context.PrepareAutoRenderModeVisitAsync(_server, AutoRenderModeVisit.ReturningVisit, "/auto-counter");
         await using var downloads = await WebAssemblyDownloadLock.CreateAsync(_page);
 
-        await _page.GotoAsync($"{_server.TestUrl}/auto-counter");
+        await _page.GotoAsync($"{_server.Url}/auto-counter");
         await downloads.WaitForDownloadRequestAsync();
 
         // Auto waits for WebAssembly on a returning visit, so the page stays prerendered.

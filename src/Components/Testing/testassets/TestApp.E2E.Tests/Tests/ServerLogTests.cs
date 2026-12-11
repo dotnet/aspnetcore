@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 
 namespace TestApp.E2E.Tests.Tests;
 
@@ -15,14 +14,14 @@ namespace TestApp.E2E.Tests.Tests;
 [UITest]
 public partial class ServerLogTests : BrowserTest
 {
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
     private IBrowserContext _context = null!;
     private IPage _page = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
+        _server = await StartAppAsync<App>();
         _context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
         _page = await _context.NewPageAsync();
     }
@@ -30,7 +29,7 @@ public partial class ServerLogTests : BrowserTest
     [TestMethod]
     public async Task ContainsWhatTheAppLoggedForTheTestsRequests()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/logging/Information?message=hello");
+        await _page.GotoAsync($"{_server.Url}/logging/Information?message=hello");
 
         var entry = await GetServerLog(_server).WaitForEntryAsync("Logged on request: hello");
 
@@ -46,8 +45,8 @@ public partial class ServerLogTests : BrowserTest
         // A context that the test base classes didn't create doesn't send the test's session.
         await using var otherContext = await Browser.NewContextAsync(new BrowserNewContextOptions().WithServerRouting(_server));
         var otherPage = await otherContext.NewPageAsync();
-        await otherPage.GotoAsync($"{_server.TestUrl}/logging/Information?message=other");
-        await _page.GotoAsync($"{_server.TestUrl}/logging/Information?message=mine");
+        await otherPage.GotoAsync($"{_server.Url}/logging/Information?message=other");
+        await _page.GotoAsync($"{_server.Url}/logging/Information?message=mine");
 
         var appEntries = await GetServerLog(_server, ServerLogScope.App).GetEntriesAsync();
         var testEntries = await GetServerLog(_server).GetEntriesAsync();
@@ -63,11 +62,11 @@ public partial class ServerLogTests : BrowserTest
     public async Task RunAndWaitForEntryAsync_SeesOnlyWhatTheAppLogsFromTheAction()
     {
         var log = GetServerLog(_server);
-        await _page.GotoAsync($"{_server.TestUrl}/logging/Information?message=step 1");
+        await _page.GotoAsync($"{_server.Url}/logging/Information?message=step 1");
         await log.WaitForEntryAsync("Logged on request: step 1");
 
         var entry = await log.RunAndWaitForEntryAsync(
-            () => _page.GotoAsync($"{_server.TestUrl}/logging/Information?message=step 2"),
+            () => _page.GotoAsync($"{_server.Url}/logging/Information?message=step 2"),
             "Logged on request: step");
 
         Assert.AreEqual("step 2", entry.Properties["Message"]);
@@ -76,7 +75,7 @@ public partial class ServerLogTests : BrowserTest
     [TestMethod]
     public async Task ContainsTheRequestsThatTheTestSent()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/static-info");
+        await _page.GotoAsync($"{_server.Url}/static-info");
 
         // The hosting layer logs the request before the test infrastructure sees which test sent it.
         var finished = await GetServerLog(_server).WaitForEntryAsync(
@@ -89,7 +88,7 @@ public partial class ServerLogTests : BrowserTest
     [AllowErrors("Expected by the attribute")]
     public async Task AllowErrors_ExpectsTheAppsErrorsForTheTest()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/logging/Error?message=Expected by the attribute");
+        await _page.GotoAsync($"{_server.Url}/logging/Error?message=Expected by the attribute");
 
         var log = GetServerLog(_server);
         await log.WaitForEntryAsync("Expected by the attribute");
@@ -99,7 +98,7 @@ public partial class ServerLogTests : BrowserTest
     [TestMethod]
     public async Task WaitForErrorAsync_ExpectsTheError()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/logging/Critical?message=Expected by the test");
+        await _page.GotoAsync($"{_server.Url}/logging/Critical?message=Expected by the test");
 
         var error = await GetServerLog(_server).WaitForErrorAsync("Expected by the test");
 
@@ -110,7 +109,7 @@ public partial class ServerLogTests : BrowserTest
     public async Task AssertNoUnexpectedErrorsAsync_FailsForAnErrorThatTheTestDoesNotExpect()
     {
         var log = GetServerLog(_server);
-        await _page.GotoAsync($"{_server.TestUrl}/logging/Error?message=Not expected");
+        await _page.GotoAsync($"{_server.Url}/logging/Error?message=Not expected");
 
         var exception = await Assert.ThrowsAsync<Exception>(() => log.AssertNoUnexpectedErrorsAsync());
         StringAssert.Contains(exception.Message, "Logged on request: Not expected");

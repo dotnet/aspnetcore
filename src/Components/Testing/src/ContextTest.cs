@@ -102,11 +102,11 @@ public abstract class ContextTest : BrowserTest
 /// <typeparam name="TApp">Any public type from the app's assembly, which the test project references as an app.</typeparam>
 public abstract class ContextTest<TApp> : ContextTest
 {
-    private ServerInstance? _app;
+    private AppInstance? _app;
     private TestOptions? _options;
 
     /// <summary>The test's app.</summary>
-    public ServerInstance App => _app ?? throw NotInitialized(nameof(App));
+    public AppInstance App => _app ?? throw NotInitialized(nameof(App));
 
     /// <summary>
     /// What <see cref="App"/> logged for the test's requests and circuits. The test fails if the app logs an error for
@@ -119,7 +119,7 @@ public abstract class ContextTest<TApp> : ContextTest
 
     /// <summary>
     /// Gets the lock named <paramref name="name"/> that the test holds on the code of <see cref="App"/> (see
-    /// <see cref="UITest.GetServerLock(ServerInstance, string)"/>).
+    /// <see cref="UITest.GetServerLock(AppInstance, string)"/>).
     /// </summary>
     /// <param name="name">The name of the lock that the app's code waits for.</param>
     /// <returns>The lock.</returns>
@@ -138,7 +138,7 @@ public abstract class ContextTest<TApp> : ContextTest
     /// </summary>
     /// <param name="options">The options to start the app with.</param>
     /// <returns>The running app.</returns>
-    protected virtual Task<ServerInstance> StartAppAsync(ServerStartOptions options) => StartServerAsync<TApp>(options);
+    protected virtual Task<AppInstance> StartAppAsync(AppStartOptions options) => StartAppAsync<TApp>(options);
 
     /// <summary>
     /// Creates another browser context like <see cref="ContextTest.Context"/>, for example for a second user. The test
@@ -149,7 +149,7 @@ public abstract class ContextTest<TApp> : ContextTest
     protected async Task<IBrowserContext> NewAppContextAsync(BrowserNewContextOptions? options = null)
     {
         options ??= GetContextOptions();
-        options.BaseURL ??= App.TestUrl;
+        options.BaseURL ??= App.Url;
         var context = await NewTracedContextCoreAsync(App, options).ConfigureAwait(false);
         await PrepareContextAsync(context, Options.BlazorStart).ConfigureAwait(false);
         return context;

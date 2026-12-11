@@ -13,16 +13,16 @@ public class PlaywrightExtensionsTests
     {
         // Arrange
         var options = new BrowserNewContextOptions();
-        var server = CreateMockServerInstance();
+        var app = CreateApp();
 
         // Act
-        var result = options.WithServerRouting(server);
+        var result = options.WithServerRouting(app);
 
         // Assert
         Assert.Same(options, result);
         Assert.NotNull(options.ExtraHTTPHeaders);
         var headers = options.ExtraHTTPHeaders!.ToDictionary(x => x.Key, x => x.Value);
-        Assert.Equal(server.Id, headers["X-Test-Backend"]);
+        Assert.Equal(app.Id, headers["X-Test-Backend"]);
     }
 
     [Fact]
@@ -35,13 +35,13 @@ public class PlaywrightExtensionsTests
                 ["Authorization"] = "Bearer token123"
             }
         };
-        var server = CreateMockServerInstance();
+        var app = CreateApp();
 
-        options.WithServerRouting(server);
+        options.WithServerRouting(app);
 
         var headers = options.ExtraHTTPHeaders!.ToDictionary(x => x.Key, x => x.Value);
         Assert.Equal("Bearer token123", headers["Authorization"]);
-        Assert.Equal(server.Id, headers["X-Test-Backend"]);
+        Assert.Equal(app.Id, headers["X-Test-Backend"]);
     }
 
     [Fact]
@@ -49,10 +49,10 @@ public class PlaywrightExtensionsTests
     {
         // Arrange
         var options = new BrowserNewContextOptions();
-        var server = CreateMockServerInstance();
+        var app = CreateApp();
 
         // Act
-        var result = options.WithServerRouting(server);
+        var result = options.WithServerRouting(app);
 
         // Assert — fluent API returns the same instance
         Assert.Same(options, result);
@@ -86,10 +86,10 @@ public class PlaywrightExtensionsTests
         Assert.Null(options.RecordVideoDir);
     }
 
-    static ServerInstance CreateMockServerInstance()
+    static AppInstance CreateApp()
     {
         // InternalsVisibleTo grants access to the internal constructor.
         // Id is auto-generated (Guid); we use the real Id in assertions.
-        return new ServerInstance("TestApp", "key", "http://localhost:5000", null);
+        return new AppInstance("TestApp", "key", "http://localhost:5000", null);
     }
 }

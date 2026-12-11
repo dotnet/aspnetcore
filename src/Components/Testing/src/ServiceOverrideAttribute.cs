@@ -5,7 +5,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
 /// Overrides services of the test's app with a static method of the test assembly (see
-/// <see cref="ServerStartOptions.ConfigureServices(Type, string)"/>).
+/// <see cref="AppStartOptions.ConfigureTestServices(Type, string)"/>).
 /// </summary>
 /// <remarks>
 /// The method has the signature <c>static void Method(IServiceCollection services)</c>, and runs in the app's process
@@ -52,6 +52,6 @@ public sealed class ServiceOverrideAttribute : TestOptionAttribute
                 $"[ServiceOverride(typeof({Type.Name}), \"{MethodName}\")] can't take a value from a parameter.");
         }
 
-        options.App.ConfigureServices(Type, MethodName);
+        options.App.ConfigureTestServices(Type, MethodName);
     }
 }

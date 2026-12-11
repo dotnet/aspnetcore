@@ -5,20 +5,19 @@ using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 
 namespace TestApp.E2E.Tests.Tests;
 
 [UITest]
 public partial class HomePageTests : BrowserTest
 {
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
     private IPage _page = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
+        _server = await StartAppAsync<App>();
         var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
         _page = await context.NewPageAsync();
     }
@@ -26,7 +25,7 @@ public partial class HomePageTests : BrowserTest
     [TestMethod]
     public async Task HomePage_DisplaysTitle()
     {
-        await _page.GotoAsync(_server.TestUrl);
+        await _page.GotoAsync(_server.Url);
 
         await Expect(_page).ToHaveTitleAsync("Home");
     }
@@ -34,7 +33,7 @@ public partial class HomePageTests : BrowserTest
     [TestMethod]
     public async Task HomePage_HasHelloWorldHeading()
     {
-        await _page.GotoAsync(_server.TestUrl);
+        await _page.GotoAsync(_server.Url);
 
         var heading = _page.Locator("h1");
         await Expect(heading).ToHaveTextAsync("Hello, world!");
@@ -43,7 +42,7 @@ public partial class HomePageTests : BrowserTest
     [TestMethod]
     public async Task CounterPage_IncrementsOnClick()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/counter");
+        await _page.GotoAsync($"{_server.Url}/counter");
 
         var button = _page.GetByRole(AriaRole.Button, new() { Name = "Click me" });
         await Expect(button).ToBeVisibleAsync();

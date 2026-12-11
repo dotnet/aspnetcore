@@ -52,22 +52,22 @@ public partial class AppOptionsTest : ScenarioTest
     [AppContextSwitch(TestSwitch, true)]
     public async Task TestsWithDifferentOptionsUseDifferentApps()
     {
-        var appWithoutOptions = await StartAppAsync(new ServerStartOptions());
+        var appWithoutOptions = await StartAppAsync(new AppStartOptions());
 
-        Assert.AreNotEqual(appWithoutOptions.Id, App.Id);
+        Assert.AreNotSame(appWithoutOptions, App);
         Assert.AreEqual("true", await GetAppContextSwitchAsync(App, TestSwitch));
         Assert.AreEqual("unset", await GetAppContextSwitchAsync(appWithoutOptions, TestSwitch));
     }
 
-    private static Task<string> GetConfigurationAsync(ServerInstance server, string key)
+    private static Task<string> GetConfigurationAsync(AppInstance server, string key)
         => GetAsync(server, $"_e2e/app-options/configuration/{key}");
 
-    private static Task<string> GetAppContextSwitchAsync(ServerInstance server, string name)
+    private static Task<string> GetAppContextSwitchAsync(AppInstance server, string name)
         => GetAsync(server, $"_e2e/app-options/appcontext-switch/{name}");
 
-    private static async Task<string> GetAsync(ServerInstance server, string relativeUrl)
+    private static async Task<string> GetAsync(AppInstance server, string relativeUrl)
     {
         using var client = new HttpClient();
-        return await client.GetStringAsync($"{server.AppUrl}/{relativeUrl}");
+        return await client.GetStringAsync($"{server.DirectUrl}/{relativeUrl}");
     }
 }

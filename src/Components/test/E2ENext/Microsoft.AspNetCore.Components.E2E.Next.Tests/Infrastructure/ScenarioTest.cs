@@ -16,7 +16,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 /// </summary>
 /// <remarks>
 /// The type argument names the default host: the run's <see cref="TestConfiguration.HostingModel"/> chooses the app
-/// (see <see cref="StartAppAsync(ServerStartOptions)"/>). Tests declare what they need on top of the run's configuration
+/// (see <see cref="StartAppAsync(AppStartOptions)"/>). Tests declare what they need on top of the run's configuration
 /// with the library's <see cref="TestOptionAttribute"/> attributes, or compute it in
 /// <see cref="ContextTest{TApp}.ConfigureAppAsync(TestOptions)"/>.
 /// </remarks>
@@ -95,7 +95,7 @@ public abstract partial class ScenarioTest : PageTest<BlazorE2E.WebApp.AppRender
     /// instance that already runs with them. Call it with new options to start another instance, for example as another
     /// origin.
     /// </summary>
-    protected override Task<ServerInstance> StartAppAsync(ServerStartOptions options)
+    protected override Task<AppInstance> StartAppAsync(AppStartOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         if (options.Configuration.Keys.FirstOrDefault(key => key.StartsWith(RunConfigurationPrefix, StringComparison.OrdinalIgnoreCase)) is { } reservedKey)
@@ -116,11 +116,11 @@ public abstract partial class ScenarioTest : PageTest<BlazorE2E.WebApp.AppRender
                 options.Configuration[BlazorE2E.WebApp.AppRenderMode.RenderModeKey] = configuration.RenderMode.ToString();
                 options.Configuration[BlazorE2E.WebApp.AppRenderMode.InteractivityKey] = configuration.Interactivity.ToString();
                 options.Configuration[BlazorE2E.WebApp.AppRenderMode.PrerenderKey] = configuration.Prerender ? "true" : "false";
-                return StartServerAsync<BlazorE2E.WebApp.AppRenderMode>(options);
+                return StartAppAsync<BlazorE2E.WebApp.AppRenderMode>(options);
             case HostingModel.StandaloneWebAssembly:
-                return StartServerAsync<BlazorE2E.StandaloneHost.Program>(options);
+                return StartAppAsync<BlazorE2E.StandaloneHost.Program>(options);
             case HostingModel.WebView:
-                return StartServerAsync<BlazorE2E.WebViewHost.Program>(options);
+                return StartAppAsync<BlazorE2E.WebViewHost.Program>(options);
             default:
                 throw new InvalidOperationException($"Unsupported hosting model '{configuration.HostingModel}'.");
         }

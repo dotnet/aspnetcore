@@ -50,7 +50,7 @@ public sealed class ServerLogEntry
     /// <summary>
     /// Gets whether the app logged the entry while it handled the test's requests, including the requests that carry the
     /// test's circuits. Other entries come from the app's background work or from requests that the test's browser
-    /// contexts didn't send. In an app instance that is dedicated to the test (<see cref="ServerStartOptions.Dedicated"/>),
+    /// contexts didn't send. In an app instance that is dedicated to the test (<see cref="AppStartOptions.Dedicated"/>),
     /// every entry is from the test.
     /// </summary>
     public bool IsFromTest { get; }

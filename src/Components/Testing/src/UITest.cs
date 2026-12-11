@@ -34,9 +34,9 @@ public abstract class UITest : IAsyncDisposable
 {
     private readonly object _disposablesLock = new();
     private readonly List<IAsyncDisposable> _disposables = new();
-    private readonly List<ServerInstance> _diagnosticServers = new();
-    private readonly HashSet<ServerInstance> _dedicatedServers = new();
-    private readonly Dictionary<ServerInstance, ServerLogs?> _serverLogs = new();
+    private readonly List<AppInstance> _diagnosticServers = new();
+    private readonly HashSet<AppInstance> _dedicatedServers = new();
+    private readonly Dictionary<AppInstance, ServerLogs?> _serverLogs = new();
     private UITestCase? _testCase;
 
     /// <summary>
@@ -93,69 +93,55 @@ public abstract class UITest : IAsyncDisposable
     }
 
     /// <summary>
-    /// Starts an application server and automatically captures its output when startup or the test fails.
+    /// Starts the app that contains <typeparamref name="TApp"/> with <paramref name="options"/>, or gets the instance that
+    /// already runs with the same options. The test captures the app's output if startup or the test fails.
     /// </summary>
     /// <remarks>
     /// Tests with the same options share an instance, unless the options ask for one that is dedicated to the test
-    /// (<see cref="ServerStartOptions.Dedicated"/>), which stops when the test ends.
+    /// (<see cref="AppStartOptions.Dedicated"/>), which stops when the test ends. Shared instances stop when the test
+    /// process exits.
     /// </remarks>
-    /// <typeparam name="TApp">Any public type from the application assembly.</typeparam>
-    /// <param name="factory">The assembly-scoped server factory.</param>
-    /// <param name="configure">Optional server-start configuration.</param>
-    /// <returns>The running server instance.</returns>
-    protected Task<ServerInstance> StartServerAsync<TApp>(
-        ServerFactory factory,
-        Action<ServerStartOptions>? configure = null)
-    {
-        ArgumentNullException.ThrowIfNull(factory);
-        return StartServerCoreAsync<TApp>(factory, configure);
-    }
+    /// <typeparam name="TApp">Any public type from the app's assembly.</typeparam>
+    /// <param name="options">The options to start the app with, or <see langword="null"/> for the defaults.</param>
+    /// <param name="cancellationToken">Stops waiting for the app. Another test that waits for the same instance still gets it.</param>
+    /// <returns>The running app.</returns>
+    protected Task<AppInstance> StartAppAsync<TApp>(AppStartOptions? options = null, CancellationToken cancellationToken = default)
+        => StartAppCoreAsync<TApp>(options is null ? null : target => target.Override(options), cancellationToken);
 
     /// <summary>
-    /// Starts an application server with the server factory that the test assembly shares, and automatically captures
-    /// its output when startup or the test fails.
+    /// Starts the app that contains <typeparamref name="TApp"/> with the options that <paramref name="configure"/> sets, or
+    /// gets the instance that already runs with the same options.
     /// </summary>
     /// <remarks>
-    /// Tests with the same options share an instance, unless the options ask for one that is dedicated to the test
-    /// (<see cref="ServerStartOptions.Dedicated"/>), which stops when the test ends. The shared factory starts with the
-    /// first app and stops when the test process exits.
+    /// See <see cref="StartAppAsync{TApp}(AppStartOptions?, CancellationToken)"/>.
     /// </remarks>
-    /// <typeparam name="TApp">Any public type from the application assembly.</typeparam>
-    /// <param name="configure">Optional server-start configuration.</param>
-    /// <returns>The running server instance.</returns>
-    protected Task<ServerInstance> StartServerAsync<TApp>(Action<ServerStartOptions>? configure = null)
-        => StartServerCoreAsync<TApp>(factory: null, configure);
-
-    /// <summary>
-    /// Starts an application server with <paramref name="options"/> and the server factory that the test assembly
-    /// shares, and automatically captures its output when startup or the test fails.
-    /// </summary>
-    /// <typeparam name="TApp">Any public type from the application assembly.</typeparam>
-    /// <param name="options">The options to start the app with.</param>
-    /// <returns>The running server instance.</returns>
-    protected Task<ServerInstance> StartServerAsync<TApp>(ServerStartOptions options)
+    /// <typeparam name="TApp">Any public type from the app's assembly.</typeparam>
+    /// <param name="configure">Sets the options to start the app with.</param>
+    /// <param name="cancellationToken">Stops waiting for the app. Another test that waits for the same instance still gets it.</param>
+    /// <returns>The running app.</returns>
+    protected Task<AppInstance> StartAppAsync<TApp>(Action<AppStartOptions> configure, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(options);
-        return StartServerCoreAsync<TApp>(factory: null, target => target.Override(options));
+        ArgumentNullException.ThrowIfNull(configure);
+        return StartAppCoreAsync<TApp>(configure, cancellationToken);
     }
 
-    private async Task<ServerInstance> StartServerCoreAsync<TApp>(
-        ServerFactory? factory,
-        Action<ServerStartOptions>? configure)
+    private async Task<AppInstance> StartAppCoreAsync<TApp>(Action<AppStartOptions>? configure, CancellationToken cancellationToken)
     {
-        factory ??= await DefaultServerFactories.GetAsync(GetType().Assembly).ConfigureAwait(false);
+        var factory = await AppFactories.GetAsync(GetType().Assembly).WaitAsync(cancellationToken).ConfigureAwait(false);
 
         var appName = typeof(TApp).Assembly.GetName().Name
             ?? throw new InvalidOperationException(
                 $"Could not determine assembly name for type '{typeof(TApp).FullName}'.");
-        var server = await factory.StartServerAsync(appName, options =>
+
+        // The start is shared with other tests that start the same instance, so cancelling stops only this test's wait.
+        var server = await factory.StartAppAsync(appName, options =>
         {
             configure?.Invoke(options);
             if (options.Dedicated)
             {
                 options.DedicatedTestSession = TestSessionId;
             }
-        }, ArtifactManager).ConfigureAwait(false);
+        }, ArtifactManager).WaitAsync(cancellationToken).ConfigureAwait(false);
 
         bool isNewDedicatedServer;
         lock (_disposablesLock)
@@ -167,15 +153,21 @@ public abstract class UITest : IAsyncDisposable
         if (isNewDedicatedServer)
         {
             // Stops after the artifacts of a failed test include its output and log.
-            RegisterForDisposal(server);
+            RegisterForDisposal(new DedicatedAppLifetime(server));
         }
 
         await StartServerLogAsync(server).ConfigureAwait(false);
         return server;
     }
 
+    // Stops a dedicated instance when its test ends. App instances don't expose disposal, because other tests can share
+    // them.
+    private sealed class DedicatedAppLifetime(AppInstance app) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => app.DisposeAsync();
+    }
     /// <summary>
-    /// Gets the lock named <paramref name="name"/> that the test holds on the code of <paramref name="server"/>: the
+    /// Gets the lock named <paramref name="name"/> that the test holds on the code of <paramref name="app"/>: the
     /// app's code that waits for it with <see cref="TestSessionContext.WaitForLockAsync(string, CancellationToken)"/>
     /// runs when the test releases it.
     /// </summary>
@@ -184,48 +176,48 @@ public abstract class UITest : IAsyncDisposable
     /// test infrastructure creates identify the test, so the lock applies to the app's code for the test's requests
     /// and circuits.
     /// </remarks>
-    /// <param name="server">An app that the test started.</param>
+    /// <param name="app">An app that the test started.</param>
     /// <param name="name">The name of the lock that the app's code waits for.</param>
     /// <returns>The lock.</returns>
-    protected ServerLock GetServerLock(ServerInstance server, string name)
+    protected ServerLock GetServerLock(AppInstance app, string name)
     {
-        ArgumentNullException.ThrowIfNull(server);
+        ArgumentNullException.ThrowIfNull(app);
         ArgumentException.ThrowIfNullOrEmpty(name);
 
-        return RegisterForDisposal(new ServerLock(server, TestSessionId, name));
+        return RegisterForDisposal(new ServerLock(app, TestSessionId, name));
     }
 
     /// <summary>
-    /// Gets what <paramref name="server"/> logged while the test ran.
+    /// Gets what <paramref name="app"/> logged while the test ran.
     /// </summary>
     /// <remarks>
-    /// The log starts when the test starts the app with <c>StartServerAsync</c>, or gets the instance that
+    /// The log starts when the test starts the app with <c>StartAppAsync</c>, or gets the instance that
     /// already runs. The test fails if the app logs an error for the test's requests that the test doesn't expect (see
     /// <see cref="AllowErrorsAttribute"/>).
     /// </remarks>
-    /// <param name="server">An app that the test started.</param>
+    /// <param name="app">An app that the test started.</param>
     /// <param name="scope">
     /// Which entries to read: by default, what the app logged for the test's requests and circuits.
     /// </param>
     /// <returns>The log.</returns>
-    protected ServerLog GetServerLog(ServerInstance server, ServerLogScope scope = ServerLogScope.Test)
+    protected ServerLog GetServerLog(AppInstance app, ServerLogScope scope = ServerLogScope.Test)
     {
-        ArgumentNullException.ThrowIfNull(server);
+        ArgumentNullException.ThrowIfNull(app);
 
         ServerLogs? logs;
         lock (_disposablesLock)
         {
-            if (!_serverLogs.TryGetValue(server, out logs))
+            if (!_serverLogs.TryGetValue(app, out logs))
             {
                 throw new InvalidOperationException(
-                    $"The test didn't start the app '{server.AppName}'. Start it with {nameof(StartServerAsync)} in the test to read its log.");
+                    $"The test didn't start the app '{app.Name}'. Start it with {nameof(StartAppAsync)} in the test to read its log.");
             }
         }
 
         if (logs is null)
         {
             throw new ServerLogUnavailableException(
-                $"The app '{server.AppName}' doesn't record a server log. The test infrastructure records it only in apps that " +
+                $"The app '{app.Name}' doesn't record a server log. The test infrastructure records it only in apps that " +
                 "load its hosting startup, which apps that use WebApplication.CreateSlimBuilder and compiled (Native AOT) harnesses don't.");
         }
 
@@ -233,7 +225,7 @@ public abstract class UITest : IAsyncDisposable
     }
 
     // Starts the test's view of what the app logs, from now on. Apps without the test infrastructure have no log.
-    private async Task StartServerLogAsync(ServerInstance server)
+    private async Task StartServerLogAsync(AppInstance server)
     {
         lock (_disposablesLock)
         {
@@ -324,7 +316,7 @@ public abstract class UITest : IAsyncDisposable
     // Adds the errors that the test doesn't expect to the reports. Base classes add their own sources.
     internal virtual async Task CollectUnexpectedErrorsAsync(List<string> reports)
     {
-        (ServerInstance Server, ServerLog Log)[] logs;
+        (AppInstance Server, ServerLog Log)[] logs;
         lock (_disposablesLock)
         {
             logs = _serverLogs
@@ -362,7 +354,7 @@ public abstract class UITest : IAsyncDisposable
     async ValueTask IAsyncDisposable.DisposeAsync()
     {
         IAsyncDisposable[] disposables;
-        ServerInstance[] diagnosticServers;
+        AppInstance[] diagnosticServers;
         lock (_disposablesLock)
         {
             disposables = _disposables.ToArray();
@@ -419,12 +411,12 @@ public abstract class UITest : IAsyncDisposable
     // Saves what each app logged since the test started, with the test's own entries marked, for a failed test.
     private async Task<List<string>> WriteServerLogsAsync(string directory)
     {
-        KeyValuePair<ServerInstance, ServerLogs>[] logs;
+        KeyValuePair<AppInstance, ServerLogs>[] logs;
         lock (_disposablesLock)
         {
             logs = _serverLogs
                 .Where(entry => entry.Value is not null)
-                .Select(entry => new KeyValuePair<ServerInstance, ServerLogs>(entry.Key, entry.Value!))
+                .Select(entry => new KeyValuePair<AppInstance, ServerLogs>(entry.Key, entry.Value!))
                 .ToArray();
         }
 
@@ -441,7 +433,7 @@ public abstract class UITest : IAsyncDisposable
                 text = $"Couldn't read the server log: {exception.Message}";
             }
 
-            var path = Path.Combine(directory, $"{server.AppName}-{server.Id}.server-log.txt");
+            var path = Path.Combine(directory, $"{server.Name}-{server.Id}.server-log.txt");
             await File.WriteAllTextAsync(path, text).ConfigureAwait(false);
             paths.Add(path);
         }

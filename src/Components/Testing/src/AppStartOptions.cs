@@ -11,19 +11,18 @@ using Microsoft.Extensions.Logging;
 namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
-/// Options for starting an app through the E2E test infrastructure.
-/// These options form part of the deduplication key: starting an app
-/// twice with the same app name and same options returns the same instance.
+/// Options for starting an app under test. Tests that start the same app with the same options share an instance (see
+/// <see cref="AppInstance"/>).
 /// </summary>
-public class ServerStartOptions
+public sealed class AppStartOptions
 {
-    private const int DefaultReadinessTimeoutMs = 60_000;
+    private static readonly TimeSpan s_defaultStartupTimeout = TimeSpan.FromSeconds(60);
 
     /// <summary>
     /// Additional environment variables to pass to the app process.
     /// Applied on top of manifest-defined variables (overrides them).
     /// </summary>
-    public Dictionary<string, string> EnvironmentVariables { get; } = new();
+    public IDictionary<string, string> EnvironmentVariables { get; } = new Dictionary<string, string>();
 
     /// <summary>
     /// Configuration values for the app, by configuration key (for example <c>Section:Key</c>).
@@ -32,7 +31,7 @@ public class ServerStartOptions
     /// The app reads them through its environment variables configuration source, so they override the values in the
     /// app's <c>appsettings.json</c> files.
     /// </remarks>
-    public Dictionary<string, string> Configuration { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public IDictionary<string, string> Configuration { get; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// <see cref="AppContext"/> switches to set in the app process before its entry point runs.
@@ -49,7 +48,7 @@ public class ServerStartOptions
     /// <c>runtimeconfig.json</c> instead. A compiled (Native AOT) harness doesn't support this option.
     /// </para>
     /// </remarks>
-    public Dictionary<string, bool> AppContextSwitches { get; } = new(StringComparer.Ordinal);
+    public IDictionary<string, bool> AppContextSwitches { get; } = new Dictionary<string, bool>(StringComparer.Ordinal);
 
     /// <summary>
     /// The minimum levels of the entries that the app records for <see cref="ServerLog"/>, by log category. The key
@@ -61,7 +60,7 @@ public class ServerStartOptions
     /// example <c>ServerLogLevels["Microsoft.AspNetCore.Components.Server"] = LogLevel.Debug</c>. The levels only affect
     /// the server log, not the app's other logging. A compiled (Native AOT) harness doesn't support this option.
     /// </remarks>
-    public Dictionary<string, LogLevel> ServerLogLevels { get; } = new(StringComparer.Ordinal);
+    public IDictionary<string, LogLevel> ServerLogLevels { get; } = new Dictionary<string, LogLevel>(StringComparer.Ordinal);
 
     /// <summary>
     /// Gets or sets whether the test gets an instance of the app that no other test uses. The instance starts for the
@@ -71,7 +70,7 @@ public class ServerStartOptions
     /// <para>
     /// Use a dedicated instance for a test that observes the app process as a whole: what the app logs outside of the
     /// test's requests, such as in background work or finalizers, or what happens when the app collects garbage (see
-    /// <see cref="ServerInstance.CollectGarbageAsync(CancellationToken)"/>). Everything that a dedicated instance logs
+    /// <see cref="AppInstance.CollectGarbageAsync(CancellationToken)"/>). Everything that a dedicated instance logs
     /// belongs to its test, so the test's <see cref="ServerLog"/> contains it, and the check for unexpected errors at the
     /// end of the test covers it. That check runs after a garbage collection, so its result doesn't depend on when the
     /// runtime collects garbage.
@@ -87,10 +86,9 @@ public class ServerStartOptions
     internal string? DedicatedTestSession { get; set; }
 
     /// <summary>
-    /// Readiness timeout in milliseconds. Default 60s covers WASM apps
-    /// that need to download the .NET runtime on first load.
+    /// Gets or sets how long to wait for the app to start and report that it's ready. The default is 60 seconds.
     /// </summary>
-    public int ReadinessTimeoutMs { get; set; } = DefaultReadinessTimeoutMs;
+    public TimeSpan StartupTimeout { get; set; } = s_defaultStartupTimeout;
 
     private readonly List<ServiceOverride> _serviceOverrides = [];
 
@@ -111,23 +109,12 @@ public class ServerStartOptions
     /// </remarks>
     /// <param name="type">The type containing the static override method.</param>
     /// <param name="methodName">The name of the static method.</param>
-    public void ConfigureServices(Type type, string methodName)
+    public void ConfigureTestServices(Type type, string methodName)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(methodName);
         AddServiceOverride(new(type.AssemblyQualifiedName!, methodName));
     }
-
-    /// <summary>
-    /// Adds a static method that overrides DI services in the app process.
-    /// The method must have signature: <c>static void MethodName(IServiceCollection services)</c>.
-    /// </summary>
-    /// <remarks>
-    /// The app applies the overrides in order (see <see cref="ConfigureServices(Type, string)"/>).
-    /// </remarks>
-    /// <typeparam name="T">The type containing the static override method.</typeparam>
-    /// <param name="methodName">The name of the static method.</param>
-    public void ConfigureServices<T>(string methodName) => ConfigureServices(typeof(T), methodName);
 
     /// <summary>
     /// Adds code that overrides DI services in the app process, after the app has registered its own services.
@@ -138,16 +125,16 @@ public class ServerStartOptions
     /// The app runs in its own process, which loads the test assembly and runs the code there. So the code can't use
     /// state of the test: pass a <see langword="static"/> lambda, or a static method of the test assembly. The method
     /// that the lambda compiles to identifies the override, so tests with the same overrides share the app instance.
-    /// The app applies the overrides in order (see <see cref="ConfigureServices(Type, string)"/>).
+    /// The app applies the overrides in order (see <see cref="ConfigureTestServices(Type, string)"/>).
     /// </para>
     /// <code>
-    /// options.ConfigureServices(static services => services.AddSingleton&lt;IProductCatalog, TestCatalog&gt;());
-    /// options.ConfigureServices(TestServices.UseTestCatalog);
+    /// options.ConfigureTestServices(static services => services.AddSingleton&lt;IProductCatalog, TestCatalog&gt;());
+    /// options.ConfigureTestServices(TestServices.UseTestCatalog);
     /// </code>
     /// </remarks>
     /// <param name="configureServices">A static lambda, or a static method, that configures the app's services.</param>
     /// <exception cref="ArgumentException">The delegate captures state, or isn't one method.</exception>
-    public void ConfigureServices(Action<IServiceCollection> configureServices)
+    public void ConfigureTestServices(Action<IServiceCollection> configureServices)
     {
         ArgumentNullException.ThrowIfNull(configureServices);
 
@@ -208,11 +195,11 @@ public class ServerStartOptions
     internal bool IsEmpty
         => EnvironmentVariables.Count == 0 && Configuration.Count == 0 && AppContextSwitches.Count == 0 &&
             ServerLogLevels.Count == 0 && !Dedicated && _serviceOverrides.Count == 0 &&
-            ReadinessTimeoutMs == DefaultReadinessTimeoutMs;
+            StartupTimeout == s_defaultStartupTimeout;
 
     // Copies the options that other sets, replacing values with the same key. The service overrides of other come after
     // these ones.
-    internal void Override(ServerStartOptions other)
+    internal void Override(AppStartOptions other)
     {
         foreach (var (key, value) in other.EnvironmentVariables)
         {
@@ -241,9 +228,9 @@ public class ServerStartOptions
             AddServiceOverride(serviceOverride);
         }
 
-        if (other.ReadinessTimeoutMs != DefaultReadinessTimeoutMs)
+        if (other.StartupTimeout != s_defaultStartupTimeout)
         {
-            ReadinessTimeoutMs = other.ReadinessTimeoutMs;
+            StartupTimeout = other.StartupTimeout;
         }
     }
 
@@ -255,7 +242,7 @@ public class ServerStartOptions
             .Concat(AppContextSwitches.Keys.Select(name => $"AppContext switch '{name}'"))
             .Concat(ServerLogLevels.Keys.Select(category => $"server log level of '{category}'"))
             .Concat(Dedicated ? ["dedicated app"] : [])
-            .Concat(ReadinessTimeoutMs != DefaultReadinessTimeoutMs ? ["readiness timeout"] : []);
+            .Concat(StartupTimeout != s_defaultStartupTimeout ? ["startup timeout"] : []);
 
     /// <inheritdoc/>
     public override string ToString()

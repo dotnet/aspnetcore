@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using AGUIDojoApi;
-using DojoClient.E2E.Tests.Fixtures;
 using DojoClient.E2E.Tests.ServiceOverrides;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
@@ -17,8 +16,8 @@ public partial class ToolBasedGenerativeUIScenarioTests : BrowserTest
 {
     private const string HaikuPrompt = "Write me a haiku about nature";
 
-    private ServerInstance _api = null!;
-    private ServerInstance _ui = null!;
+    private AppInstance _api = null!;
+    private AppInstance _ui = null!;
     private ApiCheckpointClient _checkpoints = null!;
     private IPage _page = null!;
     private string _runId = null!;
@@ -28,20 +27,20 @@ public partial class ToolBasedGenerativeUIScenarioTests : BrowserTest
         await base.InitializeCoreAsync();
 
         _runId = Guid.NewGuid().ToString("N")[..8];
-        _api = await StartServerAsync<AGUIDojoApiAssembly>(TestRoot.Servers, options =>
+        _api = await StartAppAsync<AGUIDojoApiAssembly>(options =>
         {
-            options.ConfigureServices<DojoModelOverrides>(
+            options.ConfigureTestServices(typeof(DojoModelOverrides), 
                 nameof(DojoModelOverrides.ToolBasedGenerativeUI));
         });
-        _ui = await StartServerAsync<global::DojoClient.Components.App>(TestRoot.Servers, options =>
+        _ui = await StartAppAsync<global::DojoClient.Components.App>(options =>
         {
-            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.AppUrl;
+            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.DirectUrl;
         });
         _checkpoints = new ApiCheckpointClient(_api);
 
         var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_ui));
         _page = await context.NewPageAsync();
-        await _page.GotoAsync($"{_ui.TestUrl}/tool_based_generative_ui");
+        await _page.GotoAsync($"{_ui.Url}/tool_based_generative_ui");
         await _page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
     }
 

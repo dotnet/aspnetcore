@@ -1,11 +1,10 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System.Net.Http;
 using Microsoft.AspNetCore.Components.Testing;
+using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 
 namespace TestApp.E2E.Tests.Tests;
 
@@ -16,12 +15,11 @@ public partial class ProxyTests : BrowserTest
     [TestMethod]
     public async Task App_SeesTheProxyHost()
     {
-        var server = await StartServerAsync<App>(TestRoot.Servers);
-        using var client = new HttpClient();
-        client.DefaultRequestHeaders.Add("X-Test-Backend", server.Id);
+        var app = await StartAppAsync<App>();
+        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(app));
 
-        var host = await client.GetStringAsync($"{server.TestUrl}/_test/request-host");
+        var response = await context.APIRequest.GetAsync($"{app.Url}/_test/request-host");
 
-        Assert.AreEqual(new Uri(server.TestUrl).Authority, host);
+        Assert.AreEqual(new Uri(app.Url).Authority, await response.TextAsync());
     }
 }

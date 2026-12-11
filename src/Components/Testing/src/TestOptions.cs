@@ -12,13 +12,13 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// </summary>
 /// <remarks>
 /// Each distinct set of app options runs in its own app instance, which every test with the same options shares, unless
-/// the test asks for an instance of its own (<see cref="ServerStartOptions.Dedicated"/>). A test never changes an app
+/// the test asks for an instance of its own (<see cref="AppStartOptions.Dedicated"/>). A test never changes an app
 /// that another test uses, so tests don't depend on the order they run in.
 /// </remarks>
 public sealed class TestOptions
 {
     /// <summary>What the test needs from the app process.</summary>
-    public ServerStartOptions App { get; } = new();
+    public AppStartOptions App { get; } = new();
 
     /// <summary>How the test's pages start Blazor.</summary>
     public BlazorStartOptions BlazorStart { get; } = new();

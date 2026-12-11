@@ -18,7 +18,7 @@ public partial class FocusOnNavigateTest : ScenarioTest
     // The streaming page waits for its end with a server lock.
     protected override Task ConfigureAppAsync(TestOptions options)
     {
-        options.App.ConfigureServices(LockedStreamingControl.Register);
+        options.App.ConfigureTestServices(LockedStreamingControl.Register);
         return Task.CompletedTask;
     }
 

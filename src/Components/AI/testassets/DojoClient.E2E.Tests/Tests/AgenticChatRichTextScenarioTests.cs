@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using AGUIDojoApi;
-using DojoClient.E2E.Tests.Fixtures;
 using DojoClient.E2E.Tests.ServiceOverrides;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
@@ -18,18 +17,16 @@ public partial class AgenticChatRichTextScenarioTests : BrowserTest
     [TestMethod]
     public async Task AgenticChat_RendersFormattedAssistantResponseOverAgui()
     {
-        var api = await StartServerAsync<AGUIDojoApiAssembly>(TestRoot.Servers, options =>
+        var api = await StartAppAsync<AGUIDojoApiAssembly>(options =>
         {
-            options.ConfigureServices<DojoModelOverrides>(
+            options.ConfigureTestServices(typeof(DojoModelOverrides), 
                 nameof(DojoModelOverrides.AgenticChatRichText));
         });
-        var ui = await StartServerAsync<global::DojoClient.Components.App>(
-            TestRoot.Servers,
-            options => options.EnvironmentVariables["AGUI_DOJO_API_URL"] = api.AppUrl);
+        var ui = await StartAppAsync<global::DojoClient.Components.App>(options => options.EnvironmentVariables["AGUI_DOJO_API_URL"] = api.DirectUrl);
         var checkpoints = new ApiCheckpointClient(api);
         var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(ui));
         var page = await context.NewPageAsync();
-        await page.GotoAsync($"{ui.TestUrl}/agentic_chat");
+        await page.GotoAsync($"{ui.Url}/agentic_chat");
         await page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
 
         var prompt = $"{PromptText} ({Guid.NewGuid():N})";

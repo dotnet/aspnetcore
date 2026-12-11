@@ -8,7 +8,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
 // Logs the exceptions of faulted tasks that nothing observed, which would otherwise go unnoticed, as errors. The runtime
 // reports them on the finalizer thread when it collects the tasks, outside of any request, so only a test with a dedicated
-// app instance owns them (see ServerStartOptions.Dedicated). It doesn't mark them as observed, so the app behaves as it
+// app instance owns them (see AppStartOptions.Dedicated). It doesn't mark them as observed, so the app behaves as it
 // would without the test infrastructure.
 internal sealed class UnobservedTaskExceptionLogger(ILoggerFactory loggerFactory) : IHostedService
 {

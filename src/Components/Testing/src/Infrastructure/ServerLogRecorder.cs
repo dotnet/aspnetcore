@@ -18,7 +18,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 // browser sends without the contexts' extra HTTP headers, such as beacons. The middleware maps the request's trace
 // identifier to the session, and the logger finds the request through the hosting log scope (RequestId), which also
 // covers what the app logs on the request's circuit. Entries logged outside a request, such as by background work or
-// finalizers, aren't attributed to a test, unless the app is dedicated to one (ServerStartOptions.Dedicated): such an app
+// finalizers, aren't attributed to a test, unless the app is dedicated to one (AppStartOptions.Dedicated): such an app
 // attributes everything it logs to its test.
 internal sealed class ServerLogRecorder(string? dedicatedTestSession = null)
 {
@@ -244,7 +244,7 @@ internal sealed class ServerLogRecorder(string? dedicatedTestSession = null)
 
 // The logger provider that feeds ServerLogRecorder. Apps choose what it records with the standard logging configuration,
 // for example 'Logging:ComponentsTesting:LogLevel:Microsoft.AspNetCore.Components.Server' = 'Debug', which
-// ServerStartOptions.ServerLogLevels sets. Without such settings, it records what the app's general log levels allow.
+// AppStartOptions.ServerLogLevels sets. Without such settings, it records what the app's general log levels allow.
 [ProviderAlias(Alias)]
 internal sealed class ServerLogProvider(ServerLogRecorder recorder) : ILoggerProvider, ISupportExternalScope
 {

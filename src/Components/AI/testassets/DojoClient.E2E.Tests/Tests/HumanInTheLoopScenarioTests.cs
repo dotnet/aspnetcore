@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using AGUIDojoApi;
-using DojoClient.E2E.Tests.Fixtures;
 using DojoClient.E2E.Tests.ServiceOverrides;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
@@ -18,8 +17,8 @@ public partial class HumanInTheLoopScenarioTests : BrowserTest
     private const string ApprovalPrompt = "Please plan a trip to mars in 5 steps.";
     private const string RejectionPrompt = "Please create a simple Mars mission plan.";
 
-    private ServerInstance _api = null!;
-    private ServerInstance _ui = null!;
+    private AppInstance _api = null!;
+    private AppInstance _ui = null!;
     private IPage _page = null!;
     private string _runId = null!;
 
@@ -28,19 +27,19 @@ public partial class HumanInTheLoopScenarioTests : BrowserTest
         await base.InitializeCoreAsync();
 
         _runId = Guid.NewGuid().ToString("N")[..8];
-        _api = await StartServerAsync<AGUIDojoApiAssembly>(TestRoot.Servers, options =>
+        _api = await StartAppAsync<AGUIDojoApiAssembly>(options =>
         {
-            options.ConfigureServices<DojoModelOverrides>(
+            options.ConfigureTestServices(typeof(DojoModelOverrides), 
                 nameof(DojoModelOverrides.HumanInTheLoop));
         });
-        _ui = await StartServerAsync<global::DojoClient.Components.App>(TestRoot.Servers, options =>
+        _ui = await StartAppAsync<global::DojoClient.Components.App>(options =>
         {
-            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.AppUrl;
+            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.DirectUrl;
         });
 
         var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_ui));
         _page = await context.NewPageAsync();
-        await _page.GotoAsync($"{_ui.TestUrl}/human_in_the_loop");
+        await _page.GotoAsync($"{_ui.Url}/human_in_the_loop");
         await _page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
     }
 

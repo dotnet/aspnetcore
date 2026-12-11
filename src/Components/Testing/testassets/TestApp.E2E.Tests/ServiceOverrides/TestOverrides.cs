@@ -9,7 +9,7 @@ using TestApp.Services;
 namespace TestApp.E2E.Tests.ServiceOverrides;
 
 // Static method service overrides (WAF-like pattern).
-// Registered via options.ConfigureServices<TestOverrides>(nameof(TestOverrides.XxxMethod))
+// Registered via options.ConfigureTestServices(typeof(TestOverrides), nameof(TestOverrides.XxxMethod))
 class TestOverrides
 {
     // The response header that AddResponseHeader adds to every response.

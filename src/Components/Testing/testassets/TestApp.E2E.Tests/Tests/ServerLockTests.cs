@@ -19,7 +19,7 @@ public partial class ServerLockTests : PageTest<App>
 {
     protected override Task ConfigureAppAsync(TestOptions options)
     {
-        options.App.ConfigureServices(static services => services.AddScoped<IWeatherService, LockableWeatherService>());
+        options.App.ConfigureTestServices(static services => services.AddScoped<IWeatherService, LockableWeatherService>());
         return Task.CompletedTask;
     }
 

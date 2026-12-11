@@ -7,16 +7,16 @@ using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Components.Testing.Tests;
 
-public class ServerInstanceTests
+public class AppInstanceTests
 {
     [Fact]
     public void ComputeKey_AppNameOnly_ReturnsAppName()
     {
         // Arrange
-        var options = new ServerStartOptions();
+        var options = new AppStartOptions();
 
         // Act
-        var key = ServerInstance.ComputeKey("MyApp", options);
+        var key = AppInstance.ComputeKey("MyApp", options);
 
         // Assert
         Assert.Equal("MyApp", key);
@@ -26,41 +26,41 @@ public class ServerInstanceTests
     public void ComputeKey_WithServiceOverride_IncludesTypeAndMethod()
     {
         // Arrange
-        var options = new ServerStartOptions();
-        options.ConfigureServices<ServerInstanceTests>("Configure");
+        var options = new AppStartOptions();
+        options.ConfigureTestServices(typeof(AppInstanceTests), "Configure");
 
         // Act
-        var key = ServerInstance.ComputeKey("MyApp", options);
+        var key = AppInstance.ComputeKey("MyApp", options);
 
         // Assert
         Assert.StartsWith("MyApp|", key);
-        Assert.Contains(typeof(ServerInstanceTests).AssemblyQualifiedName!, key);
+        Assert.Contains(typeof(AppInstanceTests).AssemblyQualifiedName!, key);
         Assert.Contains(":Configure", key);
     }
 
     [Fact]
     public void ComputeKey_WithServiceOverrides_DependsOnTheirOrder()
     {
-        var firstThenSecond = new ServerStartOptions();
-        firstThenSecond.ConfigureServices<ServerInstanceTests>("First");
-        firstThenSecond.ConfigureServices<ServerInstanceTests>("Second");
-        var secondThenFirst = new ServerStartOptions();
-        secondThenFirst.ConfigureServices<ServerInstanceTests>("Second");
-        secondThenFirst.ConfigureServices<ServerInstanceTests>("First");
+        var firstThenSecond = new AppStartOptions();
+        firstThenSecond.ConfigureTestServices(typeof(AppInstanceTests), "First");
+        firstThenSecond.ConfigureTestServices(typeof(AppInstanceTests), "Second");
+        var secondThenFirst = new AppStartOptions();
+        secondThenFirst.ConfigureTestServices(typeof(AppInstanceTests), "Second");
+        secondThenFirst.ConfigureTestServices(typeof(AppInstanceTests), "First");
 
-        Assert.NotEqual(ServerInstance.ComputeKey("MyApp", firstThenSecond), ServerInstance.ComputeKey("MyApp", secondThenFirst));
+        Assert.NotEqual(AppInstance.ComputeKey("MyApp", firstThenSecond), AppInstance.ComputeKey("MyApp", secondThenFirst));
     }
 
     [Fact]
     public void ComputeKey_WithEnvVars_IncludesSortedKeyValues()
     {
         // Arrange
-        var options = new ServerStartOptions();
+        var options = new AppStartOptions();
         options.EnvironmentVariables["Z_VAR"] = "z";
         options.EnvironmentVariables["A_VAR"] = "a";
 
         // Act
-        var key = ServerInstance.ComputeKey("MyApp", options);
+        var key = AppInstance.ComputeKey("MyApp", options);
 
         // Assert — env vars sorted by key
         var aIndex = key.IndexOf("A_VAR=a");
@@ -72,17 +72,17 @@ public class ServerInstanceTests
     public void ComputeKey_SameInputs_ProducesSameKey()
     {
         // Arrange
-        var options1 = new ServerStartOptions();
-        options1.ConfigureServices<string>("Method");
+        var options1 = new AppStartOptions();
+        options1.ConfigureTestServices(typeof(string), "Method");
         options1.EnvironmentVariables["KEY"] = "val";
 
-        var options2 = new ServerStartOptions();
-        options2.ConfigureServices<string>("Method");
+        var options2 = new AppStartOptions();
+        options2.ConfigureTestServices(typeof(string), "Method");
         options2.EnvironmentVariables["KEY"] = "val";
 
         // Act
-        var key1 = ServerInstance.ComputeKey("App", options1);
-        var key2 = ServerInstance.ComputeKey("App", options2);
+        var key1 = AppInstance.ComputeKey("App", options1);
+        var key2 = AppInstance.ComputeKey("App", options2);
 
         // Assert
         Assert.Equal(key1, key2);
@@ -92,11 +92,11 @@ public class ServerInstanceTests
     public void ComputeKey_DifferentApps_ProducesDifferentKeys()
     {
         // Arrange
-        var options = new ServerStartOptions();
+        var options = new AppStartOptions();
 
         // Act
-        var key1 = ServerInstance.ComputeKey("App1", options);
-        var key2 = ServerInstance.ComputeKey("App2", options);
+        var key1 = AppInstance.ComputeKey("App1", options);
+        var key2 = AppInstance.ComputeKey("App2", options);
 
         // Assert
         Assert.NotEqual(key1, key2);
@@ -107,9 +107,9 @@ public class ServerInstanceTests
     {
         var directory = Path.Combine(
             Path.GetTempPath(),
-            nameof(ServerInstanceTests),
+            nameof(AppInstanceTests),
             Guid.NewGuid().ToString("N"));
-        var instance = new ServerInstance("TestApp", "key", "http://localhost", onDisposed: null);
+        var instance = new AppInstance("TestApp", "key", "http://localhost", onDisposed: null);
 
         try
         {
@@ -137,9 +137,9 @@ public class ServerInstanceTests
     {
         var entry = new E2EAppEntry();
 
-        var environment = ServerInstance.BuildProcessEnvironment(
+        var environment = AppInstance.BuildProcessEnvironment(
             entry,
-            new ServerStartOptions(),
+            new AppStartOptions(),
             "http://localhost:5001",
             "C:/tests/TestAssembly.dll",
             "TestAssembly",
@@ -157,11 +157,11 @@ public class ServerInstanceTests
     [Fact]
     public void BuildProcessEnvironment_StartupHookHarness_NamesEachServiceOverrideInOrder()
     {
-        var options = new ServerStartOptions();
-        options.ConfigureServices<ServerInstanceTests>("First");
-        options.ConfigureServices<string>("Second");
+        var options = new AppStartOptions();
+        options.ConfigureTestServices(typeof(AppInstanceTests), "First");
+        options.ConfigureTestServices(typeof(string), "Second");
 
-        var environment = ServerInstance.BuildProcessEnvironment(
+        var environment = AppInstance.BuildProcessEnvironment(
             new E2EAppEntry(),
             options,
             "http://localhost:5001",
@@ -169,7 +169,7 @@ public class ServerInstanceTests
             "TestAssembly",
             "http://localhost:6001/_ready/token");
 
-        Assert.Equal(typeof(ServerInstanceTests).AssemblyQualifiedName, environment["E2E_TEST_SERVICES_0_TYPE"]);
+        Assert.Equal(typeof(AppInstanceTests).AssemblyQualifiedName, environment["E2E_TEST_SERVICES_0_TYPE"]);
         Assert.Equal("First", environment["E2E_TEST_SERVICES_0_METHOD"]);
         Assert.Equal(typeof(string).AssemblyQualifiedName, environment["E2E_TEST_SERVICES_1_TYPE"]);
         Assert.Equal("Second", environment["E2E_TEST_SERVICES_1_METHOD"]);
@@ -188,10 +188,10 @@ public class ServerInstanceTests
                 ["ASPNETCORE_HOSTINGSTARTUPASSEMBLIES"] = "Manifest.Assembly",
             },
         };
-        var options = new ServerStartOptions();
+        var options = new AppStartOptions();
         options.EnvironmentVariables["DOTNET_STARTUP_HOOKS"] = "option-hook.dll";
 
-        var environment = ServerInstance.BuildProcessEnvironment(
+        var environment = AppInstance.BuildProcessEnvironment(
             entry,
             options,
             "http://localhost:5002",
@@ -211,14 +211,14 @@ public class ServerInstanceTests
     }
 
     [Fact]
-    public void BuildProcessEnvironment_CompiledHarnessWithConfigureServices_FailsClearly()
+    public void BuildProcessEnvironment_CompiledHarnessWithConfigureTestServices_FailsClearly()
     {
         var entry = new E2EAppEntry { HarnessMode = E2EAppEntry.CompiledHarnessMode };
-        var options = new ServerStartOptions();
-        options.ConfigureServices<ServerInstanceTests>(nameof(Configure));
+        var options = new AppStartOptions();
+        options.ConfigureTestServices(typeof(AppInstanceTests), nameof(Configure));
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
-            ServerInstance.BuildProcessEnvironment(
+            AppInstance.BuildProcessEnvironment(
                 entry,
                 options,
                 "http://localhost:5003",
@@ -226,38 +226,38 @@ public class ServerInstanceTests
                 "TestAssembly",
                 "http://localhost:6003/_ready/token"));
 
-        Assert.Contains("ConfigureServices cannot be used with a compiled E2E harness", exception.Message);
+        Assert.Contains("ConfigureTestServices cannot be used with a compiled E2E harness", exception.Message);
         Assert.Contains("Native AOT app", exception.Message);
     }
 
     [Fact]
     public void ComputeKey_WithAppContextSwitches_DependsOnValuesButNotOnOrder()
     {
-        var enabled = new ServerStartOptions();
+        var enabled = new AppStartOptions();
         enabled.AppContextSwitches["B.Switch"] = true;
         enabled.AppContextSwitches["A.Switch"] = false;
 
-        var sameInOtherOrder = new ServerStartOptions();
+        var sameInOtherOrder = new AppStartOptions();
         sameInOtherOrder.AppContextSwitches["A.Switch"] = false;
         sameInOtherOrder.AppContextSwitches["B.Switch"] = true;
 
-        var disabled = new ServerStartOptions();
+        var disabled = new AppStartOptions();
         disabled.AppContextSwitches["A.Switch"] = false;
         disabled.AppContextSwitches["B.Switch"] = false;
 
-        Assert.Equal(ServerInstance.ComputeKey("App", enabled), ServerInstance.ComputeKey("App", sameInOtherOrder));
-        Assert.NotEqual(ServerInstance.ComputeKey("App", enabled), ServerInstance.ComputeKey("App", disabled));
-        Assert.NotEqual(ServerInstance.ComputeKey("App", new ServerStartOptions()), ServerInstance.ComputeKey("App", disabled));
+        Assert.Equal(AppInstance.ComputeKey("App", enabled), AppInstance.ComputeKey("App", sameInOtherOrder));
+        Assert.NotEqual(AppInstance.ComputeKey("App", enabled), AppInstance.ComputeKey("App", disabled));
+        Assert.NotEqual(AppInstance.ComputeKey("App", new AppStartOptions()), AppInstance.ComputeKey("App", disabled));
     }
 
     [Fact]
     public void BuildProcessEnvironment_WithAppContextSwitches_PassesThemToTheStartupHook()
     {
-        var options = new ServerStartOptions();
+        var options = new AppStartOptions();
         options.AppContextSwitches["B.Switch"] = false;
         options.AppContextSwitches["A.Switch"] = true;
 
-        var environment = ServerInstance.BuildProcessEnvironment(
+        var environment = AppInstance.BuildProcessEnvironment(
             new E2EAppEntry(),
             options,
             "http://localhost:5006",
@@ -271,10 +271,10 @@ public class ServerInstanceTests
     [Fact]
     public void Configuration_IsPassedAsEnvironmentVariablesAndIsPartOfTheKey()
     {
-        var options = new ServerStartOptions();
+        var options = new AppStartOptions();
         options.Configuration["Features:NewCheckout"] = "true";
 
-        var environment = ServerInstance.BuildProcessEnvironment(
+        var environment = AppInstance.BuildProcessEnvironment(
             new E2EAppEntry(),
             options,
             "http://localhost:5006",
@@ -283,7 +283,7 @@ public class ServerInstanceTests
             "http://localhost:6006/_ready/token");
 
         Assert.Equal("true", environment["Features__NewCheckout"]);
-        Assert.NotEqual(ServerInstance.ComputeKey("App", new ServerStartOptions()), ServerInstance.ComputeKey("App", options));
+        Assert.NotEqual(AppInstance.ComputeKey("App", new AppStartOptions()), AppInstance.ComputeKey("App", options));
     }
 
     [Theory]
@@ -292,11 +292,11 @@ public class ServerInstanceTests
     [InlineData("A=B")]
     public void BuildProcessEnvironment_InvalidAppContextSwitchName_FailsClearly(string name)
     {
-        var options = new ServerStartOptions();
+        var options = new AppStartOptions();
         options.AppContextSwitches[name] = true;
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
-            ServerInstance.BuildProcessEnvironment(
+            AppInstance.BuildProcessEnvironment(
                 new E2EAppEntry(),
                 options,
                 "http://localhost:5007",
@@ -311,11 +311,11 @@ public class ServerInstanceTests
     public void BuildProcessEnvironment_CompiledHarnessWithAppContextSwitches_FailsClearly()
     {
         var entry = new E2EAppEntry { HarnessMode = E2EAppEntry.CompiledHarnessMode };
-        var options = new ServerStartOptions();
+        var options = new AppStartOptions();
         options.AppContextSwitches["A.Switch"] = true;
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
-            ServerInstance.BuildProcessEnvironment(
+            AppInstance.BuildProcessEnvironment(
                 entry,
                 options,
                 "http://localhost:5008",
@@ -329,11 +329,11 @@ public class ServerInstanceTests
     [Fact]
     public void BuildProcessEnvironment_WithServerLogLevels_ConfiguresTheServerLogProviderOnly()
     {
-        var options = new ServerStartOptions();
+        var options = new AppStartOptions();
         options.ServerLogLevels["Microsoft.AspNetCore.Components.Server"] = LogLevel.Debug;
         options.ServerLogLevels["Default"] = LogLevel.Warning;
 
-        var environment = ServerInstance.BuildProcessEnvironment(
+        var environment = AppInstance.BuildProcessEnvironment(
             new E2EAppEntry(),
             options,
             "http://localhost:5009",
@@ -343,18 +343,18 @@ public class ServerInstanceTests
 
         Assert.Equal("Debug", environment["Logging__ComponentsTesting__LogLevel__Microsoft.AspNetCore.Components.Server"]);
         Assert.Equal("Warning", environment["Logging__ComponentsTesting__LogLevel__Default"]);
-        Assert.NotEqual(ServerInstance.ComputeKey("App", new ServerStartOptions()), ServerInstance.ComputeKey("App", options));
+        Assert.NotEqual(AppInstance.ComputeKey("App", new AppStartOptions()), AppInstance.ComputeKey("App", options));
     }
 
     [Fact]
     public void BuildProcessEnvironment_CompiledHarnessWithServerLogLevels_FailsClearly()
     {
         var entry = new E2EAppEntry { HarnessMode = E2EAppEntry.CompiledHarnessMode };
-        var options = new ServerStartOptions();
+        var options = new AppStartOptions();
         options.ServerLogLevels["Default"] = LogLevel.Debug;
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
-            ServerInstance.BuildProcessEnvironment(
+            AppInstance.BuildProcessEnvironment(
                 entry,
                 options,
                 "http://localhost:5010",
@@ -368,9 +368,9 @@ public class ServerInstanceTests
     [Fact]
     public void DedicatedInstance_BelongsToItsTestsSession()
     {
-        static ServerStartOptions Dedicated(string session) => new() { Dedicated = true, DedicatedTestSession = session };
+        static AppStartOptions Dedicated(string session) => new() { Dedicated = true, DedicatedTestSession = session };
 
-        var environment = ServerInstance.BuildProcessEnvironment(
+        var environment = AppInstance.BuildProcessEnvironment(
             new E2EAppEntry(),
             Dedicated("test-a"),
             "http://localhost:5011",
@@ -379,8 +379,8 @@ public class ServerInstanceTests
             "http://localhost:6011/_ready/token");
 
         Assert.Equal("test-a", environment["E2E_DEDICATED_TEST_SESSION"]);
-        Assert.NotEqual(ServerInstance.ComputeKey("App", new ServerStartOptions()), ServerInstance.ComputeKey("App", Dedicated("test-a")));
-        Assert.NotEqual(ServerInstance.ComputeKey("App", Dedicated("test-a")), ServerInstance.ComputeKey("App", Dedicated("test-b")));
+        Assert.NotEqual(AppInstance.ComputeKey("App", new AppStartOptions()), AppInstance.ComputeKey("App", Dedicated("test-a")));
+        Assert.NotEqual(AppInstance.ComputeKey("App", Dedicated("test-a")), AppInstance.ComputeKey("App", Dedicated("test-b")));
     }
 
     [Fact]
@@ -389,9 +389,9 @@ public class ServerInstanceTests
         var entry = new E2EAppEntry { HarnessMode = "unknown" };
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
-            ServerInstance.BuildProcessEnvironment(
+            AppInstance.BuildProcessEnvironment(
                 entry,
-                new ServerStartOptions(),
+                new AppStartOptions(),
                 "http://localhost:5004",
                 "C:/tests/TestAssembly.dll",
                 "TestAssembly",
@@ -412,7 +412,7 @@ public class ServerInstanceTests
             ["E2E_READY_URL"] = "http://localhost:6005/_ready/token",
         };
 
-        ServerInstance.ApplyProcessEnvironment(startInfo, environment, isCompiledHarness: true);
+        AppInstance.ApplyProcessEnvironment(startInfo, environment, isCompiledHarness: true);
 
         Assert.Equal("http://localhost:5005", startInfo.Environment["ASPNETCORE_URLS"]);
         Assert.Equal("http://localhost:6005/_ready/token", startInfo.Environment["E2E_READY_URL"]);

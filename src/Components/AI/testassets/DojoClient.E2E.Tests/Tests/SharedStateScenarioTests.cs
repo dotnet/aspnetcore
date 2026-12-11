@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using AGUIDojoApi;
-using DojoClient.E2E.Tests.Fixtures;
 using DojoClient.E2E.Tests.ServiceOverrides;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
@@ -15,8 +14,8 @@ namespace DojoClient.E2E.Tests.Tests;
 [UITest]
 public partial class SharedStateScenarioTests : BrowserTest
 {
-    private ServerInstance _api = null!;
-    private ServerInstance _ui = null!;
+    private AppInstance _api = null!;
+    private AppInstance _ui = null!;
     private ApiCheckpointClient _checkpoints = null!;
     private IPage _page = null!;
     private string _firstPrompt = null!;
@@ -27,20 +26,20 @@ public partial class SharedStateScenarioTests : BrowserTest
 
         var runId = Guid.NewGuid().ToString("N");
         _firstPrompt = $"Create a delicious Italian pasta recipe. ({runId})";
-        _api = await StartServerAsync<AGUIDojoApiAssembly>(TestRoot.Servers, options =>
+        _api = await StartAppAsync<AGUIDojoApiAssembly>(options =>
         {
-            options.ConfigureServices<DojoModelOverrides>(
+            options.ConfigureTestServices(typeof(DojoModelOverrides), 
                 nameof(DojoModelOverrides.SharedState));
         });
-        _ui = await StartServerAsync<global::DojoClient.Components.App>(TestRoot.Servers, options =>
+        _ui = await StartAppAsync<global::DojoClient.Components.App>(options =>
         {
-            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.AppUrl;
+            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.DirectUrl;
         });
         _checkpoints = new ApiCheckpointClient(_api);
 
         var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_ui));
         _page = await context.NewPageAsync();
-        await _page.GotoAsync($"{_ui.TestUrl}/shared_state");
+        await _page.GotoAsync($"{_ui.Url}/shared_state");
         await _page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
     }
 

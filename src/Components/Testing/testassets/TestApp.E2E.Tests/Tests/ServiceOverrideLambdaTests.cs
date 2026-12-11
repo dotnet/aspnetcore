@@ -16,7 +16,7 @@ public partial class ServiceOverrideLambdaTests : PageTest<App>
 {
     protected override Task ConfigureAppAsync(TestOptions options)
     {
-        options.App.ConfigureServices(static services => services.AddSingleton<IWeatherService, FakeWeatherService>());
+        options.App.ConfigureTestServices(static services => services.AddSingleton<IWeatherService, FakeWeatherService>());
         return Task.CompletedTask;
     }
 

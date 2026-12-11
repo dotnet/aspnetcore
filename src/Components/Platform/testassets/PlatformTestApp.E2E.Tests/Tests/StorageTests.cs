@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PlatformTestApp.Components;
-using PlatformTestApp.E2E.Tests.Fixtures;
 
 namespace PlatformTestApp.E2E.Tests.Tests;
 
@@ -15,13 +14,13 @@ public partial class StorageTests : BrowserTest
     private static readonly string[] StoragePaths = ["/storage-server", "/storage-wasm"];
     private static readonly string[] UrlPaths = ["/url-server", "/url-wasm"];
 
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
     private IPage _page = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
+        _server = await StartAppAsync<App>();
         var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
         _page = await context.NewPageAsync();
     }
@@ -72,7 +71,7 @@ public partial class StorageTests : BrowserTest
 
             // The storage event fires only in other pages of the same origin.
             var otherPage = await _page.Context.NewPageAsync();
-            await otherPage.GotoAsync($"{_server.TestUrl}{path}");
+            await otherPage.GotoAsync($"{_server.Url}{path}");
 
             var value = path == "/storage-server" ? "server-event" : "wasm-event";
             await otherPage.EvaluateAsync("value => localStorage.setItem('components-platform-e2e', value)", value);
@@ -87,7 +86,7 @@ public partial class StorageTests : BrowserTest
 
     private async Task NavigateAsync(string path, string interactiveSelector)
     {
-        await _page.GotoAsync($"{_server.TestUrl}{path}");
+        await _page.GotoAsync($"{_server.Url}{path}");
         await _page.WaitForInteractiveAsync(interactiveSelector);
     }
 }

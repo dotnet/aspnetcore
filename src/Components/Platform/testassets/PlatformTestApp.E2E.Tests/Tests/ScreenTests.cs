@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PlatformTestApp.Components;
-using PlatformTestApp.E2E.Tests.Fixtures;
 
 namespace PlatformTestApp.E2E.Tests.Tests;
 
@@ -15,13 +14,13 @@ public partial class ScreenTests : BrowserTest
 {
     private static readonly string[] ScreenPaths = ["/screen-server", "/screen-wasm"];
 
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
     private IPage _page = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
+        _server = await StartAppAsync<App>();
         // A screen size other than the default shows that the values come from the browser.
         // Playwright applies ScreenSize only together with a viewport.
         var options = new BrowserNewContextOptions
@@ -107,7 +106,7 @@ public partial class ScreenTests : BrowserTest
 
     private async Task NavigateAsync(string path, string interactiveSelector)
     {
-        await _page.GotoAsync($"{_server.TestUrl}{path}");
+        await _page.GotoAsync($"{_server.Url}{path}");
         await _page.WaitForInteractiveAsync(interactiveSelector);
     }
 

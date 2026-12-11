@@ -17,8 +17,8 @@ internal static class DiagnosticDescriptors
 
     internal static readonly DiagnosticDescriptor NonConstantMethodName = new(
         "E2E002",
-        "Non-constant method name in ConfigureServices",
-        "The method name argument to ConfigureServices must be a compile-time constant (string literal or nameof). The override will fall back to reflection at runtime.",
+        "Non-constant method name in ConfigureTestServices",
+        "The method name argument to ConfigureTestServices must be a compile-time constant (string literal or nameof). The override will fall back to reflection at runtime.",
         "Microsoft.AspNetCore.Components.Testing",
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true);

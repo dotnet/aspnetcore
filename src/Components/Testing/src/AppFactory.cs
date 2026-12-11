@@ -14,10 +14,8 @@ using Yarp.ReverseProxy.Configuration;
 
 namespace Microsoft.AspNetCore.Components.Testing;
 
-/// <summary>
-/// Non-generic base class for an E2E server factory.
-/// </summary>
-public abstract class ServerFactory : IAsyncDisposable
+// Starts the apps of one test assembly, from its manifest, behind a proxy that routes each browser context to its app.
+internal sealed class AppFactory : IAsyncDisposable
 {
     // The proxy routes each request to an app instance by this header, which the browser contexts send.
     internal const string BackendHeader = "X-Test-Backend";
@@ -25,33 +23,16 @@ public abstract class ServerFactory : IAsyncDisposable
     // The same, for requests that the browser sends without the contexts' extra HTTP headers.
     internal const string BackendCookie = "e2e-test-backend";
 
-    private protected ServerFactory()
-    {
-    }
-
-    internal abstract Task<ServerInstance> StartServerAsync(
-        string appName,
-        Action<ServerStartOptions>? configure,
-        ITestArtifactManager? artifactManager);
-
-    internal abstract ValueTask DisposeAsyncCore();
-
-    ValueTask IAsyncDisposable.DisposeAsync() => DisposeAsyncCore();
-}
-
-// Starts the apps of one test assembly, from its manifest, behind a proxy that routes each browser context to its app.
-internal sealed class TestAssemblyServerFactory : ServerFactory
-{
     private readonly Assembly _testAssembly;
     private WebApplication? _proxyApp;
     private InMemoryConfigProvider? _configProvider;
-    private readonly ConcurrentDictionary<string, ServerInstance> _instances = new();
+    private readonly ConcurrentDictionary<string, AppInstance> _instances = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource> _readinessSignals = new();
     private readonly SemaphoreSlim _startLock = new(1, 1);
     private string _testAssemblyLocation = "";
     private string _testAssemblyName = "";
 
-    public TestAssemblyServerFactory(Assembly testAssembly)
+    public AppFactory(Assembly testAssembly)
     {
         _testAssembly = testAssembly;
     }
@@ -94,7 +75,7 @@ internal sealed class TestAssemblyServerFactory : ServerFactory
         _proxyApp.UseRouting();
 
         // Readiness callback endpoint: app processes POST here when they're ready.
-        // Each token maps to a TaskCompletionSource created in StartServerAsync.
+        // Each token maps to a TaskCompletionSource created in StartAppAsync.
         _proxyApp.MapPost("/_ready/{token}", (string token) =>
         {
             if (_readinessSignals.TryRemove(token, out var tcs))
@@ -113,19 +94,19 @@ internal sealed class TestAssemblyServerFactory : ServerFactory
         _configProvider = _proxyApp.Services.GetRequiredService<InMemoryConfigProvider>();
     }
 
-    internal override async Task<ServerInstance> StartServerAsync(
+    internal async Task<AppInstance> StartAppAsync(
         string appName,
-        Action<ServerStartOptions>? configure,
+        Action<AppStartOptions>? configure,
         ITestArtifactManager? artifactManager)
     {
-        var options = new ServerStartOptions();
+        var options = new AppStartOptions();
         configure?.Invoke(options);
         if (options.Dedicated)
         {
             options.DedicatedTestSession ??= Guid.NewGuid().ToString("N");
         }
 
-        var key = ServerInstance.ComputeKey(appName, options);
+        var key = AppInstance.ComputeKey(appName, options);
 
         if (_instances.TryGetValue(key, out var existing))
         {
@@ -146,7 +127,7 @@ internal sealed class TestAssemblyServerFactory : ServerFactory
                     $"App '{appName}' not found in E2E manifest. " +
                     $"Available apps: {string.Join(", ", Manifest.Apps.Keys)}");
 
-            var instance = new ServerInstance(appName, key, ProxyUrl, instanceKey =>
+            var instance = new AppInstance(appName, key, ProxyUrl, instanceKey =>
             {
                 _instances.TryRemove(instanceKey, out _);
                 UpdateProxyConfig();
@@ -245,8 +226,6 @@ internal sealed class TestAssemblyServerFactory : ServerFactory
         _startLock.Dispose();
     }
 
-    internal override ValueTask DisposeAsyncCore() => DisposeAsync();
-
     void UpdateProxyConfig()
     {
         if (_configProvider is null)
@@ -284,7 +263,7 @@ internal sealed class TestAssemblyServerFactory : ServerFactory
             ClusterId = i.Id,
             Destinations = new Dictionary<string, DestinationConfig>
             {
-                ["default"] = new() { Address = i.AppUrl }
+                ["default"] = new() { Address = i.DirectUrl }
             }
         }).ToArray();
 
@@ -301,82 +280,18 @@ internal sealed class TestAssemblyServerFactory : ServerFactory
     }
 }
 
-/// <summary>
-/// Factory + registry that manages the full E2E test lifecycle:
-/// loads the E2E manifest, runs a YARP reverse proxy on a dynamic port,
-/// and starts app instances on demand through
-/// <see cref="Microsoft.AspNetCore.Components.Testing.UITest"/>.
-/// </summary>
-/// <typeparam name="TTestAssembly">
-/// A type defined in the test project. Used to locate the test assembly, which determines the manifest filename
-/// and the assembly path for <c>DOTNET_STARTUP_HOOKS</c> and <c>ASPNETCORE_HOSTINGSTARTUPASSEMBLIES</c>.
-/// </typeparam>
-/// <remarks>
-/// <para>
-/// Tests usually don't need a factory of their own: <see cref="Microsoft.AspNetCore.Components.Testing.PageTest{TApp}"/>,
-/// <see cref="Microsoft.AspNetCore.Components.Testing.ContextTest{TApp}"/>, and the overloads of
-/// <c>UITest.StartServerAsync</c> without a factory use one that the test assembly shares, which starts with the first
-/// app and stops when the test process exits. Create a factory to control its lifetime, for example from
-/// <c>[AssemblyInitialize]</c> and <c>[AssemblyCleanup]</c>, and pass it to <c>UITest.StartServerAsync</c>.
-/// Starting the same app with the same options is idempotent.
-/// </para>
-/// <code>
-/// public static class TestRoot
-/// {
-///     public static ServerFactory&lt;MyTests&gt; Servers { get; private set; } = null!;
-///
-///     [AssemblyInitialize]
-///     public static async Task Init(TestContext _)
-///     {
-///         Servers = new ServerFactory&lt;MyTests&gt;();
-///         await Servers.InitializeAsync();
-///     }
-///
-///     [AssemblyCleanup]
-///     public static Task Cleanup() =&gt; Servers.DisposeAsync().AsTask();
-/// }
-/// </code>
-/// </remarks>
-public sealed class ServerFactory<TTestAssembly> : ServerFactory where TTestAssembly : class
-{
-    private readonly TestAssemblyServerFactory _factory = new(typeof(TTestAssembly).Assembly);
-
-    /// <summary>
-    /// Base URL of the YARP reverse proxy (e.g., <c>http://localhost:12345</c>).
-    /// </summary>
-    public string ProxyUrl => _factory.ProxyUrl;
-
-    /// <summary>
-    /// Loads the test assembly's manifest and starts the proxy.
-    /// </summary>
-    public ValueTask InitializeAsync() => _factory.InitializeAsync();
-
-    /// <summary>
-    /// Stops the apps that the factory started, and the proxy.
-    /// </summary>
-    public ValueTask DisposeAsync() => _factory.DisposeAsync();
-
-    internal override Task<ServerInstance> StartServerAsync(
-        string appName,
-        Action<ServerStartOptions>? configure,
-        ITestArtifactManager? artifactManager)
-        => _factory.StartServerAsync(appName, configure, artifactManager);
-
-    internal override ValueTask DisposeAsyncCore() => DisposeAsync();
-}
-
 // The factory that each test assembly shares when tests don't pass one of their own. It starts with the first app that
 // a test starts, and stops when the test process exits; apps also stop when they see that the test process has exited.
-internal static class DefaultServerFactories
+internal static class AppFactories
 {
-    private static readonly ConcurrentDictionary<Assembly, Lazy<Task<TestAssemblyServerFactory>>> s_factories = new();
+    private static readonly ConcurrentDictionary<Assembly, Lazy<Task<AppFactory>>> s_factories = new();
 
-    internal static Task<TestAssemblyServerFactory> GetAsync(Assembly testAssembly)
+    internal static Task<AppFactory> GetAsync(Assembly testAssembly)
         => s_factories.GetOrAdd(testAssembly, assembly => new(() => CreateAsync(assembly))).Value;
 
-    private static async Task<TestAssemblyServerFactory> CreateAsync(Assembly testAssembly)
+    private static async Task<AppFactory> CreateAsync(Assembly testAssembly)
     {
-        var factory = new TestAssemblyServerFactory(testAssembly);
+        var factory = new AppFactory(testAssembly);
         await factory.InitializeAsync().ConfigureAwait(false);
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {

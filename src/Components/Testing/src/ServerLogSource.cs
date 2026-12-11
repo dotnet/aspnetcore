@@ -27,19 +27,19 @@ internal sealed record ServerLogPage(long Next, IReadOnlyList<ServerLogEntry> En
 
 internal sealed class ServerLogUnavailableException(string message) : InvalidOperationException(message);
 
-internal sealed class HttpServerLogSource(ServerInstance server) : IServerLogSource
+internal sealed class HttpServerLogSource(AppInstance server) : IServerLogSource
 {
     // Long reads wait on the app, so the client never times out on its own; the callers bound every read.
     private static readonly HttpClient s_client = new() { Timeout = Timeout.InfiniteTimeSpan };
 
-    public string AppName => server.AppName;
+    public string AppName => server.Name;
 
     public async Task<long> GetCursorAsync(CancellationToken cancellationToken)
-        => (await GetAsync($"{server.AppUrl}{ServerLogRecorder.EndpointPath}?cursor=true", cancellationToken).ConfigureAwait(false)).Next;
+        => (await GetAsync($"{server.DirectUrl}{ServerLogRecorder.EndpointPath}?cursor=true", cancellationToken).ConfigureAwait(false)).Next;
 
     public Task<ServerLogPage> ReadAsync(long after, string session, ServerLogScope scope, TimeSpan wait, CancellationToken cancellationToken)
         => GetAsync(
-            $"{server.AppUrl}{ServerLogRecorder.EndpointPath}?after={after.ToString(CultureInfo.InvariantCulture)}" +
+            $"{server.DirectUrl}{ServerLogRecorder.EndpointPath}?after={after.ToString(CultureInfo.InvariantCulture)}" +
             $"&session={Uri.EscapeDataString(session)}&scope={(scope is ServerLogScope.App ? "app" : "test")}" +
             $"&waitMs={((int)Math.Max(0, wait.TotalMilliseconds)).ToString(CultureInfo.InvariantCulture)}",
             cancellationToken);
@@ -53,14 +53,14 @@ internal sealed class HttpServerLogSource(ServerInstance server) : IServerLogSou
             (response.IsSuccessStatusCode && response.Content.Headers.ContentType?.MediaType != "application/json"))
         {
             throw new ServerLogUnavailableException(
-                $"The app '{server.AppName}' doesn't record a server log. The test infrastructure records it only in apps that " +
+                $"The app '{server.Name}' doesn't record a server log. The test infrastructure records it only in apps that " +
                 "load its hosting startup, which apps that use WebApplication.CreateSlimBuilder and compiled (Native AOT) harnesses don't.");
         }
 
         if (!response.IsSuccessStatusCode)
         {
             throw new InvalidOperationException(
-                $"Reading the server log of the app '{server.AppName}' failed with {(int)response.StatusCode}: " +
+                $"Reading the server log of the app '{server.Name}' failed with {(int)response.StatusCode}: " +
                 await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
         }
 

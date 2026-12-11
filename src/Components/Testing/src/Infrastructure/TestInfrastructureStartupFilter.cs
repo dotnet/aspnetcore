@@ -17,7 +17,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 //   2. Lock endpoints: POST /_test/lock/release?key=... releases a lock; GET /_test/lock/reached?key=...&timeoutMs=...
 //      reports when the app's code reaches it (see ServerLock)
 //   3. Server log endpoint: GET /_test/log → the entries that ServerLogRecorder recorded
-//   4. Garbage collection endpoint: POST /_test/gc → collects garbage and runs the finalizers (see ServerInstance.CollectGarbageAsync)
+//   4. Garbage collection endpoint: POST /_test/gc → collects garbage and runs the finalizers (see AppInstance.CollectGarbageAsync)
 internal class TestInfrastructureStartupFilter : IStartupFilter
 {
     public const string GarbageCollectionPath = "/_test/gc";

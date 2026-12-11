@@ -35,7 +35,7 @@ app.UseAntiforgery();
 
 app.MapStaticAssets();
 
-// Reports an AppContext switch as the app process sees it, for tests of ServerStartOptions.AppContextSwitches.
+// Reports an AppContext switch as the app process sees it, for tests of AppStartOptions.AppContextSwitches.
 app.MapGet("/_test/appcontext-switch/{name}", (string name)
     => AppContext.TryGetSwitch(name, out var isEnabled) ? (isEnabled ? "true" : "false") : "unset");
 

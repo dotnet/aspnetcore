@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using AGUIDojoApi;
-using DojoClient.E2E.Tests.Fixtures;
 using DojoClient.E2E.Tests.ServiceOverrides;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
@@ -26,8 +25,8 @@ public partial class AgenticGenerativeUIScenarioTests : BrowserTest
         "Launch the spacecraft and execute the mission to Mars.",
     ];
 
-    private ServerInstance _api = null!;
-    private ServerInstance _ui = null!;
+    private AppInstance _api = null!;
+    private AppInstance _ui = null!;
     private ApiCheckpointClient _checkpoints = null!;
     private IPage _page = null!;
     private string _prompt = null!;
@@ -37,20 +36,20 @@ public partial class AgenticGenerativeUIScenarioTests : BrowserTest
         await base.InitializeCoreAsync();
 
         _prompt = SimplePlanPrompt;
-        _api = await StartServerAsync<AGUIDojoApiAssembly>(TestRoot.Servers, options =>
+        _api = await StartAppAsync<AGUIDojoApiAssembly>(options =>
         {
-            options.ConfigureServices<DojoModelOverrides>(
+            options.ConfigureTestServices(typeof(DojoModelOverrides), 
                 nameof(DojoModelOverrides.AgenticGenerativeUI));
         });
-        _ui = await StartServerAsync<global::DojoClient.Components.App>(TestRoot.Servers, options =>
+        _ui = await StartAppAsync<global::DojoClient.Components.App>(options =>
         {
-            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.AppUrl;
+            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.DirectUrl;
         });
         _checkpoints = new ApiCheckpointClient(_api);
 
         var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_ui));
         _page = await context.NewPageAsync();
-        await _page.GotoAsync($"{_ui.TestUrl}/agentic_generative_ui");
+        await _page.GotoAsync($"{_ui.Url}/agentic_generative_ui");
         await _page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
     }
 
@@ -141,27 +140,27 @@ public partial class AgenticGenerativeUISuggestionTests : BrowserTest
 {
     private const string ComplexPlanPrompt = "Please build a plan to go to make pizza in 10 steps.";
 
-    private ServerInstance _api = null!;
-    private ServerInstance _ui = null!;
+    private AppInstance _api = null!;
+    private AppInstance _ui = null!;
     private IPage _page = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
 
-        _api = await StartServerAsync<AGUIDojoApiAssembly>(TestRoot.Servers, options =>
+        _api = await StartAppAsync<AGUIDojoApiAssembly>(options =>
         {
             options.EnvironmentVariables["OPENAI_BASE_URL"] = "";
             options.EnvironmentVariables["OPENAI_API_KEY"] = "";
         });
-        _ui = await StartServerAsync<global::DojoClient.Components.App>(TestRoot.Servers, options =>
+        _ui = await StartAppAsync<global::DojoClient.Components.App>(options =>
         {
-            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.AppUrl;
+            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.DirectUrl;
         });
 
         var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_ui));
         _page = await context.NewPageAsync();
-        await _page.GotoAsync($"{_ui.TestUrl}/agentic_generative_ui");
+        await _page.GotoAsync($"{_ui.Url}/agentic_generative_ui");
         await _page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
     }
 

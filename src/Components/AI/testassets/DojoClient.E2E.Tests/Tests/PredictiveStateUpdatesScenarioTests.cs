@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using AGUIDojoApi;
-using DojoClient.E2E.Tests.Fixtures;
 using DojoClient.E2E.Tests.ServiceOverrides;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
@@ -27,8 +26,8 @@ public partial class PredictiveStateUpdatesScenarioTests : BrowserTest
         EditedPirateDocument +
         "\n\nCourage joined the crew and offered to guide them through Mermaid Lagoon.";
 
-    private ServerInstance _api = null!;
-    private ServerInstance _ui = null!;
+    private AppInstance _api = null!;
+    private AppInstance _ui = null!;
     private ApiCheckpointClient _checkpoints = null!;
     private IPage _page = null!;
 
@@ -36,20 +35,20 @@ public partial class PredictiveStateUpdatesScenarioTests : BrowserTest
     {
         await base.InitializeCoreAsync();
 
-        _api = await StartServerAsync<AGUIDojoApiAssembly>(TestRoot.Servers, options =>
+        _api = await StartAppAsync<AGUIDojoApiAssembly>(options =>
         {
-            options.ConfigureServices<DojoModelOverrides>(
+            options.ConfigureTestServices(typeof(DojoModelOverrides), 
                 nameof(DojoModelOverrides.PredictiveStateUpdates));
         });
-        _ui = await StartServerAsync<global::DojoClient.Components.App>(TestRoot.Servers, options =>
+        _ui = await StartAppAsync<global::DojoClient.Components.App>(options =>
         {
-            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.AppUrl;
+            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.DirectUrl;
         });
         _checkpoints = new ApiCheckpointClient(_api);
 
         var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_ui));
         _page = await context.NewPageAsync();
-        await _page.GotoAsync($"{_ui.TestUrl}/predictive_state_updates");
+        await _page.GotoAsync($"{_ui.Url}/predictive_state_updates");
         await _page.WaitForInteractiveAsync("[aria-label='Document editor']");
     }
 

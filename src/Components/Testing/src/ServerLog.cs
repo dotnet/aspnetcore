@@ -19,7 +19,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// (<see cref="ServerLogScope.Test"/>), so other tests and the app's background work can't affect it. The test fails if
 /// the app logs an error for it that the test doesn't expect (see <see cref="AllowErrorsAttribute"/>). To
 /// observe what the app logs outside of requests, such as unobserved task exceptions, which the log records as errors,
-/// give the test an app instance of its own (<see cref="ServerStartOptions.Dedicated"/>): its log contains everything.
+/// give the test an app instance of its own (<see cref="AppStartOptions.Dedicated"/>): its log contains everything.
 /// </para>
 /// <para>
 /// The results don't depend on timing. Reads and checks include everything that the app logged before the call. Waits
@@ -30,7 +30,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// <para>
 /// The app records the levels that its logging configuration allows, usually <see cref="LogLevel.Information"/> and
 /// above. To observe debug events, raise the level of their category with
-/// <see cref="ServerStartOptions.ServerLogLevels"/>.
+/// <see cref="AppStartOptions.ServerLogLevels"/>.
 /// </para>
 /// </remarks>
 /// <example>

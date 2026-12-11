@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PlatformTestApp.Components;
-using PlatformTestApp.E2E.Tests.Fixtures;
 
 namespace PlatformTestApp.E2E.Tests.Tests;
 
@@ -15,13 +14,13 @@ public partial class MessageEventTests : BrowserTest
 {
     private static readonly string[] MessagePaths = ["/message-event-server", "/message-event-wasm"];
 
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
     private IPage _page = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
+        _server = await StartAppAsync<App>();
         var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
         _page = await context.NewPageAsync();
     }
@@ -58,7 +57,7 @@ public partial class MessageEventTests : BrowserTest
 
     private async Task StartListeningAsync(string path)
     {
-        await _page.GotoAsync($"{_server.TestUrl}{path}");
+        await _page.GotoAsync($"{_server.Url}{path}");
         await _page.WaitForInteractiveAsync("#listen-message");
         await _page.Locator("#listen-message").ClickAsync();
         await Expect(_page.Locator("#message-result")).ToHaveTextAsync("Listening.");

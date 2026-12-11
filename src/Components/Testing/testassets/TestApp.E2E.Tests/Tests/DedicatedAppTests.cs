@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 
 namespace TestApp.E2E.Tests.Tests;
 
@@ -17,17 +16,17 @@ public partial class DedicatedAppTests : BrowserTest
     [TestMethod]
     public async Task DedicatedApp_IsOnlyTheTests()
     {
-        var shared = await StartServerAsync<App>(TestRoot.Servers);
-        var dedicated = await StartServerAsync<App>(TestRoot.Servers, options => options.Dedicated = true);
+        var shared = await StartAppAsync<App>();
+        var dedicated = await StartAppAsync<App>(options => options.Dedicated = true);
 
-        Assert.AreNotEqual(shared.Id, dedicated.Id);
-        Assert.AreSame(dedicated, await StartServerAsync<App>(TestRoot.Servers, options => options.Dedicated = true));
+        Assert.AreNotSame(shared, dedicated);
+        Assert.AreSame(dedicated, await StartAppAsync<App>(options => options.Dedicated = true));
     }
 
     [TestMethod]
     public async Task DedicatedApp_UnobservedTaskExceptionsAreTheTests()
     {
-        var server = await StartServerAsync<App>(TestRoot.Servers, options => options.Dedicated = true);
+        var server = await StartAppAsync<App>(options => options.Dedicated = true);
         await LeakFaultedTaskAsync(server, "Leaked in a dedicated app");
 
         await server.CollectGarbageAsync();
@@ -40,7 +39,7 @@ public partial class DedicatedAppTests : BrowserTest
     [TestMethod]
     public async Task SharedApp_UnobservedTaskExceptionsAreOnlyInTheAppScope()
     {
-        var server = await StartServerAsync<App>(TestRoot.Servers);
+        var server = await StartAppAsync<App>();
         await LeakFaultedTaskAsync(server, "Leaked in a shared app");
 
         await server.CollectGarbageAsync();
@@ -52,11 +51,11 @@ public partial class DedicatedAppTests : BrowserTest
         await GetServerLog(server).AssertNoUnexpectedErrorsAsync();
     }
 
-    private async Task LeakFaultedTaskAsync(ServerInstance server, string message)
+    private async Task LeakFaultedTaskAsync(AppInstance server, string message)
     {
         var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(server));
         var page = await context.NewPageAsync();
-        var response = await page.GotoAsync($"{server.TestUrl}/leak-faulted-task?message={Uri.EscapeDataString(message)}");
+        var response = await page.GotoAsync($"{server.Url}/leak-faulted-task?message={Uri.EscapeDataString(message)}");
         Assert.IsTrue(response!.Ok);
     }
 }

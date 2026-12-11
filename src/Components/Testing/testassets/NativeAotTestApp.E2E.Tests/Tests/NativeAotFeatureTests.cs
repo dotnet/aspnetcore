@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using NativeAotTestApp.Components;
-using NativeAotTestApp.E2E.Tests.Fixtures;
 
 namespace NativeAotTestApp.E2E.Tests.Tests;
 
@@ -16,18 +15,16 @@ namespace NativeAotTestApp.E2E.Tests.Tests;
 public partial class NativeAotFeatureTests : BrowserTest
 {
     private readonly ConcurrentQueue<string> _browserErrors = new();
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
     private IPage _page = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(
-            TestRoot.Servers,
-            options =>
+        _server = await StartAppAsync<App>(options =>
             {
                 options.EnvironmentVariables["ASPNETCORE_DETAILEDERRORS"] = "true";
-                options.ReadinessTimeoutMs = 120_000;
+                options.StartupTimeout = TimeSpan.FromMinutes(2);
             });
 
         var context = await NewContext(new BrowserNewContextOptions());
@@ -149,7 +146,7 @@ public partial class NativeAotFeatureTests : BrowserTest
     [TestMethod]
     public async Task PersistentState_RestoresAcrossPrerender()
     {
-        await _page.GotoAsync(_server.AppUrl + "/persistence");
+        await _page.GotoAsync(_server.DirectUrl + "/persistence");
         var token = await _page.Locator("#persistence-token").TextContentAsync();
         Assert.IsFalse(string.IsNullOrEmpty(token));
 
@@ -237,7 +234,7 @@ public partial class NativeAotFeatureTests : BrowserTest
 
     private async Task GotoInteractiveAsync(string path, string? interactiveSelector = null)
     {
-        await _page.GotoAsync(_server.AppUrl + path);
+        await _page.GotoAsync(_server.DirectUrl + path);
         await WaitForNativeCircuitAsync();
 
         if (interactiveSelector is not null)

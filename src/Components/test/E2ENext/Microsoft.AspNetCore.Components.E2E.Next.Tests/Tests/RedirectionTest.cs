@@ -25,8 +25,8 @@ public partial class RedirectionTest : ScenarioTest
     // directly rather than through the proxy, which this app uses.
     protected override async Task ConfigureAppAsync(TestOptions options)
     {
-        var otherOrigin = await StartAppAsync(new ServerStartOptions());
-        _externalNavigationTarget = $"{otherOrigin.AppUrl}/external-navigation-target";
+        var otherOrigin = await StartAppAsync(new AppStartOptions());
+        _externalNavigationTarget = $"{otherOrigin.DirectUrl}/external-navigation-target";
         options.App.Configuration[ExternalNavigationTarget.ConfigurationKey] = _externalNavigationTarget;
     }
 

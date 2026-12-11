@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 
 namespace TestApp.E2E.Tests.Tests;
 
@@ -17,11 +16,11 @@ public partial class ServerLogLevelsTests : BrowserTest
     [TestMethod]
     public async Task ServerLogLevels_RecordsTheDebugEventsOfACircuitForTheTest()
     {
-        var server = await StartServerAsync<App>(TestRoot.Servers, options =>
+        var server = await StartAppAsync<App>(options =>
             options.ServerLogLevels["Microsoft.AspNetCore.Components.Server"] = LogLevel.Debug);
         var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(server));
         var page = await context.NewPageAsync();
-        await page.GotoAsync($"{server.TestUrl}/server-counter");
+        await page.GotoAsync($"{server.Url}/server-counter");
         await page.WaitForInteractiveAsync("button");
         var log = GetServerLog(server);
 
@@ -38,11 +37,11 @@ public partial class ServerLogLevelsTests : BrowserTest
     [TestMethod]
     public async Task WithoutServerLogLevels_TheLogHasTheAppsLevels()
     {
-        var server = await StartServerAsync<App>(TestRoot.Servers);
+        var server = await StartAppAsync<App>();
         var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(server));
         var page = await context.NewPageAsync();
-        await page.GotoAsync($"{server.TestUrl}/logging/Debug?message=debug");
-        await page.GotoAsync($"{server.TestUrl}/logging/Information?message=information");
+        await page.GotoAsync($"{server.Url}/logging/Debug?message=debug");
+        await page.GotoAsync($"{server.Url}/logging/Information?message=information");
 
         var log = GetServerLog(server);
         await log.WaitForEntryAsync("Logged on request: information");

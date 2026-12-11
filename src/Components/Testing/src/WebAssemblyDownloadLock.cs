@@ -20,7 +20,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// </para>
 /// <code>
 /// await using var downloads = await WebAssemblyDownloadLock.CreateAsync(page);
-/// await page.GotoAsync($"{server.TestUrl}/counter");
+/// await page.GotoAsync($"{server.Url}/counter");
 /// await downloads.WaitForDownloadRequestAsync();
 /// await Expect(page.Locator("#renderer")).ToHaveTextAsync("Server");
 ///
