@@ -1,7 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using AGUIDojoApi;
+using DojoClient.E2E.Tests.Infrastructure;
 using DojoClient.E2E.Tests.ServiceOverrides;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
@@ -12,7 +12,7 @@ namespace DojoClient.E2E.Tests.Tests;
 // The browser and DojoClient use the real AG-UI HTTP/SSE transport. Only the API model is
 // recorded so snapshots, JSON Patch deltas, and typed state mapping all cross the wire.
 [TestClass]
-public partial class AgenticGenerativeUIScenarioTests : BrowserTest
+public partial class AgenticGenerativeUIScenarioTests : DojoScenarioTest
 {
     private const string SimplePlanPrompt = "Please build a plan to go to mars in 5 steps.";
 
@@ -25,38 +25,19 @@ public partial class AgenticGenerativeUIScenarioTests : BrowserTest
         "Launch the spacecraft and execute the mission to Mars.",
     ];
 
-    private AppInstance _api = null!;
-    private AppInstance _ui = null!;
-    private ApiCheckpointClient _checkpoints = null!;
-    private IPage _page = null!;
-    private string _prompt = null!;
+    protected override void ConfigureApi(AppStartOptions options)
+        => options.ConfigureTestServices(DojoModelOverrides.AgenticGenerativeUI);
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-
-        _prompt = SimplePlanPrompt;
-        _api = await StartAppAsync<AGUIDojoApiAssembly>(options =>
-        {
-            options.ConfigureTestServices(typeof(DojoModelOverrides), 
-                nameof(DojoModelOverrides.AgenticGenerativeUI));
-        });
-        _ui = await StartAppAsync<global::DojoClient.Components.App>(options =>
-        {
-            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.DirectUrl;
-        });
-        _checkpoints = new ApiCheckpointClient(_api);
-
-        var context = await NewAppContextAsync(_ui);
-        _page = await context.NewPageAsync();
-        await _page.GotoAsync($"{_ui.Url}/agentic_generative_ui");
-        await _page.Locator("textarea.sc-ai-input__textarea").First.WaitForInteractiveAsync();
+        await OpenScenarioAsync("/agentic_generative_ui");
     }
 
     [TestMethod]
     public async Task PlanTask_StreamsSnapshotAndEachDeltaBeforeCompleting()
     {
-        var scenario = _page.Locator("[data-scenario='agentic_generative_ui']");
+        var scenario = Page.Locator("[data-scenario='agentic_generative_ui']");
         var activity = scenario.Locator(".plan-activity");
         var send = scenario.Locator("button.sc-ai-input__send");
         var suggestions = scenario.Locator(".plan-suggestion");
@@ -73,12 +54,12 @@ public partial class AgenticGenerativeUIScenarioTests : BrowserTest
 
         for (var completedCount = 1; completedCount <= s_stepDescriptions.Length; completedCount++)
         {
-            await _checkpoints.ReleaseAsync(_prompt, $"before-step-{completedCount}");
+            await ReleaseCheckpointAsync(SimplePlanPrompt, $"before-step-{completedCount}");
             await AssertPlanAsync(activity, completedCount, isRunning: true);
             await Expect(send).ToBeDisabledAsync();
         }
 
-        await _checkpoints.ReleaseAsync(_prompt, "before-summary");
+        await ReleaseCheckpointAsync(SimplePlanPrompt, "before-summary");
 
         var assistant = scenario.Locator(
             ".sc-ai-message--assistant .sc-ai-message__content");
@@ -88,7 +69,7 @@ public partial class AgenticGenerativeUIScenarioTests : BrowserTest
             "sc-ai-message__content sc-ai-message__content--streaming");
         await AssertPlanAsync(activity, completedCount: 5, isRunning: true);
 
-        await _checkpoints.ReleaseAsync(_prompt, "summary-complete");
+        await ReleaseCheckpointAsync(SimplePlanPrompt, "summary-complete");
 
         await AssertPlanAsync(activity, completedCount: 5, isRunning: false);
         await Expect(assistant).ToHaveClassAsync("sc-ai-message__content");
@@ -136,38 +117,27 @@ public partial class AgenticGenerativeUIScenarioTests : BrowserTest
 }
 
 [TestClass]
-public partial class AgenticGenerativeUISuggestionTests : BrowserTest
+public partial class AgenticGenerativeUISuggestionTests : DojoScenarioTest
 {
     private const string ComplexPlanPrompt = "Please build a plan to go to make pizza in 10 steps.";
 
-    private AppInstance _api = null!;
-    private AppInstance _ui = null!;
-    private IPage _page = null!;
+    // The API's own model, without a model service.
+    protected override void ConfigureApi(AppStartOptions options)
+    {
+        options.EnvironmentVariables["OPENAI_BASE_URL"] = "";
+        options.EnvironmentVariables["OPENAI_API_KEY"] = "";
+    }
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-
-        _api = await StartAppAsync<AGUIDojoApiAssembly>(options =>
-        {
-            options.EnvironmentVariables["OPENAI_BASE_URL"] = "";
-            options.EnvironmentVariables["OPENAI_API_KEY"] = "";
-        });
-        _ui = await StartAppAsync<global::DojoClient.Components.App>(options =>
-        {
-            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.DirectUrl;
-        });
-
-        var context = await NewAppContextAsync(_ui);
-        _page = await context.NewPageAsync();
-        await _page.GotoAsync($"{_ui.Url}/agentic_generative_ui");
-        await _page.Locator("textarea.sc-ai-input__textarea").First.WaitForInteractiveAsync();
+        await OpenScenarioAsync("/agentic_generative_ui");
     }
 
     [TestMethod]
     public async Task ComplexPlanSuggestion_SubmitsTenStepPizzaPlan()
     {
-        var scenario = _page.Locator("[data-scenario='agentic_generative_ui']");
+        var scenario = Page.Locator("[data-scenario='agentic_generative_ui']");
         var suggestion = scenario.Locator(".plan-suggestion").Filter(
             new LocatorFilterOptions { HasText = "Complex plan" });
 

@@ -1,7 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using AGUIDojoApi;
+using DojoClient.E2E.Tests.Infrastructure;
 using DojoClient.E2E.Tests.ServiceOverrides;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
@@ -11,7 +11,7 @@ namespace DojoClient.E2E.Tests.Tests;
 
 // Only the API model is recorded. DojoClient still crosses HTTP/SSE through AGUIChatClient.
 [TestClass]
-public partial class PredictiveStateUpdatesScenarioTests : BrowserTest
+public partial class PredictiveStateUpdatesScenarioTests : DojoScenarioTest
 {
     private const string InitialDocument =
         "# Harbor Notes\n\nThe crew is preparing for a quiet voyage.";
@@ -26,36 +26,19 @@ public partial class PredictiveStateUpdatesScenarioTests : BrowserTest
         EditedPirateDocument +
         "\n\nCourage joined the crew and offered to guide them through Mermaid Lagoon.";
 
-    private AppInstance _api = null!;
-    private AppInstance _ui = null!;
-    private ApiCheckpointClient _checkpoints = null!;
-    private IPage _page = null!;
+    protected override void ConfigureApi(AppStartOptions options)
+        => options.ConfigureTestServices(DojoModelOverrides.PredictiveStateUpdates);
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-
-        _api = await StartAppAsync<AGUIDojoApiAssembly>(options =>
-        {
-            options.ConfigureTestServices(typeof(DojoModelOverrides), 
-                nameof(DojoModelOverrides.PredictiveStateUpdates));
-        });
-        _ui = await StartAppAsync<global::DojoClient.Components.App>(options =>
-        {
-            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.DirectUrl;
-        });
-        _checkpoints = new ApiCheckpointClient(_api);
-
-        var context = await NewAppContextAsync(_ui);
-        _page = await context.NewPageAsync();
-        await _page.GotoAsync($"{_ui.Url}/predictive_state_updates");
-        await _page.Locator("[aria-label='Document editor']").First.WaitForInteractiveAsync();
+        await OpenScenarioAsync("/predictive_state_updates", "[aria-label='Document editor']");
     }
 
     [TestMethod]
     public async Task DocumentEditor_StreamsPredictionAndSupportsAcceptAndReject()
     {
-        var scenario = _page.Locator("[data-scenario='predictive_state_updates']");
+        var scenario = Page.Locator("[data-scenario='predictive_state_updates']");
         var editor = scenario.GetByRole(
             AriaRole.Textbox,
             new() { Name = "Document editor", Exact = true });
@@ -72,12 +55,12 @@ public partial class PredictiveStateUpdatesScenarioTests : BrowserTest
         await Expect(scenario.Locator(".confirm-changes")).ToHaveCountAsync(0);
         await Expect(send).ToBeDisabledAsync();
 
-        await _checkpoints.ReleaseAsync(piratePrompt, "pirate-opening");
+        await ReleaseCheckpointAsync(piratePrompt, "pirate-opening");
 
         await AssertReadOnlyDiffAsync(editor, PirateDocument);
         await Expect(scenario.Locator(".confirm-changes")).ToHaveCountAsync(0);
 
-        await _checkpoints.ReleaseAsync(piratePrompt, "pirate-complete");
+        await ReleaseCheckpointAsync(piratePrompt, "pirate-complete");
 
         var dialog = scenario.Locator(".confirm-changes").Last;
         await Expect(dialog.Locator(".confirm-changes__message"))
@@ -86,7 +69,7 @@ public partial class PredictiveStateUpdatesScenarioTests : BrowserTest
             AriaRole.Button,
             new() { Name = "Confirm", Exact = true }).ClickAsync();
 
-        await _checkpoints.ReleaseAsync(piratePrompt, "before-pirate-summary");
+        await ReleaseCheckpointAsync(piratePrompt, "before-pirate-summary");
         await Expect(scenario.Locator(
             ".sc-ai-message--assistant .sc-ai-message__content").Last)
             .ToHaveTextAsync("Candy Beard's voyage is ready.");
@@ -104,11 +87,11 @@ public partial class PredictiveStateUpdatesScenarioTests : BrowserTest
         await AssertReadOnlyDiffAsync(editor, "Courage joined the crew");
         await Expect(scenario.Locator(".confirm-changes")).ToHaveCountAsync(1);
 
-        await _checkpoints.ReleaseAsync(couragePrompt, "courage-draft");
+        await ReleaseCheckpointAsync(couragePrompt, "courage-draft");
 
         await AssertReadOnlyDiffAsync(editor, CourageDocument);
 
-        await _checkpoints.ReleaseAsync(couragePrompt, "courage-complete");
+        await ReleaseCheckpointAsync(couragePrompt, "courage-complete");
 
         await Expect(scenario.Locator(".confirm-changes")).ToHaveCountAsync(2);
         dialog = scenario.Locator(".confirm-changes").Last;
@@ -116,7 +99,7 @@ public partial class PredictiveStateUpdatesScenarioTests : BrowserTest
             AriaRole.Button,
             new() { Name = "Reject", Exact = true }).ClickAsync();
 
-        await _checkpoints.ReleaseAsync(couragePrompt, "before-courage-summary");
+        await ReleaseCheckpointAsync(couragePrompt, "before-courage-summary");
         await Expect(scenario.Locator(
             ".sc-ai-message--assistant .sc-ai-message__content").Last)
             .ToHaveTextAsync("I left the document unchanged.");

@@ -8,7 +8,7 @@ namespace DojoClient.E2E.Tests.ServiceOverrides;
 
 // Service override methods applied to AGUIDojoApi (never to DojoClient: replacing the UI's
 // AGUIChatClient would remove the AG-UI transport from the test).
-// Registered via options.ConfigureTestServices(typeof(DojoModelOverrides), nameof(...)).
+// Each test class chooses one in DojoScenarioTest.ConfigureApi.
 internal class DojoModelOverrides
 {
     public static void AgenticChat(IServiceCollection services)

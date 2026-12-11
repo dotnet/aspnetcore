@@ -13,21 +13,22 @@ namespace DojoClient.E2E.Tests.ServiceOverrides;
 // serialization, the SSE response, AGUIChatClient in DojoClient, and Components.AI — is the
 // real one, which is what these tests exist to cover.
 //
-// Between checkpoints the client waits on a test-controlled gate, so a test can assert the
-// partially streamed UI before letting the response finish.
+// Between checkpoints the client waits for the test to release a server lock, so a test can
+// assert the partially streamed UI before letting the response finish. DojoClient's calls carry
+// the test, so the lock belongs to the test that typed the message.
 internal sealed class RecordedChatClient : IChatClient
 {
     private const string PredictiveStateMediaType =
         "application/vnd.aspnetcore.ai.predictive-state+json";
     private readonly RecordedScript _script;
-    private readonly TestLockProvider _locks;
+    private readonly TestSessionContext _test;
 
-    public RecordedChatClient(RecordedScript script, TestLockProvider locks)
+    public RecordedChatClient(RecordedScript script, TestSessionContext test)
     {
         ArgumentNullException.ThrowIfNull(script);
-        ArgumentNullException.ThrowIfNull(locks);
+        ArgumentNullException.ThrowIfNull(test);
         _script = script;
-        _locks = locks;
+        _test = test;
     }
 
     public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
@@ -92,13 +93,15 @@ internal sealed class RecordedChatClient : IChatClient
 
             if (frameIndex < call.Frames.Count - 1)
             {
-                await _locks.WaitOn(GetLockKey(lastUserMessage, frame.Name)).WaitAsync(cancellationToken);
+                await _test.WaitForLockAsync(GetLockName(lastUserMessage, frame.Name), cancellationToken);
             }
         }
     }
 
-    internal static string GetLockKey(string lastUserMessage, string frameName)
-        => $"replay:{lastUserMessage}:{frameName}";
+    // The name of the lock that holds the response to a message at a checkpoint. A released lock stays released for the
+    // rest of the test, so each message and checkpoint has its own.
+    internal static string GetLockName(string lastUserMessage, string frameName)
+        => $"{lastUserMessage}:{frameName}";
 
     private void AssertRequest(
         RecordedCall call,

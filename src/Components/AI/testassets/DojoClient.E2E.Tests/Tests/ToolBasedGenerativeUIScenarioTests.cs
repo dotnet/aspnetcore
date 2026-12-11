@@ -1,7 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using AGUIDojoApi;
+using DojoClient.E2E.Tests.Infrastructure;
 using DojoClient.E2E.Tests.ServiceOverrides;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
@@ -12,36 +12,17 @@ namespace DojoClient.E2E.Tests.Tests;
 // The browser reaches AGUIDojoApi through DojoClient's real AGUIChatClient. Only the API model
 // is recorded, so tool declaration, streamed SSE events, invocation, and continuation stay real.
 [TestClass]
-public partial class ToolBasedGenerativeUIScenarioTests : BrowserTest
+public partial class ToolBasedGenerativeUIScenarioTests : DojoScenarioTest
 {
     private const string HaikuPrompt = "Write me a haiku about nature";
 
-    private AppInstance _api = null!;
-    private AppInstance _ui = null!;
-    private ApiCheckpointClient _checkpoints = null!;
-    private IPage _page = null!;
-    private string _runId = null!;
+    protected override void ConfigureApi(AppStartOptions options)
+        => options.ConfigureTestServices(DojoModelOverrides.ToolBasedGenerativeUI);
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-
-        _runId = Guid.NewGuid().ToString("N")[..8];
-        _api = await StartAppAsync<AGUIDojoApiAssembly>(options =>
-        {
-            options.ConfigureTestServices(typeof(DojoModelOverrides), 
-                nameof(DojoModelOverrides.ToolBasedGenerativeUI));
-        });
-        _ui = await StartAppAsync<global::DojoClient.Components.App>(options =>
-        {
-            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.DirectUrl;
-        });
-        _checkpoints = new ApiCheckpointClient(_api);
-
-        var context = await NewAppContextAsync(_ui);
-        _page = await context.NewPageAsync();
-        await _page.GotoAsync($"{_ui.Url}/tool_based_generative_ui");
-        await _page.Locator("textarea.sc-ai-input__textarea").First.WaitForInteractiveAsync();
+        await OpenScenarioAsync("/tool_based_generative_ui");
     }
 
     [TestMethod]
@@ -53,36 +34,35 @@ public partial class ToolBasedGenerativeUIScenarioTests : BrowserTest
                 .HaikuData.NormalizeGradient(
                     "linear-gradient(135deg, #134e5e, #71b280); background: url(https://example.com)"));
 
-        var prompt = $"{HaikuPrompt} ({_runId})";
-        var carousel = _page.Locator(".tool-generative-ui__display .haiku-carousel");
+        var carousel = Page.Locator(".tool-generative-ui__display .haiku-carousel");
 
         await AssertPlaceholderHaikuAsync(carousel.Locator(".haiku-card"));
         await Expect(carousel.Locator(".haiku-carousel__nav")).ToHaveCountAsync(0);
 
-        await SendAsync(prompt);
+        await SendAsync(HaikuPrompt);
 
         await AssertNatureHaikuAsync(carousel.Locator(".haiku-card"));
         await Expect(carousel.Locator(".haiku-carousel__nav")).ToHaveCountAsync(0);
         await Expect(carousel).Not.ToContainTextAsync("A placeholder verse");
-        await Expect(_page.Locator(".haiku-action-status")).ToHaveTextAsync("Haiku ready");
-        var transcriptCards = _page.Locator(".tool-generative-ui__chat .haiku-card");
+        await Expect(Page.Locator(".haiku-action-status")).ToHaveTextAsync("Haiku ready");
+        var transcriptCards = Page.Locator(".tool-generative-ui__chat .haiku-card");
         await Expect(transcriptCards).ToHaveCountAsync(1);
         await AssertNatureHaikuAsync(transcriptCards.First);
 
-        var assistant = _page.Locator(
+        var assistant = Page.Locator(
             ".sc-ai-message--assistant .sc-ai-message__content");
         await Expect(assistant).ToHaveTextAsync("Your nature haiku is ready");
         await Expect(assistant).ToHaveClassAsync(
             "sc-ai-message__content sc-ai-message__content--streaming");
-        await Expect(_page.Locator("button.sc-ai-input__send")).ToBeDisabledAsync();
+        await Expect(Page.Locator("button.sc-ai-input__send")).ToBeDisabledAsync();
 
-        await _checkpoints.ReleaseAsync(prompt, "haiku-summary-start");
+        await ReleaseCheckpointAsync(HaikuPrompt, "haiku-summary-start");
 
         await Expect(assistant).ToHaveTextAsync(
             "Your nature haiku is ready\u2014a quiet pond awakened by a frog.");
         await Expect(assistant).ToHaveClassAsync("sc-ai-message__content");
-        await Expect(_page.Locator("button.sc-ai-input__send")).ToBeEnabledAsync();
-        await Expect(_page.Locator(".sc-ai-typing")).ToHaveCountAsync(0);
+        await Expect(Page.Locator("button.sc-ai-input__send")).ToBeEnabledAsync();
+        await Expect(Page.Locator(".sc-ai-typing")).ToHaveCountAsync(0);
     }
 
     private static async Task AssertPlaceholderHaikuAsync(ILocator card)
@@ -109,9 +89,4 @@ public partial class ToolBasedGenerativeUIScenarioTests : BrowserTest
             .ToHaveAttributeAsync("src", "/images/ancient-pond.svg");
     }
 
-    private async Task SendAsync(string prompt)
-    {
-        await _page.FillAsync("textarea.sc-ai-input__textarea", prompt);
-        await _page.ClickAsync("button.sc-ai-input__send");
-    }
 }

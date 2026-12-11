@@ -1,7 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using AGUIDojoApi;
+using DojoClient.E2E.Tests.Infrastructure;
 using DojoClient.E2E.Tests.ServiceOverrides;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
@@ -13,7 +13,7 @@ namespace DojoClient.E2E.Tests.Tests;
 // browser drives DojoClient, DojoClient posts to AGUIDojoApi over AG-UI, and the response is
 // streamed back as Server-Sent Events. Only the model inside the API is recorded.
 [TestClass]
-public partial class AgenticChatScenarioTests : BrowserTest
+public partial class AgenticChatScenarioTests : DojoScenarioTest
 {
     private const string FirstPrompt = "Tell me about Blazor";
     private const string SecondPrompt = "And what about streaming";
@@ -21,94 +21,53 @@ public partial class AgenticChatScenarioTests : BrowserTest
     private const string Background =
         "linear-gradient(135deg, #ff9a9e, #fad0c4)";
 
-    private AppInstance _api = null!;
-    private AppInstance _ui = null!;
-    private ApiCheckpointClient _checkpoints = null!;
-    private IPage _page = null!;
-    private string _runId = null!;
-
-    protected override async Task InitializeCoreAsync()
-    {
-        await base.InitializeCoreAsync();
-
-        // Every test types a message that carries a unique run id, so the recorded script is
-        // shared while the checkpoint gates stay isolated per test and per run.
-        _runId = Guid.NewGuid().ToString("N")[..8];
-
-        _api = await StartAppAsync<AGUIDojoApiAssembly>(options =>
-        {
-            var usesClientToolRecording = TestContext.TestName?.Contains(
-                "ClientTool",
-                StringComparison.Ordinal) == true;
-            if (usesClientToolRecording)
-            {
-                options.ConfigureTestServices(typeof(DojoModelOverrides), 
-                    nameof(DojoModelOverrides.AgenticChatClientTool));
-            }
-            else
-            {
-                options.ConfigureTestServices(typeof(DojoModelOverrides), 
-                    nameof(DojoModelOverrides.AgenticChat));
-            }
-        });
-
-        _ui = await StartAppAsync<global::DojoClient.Components.App>(options =>
-        {
-            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.DirectUrl;
-        });
-
-        _checkpoints = new ApiCheckpointClient(_api);
-
-        var context = await NewAppContextAsync(_ui);
-        _page = await context.NewPageAsync();
-    }
+    protected override void ConfigureApi(AppStartOptions options)
+        => options.ConfigureTestServices(TestCase.Method.IsDefined(typeof(ClientToolRecordingAttribute), inherit: false)
+            ? DojoModelOverrides.AgenticChatClientTool
+            : DojoModelOverrides.AgenticChat);
 
     [TestMethod]
     public async Task AgenticChat_StreamsAssistantTextIncrementally()
     {
-        await GoToScenarioAsync();
-        var prompt = Prompt(FirstPrompt);
+        await OpenScenarioAsync("/agentic_chat");
 
-        await SendAsync(prompt);
+        await SendAsync(FirstPrompt);
 
-        await Expect(UserMessage).ToContainTextAsync(prompt);
+        await Expect(UserMessage).ToContainTextAsync(FirstPrompt);
         await Expect(AssistantMessage).ToContainTextAsync("Blazor renders");
         await Expect(AssistantMessage).Not.ToContainTextAsync("with C#.");
         await Expect(TypingIndicator).ToBeVisibleAsync();
-        await Expect(_page.Locator(".sc-ai-message__content--streaming")).ToBeVisibleAsync();
+        await Expect(Page.Locator(".sc-ai-message__content--streaming")).ToBeVisibleAsync();
     }
 
     [TestMethod]
     public async Task AgenticChat_CompletesTheResponse()
     {
-        await GoToScenarioAsync();
-        var prompt = Prompt(FirstPrompt);
+        await OpenScenarioAsync("/agentic_chat");
 
-        await SendAsync(prompt);
+        await SendAsync(FirstPrompt);
         await Expect(AssistantMessage).ToContainTextAsync("Blazor renders");
-        await _checkpoints.ReleaseAsync(prompt, "partial");
+        await ReleaseCheckpointAsync(FirstPrompt, "partial");
 
         await Expect(AssistantMessage)
             .ToContainTextAsync("Blazor renders interactive web UI with C#.");
         await Expect(TypingIndicator).Not.ToBeVisibleAsync();
-        await Expect(_page.Locator(".sc-ai-message__content--streaming")).Not.ToBeVisibleAsync();
+        await Expect(Page.Locator(".sc-ai-message__content--streaming")).Not.ToBeVisibleAsync();
     }
 
     [TestMethod]
     public async Task AgenticChat_KeepsBothTurnsAfterASecondMessage()
     {
-        await GoToScenarioAsync();
-        var firstPrompt = Prompt(FirstPrompt);
-        var secondPrompt = Prompt(SecondPrompt);
+        await OpenScenarioAsync("/agentic_chat");
 
-        await SendAsync(firstPrompt);
+        await SendAsync(FirstPrompt);
         await Expect(AssistantMessage).ToContainTextAsync("Blazor renders");
-        await _checkpoints.ReleaseAsync(firstPrompt, "partial");
+        await ReleaseCheckpointAsync(FirstPrompt, "partial");
         await Expect(AssistantMessage).ToContainTextAsync("with C#.");
 
-        await SendAsync(secondPrompt);
+        await SendAsync(SecondPrompt);
 
-        await Expect(_page.Locator(".sc-ai-turn")).ToHaveCountAsync(2);
+        await Expect(Page.Locator(".sc-ai-turn")).ToHaveCountAsync(2);
         await Expect(UserMessage).ToHaveCountAsync(2);
         await Expect(AssistantMessage.Nth(1))
             .ToContainTextAsync("Streaming updates arrive token by token.");
@@ -116,57 +75,47 @@ public partial class AgenticChatScenarioTests : BrowserTest
     }
 
     [TestMethod]
+    [ClientToolRecording]
     public async Task AgenticChat_ClientToolExecutesAndContinuesWithOneResult()
     {
-        await GoToScenarioAsync();
-        var prompt = Prompt(BackgroundPrompt);
+        await OpenScenarioAsync("/agentic_chat");
 
-        await SendAsync(prompt);
+        await SendAsync(BackgroundPrompt);
 
-        var scenario = _page.Locator(".agentic-chat");
+        var scenario = Page.Locator(".agentic-chat");
         await Expect(scenario).ToHaveAttributeAsync("data-background", Background);
-        await Expect(_page.Locator(".agentic-chat__action-status"))
+        await Expect(Page.Locator(".agentic-chat__action-status"))
             .ToContainTextAsync("Background updated");
         await Expect(AssistantMessage)
             .ToContainTextAsync("Background changed to a sunset gradient.");
     }
 
     [TestMethod]
+    [ClientToolRecording]
     public async Task AgenticChat_ClientToolStateIsIsolatedPerCircuit()
     {
-        await GoToScenarioAsync();
+        await OpenScenarioAsync("/agentic_chat");
 
-        var secondContext = await NewAppContextAsync(_ui);
+        var secondContext = await NewAppContextAsync();
         var secondPage = await secondContext.NewPageAsync();
-        await secondPage.GotoAsync($"{_ui.Url}/agentic_chat");
-        await secondPage.Locator("textarea.sc-ai-input__textarea").First.WaitForInteractiveAsync();
+        await secondPage.GotoAsync("/agentic_chat");
+        await secondPage.Locator(ChatInput).First.WaitForInteractiveAsync();
 
-        await SendAsync(Prompt(BackgroundPrompt));
+        await SendAsync(BackgroundPrompt);
 
-        await Expect(_page.Locator(".agentic-chat"))
+        await Expect(Page.Locator(".agentic-chat"))
             .ToHaveAttributeAsync("data-background", Background);
         Assert.IsNull(await secondPage.Locator(".agentic-chat")
             .GetAttributeAsync("data-background"));
     }
 
-    private ILocator UserMessage => _page.Locator(".sc-ai-message--user .sc-ai-message__content");
+    private ILocator UserMessage => Page.Locator(".sc-ai-message--user .sc-ai-message__content");
 
-    private ILocator AssistantMessage => _page.Locator(".sc-ai-message--assistant .sc-ai-message__content");
+    private ILocator AssistantMessage => Page.Locator(".sc-ai-message--assistant .sc-ai-message__content");
 
-    private ILocator TypingIndicator => _page.Locator(".sc-ai-typing");
+    private ILocator TypingIndicator => Page.Locator(".sc-ai-typing");
 
-    private string Prompt(string prompt) => $"{prompt} ({_runId})";
-
-    private async Task GoToScenarioAsync()
-    {
-        await _page.GotoAsync($"{_ui.Url}/agentic_chat");
-        await _page.Locator("textarea.sc-ai-input__textarea").First.WaitForInteractiveAsync();
-    }
-
-    private async Task SendAsync(string prompt)
-    {
-        await _page.FillAsync("textarea.sc-ai-input__textarea", prompt);
-        await _page.ClickAsync("button.sc-ai-input__send");
-    }
-
+    // Marks the tests that replay the recording in which the model calls the client tool.
+    [AttributeUsage(AttributeTargets.Method)]
+    private sealed class ClientToolRecordingAttribute : Attribute;
 }
