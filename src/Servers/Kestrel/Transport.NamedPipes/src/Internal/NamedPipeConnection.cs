@@ -24,6 +24,7 @@ internal sealed class NamedPipeConnection : TransportConnection, IConnectionName
     private bool _connectionClosed;
     private bool _connectionShutdown;
     private bool _streamDisconnected;
+    private int _disposed;
     private Exception? _shutdownReason;
     private readonly Lock _shutdownLock = new();
 
@@ -279,6 +280,12 @@ internal sealed class NamedPipeConnection : TransportConnection, IConnectionName
 
     public override async ValueTask DisposeAsync()
     {
+        // Teardown must run exactly once for the lifetime of this connection.
+        // A stale second disposal must not return the stream to the listener pool again.
+        if (Interlocked.Exchange(ref _disposed, 1) == 1)
+        {
+            return;
+        }
         _originalTransport.Input.Complete();
         _originalTransport.Output.Complete();
 
