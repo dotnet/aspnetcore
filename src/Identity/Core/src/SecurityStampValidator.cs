@@ -21,25 +21,6 @@ public class SecurityStampValidator<TUser> : ISecurityStampValidator where TUser
     /// </summary>
     /// <param name="options">Used to access the <see cref="IdentityOptions"/>.</param>
     /// <param name="signInManager">The <see cref="SignInManager{TUser}"/>.</param>
-    /// <param name="clock">The system clock.</param>
-    /// <param name="logger">The logger.</param>
-    [Obsolete("ISystemClock is obsolete, use TimeProvider on SecurityStampValidatorOptions instead.")]
-    public SecurityStampValidator(IOptions<SecurityStampValidatorOptions> options, SignInManager<TUser> signInManager, ISystemClock clock, ILoggerFactory logger)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(signInManager);
-        SignInManager = signInManager;
-        Options = options.Value;
-        TimeProvider = Options.TimeProvider ?? TimeProvider.System;
-        Clock = new TimeProviderClock(TimeProvider);
-        Logger = logger.CreateLogger(GetType());
-    }
-
-    /// <summary>
-    /// Creates a new instance of <see cref="SecurityStampValidator{TUser}"/>.
-    /// </summary>
-    /// <param name="options">Used to access the <see cref="IdentityOptions"/>.</param>
-    /// <param name="signInManager">The <see cref="SignInManager{TUser}"/>.</param>
     /// <param name="logger">The logger.</param>
     public SecurityStampValidator(IOptions<SecurityStampValidatorOptions> options, SignInManager<TUser> signInManager, ILoggerFactory logger)
     {
@@ -48,9 +29,6 @@ public class SecurityStampValidator<TUser> : ISecurityStampValidator where TUser
         SignInManager = signInManager;
         Options = options.Value;
         TimeProvider = Options.TimeProvider ?? TimeProvider.System;
-#pragma warning disable CS0618 // Type or member is obsolete
-        Clock = new TimeProviderClock(TimeProvider);
-#pragma warning restore CS0618 // Type or member is obsolete
         Logger = logger.CreateLogger(GetType());
     }
 
@@ -63,12 +41,6 @@ public class SecurityStampValidator<TUser> : ISecurityStampValidator where TUser
     /// The <see cref="SecurityStampValidatorOptions"/>.
     /// </summary>
     public SecurityStampValidatorOptions Options { get; }
-
-    /// <summary>
-    /// The <see cref="ISystemClock"/>.
-    /// </summary>
-    [Obsolete("ISystemClock is obsolete, use TimeProvider instead.")]
-    public ISystemClock Clock { get; }
 
     /// <summary>
     /// The <see cref="System.TimeProvider"/>.

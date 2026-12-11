@@ -40,18 +40,6 @@ public class CookieAuthenticationHandler : SignInAuthenticationHandler<CookieAut
     /// <param name="options">Accessor to <see cref="CookieAuthenticationOptions"/>.</param>
     /// <param name="logger">The <see cref="ILoggerFactory"/>.</param>
     /// <param name="encoder">The <see cref="UrlEncoder"/>.</param>
-    /// <param name="clock">The <see cref="ISystemClock"/>.</param>
-    [Obsolete("ISystemClock is obsolete, use TimeProvider on AuthenticationSchemeOptions instead.")]
-    public CookieAuthenticationHandler(IOptionsMonitor<CookieAuthenticationOptions> options, ILoggerFactory logger, UrlEncoder encoder, ISystemClock clock)
-        : base(options, logger, encoder, clock)
-    { }
-
-    /// <summary>
-    /// Initializes a new instance of <see cref="CookieAuthenticationHandler"/>.
-    /// </summary>
-    /// <param name="options">Accessor to <see cref="CookieAuthenticationOptions"/>.</param>
-    /// <param name="logger">The <see cref="ILoggerFactory"/>.</param>
-    /// <param name="encoder">The <see cref="UrlEncoder"/>.</param>
     public CookieAuthenticationHandler(IOptionsMonitor<CookieAuthenticationOptions> options, ILoggerFactory logger, UrlEncoder encoder)
         : base(options, logger, encoder)
     { }
