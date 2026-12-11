@@ -278,6 +278,9 @@ export enum JSCallResultType {
    * Represents the ability to dispatch calls from JavaScript to a .NET runtime.
    */
 export interface DotNetCallDispatcher {
+  /** @internal Resolves to false if the owning circuit becomes unavailable. */
+  waitForConnection?(): Promise<boolean> | undefined;
+
   /**
      * Optional. If implemented, invoked by the runtime to perform a synchronous call to a .NET method.
      *
@@ -707,6 +710,11 @@ export class DotNetObject {
 
   public invokeMethodAsync<T>(methodIdentifier: string, ...args: any[]): Promise<T> {
     return this._callDispatcher.invokeDotNetMethodAsync<T>(null, methodIdentifier, this._id, args);
+  }
+
+  /** @internal */
+  public _waitForConnection(): Promise<boolean> | undefined {
+    return this._callDispatcher.getDotNetCallDispatcher().waitForConnection?.();
   }
 
   public dispose() {

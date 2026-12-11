@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+import { DotNetObject } from './JSInterop/Microsoft.JSInterop';
+
 export const InputFile = {
   init,
   toImageFile,
@@ -21,7 +23,13 @@ export interface InputElement extends HTMLInputElement {
   _blazorFilesById: { [id: number]: BrowserFile };
 }
 
-function init(callbackWrapper: any, elem: InputElement): void {
+interface PendingChange {
+  files: unknown[];
+}
+
+const pendingChanges = new WeakMap<InputElement, PendingChange>();
+
+function init(callbackWrapper: DotNetObject, elem: InputElement): void {
   elem._blazorInputFileNextFileId = 0;
 
   elem.addEventListener('click', function(): void {
@@ -50,7 +58,7 @@ function init(callbackWrapper: any, elem: InputElement): void {
       return result;
     });
 
-    callbackWrapper.invokeMethodAsync('NotifyChange', fileList);
+    notifyChange(callbackWrapper, elem, fileList);
   });
 
   // The 'cancel' event is fired when the user cancels the file picker dialog.
@@ -59,8 +67,41 @@ function init(callbackWrapper: any, elem: InputElement): void {
   elem.addEventListener('cancel', function(): void {
     // Notify with an empty list when the file dialog is cancelled.
     elem._blazorFilesById = {};
-    callbackWrapper.invokeMethodAsync('NotifyChange', []);
+    notifyChange(callbackWrapper, elem, []);
   });
+}
+
+function notifyChange(callbackWrapper: DotNetObject, elem: InputElement, files: unknown[]): Promise<void> {
+  const pending = pendingChanges.get(elem);
+  if (pending) {
+    pending.files = files;
+    return Promise.resolve();
+  }
+
+  const connection = callbackWrapper._waitForConnection();
+  if (connection) {
+    const change = { files };
+    pendingChanges.set(elem, change);
+    return notifyChangeAfterConnection(callbackWrapper, elem, change, connection);
+  }
+
+  return callbackWrapper.invokeMethodAsync('NotifyChange', files);
+}
+
+async function notifyChangeAfterConnection(callbackWrapper: DotNetObject, elem: InputElement, change: PendingChange, connection: Promise<boolean>): Promise<void> {
+  try {
+    if (!await connection) {
+      return;
+    }
+  } finally {
+    pendingChanges.delete(elem);
+  }
+
+  if (!elem.isConnected) {
+    return;
+  }
+
+  await callbackWrapper.invokeMethodAsync('NotifyChange', change.files);
 }
 
 async function toImageFile(elem: InputElement, fileId: number, format: string, maxWidth: number, maxHeight: number): Promise<BrowserFile> {
