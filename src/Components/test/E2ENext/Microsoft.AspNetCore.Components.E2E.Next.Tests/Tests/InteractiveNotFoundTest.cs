@@ -57,6 +57,19 @@ public partial class InteractiveNotFoundTest : ScenarioTest
         StringAssert.EndsWith(Page.Url, "/not-found-cases/not-existing-page");
     }
 
+    // A page calls NotFound() once it's interactive, and the interactive router shows the app's not-found page. The
+    // legacy test ran it for Server and WebAssembly (the run's render mode here); its DoesNotReExecuteIf404WasHandled_
+    // Interactive repeated it in the legacy app's re-execution area, and the Web App always re-executes unhandled requests.
+    [TestMethod]
+    [RequiresGlobalInteractivity]
+    public async Task CanRenderNotFoundPage_Interactive()
+    {
+        await NavigateToScenarioAsync("not-found-cases/set-not-found-interactive");
+
+        await Expect(Page.Locator("#not-found")).ToHaveTextAsync("Not found");
+        await Expect(Page.Locator("#test-info")).ToHaveCountAsync(0);
+    }
+
     // With global interactivity, the re-executed not-found page becomes interactive, and restores the state that its
     // prerendering persisted.
     [TestMethod]
