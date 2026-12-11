@@ -98,12 +98,12 @@ public class TestOptionsTests
     [AppConfiguration(AssemblyKey, "class")]
     [AppConfiguration("Class", "class")]
     [AppContextSwitch("Switch", false)]
-    [ServiceOverride(typeof(OptionsTests), nameof(UseClassServices))]
-    [ServiceOverride(typeof(OptionsTests), nameof(UseSharedServices))]
+    [TestServices(nameof(UseClassServices))]
+    [TestServices(nameof(UseSharedServices))]
     private sealed class OptionsTests
     {
-        [ServiceOverride(typeof(OptionsTests), nameof(UseSharedServices))]
-        [ServiceOverride(typeof(OptionsTests), nameof(UseMethodServices))]
+        [TestServices(nameof(UseSharedServices))]
+        [TestServices(nameof(UseMethodServices))]
         public void AddsServiceOverrides()
         {
         }
@@ -147,6 +147,63 @@ public class TestOptionsTests
         [BlazorStartOption("ssr.disableDomPreservation", true)]
         [BlazorStartOption("circuit.reconnectionOptions.maxRetries", 3)]
         public void StartsBlazor()
+        {
+        }
+    }
+
+    [Fact]
+    public void Resolve_MethodEnvironmentOverridesTheClasses()
+    {
+        Assert.Equal("Testing", Resolve<EnvironmentTests>(nameof(EnvironmentTests.UsesTheClass)).App.EnvironmentName);
+        Assert.Equal("Staging", Resolve<EnvironmentTests>(nameof(EnvironmentTests.OverridesTheClass)).App.EnvironmentName);
+    }
+
+    [Fact]
+    public void Resolve_EnvironmentSetTwiceOnTheSameMember_FailsClearly()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(() => Resolve<EnvironmentTests>(nameof(EnvironmentTests.SetsTheEnvironmentTwice)));
+
+        Assert.Equal("EnvironmentTests.SetsTheEnvironmentTwice sets the app environment more than once.", exception.Message);
+    }
+
+    [Fact]
+    public void BlazorStart_StartManuallyIsKeptUntilALaterLevelSetsIt()
+    {
+        var options = new BlazorStartOptions();
+
+        options.Override(new() { StartManually = true });
+        options.Override(new());
+        Assert.True(options.StartManually);
+
+        options.Override(new() { StartManually = false });
+        Assert.False(options.StartManually);
+        Assert.Contains("manual Blazor start", options.GetKeys());
+        Assert.False(options.IsEmpty);
+    }
+
+    // The recipe for options that are code: a custom attribute, here one that adds a static method of OptionsTests as
+    // test services.
+    private sealed class TestServicesAttribute(string methodName) : TestOptionAttribute
+    {
+        public override void Apply(TestOptions options, UITestCase testCase)
+            => options.App.ConfigureTestServices(typeof(OptionsTests), methodName);
+    }
+
+    [AppEnvironment("Testing")]
+    private sealed class EnvironmentTests
+    {
+        public void UsesTheClass()
+        {
+        }
+
+        [AppEnvironment("Staging")]
+        public void OverridesTheClass()
+        {
+        }
+
+        [AppEnvironment("Staging")]
+        [AppEnvironment("Production")]
+        public void SetsTheEnvironmentTwice()
         {
         }
     }

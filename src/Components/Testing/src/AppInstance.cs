@@ -253,6 +253,11 @@ public sealed class AppInstance
             sb.Append('|').Append(kvp.Key).Append('=').Append(kvp.Value);
         }
 
+        if (options.EnvironmentName is { } environmentName)
+        {
+            sb.Append('|').Append(EnvironmentNameVariable).Append('=').Append(environmentName);
+        }
+
         foreach (var (key, value) in GetConfigurationVariables(options).OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
         {
             sb.Append('|').Append(key).Append('=').Append(value);
@@ -290,6 +295,8 @@ public sealed class AppInstance
     // The startup hook that StartupHookGenerator emits reads this variable, so the format is shared with it:
     // 'name=true;name=false', sorted by name.
     internal const string AppContextSwitchesVariable = "E2E_APPCONTEXT_SWITCHES";
+
+    private const string EnvironmentNameVariable = "ASPNETCORE_ENVIRONMENT";
 
     internal static string FormatAppContextSwitches(IDictionary<string, bool> switches)
     {
@@ -348,7 +355,7 @@ public sealed class AppInstance
         {
             ["ASPNETCORE_URLS"] = appUrl,
             ["TEST_PARENT_PID"] = Environment.ProcessId.ToString(CultureInfo.InvariantCulture),
-            ["ASPNETCORE_ENVIRONMENT"] = "Development",
+            [EnvironmentNameVariable] = "Development",
             ["E2E_READY_URL"] = readyUrl,
         };
 
@@ -381,6 +388,18 @@ public sealed class AppInstance
         foreach (var (key, value) in options.EnvironmentVariables)
         {
             environment[key] = value;
+        }
+
+        if (options.EnvironmentName is { } environmentName)
+        {
+            if (options.EnvironmentVariables.Keys.Any(key => string.Equals(key, EnvironmentNameVariable, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException(
+                    $"The app options set both the environment name '{environmentName}' and the {EnvironmentNameVariable} " +
+                    "environment variable. Set only the environment name.");
+            }
+
+            environment[EnvironmentNameVariable] = environmentName;
         }
 
         foreach (var (key, value) in GetConfigurationVariables(options))

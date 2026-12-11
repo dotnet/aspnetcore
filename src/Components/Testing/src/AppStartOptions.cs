@@ -25,6 +25,16 @@ public sealed class AppStartOptions
     public IDictionary<string, string> EnvironmentVariables { get; } = new Dictionary<string, string>();
 
     /// <summary>
+    /// Gets or sets the name of the app's hosting environment, such as <c>Testing</c>, or <see langword="null"/> for the
+    /// default, <c>Development</c>.
+    /// </summary>
+    /// <remarks>
+    /// The app reads its environment's settings, for example <c>appsettings.Testing.json</c>. Set either this property or
+    /// the <c>ASPNETCORE_ENVIRONMENT</c> variable in <see cref="EnvironmentVariables"/>, not both.
+    /// </remarks>
+    public string? EnvironmentName { get; set; }
+
+    /// <summary>
     /// Configuration values for the app, by configuration key (for example <c>Section:Key</c>).
     /// </summary>
     /// <remarks>
@@ -102,10 +112,10 @@ public sealed class AppStartOptions
     /// </summary>
     /// <remarks>
     /// The app applies the overrides after it has registered its own services, in the order that they're added: the
-    /// overrides of the test assembly, the test class, and the test method (see <see cref="ServiceOverrideAttribute"/>),
-    /// then those of <see cref="ContextTest{TApp}.ConfigureAppAsync(TestOptions)"/>. If two overrides
-    /// register the same service, the later one wins. Adding an override again has no effect. The overrides that one
-    /// assembly, class, or method declares shouldn't depend on each other's order.
+    /// overrides that the attributes of the test assembly, the test class, and the test method add (see
+    /// <see cref="TestOptionAttribute"/>), then those of <see cref="ContextTest{TApp}.ConfigureAppAsync(TestOptions)"/>.
+    /// If two overrides register the same service, the later one wins. Adding an override again has no effect. The
+    /// overrides that one assembly, class, or method declares shouldn't depend on each other's order.
     /// </remarks>
     /// <param name="type">The type containing the static override method.</param>
     /// <param name="methodName">The name of the static method.</param>
@@ -193,7 +203,7 @@ public sealed class AppStartOptions
     }
 
     internal bool IsEmpty
-        => EnvironmentVariables.Count == 0 && Configuration.Count == 0 && AppContextSwitches.Count == 0 &&
+        => EnvironmentVariables.Count == 0 && EnvironmentName is null && Configuration.Count == 0 && AppContextSwitches.Count == 0 &&
             ServerLogLevels.Count == 0 && !Dedicated && _serviceOverrides.Count == 0 &&
             StartupTimeout == s_defaultStartupTimeout;
 
@@ -204,6 +214,11 @@ public sealed class AppStartOptions
         foreach (var (key, value) in other.EnvironmentVariables)
         {
             EnvironmentVariables[key] = value;
+        }
+
+        if (other.EnvironmentName is not null)
+        {
+            EnvironmentName = other.EnvironmentName;
         }
 
         foreach (var (key, value) in other.Configuration)
@@ -238,6 +253,7 @@ public sealed class AppStartOptions
     // have no key.
     internal IEnumerable<string> GetKeys()
         => EnvironmentVariables.Keys.Select(name => $"environment variable '{name}'")
+            .Concat(EnvironmentName is not null ? ["app environment"] : [])
             .Concat(Configuration.Keys.Select(key => $"app configuration value '{key}'"))
             .Concat(AppContextSwitches.Keys.Select(name => $"AppContext switch '{name}'"))
             .Concat(ServerLogLevels.Keys.Select(category => $"server log level of '{category}'"))
@@ -249,6 +265,7 @@ public sealed class AppStartOptions
         => string.Join(", ", EnvironmentVariables
             .OrderBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase)
             .Select(entry => $"environment variable {entry.Key}={entry.Value}")
+            .Concat(EnvironmentName is not null ? [$"environment {EnvironmentName}"] : [])
             .Concat(Configuration
                 .OrderBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(entry => $"{entry.Key}={entry.Value}"))

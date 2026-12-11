@@ -8,10 +8,11 @@ using TestApp.E2E.Tests.ServiceOverrides;
 
 namespace TestApp.E2E.Tests.Tests;
 
-// Tests of an app with two service overrides, one that a class attribute declares and one that ConfigureAppAsync adds.
+// Tests of an app with two service overrides, one that a custom option attribute declares and one that ConfigureAppAsync
+// adds.
 [TestClass]
-[ServiceOverride(typeof(TestOverrides), nameof(TestOverrides.FakeWeather))]
-public partial class ServiceOverrideAttributeTests : PageTest<App>
+[FakeWeather]
+public partial class CustomOptionAttributeTests : PageTest<App>
 {
     protected override Task ConfigureAppAsync(TestOptions options)
     {
@@ -26,5 +27,12 @@ public partial class ServiceOverrideAttributeTests : PageTest<App>
 
         Assert.AreEqual("applied", await response!.HeaderValueAsync(TestOverrides.ResponseHeader));
         await Expect(Page.Locator("table.table td", new() { HasText = "TestWeather" })).ToBeVisibleAsync();
+    }
+
+    // The recipe for an option that is code: an attribute named after what the test gets.
+    private sealed class FakeWeatherAttribute : TestOptionAttribute
+    {
+        public override void Apply(TestOptions options, UITestCase testCase)
+            => options.App.ConfigureTestServices(TestOverrides.FakeWeather);
     }
 }

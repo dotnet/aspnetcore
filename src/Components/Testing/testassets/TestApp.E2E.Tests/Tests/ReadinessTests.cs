@@ -77,7 +77,7 @@ public partial class ReadinessTests : BrowserTest
     public async Task WaitForBlazorReadyAsync_WaitsForBlazorToStart()
     {
         // The page has no interactive components, so only Blazor's start makes its links enhanced.
-        await _page.Context.ConfigureBlazorStartAsync(startManually: true);
+        await _page.Context.ConfigureBlazorStartAsync(new BlazorStartOptions { StartManually = true });
         await _page.GotoAsync($"{_server.Url}/static-info");
 
         var exception = await Assert.ThrowsExactlyAsync<TimeoutException>(() => _page.WaitForBlazorReadyAsync(NotReadyTimeout));

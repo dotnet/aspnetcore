@@ -370,41 +370,6 @@ public class ServiceOverrideAnalyzerTests
         Assert.Equal(configureServices, diagnostic.Location.SourceTree.GetText(TestContext.Current.CancellationToken).ToString(diagnostic.Location.SourceSpan));
     }
 
-    [Theory]
-    [InlineData("UseFakes", null)]
-    [InlineData("Missing", "E2E001")]
-    [InlineData("UseInstance", "E2E003")]
-    public async Task ChecksTheMethodOfAServiceOverrideAttribute(string methodName, string expectedId)
-    {
-        var diagnostics = await GetAnalyzerDiagnosticsAsync(StartupHookGeneratorTests.CreateCompilationWithLibrary($$"""
-            using Microsoft.AspNetCore.Components.Testing;
-            using Microsoft.Extensions.DependencyInjection;
-
-            class TestOverrides
-            {
-                public static void UseFakes(IServiceCollection services) { }
-
-                public void UseInstance(IServiceCollection services) { }
-            }
-
-            [ServiceOverride(typeof(TestOverrides), "{{methodName}}")]
-            class MyTest
-            {
-            }
-            """));
-
-        if (expectedId is null)
-        {
-            Assert.Empty(diagnostics);
-        }
-        else
-        {
-            var diagnostic = Assert.Single(diagnostics);
-            Assert.Equal(expectedId, diagnostic.Id);
-            Assert.Contains($"'{methodName}'", diagnostic.GetMessage(CultureInfo.InvariantCulture));
-        }
-    }
-
     static Task<Diagnostic[]> GetDelegateDiagnosticsAsync(string configureServices)
         => GetAnalyzerDiagnosticsAsync(StartupHookGeneratorTests.CreateCompilationWithLibrary($$"""
             using Microsoft.AspNetCore.Components.Testing;

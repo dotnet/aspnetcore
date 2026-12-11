@@ -1,7 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -29,9 +28,9 @@ public partial class BlazorStartTests : BrowserTest
     [DataRow(true)]
     public async Task ConfigureBlazorStart_PassesTheOptionsToBlazorStart(bool disableDomPreservation)
     {
-        await _context.ConfigureBlazorStartAsync(new JsonObject
+        await _context.ConfigureBlazorStartAsync(new BlazorStartOptions
         {
-            ["ssr"] = new JsonObject { ["disableDomPreservation"] = disableDomPreservation },
+            Values = { ["ssr.disableDomPreservation"] = disableDomPreservation },
         });
         var page = await _context.NewPageAsync();
         await page.GotoAndWaitForBlazorReadyAsync(_server.Url);
@@ -46,7 +45,7 @@ public partial class BlazorStartTests : BrowserTest
     [TestMethod]
     public async Task StartBlazorAsync_StartsBlazorOnlyWhenTheTestDoes()
     {
-        await _context.ConfigureBlazorStartAsync(startManually: true);
+        await _context.ConfigureBlazorStartAsync(new BlazorStartOptions { StartManually = true });
         var page = await _context.NewPageAsync();
         await page.GotoAsync($"{_server.Url}/server-counter");
 
@@ -64,9 +63,9 @@ public partial class BlazorStartTests : BrowserTest
     [TestMethod]
     public async Task ConfigureBlazorStart_CalledTwice_FailsClearly()
     {
-        await _context.ConfigureBlazorStartAsync();
+        await _context.ConfigureBlazorStartAsync(new BlazorStartOptions());
 
-        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => _context.ConfigureBlazorStartAsync());
+        var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => _context.ConfigureBlazorStartAsync(new BlazorStartOptions()));
 
         StringAssert.Contains(exception.Message, "already configured");
     }

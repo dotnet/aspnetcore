@@ -27,39 +27,7 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
         context.RegisterSyntaxNodeAction(AnalyzeInvocation, SyntaxKind.InvocationExpression);
-        context.RegisterSyntaxNodeAction(AnalyzeAttribute, SyntaxKind.Attribute);
     }
-
-    // [ServiceOverride(typeof(T), "MethodName")] names the method like ConfigureTestServices(typeof(T), "MethodName").
-    static void AnalyzeAttribute(SyntaxNodeAnalysisContext context)
-    {
-        var attribute = (AttributeSyntax)context.Node;
-        if (GetSimpleName(attribute.Name) is not ("ServiceOverride" or "ServiceOverrideAttribute") ||
-            attribute.ArgumentList is not { Arguments.Count: 2 } argumentList)
-        {
-            return;
-        }
-
-        var semanticModel = context.SemanticModel;
-        if (semanticModel.GetSymbolInfo(attribute, context.CancellationToken).Symbol is not IMethodSymbol constructor ||
-            constructor.ContainingType.ToDisplayString() != "Microsoft.AspNetCore.Components.Testing.ServiceOverrideAttribute" ||
-            argumentList.Arguments[0].Expression is not TypeOfExpressionSyntax typeOf ||
-            semanticModel.GetTypeInfo(typeOf.Type, context.CancellationToken).Type is not { } overrideType ||
-            semanticModel.GetConstantValue(argumentList.Arguments[1].Expression, context.CancellationToken).Value is not string methodName)
-        {
-            return;
-        }
-
-        CheckOverrideMethod(context, overrideType, methodName, attribute.GetLocation());
-    }
-
-    static string GetSimpleName(NameSyntax name) => name switch
-    {
-        QualifiedNameSyntax qualified => qualified.Right.Identifier.Text,
-        AliasQualifiedNameSyntax aliasQualified => aliasQualified.Name.Identifier.Text,
-        SimpleNameSyntax simple => simple.Identifier.Text,
-        _ => "",
-    };
 
     static void AnalyzeInvocation(SyntaxNodeAnalysisContext context)
     {

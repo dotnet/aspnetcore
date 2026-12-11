@@ -7,8 +7,8 @@ using System.Text.Json.Nodes;
 namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
-/// The options that a test's pages pass to <c>Blazor.start</c> (see
-/// <see cref="BlazorStartExtensions.ConfigureBlazorStartAsync(Microsoft.Playwright.IBrowserContext, JsonObject?, bool)"/>).
+/// How a test's pages start Blazor: the options that they pass to <c>Blazor.start</c>, and whether the test starts Blazor
+/// itself (see <see cref="BlazorStartExtensions.ConfigureBlazorStartAsync(Microsoft.Playwright.IBrowserContext, BlazorStartOptions)"/>).
 /// Each browser context has its own, so tests with different options share the app.
 /// </summary>
 public sealed class BlazorStartOptions
@@ -19,13 +19,18 @@ public sealed class BlazorStartOptions
     /// </summary>
     public IDictionary<string, JsonNode?> Values { get; } = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
 
-    /// <summary>Gets whether no option is set, so Blazor starts with its defaults.</summary>
-    public bool IsEmpty => Values.Count == 0;
-
     /// <summary>
-    /// Builds the options object for <c>Blazor.start</c>.
+    /// Gets or sets whether Blazor stays stopped until the test starts it with
+    /// <see cref="BlazorStartExtensions.StartBlazorAsync(Microsoft.Playwright.IPage)"/>, or <see langword="null"/> to
+    /// keep the default, which starts Blazor when its script loads.
     /// </summary>
-    public JsonObject ToJsonObject()
+    public bool? StartManually { get; set; }
+
+    // Whether no option is set, so Blazor starts as the app starts it.
+    internal bool IsEmpty => Values.Count == 0 && StartManually is null;
+
+    // Builds the options object for Blazor.start.
+    internal JsonObject ToJsonObject()
     {
         var root = new JsonObject();
         foreach (var (path, value) in Values.OrderBy(entry => entry.Key, StringComparer.Ordinal))
@@ -55,7 +60,11 @@ public sealed class BlazorStartOptions
 
     /// <inheritdoc/>
     public override string ToString()
-        => IsEmpty ? string.Empty : $"Blazor.start({ToJsonObject().ToJsonString()})";
+        => IsEmpty
+            ? string.Empty
+            : StartManually is true
+                ? $"Blazor.start({ToJsonObject().ToJsonString()}) by the test"
+                : $"Blazor.start({ToJsonObject().ToJsonString()})";
 
     internal void Override(BlazorStartOptions other)
     {
@@ -63,7 +72,14 @@ public sealed class BlazorStartOptions
         {
             Values[path] = value?.DeepClone();
         }
+
+        if (other.StartManually is { } startManually)
+        {
+            StartManually = startManually;
+        }
     }
 
-    internal IEnumerable<string> GetKeys() => Values.Keys.Select(path => $"Blazor start option '{path}'");
+    internal IEnumerable<string> GetKeys()
+        => Values.Keys.Select(path => $"Blazor start option '{path}'")
+            .Concat(StartManually is not null ? ["manual Blazor start"] : []);
 }

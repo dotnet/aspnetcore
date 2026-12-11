@@ -5,8 +5,10 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.StaticWebAssets;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
@@ -24,6 +26,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 ///   <item><see cref="TestSessionContext"/>, the locks that tests hold on the app's code (see <see cref="ServerLock"/>), and the middleware that identifies the test of each request</item>
 ///   <item>The server log that tests read with <see cref="ServerLog"/>, which includes unobserved task exceptions</item>
 ///   <item>Static method service overrides, in order (when <c>E2E_TEST_SERVICES_0_TYPE</c> + <c>E2E_TEST_SERVICES_0_METHOD</c>, and so on, are set)</item>
+///   <item>The static web assets of the app's build output in every environment, not only in Development</item>
 /// </list>
 /// <para>
 /// The <c>[assembly: HostingStartup]</c> attribute is NOT in this file — it is emitted by the
@@ -36,6 +39,17 @@ public sealed class TestReadinessHostingStartup : IHostingStartup
     /// <inheritdoc />
     public void Configure(IWebHostBuilder builder)
     {
+        // The test infrastructure runs apps from their build output, which serves the static web assets of the app's
+        // packages and referenced projects, such as the Blazor script, only when the web defaults enable them, in
+        // Development. Tests can run an app in another environment (see AppStartOptions.EnvironmentName).
+        builder.ConfigureAppConfiguration((context, _) =>
+        {
+            if (!context.HostingEnvironment.IsDevelopment())
+            {
+                StaticWebAssetsLoader.UseStaticWebAssets(context.HostingEnvironment, context.Configuration);
+            }
+        });
+
         builder.ConfigureServices(services =>
         {
             services.AddHostedService<ReadinessNotificationService>();

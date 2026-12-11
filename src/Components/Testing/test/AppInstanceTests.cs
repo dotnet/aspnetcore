@@ -154,6 +154,48 @@ public class AppInstanceTests
             environment["TEST_PARENT_PID"]);
     }
 
+    [Theory]
+    [InlineData(null, "Development")]
+    [InlineData("Testing", "Testing")]
+    public void BuildProcessEnvironment_SetsTheEnvironmentName(string environmentName, string expected)
+    {
+        var entry = new E2EAppEntry { EnvironmentVariables = { ["ASPNETCORE_ENVIRONMENT"] = "Development" } };
+
+        var environment = AppInstance.BuildProcessEnvironment(
+            entry,
+            new AppStartOptions { EnvironmentName = environmentName },
+            "http://localhost:5001",
+            "C:/tests/TestAssembly.dll",
+            "TestAssembly",
+            "http://localhost:6001/_ready/token");
+
+        Assert.Equal(expected, environment["ASPNETCORE_ENVIRONMENT"]);
+    }
+
+    [Fact]
+    public void BuildProcessEnvironment_EnvironmentNameAndVariable_FailsClearly()
+    {
+        var options = new AppStartOptions { EnvironmentName = "Testing" };
+        options.EnvironmentVariables["aspnetcore_environment"] = "Staging";
+
+        var exception = Assert.Throws<InvalidOperationException>(() => AppInstance.BuildProcessEnvironment(
+            new E2EAppEntry(),
+            options,
+            "http://localhost:5001",
+            "C:/tests/TestAssembly.dll",
+            "TestAssembly",
+            "http://localhost:6001/_ready/token"));
+
+        Assert.Contains("both the environment name 'Testing' and the ASPNETCORE_ENVIRONMENT environment variable", exception.Message);
+    }
+
+    [Fact]
+    public void ComputeKey_DifferentEnvironmentNames_ProduceDifferentKeys()
+    {
+        Assert.NotEqual(
+            AppInstance.ComputeKey("App", new AppStartOptions { EnvironmentName = "Testing" }),
+            AppInstance.ComputeKey("App", new AppStartOptions()));
+    }
     [Fact]
     public void BuildProcessEnvironment_StartupHookHarness_NamesEachServiceOverrideInOrder()
     {

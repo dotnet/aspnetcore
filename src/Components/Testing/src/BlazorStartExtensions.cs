@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Runtime.CompilerServices;
-using System.Text.Json.Nodes;
 using Microsoft.Playwright;
 
 namespace Microsoft.AspNetCore.Components.Testing;
@@ -18,11 +17,11 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// without changing the app. Each browser context has its own options, so tests can't affect each other.
 /// </para>
 /// <code>
-/// await context.ConfigureBlazorStartAsync(new JsonObject
+/// await context.ConfigureBlazorStartAsync(new BlazorStartOptions
 /// {
-///     ["ssr"] = new JsonObject { ["disableDomPreservation"] = true },
+///     Values = { ["ssr.disableDomPreservation"] = true },
 /// });
-/// await page.GotoAsync(server.Url);
+/// await page.GotoAsync(app.Url);
 /// </code>
 /// </remarks>
 public static class BlazorStartExtensions
@@ -52,7 +51,7 @@ public static class BlazorStartExtensions
         """;
 
     /// <summary>
-    /// Makes the pages of <paramref name="context"/> start Blazor with <paramref name="options"/>, instead of letting
+    /// Makes the pages of <paramref name="context"/> start Blazor as <paramref name="options"/> say, instead of letting
     /// the Blazor script start it automatically with default options.
     /// </summary>
     /// <remarks>
@@ -61,26 +60,28 @@ public static class BlazorStartExtensions
     /// supported. Don't use this method with apps that start Blazor themselves.
     /// </remarks>
     /// <param name="context">The browser context.</param>
-    /// <param name="options">The options for <c>Blazor.start</c>, or <see langword="null"/> for the defaults.</param>
-    /// <param name="startManually">
-    /// <see langword="true"/> to leave Blazor stopped until the test calls <see cref="StartBlazorAsync(IPage)"/>.
+    /// <param name="options">
+    /// The options for <c>Blazor.start</c>, and whether the test starts Blazor itself with
+    /// <see cref="StartBlazorAsync(IPage)"/>.
     /// </param>
-    public static async Task ConfigureBlazorStartAsync(this IBrowserContext context, JsonObject? options = null, bool startManually = false)
+    public static async Task ConfigureBlazorStartAsync(this IBrowserContext context, BlazorStartOptions options)
     {
         ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(options);
 
         if (!s_configuredContexts.TryAdd(context, new()))
         {
             throw new InvalidOperationException("Blazor start is already configured for this browser context.");
         }
 
-        var optionsJson = options?.ToJsonString() ?? "{}";
-        await context.AddInitScriptAsync($"{StartScript}({optionsJson}, {(startManually ? "true" : "false")});").ConfigureAwait(false);
+        var optionsJson = options.ToJsonObject().ToJsonString();
+        var startManually = options.StartManually is true ? "true" : "false";
+        await context.AddInitScriptAsync($"{StartScript}({optionsJson}, {startManually});").ConfigureAwait(false);
     }
 
     /// <summary>
     /// Starts Blazor in <paramref name="page"/>, whose browser context was configured to start Blazor manually with
-    /// <see cref="ConfigureBlazorStartAsync(IBrowserContext, JsonObject?, bool)"/>, and waits until it has started.
+    /// <see cref="ConfigureBlazorStartAsync(IBrowserContext, BlazorStartOptions)"/>, and waits until it has started.
     /// </summary>
     /// <param name="page">The page.</param>
     public static async Task StartBlazorAsync(this IPage page)
@@ -90,7 +91,7 @@ public static class BlazorStartExtensions
         if (!s_configuredContexts.TryGetValue(page.Context, out _))
         {
             throw new InvalidOperationException(
-                $"Call {nameof(ConfigureBlazorStartAsync)} with startManually before the page loads, to start Blazor manually.");
+                $"Call {nameof(ConfigureBlazorStartAsync)} with {nameof(BlazorStartOptions.StartManually)} before the page loads, to start Blazor manually.");
         }
 
         // The Blazor script loads after the document starts, so wait until Blazor exists.

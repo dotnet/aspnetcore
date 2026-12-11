@@ -23,48 +23,13 @@ internal class StartupHookGenerator : IIncrementalGenerator
             ctx.AddSource("HostingStartupAttribute.g.cs", HostingStartupAttributeSource);
         });
 
-        // Detect ConfigureTestServices callsites and [ServiceOverride] attributes, and emit a resolver
+        // Detect ConfigureTestServices callsites and emit a resolver
         var callsites = context.SyntaxProvider.CreateSyntaxProvider(
                 predicate: IsConfigureTestServicesCandidate,
                 transform: ExtractCallsite)
             .Where(static x => x is not null);
 
-        var attributeCallsites = context.SyntaxProvider.CreateSyntaxProvider(
-                predicate: static (node, _) => node is AttributeSyntax { ArgumentList.Arguments.Count: 2 } attribute &&
-                    GetSimpleName(attribute.Name) is "ServiceOverride" or "ServiceOverrideAttribute",
-                transform: ExtractAttributeCallsite)
-            .Where(static x => x is not null);
-
-        var collected = callsites.Collect()
-            .Combine(attributeCallsites.Collect())
-            .Select(static (pair, _) => pair.Left.AddRange(pair.Right));
-
-        context.RegisterSourceOutput(collected, EmitServiceOverrideResolver);
-    }
-
-    static string GetSimpleName(NameSyntax name) => name switch
-    {
-        QualifiedNameSyntax qualified => qualified.Right.Identifier.Text,
-        AliasQualifiedNameSyntax aliasQualified => aliasQualified.Name.Identifier.Text,
-        SimpleNameSyntax simple => simple.Identifier.Text,
-        _ => "",
-    };
-
-    // [ServiceOverride(typeof(T), "MethodName")]
-    static ServiceOverrideCallsite? ExtractAttributeCallsite(GeneratorSyntaxContext context, CancellationToken ct)
-    {
-        var attribute = (AttributeSyntax)context.Node;
-        var semanticModel = context.SemanticModel;
-        if (semanticModel.GetSymbolInfo(attribute, ct).Symbol is not IMethodSymbol constructor ||
-            constructor.ContainingType.ToDisplayString() != "Microsoft.AspNetCore.Components.Testing.ServiceOverrideAttribute" ||
-            attribute.ArgumentList!.Arguments[0].Expression is not TypeOfExpressionSyntax typeOf ||
-            semanticModel.GetTypeInfo(typeOf.Type, ct).Type is not { } overrideType ||
-            semanticModel.GetConstantValue(attribute.ArgumentList.Arguments[1].Expression, ct).Value is not string methodName)
-        {
-            return null;
-        }
-
-        return CreateCallsite(semanticModel, overrideType, methodName);
+        context.RegisterSourceOutput(callsites.Collect(), EmitServiceOverrideResolver);
     }
 
     static bool IsConfigureTestServicesCandidate(SyntaxNode node, CancellationToken ct)

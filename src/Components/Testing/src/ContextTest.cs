@@ -43,7 +43,7 @@ public abstract class ContextTest : BrowserTest
 
     /// <summary>
     /// Override to prepare each browser context that the class creates before any page loads, for example with
-    /// <see cref="BlazorStartExtensions.ConfigureBlazorStartAsync(IBrowserContext, System.Text.Json.Nodes.JsonObject?, bool)"/>.
+    /// <see cref="BlazorStartExtensions.ConfigureBlazorStartAsync(IBrowserContext, BlazorStartOptions)"/>.
     /// </summary>
     /// <param name="context">The new browser context.</param>
     protected virtual Task ConfigureContextAsync(IBrowserContext context) => Task.CompletedTask;
@@ -83,7 +83,7 @@ public abstract class ContextTest : BrowserTest
     {
         if (!blazorStart.IsEmpty)
         {
-            await context.ConfigureBlazorStartAsync(blazorStart.ToJsonObject()).ConfigureAwait(false);
+            await context.ConfigureBlazorStartAsync(blazorStart).ConfigureAwait(false);
         }
 
         await ConfigureContextAsync(context).ConfigureAwait(false);

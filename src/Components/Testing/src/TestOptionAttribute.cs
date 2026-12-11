@@ -20,9 +20,39 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// row runs with the options that it needs.
 /// </para>
 /// <para>
-/// Derive from this class to declare an option that combines others, such as a feature flag of the app.
+/// Derive from this class to declare an option of your own: one that combines others, such as a feature flag of the app,
+/// or one that is code, such as test services for the app (see
+/// <see cref="AppStartOptions.ConfigureTestServices(Action{Microsoft.Extensions.DependencyInjection.IServiceCollection})"/>).
+/// Name it after what the test gets, so tests read as what they need, and a library can ship it for its users.
 /// </para>
 /// </remarks>
+/// <example>
+/// A fake payment gateway for every test of the assembly, and a failing one for one test:
+/// <code>
+/// [assembly: FakePayments]
+///
+/// public sealed class FakePaymentsAttribute : TestOptionAttribute
+/// {
+///     public override void Apply(TestOptions options, UITestCase testCase)
+///         => options.App.ConfigureTestServices(static services => services.AddSingleton&lt;IPaymentGateway, FakePaymentGateway&gt;());
+/// }
+///
+/// public sealed class FailingPaymentsAttribute : TestOptionAttribute
+/// {
+///     public override void Apply(TestOptions options, UITestCase testCase)
+///         => options.App.ConfigureTestServices(static services => services.AddSingleton&lt;IPaymentGateway, FailingPaymentGateway&gt;());
+/// }
+///
+/// public partial class CheckoutTests : PageTest&lt;App&gt;
+/// {
+///     [TestMethod]
+///     [FailingPayments]
+///     public async Task ShowsAnErrorWhenThePaymentFails() { ... }
+/// }
+/// </code>
+/// The app applies the services of the method's attributes after those of the assembly's, so the failing gateway
+/// replaces the fake one.
+/// </example>
 [AttributeUsage(AttributeTargets.Assembly | AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true, Inherited = true)]
 public abstract class TestOptionAttribute : Attribute
 {

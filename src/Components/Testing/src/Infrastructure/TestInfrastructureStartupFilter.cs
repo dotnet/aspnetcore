@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
@@ -18,9 +19,13 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 //      reports when the app's code reaches it (see ServerLock)
 //   3. Server log endpoint: GET /_test/log → the entries that ServerLogRecorder recorded
 //   4. Garbage collection endpoint: POST /_test/gc → collects garbage and runs the finalizers (see AppInstance.CollectGarbageAsync)
+//   5. Outside Development, the hot reload settings that the framework serves only in Development, because the build
+//      output's static web assets, which TestReadinessHostingStartup serves in every environment, include the debug
+//      build's hot reload script, which requests them
 internal class TestInfrastructureStartupFilter : IStartupFilter
 {
     public const string GarbageCollectionPath = "/_test/gc";
+    public const string HotReloadSettingsPath = "/_framework/dotnet-browser-tools/hot-reload-settings.json";
     public const string LockReleasePath = "/_test/lock/release";
     public const string LockReachedPath = "/_test/lock/reached";
 
@@ -28,6 +33,7 @@ internal class TestInfrastructureStartupFilter : IStartupFilter
     {
         return app =>
         {
+            var isDevelopment = app.ApplicationServices.GetRequiredService<IWebHostEnvironment>().IsDevelopment();
             app.Use(async (context, nextMiddleware) =>
             {
                 var testSessionId = GetTestSession(context);
@@ -55,6 +61,17 @@ internal class TestInfrastructureStartupFilter : IStartupFilter
                     GC.Collect();
                     GC.WaitForPendingFinalizers();
                     context.Response.StatusCode = StatusCodes.Status204NoContent;
+                    return;
+                }
+
+                if (!isDevelopment &&
+                    context.Request.Path.Equals(HotReloadSettingsPath, StringComparison.OrdinalIgnoreCase) &&
+                    HttpMethods.IsGet(context.Request.Method))
+                {
+                    // The framework's response in Development, without dotnet watch.
+                    context.Response.ContentType = "application/json";
+                    context.Response.Headers.CacheControl = "no-store";
+                    await context.Response.WriteAsync("""{ "hotReload": false }""", context.RequestAborted).ConfigureAwait(false);
                     return;
                 }
 
