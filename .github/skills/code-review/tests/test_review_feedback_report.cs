@@ -1,10 +1,6 @@
 #!/usr/bin/env dotnet
 #:include ../scripts/review_feedback_report.cs
-#:property PublishAot=false
-#:property Nullable=enable
-#:property ImplicitUsings=enable
 #:property StartupObject=ReviewFeedback.ReviewFeedbackReportTests
-#:property NoWarn=$(NoWarn);CA2007
 
 // Offline tests for review_feedback_report.cs.
 // Run: dotnet run .github/skills/code-review/tests/test_review_feedback_report.cs
@@ -69,14 +65,12 @@ public static class ReviewFeedbackReportTests
             ["resolvedBy"] = resolvedBy is not null ? new JsonObject { ["login"] = resolvedBy } : null,
             ["comments"] = new JsonObject
             {
-                ["nodes"] = new JsonArray
-                {
+                ["nodes"] = new JsonArray(
                     new JsonObject
                     {
                         ["fullDatabaseId"] = rootId.ToString(CultureInfo.InvariantCulture),
                         ["replyTo"] = replyTo?.DeepClone(),
-                    },
-                },
+                    }),
             },
         };
     }
@@ -153,7 +147,8 @@ public static class ReviewFeedbackReportTests
         List<JsonObject> comments,
         Dictionary<long, List<JsonObject>>? reactions = null,
         string reviewBody = HostedBody,
-        GraphQlFetcher? graphql = null)
+        GraphQlFetcher? graphql = null,
+        Dictionary<long, ManualLabel>? manualLabels = null)
     {
         reactions ??= [];
         PagesFetcher pages = path =>
@@ -174,7 +169,8 @@ public static class ReviewFeedbackReportTests
             new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero),
             api: _ => Task.FromResult<JsonNode?>(new JsonObject { ["body"] = reviewBody }),
             pages: pages,
-            graphql: graphql ?? ThreadsGraphQl([]));
+            graphql: graphql ?? ThreadsGraphQl([]),
+            manualLabels: manualLabels);
 
         return findings;
     }
@@ -558,17 +554,15 @@ public static class ReviewFeedbackReportTests
                 ["mergedAt"] = "2026-11-10T18:00:00Z",
                 ["reviews"] = new JsonObject
                 {
-                    ["nodes"] = new JsonArray { new JsonObject { ["submittedAt"] = "2026-11-10T11:30:00Z" } },
+                    ["nodes"] = new JsonArray(new JsonObject { ["submittedAt"] = "2026-11-10T11:30:00Z" }),
                 },
                 ["commits"] = new JsonObject
                 {
                     ["pageInfo"] = new JsonObject { ["hasNextPage"] = false, ["endCursor"] = null },
-                    ["nodes"] = new JsonArray
-                    {
+                    ["nodes"] = new JsonArray(
                         CommitNode("rebased", "2026-11-10T10:00:00Z"),
                         CommitNode("merge", "2026-11-10T14:00:00Z", parents: 2),
-                        CommitNode("fix", "2026-11-10T15:00:00Z"),
-                    },
+                        CommitNode("fix", "2026-11-10T15:00:00Z")),
                 },
             },
             [8] = new JsonObject
@@ -579,7 +573,7 @@ public static class ReviewFeedbackReportTests
                 ["commits"] = new JsonObject
                 {
                     ["pageInfo"] = new JsonObject { ["hasNextPage"] = false, ["endCursor"] = null },
-                    ["nodes"] = new JsonArray { CommitNode("other", "2026-11-11T00:00:00Z") },
+                    ["nodes"] = new JsonArray(CommitNode("other", "2026-11-11T00:00:00Z")),
                 },
             },
         };
@@ -608,7 +602,7 @@ public static class ReviewFeedbackReportTests
                 var fileArray = new JsonArray();
                 foreach (var name in files[oid])
                 {
-                    fileArray.Add(new JsonObject { ["filename"] = name });
+                    fileArray.Add((JsonNode)new JsonObject { ["filename"] = name });
                 }
 
                 return Task.FromResult<JsonNode?>(new JsonObject { ["files"] = fileArray });
@@ -763,6 +757,225 @@ public static class ReviewFeedbackReportTests
             "Missing repeated failure mode row");
     }
 
+    private static Task TestDiscourseNoPrefixHandlingAsync()
+    {
+        AssertSequenceEqual(ReviewFeedbackReport.MatchPhrases("No, this is intentional.", ReviewFeedbackReport.Wrong), ["this is intentional"]);
+        AssertSequenceEqual(ReviewFeedbackReport.MatchPhrases("No, this is wrong.", ReviewFeedbackReport.Wrong), ["this is wrong"]);
+        AssertSequenceEqual(ReviewFeedbackReport.MatchPhrases("No, false positive.", ReviewFeedbackReport.Wrong), ["false positive"]);
+        AssertSequenceEqual(ReviewFeedbackReport.MatchPhrases("No \u2014 by design.", ReviewFeedbackReport.Wrong), ["by design"]);
+        AssertSequenceEqual(ReviewFeedbackReport.MatchPhrases("Thanks for checking. No, this is wrong.", ReviewFeedbackReport.Wrong), ["this is wrong"]);
+        AssertSequenceEqual(ReviewFeedbackReport.MatchPhrases("No, out of scope.", ReviewFeedbackReport.Defer), ["out of scope"]);
+
+        AssertSequenceEqual(ReviewFeedbackReport.MatchPhrases("No, not a false positive.", ReviewFeedbackReport.Wrong), []);
+        AssertSequenceEqual(ReviewFeedbackReport.MatchPhrases("No false positive here.", ReviewFeedbackReport.Wrong), []);
+
+        AssertSequenceEqual(ReviewFeedbackReport.MatchPhrases("No, it's already fixed.", ReviewFeedbackReport.Agree), []);
+        AssertSequenceEqual(ReviewFeedbackReport.MatchPhrases("No, fixed.", ReviewFeedbackReport.Agree), []);
+        AssertSequenceEqual(ReviewFeedbackReport.MatchPhrases("No, good catch.", ReviewFeedbackReport.Agree), []);
+        AssertSequenceEqual(ReviewFeedbackReport.MatchPhrases("No, not fixed.", ReviewFeedbackReport.Agree), []);
+        AssertSequenceEqual(ReviewFeedbackReport.MatchPhrases("Not, however, fixed.", ReviewFeedbackReport.Agree), []);
+
+        AssertSequenceEqual(ReviewFeedbackReport.MatchPhrases("No, that's wrong. Fixed the typo.", ReviewFeedbackReport.Wrong), ["that's wrong"]);
+        AssertSequenceEqual(ReviewFeedbackReport.MatchPhrases("No, that's wrong. Fixed the typo.", ReviewFeedbackReport.Agree), ["fixed"]);
+        return Task.CompletedTask;
+    }
+
+    private static async Task TestAgentOnlyDeclinesAndDefersEnterNeedsLabelsAsync()
+    {
+        const string footer = "\n\n🤖 Posted by Perf 2 (AI Agent)";
+        List<JsonObject> comments =
+        [
+            Comment(1, Ccr(), "a"),
+            Comment(10, Human(), "This is a false positive." + footer, replyTo: 1),
+            Comment(2, Ccr(), "b"),
+            Comment(20, Human(), "Out of scope for this PR." + footer, replyTo: 2),
+            Comment(3, Ccr(), "c"),
+            Comment(30, Human(), "Good catch, fixed." + footer, replyTo: 3),
+        ];
+
+        var findings = await RunCollectAsync(comments);
+        AssertSequenceEqual(ReviewFeedbackReport.NeedsLabels(findings).Select(f => f.Id), [1L, 2L]);
+
+        var tempDir = Directory.CreateTempSubdirectory("review-feedback-agent-queue-");
+        try
+        {
+            var exitCode = await ReviewFeedbackReport.RunAsync(
+                ["--repo", "o/r", "--since", "2026-11-01T00:00:00Z", "--until", "2026-12-01T00:00:00Z", "--output-dir", tempDir.FullName],
+                api: _ => Task.FromResult<JsonNode?>(new JsonObject { ["body"] = HostedBody }),
+                pages: path => Task.FromResult(path.Contains("/pulls/comments", StringComparison.Ordinal) ? comments : []),
+                graphql: ThreadsGraphQl([]));
+
+            AssertEqual(exitCode, 0);
+            var csvText = File.ReadAllText(Path.Combine(tempDir.FullName, "needs-labels.csv"));
+            AssertTrue(csvText.Contains("agent_disposition,matched_agent_replies", StringComparison.Ordinal), "Missing new needs-labels.csv columns");
+            AssertTrue(csvText.Contains(",wrong,https://github.com/o/r/pull/7#discussion_r10", StringComparison.Ordinal), "Missing agent-declined row evidence");
+            AssertTrue(csvText.Contains(",deferred,https://github.com/o/r/pull/7#discussion_r20", StringComparison.Ordinal), "Missing agent-deferred row evidence");
+            AssertTrue(!csvText.Contains("#discussion_r3,", StringComparison.Ordinal), "Agent-accepted finding should not enter needs-labels.csv");
+        }
+        finally
+        {
+            tempDir.Delete(recursive: true);
+        }
+    }
+
+    private static async Task TestHandLabelOverrideToNoSignalEnrichesFollowUpAsync()
+    {
+        List<JsonObject> comments =
+        [
+            Comment(1, Actions(), "**P1 — Crash**", review: 10, up: 1, pr: 42, path: "src/a.cs"),
+            Comment(2, Actions(), "**P1 — Leak**", review: 10, pr: 42, path: "src/b.cs"),
+            Comment(20, Human(), "Fixed.", replyTo: 2, pr: 42, path: "src/b.cs"),
+        ];
+
+        var reactions = new Dictionary<long, List<JsonObject>>
+        {
+            [1] = [new JsonObject { ["content"] = "+1", ["user"] = Human() }],
+        };
+
+        var graphql = ThreadsGraphQl(
+            new Dictionary<int, List<object>>
+            {
+                [42] = [new List<JsonObject> { ThreadNode(1), ThreadNode(2) }],
+            },
+            author: "author",
+            histories: new Dictionary<int, JsonObject>
+            {
+                [42] = new JsonObject
+                {
+                    ["state"] = "MERGED",
+                    ["mergedAt"] = "2026-11-11T00:00:00Z",
+                },
+            });
+
+        var manualLabels = new Dictionary<long, ManualLabel>
+        {
+            [1] = new ManualLabel("no_signal", "accidental thumbs-up"),
+            [2] = new ManualLabel("no_signal", "reply was unclear"),
+        };
+
+        var findings = await RunCollectAsync(comments, reactions: reactions, graphql: graphql, manualLabels: manualLabels);
+        var byId = findings.ToDictionary(f => f.Id);
+
+        AssertEqual(byId[1].Label, "no_signal");
+        AssertEqual(byId[1].LabelSource, "manual");
+        AssertEqual(ReviewFeedbackReport.LabelRole(byId[1]), null);
+        AssertTrue(byId[1].FollowUp is not null, "Overridden reaction-only finding must have FollowUp");
+        AssertEqual(byId[1].FollowUp!.PrState, "merged");
+        AssertEqual(ReviewFeedbackReport.NoSignalBucket(byId[1]), "silent");
+        AssertEqual(ReviewFeedbackReport.WorthInvestigating(byId[1]), "merged_unaddressed");
+        AssertTrue(ReviewFeedbackReport.NeedsFollowUp(byId[1]), "High-severity merged finding overridden to no_signal should need follow-up");
+
+        AssertEqual(byId[2].Label, "no_signal");
+        AssertEqual(ReviewFeedbackReport.NoSignalBucket(byId[2]), "human_reply_overridden");
+        AssertEqual(ReviewFeedbackReport.WorthInvestigating(byId[2]), null);
+        AssertTrue(!ReviewFeedbackReport.NeedsFollowUp(byId[2]), "Matched human reply overridden to no_signal must not need follow-up");
+    }
+
+    private static async Task TestInputOutputPathCollisionIsRejectedWithoutWritingAsync()
+    {
+        var tempDir = Directory.CreateTempSubdirectory("review-feedback-collision-");
+        try
+        {
+            var labelsFile = Path.Combine(tempDir.FullName, "needs-labels.csv");
+            const string originalLabels = "comment_id,label,note\n1,wrong,saved decision\n";
+            File.WriteAllText(labelsFile, originalLabels, Encoding.UTF8);
+
+            var tagsFile = Path.Combine(tempDir.FullName, "needs-failure-tags.csv");
+            const string originalTags = "comment_id,failure_mode,claim_type,owner,note\n1,mode,behavior,repo_guidance,saved tag\n";
+            File.WriteAllText(tagsFile, originalTags, Encoding.UTF8);
+
+            var apiCalled = false;
+            PagesFetcher failIfCalled = _ =>
+            {
+                apiCalled = true;
+                throw new InvalidOperationException("API should not be called on path collision");
+            };
+
+            var labelsExit = await ReviewFeedbackReport.RunAsync(
+                ["--since", "2026-11-01T00:00:00Z", "--output-dir", tempDir.FullName, "--labels", labelsFile],
+                pages: failIfCalled);
+            AssertEqual(labelsExit, 2, "Colliding --labels should return exit code 2");
+            AssertTrue(!apiCalled, "Colliding --labels must fail before calling API");
+            AssertEqual(File.ReadAllText(labelsFile), originalLabels, "Colliding --labels file must remain untouched");
+
+            var tagsExit = await ReviewFeedbackReport.RunAsync(
+                ["--since", "2026-11-01T00:00:00Z", "--output-dir", tempDir.FullName, "--failure-tags", tagsFile],
+                pages: failIfCalled);
+            AssertEqual(tagsExit, 2, "Colliding --failure-tags should return exit code 2");
+            AssertTrue(!apiCalled, "Colliding --failure-tags must fail before calling API");
+            AssertEqual(File.ReadAllText(tagsFile), originalTags, "Colliding --failure-tags file must remain untouched");
+
+            var findingsCollision = Path.Combine(tempDir.FullName, "findings.json");
+            AssertThrows<ArgumentException>(
+                () => ReviewFeedbackReport.ValidateInputOutputPaths(tempDir.FullName, findingsCollision, null),
+                "Colliding with findings.json should throw");
+        }
+        finally
+        {
+            tempDir.Delete(recursive: true);
+        }
+    }
+
+    private static async Task TestSourceGeneratedJsonAndGraphQlPayloadAsync()
+    {
+        var parented = new JsonObject { ["child"] = new JsonObject { ["k"] = "v" } };
+        var payload = ReviewFeedbackReport.BuildGraphQlPayload(
+            "query($n: Int!) { node(id: $n) { id } }",
+            new Dictionary<string, object?>
+            {
+                ["owner"] = "dotnet",
+                ["number"] = 42,
+                ["big"] = 99L,
+                ["flag"] = true,
+                ["cursor"] = null,
+                ["nested"] = parented["child"],
+            });
+
+        var parsed = JsonNode.Parse(payload)!.AsObject();
+        AssertEqual(parsed["query"]!.GetValue<string>(), "query($n: Int!) { node(id: $n) { id } }");
+        var vars = parsed["variables"]!.AsObject();
+        AssertEqual(vars["owner"]!.GetValue<string>(), "dotnet");
+        AssertEqual(vars["number"]!.GetValue<int>(), 42);
+        AssertEqual(vars["big"]!.GetValue<long>(), 99L);
+        AssertEqual(vars["flag"]!.GetValue<bool>(), true);
+        AssertEqual(vars["cursor"], null);
+        AssertEqual(vars["nested"]!["k"]!.GetValue<string>(), "v");
+
+        AssertThrows<NotSupportedException>(
+            () => ReviewFeedbackReport.BuildGraphQlPayload("q", new Dictionary<string, object?> { ["bad"] = new object() }),
+            "Unsupported GraphQL variable type should throw");
+
+        List<JsonObject> comments =
+        [
+            Comment(1, Actions(), "**P2 — Check**", review: 10, pr: 50, path: "src/x.cs"),
+        ];
+        var tempDir = Directory.CreateTempSubdirectory("review-feedback-json-");
+        try
+        {
+            var exitCode = await ReviewFeedbackReport.RunAsync(
+                ["--repo", "o/r", "--since", "2026-11-01T00:00:00Z", "--until", "2026-12-01T00:00:00Z", "--output-dir", tempDir.FullName],
+                api: _ => Task.FromResult<JsonNode?>(new JsonObject { ["body"] = HostedBody }),
+                pages: path => Task.FromResult(path.Contains("/pulls/comments", StringComparison.Ordinal) ? comments : []),
+                graphql: (_, _) => Task.FromException<JsonObject>(new InvalidOperationException("boom")));
+
+            AssertEqual(exitCode, 0);
+            var findingsDoc = JsonNode.Parse(File.ReadAllText(Path.Combine(tempDir.FullName, "findings.json")))!.AsObject();
+            AssertTrue(findingsDoc["meta"] is JsonObject, "findings.json must have lowercase 'meta'");
+            AssertTrue(findingsDoc["findings"] is JsonArray, "findings.json must have lowercase 'findings'");
+            var followUp = findingsDoc["findings"]![0]!["follow_up"]!.AsObject();
+            AssertEqual(followUp.Count, 1);
+            AssertTrue(followUp["error"]!.GetValue<string>().Contains("boom", StringComparison.Ordinal), "Expected follow_up error");
+
+            var summaryDoc = JsonNode.Parse(File.ReadAllText(Path.Combine(tempDir.FullName, "summary.json")))!.AsObject();
+            AssertTrue(summaryDoc["meta"] is JsonObject, "summary.json must have lowercase 'meta'");
+            AssertTrue(summaryDoc["summary"] is JsonObject, "summary.json must have lowercase 'summary'");
+        }
+        finally
+        {
+            tempDir.Delete(recursive: true);
+        }
+    }
+
     public static async Task<int> Main()
     {
         (string Name, Func<Task> Run)[] tests =
@@ -782,6 +995,11 @@ public static class ReviewFeedbackReportTests
             (nameof(TestFollowUpMarksFindingsWorthInvestigatingAsync), TestFollowUpMarksFindingsWorthInvestigatingAsync),
             (nameof(TestAreaAndFileKindAsync), TestAreaAndFileKindAsync),
             (nameof(TestRepeatedFailureTaggingAndDistinctPrsAsync), TestRepeatedFailureTaggingAndDistinctPrsAsync),
+            (nameof(TestDiscourseNoPrefixHandlingAsync), TestDiscourseNoPrefixHandlingAsync),
+            (nameof(TestAgentOnlyDeclinesAndDefersEnterNeedsLabelsAsync), TestAgentOnlyDeclinesAndDefersEnterNeedsLabelsAsync),
+            (nameof(TestHandLabelOverrideToNoSignalEnrichesFollowUpAsync), TestHandLabelOverrideToNoSignalEnrichesFollowUpAsync),
+            (nameof(TestInputOutputPathCollisionIsRejectedWithoutWritingAsync), TestInputOutputPathCollisionIsRejectedWithoutWritingAsync),
+            (nameof(TestSourceGeneratedJsonAndGraphQlPayloadAsync), TestSourceGeneratedJsonAndGraphQlPayloadAsync),
         ];
 
         var passed = 0;
