@@ -19,6 +19,7 @@ internal sealed class DynamicHPackEncoder
     private readonly byte _hashMask;
     private uint _headerTableSize;
     private uint _maxHeaderTableSize;
+    private uint _minPendingMaxHeaderTableSize;
     private bool _pendingTableSizeUpdate;
     private EncoderHeaderEntry? _removed;
 
@@ -41,6 +42,12 @@ internal sealed class DynamicHPackEncoder
     {
         if (_maxHeaderTableSize != maxHeaderTableSize)
         {
+            // https://www.rfc-editor.org/rfc/rfc7541#section-4.2
+            // If the maximum size changes more than once before the next HEADERS frame, the smallest
+            // maximum size in that interval must be signaled before the final one.
+            _minPendingMaxHeaderTableSize = _pendingTableSizeUpdate
+                ? Math.Min(_minPendingMaxHeaderTableSize, maxHeaderTableSize)
+                : maxHeaderTableSize;
             _maxHeaderTableSize = maxHeaderTableSize;
 
             // Dynamic table size update will be written next HEADERS frame
@@ -56,7 +63,15 @@ internal sealed class DynamicHPackEncoder
         // Check if there is a table size update that should be encoded
         if (_pendingTableSizeUpdate)
         {
-            bool success = HPackEncoder.EncodeDynamicTableSizeUpdate((int)_maxHeaderTableSize, buffer, out length);
+            length = 0;
+            if (_minPendingMaxHeaderTableSize < _maxHeaderTableSize
+                && !HPackEncoder.EncodeDynamicTableSizeUpdate((int)_minPendingMaxHeaderTableSize, buffer, out length))
+            {
+                return false;
+            }
+
+            bool success = HPackEncoder.EncodeDynamicTableSizeUpdate((int)_maxHeaderTableSize, buffer.Slice(length), out var finalLength);
+            length += finalLength;
             _pendingTableSizeUpdate = false;
             return success;
         }

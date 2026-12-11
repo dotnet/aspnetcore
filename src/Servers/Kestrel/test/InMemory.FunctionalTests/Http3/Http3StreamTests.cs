@@ -171,8 +171,9 @@ public class Http3StreamTests : Http3TestBase
     [Fact]
     public async Task ConnectMethod_Accepted()
     {
-        // :path and :scheme are not allowed, :authority is optional
-        var headers = new[] { new KeyValuePair<string, string>(InternalHeaderNames.Method, "CONNECT") };
+        // :path and :scheme are not allowed, :authority is required
+        var headers = new[] { new KeyValuePair<string, string>(InternalHeaderNames.Method, "CONNECT"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80") };
 
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_echoMethod, headers, endStream: true);
 
@@ -189,6 +190,7 @@ public class Http3StreamTests : Http3TestBase
     {
         var headers = new[] { new KeyValuePair<string, string>(InternalHeaderNames.Method, "OPTIONS"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "*")};
 
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_echoPath, headers, endStream: true);
@@ -208,6 +210,7 @@ public class Http3StreamTests : Http3TestBase
     {
         var headers = new[] { new KeyValuePair<string, string>(InternalHeaderNames.Method, "OPTIONS"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/")};
 
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_echoPath, headers, endStream: true);
@@ -228,6 +231,7 @@ public class Http3StreamTests : Http3TestBase
         // :path and :scheme are not allowed, :authority is optional
         var headers = new[] { new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/a/path?a&que%35ry")};
 
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(context =>
@@ -252,16 +256,12 @@ public class Http3StreamTests : Http3TestBase
     [Theory]
     [InlineData("/a/path?q=a b")]
     [InlineData("/a/path?q=a\tb")]
-    [InlineData("/a/path?q=a\u0001b")]
-    [InlineData("/a/path?q=a\u001Fb")]
-    [InlineData("/a/path?q=a\u007Fb")]
-    [InlineData("/a/path? ")]
-    [InlineData("/a/path?\t")]
     [InlineData("/a/path? q=a")]
     public async Task QueryWithInvalidCharacter_Reset(string path)
     {
         var headers = new[] { new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, path)};
 
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_noopApplication, headers, endStream: true);
@@ -270,6 +270,24 @@ public class Http3StreamTests : Http3TestBase
             Http3ErrorCode.ProtocolError,
             AssertExpectedErrorMessages,
             CoreStrings.FormatHttp3StreamErrorPathInvalid(path));
+    }
+
+    // https://www.rfc-editor.org/rfc/rfc9114#section-10.3
+    [Theory]
+    [InlineData("/a/path?q=a\u0001b")]
+    [InlineData("/a/path?q=a\u001Fb")]
+    [InlineData("/a/path?q=a\u007Fb")]
+    [InlineData("/a/path? ")]
+    [InlineData("/a/path?\t")]
+    [InlineData("/a/path ")]
+    public Task PathWithInvalidFieldValue_StreamError(string path)
+    {
+        var headers = new[] { new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, path)};
+
+        return HEADERS_Received_InvalidHeaderFields_StreamError(headers, CoreStrings.BadRequest_MalformedRequestInvalidHeaders);
     }
 
     // https://www.rfc-editor.org/rfc/rfc3986#section-3.4
@@ -285,6 +303,7 @@ public class Http3StreamTests : Http3TestBase
 
         var headers = new[] { new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, path)};
 
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(context =>
@@ -320,6 +339,7 @@ public class Http3StreamTests : Http3TestBase
         // :path and :scheme are not allowed, :authority is optional
         var headers = new[] { new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, input)};
 
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(context =>
@@ -345,6 +365,7 @@ public class Http3StreamTests : Http3TestBase
 
         var headers = new[] { new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/a#b?q=v")};
 
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(context =>
@@ -373,6 +394,7 @@ public class Http3StreamTests : Http3TestBase
     {
         var headers = new[] { new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, path)};
 
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_noopApplication, headers, endStream: true);
@@ -393,23 +415,13 @@ public class Http3StreamTests : Http3TestBase
     [InlineData("/a%2F\u00E9\u0080\u0080")]
     public async Task NonAsciiPath_Reset(string path)
     {
-        var pathBytes = Encoding.UTF8.GetBytes(path);
-        var qpackBlock = new byte[6 + pathBytes.Length];
-        qpackBlock[0] = 0x00; // Required Insert Count = 0
-        qpackBlock[1] = 0x00; // Delta Base = 0
-        qpackBlock[2] = 0xD1; // Indexed: :method GET (QPACK static index 17)
-        qpackBlock[3] = 0xD6; // Indexed: :scheme http (QPACK static index 22)
-        qpackBlock[4] = 0x51; // Literal with static name ref, index 1 (:path)
-        qpackBlock[5] = (byte)pathBytes.Length; // Value length, no Huffman
-        pathBytes.CopyTo(qpackBlock.AsSpan(6));
-
         await Http3Api.InitializeConnectionAsync(_noopApplication);
         Http3Api.OutboundControlStream = await Http3Api.CreateControlStream();
 
         var requestStream = await Http3Api.CreateRequestStream(
             headers: (IEnumerable<KeyValuePair<string, string>>)null, endStream: false);
 
-        await requestStream.SendFrameAsync(Http3FrameType.Headers, qpackBlock, endStream: true);
+        await requestStream.SendFrameAsync(Http3FrameType.Headers, CreateGetRequestQPackBlock(Encoding.UTF8.GetBytes(path)), endStream: true);
 
         await requestStream.WaitForStreamErrorAsync(
             Http3ErrorCode.ProtocolError,
@@ -417,13 +429,51 @@ public class Http3StreamTests : Http3TestBase
             CoreStrings.FormatHttp3StreamErrorPathInvalid(path));
     }
 
+    // https://www.rfc-editor.org/rfc/rfc9114#section-10.3
+    [Fact]
+    public async Task PathWithInvalidFieldValueAndStaticNameReference_StreamError()
+    {
+        await Http3Api.InitializeConnectionAsync(_noopApplication);
+        Http3Api.OutboundControlStream = await Http3Api.CreateControlStream();
+
+        var requestStream = await Http3Api.CreateRequestStream(
+            headers: (IEnumerable<KeyValuePair<string, string>>)null, endStream: false);
+
+        await requestStream.SendFrameAsync(Http3FrameType.Headers, CreateGetRequestQPackBlock("/a\u0001b"u8.ToArray()), endStream: true);
+
+        await requestStream.WaitForStreamErrorAsync(
+            Http3ErrorCode.MessageError,
+            AssertExpectedErrorMessages,
+            CoreStrings.BadRequest_MalformedRequestInvalidHeaders);
+    }
+
+    // The test client encodes fields as literals without name references, so this encodes :path with a static table name reference.
+    private static byte[] CreateGetRequestQPackBlock(byte[] pathBytes)
+    {
+        var authorityBytes = Encoding.ASCII.GetBytes("localhost:80");
+        var qpackBlock = new byte[8 + authorityBytes.Length + pathBytes.Length];
+        qpackBlock[0] = 0x00; // Required Insert Count = 0
+        qpackBlock[1] = 0x00; // Delta Base = 0
+        qpackBlock[2] = 0xD1; // Indexed: :method GET (QPACK static index 17)
+        qpackBlock[3] = 0xD6; // Indexed: :scheme http (QPACK static index 22)
+        qpackBlock[4] = 0x50; // Literal with static name ref, index 0 (:authority)
+        qpackBlock[5] = (byte)authorityBytes.Length; // Value length, no Huffman
+        authorityBytes.CopyTo(qpackBlock.AsSpan(6));
+        var pathOffset = 6 + authorityBytes.Length;
+        qpackBlock[pathOffset] = 0x51; // Literal with static name ref, index 1 (:path)
+        qpackBlock[pathOffset + 1] = (byte)pathBytes.Length; // Value length, no Huffman
+        pathBytes.CopyTo(qpackBlock.AsSpan(pathOffset + 2));
+        return qpackBlock;
+    }
+
     [Theory]
     [InlineData(":path", "/")]
     [InlineData(":scheme", "http")]
     public async Task ConnectMethod_WithSchemeOrPath_Reset(string headerName, string value)
     {
-        // :path and :scheme are not allowed, :authority is optional
+        // :path and :scheme are not allowed, :authority is required
         var headers = new[] { new KeyValuePair<string, string>(InternalHeaderNames.Method, "CONNECT"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>(headerName, value) };
 
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_noopApplication, headers, endStream: true);
@@ -434,6 +484,47 @@ public class Http3StreamTests : Http3TestBase
             CoreStrings.Http3ErrorConnectMustNotSendSchemeOrPath);
     }
 
+    // https://www.rfc-editor.org/rfc/rfc9114#section-4.4
+    [Theory]
+    [InlineData(null)]
+    [InlineData("localhost:80")]
+    public async Task ConnectMethod_MissingAuthority_Reset(string host)
+    {
+        var headers = new List<KeyValuePair<string, string>> { new KeyValuePair<string, string>(InternalHeaderNames.Method, "CONNECT") };
+        if (host is not null)
+        {
+            headers.Add(new KeyValuePair<string, string>("Host", host));
+        }
+
+        var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_noopApplication, headers, endStream: true);
+
+        await requestStream.WaitForStreamErrorAsync(
+            Http3ErrorCode.MessageError,
+            AssertExpectedErrorMessages,
+            CoreStrings.HttpErrorMissingMandatoryPseudoHeaderFields);
+    }
+
+    // A CONNECT request with :protocol follows the :authority rules of other requests.
+    // https://www.rfc-editor.org/rfc/rfc8441#section-4
+    [Fact]
+    public async Task ExtendedConnectMethod_MissingAuthorityAndHost_Reset()
+    {
+        var headers = new[]
+        {
+            new KeyValuePair<string, string>(InternalHeaderNames.Method, "CONNECT"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Protocol, "websocket"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
+        };
+
+        var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_noopApplication, headers, endStream: true);
+
+        await requestStream.WaitForStreamErrorAsync(
+            Http3ErrorCode.MessageError,
+            AssertExpectedErrorMessages,
+            CoreStrings.Http3MissingAuthorityOrHost);
+    }
+
     [Theory]
     [InlineData("https")]
     [InlineData("ftp")]
@@ -441,6 +532,7 @@ public class Http3StreamTests : Http3TestBase
     {
         var headers = new[] { new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, scheme) }; // Not the expected "http"
 
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_noopApplication, headers, endStream: true);
@@ -460,6 +552,7 @@ public class Http3StreamTests : Http3TestBase
 
         var headers = new[] { new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, scheme) }; // Not the expected "http"
 
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(context =>
@@ -495,44 +588,85 @@ public class Http3StreamTests : Http3TestBase
             CoreStrings.FormatHttp3StreamErrorSchemeMismatch(scheme, "http"));
     }
 
-    [Fact]
-    public async Task MissingAuthority_200Status()
+    // https://www.rfc-editor.org/rfc/rfc9114#section-4.3.1
+    [Theory]
+    [InlineData("http")]
+    [InlineData("https")]
+    [InlineData("HTTP")]
+    public async Task MissingAuthorityAndHost_Reset(string scheme)
     {
         var headers = new[]
         {
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
-            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, scheme),
         };
 
-        var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_noopApplication, headers, endStream: true);
+        var appInvoked = false;
+        var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(context =>
+        {
+            appInvoked = true;
+            return Task.CompletedTask;
+        }, headers, endStream: true);
 
-        var responseHeaders = await requestStream.ExpectHeadersAsync();
+        await requestStream.WaitForStreamErrorAsync(
+            Http3ErrorCode.MessageError,
+            AssertExpectedErrorMessages,
+            CoreStrings.Http3MissingAuthorityOrHost);
 
-        Assert.Equal(3, responseHeaders.Count);
-        Assert.Contains("date", responseHeaders.Keys, StringComparer.OrdinalIgnoreCase);
-        Assert.Equal("200", responseHeaders[InternalHeaderNames.Status]);
-        Assert.Equal("0", responseHeaders["content-length"]);
+        await requestStream.OnStreamCompletedTask.DefaultTimeout();
+        Assert.False(appInvoked);
     }
 
     [Fact]
-    public async Task EmptyAuthority_200Status()
+    public async Task MissingAuthorityAndHost_AlternateScheme_200Status()
     {
+        _serviceContext.ServerOptions.AllowAlternateSchemes = true;
+
         var headers = new[]
         {
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
-            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
-            new KeyValuePair<string, string>(InternalHeaderNames.Authority, ""),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "custom"),
         };
+
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_noopApplication, headers, endStream: true);
 
         var responseHeaders = await requestStream.ExpectHeadersAsync();
 
-        Assert.Equal(3, responseHeaders.Count);
-        Assert.Contains("date", responseHeaders.Keys, StringComparer.OrdinalIgnoreCase);
         Assert.Equal("200", responseHeaders[InternalHeaderNames.Status]);
-        Assert.Equal("0", responseHeaders["content-length"]);
+    }
+
+    // https://www.rfc-editor.org/rfc/rfc9114#section-4.3.1
+    [Theory]
+    [InlineData("", null)]
+    [InlineData(null, "")]
+    [InlineData("", "")]
+    [InlineData("", "abc")]
+    [InlineData("abc", "")]
+    public async Task EmptyAuthorityOrHost_Reset(string authority, string host)
+    {
+        var headers = new List<KeyValuePair<string, string>>
+        {
+            new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+        };
+        if (authority is not null)
+        {
+            headers.Add(new KeyValuePair<string, string>(InternalHeaderNames.Authority, authority));
+        }
+        if (host is not null)
+        {
+            headers.Add(new KeyValuePair<string, string>("Host", host));
+        }
+
+        var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_noopApplication, headers, endStream: true);
+
+        await requestStream.WaitForStreamErrorAsync(
+            Http3ErrorCode.MessageError,
+            AssertExpectedErrorMessages,
+            CoreStrings.FormatBadRequest_InvalidHostHeader_Detail(""));
     }
 
     [Fact]
@@ -558,15 +692,14 @@ public class Http3StreamTests : Http3TestBase
     }
 
     [Fact]
-    public async Task EmptyAuthorityIgnoredOverHost_200Status()
+    public async Task MissingHostFallsBackToAuthority_200Status()
     {
         var headers = new[]
         {
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
-            new KeyValuePair<string, string>(InternalHeaderNames.Authority, ""),
-            new KeyValuePair<string, string>("Host", "abc"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "abc"),
         };
 
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_echoHost, headers, endStream: true);
@@ -581,14 +714,14 @@ public class Http3StreamTests : Http3TestBase
     }
 
     [Fact]
-    public async Task AuthorityOverridesHost_200Status()
+    public async Task HostMatchesAuthority_200Status()
     {
         var headers = new[]
         {
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
-            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "def"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "abc"),
             new KeyValuePair<string, string>("Host", "abc"),
         };
 
@@ -600,30 +733,52 @@ public class Http3StreamTests : Http3TestBase
         Assert.Contains("date", responseHeaders.Keys, StringComparer.OrdinalIgnoreCase);
         Assert.Equal("200", responseHeaders[InternalHeaderNames.Status]);
         Assert.Equal("0", responseHeaders[HeaderNames.ContentLength]);
-        Assert.Equal("def", responseHeaders[HeaderNames.Host]);
+        Assert.Equal("abc", responseHeaders[HeaderNames.Host]);
     }
 
-    [Fact]
-    public async Task AuthorityOverridesInvalidHost_200Status()
+    [Theory]
+    [InlineData("def", "abc")]
+    [InlineData("abc", "a=bc")]
+    [InlineData("abc", "ABC")]
+    [InlineData("abc:80", "abc")]
+    public async Task HostDoesNotMatchAuthority_Reset(string authority, string host)
     {
         var headers = new[]
         {
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
-            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "def"),
-            new KeyValuePair<string, string>("Host", "a=bc"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, authority),
+            new KeyValuePair<string, string>("Host", host),
         };
 
-        var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_echoHost, headers, endStream: true);
+        var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_noopApplication, headers, endStream: true);
 
-        var responseHeaders = await requestStream.ExpectHeadersAsync();
+        await requestStream.WaitForStreamErrorAsync(
+            Http3ErrorCode.MessageError,
+            AssertExpectedErrorMessages,
+            CoreStrings.FormatBadRequest_InvalidHostHeader_Detail(host));
+    }
 
-        Assert.Equal(4, responseHeaders.Count);
-        Assert.Contains("date", responseHeaders.Keys, StringComparer.OrdinalIgnoreCase);
-        Assert.Equal("200", responseHeaders[InternalHeaderNames.Status]);
-        Assert.Equal("0", responseHeaders[HeaderNames.ContentLength]);
-        Assert.Equal("def", responseHeaders[HeaderNames.Host]);
+    [Fact]
+    public async Task AuthorityWithTwoHosts_Reset()
+    {
+        var headers = new[]
+        {
+            new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "abc"),
+            new KeyValuePair<string, string>("Host", "abc"),
+            new KeyValuePair<string, string>("Host", "abc"),
+        };
+
+        var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_noopApplication, headers, endStream: true);
+
+        await requestStream.WaitForStreamErrorAsync(
+            Http3ErrorCode.MessageError,
+            AssertExpectedErrorMessages,
+            CoreStrings.FormatBadRequest_InvalidHostHeader_Detail("abc,abc"));
     }
 
     [Fact]
@@ -640,7 +795,7 @@ public class Http3StreamTests : Http3TestBase
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_noopApplication, headers, endStream: true);
 
         await requestStream.WaitForStreamErrorAsync(
-            Http3ErrorCode.ProtocolError,
+            Http3ErrorCode.MessageError,
             AssertExpectedErrorMessages,
             CoreStrings.FormatBadRequest_InvalidHostHeader_Detail("local=host:80"));
     }
@@ -660,29 +815,31 @@ public class Http3StreamTests : Http3TestBase
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_noopApplication, headers, endStream: true);
 
         await requestStream.WaitForStreamErrorAsync(
-            Http3ErrorCode.ProtocolError,
+            Http3ErrorCode.MessageError,
             AssertExpectedErrorMessages,
             CoreStrings.FormatBadRequest_InvalidHostHeader_Detail("d=ef"));
     }
 
-    [Fact]
-    public async Task TwoHosts_StreamReset()
+    [Theory]
+    [InlineData("host1", "host2", "host1,host2")]
+    [InlineData("host1", "", "host1")]
+    public async Task TwoHosts_StreamReset(string host1, string host2, string expectedHost)
     {
         var headers = new[]
         {
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
-            new KeyValuePair<string, string>("Host", "host1"),
-            new KeyValuePair<string, string>("Host", "host2"),
+            new KeyValuePair<string, string>("Host", host1),
+            new KeyValuePair<string, string>("Host", host2),
         };
 
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_noopApplication, headers, endStream: true);
 
         await requestStream.WaitForStreamErrorAsync(
-            Http3ErrorCode.ProtocolError,
+            Http3ErrorCode.MessageError,
             AssertExpectedErrorMessages,
-            CoreStrings.FormatBadRequest_InvalidHostHeader_Detail("host1,host2"));
+            CoreStrings.FormatBadRequest_InvalidHostHeader_Detail(expectedHost));
     }
 
     [Fact]
@@ -714,6 +871,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "POST"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>(HeaderNames.ContentLength, "12"),
         };
 
@@ -743,6 +901,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "POST"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>(HeaderNames.ContentLength, "12"),
         };
 
@@ -779,6 +938,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "POST"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>(HeaderNames.ContentLength, "12"),
         };
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
@@ -847,6 +1007,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "POST"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>(HeaderNames.ContentLength, "12"),
         };
 
@@ -877,6 +1038,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "POST"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
 
         var data = new byte[] { 1, 2, 3, 4, 5, 6 };
@@ -1294,6 +1456,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
 
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
@@ -1341,6 +1504,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
         {
@@ -1393,6 +1557,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
         {
@@ -1441,6 +1606,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
         {
@@ -1494,6 +1660,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
         {
@@ -1543,6 +1710,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
         {
@@ -1595,6 +1763,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
         {
@@ -1636,6 +1805,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
         {
@@ -1696,6 +1866,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
         {
@@ -1751,6 +1922,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
         {
@@ -1808,6 +1980,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
 
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
@@ -1866,6 +2039,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
         {
@@ -1925,6 +2099,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "POST"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
         {
@@ -1989,6 +2164,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
         {
@@ -2052,6 +2228,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "POST"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
         {
@@ -2137,6 +2314,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         var trailers = new[]
         {
@@ -2170,6 +2348,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
 
         var trailerWithNewlines = new[]
@@ -2193,6 +2372,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         var trailers = new[]
         {
@@ -2237,6 +2417,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         var trailers = new[]
         {
@@ -2312,6 +2493,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
 
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_echoApplication, headers);
@@ -2402,7 +2584,8 @@ public class Http3StreamTests : Http3TestBase
         {
             var data = new TheoryData<IEnumerable<KeyValuePair<string, string>>>();
             var methodHeader = new KeyValuePair<string, string>(InternalHeaderNames.Method, "CONNECT");
-            var headers = new[] { methodHeader };
+            var authorityHeader = new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80");
+            var headers = new[] { methodHeader, authorityHeader };
             data.Add(headers);
 
             return data;
@@ -2509,6 +2692,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>("a", _4kHeaderValue),
             new KeyValuePair<string, string>("b", _4kHeaderValue),
             new KeyValuePair<string, string>("c", _4kHeaderValue),
@@ -2586,6 +2770,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         });
         for (var i = 0; i < 100; i++)
         {
@@ -2623,29 +2808,44 @@ public class Http3StreamTests : Http3TestBase
         return HEADERS_Received_InvalidHeaderFields_StreamError(headers, CoreStrings.BadRequest_TooManyHeaders);
     }
 
-    [Fact]
-    public Task HEADERS_Received_InvalidCharactersInHeaderValue_ConnectionError()
+    [Theory]
+    [InlineData("Custom", "val\0ue")]
+    [InlineData("custom", " value")]
+    [InlineData("custom", "value ")]
+    [InlineData("custom", "\tvalue")]
+    [InlineData("custom", "value\t")]
+    [InlineData("custom", " ")]
+    [InlineData("custom", "val\u0001ue")]
+    [InlineData("custom", "val\u007fue")]
+    public Task HEADERS_Received_InvalidCharactersInHeaderValue_ConnectionError(string headerName, string headerValue)
     {
         var headers = new[]
         {
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
-            new KeyValuePair<string, string>("Custom", "val\0ue"),
+            new KeyValuePair<string, string>(headerName, headerValue),
         };
 
         return HEADERS_Received_InvalidHeaderFields_StreamError(headers, CoreStrings.BadRequest_MalformedRequestInvalidHeaders);
     }
 
-    [Fact]
-    public Task HEADERS_Received_InvalidCharactersInHeaderName_ConnectionError()
+    [Theory]
+    [InlineData("Cus\0tom")]
+    [InlineData("cus tom")]
+    [InlineData("cus\ttom")]
+    [InlineData("cus\u0001tom")]
+    [InlineData("cus\u007ftom")]
+    [InlineData("cus:tom")]
+    [InlineData("cus\"tom")]
+    public Task HEADERS_Received_InvalidCharactersInHeaderName_ConnectionError(string headerName)
     {
         var headers = new[]
         {
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
-            new KeyValuePair<string, string>("Cus\0tom", "value"),
+            new KeyValuePair<string, string>(headerName, "value"),
         };
 
         return HEADERS_Received_InvalidHeaderFields_StreamError(headers, CoreStrings.BadRequest_InvalidCharactersInHeaderName);
@@ -2679,6 +2879,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>("te", "trailers")
         };
 
@@ -2698,6 +2899,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "POST"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>(HeaderNames.ContentLength, "12"),
         };
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
@@ -2732,6 +2934,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "POST"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>(HeaderNames.ContentLength, "12"),
         };
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
@@ -2772,6 +2975,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "POST"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
         {
@@ -2805,6 +3009,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "POST"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
         {
@@ -2849,6 +3054,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "POST"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         if (includeContentLength)
         {
@@ -2901,6 +3107,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "POST"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         if (includeContentLength)
         {
@@ -2939,6 +3146,7 @@ public class Http3StreamTests : Http3TestBase
         {
             new KeyValuePair<string, string>(InternalHeaderNames.Method, new string('A', 8192 / 2)),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/" + new string('A', 8192 / 2)),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http")
         };
 
@@ -3045,6 +3253,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "POST"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         });
 
         var sourceData = new byte[1024];
@@ -3186,6 +3395,7 @@ public class Http3StreamTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
         };
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
         {
@@ -3321,14 +3531,15 @@ public class Http3StreamTests : Http3TestBase
 
         // Use local pipe to write frames so we can get the entire buffer in order to write it one byte at a time
         var bufferPipe = new Pipe();
-        Http3FrameWriter.WriteHeader(Http3FrameType.Headers, frameLength: 38, bufferPipe.Writer);
+        Http3FrameWriter.WriteHeader(Http3FrameType.Headers, frameLength: 63, bufferPipe.Writer);
 
         var headersTotalSize = 0;
         var headers = new Http3HeadersEnumerator();
         headers.Initialize(new Dictionary<string, StringValues>() {
             { InternalHeaderNames.Method, "POST" },
             { InternalHeaderNames.Path, "/" },
-            { InternalHeaderNames.Scheme, "http" }, });
+            { InternalHeaderNames.Scheme, "http" },
+            { InternalHeaderNames.Authority, "localhost:80" }, });
 
         var mem = bufferPipe.Writer.GetMemory();
         var done = QPackHeaderWriter.BeginEncodeHeaders(headers, mem.Span, ref headersTotalSize, out var length);

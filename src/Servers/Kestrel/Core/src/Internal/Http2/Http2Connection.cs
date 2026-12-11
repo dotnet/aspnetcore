@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Http2.FlowControl;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Infrastructure;
 using Microsoft.Extensions.Logging;
+using HttpCharacters = Microsoft.AspNetCore.Http.HttpCharacters;
 
 namespace Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Http2;
 
@@ -1028,7 +1029,9 @@ internal sealed partial class Http2Connection : IHttp2StreamLifetimeHandler, IHt
             _clientSettings.Update(Http2FrameReader.ReadSettings(payload));
 
             // Ack before we update the windows, they could send data immediately.
-            var ackTask = _frameWriter.WriteSettingsAckAsync();
+            // The ACK also applies the new HPack encoder table size, which is limited by Http2Limits.HeaderTableSize,
+            // the configured max of the server.
+            var ackTask = _frameWriter.WriteSettingsAckAsync(Math.Min(_clientSettings.HeaderTableSize, (uint)Limits.Http2.HeaderTableSize));
 
             if (_clientSettings.MaxFrameSize != previousMaxFrameSize)
             {
@@ -1054,15 +1057,6 @@ internal sealed partial class Http2Connection : IHttp2StreamLifetimeHandler, IHt
                     }
                 }
             }
-
-            // Maximum HPack encoder size is limited by Http2Limits.HeaderTableSize, configured max the server.
-            //
-            // Note that the client HPack decoder doesn't care about the ACK so we don't need to lock sending the
-            // ACK and updating the table size on the server together.
-            // The client will wait until a size agreed upon by it (sent in SETTINGS_HEADER_TABLE_SIZE) and the
-            // server (sent as a dynamic table size update in the next HEADERS frame) is received before applying
-            // the new size.
-            _frameWriter.UpdateMaxHeaderTableSize(Math.Min(_clientSettings.HeaderTableSize, (uint)Limits.Http2.HeaderTableSize));
 
             return ackTask.GetAsTask();
         }
@@ -1647,6 +1641,7 @@ internal sealed partial class Http2Connection : IHttp2StreamLifetimeHandler, IHt
                         break;
                     case HeaderType.StaticAndValue:
                         UpdateHeaderParsingState(value, GetPseudoHeaderField(staticTableIndex.GetValueOrDefault()));
+                        ValidateHeaderValue(value);
 
                         // Value is new will get validated (i.e. check value doesn't contain newlines)
                         _currentHeadersStream.OnHeader(staticTableIndex.GetValueOrDefault(), indexOnly: false, name, value);
@@ -1715,6 +1710,27 @@ internal sealed partial class Http2Connection : IHttp2StreamLifetimeHandler, IHt
                     throw new Http2ConnectionErrorException(CoreStrings.HttpErrorHeaderNameUppercase, Http2ErrorCode.PROTOCOL_ERROR, ConnectionEndReason.InvalidRequestHeaders);
                 }
             }
+        }
+
+        // https://www.rfc-editor.org/rfc/rfc9113#section-8.2.1
+        // Field names must be tokens (https://www.rfc-editor.org/rfc/rfc9110#section-5.1). Pseudo-header field names
+        // were already matched against the known names.
+        if (name.IsEmpty || (name[0] != (byte)':' && HttpCharacters.IndexOfInvalidTokenChar(name) >= 0))
+        {
+            throw new Http2ConnectionErrorException(CoreStrings.BadRequest_InvalidCharactersInHeaderName, Http2ErrorCode.PROTOCOL_ERROR, ConnectionEndReason.InvalidRequestHeaders);
+        }
+
+        ValidateHeaderValue(value);
+    }
+
+    private static void ValidateHeaderValue(ReadOnlySpan<byte> value)
+    {
+        // https://www.rfc-editor.org/rfc/rfc9113#section-8.2.1
+        // Field values must not contain control characters other than HTAB, nor start or end with whitespace
+        // (https://www.rfc-editor.org/rfc/rfc9110#section-5.5).
+        if (!HttpCharacters.IsValidFieldValue(value))
+        {
+            throw new Http2ConnectionErrorException(CoreStrings.BadRequest_MalformedRequestInvalidHeaders, Http2ErrorCode.PROTOCOL_ERROR, ConnectionEndReason.InvalidRequestHeaders);
         }
     }
 
