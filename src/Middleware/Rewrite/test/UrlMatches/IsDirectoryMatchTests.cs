@@ -29,17 +29,14 @@ public class IsDirectoryMatchTests
         var root = Path.Combine(Path.GetTempPath(), "IsDirectoryMatchTests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(root, "existing-dir"));
         File.WriteAllText(Path.Combine(root, "existing-file.txt"), "test");
-
         try
         {
             var context = new RewriteContext
             {
-                HttpContext = new DefaultHttpContext(),
-                StaticFileProvider = new PhysicalFileProvider(root),
+                StaticFileProvider = new PhysicalFileProvider(root)
             };
-
-            var result = new IsDirectoryMatch(negate).Evaluate(pattern, context);
-
+            var match = new IsDirectoryMatch(negate);
+            var result = match.Evaluate(pattern, context);
             Assert.Equal(expected, result.Success);
         }
         finally
@@ -51,42 +48,51 @@ public class IsDirectoryMatchTests
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
-    public void Evaluate_FallsBackToGetFileInfo(bool negate, bool expected)
+    public void Evaluate_GetFileInfoOnlyDirectory_StillMatchesViaFallback(bool negate, bool expected)
     {
         var context = new RewriteContext
         {
-            HttpContext = new DefaultHttpContext(),
-            StaticFileProvider = new GetFileInfoOnlyFileProvider(),
+            StaticFileProvider = new GetFileInfoOnlyFileProvider()
         };
-
-        var result = new IsDirectoryMatch(negate).Evaluate("/directory", context);
-
+        var match = new IsDirectoryMatch(negate);
+        var result = match.Evaluate("/virtual-directory", context);
         Assert.Equal(expected, result.Success);
+    }
+
+    [Fact]
+    public void Evaluate_NonexistentFile_ReturnsFalse()
+    {
+        var context = new RewriteContext
+        {
+            StaticFileProvider = new NotFoundFileProvider()
+        };
+        var match = new IsDirectoryMatch(negate: false);
+        var result = match.Evaluate("/missing", context);
+        Assert.False(result.Success);
     }
 
     private sealed class GetFileInfoOnlyFileProvider : IFileProvider
     {
         public IDirectoryContents GetDirectoryContents(string subpath) => NotFoundDirectoryContents.Singleton;
-
         public IFileInfo GetFileInfo(string subpath) => new DirectoryFileInfo();
-
         public IChangeToken Watch(string filter) => NullChangeToken.Singleton;
     }
 
     private sealed class DirectoryFileInfo : IFileInfo
     {
         public bool Exists => true;
-
         public bool IsDirectory => true;
-
-        public DateTimeOffset LastModified => DateTimeOffset.UtcNow;
-
+        public DateTimeOffset LastModified => DateTimeOffset.MinValue;
         public long Length => 0;
+        public string Name => "virtual-directory";
+        public string PhysicalPath => null;
+        public Stream CreateReadStream() => Stream.Null;
+    }
 
-        public string Name => "directory";
-
-        public string? PhysicalPath => null;
-
-        public Stream CreateReadStream() => throw new NotSupportedException();
+    private sealed class NotFoundFileProvider : IFileProvider
+    {
+        public IDirectoryContents GetDirectoryContents(string subpath) => NotFoundDirectoryContents.Singleton;
+        public IFileInfo GetFileInfo(string subpath) => new NotFoundFileInfo(subpath);
+        public IChangeToken Watch(string filter) => NullChangeToken.Singleton;
     }
 }
