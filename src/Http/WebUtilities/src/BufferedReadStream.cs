@@ -385,9 +385,9 @@ public class BufferedReadStream : Stream
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A line.</returns>
     public async Task<string> ReadLineAsync(int lengthLimit, CancellationToken cancellationToken)
-        => (await ReadLineWithByteCountAsync(lengthLimit, cancellationToken)).Line;
+        => (await ReadLineWithByteCountAsync(lengthLimit, cancellationToken, contentOnly: false)).Line;
 
-    internal async ValueTask<(string Line, int ByteCount)> ReadLineWithByteCountAsync(int lengthLimit, CancellationToken cancellationToken)
+    internal async ValueTask<(string Line, int ByteCount)> ReadLineWithByteCountAsync(int lengthLimit, CancellationToken cancellationToken, bool contentOnly = true)
     {
         CheckDisposed();
         MemoryStream? builder = null;
@@ -400,7 +400,7 @@ public class BufferedReadStream : Stream
             {
                 if (builder is null)
                 {
-                    if (TryReadLineFromBuffer(lengthLimit, out var line, out var byteCount))
+                    if (TryReadLineFromBuffer(lengthLimit, out var line, out var byteCount, contentOnly))
                     {
                         return (line, byteCount);
                     }
@@ -408,7 +408,12 @@ public class BufferedReadStream : Stream
                     builder = new MemoryStream(200);
                 }
 
-                ProcessLineChar(builder, ref lineLength, lengthLimit, ref foundCR, ref foundCRLF);
+                ProcessLineChar(builder, ref lineLength, lengthLimit, ref foundCR, ref foundCRLF, contentOnly);
+            }
+
+            if (contentOnly && !foundCRLF && foundCR && lineLength > lengthLimit)
+            {
+                throw new InvalidDataException($"Line length limit {lengthLimit} exceeded.");
             }
 
             return builder is null
@@ -423,14 +428,13 @@ public class BufferedReadStream : Stream
 
     // Fast path for the common case where the whole line, including the terminating CRLF, is already buffered.
     // This avoids accumulating the line in a temporary MemoryStream one byte at a time.
-    private bool TryReadLineFromBuffer(int lengthLimit, [NotNullWhen(true)] out string? line, out int byteCount)
+    private bool TryReadLineFromBuffer(int lengthLimit, [NotNullWhen(true)] out string? line, out int byteCount, bool contentOnly = false)
     {
         var buffered = _buffer.AsSpan(_bufferOffset, _bufferCount);
         var index = buffered.IndexOf("\r\n"u8);
 
-        // ProcessLineChar enforces the limit on every byte up to and including the CR,
-        // so defer to it when the limit would be exceeded so the same exception is produced.
-        if (index < 0 || index >= lengthLimit)
+        // Defer to ProcessLineChar when the limit would be exceeded so the same exception is produced.
+        if (index < 0 || (contentOnly ? index > lengthLimit : index >= lengthLimit))
         {
             line = null;
             byteCount = 0;
@@ -444,7 +448,7 @@ public class BufferedReadStream : Stream
         return true;
     }
 
-    private void ProcessLineChar(MemoryStream builder, ref int lineLength, int lengthLimit, ref bool foundCR, ref bool foundCRLF)
+    private void ProcessLineChar(MemoryStream builder, ref int lineLength, int lengthLimit, ref bool foundCR, ref bool foundCRLF, bool contentOnly = false)
     {
         var writeCount = 0;
         while (_bufferCount > 0)
@@ -467,7 +471,8 @@ public class BufferedReadStream : Stream
             // bytes consumed from the current buffer that have not been flushed yet. Comparing
             // the cumulative total against the limit ensures the limit is enforced even when a
             // single line spans multiple buffers.
-            if (lineLength + writeCount > lengthLimit)
+            // In content-only mode, defer counting a CR until we know whether it terminates the line.
+            if (lineLength + (writeCount - (contentOnly && foundCR ? 1 : 0)) > lengthLimit)
             {
                 throw new InvalidDataException($"Line length limit {lengthLimit} exceeded.");
             }

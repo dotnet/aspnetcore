@@ -66,7 +66,7 @@ public class MultipartReader
     public int HeadersCountLimit { get; set; } = DefaultHeadersCountLimit;
 
     /// <summary>
-    /// The combined size limit for headers per multipart section.
+    /// The combined size limit, in bytes, for headers per multipart section, excluding line terminators.
     /// </summary>
     public int HeadersLengthLimit { get; set; } = DefaultHeadersLengthLimit;
 
