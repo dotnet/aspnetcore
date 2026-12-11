@@ -9,6 +9,7 @@ internal static class RewriteTags
     public const string Add = "add";
     public const string AppendQueryString = "appendQueryString";
     public const string Conditions = "conditions";
+    public const string DefaultValue = "defaultValue";
     public const string Enabled = "enabled";
     public const string GlobalRules = "globalRules";
     public const string IgnoreCase = "ignoreCase";
