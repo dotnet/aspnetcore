@@ -32,22 +32,27 @@ internal sealed class Http3PeerSettings
         // By default, there is only one setting that is sent from server to client.
         // Set capacity to that value.
         var list = new List<Http3PeerSetting>(1);
+
         if (HeaderTableSize != DefaultHeaderTableSize)
         {
             list.Add(new Http3PeerSetting(Http3SettingType.QPackMaxTableCapacity, HeaderTableSize));
         }
+
         if (MaxRequestHeaderFieldSectionSize != DefaultMaxRequestHeaderFieldSize)
         {
             list.Add(new Http3PeerSetting(Http3SettingType.MaxFieldSectionSize, MaxRequestHeaderFieldSectionSize));
         }
+
         if (EnableWebTransport != DefaultEnableWebTransport)
         {
             list.Add(new Http3PeerSetting(Http3SettingType.EnableWebTransport, EnableWebTransport));
         }
+
         if (H3Datagram != DefaultH3Datagram)
         {
             list.Add(new Http3PeerSetting(Http3SettingType.H3Datagram, H3Datagram));
         }
+
         return list;
     }
 }
