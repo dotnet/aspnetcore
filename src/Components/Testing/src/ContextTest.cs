@@ -14,7 +14,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// To test an app that the test infrastructure starts, derive from <see cref="ContextTest{TApp}"/> instead. Use this
 /// class for an app that runs elsewhere, such as an app that <c>WebApplicationFactory</c> hosts on Kestrel or a
 /// deployed environment: set its URL as <see cref="BrowserNewContextOptions.BaseURL"/> in
-/// <see cref="GetContextOptions"/>.
+/// <see cref="ContextOptions"/>.
 /// </para>
 /// <para>
 /// A fresh, traced <see cref="Context"/> is created before each test, and disposed after it. The trace is kept when the
@@ -33,10 +33,13 @@ public abstract class ContextTest : BrowserTest
     public BrowserConsole BrowserConsole => Context.GetBrowserConsole();
 
     /// <summary>
-    /// Override to customize the <see cref="BrowserNewContextOptions"/> used to create
-    /// <see cref="Context"/>. Default returns an empty options object.
+    /// Override to customize the <see cref="BrowserNewContextOptions"/> used to create <see cref="Context"/>, and the
+    /// other contexts that <see cref="ContextTest{TApp}.NewAppContextAsync(BrowserNewContextOptions?)"/> creates
+    /// without options. The default sets <see cref="BrowserNewContextOptions.Locale"/> to <c>en-US</c>, so the
+    /// browser's language doesn't depend on the machine.
     /// </summary>
-    public virtual BrowserNewContextOptions GetContextOptions() => new();
+    /// <returns>The context options.</returns>
+    public virtual BrowserNewContextOptions ContextOptions() => new() { Locale = "en-US" };
 
     /// <summary>
     /// Override to prepare each browser context that the class creates before any page loads, for example with
@@ -55,7 +58,7 @@ public abstract class ContextTest : BrowserTest
     private protected virtual async Task<IBrowserContext> CreateContextAsync()
     {
         var options = ResolveOptionsWithoutApp(GetType(), TestCase);
-        var context = await NewTracedContextCoreAsync(server: null, GetContextOptions()).ConfigureAwait(false);
+        var context = await NewContextAsync(ContextOptions()).ConfigureAwait(false);
         await PrepareContextAsync(context, options.BlazorStart).ConfigureAwait(false);
         return context;
     }
@@ -144,13 +147,11 @@ public abstract class ContextTest<TApp> : ContextTest
     /// Creates another browser context like <see cref="ContextTest.Context"/>, for example for a second user. The test
     /// disposes it when it ends.
     /// </summary>
-    /// <param name="options">The context options, or <see langword="null"/> for <see cref="ContextTest.GetContextOptions"/>.</param>
+    /// <param name="options">The context options, or <see langword="null"/> for <see cref="ContextTest.ContextOptions"/>.</param>
     /// <returns>The browser context.</returns>
     protected async Task<IBrowserContext> NewAppContextAsync(BrowserNewContextOptions? options = null)
     {
-        options ??= GetContextOptions();
-        options.BaseURL ??= App.Url;
-        var context = await NewTracedContextCoreAsync(App, options).ConfigureAwait(false);
+        var context = await NewAppContextAsync(App, options ?? ContextOptions()).ConfigureAwait(false);
         await PrepareContextAsync(context, Options.BlazorStart).ConfigureAwait(false);
         return context;
     }

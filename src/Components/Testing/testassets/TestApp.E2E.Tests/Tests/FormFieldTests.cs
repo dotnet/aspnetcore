@@ -17,7 +17,7 @@ public partial class FormFieldTests : BrowserTest
     {
         await base.InitializeCoreAsync();
         var server = await StartAppAsync<App>();
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(server));
+        var context = await NewAppContextAsync(server);
         _page = await context.NewPageAsync();
         await _page.GotoAndWaitForBlazorReadyAsync($"{server.Url}/bound-fields");
     }

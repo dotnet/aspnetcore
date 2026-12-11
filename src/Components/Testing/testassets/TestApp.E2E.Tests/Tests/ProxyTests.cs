@@ -16,7 +16,7 @@ public partial class ProxyTests : BrowserTest
     public async Task App_SeesTheProxyHost()
     {
         var app = await StartAppAsync<App>();
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(app));
+        var context = await NewAppContextAsync(app);
 
         var response = await context.APIRequest.GetAsync($"{app.Url}/_test/request-host");
 

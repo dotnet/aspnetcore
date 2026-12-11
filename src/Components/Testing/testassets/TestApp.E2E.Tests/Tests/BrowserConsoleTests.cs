@@ -23,7 +23,7 @@ public partial class BrowserConsoleTests : BrowserTest
     {
         await base.InitializeCoreAsync();
         _server = await StartAppAsync<App>();
-        _context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
+        _context = await NewAppContextAsync(_server);
         _page = await _context.NewPageAsync();
         await _page.GotoAsync(_server.Url);
     }

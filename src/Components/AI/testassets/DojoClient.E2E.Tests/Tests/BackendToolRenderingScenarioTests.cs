@@ -32,7 +32,7 @@ public partial class BackendToolRenderingScenarioTests : BrowserTest
             options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.DirectUrl;
         });
 
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_ui));
+        var context = await NewAppContextAsync(_ui);
         _page = await context.NewPageAsync();
     }
 
@@ -40,7 +40,7 @@ public partial class BackendToolRenderingScenarioTests : BrowserTest
     public async Task BackendToolRendering_RendersServerWeatherResult()
     {
         await _page.GotoAsync($"{_ui.Url}/backend_tool_rendering");
-        await _page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
+        await _page.Locator("textarea.sc-ai-input__textarea").First.WaitForInteractiveAsync();
 
         await _page.FillAsync(
             "textarea.sc-ai-input__textarea",

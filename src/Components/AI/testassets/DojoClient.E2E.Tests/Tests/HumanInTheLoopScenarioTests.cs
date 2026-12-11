@@ -37,10 +37,10 @@ public partial class HumanInTheLoopScenarioTests : BrowserTest
             options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.DirectUrl;
         });
 
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_ui));
+        var context = await NewAppContextAsync(_ui);
         _page = await context.NewPageAsync();
         await _page.GotoAsync($"{_ui.Url}/human_in_the_loop");
-        await _page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
+        await _page.Locator("textarea.sc-ai-input__textarea").First.WaitForInteractiveAsync();
     }
 
     [TestMethod]

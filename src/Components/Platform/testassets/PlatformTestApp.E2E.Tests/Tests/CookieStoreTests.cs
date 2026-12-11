@@ -22,7 +22,7 @@ public partial class CookieStoreTests : BrowserTest
     {
         await base.InitializeCoreAsync();
         _server = await StartAppAsync<App>();
-        _context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
+        _context = await NewAppContextAsync(_server);
         _page = await _context.NewPageAsync();
     }
 
@@ -231,7 +231,7 @@ public partial class CookieStoreTests : BrowserTest
     private async Task NavigateAsync(string path, string interactiveSelector)
     {
         await _page.GotoAsync($"{_server.Url}{path}");
-        await _page.WaitForInteractiveAsync(interactiveSelector);
+        await _page.Locator(interactiveSelector).First.WaitForInteractiveAsync();
     }
 
     private async Task RunAsync(string buttonSelector, string expectedResult)

@@ -9,14 +9,14 @@ namespace Microsoft.AspNetCore.Components.Testing.Tests;
 public class PlaywrightExtensionsTests
 {
     [Fact]
-    public void WithServerRouting_SetsXTestBackendHeader()
+    public void WithAppRouting_SetsXTestBackendHeader()
     {
         // Arrange
         var options = new BrowserNewContextOptions();
         var app = CreateApp();
 
         // Act
-        var result = options.WithServerRouting(app);
+        var result = options.WithAppRouting(app);
 
         // Assert
         Assert.Same(options, result);
@@ -26,7 +26,7 @@ public class PlaywrightExtensionsTests
     }
 
     [Fact]
-    public void WithServerRouting_PreservesExistingHeaders()
+    public void WithAppRouting_PreservesExistingHeaders()
     {
         var options = new BrowserNewContextOptions
         {
@@ -37,7 +37,7 @@ public class PlaywrightExtensionsTests
         };
         var app = CreateApp();
 
-        options.WithServerRouting(app);
+        options.WithAppRouting(app);
 
         var headers = options.ExtraHTTPHeaders!.ToDictionary(x => x.Key, x => x.Value);
         Assert.Equal("Bearer token123", headers["Authorization"]);
@@ -45,14 +45,14 @@ public class PlaywrightExtensionsTests
     }
 
     [Fact]
-    public void WithServerRouting_ReturnsChainableInstance()
+    public void WithAppRouting_ReturnsChainableInstance()
     {
         // Arrange
         var options = new BrowserNewContextOptions();
         var app = CreateApp();
 
         // Act
-        var result = options.WithServerRouting(app);
+        var result = options.WithAppRouting(app);
 
         // Assert — fluent API returns the same instance
         Assert.Same(options, result);

@@ -46,10 +46,10 @@ public partial class PredictiveStateUpdatesScenarioTests : BrowserTest
         });
         _checkpoints = new ApiCheckpointClient(_api);
 
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_ui));
+        var context = await NewAppContextAsync(_ui);
         _page = await context.NewPageAsync();
         await _page.GotoAsync($"{_ui.Url}/predictive_state_updates");
-        await _page.WaitForInteractiveAsync("[aria-label='Document editor']");
+        await _page.Locator("[aria-label='Document editor']").First.WaitForInteractiveAsync();
     }
 
     [TestMethod]

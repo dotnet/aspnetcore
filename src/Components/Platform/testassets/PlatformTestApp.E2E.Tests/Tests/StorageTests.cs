@@ -21,7 +21,7 @@ public partial class StorageTests : BrowserTest
     {
         await base.InitializeCoreAsync();
         _server = await StartAppAsync<App>();
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
+        var context = await NewAppContextAsync(_server);
         _page = await context.NewPageAsync();
     }
 
@@ -87,6 +87,6 @@ public partial class StorageTests : BrowserTest
     private async Task NavigateAsync(string path, string interactiveSelector)
     {
         await _page.GotoAsync($"{_server.Url}{path}");
-        await _page.WaitForInteractiveAsync(interactiveSelector);
+        await _page.Locator(interactiveSelector).First.WaitForInteractiveAsync();
     }
 }

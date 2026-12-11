@@ -24,10 +24,10 @@ public partial class AgenticChatRichTextScenarioTests : BrowserTest
         });
         var ui = await StartAppAsync<global::DojoClient.Components.App>(options => options.EnvironmentVariables["AGUI_DOJO_API_URL"] = api.DirectUrl);
         var checkpoints = new ApiCheckpointClient(api);
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(ui));
+        var context = await NewAppContextAsync(ui);
         var page = await context.NewPageAsync();
         await page.GotoAsync($"{ui.Url}/agentic_chat");
-        await page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
+        await page.Locator("textarea.sc-ai-input__textarea").First.WaitForInteractiveAsync();
 
         var prompt = $"{PromptText} ({Guid.NewGuid():N})";
         await page.FillAsync("textarea.sc-ai-input__textarea", prompt);

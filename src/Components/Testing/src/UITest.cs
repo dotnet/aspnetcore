@@ -5,7 +5,6 @@ using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
-using Microsoft.Playwright;
 
 namespace Microsoft.AspNetCore.Components.Testing;
 
@@ -277,19 +276,6 @@ public abstract class UITest : IAsyncDisposable
         return CurrentTestCase is { } testCase
             ? attributes.Concat(testCase.Method.GetCustomAttributes<AllowErrorsAttribute>(inherit: true))
             : attributes;
-    }
-
-    /// <summary>
-    /// Starts tracing an existing browser context until the current test is disposed.
-    /// </summary>
-    /// <param name="context">The browser context to trace.</param>
-    protected async Task TraceAsync(IBrowserContext context)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-
-        var directory = ArtifactManager.CreateArtifactDirectory("browser");
-        var session = await PlaywrightExtensions.TraceAsync(context, directory, ArtifactManager).ConfigureAwait(false);
-        RegisterForDisposal(session);
     }
 
     /// <summary>

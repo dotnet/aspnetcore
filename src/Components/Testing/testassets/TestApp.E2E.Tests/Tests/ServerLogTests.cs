@@ -22,7 +22,7 @@ public partial class ServerLogTests : BrowserTest
     {
         await base.InitializeCoreAsync();
         _server = await StartAppAsync<App>();
-        _context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
+        _context = await NewAppContextAsync(_server);
         _page = await _context.NewPageAsync();
     }
 
@@ -42,10 +42,11 @@ public partial class ServerLogTests : BrowserTest
     [TestMethod]
     public async Task OtherRequestsAreOnlyInTheAppScope()
     {
-        // A context that the test base classes didn't create doesn't send the test's session.
-        await using var otherContext = await Browser.NewContextAsync(new BrowserNewContextOptions().WithServerRouting(_server));
+        // A context that the test base classes didn't create doesn't send the test's session. It reaches the app directly,
+        // without the proxy.
+        await using var otherContext = await Browser.NewContextAsync();
         var otherPage = await otherContext.NewPageAsync();
-        await otherPage.GotoAsync($"{_server.Url}/logging/Information?message=other");
+        await otherPage.GotoAsync($"{_server.DirectUrl}/logging/Information?message=other");
         await _page.GotoAsync($"{_server.Url}/logging/Information?message=mine");
 
         var appEntries = await GetServerLog(_server, ServerLogScope.App).GetEntriesAsync();

@@ -19,7 +19,7 @@ public partial class BlazorStartTests : BrowserTest
     {
         await base.InitializeCoreAsync();
         _server = await StartAppAsync<App>();
-        _context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
+        _context = await NewAppContextAsync(_server);
     }
 
     // Enhanced navigation keeps the layout's elements. The 'ssr.disableDomPreservation' start option turns it off, so a

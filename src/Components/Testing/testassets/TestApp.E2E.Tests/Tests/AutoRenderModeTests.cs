@@ -21,7 +21,7 @@ public partial class AutoRenderModeTests : BrowserTest
     {
         await base.InitializeCoreAsync();
         _server = await StartAppAsync<App>();
-        _context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
+        _context = await NewAppContextAsync(_server);
         _page = await _context.NewPageAsync();
     }
 
@@ -53,7 +53,7 @@ public partial class AutoRenderModeTests : BrowserTest
         await _context.PrepareAutoRenderModeVisitAsync(_server, AutoRenderModeVisit.ReturningVisit, "/auto-counter");
 
         // The static page can't warm up the app, so the preparation only succeeds when it reuses the earlier warm-up.
-        var otherContext = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
+        var otherContext = await NewAppContextAsync(_server);
         await otherContext.PrepareAutoRenderModeVisitAsync(_server, AutoRenderModeVisit.ReturningVisit, "/static-info");
 
         var otherPage = await otherContext.NewPageAsync();

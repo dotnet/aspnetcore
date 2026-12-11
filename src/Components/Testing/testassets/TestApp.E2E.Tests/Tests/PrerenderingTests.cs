@@ -24,7 +24,7 @@ public partial class PrerenderingTests : BrowserTest
     [TestMethod]
     public async Task HomePage_ShowsPrerenderContent_BeforeBlazorStarts()
     {
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
+        var context = await NewAppContextAsync(_server);
         var page = await context.NewPageAsync();
 
         await using var blazorScript = await ResourceLock.CreateAsync(
@@ -48,7 +48,7 @@ public partial class PrerenderingTests : BrowserTest
         Assert.AreEqual(BlazorNavigationKind.Enhanced, navigation.Kind);
         await page.WaitForURLAsync("**/counter");
 
-        await page.WaitForInteractiveAsync("button.btn-primary");
+        await page.Locator("button.btn-primary").First.WaitForInteractiveAsync();
 
         var counterButton = page.GetByRole(AriaRole.Button, new() { Name = "Click me" });
         await counterButton.ClickAsync();
@@ -59,7 +59,7 @@ public partial class PrerenderingTests : BrowserTest
     [TestMethod]
     public async Task WeatherPage_ShowsLoadingState_BeforeBlazorStarts()
     {
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
+        var context = await NewAppContextAsync(_server);
         var page = await context.NewPageAsync();
 
         await using var blazorScript = await ResourceLock.CreateAsync(

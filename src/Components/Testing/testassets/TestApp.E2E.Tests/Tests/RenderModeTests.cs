@@ -19,7 +19,7 @@ public partial class RenderModeTests : BrowserTest
     {
         await base.InitializeCoreAsync();
         _server = await StartAppAsync<App>();
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
+        var context = await NewAppContextAsync(_server);
         _page = await context.NewPageAsync();
     }
 
@@ -58,7 +58,7 @@ public partial class RenderModeTests : BrowserTest
         var button = _page.GetByRole(AriaRole.Button, new() { Name = "Click me" });
         await Expect(button).ToBeVisibleAsync();
 
-        await _page.WaitForInteractiveAsync("button.btn-primary");
+        await _page.Locator("button.btn-primary").First.WaitForInteractiveAsync();
 
         await button.ClickAsync();
 
@@ -77,7 +77,7 @@ public partial class RenderModeTests : BrowserTest
         var button = _page.GetByRole(AriaRole.Button, new() { Name = "Click me" });
         await Expect(button).ToBeVisibleAsync();
 
-        await _page.WaitForInteractiveAsync("button.btn-primary");
+        await _page.Locator("button.btn-primary").First.WaitForInteractiveAsync();
 
         await button.ClickAsync();
 
@@ -95,7 +95,7 @@ public partial class RenderModeTests : BrowserTest
         var button = _page.GetByRole(AriaRole.Button, new() { Name = "Click me" });
         await Expect(button).ToBeVisibleAsync();
 
-        await _page.WaitForInteractiveAsync("button.btn-primary");
+        await _page.Locator("button.btn-primary").First.WaitForInteractiveAsync();
 
         await button.ClickAsync();
 

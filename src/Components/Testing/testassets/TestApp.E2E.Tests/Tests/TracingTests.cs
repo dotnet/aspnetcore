@@ -24,7 +24,7 @@ public partial class TracingTests : BrowserTest
     [TestMethod]
     public async Task HomePage_WithTracing_DisplaysContent()
     {
-        var context = await NewTracedContextAsync(_server);
+        var context = await NewAppContextAsync(_server);
 
         var page = await context.NewPageAsync();
         await page.GotoAsync(_server.Url);
@@ -36,7 +36,7 @@ public partial class TracingTests : BrowserTest
     [TestMethod]
     public async Task Counter_WithTracing_IncrementsOnClick()
     {
-        var context = await NewTracedContextAsync(_server);
+        var context = await NewAppContextAsync(_server);
         var page = await context.NewPageAsync();
 
         await page.GotoAsync($"{_server.Url}/counter");
@@ -44,7 +44,7 @@ public partial class TracingTests : BrowserTest
         var button = page.GetByRole(AriaRole.Button, new() { Name = "Click me" });
         await Expect(button).ToBeVisibleAsync();
 
-        await page.WaitForInteractiveAsync("button.btn-primary");
+        await page.Locator("button.btn-primary").First.WaitForInteractiveAsync();
 
         await button.ClickAsync();
 
@@ -53,33 +53,34 @@ public partial class TracingTests : BrowserTest
     }
 
     [TestMethod]
-    public async Task NewTracedContext_ReturnsBrowserContext()
+    public async Task NewAppContext_NavigatesRelativeToTheApp()
     {
-        var context = await NewTracedContextAsync(_server);
+        var context = await NewAppContextAsync(_server);
 
         var page = await context.NewPageAsync();
-        await page.GotoAsync(_server.Url);
+        await page.GotoAsync("/");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Hello, world!");
     }
 
     [TestMethod]
-    public async Task ManualTracing_RegistersContextForArtifacts()
+    public async Task NewContext_IsTraced()
     {
-        var context = await NewContext(
-            new BrowserNewContextOptions()
-                .WithServerRouting(_server));
+        if (string.Equals(Environment.GetEnvironmentVariable("PLAYWRIGHT_TRACE"), "off", StringComparison.OrdinalIgnoreCase))
+        {
+            Assert.Inconclusive("PLAYWRIGHT_TRACE=off turns tracing off.");
+        }
 
-        await TraceAsync(context);
+        var context = await NewContextAsync();
 
-        var page = await context.NewPageAsync();
-        await page.GotoAsync(_server.Url);
-        await Expect(page.Locator("h1")).ToHaveTextAsync("Hello, world!");
+        // Playwright rejects a second trace of the same context.
+        var exception = await Assert.ThrowsExactlyAsync<PlaywrightException>(() => context.Tracing.StartAsync());
+        Assert.Contains("already started", exception.Message);
     }
 
     [TestMethod]
     public async Task ArtifactDirectory_IsCreated_WhenTracingStarts()
     {
-        var context = await NewTracedContextAsync(_server);
+        var context = await NewAppContextAsync(_server);
 
         var testName = TestContext.TestName ?? "unknown";
         var expectedDir = TestArtifactDirectory.GetPath(testName);

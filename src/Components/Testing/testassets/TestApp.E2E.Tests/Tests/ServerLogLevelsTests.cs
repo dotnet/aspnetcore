@@ -18,10 +18,10 @@ public partial class ServerLogLevelsTests : BrowserTest
     {
         var server = await StartAppAsync<App>(options =>
             options.ServerLogLevels["Microsoft.AspNetCore.Components.Server"] = LogLevel.Debug);
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(server));
+        var context = await NewAppContextAsync(server);
         var page = await context.NewPageAsync();
         await page.GotoAsync($"{server.Url}/server-counter");
-        await page.WaitForInteractiveAsync("button");
+        await page.Locator("button").First.WaitForInteractiveAsync();
         var log = GetServerLog(server);
 
         // Leaving the page ends the circuit with a beacon that the browser sends as the page unloads. Beacons don't carry
@@ -38,7 +38,7 @@ public partial class ServerLogLevelsTests : BrowserTest
     public async Task WithoutServerLogLevels_TheLogHasTheAppsLevels()
     {
         var server = await StartAppAsync<App>();
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(server));
+        var context = await NewAppContextAsync(server);
         var page = await context.NewPageAsync();
         await page.GotoAsync($"{server.Url}/logging/Debug?message=debug");
         await page.GotoAsync($"{server.Url}/logging/Information?message=information");

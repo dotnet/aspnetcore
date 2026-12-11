@@ -7,12 +7,9 @@ using Microsoft.Playwright;
 
 namespace Microsoft.AspNetCore.Components.Testing;
 
-/// <summary>
-/// Extension methods for Playwright types used in E2E tests.
-/// </summary>
-public static class PlaywrightExtensions
+// Creates the traced browser contexts of the test base classes.
+internal static class PlaywrightExtensions
 {
-    // Toggle video recording via environment variable.
     // Set PLAYWRIGHT_RECORD_VIDEO=1 to enable video capture for all tests.
     private static readonly bool s_recordVideo =
         string.Equals(
@@ -20,37 +17,19 @@ public static class PlaywrightExtensions
             "1",
             StringComparison.Ordinal);
 
-    /// <summary>
-    /// Whether Playwright video recording is enabled for this test run
-    /// (set via the <c>PLAYWRIGHT_RECORD_VIDEO=1</c> environment variable).
-    /// </summary>
-    internal static bool RecordVideoEnabled => s_recordVideo;
-
-    /// <summary>
-    /// Sets the <c>X-Test-Backend</c> header on browser context options
-    /// so the YARP proxy routes requests to the correct <see cref="AppInstance"/>.
-    /// </summary>
-    /// <param name="options">The browser context options to configure.</param>
-    /// <param name="server">The server instance to route traffic to.</param>
-    /// <returns>The same <paramref name="options"/> instance for chaining.</returns>
-    public static BrowserNewContextOptions WithServerRouting(
-        this BrowserNewContextOptions options, AppInstance server)
+    // Sets the routing header, so that the proxy sends the context's requests to app.
+    internal static BrowserNewContextOptions WithAppRouting(
+        this BrowserNewContextOptions options, AppInstance app)
     {
         var headers = options.ExtraHTTPHeaders?.ToDictionary(h => h.Key, h => h.Value)
             ?? new Dictionary<string, string>();
-        headers["X-Test-Backend"] = server.Id;
+        headers[AppFactory.BackendHeader] = app.Id;
         options.ExtraHTTPHeaders = headers;
         return options;
     }
 
-    /// <summary>
-    /// Configures video recording on the browser context options when
-    /// the <c>PLAYWRIGHT_RECORD_VIDEO=1</c> environment variable is set.
-    /// Must be called before creating the context (<c>RecordVideoDir</c> cannot be set after creation).
-    /// </summary>
-    /// <param name="options">The browser context options to configure.</param>
-    /// <param name="artifactDir">The directory to store video files in.</param>
-    /// <returns>The same <paramref name="options"/> instance for chaining.</returns>
+    // Records video into artifactDir when PLAYWRIGHT_RECORD_VIDEO=1. Must be called before creating the context
+    // (RecordVideoDir can't be set after creation).
     internal static BrowserNewContextOptions WithArtifacts(
         this BrowserNewContextOptions options, string? artifactDir = null)
     {
@@ -61,93 +40,24 @@ public static class PlaywrightExtensions
         return options;
     }
 
-    /// <summary>
-    /// Starts tracing on an existing browser context. Returns a <see cref="TracingSession"/>
-    /// that saves or discards the trace (and video) on disposal based on the
-    /// <paramref name="artifactManager"/>.
-    /// </summary>
-    /// <param name="context">The browser context to trace.</param>
-    /// <param name="artifactDir">The directory to store trace artifacts in.</param>
-    /// <param name="artifactManager">Determines whether artifacts are retained and publishes retained files.</param>
-    /// <returns>A <see cref="TracingSession"/> that manages trace lifecycle.</returns>
-    internal static async Task<TracingSession> TraceAsync(
-        IBrowserContext context,
-        string artifactDir,
-        ITestArtifactManager artifactManager)
-    {
-        return await TracingSession.StartAsync(context, artifactDir, s_recordVideo, artifactManager)
-            .ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Creates a new browser context on <paramref name="browser"/> with server routing,
-    /// artifact capture (video if enabled), and active tracing. Returns a
-    /// <see cref="TracedContext"/> that wraps the context and tracing session.
-    /// </summary>
-    /// <param name="browser">The Playwright browser to create the context on.</param>
-    /// <param name="server">The server instance to route traffic to, or <see langword="null"/> for a context without routing.</param>
-    /// <param name="artifactDir">The directory to store trace artifacts in.</param>
-    /// <param name="artifactManager">Determines whether artifacts are retained and publishes retained files.</param>
-    /// <param name="options">Optional browser context options. If <c>null</c>, defaults are used.</param>
-    /// <returns>A <see cref="TracedContext"/> wrapping the browser context and tracing session.</returns>
+    // Creates a context on browser that records video when enabled and is traced according to PLAYWRIGHT_TRACE.
+    // Disposing the result saves or discards the artifacts, then closes the context.
     internal static async Task<TracedContext> NewTracedContextAsync(
         IBrowser browser,
-        AppInstance? server,
         string artifactDir,
         ITestArtifactManager artifactManager,
-        BrowserNewContextOptions? options = null)
+        BrowserNewContextOptions options)
     {
         ArgumentNullException.ThrowIfNull(browser);
         ArgumentNullException.ThrowIfNull(artifactDir);
         ArgumentNullException.ThrowIfNull(artifactManager);
-
-        options ??= new BrowserNewContextOptions();
-        if (server is not null)
-        {
-            options = options.WithServerRouting(server);
-        }
+        ArgumentNullException.ThrowIfNull(options);
 
         options = options.WithArtifacts(artifactDir);
 
         var context = await browser.NewContextAsync(options).ConfigureAwait(false);
-        var session = await TracingSession.StartAsync(context, artifactDir, s_recordVideo, artifactManager)
-            .ConfigureAwait(false);
-        // ownsContext: true — the IBrowser overload created the context, so the wrapper owns disposal.
-        return new TracedContext(context, session, ownsContext: true);
+        var session = await TracingSession.StartAsync(
+            context, artifactDir, s_recordVideo, artifactManager, TracingSession.GetTraceMode()).ConfigureAwait(false);
+        return new TracedContext(context, session);
     }
-
-    /// <summary>
-    /// Variant of <see cref="NewTracedContextAsync(IBrowser, AppInstance, string, ITestArtifactManager, BrowserNewContextOptions?)"/>
-    /// that starts tracing on an existing <paramref name="context"/> instead of creating a
-    /// new one. Use this when you need to configure the context yourself (e.g. with
-    /// custom cookies, viewport, etc.) before tracing begins.
-    /// </summary>
-    /// <param name="context">An existing Playwright browser context. The caller owns its disposal.</param>
-    /// <param name="artifactDir">The directory to store trace artifacts in.</param>
-    /// <param name="artifactManager">Determines whether artifacts are retained and publishes retained files.</param>
-    /// <returns>A <see cref="TracedContext"/> wrapping the browser context and tracing session.</returns>
-    internal static async Task<TracedContext> NewTracedContextAsync(
-        IBrowserContext context,
-        string artifactDir,
-        ITestArtifactManager artifactManager)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(artifactDir);
-        ArgumentNullException.ThrowIfNull(artifactManager);
-
-        var session = await TracingSession.StartAsync(context, artifactDir, s_recordVideo, artifactManager)
-            .ConfigureAwait(false);
-        // ownsContext: false — caller passed the context in and is responsible for disposing it.
-        return new TracedContext(context, session, ownsContext: false);
-    }
-
-    /// <summary>
-    /// Waits until Blazor dispatches the events of the first element that matches <paramref name="selector"/> (see
-    /// <see cref="BlazorReadinessExtensions.WaitForInteractiveAsync(ILocator, TimeSpan?)"/>).
-    /// </summary>
-    /// <param name="page">The page to wait on.</param>
-    /// <param name="selector">CSS selector identifying the element to check.</param>
-    public static Task WaitForInteractiveAsync(this IPage page, string selector)
-        => page.Locator(selector).First.WaitForInteractiveAsync();
-
 }

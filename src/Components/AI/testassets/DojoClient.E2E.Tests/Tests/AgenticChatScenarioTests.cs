@@ -59,7 +59,7 @@ public partial class AgenticChatScenarioTests : BrowserTest
 
         _checkpoints = new ApiCheckpointClient(_api);
 
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_ui));
+        var context = await NewAppContextAsync(_ui);
         _page = await context.NewPageAsync();
     }
 
@@ -136,11 +136,10 @@ public partial class AgenticChatScenarioTests : BrowserTest
     {
         await GoToScenarioAsync();
 
-        var secondContext = await NewContext(
-            new BrowserNewContextOptions().WithServerRouting(_ui));
+        var secondContext = await NewAppContextAsync(_ui);
         var secondPage = await secondContext.NewPageAsync();
         await secondPage.GotoAsync($"{_ui.Url}/agentic_chat");
-        await secondPage.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
+        await secondPage.Locator("textarea.sc-ai-input__textarea").First.WaitForInteractiveAsync();
 
         await SendAsync(Prompt(BackgroundPrompt));
 
@@ -161,7 +160,7 @@ public partial class AgenticChatScenarioTests : BrowserTest
     private async Task GoToScenarioAsync()
     {
         await _page.GotoAsync($"{_ui.Url}/agentic_chat");
-        await _page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
+        await _page.Locator("textarea.sc-ai-input__textarea").First.WaitForInteractiveAsync();
     }
 
     private async Task SendAsync(string prompt)

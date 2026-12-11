@@ -47,10 +47,10 @@ public partial class AgenticGenerativeUIScenarioTests : BrowserTest
         });
         _checkpoints = new ApiCheckpointClient(_api);
 
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_ui));
+        var context = await NewAppContextAsync(_ui);
         _page = await context.NewPageAsync();
         await _page.GotoAsync($"{_ui.Url}/agentic_generative_ui");
-        await _page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
+        await _page.Locator("textarea.sc-ai-input__textarea").First.WaitForInteractiveAsync();
     }
 
     [TestMethod]
@@ -158,10 +158,10 @@ public partial class AgenticGenerativeUISuggestionTests : BrowserTest
             options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.DirectUrl;
         });
 
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_ui));
+        var context = await NewAppContextAsync(_ui);
         _page = await context.NewPageAsync();
         await _page.GotoAsync($"{_ui.Url}/agentic_generative_ui");
-        await _page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
+        await _page.Locator("textarea.sc-ai-input__textarea").First.WaitForInteractiveAsync();
     }
 
     [TestMethod]

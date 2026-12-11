@@ -15,10 +15,10 @@ public partial class RichTextTests : BrowserTest
     public async Task RichText_RendersTheStructuredContentMatrix()
     {
         var server = await StartAppAsync<App>();
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(server));
+        var context = await NewAppContextAsync(server);
         var page = await context.NewPageAsync();
         await page.GotoAsync($"{server.Url}/rich-text");
-        await page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
+        await page.Locator("textarea.sc-ai-input__textarea").First.WaitForInteractiveAsync();
 
         await page.FillAsync("textarea.sc-ai-input__textarea", "Render rich text");
         await page.ClickAsync("button.sc-ai-input__send");

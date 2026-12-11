@@ -23,7 +23,7 @@ public partial class WeatherServiceOverrideTests : BrowserTest
         {
             options.ConfigureTestServices(typeof(TestOverrides), nameof(TestOverrides.FakeWeather));
         });
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
+        var context = await NewAppContextAsync(_server);
         _page = await context.NewPageAsync();
     }
 

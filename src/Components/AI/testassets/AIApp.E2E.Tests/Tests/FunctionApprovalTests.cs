@@ -67,10 +67,10 @@ public partial class FunctionApprovalTests : BrowserTest
     private async Task<IPage> OpenScenarioAsync()
     {
         var server = await StartAppAsync<App>();
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(server));
+        var context = await NewAppContextAsync(server);
         var page = await context.NewPageAsync();
         await page.GotoAsync($"{server.Url}/function-approval");
-        await page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
+        await page.Locator("textarea.sc-ai-input__textarea").First.WaitForInteractiveAsync();
 
         return page;
     }

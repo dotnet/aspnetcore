@@ -28,7 +28,7 @@ public partial class ScreenTests : BrowserTest
             ViewportSize = new() { Width = 800, Height = 500 },
             ScreenSize = new() { Width = 1234, Height = 567 },
         };
-        var context = await NewContext(options.WithServerRouting(_server));
+        var context = await NewAppContextAsync(_server, options);
         _page = await context.NewPageAsync();
     }
 
@@ -85,7 +85,7 @@ public partial class ScreenTests : BrowserTest
             ViewportSize = new() { Width = 400, Height = 700 },
             IsMobile = true,
         };
-        var context = await NewContext(options.WithServerRouting(_server));
+        var context = await NewAppContextAsync(_server, options);
         _page = await context.NewPageAsync();
 
         foreach (var path in ScreenPaths)
@@ -107,7 +107,7 @@ public partial class ScreenTests : BrowserTest
     private async Task NavigateAsync(string path, string interactiveSelector)
     {
         await _page.GotoAsync($"{_server.Url}{path}");
-        await _page.WaitForInteractiveAsync(interactiveSelector);
+        await _page.Locator(interactiveSelector).First.WaitForInteractiveAsync();
     }
 
     private async Task<string> EvaluateAsync(string expression)

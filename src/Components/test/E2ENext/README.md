@@ -143,7 +143,7 @@ dotnet run --project src/Components/test/E2ENext/Microsoft.AspNetCore.Components
 
 To watch the browser perform a test, set `$env:HEADED = "1"`, which shows the browser's window. `$env:PLAYWRIGHT_SLOWMO = "500"` also waits 500 ms before each browser operation, so the steps can be followed.
 
-Failed tests keep a Playwright trace, the browser console, the app's output, and its server log under `test-artifacts` in the test output directory. To step through a trace, open it with `pwsh artifacts\bin\Microsoft.AspNetCore.Components.E2E.Next.Tests\Debug\net12.0\playwright.ps1 show-trace <path to trace.zip>`.
+Failed tests keep a Playwright trace, the browser console, the app's output, and its server log under `test-artifacts` in the test output directory. `$env:PLAYWRIGHT_TRACE = "on"` also keeps the traces of tests that pass, and `"off"` turns tracing off. To step through a trace, open it with `pwsh artifacts\bin\Microsoft.AspNetCore.Components.E2E.Next.Tests\Debug\net12.0\playwright.ps1 show-trace <path to trace.zip>`.
 
 ## Known failures
 

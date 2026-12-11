@@ -53,7 +53,7 @@ public partial class DedicatedAppTests : BrowserTest
 
     private async Task LeakFaultedTaskAsync(AppInstance server, string message)
     {
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(server));
+        var context = await NewAppContextAsync(server);
         var page = await context.NewPageAsync();
         var response = await page.GotoAsync($"{server.Url}/leak-faulted-task?message={Uri.EscapeDataString(message)}");
         Assert.IsTrue(response!.Ok);

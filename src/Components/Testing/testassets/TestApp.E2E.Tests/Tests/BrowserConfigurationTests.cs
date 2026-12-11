@@ -23,7 +23,7 @@ public partial class BrowserConfigurationTests : BrowserTest
                 BrowserName is "firefox" ? "chromium" : "firefox");
             var secondTestInstance = new BrowserTestProbe();
 
-            await secondTestInstance.EnsureBrowserAsync();
+            await secondTestInstance.InitializeAsync();
 
             Assert.AreEqual(BrowserName, secondTestInstance.BrowserName);
         }
@@ -33,5 +33,8 @@ public partial class BrowserConfigurationTests : BrowserTest
         }
     }
 
-    private sealed class BrowserTestProbe : BrowserTest;
+    private sealed class BrowserTestProbe : BrowserTest
+    {
+        public Task InitializeAsync() => InitializeCoreAsync();
+    }
 }

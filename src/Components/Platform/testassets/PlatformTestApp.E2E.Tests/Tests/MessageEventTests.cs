@@ -21,7 +21,7 @@ public partial class MessageEventTests : BrowserTest
     {
         await base.InitializeCoreAsync();
         _server = await StartAppAsync<App>();
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
+        var context = await NewAppContextAsync(_server);
         _page = await context.NewPageAsync();
     }
 
@@ -58,7 +58,7 @@ public partial class MessageEventTests : BrowserTest
     private async Task StartListeningAsync(string path)
     {
         await _page.GotoAsync($"{_server.Url}{path}");
-        await _page.WaitForInteractiveAsync("#listen-message");
+        await _page.Locator("#listen-message").WaitForInteractiveAsync();
         await _page.Locator("#listen-message").ClickAsync();
         await Expect(_page.Locator("#message-result")).ToHaveTextAsync("Listening.");
     }

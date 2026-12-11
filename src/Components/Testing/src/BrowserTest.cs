@@ -24,10 +24,15 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// <c>PLAYWRIGHT_SLOWMO=500</c>, to follow a test's steps in a visible window.
 /// </para>
 /// <para>
-/// Use <see cref="NewContext"/> to create a per-test <see cref="IBrowserContext"/>; every
-/// context obtained that way is tracked and closed automatically when the per-test instance
-/// is disposed. MSTest runs tests sequentially by default, and contexts remain isolated
+/// Use <see cref="NewContextAsync"/> or <see cref="NewAppContextAsync(AppInstance, BrowserNewContextOptions?)"/> to
+/// create a per-test <see cref="IBrowserContext"/>; every context obtained that way is tracked and closed automatically
+/// when the per-test instance is disposed. MSTest runs tests sequentially by default, and contexts remain isolated
 /// per test if the consumer opts into parallel execution.
+/// </para>
+/// <para>
+/// Every context that the test creates is traced. <c>PLAYWRIGHT_TRACE</c> sets which traces are kept, with the values
+/// of Playwright Test's <c>trace</c> option: <c>retain-on-failure</c> (the default) keeps the traces of failed tests,
+/// <c>on</c> keeps every trace, and <c>off</c> doesn't trace.
 /// </para>
 /// </remarks>
 public abstract class BrowserTest : PlaywrightTest
@@ -39,20 +44,17 @@ public abstract class BrowserTest : PlaywrightTest
 
     private readonly List<BrowserConsole> _consoles = new();
 
-    /// <summary>The shared <see cref="IBrowser"/>. Initialized on first use by <see cref="EnsureBrowserAsync"/>.</summary>
+    /// <summary>The shared <see cref="IBrowser"/>, which is initialized before each test.</summary>
     public IBrowser Browser =>
         s_browserState?.Browser ?? throw new InvalidOperationException(
-            $"Browser has not been initialized. {nameof(EnsureBrowserAsync)} is called automatically " +
-            "by the BrowserTest initialization hook; ensure your derived class calls base.InitializeCoreAsync().");
+            "Browser has not been initialized. It's initialized before each test; in an override of " +
+            "InitializeCoreAsync, call base.InitializeCoreAsync() first.");
 
     /// <summary>Gets the configured browser type shared by all tests in the test assembly.</summary>
     public string BrowserName { get; private set; } = null!;
 
-    /// <summary>
-    /// Returns the shared <see cref="IBrowser"/>, creating it on first call. Safe to
-    /// invoke concurrently — initialization is serialized.
-    /// </summary>
-    public async Task<IBrowser> EnsureBrowserAsync()
+    // Returns the shared IBrowser, creating it on first call. Initialization is serialized.
+    internal async Task<IBrowser> EnsureBrowserAsync()
     {
         var state = s_browserState;
         if (state is not null)
@@ -94,44 +96,43 @@ public abstract class BrowserTest : PlaywrightTest
     }
 
     /// <summary>
-    /// Creates a new <see cref="IBrowserContext"/> on the shared browser and tracks it for
-    /// automatic disposal after the current test outcome has been finalized.
+    /// Creates a new <see cref="IBrowserContext"/> on the shared browser. The test traces it, records its console, and
+    /// closes it when the test ends.
     /// </summary>
-    /// <param name="options">Optional browser-context options.</param>
-    public async Task<IBrowserContext> NewContext(BrowserNewContextOptions? options = null)
+    /// <param name="options">The context options, or <see langword="null"/> for the defaults.</param>
+    /// <returns>The browser context.</returns>
+    public async Task<IBrowserContext> NewContextAsync(BrowserNewContextOptions? options = null)
     {
         await EnsureBrowserAsync().ConfigureAwait(false);
-        options = WithTestSession(options ?? new());
-        var ctx = await Browser.NewContextAsync(options).ConfigureAwait(false);
-        RegisterForDisposal(ctx);
-        await AddTestCookiesAsync(ctx, options).ConfigureAwait(false);
-        RecordBrowserConsole(ctx);
-        await BlazorReadinessExtensions.InstallAsync(ctx).ConfigureAwait(false);
-        return ctx;
+        return await NewContextCoreAsync(options ?? new()).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Creates a routed browser context with tracing and optional video capture. The context is
-    /// disposed automatically after the test framework finalizes the test outcome.
+    /// Creates a new <see cref="IBrowserContext"/> whose requests reach <paramref name="app"/>, with the app's URL as
+    /// <see cref="BrowserNewContextOptions.BaseURL"/> unless <paramref name="options"/> sets one, so the test navigates
+    /// with relative URLs. Like <see cref="NewContextAsync"/>, the test traces it, records its console, and closes it
+    /// when the test ends.
     /// </summary>
-    /// <param name="server">The application server to route requests to.</param>
-    /// <param name="options">Optional browser-context options.</param>
-    /// <returns>The traced browser context.</returns>
-    protected async Task<IBrowserContext> NewTracedContextAsync(
-        AppInstance server,
-        BrowserNewContextOptions? options = null)
+    /// <param name="app">An app that the test started.</param>
+    /// <param name="options">The context options, or <see langword="null"/> for the defaults.</param>
+    /// <returns>The browser context.</returns>
+    protected async Task<IBrowserContext> NewAppContextAsync(AppInstance app, BrowserNewContextOptions? options = null)
     {
-        ArgumentNullException.ThrowIfNull(server);
-        return await NewTracedContextCoreAsync(server, options).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(app);
+        await EnsureBrowserAsync().ConfigureAwait(false);
+
+        options ??= new();
+        options.BaseURL ??= app.Url;
+        return await NewContextCoreAsync(options.WithAppRouting(app)).ConfigureAwait(false);
     }
 
-    // Creates a traced browser context, routed to server when the test has one, and tracks it like NewContext does.
-    internal async Task<IBrowserContext> NewTracedContextCoreAsync(AppInstance? server, BrowserNewContextOptions? options)
+    // Creates a traced browser context with the test's session, and tracks it until the test ends.
+    private async Task<IBrowserContext> NewContextCoreAsync(BrowserNewContextOptions options)
     {
         var directory = ArtifactManager.CreateArtifactDirectory("browser");
-        options = WithTestSession(options ?? new());
+        options = WithTestSession(options);
         var tracedContext = await PlaywrightExtensions.NewTracedContextAsync(
-            Browser, server, directory, ArtifactManager, options).ConfigureAwait(false);
+            Browser, directory, ArtifactManager, options).ConfigureAwait(false);
         RegisterForDisposal(tracedContext);
         await AddTestCookiesAsync(tracedContext.Context, options).ConfigureAwait(false);
         RecordBrowserConsole(tracedContext.Context);

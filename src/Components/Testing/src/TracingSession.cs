@@ -29,22 +29,39 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// </remarks>
 internal sealed class TracingSession : IAsyncDisposable
 {
+    internal const string TraceModeVariable = "PLAYWRIGHT_TRACE";
+
     private readonly IBrowserContext _context;
     private readonly string _artifactDir;
     private readonly bool _recordVideo;
     private readonly ITestArtifactManager _artifactManager;
+    private readonly TraceMode _traceMode;
 
     TracingSession(
         IBrowserContext context,
         string artifactDir,
         bool recordVideo,
-        ITestArtifactManager artifactManager)
+        ITestArtifactManager artifactManager,
+        TraceMode traceMode)
     {
         _context = context;
         _artifactDir = artifactDir;
         _recordVideo = recordVideo;
         _artifactManager = artifactManager;
+        _traceMode = traceMode;
     }
+
+    // Reads the run's trace mode from PLAYWRIGHT_TRACE, whose values are those of Playwright Test's trace option.
+    internal static TraceMode GetTraceMode() => ParseTraceMode(Environment.GetEnvironmentVariable(TraceModeVariable));
+
+    internal static TraceMode ParseTraceMode(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        null or "" or "retain-on-failure" => TraceMode.RetainOnFailure,
+        "on" => TraceMode.On,
+        "off" => TraceMode.Off,
+        _ => throw new InvalidOperationException(
+            $"The {TraceModeVariable} environment variable is '{value}'. It must be 'retain-on-failure' (the default), 'on' or 'off'."),
+    };
 
     /// <summary>
     /// Starts tracing on the given browser context with screenshots, snapshots, and sources enabled.
@@ -53,12 +70,14 @@ internal sealed class TracingSession : IAsyncDisposable
     /// <param name="artifactDir">The directory to store trace artifacts in.</param>
     /// <param name="recordVideo">Whether video recording is enabled.</param>
     /// <param name="artifactManager">Determines whether artifacts are retained and publishes retained files.</param>
+    /// <param name="traceMode">Whether to trace the context, and when to keep the trace.</param>
     /// <returns>A <see cref="TracingSession"/> managing the trace lifecycle.</returns>
     internal static async Task<TracingSession> StartAsync(
         IBrowserContext context,
         string artifactDir,
         bool recordVideo,
-        ITestArtifactManager artifactManager)
+        ITestArtifactManager artifactManager,
+        TraceMode traceMode)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(artifactDir);
@@ -66,14 +85,17 @@ internal sealed class TracingSession : IAsyncDisposable
 
         Directory.CreateDirectory(artifactDir);
 
-        await context.Tracing.StartAsync(new()
+        if (traceMode is not TraceMode.Off)
         {
-            Screenshots = true,
-            Snapshots = true,
-            Sources = true
-        }).ConfigureAwait(false);
+            await context.Tracing.StartAsync(new()
+            {
+                Screenshots = true,
+                Snapshots = true,
+                Sources = true
+            }).ConfigureAwait(false);
+        }
 
-        return new TracingSession(context, artifactDir, recordVideo, artifactManager);
+        return new TracingSession(context, artifactDir, recordVideo, artifactManager, traceMode);
     }
 
     /// <inheritdoc/>
@@ -83,15 +105,18 @@ internal sealed class TracingSession : IAsyncDisposable
         var savedFiles = new List<string>();
 
         // 1. Stop tracing — save to file or discard
-        var tracePath = Path.Combine(_artifactDir, "trace.zip");
-        if (shouldSave)
+        if (_traceMode is not TraceMode.Off)
         {
-            await _context.Tracing.StopAsync(new() { Path = tracePath }).ConfigureAwait(false);
-            savedFiles.Add(tracePath);
-        }
-        else
-        {
-            await _context.Tracing.StopAsync().ConfigureAwait(false); // discard
+            var tracePath = Path.Combine(_artifactDir, "trace.zip");
+            if (_traceMode is TraceMode.On || shouldSave)
+            {
+                await _context.Tracing.StopAsync(new() { Path = tracePath }).ConfigureAwait(false);
+                savedFiles.Add(tracePath);
+            }
+            else
+            {
+                await _context.Tracing.StopAsync().ConfigureAwait(false); // discard
+            }
         }
 
         // 2. Handle video: close context to flush video files, then keep or delete
@@ -131,13 +156,10 @@ internal sealed class TracingSession : IAsyncDisposable
         }
 
         // 3. Report saved artifacts to the caller (attach + log happen in the adapter),
-        //    or best-effort remove an empty discarded directory.
-        if (shouldSave)
+        //    or best-effort remove an empty directory.
+        if (savedFiles.Count > 0)
         {
-            if (savedFiles.Count > 0)
-            {
-                _artifactManager.AddArtifacts(savedFiles);
-            }
+            _artifactManager.AddArtifacts(savedFiles);
         }
         else if (Directory.Exists(_artifactDir))
         {
@@ -151,4 +173,18 @@ internal sealed class TracingSession : IAsyncDisposable
             catch { /* best effort cleanup */ }
         }
     }
+}
+
+// When the tests trace their browser contexts, and which traces they keep. The values of PLAYWRIGHT_TRACE match
+// Playwright Test's trace option.
+internal enum TraceMode
+{
+    // Traces every context and keeps the traces of the tests that fail.
+    RetainOnFailure,
+
+    // Traces every context and keeps every trace.
+    On,
+
+    // Doesn't trace.
+    Off,
 }

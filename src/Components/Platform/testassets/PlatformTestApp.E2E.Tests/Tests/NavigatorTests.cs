@@ -29,7 +29,7 @@ public partial class NavigatorTests : BrowserTest
             UserAgent = "PlatformTestApp.E2E.Tests",
             HasTouch = true,
         };
-        _context = await NewContext(options.WithServerRouting(_server));
+        _context = await NewAppContextAsync(_server, options);
         _page = await _context.NewPageAsync();
     }
 
@@ -68,7 +68,7 @@ public partial class NavigatorTests : BrowserTest
     private async Task NavigateAsync(string path, string interactiveSelector)
     {
         await _page.GotoAsync($"{_server.Url}{path}");
-        await _page.WaitForInteractiveAsync(interactiveSelector);
+        await _page.Locator(interactiveSelector).First.WaitForInteractiveAsync();
     }
 
     private Task<T> EvaluateAsync<T>(string expression) => _page.EvaluateAsync<T>(expression);

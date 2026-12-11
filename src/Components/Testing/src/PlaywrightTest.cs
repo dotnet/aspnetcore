@@ -12,7 +12,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// dependency on that package.
 /// </summary>
 /// <remarks>
-/// The <see cref="IPlaywright"/> instance is created lazily on first access and is
+/// The <see cref="IPlaywright"/> instance is created before the first test that needs it and is
 /// shared by every test in the test assembly. It is intentionally not disposed —
 /// the underlying Node.js driver process is reaped when the test host exits.
 /// </remarks>
@@ -21,17 +21,21 @@ public abstract class PlaywrightTest : UITest
     private static IPlaywright? s_playwright;
     private static readonly SemaphoreSlim s_initLock = new(1, 1);
 
-    /// <summary>The shared Playwright instance. Initialized on first use.</summary>
+    /// <summary>The shared Playwright instance, which is initialized before each test.</summary>
     public IPlaywright Playwright =>
         s_playwright ?? throw new InvalidOperationException(
-            $"Playwright has not been initialized. Call {nameof(EnsurePlaywrightAsync)} from a test " +
-            "initializer or use a derived class that does so (e.g. BrowserTest, ContextTest, PageTest).");
+            "Playwright has not been initialized. It's initialized before each test; in an override of " +
+            "InitializeCoreAsync, call base.InitializeCoreAsync() first.");
 
-    /// <summary>
-    /// Returns the shared <see cref="IPlaywright"/>, creating it on first call. Safe to
-    /// invoke concurrently — initialization is serialized.
-    /// </summary>
-    public static async Task<IPlaywright> EnsurePlaywrightAsync()
+    /// <summary>Ensures that the shared Playwright instance is initialized before the test runs.</summary>
+    protected internal override async Task InitializeCoreAsync()
+    {
+        await base.InitializeCoreAsync().ConfigureAwait(false);
+        await EnsurePlaywrightAsync().ConfigureAwait(false);
+    }
+
+    // Returns the shared IPlaywright, creating it on first call. Initialization is serialized.
+    internal static async Task<IPlaywright> EnsurePlaywrightAsync()
     {
         if (s_playwright is not null)
         {
@@ -58,4 +62,19 @@ public abstract class PlaywrightTest : UITest
 
     /// <summary>Returns assertions on the given <see cref="IAPIResponse"/>.</summary>
     public static IAPIResponseAssertions Expect(IAPIResponse response) => Assertions.Expect(response);
+
+    /// <summary>Returns assertions on the given <see cref="IPage"/>, which report <paramref name="message"/> when they fail.</summary>
+    /// <param name="page">The page to assert on.</param>
+    /// <param name="message">The message that a failed assertion reports.</param>
+    public static IPageAssertions Expect(IPage page, string message) => Assertions.Expect(page, message);
+
+    /// <summary>Returns assertions on the given <see cref="ILocator"/>, which report <paramref name="message"/> when they fail.</summary>
+    /// <param name="locator">The locator to assert on.</param>
+    /// <param name="message">The message that a failed assertion reports.</param>
+    public static ILocatorAssertions Expect(ILocator locator, string message) => Assertions.Expect(locator, message);
+
+    /// <summary>Returns assertions on the given <see cref="IAPIResponse"/>, which report <paramref name="message"/> when they fail.</summary>
+    /// <param name="response">The response to assert on.</param>
+    /// <param name="message">The message that a failed assertion reports.</param>
+    public static IAPIResponseAssertions Expect(IAPIResponse response, string message) => Assertions.Expect(response, message);
 }
