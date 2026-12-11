@@ -129,6 +129,8 @@ export function scoreTrials(cases, trials, receipts) {
     const matchesById = new Map(receipts.map(receipt => [receipt.id, receipt]));
     const scores = new Map();
     const controlDetails = [];
+    const unmatchedByTrial = {};
+    const hunkSets = new Map();
     const unjudgedTrials = [];
     const unfinishedTrials = [];
     const trialStatuses = {};
@@ -167,7 +169,12 @@ export function scoreTrials(cases, trials, receipts) {
         }
         score.completed++;
         trialStatuses[trial.status] = (trialStatuses[trial.status] ?? 0) + 1;
+        const matched = new Set(matches.flat());
+        unmatchedByTrial[trial.id] = trial.findings.length - matched.size;
         if (rubrics.length) {
+            const sets = hunkSets.get(id) ?? [];
+            sets.push(new Set(trial.hunkKeys ?? []));
+            hunkSets.set(id, sets);
             recordRubricOutcomes(score, trial.id, undefined, matches);
             if (matches.every(positions => positions.length)) {
                 score.caught++;
@@ -193,7 +200,17 @@ export function scoreTrials(cases, trials, receipts) {
     const controls = [...scores.values()].filter(score => score.kind !== "must-find");
     const controlFindings = controls.reduce((sum, score) => sum + score.findings, 0);
     const anchorErrors = [...scores.values()].reduce((sum, score) => sum + score.anchorErrors, 0);
-    return { groups, controlFindings, controlDetails, trialStatuses, plannedTrials: trials.length,
+    const findingChurn = Object.fromEntries([...hunkSets].filter(([, sets]) => sets.length === 3)
+        .map(([id, sets]) => {
+            const similarity = (a, b) => {
+                const union = new Set([...a, ...b]).size;
+                return union ? [...a].filter(key => b.has(key)).length / union : 1;
+            };
+            const [a, b, c] = sets;
+            return [id, 1 - (similarity(a, b) + similarity(a, c) + similarity(b, c)) / 3];
+        }));
+    const unmatchedFindings = Object.values(unmatchedByTrial).reduce((sum, count) => sum + count, 0);
+    return { groups, controlFindings, controlDetails, unmatchedFindings, unmatchedByTrial, findingChurn, trialStatuses, plannedTrials: trials.length,
         completedTrials: trials.length - unfinishedTrials.length, unfinishedTrials, unjudgedTrials, anchorErrors };
 }
 

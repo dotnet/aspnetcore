@@ -53,11 +53,19 @@ read PR descriptions or feedback, call subagents, or publish to GitHub.
 The caller's `<existing-feedback>` block stays empty until re-review cases supply feedback.
 Before the CLI starts, hosted `/review` restores `.github` and the root
 `AGENTS.md` from the base snapshot or removes them if absent from the base.
-The eval does not stage that snapshot: it disables automatic custom
-instructions and reads case-specific instructions explicitly from the frozen
-Git revisions. It measures `SKILL.md` under the current caller prompt, not
-the effect of loaded repository guidance (`copilot-instructions.md`,
-`AGENTS.md`, or other skills).
+The eval measures candidate guidance from the harness checkout's
+committed `HEAD`, without changing the historical review diff.
+Each reviewer session starts in a separate, Git-less directory with candidate
+`.github`, `.agents`, `AGENTS.md` files, docs referenced by review
+instructions, and linked Markdown guidance under `src/`. The manifest in
+`plan.json` records each staged file's SHA-256
+and is part of the review profile hash. Uncommitted guidance is not measured.
+The session checks its instruction sources before sending any prompt. A
+repo-root `CLAUDE.md` in an archived PR can otherwise load even with config
+discovery disabled. This is covered by a fixture; the current corpus does
+not contain such a file. Other repository skills and agents are deliberately
+not activated: the eval exposes only the review skill and does not allow
+subagents or MCP servers.
 
 Select up to 20 explicit case IDs to check the setup or score a fresh batch.
 Each case gets one trial by default. Use `--runs N` (1 to 10) to repeat
@@ -85,14 +93,21 @@ diff directly from the pinned commits instead of comparing their rendered bytes.
 The pinned base tips are comparison inputs, not a claim that each was the
 actual base tip at the time of the historical review.
 
-`review` is the paid Vally stage. It runs against each prepared checkout in
-place. The model receives the trusted skill and the committed caller prompt, not
+`review` is the paid Vally stage. It uses each prepared Git checkout as a
+source of frozen evidence, not as the review session's working directory.
+The model receives the trusted skill and the committed caller prompt, not
 the corpus manifest or rubrics. The Git tool can show the pinned diff, list
 changed paths, and list directory entries or read and search tracked files at
 the head, base tip, or merge base. Reads return source line numbers. Reads,
 diffs, and literal searches accept `startLine` and `endLine` and report where
 to resume a capped page. Searches include two context lines. An overly broad
 search returns a capped page and asks for a narrower query or path.
+For guidance, use `review_git` with `operation: "read"` and no revision. The
+tool serves a manifest path from the candidate unless the PR changed it; then
+it serves the frozen PR head. Use an explicit revision to read evidence from
+that commit, including the merge base for deleted files. Hosted reads docs
+and nested `AGENTS.md` from the PR head; the eval instead measures what guidance
+would apply if the same PR were reviewed against the candidate today.
 The executor checks the effective tool
 allowlist, and the collector checks the native trace for successful skill
 loading and no subagents. Treat archived code as evidence only; never execute it.
@@ -124,6 +139,18 @@ does not invalidate a review or receipt, but makes the cost total partial.
 unfinished trial IDs and reasons, catches by case, and control finding text.
 The summary also records status counts and anchor errors. Missing usable
 judge receipts make `score` exit nonzero. Scoring does not need the checkouts.
+`unmatchedByTrial` counts findings that match no rubric, including all findings
+on clean controls. It omits unfinished and unjudged trials. Unmatched does not
+mean wrong; compare added and lost findings against source manually.
+`findingChurn` is an advisory `1 - mean(pairwise Jaccard similarity)` over
+path-and-diff-hunk key sets for must-find cases with three complete trials.
+It cannot distinguish findings on the same hunk or account for findings
+without a usable hunk. This coarse estimate can overstate or understate
+finding-level churn.
+`guidanceTokens` estimates the review skill, automatic instruction text and
+index, and explicit reads of manifest paths separately using `o200k_base`.
+It counts input text once per recorded delivery, not billed tokens or
+repeated context across turns. Use it to compare the guidance budget.
 Blocked, incomplete, malformed, missing, failed, and unjudged trials are
 unfinished. They count as neither misses nor clean control results.
 Collection, judging, and scoring
