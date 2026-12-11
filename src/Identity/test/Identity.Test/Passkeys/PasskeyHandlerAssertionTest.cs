@@ -783,6 +783,22 @@ public class PasskeyHandlerAssertionTest
     }
 
     [Fact]
+    public async Task Fails_WhenAuthenticatorDataContainsNonCanonicalExtensionData()
+    {
+        var test = new AssertionTest();
+        test.AuthenticatorDataArgs.Transform(args => args with
+        {
+            Flags = args.Flags | AuthenticatorDataFlags.HasExtensionData,
+            Extensions = (byte[])[0xB8, 0x00]
+        });
+
+        var result = await test.RunAsync();
+
+        Assert.False(result.Succeeded);
+        Assert.StartsWith("The authenticator data had an invalid format", result.Failure.Message);
+    }
+
+    [Fact]
     public async Task Fails_WhenAuthenticatorDataContainsExtraBytes()
     {
         var test = new AssertionTest();
