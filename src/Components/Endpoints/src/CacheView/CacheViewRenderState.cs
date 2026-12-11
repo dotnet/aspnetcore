@@ -19,6 +19,8 @@ internal sealed class CacheViewRenderState
 
     public bool IsCacheHit { get; set; }
 
+    public Task? PreparationTask { get; set; }
+
     public TaskCompletionSource<SerializedRenderFragment>? CaptureCompletion { get; set; }
 
     public Task<SerializedRenderFragment>? PendingStoreTask { get; set; }
