@@ -490,6 +490,110 @@ public class CircuitRegistryTest
     }
 
     [Fact]
+    public Task PauseCircuitAsync_DisposesCircuitWhenQueuedActivationFails()
+        => AssertQueuedInitializationFailureDisposesCircuit(failInLifecycle: false);
+
+    [Fact]
+    public Task PauseCircuitAsync_DoesNotPersistCircuitWhenQueuedLifecycleFails()
+        => AssertQueuedInitializationFailureDisposesCircuit(failInLifecycle: true);
+
+    private static async Task AssertQueuedInitializationFailureDisposesCircuit(bool failInLifecycle)
+    {
+        var (registry, persistenceProvider) = CreateRegistryWithProvider();
+        await using var services = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton<IJSRuntime>(Mock.Of<IJSRuntime>())
+            .AddScoped<ComponentStatePersistenceManager>()
+            .AddScoped<PauseFailureState>()
+            .BuildServiceProvider();
+        var scope = services.CreateAsyncScope();
+        var state = scope.ServiceProvider.GetRequiredService<PauseFailureState>();
+        var options = new CircuitOptions();
+        var errorNotificationRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failureReported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var proxy = new Mock<ISingleClientProxy>();
+        proxy.Setup(c => c.SendCoreAsync("JS.Error", It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Returns(errorNotificationRelease.Task);
+        var client = new CircuitClientProxy(proxy.Object, "connection");
+        var jsRuntime = new RemoteJSRuntime(
+            Options.Create(options),
+            Options.Create(new HubOptions<ComponentHub>()),
+            NullLogger<RemoteJSRuntime>.Instance);
+        var renderer = new RemoteRenderer(
+            scope.ServiceProvider,
+            NullLoggerFactory.Instance,
+            options,
+            client,
+            Mock.Of<IServerComponentDeserializer>(),
+            NullLogger.Instance,
+            jsRuntime,
+            new CircuitJSComponentInterop(options));
+        var host = TestCircuitHost.Create(serviceScope: scope, remoteRenderer: renderer, clientProxy: client);
+        var errors = new List<Exception>();
+        host.UnhandledException += (_, args) =>
+        {
+            errors.Add((Exception)args.ExceptionObject);
+            failureReported.TrySetResult();
+        };
+        registry.Register(host);
+        var initial = host.UpdateRootComponents(new()
+        {
+            Operations = [CreateAddOperation<PendingPauseComponent>(0)],
+        }, null, false, CancellationToken.None);
+        Task navigation = Task.CompletedTask;
+        try
+        {
+            await state.InitializationStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            navigation = host.UpdateRootComponents(new()
+            {
+                Operations = [failInLifecycle
+                    ? CreateAddOperation<FailingPauseLifecycleComponent>(1)
+                    : CreateAddOperation<FailingPauseComponent>(1)],
+            }, null, false, CancellationToken.None);
+            await renderer.Dispatcher.InvokeAsync(() => { });
+            Assert.False(initial.IsCompleted);
+            Assert.False(navigation.IsCompleted);
+            Assert.False(state.ActivationAttempted);
+
+            await registry.PauseCircuitAsync(host, client.ConnectionId).WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.True(state.ActivationAttempted);
+            proxy.Verify(c => c.SendCoreAsync("JS.Error", It.IsAny<object[]>(), It.IsAny<CancellationToken>()), Times.Once);
+            if (failInLifecycle)
+            {
+                Assert.False(failureReported.Task.IsCompleted);
+            }
+            errorNotificationRelease.TrySetResult();
+            await failureReported.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Contains(failInLifecycle ? "Queued lifecycle failed." : "Queued activation failed.", Assert.Single(errors).ToString());
+            Assert.True(state.ComponentDisposed);
+            Assert.Equal(1, state.ScopeDisposalCount);
+            Assert.Null(host.Handle.CircuitHost);
+            Assert.False(client.Connected);
+            Assert.Empty(registry.ConnectedCircuits);
+            Assert.Equal(0, registry.DisconnectedCircuits.Count);
+            Assert.False(persistenceProvider.PersistCalled);
+            await Task.WhenAll(initial, navigation).WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            await host.DisposeAsync();
+            state.InitializationRelease.TrySetResult();
+            errorNotificationRelease.TrySetResult();
+            await Task.WhenAll(initial, navigation).WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
+        static RootComponentOperation CreateAddOperation<TComponent>(int ssrComponentId) where TComponent : IComponent
+            => new()
+            {
+                Type = RootComponentOperationType.Add,
+                SsrComponentId = ssrComponentId,
+                Marker = ComponentMarker.Create(ComponentMarker.ServerMarkerType, false, new ComponentMarkerKey(typeof(TComponent).Name, "")),
+                Descriptor = new(typeof(TComponent), WebRootComponentParameters.Empty),
+            };
+    }
+
+    [Fact]
     public async Task ConnectAsync_ReturnsNull_ForPausedCircuit()
     {
         // Arrange
@@ -586,6 +690,64 @@ public class CircuitRegistryTest
         Assert.Same(circuitHost, connected);
         Assert.Equal("connection-B", circuitHost.Client.ConnectionId);
         Assert.False(persistenceProvider.PersistCalled);
+    }
+
+    private sealed class PauseFailureState : IAsyncDisposable
+    {
+        public TaskCompletionSource InitializationStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource InitializationRelease { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool ActivationAttempted { get; set; }
+        public bool ComponentDisposed { get; set; }
+        public int ScopeDisposalCount { get; private set; }
+
+        public ValueTask DisposeAsync()
+        {
+            ScopeDisposalCount++;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class PendingPauseComponent(PauseFailureState state) : IComponent, IDisposable
+    {
+        public void Attach(RenderHandle renderHandle)
+        {
+        }
+
+        public Task SetParametersAsync(ParameterView parameters)
+        {
+            state.InitializationStarted.TrySetResult();
+            return state.InitializationRelease.Task;
+        }
+
+        public void Dispose()
+        {
+            state.ComponentDisposed = true;
+            state.InitializationRelease.TrySetResult();
+        }
+    }
+
+    private sealed class FailingPauseLifecycleComponent(PauseFailureState state) : ComponentBase
+    {
+        protected override void OnInitialized()
+        {
+            state.ActivationAttempted = true;
+            throw new InvalidOperationException("Queued lifecycle failed.");
+        }
+    }
+
+    private sealed class FailingPauseComponent : IComponent
+    {
+        public FailingPauseComponent(PauseFailureState state)
+        {
+            state.ActivationAttempted = true;
+            throw new InvalidOperationException("Queued activation failed.");
+        }
+
+        public void Attach(RenderHandle renderHandle)
+        {
+        }
+
+        public Task SetParametersAsync(ParameterView parameters) => Task.CompletedTask;
     }
 
     private class TestCircuitRegistry : CircuitRegistry
