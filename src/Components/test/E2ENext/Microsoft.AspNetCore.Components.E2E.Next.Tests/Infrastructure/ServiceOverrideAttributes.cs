@@ -61,3 +61,17 @@ public sealed class HybridCacheStoreAttribute : TestOptionAttribute
 
     private static void AddHybridCache(IServiceCollection services) => services.AddHybridCache();
 }
+
+/// <summary>
+/// Replaces the app's streaming control with <see cref="LockedStreamingControl"/>, as a service override of the Blazor Web
+/// App, so that the test releases each step of the streaming scenarios with a server lock. Use it for single tests; a test
+/// class can register the control in <c>ConfigureAppAsync</c>.
+/// </summary>
+public sealed class LockedStreamingAttribute : TestOptionAttribute
+{
+    public override void Apply(TestOptions options, UITestCase testCase)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        options.App.ConfigureTestServices(LockedStreamingControl.Register);
+    }
+}

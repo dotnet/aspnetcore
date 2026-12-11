@@ -1184,6 +1184,56 @@ public partial class FormWithParentBindingContextTest : ScenarioTest
         await Expect(Page).ToHaveURLAsync("about:blank");
     }
 
+    // The form's handler waits for a server lock, instead of an operation that the Selenium test completed with an HTTP
+    // call. Streaming rendering shows the form's progress meanwhile.
+    [TestMethod]
+    [LockedStreaming]
+    public async Task CanPostFormsWithStreamingRenderingAsync()
+    {
+        await GoToFormAsync("forms/streaming-rendering");
+        var end = GetServerLock(LockedStreamingControl.End);
+
+        await Page.Locator("#send").ClickAsync();
+        await end.WaitUntilReachedAsync();
+        await Expect(Page.Locator("#progress")).ToBeVisibleAsync();
+
+        await end.ReleaseAsync();
+        await Expect(Page.Locator("#pass")).ToBeVisibleAsync();
+    }
+
+    // The handler sets a cookie before its async work, while the response hasn't started.
+    [TestMethod]
+    [LockedStreaming]
+    public async Task CanModifyTheHttpResponseDuringEventHandling()
+    {
+        await GoToFormAsync("forms/modify-http-context/ModifyHttpContext");
+        var end = GetServerLock(LockedStreamingControl.End);
+
+        await Page.Locator("#send").ClickAsync();
+        await end.WaitUntilReachedAsync();
+        await Expect(Page.Locator("#progress")).ToBeVisibleAsync();
+
+        await end.ReleaseAsync();
+        await Expect(Page.Locator("#pass")).ToBeVisibleAsync();
+        var cookies = await Context.CookiesAsync();
+        Assert.AreEqual("ModifyHttpContext", cookies.Single(cookie => cookie.Name == "operation").Value);
+    }
+
+    // Without streaming rendering, the response waits for the async handler. The Selenium page's handler waited 5 seconds.
+    [TestMethod]
+    [LockedStreaming]
+    public async Task CanHandleFormPostNonStreamingRenderingAsyncHandler()
+    {
+        await GoToFormAsync("forms/non-streaming-async-form-handler");
+        var end = GetServerLock(LockedStreamingControl.End);
+
+        await Page.Locator("#send").ClickAsync();
+        await end.WaitUntilReachedAsync();
+
+        await end.ReleaseAsync();
+        await Expect(Page.Locator("#pass")).ToBeVisibleAsync();
+    }
+
     // Navigates to a form page and checks that the form posts to the page.
     private async Task<ILocator> GoToFormAsync(string url)
     {

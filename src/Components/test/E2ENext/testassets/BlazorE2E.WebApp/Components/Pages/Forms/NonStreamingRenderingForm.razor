@@ -1,0 +1,34 @@
+@page "/forms/non-streaming-async-form-handler"
+@inject BlazorE2E.Scenarios.Streaming.IStreamingControl StreamingControl
+@using Microsoft.AspNetCore.Components.Forms
+
+@* The form's handler waits for the streaming control's 'end' step. Without streaming rendering, the response waits for it. *@
+
+<h2>Non streaming async form</h2>
+
+<EditForm Enhance EditContext="_editContext" method="POST" OnValidSubmit="HandleSubmit" FormName="someform">
+    <input id="send" type="submit" value="Send" />
+</EditForm>
+
+@if (_submitting)
+{
+    <p id="progress">Form submitting!</p>
+}
+else if (_submitted)
+{
+    <p id="pass">Form submitted!</p>
+}
+
+@code {
+    bool _submitted = false;
+    bool _submitting = false;
+    EditContext _editContext = new EditContext(new object());
+
+    public async Task HandleSubmit()
+    {
+        _submitting = true;
+        await StreamingControl.WaitForEndAsync();
+        _submitting = false;
+        _submitted = true;
+    }
+}
