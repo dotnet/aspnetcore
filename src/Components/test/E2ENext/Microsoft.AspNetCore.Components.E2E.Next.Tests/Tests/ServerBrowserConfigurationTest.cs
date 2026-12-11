@@ -204,6 +204,180 @@ public partial class ServerBrowserConfigurationTest : ScenarioTest
         await Expect(Page.Locator("#count-0")).ToHaveTextAsync("1");
     }
 
+    // The app's 3 s circuit inactivity timeout applies once the page has no Server components left: the circuit stays
+    // connected until the timeout, and disconnects then (the Selenium test measured the time until the socket closed).
+    [TestMethod]
+    [ServerBrowserOptions(CircuitOptions)]
+    public async Task CircuitInactivityTimeoutAppliesAfterRemovingLastServerComponent()
+    {
+        await InstallFakeClockAsync();
+        await GoToStartPageAsync();
+        await StartServerCounterAsync();
+
+        await RemoveCounterAndRunInactivityTimeoutAsync(timeoutMs: 3000);
+    }
+
+    // The options that a JavaScript initializer sets (Trace logging, DOM preservation, a 500 ms inactivity timeout) stay
+    // after an enhanced navigation whose response has the app's options (Error logging, no DOM preservation, 5 s).
+    [TestMethod]
+    [ServerBrowserOptions(DomPreservation)]
+    [DataRow("initializer-inactivity-timeout&initializer-preserve-dom")]
+    [DataRow("initializer-replace-ssr")]
+    [DataRow("initializer-replace-and-update-ssr")]
+    public async Task InitializerOptionsAreNotOverwrittenByNavigation(string initializerOptions)
+    {
+        await InstallFakeClockAsync();
+        await GoToStartPageAsync($"?{initializerOptions}&initializer-circuit-log-trace");
+        Assert.IsTrue(await Page.EvaluateAsync<bool>(
+            "() => window.inactivityTimeoutInitializerRan === true && window.circuitLogInitializerRan === true && window.preserveDomInitializerRan === true"));
+        await MarkAsync("html");
+
+        var navigation = await Page.RunAndWaitForBlazorNavigationAsync(
+            () => Page.EvaluateAsync("() => Blazor.navigateTo(document.getElementById('add-server-counter-prerendered-link').href)"));
+        Assert.AreEqual(BlazorNavigationKind.Enhanced, navigation.Kind);
+        await WaitForInteractiveCounterAsync(0);
+        Assert.IsTrue(await IsMarkedAsync("html"), "The navigation loaded another document.");
+
+        await BrowserConsole.RunAndWaitForMessageAsync(() => ClickAsync("increment-0"), DispatchingEvent);
+        await Expect(Page.Locator("#count-0")).ToHaveTextAsync("1");
+
+        await RemoveCounterAndRunInactivityTimeoutAsync(timeoutMs: 500);
+    }
+
+    // Offline, each reconnection attempt waits for the retry interval, 200 ms from the app's options or from an
+    // initializer's function, and then negotiates (the Selenium test measured the time between the attempts).
+    [TestMethod]
+    [ServerBrowserOptions(CircuitOptions)]
+    [DataRow(false)]
+    [DataRow(true)]
+    [AllowErrors("net::ERR_INTERNET_DISCONNECTED")]
+    [AllowErrors("Failed to complete negotiation with the server")]
+    public async Task ReconnectionRetryIntervalControlsTransportAttempts(bool useInitializer)
+    {
+        const int RetryIntervalMs = 200;
+        await InstallFakeClockAsync();
+        await Page.AddInitScriptAsync(NegotiationSpyScript);
+        await GoToStartPageAsync(useInitializer ? "?initializer-retry-interval" : "");
+        await StartServerCounterAsync();
+        var negotiationsBefore = await Page.EvaluateAsync<int>("() => window.e2eNegotiations().length");
+        var timersBefore = await Page.EvaluateAsync<int>("delay => window.e2eTimers(delay).length", RetryIntervalMs);
+
+        await PauseClockAsync();
+        await Context.SetOfflineAsync(true);
+        try
+        {
+            await Page.EvaluateAsync("() => { Blazor._internal.forceCloseConnection(); }");
+            for (var attempt = 1; attempt <= 2; attempt++)
+            {
+                await WaitForTimerAsync(RetryIntervalMs, timersBefore + attempt);
+                await Page.Clock.RunForAsync(RetryIntervalMs - 1);
+                Assert.IsFalse(await HasTimerFiredAsync(RetryIntervalMs, timersBefore + attempt), $"Attempt {attempt} started before the retry interval.");
+
+                await Page.Clock.RunForAsync(1);
+                Assert.IsTrue(await HasTimerFiredAsync(RetryIntervalMs, timersBefore + attempt), $"Attempt {attempt} didn't start after the retry interval.");
+                await Page.EvaluateAsync("count => window.e2eWaitForNegotiations(count)", negotiationsBefore + attempt).WaitAsync(TimeSpan.FromSeconds(15));
+            }
+
+            var negotiationTimes = await Page.EvaluateAsync<double[]>("() => window.e2eNegotiations()");
+            Assert.AreEqual(RetryIntervalMs, negotiationTimes[negotiationsBefore + 1] - negotiationTimes[negotiationsBefore]);
+            if (useInitializer)
+            {
+                Assert.IsTrue(await Page.EvaluateAsync<bool>("() => window.retryIntervalInitializerRan === true"));
+            }
+        }
+        finally
+        {
+            await Context.SetOfflineAsync(false);
+        }
+    }
+
+    // Fake timers (Page.Clock), so that the test runs the page's time to just before and past a timeout instead of
+    // measuring it, and a record of the page's setTimeout calls, so that the test knows when Blazor started a timer.
+    private async Task InstallFakeClockAsync()
+    {
+        await Page.Clock.InstallAsync();
+        await Page.AddInitScriptAsync(TimerSpyScript);
+    }
+
+    // Stops the page's time until the test runs it.
+    private async Task PauseClockAsync()
+        => await Page.Clock.PauseAtAsync(DateTimeOffset.FromUnixTimeMilliseconds(await Page.EvaluateAsync<long>("Date.now()") + 100).UtcDateTime);
+
+    // Removes the page's last Server component with the page's time stopped, waits until Blazor starts the circuit
+    // inactivity timer, which must have the delay `timeoutMs`, and runs the time to just before and past it.
+    private async Task RemoveCounterAndRunInactivityTimeoutAsync(int timeoutMs)
+    {
+        var timersBefore = await Page.EvaluateAsync<int>("delay => window.e2eTimers(delay).length", timeoutMs);
+        await PauseClockAsync();
+
+        await ClickAsync("remove-counter-link-0");
+        await Expect(Page.Locator("#increment-0")).ToHaveCountAsync(0);
+        await WaitForTimerAsync(timeoutMs, timersBefore + 1);
+
+        await Page.Clock.RunForAsync(timeoutMs - 1);
+        Assert.IsFalse(await HasTimerFiredAsync(timeoutMs, timersBefore + 1), "The inactivity timeout fired early.");
+
+        await BrowserConsole.RunAndWaitForMessageAsync(() => Page.Clock.RunForAsync(1), "Connection disconnected.");
+        Assert.IsTrue(await HasTimerFiredAsync(timeoutMs, timersBefore + 1));
+    }
+
+    private Task WaitForTimerAsync(int delay, int count)
+        => Page.EvaluateAsync("([delay, count]) => window.e2eWaitForTimers(delay, count)", new[] { delay, count }).WaitAsync(TimeSpan.FromSeconds(15));
+
+    // Whether the `count`th timer with `delay` has run its callback.
+    private Task<bool> HasTimerFiredAsync(int delay, int count)
+        => Page.EvaluateAsync<bool>("([delay, count]) => window.e2eTimers(delay)[count - 1] === true", new[] { delay, count });
+
+    private const string TimerSpyScript = """
+        (() => {
+          const timers = [];
+          const waiters = [];
+          const setTimeoutBeforeSpy = window.setTimeout;
+          const countOf = delay => timers.filter(timer => timer.delay === delay).length;
+          window.setTimeout = function (handler, delay, ...args) {
+            const timer = { delay, fired: false };
+            timers.push(timer);
+            for (const waiter of waiters.filter(waiter => countOf(waiter.delay) >= waiter.count)) {
+              waiters.splice(waiters.indexOf(waiter), 1);
+              waiter.resolve();
+            }
+            const callback = typeof handler === 'function'
+              ? function (...callbackArgs) { timer.fired = true; return handler.apply(this, callbackArgs); }
+              : handler;
+            return setTimeoutBeforeSpy.call(this, callback, delay, ...args);
+          };
+          // Whether each timer with the delay has run its callback, in the order the page started them.
+          window.e2eTimers = delay => timers.filter(timer => timer.delay === delay).map(timer => timer.fired);
+          window.e2eWaitForTimers = (delay, count) => countOf(delay) >= count
+            ? Promise.resolve()
+            : new Promise(resolve => waiters.push({ delay, count, resolve }));
+        })();
+        """;
+
+    // Records the page's time when the circuit negotiates a connection.
+    private const string NegotiationSpyScript = """
+        (() => {
+          const times = [];
+          const waiters = [];
+          const fetchBeforeSpy = window.fetch;
+          window.fetch = function (...args) {
+            const url = args[0] instanceof Request ? args[0].url : String(args[0]);
+            if (url.includes('/_blazor/negotiate')) {
+              times.push(performance.now());
+              for (const waiter of waiters.filter(waiter => times.length >= waiter.count)) {
+                waiters.splice(waiters.indexOf(waiter), 1);
+                waiter.resolve();
+              }
+            }
+            return fetchBeforeSpy.apply(this, args);
+          };
+          window.e2eNegotiations = () => times;
+          window.e2eWaitForNegotiations = count => times.length >= count
+            ? Promise.resolve()
+            : new Promise(resolve => waiters.push({ count, resolve }));
+        })();
+        """;
+
     private async Task GoToStartPageAsync(string query = "")
     {
         await Page.GotoAsync(StartPage + query);
