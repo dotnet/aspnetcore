@@ -28,11 +28,17 @@ public partial class UnifiedRoutingTests : ScenarioTest
     [DataRow("routing/optional", "null")]
     [DataRow("routing/catch-all/rest/of/the/path", "rest/of/the/path")]
     [DataRow("routing/constrained-catch-all/a/b", "a/b")]
+    // Routes with an encoded first segment, and encoded parameter values.
+    [DataRow("%F0%9F%99%82/routing/parameters/http%3A%2F%2Fwww.example.com%2Flogin%2Fcallback", "http://www.example.com/login/callback")]
+    [DataRow("%F0%9F%99%82/routing/parameters/http%3A%2F%2Fwww.example.com%2520login%2520callback", "http://www.example.com%20login%20callback")]
+    [DataRow("%F0%9F%99%82/routing/constraints/http%3A%2F%2Fwww.example.com%2Flogin%2Fcallback", "http://www.example.com/login/callback")]
+    [DataRow("%F0%9F%99%82/routing/%F0%9F%99%82complex-segment(http%3A%2F%2Fwww.example.com%2Flogin%2Fcallback)", "http://www.example.com/login/callback")]
+    [DataRow("%F0%9F%99%82/routing/catch-all/http%3A%2F%2Fwww.example.com%2Flogin%2Fcallback/another", "http://www.example.com/login/callback/another")]
+    [DataRow("%F0%9F%99%82/routing/constrained-catch-all/http%3A%2F%2Fwww.example.com%2Flogin%2Fcallback/another", "http://www.example.com/login/callback/another")]
     public async Task Routing_CanRenderPagesWithParameters_And_TransitionToInteractive(string url, string expectedValue)
     {
         // The Selenium tests Routing_CanRenderPagesWith{Parameters,ConstrainedParameters,ComplexSegments,
-        // ParametersWithDefaultValue,OptionalParameters,CatchAllParameters,ConstrainedCatchAllParameters}_And_TransitionToInteractive,
-        // without their rows under a path base.
+        // ParametersWithDefaultValue,OptionalParameters,CatchAllParameters,ConstrainedCatchAllParameters}_And_TransitionToInteractive.
         var parameterValue = Page.Locator("#parameter-value");
         await NavigateToScenarioAsync(url, () => Expect(parameterValue).ToHaveTextAsync(expectedValue));
 

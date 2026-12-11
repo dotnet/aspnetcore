@@ -1,0 +1,14 @@
+@page "/🙂/routing/constrained-catch-all/{*parameter:regex(http:%2F%2Fwww\\.example\\.com%2Flogin%2Fcallback\\/another)}"
+
+<h3>Constrained catch all</h3>
+
+<p id="parameter-value">@Parameter</p>
+
+@if (RendererInfo.IsInteractive)
+{
+    <p id="interactive">Rendered interactive.</p>
+}
+
+@code {
+    [Parameter] public string Parameter { get; set; }
+}
