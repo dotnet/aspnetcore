@@ -638,6 +638,9 @@ For more information on configuring HTTPS see https://go.microsoft.com/fwlink/?l
   <data name="Http3ErrorUnsupportedFrameOnRequestStream" xml:space="preserve">
     <value>The client sent a {frameType} frame to a request stream which isn't supported.</value>
   </data>
+  <data name="Http3ErrorTruncatedFrame" xml:space="preserve">
+    <value>The client ended a stream before the final frame was complete.</value>
+  </data>
   <data name="Http3ErrorUnsupportedFrameOnServer" xml:space="preserve">
     <value>The client sent a {frameType} frame to the server which isn't supported.</value>
   </data>
