@@ -278,14 +278,14 @@ internal sealed class NamedPipeConnection : TransportConnection, IConnectionName
         Output.CancelPendingRead();
     }
 
-    public override async ValueTask DisposeAsync()    
-{
-    // Teardown must run exactly once for the lifetime of this connection.
-    // A stale second disposal must not return the stream to the listener pool again.
-    if (Interlocked.Exchange(ref _disposed, 1) == 1)
+    public override async ValueTask DisposeAsync()
     {
-    return;
-    }
+        // Teardown must run exactly once for the lifetime of this connection.
+        // A stale second disposal must not return the stream to the listener pool again.
+        if (Interlocked.Exchange(ref _disposed, 1) == 1)
+        {
+            return;
+        }
         _originalTransport.Input.Complete();
         _originalTransport.Output.Complete();
 
