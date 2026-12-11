@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -54,6 +55,12 @@ internal sealed partial class RateLimitingMiddleware
 
         _globalLimiter = options.Value.GlobalLimiter;
         _endpointLimiter = CreateEndpointLimiter();
+
+        // The endpoint limiter is created and owned by this middleware and nothing else can reach it, so hand it to
+        // the tracker singleton and let the container dispose it with the service provider. That covers hosts that
+        // recycle a provider per tenant, and hosts that are disposed without being stopped. The global limiter comes
+        // from the user through options and stays theirs to dispose.
+        serviceProvider.GetService<RateLimitingEndpointLimiterTracker>()?.Track(_endpointLimiter);
     }
 
     // TODO - EventSource?
