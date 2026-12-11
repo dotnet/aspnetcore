@@ -4,6 +4,7 @@
 
 export function beforeWebStart(options) {
   recordCircuitPausing(options);
+  configureRuntimeFromQuery(options, /* nested */ true);
   defineCustomElements();
   defineJSRootComponentInitializers(window.Blazor);
   markInitializerCallback('initializer-start', 'Before starting');
@@ -14,7 +15,8 @@ export function afterWebStarted(blazor) {
   listenForPreserveContentUpdates(blazor);
 }
 
-export function beforeStart() {
+export function beforeStart(options) {
+  configureRuntimeFromQuery(options, /* nested */ false);
   defineCustomElements();
   defineJSRootComponentInitializers(window.Blazor);
   markInitializerCallback('initializer-start', 'Before starting');
@@ -22,6 +24,28 @@ export function beforeStart() {
 
 export function afterStarted() {
   markInitializerCallback('initializer-end', 'After started');
+}
+
+// Configuration/ConfigureRuntime, on the pages whose URL has the "configure-runtime" query parameter: sets an environment
+// variable for the .NET runtime through Blazor.start's configureRuntime option, in blazor.web.js's nested format
+// (webAssembly.configureRuntime) or, for blazor.webassembly.js, in its top-level format unless the parameter is
+// "nested". Also exposes Blazor's runtime API for the page.
+function configureRuntimeFromQuery(options, isWebStart) {
+  window.getRuntimeBuildConfiguration = () => Blazor.runtime.runtimeBuildInfo.buildConfiguration;
+  const format = new URLSearchParams(location.search).get('configure-runtime');
+  if (format === null || !options) {
+    return;
+  }
+
+  const configureRuntime = dotnet => {
+    dotnet.withEnvironmentVariable('CONFIGURE_RUNTIME', 'true');
+  };
+  if (isWebStart || format === 'nested') {
+    options.webAssembly ??= {};
+    options.webAssembly.configureRuntime = configureRuntime;
+  } else {
+    options.configureRuntime = configureRuntime;
+  }
 }
 
 // Circuits/AutoPause, on the pages whose URL has the "auto-pause-delay-ms" query parameter: records each call of the
