@@ -179,6 +179,81 @@ public class HostingApplicationTests
         hostingApplication.DisposeContext(context, null);
     }
 
+    [Fact]
+    public void CreateContext_WhenBeginRequestThrows_DisposesDefaultHttpContextAndClearsAccessor()
+    {
+        var services = new ServiceCollection();
+        services.AddOptions();
+        services.AddHttpContextAccessor();
+        var serviceProvider = services.BuildServiceProvider();
+        var accessor = serviceProvider.GetRequiredService<IHttpContextAccessor>();
+
+        var expectedException = new InvalidOperationException("BeginRequest failure");
+        var logger = new Mock<Microsoft.Extensions.Logging.ILogger>();
+        logger.Setup(l => l.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Critical)).Returns(true);
+        logger.Setup(l => l.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Information)).Returns(true);
+        logger.Setup(l => l.Log(
+            Microsoft.Extensions.Logging.LogLevel.Information,
+            LoggerEventIds.RequestStarting,
+            It.IsAny<It.IsAnyType>(),
+            null,
+            It.IsAny<Func<It.IsAnyType, Exception, string>>())).Throws(expectedException);
+
+        var hostingApplication = new HostingApplication(
+            ctx => Task.CompletedTask,
+            logger.Object,
+            new DiagnosticListener("Microsoft.AspNetCore"),
+            new ActivitySource("Microsoft.AspNetCore"),
+            DistributedContextPropagator.CreateDefaultPropagator(),
+            new DefaultHttpContextFactory(serviceProvider),
+            HostingEventSource.Log,
+            new HostingMetrics(new TestMeterFactory()));
+
+        var features = new FeaturesWithContext<Context>(new DefaultHttpContext().Features);
+
+        var ex = Assert.Throws<InvalidOperationException>(() => hostingApplication.CreateContext(features));
+        Assert.Same(expectedException, ex);
+        Assert.Null(accessor.HttpContext);
+        Assert.Null(features.HostContext.HttpContext);
+    }
+
+    [Fact]
+    public void CreateContext_WhenBeginRequestThrows_DisposesCustomHttpContextFactory()
+    {
+        var expectedException = new InvalidOperationException("BeginRequest failure");
+        var logger = new Mock<Microsoft.Extensions.Logging.ILogger>();
+        logger.Setup(l => l.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Critical)).Returns(true);
+        logger.Setup(l => l.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Information)).Returns(true);
+        logger.Setup(l => l.Log(
+            Microsoft.Extensions.Logging.LogLevel.Information,
+            LoggerEventIds.RequestStarting,
+            It.IsAny<It.IsAnyType>(),
+            null,
+            It.IsAny<Func<It.IsAnyType, Exception, string>>())).Throws(expectedException);
+
+        HttpContext disposedContext = null;
+        var factory = new Mock<IHttpContextFactory>();
+        factory.Setup(m => m.Create(It.IsAny<IFeatureCollection>())).Returns<IFeatureCollection>(f => new DefaultHttpContext(f));
+        factory.Setup(m => m.Dispose(It.IsAny<HttpContext>())).Callback<HttpContext>(c => disposedContext = c);
+
+        var hostingApplication = new HostingApplication(
+            ctx => Task.CompletedTask,
+            logger.Object,
+            new DiagnosticListener("Microsoft.AspNetCore"),
+            new ActivitySource("Microsoft.AspNetCore"),
+            DistributedContextPropagator.CreateDefaultPropagator(),
+            factory.Object,
+            HostingEventSource.Log,
+            new HostingMetrics(new TestMeterFactory()));
+
+        var features = new FeaturesWithContext<Context>(new DefaultHttpContext().Features);
+
+        var ex = Assert.Throws<InvalidOperationException>(() => hostingApplication.CreateContext(features));
+        Assert.Same(expectedException, ex);
+        Assert.NotNull(disposedContext);
+        factory.Verify(m => m.Dispose(disposedContext), Times.Once);
+    }
+
     private static HostingApplication CreateApplication(IHttpContextFactory httpContextFactory = null, bool useHttpContextAccessor = false,
         ActivitySource activitySource = null, IMeterFactory meterFactory = null)
     {
