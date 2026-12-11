@@ -53,6 +53,11 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
     private bool _isBatchInProgress;
     private ulong _lastEventHandlerId;
     private List<Task>? _pendingTasks;
+    private List<(ComponentState ComponentState, Task Task)>? _sectionValidationPendingTasks;
+    private Dictionary<SectionOutlet, List<Task>>? _deferredSectionValidations;
+    private bool _isValidatingSectionsAtQuiescence;
+    private Exception? _unhandledSectionValidationException;
+    private List<Task>? _pendingDisposalTasks;
     private Task? _disposeTask;
     private bool _rendererIsDisposed;
 
@@ -123,7 +128,11 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
     internal ComponentsMetrics? ComponentMetrics => _componentsMetrics;
     internal ComponentsActivitySource? ComponentActivitySource => _componentsActivitySource;
 
-    internal SectionRegistry SectionRegistry => _sectionRegistry ??= new SectionRegistry(_loggerFactory);
+    internal SectionRegistry SectionRegistry => _sectionRegistry ??= new SectionRegistry(
+        _loggerFactory,
+        _serviceProvider is IKeyedServiceProvider
+            ? _serviceProvider.GetKeyedService<Func<IComponentRenderMode?, IComponentRenderMode?, bool>>(typeof(SectionOutlet))
+            : null);
 
     internal ICascadingValueSupplier[] ServiceProviderCascadingValueSuppliers { get; }
 
@@ -327,7 +336,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
         // to know when the renderer has some finished output. We don't track async tasks at other times
         // because nobody would be waiting for quiescence at other times.
         // Having a nonnull value for _pendingTasks is what signals that we should be capturing the async tasks.
-        _pendingTasks ??= new();
+        var pendingTasks = _pendingTasks ??= new();
 
         var componentState = GetRequiredRootComponentState(componentId);
         if (HotReload.HotReloadManager.IsSupported && HotReloadManager != null)
@@ -338,10 +347,21 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
             _rootComponentsLatestParameters[componentId] = initialParameters.Clone();
         }
 
-        componentState.SetDirectParameters(initialParameters);
+        try
+        {
+            componentState.SetDirectParameters(initialParameters);
+            await WaitForQuiescence();
+        }
+        catch
+        {
+            if (ReferenceEquals(_pendingTasks, pendingTasks) || _pendingTasks is null)
+            {
+                RetireFailedRoot(componentState);
+            }
+            throw;
+        }
 
-        await WaitForQuiescence();
-        Debug.Assert(_pendingTasks == null);
+        Debug.Assert(!ReferenceEquals(_pendingTasks, pendingTasks));
     }
 
     /// <summary>
@@ -353,19 +373,20 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
     {
         Dispatcher.AssertAccess();
 
+        QueueRootComponentForDisposal(componentId);
+        ProcessRenderQueue();
+    }
+
+    private void QueueRootComponentForDisposal(int componentId)
+    {
         // Asserts it's a root component
         _ = GetRequiredRootComponentState(componentId);
 
-        // This assumes there isn't currently a batch in progress, and will throw if there is.
-        // Currently there's no known scenario where we need to support calling RemoveRootComponentAsync
-        // during a batch, but if a scenario emerges we can add support.
         _batchBuilder.ComponentDisposalQueue.Enqueue(componentId);
         if (HotReload.HotReloadManager.IsSupported && HotReloadManager != null)
         {
             _rootComponentsLatestParameters?.Remove(componentId);
         }
-
-        ProcessRenderQueue();
     }
 
     /// <summary>
@@ -391,34 +412,70 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
             return;
         }
 
+        var pendingTasks = _pendingTasks;
         try
         {
             _ongoingQuiescenceTask = ProcessAsynchronousWork();
             await _ongoingQuiescenceTask;
         }
+        catch
+        {
+            // The failed render may leave section validations that do not belong to a later
+            // error response rendered by this same renderer.
+            if (ReferenceEquals(_pendingTasks, pendingTasks))
+            {
+                _sectionRegistry?.InvalidatePendingValidations();
+                _deferredSectionValidations?.Clear();
+            }
+            throw;
+        }
         finally
         {
-            Debug.Assert(_pendingTasks is null || _pendingTasks.Count == 0);
-            _pendingTasks = null;
-            _ongoingQuiescenceTask = null;
+            if (ReferenceEquals(_pendingTasks, pendingTasks))
+            {
+                Debug.Assert(_pendingTasks is null || _pendingTasks.Count == 0);
+                _pendingTasks = null;
+                _ongoingQuiescenceTask = null;
+            }
         }
 
         async Task ProcessAsynchronousWork()
         {
-            // Child components SetParametersAsync are stored in the queue of pending tasks,
-            // which might trigger further renders.
-            while (_pendingTasks?.Count > 0)
+            do
             {
-                // Create a Task that represents the remaining ongoing work for the rendering process
-                var pendingWork = Task.WhenAll(_pendingTasks);
+                // Child components SetParametersAsync are stored in the queue of pending tasks,
+                // which might trigger further renders.
+                while (pendingTasks?.Count > 0)
+                {
+                    // Create a Task that represents the remaining ongoing work for the rendering process
+                    var pendingWork = Task.WhenAll(pendingTasks);
 
-                // Clear all pending work.
-                _pendingTasks.Clear();
+                    // Clear all pending work.
+                    pendingTasks.Clear();
 
-                // new work might be added before we check again as a result of waiting for all
-                // the child components to finish executing SetParametersAsync
-                await pendingWork;
+                    // new work might be added before we check again as a result of waiting for all
+                    // the child components to finish executing SetParametersAsync
+                    await pendingWork;
+                    if (!ReferenceEquals(_pendingTasks, pendingTasks))
+                    {
+                        // First-flush validation can abandon this render while its streaming work is pending.
+                        return;
+                    }
+                }
+
+                // Async initialization can replace a temporary provider after the first synchronous pass.
+                // Validation can also start asynchronous error-boundary fallback rendering.
+                _isValidatingSectionsAtQuiescence = true;
+                try
+                {
+                    ValidatePendingSectionsBeforeDisplay();
+                }
+                finally
+                {
+                    _isValidatingSectionsAtQuiescence = false;
+                }
             }
+            while (_pendingTasks?.Count > 0);
         }
     }
 
@@ -710,6 +767,11 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
     /// <param name="task">The <see cref="Task"/>.</param>
     protected virtual void AddPendingTask(ComponentState? componentState, Task task)
     {
+        if (componentState is not null)
+        {
+            _sectionValidationPendingTasks?.Add((componentState, task));
+        }
+
         // The pendingTasks collection is only used during prerendering to track quiescence,
         // so will be null at other times.
         if (_pendingTasks is { } tasks)
@@ -875,6 +937,8 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
                 RenderInExistingBatch(nextToRender);
             }
 
+            ValidatePendingSectionsBeforeDisplay();
+
             var batch = _batchBuilder.ToBatch();
             updateDisplayTask = UpdateDisplayAsync(batch);
 
@@ -892,6 +956,14 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
             if (ComponentsMetrics.IsSupported && ComponentMetrics != null && ComponentMetrics.IsBatchEnabled)
             {
                 ComponentMetrics.FailBatchSync(e, batchStartTimestamp);
+            }
+
+            // A failed batch must not leave validations for a renderer reused by error handling.
+            // During quiescence, the final pass still needs the validations scheduled by this render.
+            if (_pendingTasks is null)
+            {
+                _sectionRegistry?.InvalidatePendingValidations();
+                _deferredSectionValidations?.Clear();
             }
 
             // Ensure we catch errors while running the render functions of the components.
@@ -1033,6 +1105,273 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
         batch.Add(GetErrorHandledTask(task, state));
     }
 
+    /// <summary>
+    /// Validates section content before a render batch is sent to the display.
+    /// </summary>
+    /// <remarks>
+    /// The default implementation defers validation until quiescence. Renderers that send updates
+    /// before quiescence can override this method to validate the content of each outgoing batch.
+    /// </remarks>
+    protected virtual void ValidatePendingSectionsBeforeDisplay()
+    {
+        if ((_isValidatingSectionsAtQuiescence && !_isBatchInProgress) || (_pendingTasks is null && _ongoingQuiescenceTask is null))
+        {
+            ValidatePendingSections();
+        }
+    }
+
+    /// <summary>
+    /// Validates pending section content for components whose output is ready to be sent.
+    /// </summary>
+    /// <param name="shouldValidate">Selects components whose output is ready, including section outlets, their projected content, and their error boundaries.</param>
+    /// <remarks>
+    /// During an outgoing batch, recovery requires an error boundary selected by
+    /// <paramref name="shouldValidate"/> or a live ancestor already emitting in the batch.
+    /// </remarks>
+    protected void ValidatePendingSections(Func<ComponentState, bool> shouldValidate)
+    {
+        Dispatcher.AssertAccess();
+        ComponentState? validationSource = null;
+        try
+        {
+            ValidatePendingSectionsCore(outlet =>
+            {
+                var state = _componentStateByComponent[outlet];
+                validationSource = state;
+                if (_isValidatingSectionsAtQuiescence && !_isBatchInProgress)
+                {
+                    return true;
+                }
+                if (_isBatchInProgress)
+                {
+                    // Streaming output follows physical projection ancestry, not the provider's logical ancestry.
+                    for (var i = 0; i < _batchBuilder.UpdatedComponentDiffs.Count; i++)
+                    {
+                        if (_componentStateById.TryGetValue(_batchBuilder.UpdatedComponentDiffs.Buffer[i].ComponentId, out var updatedState)
+                            && shouldValidate(updatedState))
+                        {
+                            for (var candidate = state; candidate is not null; candidate = candidate.ParentComponentState)
+                            {
+                                if (candidate == updatedState)
+                                {
+                                    return true;
+                                }
+                            }
+
+                            for (var candidate = updatedState.ParentComponentState; candidate is not null; candidate = candidate.ParentComponentState)
+                            {
+                                if (candidate == state)
+                                {
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+
+                    return false;
+                }
+
+                if (shouldValidate(state))
+                {
+                    return true;
+                }
+
+                // Recovery can remove a provider whose content is projected into a non-streaming outlet.
+                for (var candidate = state.ParentComponentState; candidate is not null; candidate = candidate.ParentComponentState)
+                {
+                    if (candidate.Component is SectionOutlet && shouldValidate(candidate))
+                    {
+                        return true;
+                    }
+                }
+
+                // Recovery replaces the boundary's output, which may have an earlier last write than the outlet.
+                for (var candidate = state.LogicalParentComponentState; candidate is not null; candidate = candidate.LogicalParentComponentState)
+                {
+                    if (candidate.Component is IErrorBoundary)
+                    {
+                        return shouldValidate(candidate);
+                    }
+                }
+
+                return false;
+            }, canHandleException: _isBatchInProgress || _isValidatingSectionsAtQuiescence ? CanPublishReplacement : null);
+        }
+        catch
+        {
+            _sectionRegistry?.InvalidatePendingValidations();
+            _deferredSectionValidations?.Clear();
+            // A first-flush failure discards the response without waiting for streaming initializers.
+            // A same-scope error response must start its own quiescence rather than join that work.
+            _pendingTasks = null;
+            _ongoingQuiescenceTask = null;
+            if (validationSource is not null)
+            {
+                while (validationSource.ParentComponentState is { } parent)
+                {
+                    validationSource = parent;
+                }
+
+                RetireFailedRoot(validationSource);
+            }
+            throw;
+        }
+
+        bool CanPublishReplacement(ComponentState boundary)
+        {
+            if (shouldValidate(boundary))
+            {
+                return true;
+            }
+
+            for (var candidate = boundary.ParentComponentState; candidate is not null; candidate = candidate.ParentComponentState)
+            {
+                if (_componentStateById.TryGetValue(candidate.ComponentId, out var liveState)
+                    && ReferenceEquals(candidate, liveState)
+                    && shouldValidate(candidate))
+                {
+                    for (var i = 0; i < _batchBuilder.UpdatedComponentDiffs.Count; i++)
+                    {
+                        if (_batchBuilder.UpdatedComponentDiffs.Buffer[i].ComponentId == candidate.ComponentId)
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+    }
+
+    private void ValidatePendingSections() => ValidatePendingSectionsCore(null);
+
+    private void RetireFailedRoot(ComponentState root)
+    {
+        _sectionRegistry?.InvalidatePendingValidations();
+        _deferredSectionValidations?.Clear();
+        _pendingTasks = null;
+        _ongoingQuiescenceTask = null;
+        if (!_componentStateById.ContainsKey(root.ComponentId))
+        {
+            return;
+        }
+
+        try
+        {
+            // Late initialization must not render more sections into a replacement error response.
+            if (_isBatchInProgress)
+            {
+                QueueRootComponentForDisposal(root.ComponentId);
+                ProcessDisposalQueueInExistingBatch();
+            }
+            else
+            {
+                RemoveRootComponent(root.ComponentId);
+            }
+        }
+        catch (Exception cleanupException)
+        {
+            // Preserve the rendering failure while retaining cleanup failures for renderer teardown.
+            (_pendingDisposalTasks ??= new()).Add(Task.FromException(cleanupException));
+        }
+    }
+
+    private void ValidatePendingSectionsCore(Func<SectionOutlet, bool>? shouldValidate, Func<ComponentState, bool>? canHandleException = null)
+    {
+        if (_deferredSectionValidations is not null)
+        {
+            foreach (var (outlet, tasks) in _deferredSectionValidations.ToArray())
+            {
+                tasks.RemoveAll(static task => task.IsCompleted);
+                if (tasks.Count == 0 || !_componentStateByComponent.ContainsKey(outlet))
+                {
+                    _deferredSectionValidations.Remove(outlet);
+                }
+            }
+        }
+
+        while (true)
+        {
+            var sectionOutlet = _sectionRegistry?.TakePendingValidation(CanValidate);
+            if (sectionOutlet is null)
+            {
+                break;
+            }
+
+            var previousPendingTasks = _sectionValidationPendingTasks;
+            var recoveryPendingTasks = new List<(ComponentState ComponentState, Task Task)>();
+            _sectionValidationPendingTasks = recoveryPendingTasks;
+            var validationVersion = _sectionRegistry!.ValidationVersion;
+            try
+            {
+                try
+                {
+                    sectionOutlet.ValidateContent();
+                }
+                catch (Exception ex)
+                {
+                    HandleExceptionViaErrorBoundary(ex, _componentStateByComponent[sectionOutlet], canHandleException);
+                }
+
+                while (_isBatchInProgress && _batchBuilder.ComponentRenderQueue.Count > 0)
+                {
+                    var nextToRender = _batchBuilder.ComponentRenderQueue.Dequeue();
+                    RenderInExistingBatch(nextToRender);
+                }
+            }
+            finally
+            {
+                _sectionValidationPendingTasks = previousPendingTasks;
+            }
+
+            // Before first flush, only an initializing ancestor of the outlet or its provider
+            // can make that selection temporary. A streaming sibling cannot delay this output.
+            if (!_isBatchInProgress && recoveryPendingTasks.Count > 0)
+            {
+                foreach (var pendingOutlet in _sectionRegistry.GetPendingValidationsAfter(validationVersion))
+                {
+                    var outletState = _componentStateByComponent[pendingOutlet];
+                    var providerState = pendingOutlet.CurrentLogicalParent is { } provider
+                        ? _componentStateByComponent[provider]
+                        : null;
+                    foreach (var (componentState, task) in recoveryPendingTasks)
+                    {
+                        if (!task.IsCompleted && (IsAncestor(componentState, outletState) || IsAncestor(componentState, providerState)))
+                        {
+                            var deferred = _deferredSectionValidations ??= new();
+                            if (!deferred.TryGetValue(pendingOutlet, out var tasks))
+                            {
+                                deferred.Add(pendingOutlet, tasks = new());
+                            }
+                            tasks.Add(task);
+                            // Readiness must await the provider on behalf of this outlet, even if
+                            // the provider itself streams and would not normally delay first flush.
+                            AddPendingTask(outletState, task);
+                        }
+                    }
+                }
+            }
+        }
+
+        bool CanValidate(SectionOutlet outlet)
+            => (_deferredSectionValidations is null || !_deferredSectionValidations.ContainsKey(outlet))
+                && (shouldValidate is null || shouldValidate(outlet));
+
+        static bool IsAncestor(ComponentState ancestor, ComponentState? state)
+        {
+            for (; state is not null; state = state.LogicalParentComponentState)
+            {
+                if (ReferenceEquals(state, ancestor))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
     private void RenderInExistingBatch(RenderQueueEntry renderQueueEntry)
     {
         var componentState = renderQueueEntry.ComponentState;
@@ -1051,6 +1390,10 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
 
     private void ProcessDisposalQueueInExistingBatch()
     {
+        if (_batchBuilder.ComponentDisposalQueue.Count > 0)
+        {
+            _pendingDisposalTasks?.RemoveAll(static task => task.IsCompletedSuccessfully);
+        }
         List<Exception> exceptions = null;
         while (_batchBuilder.ComponentDisposalQueue.Count > 0)
         {
@@ -1071,7 +1414,11 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
                 {
                     // We set owningComponentState to null because we don't want exceptions during disposal to be recoverable
                     var result = disposalTask.AsTask();
-                    AddToPendingTasksWithErrorHandling(GetHandledAsynchronousDisposalErrorsTask(result), owningComponentState: null);
+                    var handledDisposalTask = GetHandledAsynchronousDisposalErrorsTask(result);
+                    // Retired components are no longer in the component dictionaries, and response readiness
+                    // can discard its pending work. Renderer teardown must still await their cleanup.
+                    (_pendingDisposalTasks ??= new()).Add(handledDisposalTask);
+                    AddToPendingTasksWithErrorHandling(handledDisposalTask, owningComponentState: null);
 
                     async Task GetHandledAsynchronousDisposalErrorsTask(Task result)
                     {
@@ -1094,6 +1441,10 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
 
             _componentStateById.Remove(disposeComponentId);
             _componentStateByComponent.Remove(disposeComponentState.Component);
+            if (disposeComponentState.Component is SectionOutlet outlet)
+            {
+                _deferredSectionValidations?.Remove(outlet);
+            }
             _batchBuilder.DisposedComponentIds.Append(disposeComponentId);
         }
 
@@ -1197,7 +1548,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
     /// If the exception can be routed to an error boundary around <paramref name="errorSourceOrNull"/>, do so.
     /// Otherwise handle it as fatal.
     /// </summary>
-    private void HandleExceptionViaErrorBoundary(Exception error, ComponentState? errorSourceOrNull)
+    private void HandleExceptionViaErrorBoundary(Exception error, ComponentState? errorSourceOrNull, Func<ComponentState, bool>? canHandleException = null)
     {
         // We only get here in specific situations. Currently, all of them are when we're
         // already on the sync context (and if not, we have a bug we want to know about).
@@ -1212,11 +1563,20 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
             return;
         }
 
-        // Find the closest error boundary, if any
+        // An initializer can observe the same failed batch. It must not retry recovery through
+        // a boundary that was already excluded because its replacement could not be published.
+        if (ReferenceEquals(error, _unhandledSectionValidationException))
+        {
+            HandleException(error);
+            return;
+        }
+
+        // Find the closest error boundary whose recovery output can be published, if any.
         var candidate = errorSourceOrNull;
         while (candidate is not null)
         {
-            if (candidate.Component is IErrorBoundary errorBoundary)
+            if (candidate.Component is IErrorBoundary errorBoundary
+                && (canHandleException is null || canHandleException(candidate)))
             {
                 // Don't just trust the error boundary to dispose its subtree - force it to do so by
                 // making it render an empty fragment. Ensures that failed components don't continue to
@@ -1240,6 +1600,11 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
         }
 
         // It's unhandled, so treat as fatal
+        if (canHandleException is not null)
+        {
+            _unhandledSectionValidationException = error;
+        }
+
         HandleException(error);
     }
 
@@ -1323,6 +1688,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
 
         _componentStateById.Clear(); // So we know they were all disposed
         _componentStateByComponent.Clear();
+        _deferredSectionValidations?.Clear();
         _batchBuilder.Dispose();
 
         NotifyExceptions(exceptions);
@@ -1330,6 +1696,13 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
         if (asyncDisposables?.Count >= 1)
         {
             _disposeTask = HandleAsyncExceptions(asyncDisposables);
+        }
+
+        if (_pendingDisposalTasks?.Count >= 1)
+        {
+            var pendingDisposalTask = Task.WhenAll(_pendingDisposalTasks);
+            _disposeTask = _disposeTask is null ? pendingDisposalTask : Task.WhenAll(_disposeTask, pendingDisposalTask);
+            _pendingDisposalTasks = null;
         }
 
         async Task HandleAsyncExceptions(List<Task> tasks)
