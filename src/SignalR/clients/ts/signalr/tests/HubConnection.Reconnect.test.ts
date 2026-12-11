@@ -929,6 +929,58 @@ describe("auto reconnect", () => {
         });
     });
 
+    it("logs async onreconnecting and onreconnected rejections whose reason cannot be converted to a string", async () => {
+        let reconnectingErrorLogged = false;
+        let reconnectedErrorLogged = false;
+        await VerifyLogger.run(async (logger) => {
+            const reconnectedPromise = new PromiseSource();
+
+            const connection = new TestConnection();
+            const hubConnection = HubConnection.create(connection, logger, new JsonHubProtocol(), {
+                nextRetryDelayInMilliseconds() {
+                    return 0;
+                },
+            });
+
+            hubConnection.onreconnecting(async () => {
+                await Promise.resolve();
+                // `${reason}` throws a TypeError for a Symbol
+                return Promise.reject(Symbol("cancelled"));
+            });
+
+            hubConnection.onreconnected(async () => {
+                reconnectedPromise.resolve();
+                await Promise.resolve();
+                // no toString at all, so String(reason) throws too
+                return Promise.reject(Object.create(null));
+            });
+
+            await hubConnection.start();
+
+            // Typically this would be called by the transport
+            connection.onclose!(new Error("Connection lost"));
+
+            await reconnectedPromise;
+            await delayUntil(1000, () => reconnectingErrorLogged && reconnectedErrorLogged);
+
+            expect(hubConnection.state).toBe(HubConnectionState.Connected);
+
+            await hubConnection.stop();
+        }, (message) => {
+            if (message === "An onreconnecting callback called with error 'Error: Connection lost' threw error 'Symbol(cancelled)'.") {
+                reconnectingErrorLogged = true;
+                return true;
+            }
+            return false;
+        }, (message) => {
+            if (/^An onreconnected callback called with connectionId '.*; threw error '\[object Object\]'\.$/.test(message)) {
+                reconnectedErrorLogged = true;
+                return true;
+            }
+            return false;
+        });
+    });
+
     it("can be stopped from an async onreconnecting callback", async () => {
         await VerifyLogger.run(async (logger) => {
             const closePromise = new PromiseSource();

@@ -24,6 +24,20 @@ interface IAuthenticationRefreshFeature {
     refreshAuthentication(): Promise<number | undefined>;
 }
 
+// A callback can throw or reject with any value. Converting it with a template literal throws for a Symbol or an object
+// without a usable toString, which would turn the logging itself into a new (and unhandled) error, so fall back instead.
+function formatCallbackError(e: any): string {
+    try {
+        return `${e}`;
+    } catch {
+        try {
+            return String(e);
+        } catch {
+            return Object.prototype.toString.call(e);
+        }
+    }
+}
+
 /** Describes the current state of the {@link HubConnection} to the server. */
 export enum HubConnectionState {
     /** The hub connection is disconnected. */
@@ -958,7 +972,7 @@ export class HubConnection {
                 window.document.removeEventListener("freeze", this._freezeEventListener);
             }
 
-            const logCallbackError = (e: any) => this._logger.log(LogLevel.Error, `An onclose callback called with error '${error}' threw error '${e}'.`);
+            const logCallbackError = (e: any) => this._logger.log(LogLevel.Error, `An onclose callback called with error '${error}' threw error '${formatCallbackError(e)}'.`);
             try {
                 this._closedCallbacks.forEach((c) => this._observeCallbackResult(c.apply(this, [error]), logCallbackError));
             } catch (e) {
@@ -998,7 +1012,7 @@ export class HubConnection {
         }
 
         if (this._reconnectingCallbacks.length !== 0) {
-            const logCallbackError = (e: any) => this._logger.log(LogLevel.Error, `An onreconnecting callback called with error '${error}' threw error '${e}'.`);
+            const logCallbackError = (e: any) => this._logger.log(LogLevel.Error, `An onreconnecting callback called with error '${error}' threw error '${formatCallbackError(e)}'.`);
             try {
                 this._reconnectingCallbacks.forEach((c) => this._observeCallbackResult(c.apply(this, [error]), logCallbackError));
             } catch (e) {
@@ -1033,7 +1047,7 @@ export class HubConnection {
 
                 if (this._reconnectedCallbacks.length !== 0) {
                     const connectionId = this.connection.connectionId;
-                    const logCallbackError = (e: any) => this._logger.log(LogLevel.Error, `An onreconnected callback called with connectionId '${connectionId}; threw error '${e}'.`);
+                    const logCallbackError = (e: any) => this._logger.log(LogLevel.Error, `An onreconnected callback called with connectionId '${connectionId}; threw error '${formatCallbackError(e)}'.`);
                     try {
                         this._reconnectedCallbacks.forEach((c) => this._observeCallbackResult(c.apply(this, [connectionId]), logCallbackError));
                     } catch (e) {
