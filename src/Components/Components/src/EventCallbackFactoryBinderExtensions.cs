@@ -90,7 +90,7 @@ public static class EventCallbackFactoryBinderExtensions
         bool existingValue,
         CultureInfo? culture = null)
     {
-        return CreateBinderCore<bool>(factory, receiver, setter, culture, ConvertToBool);
+        return CreateBinderCore<bool>(factory, receiver, setter, culture, ConvertToBool, existingBooleanValue: existingValue);
     }
 
     /// <summary>
@@ -110,7 +110,7 @@ public static class EventCallbackFactoryBinderExtensions
     bool existingValue,
     CultureInfo? culture = null)
     {
-        return CreateBinderCoreAsync<bool>(factory, receiver, setter, culture, ConvertToBool);
+        return CreateBinderCoreAsync<bool>(factory, receiver, setter, culture, ConvertToBool, existingBooleanValue: existingValue);
     }
 
     /// <summary>
@@ -130,7 +130,8 @@ public static class EventCallbackFactoryBinderExtensions
         bool? existingValue,
         CultureInfo? culture = null)
     {
-        return CreateBinderCore<bool?>(factory, receiver, setter, culture, ConvertToNullableBool);
+        return factory.Create<ChangeEventArgs>(receiver,
+            new BooleanBinder<bool?>(setter, culture, ConvertToNullableBool, EmptyStringHandling.SetDefault, existingValue == true).Invoke);
     }
 
     /// <summary>
@@ -150,7 +151,8 @@ public static class EventCallbackFactoryBinderExtensions
         bool? existingValue,
         CultureInfo? culture = null)
     {
-        return CreateBinderCoreAsync<bool?>(factory, receiver, setter, culture, ConvertToNullableBool);
+        return factory.Create<ChangeEventArgs>(receiver,
+            new AsyncBooleanBinder<bool?>(setter, culture, ConvertToNullableBool, EmptyStringHandling.SetDefault, existingValue == true).InvokeAsync);
     }
 
     /// <summary>
@@ -1323,7 +1325,7 @@ public static class EventCallbackFactoryBinderExtensions
         T existingValue,
         CultureInfo? culture = null)
     {
-        return CreateBinderCore<T>(factory, receiver, setter, culture, ParserDelegateCache.Get<T>());
+        return CreateBinderCore<T>(factory, receiver, setter, culture, ParserDelegateCache.Get<T>(), existingBooleanValue: (typeof(T) == typeof(bool) || typeof(T) == typeof(bool?)) && existingValue is true);
     }
 
     /// <summary>
@@ -1344,10 +1346,28 @@ public static class EventCallbackFactoryBinderExtensions
         T existingValue,
         CultureInfo? culture = null)
     {
-        return CreateBinderCoreAsync<T>(factory, receiver, setter, culture, ParserDelegateCache.Get<T>());
+        return CreateBinderCoreAsync<T>(factory, receiver, setter, culture, ParserDelegateCache.Get<T>(), existingBooleanValue: (typeof(T) == typeof(bool) || typeof(T) == typeof(bool?)) && existingValue is true);
     }
 
     private static EventCallback<ChangeEventArgs> CreateBinderCore<T>(
+        this EventCallbackFactory factory,
+        object receiver,
+        Action<T> setter,
+        CultureInfo? culture,
+        BindConverter.BindParser<T> converter,
+        EmptyStringHandling emptyStringHandling = EmptyStringHandling.SetDefault,
+        bool existingBooleanValue = false)
+    {
+        if (typeof(T) == typeof(bool) || typeof(T) == typeof(bool?))
+        {
+            return factory.Create<ChangeEventArgs>(receiver,
+                new BooleanBinder<T>(setter, culture, converter, emptyStringHandling, existingBooleanValue).Invoke);
+        }
+
+        return CreateNonBooleanBinderCore(factory, receiver, setter, culture, converter, emptyStringHandling);
+    }
+
+    private static EventCallback<ChangeEventArgs> CreateNonBooleanBinderCore<T>(
         this EventCallbackFactory factory,
         object receiver,
         Action<T> setter,
@@ -1397,6 +1417,24 @@ public static class EventCallbackFactoryBinderExtensions
         Func<T, Task> setter,
         CultureInfo? culture,
         BindConverter.BindParser<T> converter,
+        EmptyStringHandling emptyStringHandling = EmptyStringHandling.SetDefault,
+        bool existingBooleanValue = false)
+    {
+        if (typeof(T) == typeof(bool) || typeof(T) == typeof(bool?))
+        {
+            return factory.Create<ChangeEventArgs>(receiver,
+                new AsyncBooleanBinder<T>(setter, culture, converter, emptyStringHandling, existingBooleanValue).InvokeAsync);
+        }
+
+        return CreateNonBooleanBinderCoreAsync(factory, receiver, setter, culture, converter, emptyStringHandling);
+    }
+
+    private static EventCallback<ChangeEventArgs> CreateNonBooleanBinderCoreAsync<T>(
+        this EventCallbackFactory factory,
+        object receiver,
+        Func<T, Task> setter,
+        CultureInfo? culture,
+        BindConverter.BindParser<T> converter,
         EmptyStringHandling emptyStringHandling = EmptyStringHandling.SetDefault)
     {
         Func<ChangeEventArgs, Task> callback = async e =>
@@ -1433,6 +1471,75 @@ public static class EventCallbackFactoryBinderExtensions
             }
         };
         return factory.Create<ChangeEventArgs>(receiver, callback);
+    }
+
+    internal interface IBooleanBinder
+    {
+        bool ExistingValue { get; }
+    }
+
+    private sealed class BooleanBinder<T>(
+        Action<T> setter,
+        CultureInfo? culture,
+        BindConverter.BindParser<T> converter,
+        EmptyStringHandling emptyStringHandling,
+        bool existingValue) : IBooleanBinder
+    {
+        public bool ExistingValue { get; } = existingValue;
+
+        public void Invoke(ChangeEventArgs e)
+        {
+            T? value = default;
+            var converted = false;
+            try
+            {
+                converted = converter(e.Value, culture, out value);
+            }
+            catch
+            {
+            }
+
+            if (converted)
+            {
+                setter(value!);
+            }
+            else if (string.Empty.Equals(e.Value) && emptyStringHandling == EmptyStringHandling.SetDefault)
+            {
+                setter(default!);
+            }
+        }
+    }
+
+    private sealed class AsyncBooleanBinder<T>(
+        Func<T, Task> setter,
+        CultureInfo? culture,
+        BindConverter.BindParser<T> converter,
+        EmptyStringHandling emptyStringHandling,
+        bool existingValue) : IBooleanBinder
+    {
+        public bool ExistingValue { get; } = existingValue;
+
+        public async Task InvokeAsync(ChangeEventArgs e)
+        {
+            T? value = default;
+            var converted = false;
+            try
+            {
+                converted = converter(e.Value, culture, out value);
+            }
+            catch
+            {
+            }
+
+            if (converted)
+            {
+                await setter(value!);
+            }
+            else if (string.Empty.Equals(e.Value) && emptyStringHandling == EmptyStringHandling.SetDefault)
+            {
+                await setter(default!);
+            }
+        }
     }
 
     private static EventCallback<ChangeEventArgs> CreateBinderCore<T>(
