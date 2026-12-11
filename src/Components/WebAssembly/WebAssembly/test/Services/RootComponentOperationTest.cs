@@ -85,6 +85,33 @@ public class RootComponentOperationTest
     }
 
     [Fact]
+    public async Task NewerUpdateBeforeDispatch_SupersedesOlderUpdatesButPreservesAdd()
+    {
+        var runtime = new DefaultWebAssemblyJSRuntime();
+        var gate = new TaskCompletionSource();
+        runtime.PendingRootComponentUpdate = gate.Task;
+        var dispatched = new List<(RootComponentOperationBatch Batch, string State)>();
+        runtime.OnUpdateRootComponents += (batch, state) => dispatched.Add((batch, state));
+
+        var add = runtime.UpdateRootComponentsAsync(Serialize(Operation(RootComponentOperationType.Add, 1)), "add-state");
+        var update = runtime.UpdateRootComponentsAsync(Serialize(Operation(RootComponentOperationType.Update, 1)), "update-state");
+        var latestUpdate = runtime.UpdateRootComponentsAsync(Serialize(
+            Operation(RootComponentOperationType.Update, 1),
+            Operation(RootComponentOperationType.Add, 2)), "latest-state");
+
+        Assert.Empty(dispatched);
+        gate.SetResult();
+        await Task.WhenAll(add, update, latestUpdate).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(["add-state", "update-state", "latest-state"], dispatched.Select(item => item.State));
+        Assert.Equal(RootComponentOperationType.Add, Assert.Single(dispatched[0].Batch.Operations).Type);
+        Assert.Empty(dispatched[1].Batch.Operations);
+        Assert.Equal([1, 2], dispatched[2].Batch.Operations.Select(operation => operation.SsrComponentId));
+        Assert.Equal(RootComponentOperationType.Update, dispatched[2].Batch.Operations[0].Type);
+        Assert.Equal(RootComponentOperationType.Add, dispatched[2].Batch.Operations[1].Type);
+    }
+
+    [Fact]
     public async Task InitialAdd_RemainsCancelableUntilRegistration()
     {
         var runtime = new DefaultWebAssemblyJSRuntime();

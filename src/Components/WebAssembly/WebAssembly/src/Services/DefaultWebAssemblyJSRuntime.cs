@@ -164,15 +164,31 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
                 var cancellation = new CancellationTokenSource();
                 pendingBatch.Preloads.Add(operation.SsrComponentId, cancellation);
             }
-            else if (operation.Type == RootComponentOperationType.Remove && _pendingRootComponentBatches.Count > 1)
+        }
+
+        KeyValuePair<RootComponentOperationBatch, PendingRootComponentBatch>[]? pendingBatches = null;
+        foreach (var operation in batch.Operations)
+        {
+            if (operation.Type is RootComponentOperationType.Update or RootComponentOperationType.Remove
+                && _pendingRootComponentBatches.Count > 1)
             {
                 // Cancellation can synchronously complete and remove a pending batch.
-                foreach (var pending in _pendingRootComponentBatches.ToArray())
+                foreach (var pending in pendingBatches ??= _pendingRootComponentBatches.ToArray())
                 {
-                    if (_pendingRootComponentBatches.ContainsKey(pending.Key)
-                        && pending.Value.Preloads.TryGetValue(operation.SsrComponentId, out var cancellation))
+                    if (ReferenceEquals(pending.Key, batch) || !_pendingRootComponentBatches.ContainsKey(pending.Key))
                     {
-                        cancellation.Cancel();
+                        continue;
+                    }
+
+                    foreach (var pendingOperation in pending.Key.Operations)
+                    {
+                        if (pendingOperation.SsrComponentId == operation.SsrComponentId
+                            && (operation.Type == RootComponentOperationType.Remove || pendingOperation.Type == RootComponentOperationType.Update)
+                            && pending.Value.Preloads.TryGetValue(operation.SsrComponentId, out var cancellation))
+                        {
+                            cancellation.Cancel();
+                            break;
+                        }
                     }
                 }
             }

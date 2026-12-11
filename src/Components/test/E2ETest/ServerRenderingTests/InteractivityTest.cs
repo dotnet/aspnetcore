@@ -810,11 +810,14 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
 
         javaScript.ExecuteScript("window.rejectLazyAssembly()");
         var entries = new List<LogEntry>();
-        Browser.True(() =>
+        if (!(failedUpdate && mergeBeforeFailure))
         {
-            entries.AddRange(Browser.Manage().Logs.GetLog(LogType.Browser));
-            return entries.Any(entry => entry.Message.Contains("Error deserializing root component operations"));
-        });
+            Browser.True(() =>
+            {
+                entries.AddRange(Browser.Manage().Logs.GetLog(LogType.Browser));
+                return entries.Any(entry => entry.Message.Contains("Error deserializing root component operations"));
+            });
+        }
         if (!mergeBeforeFailure)
         {
             // An unchanged failed descriptor stays suppressed until a fresh navigation.
@@ -831,6 +834,38 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
         Assert.DoesNotContain(entries, entry => entry.Level == LogLevel.Severe &&
             !entry.Message.Contains("LazyTestContentPackage") &&
             !entry.Message.Contains("Error deserializing root component operations"));
+    }
+
+    [Fact]
+    public void WebAssemblyRootComponents_NewerUpdateSupersedesBlockedLazyUpdate()
+    {
+        Navigate($"{ServerPathBase}/lazy-webassembly-components?scenario=parameter-eager&prerender=true&suppress-autostart&block-lazy-assembly=true");
+        Browser.Exists(By.Id("call-blazor-start")).Click();
+        Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("lazy-render-mode")).Text);
+        Browser.Click(By.Id("lazy-increment"));
+        Browser.Equal("1", () => Browser.FindElement(By.Id("lazy-count")).Text);
+
+        var javaScript = (IJavaScriptExecutor)Browser;
+        javaScript.ExecuteScript("window.lazyNavigationDocument = true");
+        Browser.Click(By.Id("lazy-parameter"));
+        Browser.Exists(By.Id("blocked-lazy-assembly"));
+        Browser.Equal("parameter", () => Browser.FindElement(By.Id("lazy-scenario")).Text);
+
+        Browser.Click(By.Id("eager-mixed"));
+        Browser.Equal("recovered", () => Browser.FindElement(By.Id("lazy-payload")).Text);
+        Browser.Equal("1", () => Browser.FindElement(By.Id("lazy-count")).Text);
+        Browser.Click(By.Id("lazy-increment"));
+        Browser.Equal("2", () => Browser.FindElement(By.Id("lazy-count")).Text);
+        Browser.Equal("True", () => Browser.FindElement(By.Id("is-interactive-mixed")).Text);
+        Browser.Click(By.Id("increment-mixed"));
+        Browser.Equal("5", () => Browser.FindElement(By.Id("count-mixed")).Text);
+        Assert.Equal(true, javaScript.ExecuteScript("return window.lazyNavigationDocument"));
+
+        javaScript.ExecuteScript("window.unblockLazyAssembly()");
+        Browser.Equal("recovered", () => Browser.FindElement(By.Id("lazy-payload")).Text);
+        Browser.Click(By.Id("lazy-increment"));
+        Browser.Equal("3", () => Browser.FindElement(By.Id("lazy-count")).Text);
+        AssertBrowserLogDoesNotContainErrors();
     }
 
     private void EnableClassicInitializers(IWebDriver browser, bool skipNavigation)
