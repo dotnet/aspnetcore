@@ -318,7 +318,7 @@ internal static class ComponentProperties
                 // A property cannot accept direct parameters if it's annotated with a cascading value attribute, unless it's a
                 // SupplyParameterFromQueryAttribute. This is to retain backwards compatibility with previous versions of the
                 // SupplyParameterFromQuery feature that did not utilize cascading values, and thus did not have this limitation.
-                var acceptsDirectParameters = parameterAttribute is not null && cascadingParameterAttribute is null or SupplyParameterFromQueryAttribute;
+                var acceptsDirectParameters = MemberAssignment.AcceptsDirectParameters(parameterAttribute, cascadingParameterAttribute);
                 var acceptsCascadingParameters = cascadingParameterAttribute is not null;
                 if (!acceptsDirectParameters && !acceptsCascadingParameters)
                 {

@@ -11,6 +11,8 @@ namespace Microsoft.AspNetCore.Components;
 // as child captures keyed by their attribute frame index inside the snapshot.
 internal sealed class RenderFragmentCapture
 {
+    private const int MaxCaptureDepth = 64;
+
     private readonly RenderFragment _original;
     private readonly Dictionary<int, RenderFragmentCapture> _childCaptures = new();
     private RenderTreeFrame[]? _capturedFrames;
@@ -27,6 +29,52 @@ internal sealed class RenderFragmentCapture
     }
 
     public IReadOnlyDictionary<int, RenderFragmentCapture> ChildCaptures => _childCaptures;
+
+    public bool HasCapturedFrames => _capturedFrames is not null;
+
+    public void CaptureForSerialization()
+        => CaptureForSerialization(new HashSet<RenderFragment>());
+
+    private void CaptureForSerialization(HashSet<RenderFragment> activeFragments)
+    {
+        if (!activeFragments.Add(_original))
+        {
+            throw new InvalidOperationException("Cannot serialize a RenderFragment that recursively references itself through component parameters.");
+        }
+
+        if (activeFragments.Count > MaxCaptureDepth)
+        {
+            throw new InvalidOperationException($"Cannot serialize a RenderFragment with more than {MaxCaptureDepth} levels of nested fragment capture.");
+        }
+
+        if (!HasCapturedFrames)
+        {
+            using var builder = new RenderTreeBuilder();
+            Invoke(builder);
+
+            foreach (ref readonly var frame in GetCapturedFrames().AsSpan())
+            {
+                var unclosed = frame.FrameType switch
+                {
+                    RenderTreeFrameType.Component => frame.ComponentSubtreeLength == 0,
+                    RenderTreeFrameType.Element => frame.ElementSubtreeLength == 0,
+                    RenderTreeFrameType.Region => frame.RegionSubtreeLength == 0,
+                    _ => false,
+                };
+                if (unclosed)
+                {
+                    throw new InvalidOperationException($"Cannot serialize a RenderFragment with an unclosed {frame.FrameType} frame.");
+                }
+            }
+        }
+
+        foreach (var child in _childCaptures.Values)
+        {
+            child.CaptureForSerialization(activeFragments);
+        }
+
+        activeFragments.Remove(_original);
+    }
 
     public void Invoke(RenderTreeBuilder builder)
     {
