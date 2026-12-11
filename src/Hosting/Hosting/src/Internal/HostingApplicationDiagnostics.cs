@@ -555,14 +555,25 @@ internal sealed class HostingApplicationDiagnostics
 
         _diagnosticListener.OnActivityImport(activity, httpContext);
 
-        if (_diagnosticListener.IsEnabled(ActivityStartKey))
+        try
         {
-            hasDiagnosticListener = true;
-            StartActivity(activity, httpContext);
+            if (_diagnosticListener.IsEnabled(ActivityStartKey))
+            {
+                hasDiagnosticListener = true;
+                StartActivity(activity, httpContext);
+            }
+            else
+            {
+                activity.Start();
+            }
         }
-        else
+        catch
         {
-            activity.Start();
+            if (!activity.IsStopped)
+            {
+                activity.Stop();
+            }
+            throw;
         }
 
         return activity;
@@ -712,15 +723,7 @@ internal sealed class HostingApplicationDiagnostics
     private Activity StartActivity(Activity activity, HttpContext httpContext)
     {
         activity.Start();
-        try
-        {
-            WriteDiagnosticEvent(_diagnosticListener, ActivityStartKey, httpContext);
-        }
-        catch
-        {
-            activity.Stop();
-            throw;
-        }
+        WriteDiagnosticEvent(_diagnosticListener, ActivityStartKey, httpContext);
         return activity;
     }
 

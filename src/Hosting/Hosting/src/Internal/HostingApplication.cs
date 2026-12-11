@@ -93,7 +93,15 @@ internal sealed class HostingApplication : IHttpApplication<HostingApplication.C
             hostContext.HttpContext = httpContext;
         }
 
-        _diagnostics.BeginRequest(httpContext, hostContext);
+        try
+        {
+            _diagnostics.BeginRequest(httpContext, hostContext);
+        }
+        catch
+        {
+            DisposeHttpContext(hostContext, httpContext);
+            throw;
+        }
         return hostContext;
     }
 
@@ -115,22 +123,7 @@ internal sealed class HostingApplication : IHttpApplication<HostingApplication.C
         {
             try
             {
-                if (_defaultHttpContextFactory != null)
-                {
-                    _defaultHttpContextFactory.Dispose((DefaultHttpContext)httpContext);
-
-                    if (_defaultHttpContextFactory.HttpContextAccessor != null)
-                    {
-                        // Clear the HttpContext if the accessor was used. It's likely that the lifetime extends
-                        // past the end of the http request and we want to avoid changing the reference from under
-                        // consumers.
-                        context.HttpContext = null;
-                    }
-                }
-                else
-                {
-                    _httpContextFactory!.Dispose(httpContext);
-                }
+                DisposeHttpContext(context, httpContext);
             }
             finally
             {
@@ -139,6 +132,26 @@ internal sealed class HostingApplication : IHttpApplication<HostingApplication.C
                 // Reset the context as it may be pooled
                 context.Reset();
             }
+        }
+    }
+
+    private void DisposeHttpContext(Context context, HttpContext httpContext)
+    {
+        if (_defaultHttpContextFactory != null)
+        {
+            _defaultHttpContextFactory.Dispose((DefaultHttpContext)httpContext);
+
+            if (_defaultHttpContextFactory.HttpContextAccessor != null)
+            {
+                // Clear the HttpContext if the accessor was used. It's likely that the lifetime extends
+                // past the end of the http request and we want to avoid changing the reference from under
+                // consumers.
+                context.HttpContext = null;
+            }
+        }
+        else
+        {
+            _httpContextFactory!.Dispose(httpContext);
         }
     }
 

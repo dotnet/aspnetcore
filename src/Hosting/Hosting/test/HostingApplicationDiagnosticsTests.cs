@@ -2074,6 +2074,50 @@ public class HostingApplicationDiagnosticsTests : LoggedTest
         Assert.Equal(0, context.StartTimestamp);
     }
 
+    [Fact]
+    public void BeginRequest_WhenActivityStartedCallbackThrows_StopsActivityAndRestoresCurrent()
+    {
+        var testMeterFactory = new TestMeterFactory();
+        using var activeRequestsCollector = new MetricCollector<long>(testMeterFactory, HostingMetrics.MeterName, "http.server.active_requests");
+
+        var testSource = new ActivitySource(Path.GetRandomFileName());
+        var expectedException = new InvalidOperationException("ActivityStarted failure");
+        Activity stoppedActivity = null;
+        using var activityListener = new ActivityListener
+        {
+            ShouldListenTo = activitySource => ReferenceEquals(activitySource, testSource),
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStarted = _ => throw expectedException,
+            ActivityStopped = activity => stoppedActivity = activity
+        };
+        ActivitySource.AddActivityListener(activityListener);
+
+        var hostingApplication = CreateApplication(
+            out var baseFeatures,
+            activitySource: testSource,
+            meterFactory: testMeterFactory,
+            configure: c =>
+            {
+                c.Request.Protocol = "HTTP/1.1";
+                c.Request.Scheme = "http";
+                c.Request.Method = "GET";
+                c.Request.Path = "/fail-activity-started";
+            });
+
+        var pooledFeatures = new PooledHostContextFeatures(baseFeatures);
+
+        var ex = Assert.Throws<InvalidOperationException>(() => hostingApplication.CreateContext(pooledFeatures));
+        Assert.Same(expectedException, ex);
+
+        Assert.Collection(activeRequestsCollector.GetMeasurementSnapshot(),
+            m => Assert.Equal(1, m.Value),
+            m => Assert.Equal(-1, m.Value));
+        Assert.Null(Activity.Current);
+        Assert.NotNull(stoppedActivity);
+        Assert.False(pooledFeatures.HostContext.MetricsEnabled);
+        Assert.Null(pooledFeatures.HostContext.Activity);
+    }
+
     private static void AssertProperty<T>(object o, string name)
     {
         Assert.NotNull(o);
