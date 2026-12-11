@@ -39,7 +39,7 @@ public partial class AutoRenderModeTest : ScenarioTest
 
         await ClickAsync(AddAutoPrerenderedId);
         await ExpectInteractiveCounterAsync(0, "Server");
-        await downloads.WaitForDownloadRequestAsync();
+        await downloads.WaitForRequestAsync();
 
         await downloads.ReleaseAsync();
 

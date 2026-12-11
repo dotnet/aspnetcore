@@ -943,45 +943,10 @@ public static class BlazorReadinessExtensions
         };
     }
 
-    /// <summary>
-    /// Runs <paramref name="action"/>, and waits until Blazor has resumed the page's paused circuit and the page is ready
-    /// for interaction again (see <see cref="WaitForBlazorReadyAsync(IPage, TimeSpan?)"/>).
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Use it for an action that makes Blazor resume the circuit, such as clicking the resume button of the reconnection
-    /// UI, or showing a page that auto-pause paused. To resume the circuit from the test, use
-    /// <see cref="BlazorCircuitExtensions.ResumeCircuitAsync(IPage, TimeSpan?)"/>.
-    /// </para>
-    /// <para>
-    /// The method observes <c>Blazor.resumeCircuit()</c>, through which Blazor's reconnection UI, auto-pause, and apps
-    /// resume a circuit. It fails as soon as Blazor reports that it didn't resume the circuit, or the page starts to load
-    /// again, which the reconnection UI does then. Checks of the page can't tell those from a resumed circuit, because
-    /// the reconnection UI disappears and the components render again either way.
-    /// </para>
-    /// <para>
-    /// The server starts a new circuit from the state that it persisted when the circuit paused, and the components
-    /// render in it after the method returns, so assert on what they render.
-    /// </para>
-    /// </remarks>
-    /// <example>
-    /// <code>
-    /// await Page.RunAndWaitForCircuitResumeAsync(() => Page.GetReconnectionUI().GetByRole(AriaRole.Button, new() { Name = "Resume" }).ClickAsync());
-    /// await Expect(Page.GetByText("Current count: 1")).ToBeVisibleAsync();
-    /// </code>
-    /// </example>
-    /// <param name="page">A page whose circuit has paused.</param>
-    /// <param name="action">The action that makes Blazor resume the circuit.</param>
-    /// <param name="timeout">How long to wait after the action. The default is 15 seconds.</param>
-    /// <exception cref="TimeoutException">
-    /// Blazor didn't resume the circuit in time, or the page wasn't ready. The message lists what Blazor still had to do.
-    /// </exception>
-    /// <exception cref="InvalidOperationException">Blazor didn't resume the circuit, or the page loaded again.</exception>
-    public static async Task RunAndWaitForCircuitResumeAsync(this IPage page, Func<Task> action, TimeSpan? timeout = null)
+    // Runs an action that makes Blazor resume the page's paused circuit, and waits until the page is ready again (see
+    // BlazorCircuitExtensions.RunAndWaitForCircuitResumeAsync).
+    internal static async Task RunAndWaitForCircuitResumeCoreAsync(IPage page, Func<Task> action, TimeSpan? timeout)
     {
-        ArgumentNullException.ThrowIfNull(page);
-        ArgumentNullException.ThrowIfNull(action);
-
         await InstallAsync(page.Context).ConfigureAwait(false);
         var actualTimeout = timeout ?? WaitTimeouts.Default;
         var start = await page.EvaluateAsync<string>($"() => JSON.stringify({HelperScript}.startCircuitWait())").ConfigureAwait(false);
@@ -1038,7 +1003,7 @@ public static class BlazorReadinessExtensions
                 throw new InvalidOperationException(
                     "Blazor didn't reconnect the circuit: the server no longer had it, for example because it evicted the " +
                     "disconnected circuit, so Blazor resumed the circuit in a new one. To test a resume, let the page reconnect " +
-                    $"with {nameof(CircuitDisconnection)}.{nameof(CircuitDisconnection.DisposeAsync)} inside {nameof(RunAndWaitForCircuitResumeAsync)}.");
+                    $"with {nameof(CircuitDisconnection)}.{nameof(CircuitDisconnection.DisposeAsync)} inside {nameof(BlazorCircuitExtensions.RunAndWaitForCircuitResumeAsync)}.");
             case "reloaded":
                 throw new InvalidOperationException(
                     "Blazor didn't reconnect the circuit, and the page loaded again, as Blazor's reconnection UI does when the " +

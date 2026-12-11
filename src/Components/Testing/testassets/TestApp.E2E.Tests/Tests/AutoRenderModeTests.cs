@@ -93,7 +93,7 @@ public partial class AutoRenderModeTests : BrowserTest
         await using var downloads = await WebAssemblyDownloadLock.CreateAsync(_page);
 
         await _page.GotoAsync($"{_server.Url}/auto-counter");
-        await downloads.WaitForDownloadRequestAsync();
+        await downloads.WaitForRequestAsync();
         await Expect(_page.Locator("#renderer")).ToHaveTextAsync("Server");
         await _page.GetByRole(AriaRole.Button, new() { Name = "Click me" }).ClickAsync();
         await Expect(_page.Locator("p[role='status']")).ToHaveTextAsync("Current count: 1");
@@ -109,7 +109,7 @@ public partial class AutoRenderModeTests : BrowserTest
         await using var downloads = await WebAssemblyDownloadLock.CreateAsync(_page);
 
         await _page.GotoAsync($"{_server.Url}/auto-counter");
-        await downloads.WaitForDownloadRequestAsync();
+        await downloads.WaitForRequestAsync();
 
         // Auto waits for WebAssembly on a returning visit, so the page stays prerendered.
         await Expect(_page.Locator("#renderer")).ToHaveTextAsync("Static");

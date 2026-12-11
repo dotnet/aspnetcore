@@ -90,7 +90,7 @@ public sealed partial class CircuitDisconnection : IAsyncDisposable
     /// reconnect it: it resumes the circuit in a new one from the state that the server persisted, or the reconnection UI
     /// loads the page again. The method fails then. To test a resume, let the page reconnect with
     /// <see cref="DisposeAsync"/> inside
-    /// <see cref="BlazorReadinessExtensions.RunAndWaitForCircuitResumeAsync(IPage, Func{Task}, TimeSpan?)"/>.
+    /// <see cref="BlazorCircuitExtensions.RunAndWaitForCircuitResumeAsync(IPage, Func{Task}, TimeSpan?)"/>.
     /// </remarks>
     /// <param name="timeout">How long to wait for the page to be ready. The default is 15 seconds.</param>
     /// <exception cref="TimeoutException">The page isn't ready in time.</exception>

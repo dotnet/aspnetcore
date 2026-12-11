@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Components.Testing;
@@ -109,6 +110,19 @@ public sealed class ServerLog
     }
 
     /// <summary>
+    /// Waits until the app logs an entry whose message or exception matches <paramref name="text"/>, or returns the
+    /// first such entry since the log was last cleared.
+    /// </summary>
+    /// <param name="text">The pattern for the entry.</param>
+    /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
+    /// <returns>The entry.</returns>
+    public Task<ServerLogEntry> WaitForEntryAsync(Regex text, TimeSpan? timeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return WaitForAsync(entry => entry.Matches(text), $"an entry matching /{text}/", timeout);
+    }
+
+    /// <summary>
     /// Waits until the app logs an entry for which <paramref name="predicate"/> returns <see langword="true"/>, or
     /// returns the first such entry since the log was last cleared.
     /// </summary>
@@ -152,6 +166,23 @@ public sealed class ServerLog
     }
 
     /// <summary>
+    /// Expects errors whose message or exception matches <paramref name="text"/>, and waits until the app logs one, or
+    /// returns the first one since the log was last cleared.
+    /// </summary>
+    /// <remarks>
+    /// Every error that matches <paramref name="text"/> is expected from now on, including ones that the app logged
+    /// before (see <see cref="AllowErrors(Regex)"/>).
+    /// </remarks>
+    /// <param name="text">The pattern for the error.</param>
+    /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
+    /// <returns>The error.</returns>
+    public Task<ServerLogEntry> WaitForErrorAsync(Regex text, TimeSpan? timeout = null)
+    {
+        AllowErrors(text);
+        return WaitForAsync(entry => IsError(entry) && entry.Matches(text), $"an error matching /{text}/", timeout);
+    }
+
+    /// <summary>
     /// Runs <paramref name="action"/>, and waits until the app logs an entry whose message or exception contains
     /// <paramref name="text"/>, from the start of the action.
     /// </summary>
@@ -167,6 +198,23 @@ public sealed class ServerLog
     {
         ArgumentNullException.ThrowIfNull(text);
         return RunAndWaitForAsync(action, entry => entry.Contains(text), $"an entry containing \"{text}\"", timeout);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="action"/>, and waits until the app logs an entry whose message or exception matches
+    /// <paramref name="text"/>, from the start of the action.
+    /// </summary>
+    /// <remarks>
+    /// Entries that the app logged before the action don't count, whether or not the log was cleared.
+    /// </remarks>
+    /// <param name="action">The action that makes the app log the entry.</param>
+    /// <param name="text">The pattern for the entry.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 15 seconds.</param>
+    /// <returns>The entry.</returns>
+    public Task<ServerLogEntry> RunAndWaitForEntryAsync(Func<Task> action, Regex text, TimeSpan? timeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return RunAndWaitForAsync(action, entry => entry.Matches(text), $"an entry matching /{text}/", timeout);
     }
 
     /// <summary>
@@ -222,6 +270,24 @@ public sealed class ServerLog
     }
 
     /// <summary>
+    /// Expects errors whose message or exception matches <paramref name="text"/>, runs <paramref name="action"/>, and
+    /// waits until the app logs such an error from the start of the action.
+    /// </summary>
+    /// <remarks>
+    /// Errors that the app logged before the action don't count, whether or not the log was cleared. Every error that
+    /// matches <paramref name="text"/> is expected from now on (see <see cref="AllowErrors(Regex)"/>).
+    /// </remarks>
+    /// <param name="action">The action that makes the app log the error.</param>
+    /// <param name="text">The pattern for the error.</param>
+    /// <param name="timeout">How long to wait after the action. The default is 15 seconds.</param>
+    /// <returns>The error.</returns>
+    public Task<ServerLogEntry> RunAndWaitForErrorAsync(Func<Task> action, Regex text, TimeSpan? timeout = null)
+    {
+        AllowErrors(text);
+        return RunAndWaitForAsync(action, entry => IsError(entry) && entry.Matches(text), $"an error matching /{text}/", timeout);
+    }
+
+    /// <summary>
     /// Expects errors whose message or exception contains <paramref name="text"/>, so that they don't fail the test. The
     /// app doesn't have to log them.
     /// </summary>
@@ -230,6 +296,17 @@ public sealed class ServerLog
     {
         ArgumentNullException.ThrowIfNull(text);
         AllowErrors($"errors containing \"{text}\"", entry => entry.Contains(text));
+    }
+
+    /// <summary>
+    /// Expects errors whose message or exception matches <paramref name="text"/>, so that they don't fail the test. The
+    /// app doesn't have to log them.
+    /// </summary>
+    /// <param name="text">The pattern for the error.</param>
+    public void AllowErrors(Regex text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        AllowErrors($"errors matching /{text}/", entry => entry.Matches(text));
     }
 
     /// <summary>

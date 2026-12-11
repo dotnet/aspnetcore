@@ -16,7 +16,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 /// <para>
 /// Blazor shows the paused UI when a pause starts, but a resume works only once the pause has finished in the page and
 /// on the server. Before that, the resume fails and the UI reloads the page, which the resume steps report (see
-/// <see cref="BlazorReadinessExtensions.RunAndWaitForCircuitResumeAsync(IPage, Func{Task}, TimeSpan?)"/>).
+/// <see cref="BlazorCircuitExtensions.RunAndWaitForCircuitResumeAsync(IPage, Func{Task}, TimeSpan?)"/>).
 /// </para>
 /// <para>
 /// In the page, a pause that the test starts with <see cref="BlazorCircuitExtensions.PauseCircuitAsync(IPage, TimeSpan?)"/>

@@ -19,7 +19,7 @@ public static class PageVisibilityExtensions
         """;
 
     /// <summary>
-    /// Makes the page report that it's hidden or visible, and fires <c>visibilitychange</c>, as the browser does when the
+    /// Makes the page report that it's visible or hidden, and fires <c>visibilitychange</c>, as the browser does when the
     /// user switches tabs.
     /// </summary>
     /// <remarks>
@@ -38,17 +38,36 @@ public static class PageVisibilityExtensions
     /// <code>
     /// await Page.Clock.InstallAsync();
     /// await Page.Clock.PauseAtAsync(DateTime.Now);
-    /// await Page.SetVisibilityAsync(hidden: true);
-    /// await Page.SetVisibilityAsync(hidden: false);
+    /// await Page.SetVisibilityStateAsync(PageVisibilityState.Hidden);
+    /// await Page.SetVisibilityStateAsync(PageVisibilityState.Visible);
     /// await Page.Clock.RunForAsync(1000); // Past the delay that hiding the page started.
     /// </code>
     /// </example>
     /// <param name="page">The page.</param>
-    /// <param name="hidden"><see langword="true"/> to hide the page; <see langword="false"/> to show it.</param>
-    public static Task SetVisibilityAsync(this IPage page, bool hidden)
+    /// <param name="state">The visibility that the page reports, as <c>document.visibilityState</c>.</param>
+    public static Task SetVisibilityStateAsync(this IPage page, PageVisibilityState state)
     {
         ArgumentNullException.ThrowIfNull(page);
 
+        var hidden = state switch
+        {
+            PageVisibilityState.Visible => false,
+            PageVisibilityState.Hidden => true,
+            _ => throw new ArgumentOutOfRangeException(nameof(state), state, "The state must be Visible or Hidden."),
+        };
         return page.EvaluateAsync($"hidden => ({SetVisibilityScript})(hidden)", hidden);
     }
+}
+
+/// <summary>
+/// The visibility of a page, as <c>document.visibilityState</c> reports it (see
+/// <see cref="PageVisibilityExtensions.SetVisibilityStateAsync(IPage, PageVisibilityState)"/>).
+/// </summary>
+public enum PageVisibilityState
+{
+    /// <summary>The page is visible, as when its tab is the active one.</summary>
+    Visible,
+
+    /// <summary>The page is hidden, as when the user switched to another tab.</summary>
+    Hidden,
 }

@@ -21,7 +21,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// <code>
 /// await using var downloads = await WebAssemblyDownloadLock.CreateAsync(page);
 /// await page.GotoAsync($"{server.Url}/counter");
-/// await downloads.WaitForDownloadRequestAsync();
+/// await downloads.WaitForRequestAsync();
 /// await Expect(page.Locator("#renderer")).ToHaveTextAsync("Server");
 ///
 /// await downloads.ReleaseAsync();
@@ -60,7 +60,7 @@ public sealed class WebAssemblyDownloadLock : IAsyncDisposable
     /// </summary>
     /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
     /// <exception cref="TimeoutException">The page didn't request a WebAssembly resource in time.</exception>
-    public async Task WaitForDownloadRequestAsync(TimeSpan? timeout = null)
+    public async Task WaitForRequestAsync(TimeSpan? timeout = null)
     {
         var actualTimeout = timeout ?? WaitTimeouts.Default;
         try

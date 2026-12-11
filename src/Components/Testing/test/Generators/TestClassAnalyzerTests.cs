@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using Microsoft.AspNetCore.Components.Testing.Generators;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace Microsoft.AspNetCore.Components.Testing.Tests.Generators;
@@ -93,7 +94,21 @@ public class TestClassAnalyzerTests
         Assert.StartsWith(message, diagnostic.GetMessage(CultureInfo.InvariantCulture));
     }
 
-    private static async Task<ImmutableArray<Diagnostic>> GetAnalyzerDiagnosticsAsync(string declarations)
+    [Theory]
+    [InlineData("Microsoft.Playwright.MSTest")]
+    [InlineData("Microsoft.Playwright.MSTest.v4")]
+    public async Task ReportsAReferenceToPlaywrightsTestBaseClasses(string assemblyName)
+    {
+        var playwrightTestFramework = CSharpCompilation.Create(assemblyName).ToMetadataReference();
+
+        var diagnostics = await GetAnalyzerDiagnosticsAsync("public partial class Tests : PageTest { [TestMethod] public void Test() { } }", playwrightTestFramework);
+
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal("E2E012", diagnostic.Id);
+        Assert.StartsWith($"The project references {assemblyName}, whose base classes", diagnostic.GetMessage(CultureInfo.InvariantCulture));
+    }
+
+    private static async Task<ImmutableArray<Diagnostic>> GetAnalyzerDiagnosticsAsync(string declarations, params MetadataReference[] references)
     {
         var compilation = StartupHookGeneratorTests.CreateCompilationWithLibrary($$"""
             using Microsoft.AspNetCore.Components.Testing;
@@ -105,6 +120,7 @@ public class TestClassAnalyzerTests
             """);
 
         return await compilation
+            .AddReferences(references)
             .WithAnalyzers([new TestClassAnalyzer()])
             .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
     }

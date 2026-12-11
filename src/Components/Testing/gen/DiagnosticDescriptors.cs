@@ -94,4 +94,13 @@ internal static class DiagnosticDescriptors
         "Microsoft.AspNetCore.Components.Testing",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor PlaywrightTestFrameworkReferenced = new(
+        "E2E012",
+        "Playwright's test base classes are referenced",
+        "The project references {0}, whose base classes PlaywrightTest, BrowserTest, ContextTest and PageTest have the same names as those of Components.Testing. Remove the reference: Components.Testing's classes create the browser and its contexts themselves.",
+        "Microsoft.AspNetCore.Components.Testing",
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
 }

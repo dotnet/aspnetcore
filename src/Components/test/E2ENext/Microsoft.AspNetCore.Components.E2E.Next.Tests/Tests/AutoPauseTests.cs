@@ -12,7 +12,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// <summary>
 /// Auto-pause (Microsoft.AspNetCore.Components.Server.AutoPause) pauses the circuit when the tab has been hidden for a
 /// while (200 ms here), and resumes it when the tab is visible again. The page's visibility is emulated (see
-/// <see cref="PageVisibilityExtensions.SetVisibilityAsync"/>).
+/// <see cref="PageVisibilityExtensions.SetVisibilityStateAsync"/>).
 /// </summary>
 [TestClass]
 [RequiresCircuit]
@@ -68,8 +68,8 @@ public partial class AutoPauseTests : ScenarioTest
         await Expect(PersistentCount).ToHaveTextAsync("1");
 
         await Page.Clock.PauseAtAsync(DateTimeOffset.FromUnixTimeMilliseconds(await Page.EvaluateAsync<long>("Date.now()") + 100).UtcDateTime);
-        await Page.SetVisibilityAsync(hidden: true);
-        await Page.SetVisibilityAsync(hidden: false);
+        await Page.SetVisibilityStateAsync(PageVisibilityState.Hidden);
+        await Page.SetVisibilityStateAsync(PageVisibilityState.Visible);
 
         // If the second visibilitychange didn't cancel the pause, its timer fires now.
         await Page.Clock.RunForAsync(1000);
@@ -85,10 +85,10 @@ public partial class AutoPauseTests : ScenarioTest
     {
         var previousRender = await Page.PersistentCounterRender().TextContentAsync();
 
-        await CircuitResumeExtensions.RunAndWaitForPauseAsync(BrowserConsole, ServerLog, () => Page.SetVisibilityAsync(hidden: true));
+        await CircuitResumeExtensions.RunAndWaitForPauseAsync(BrowserConsole, ServerLog, () => Page.SetVisibilityStateAsync(PageVisibilityState.Hidden));
         await Expect(Page.GetReconnectionUI()).ToBeVisibleAsync();
 
-        await Page.RunAndWaitForCircuitResumeAsync(() => Page.SetVisibilityAsync(hidden: false));
+        await Page.RunAndWaitForCircuitResumeAsync(() => Page.SetVisibilityStateAsync(PageVisibilityState.Visible));
         await Expect(Page.GetReconnectionUI()).ToBeHiddenAsync();
         await Expect(Page.PersistentCounterRender()).Not.ToHaveTextAsync(previousRender!);
     }
@@ -125,10 +125,10 @@ public partial class AutoPauseEnhancedNavigationTests : ScenarioTest
         await Expect(nonPersistedCount).ToHaveTextAsync("6");
 
         var previousRender = await Page.PersistentCounterRender().TextContentAsync();
-        await CircuitResumeExtensions.RunAndWaitForPauseAsync(BrowserConsole, ServerLog, () => Page.SetVisibilityAsync(hidden: true));
+        await CircuitResumeExtensions.RunAndWaitForPauseAsync(BrowserConsole, ServerLog, () => Page.SetVisibilityStateAsync(PageVisibilityState.Hidden));
         await Expect(Page.GetReconnectionUI()).ToBeVisibleAsync();
 
-        await Page.RunAndWaitForCircuitResumeAsync(() => Page.SetVisibilityAsync(hidden: false));
+        await Page.RunAndWaitForCircuitResumeAsync(() => Page.SetVisibilityStateAsync(PageVisibilityState.Visible));
         await Expect(Page.GetReconnectionUI()).ToBeHiddenAsync();
         await Expect(Page.PersistentCounterRender()).Not.ToHaveTextAsync(previousRender!);
 

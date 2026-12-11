@@ -11,15 +11,15 @@ namespace TestApp.E2E.Tests.Tests;
 public partial class PageVisibilityTests : PageTest<App>
 {
     [TestMethod]
-    public async Task SetVisibilityAsync_ChangesTheVisibilityThatThePageSees()
+    public async Task SetVisibilityStateAsync_ChangesTheVisibilityThatThePageSees()
     {
         await Page.GotoAndWaitForBlazorReadyAsync("/static-info");
         await Page.EvaluateAsync("() => { window.visibilityChanges = []; document.addEventListener('visibilitychange', () => visibilityChanges.push(document.visibilityState)); }");
 
-        await Page.SetVisibilityAsync(hidden: true);
+        await Page.SetVisibilityStateAsync(PageVisibilityState.Hidden);
         Assert.IsTrue(await Page.EvaluateAsync<bool>("() => document.hidden"));
 
-        await Page.SetVisibilityAsync(hidden: false);
+        await Page.SetVisibilityStateAsync(PageVisibilityState.Visible);
         Assert.IsFalse(await Page.EvaluateAsync<bool>("() => document.hidden"));
         CollectionAssert.AreEqual(new[] { "hidden", "visible" }, await Page.EvaluateAsync<string[]>("() => visibilityChanges"));
     }

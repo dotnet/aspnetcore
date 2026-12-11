@@ -62,7 +62,7 @@ public partial class ReadinessTests : BrowserTest
     {
         await using var download = await WebAssemblyDownloadLock.CreateAsync(_page);
         await _page.GotoAsync($"{_server.Url}/wasm-counter");
-        await download.WaitForDownloadRequestAsync();
+        await download.WaitForRequestAsync();
 
         var exception = await Assert.ThrowsExactlyAsync<TimeoutException>(() => _page.WaitForBlazorReadyAsync(NotReadyTimeout));
         StringAssert.Contains(exception.Message, "The WebAssembly component 'TestApp.Client.Pages.WasmCounter' hasn't rendered interactively.");
@@ -124,7 +124,7 @@ public partial class ReadinessTests : BrowserTest
     {
         await using var download = await WebAssemblyDownloadLock.CreateAsync(_page);
         await _page.GotoAsync($"{_server.Url}/mixed-counters");
-        await download.WaitForDownloadRequestAsync();
+        await download.WaitForRequestAsync();
 
         var serverButton = _page.Locator("#server-counter button");
         await serverButton.WaitForInteractiveAsync();

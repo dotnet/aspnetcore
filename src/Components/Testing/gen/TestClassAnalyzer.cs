@@ -22,6 +22,7 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
         ImmutableArray.Create(
             DiagnosticDescriptors.TestClassNotPartial,
             DiagnosticDescriptors.GenericTestClass,
+            DiagnosticDescriptors.PlaywrightTestFrameworkReferenced,
             DiagnosticDescriptors.AppOptionWithoutApp,
             DiagnosticDescriptors.TestOptionHasNoEffect,
             DiagnosticDescriptors.FromParameterNotFound,
@@ -38,6 +39,15 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
             {
                 var classModel = UITestClassModel.Create(context.Compilation);
                 context.RegisterSymbolAction(symbolContext => AnalyzeType(symbolContext, types, classModel), SymbolKind.NamedType);
+
+                // Playwright's packages for MSTest (Microsoft.Playwright.MSTest, and .v4) have base classes with the same
+                // names, which agents add out of habit.
+                if (context.Compilation.ReferencedAssemblyNames.FirstOrDefault(assembly =>
+                    assembly.Name.StartsWith("Microsoft.Playwright.MSTest", System.StringComparison.Ordinal)) is { } playwrightTestFramework)
+                {
+                    context.RegisterCompilationEndAction(endContext => endContext.ReportDiagnostic(Diagnostic.Create(
+                        DiagnosticDescriptors.PlaywrightTestFrameworkReferenced, Location.None, playwrightTestFramework.Name)));
+                }
             }
         });
     }

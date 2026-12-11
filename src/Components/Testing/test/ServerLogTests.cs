@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Extensions.Logging;
 
@@ -109,6 +110,40 @@ public class ServerLogTests
         Assert.Empty(await log.GetUnexpectedErrorsAsync());
     }
 
+    [Fact]
+    public async Task RegexOverloads_MatchTheMessageOrTheException()
+    {
+        var source = new FakeSource();
+        var log = await source.CreateLogAsync();
+        source.Log(LogLevel.Information, "Order 42 shipped");
+        source.Log(LogLevel.Error, "The request failed", exception: "System.TimeoutException: The payment gateway timed out");
+
+        Assert.Equal("Order 42 shipped", (await log.WaitForEntryAsync(new Regex(@"Order \d+ shipped"), ShortTimeout)).Message);
+        Assert.Equal("The request failed", (await log.WaitForErrorAsync(new Regex("gateway timed? out"), ShortTimeout)).Message);
+        var entry = await log.RunAndWaitForEntryAsync(
+            () =>
+            {
+                source.Log(LogLevel.Information, "Order 43 shipped");
+                return Task.CompletedTask;
+            },
+            new Regex(@"Order \d+ shipped"),
+            ShortTimeout);
+
+        Assert.Equal("Order 43 shipped", entry.Message);
+        Assert.Empty(await log.GetUnexpectedErrorsAsync());
+    }
+
+    [Fact]
+    public async Task AllowErrors_WithARegex_ExpectsTheMatchingErrors()
+    {
+        var source = new FakeSource();
+        var log = await source.CreateLogAsync();
+        log.AllowErrors(new Regex("^Expected"));
+        source.Log(LogLevel.Error, "Expected failure");
+        source.Log(LogLevel.Error, "Not Expected failure");
+
+        Assert.Equal("Not Expected failure", Assert.Single(await log.GetUnexpectedErrorsAsync()).Message);
+    }
     [Fact]
     public async Task WaitForEntryAsync_DoesNotExpectTheErrorThatItFinds()
     {

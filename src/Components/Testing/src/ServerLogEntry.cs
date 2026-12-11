@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Components.Testing;
@@ -64,6 +65,9 @@ public sealed class ServerLogEntry
 
     internal bool Contains(string text)
         => Message.Contains(text, StringComparison.Ordinal) || (Exception?.Contains(text, StringComparison.Ordinal) ?? false);
+
+    internal bool Matches(Regex text)
+        => text.IsMatch(Message) || (Exception is { } exception && text.IsMatch(exception));
 
     /// <inheritdoc/>
     public override string ToString()
