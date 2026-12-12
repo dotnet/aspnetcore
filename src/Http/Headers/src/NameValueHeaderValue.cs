@@ -22,6 +22,7 @@ public class NameValueHeaderValue
     internal static readonly HttpHeaderParser<NameValueHeaderValue> MultipleValueParser
         = new GenericHeaderParser<NameValueHeaderValue>(true, GetNameValueLength);
 
+    private const int MaxParameterCount = 100;
     private StringSegment _name;
     private StringSegment _value;
     private bool _isReadOnly;
@@ -399,10 +400,12 @@ public class NameValueHeaderValue
         }
 
         var current = startIndex + HttpRuleParser.GetWhitespaceLength(input, startIndex);
+        var parameterCount = 0;
         while (true)
         {
-            var nameValueLength = GetNameValueLength(input, current, out var parameter);
-
+            NameValueHeaderValue? parameter = null;
+            var nameValueLength = parameterCount++ >= MaxParameterCount ? 0 : GetNameValueLength(input, current, out parameter);
+                                                     
             if (nameValueLength == 0)
             {
                 // There may be a trailing ';'
