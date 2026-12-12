@@ -88,4 +88,37 @@ public class RewriteTokenizerTest
         var ex = Assert.Throws<FormatException>(() => Tokenizer.Tokenize("\""));
         Assert.Equal("Mismatched number of quotes: \"", ex.Message);
     }
+
+    [Theory]
+    [InlineData(@"^/(\d+)$", @"^/(\d+)$")]
+    [InlineData(@"^/(\w+)\s(\S+)$", @"^/(\w+)\s(\S+)$")]
+    [InlineData(@"^/(\\d+)$", @"^/(\d+)$")]
+    [InlineData(@"^/a\ b$", "^/a b$")]
+    public void Tokenize_RewriteRulePattern_KeepsRegexEscapes(string pattern, string expected)
+    {
+        var tokens = Tokenizer.Tokenize($"RewriteRule {pattern} /target");
+
+        Assert.Equal(expected, tokens[1]);
+    }
+
+    [Theory]
+    [InlineData(@"RewriteCond %{REQUEST_URI} ^/(\d+)$", @"^/(\d+)$")]
+    [InlineData(@"RewriteCond %{REQUEST_URI} !^/(\d+)$", @"!^/(\d+)$")]
+    public void Tokenize_RewriteCondRegex_KeepsRegexEscapes(string rule, string expected)
+    {
+        var tokens = Tokenizer.Tokenize(rule);
+
+        Assert.Equal(expected, tokens[2]);
+    }
+
+    [Theory]
+    [InlineData(@"RewriteRule ^/old$ /foo\.bar", "/foo.bar")]
+    [InlineData(@"RewriteRule ^/old$ /foo\x2Ebar", "/foo.bar")]
+    [InlineData(@"RewriteCond %{REQUEST_URI} =/foo\.bar", "=/foo.bar")]
+    public void Tokenize_NonRegexOperands_KeepLegacyUnescaping(string rule, string expected)
+    {
+        var tokens = Tokenizer.Tokenize(rule);
+
+        Assert.Equal(expected, tokens[2]);
+    }
 }
