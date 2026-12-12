@@ -31,6 +31,17 @@ internal static class ConditionEvaluator
 
             condResult = condition.Evaluate(context, backReferences, prevBackReferences);
             var currentBackReferences = condResult.BackReferences ?? prevBackReferences;
+
+            if (condResult.BackReferences == null && !trackAllCaptures)
+            {
+                // The retained captures may not include the group a later %N
+                // reference asks for, for example when an [OR] branch without
+                // a capture matched. Apache expands such a reference to
+                // empty, and %N only goes up to %9, so fill in the missing
+                // entries instead of letting the indexer throw.
+                currentBackReferences?.PadWithEmptyValues(10);
+            }
+
             if (condition.OrNext)
             {
                 orSucceeded = condResult.Success;
