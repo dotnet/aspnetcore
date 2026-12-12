@@ -5,6 +5,7 @@
 export function beforeWebStart(options) {
   recordCircuitPausing(options);
   configureSignalRTransport(options);
+  configureAuthenticationRefresh(options);
   configureBrowserOptionsFromQuery(options);
   configureRuntimeFromQuery(options, /* nested */ true);
   exposeUICulture(options);
@@ -118,6 +119,45 @@ function configureSignalRTransport(options) {
         builder.withUrl('_blazor', { WebSocket: function WebSocketNotAllowed() { throw new Error("Don't allow Websockets."); } });
         break;
     }
+  };
+}
+
+// Auth/ServerAuthTest, when the test refreshes the circuit's authentication (the "scenarios.authenticationRefresh"
+// option of Blazor.start): exposes the circuit's connection as window.authenticationRefreshConnection. With "LongPolling",
+// the circuit connects with long polling, without automatic refreshes. With "Timer", the test runs the automatic refresh,
+// which the connection schedules five minutes before its authentication expires (in 40 minutes, see
+// ServerEndpointScenarios), with window.runAuthenticationRefreshTimer. From the Selenium suite's _ServerHost page.
+function configureAuthenticationRefresh(options) {
+  const refresh = options?.scenarios?.authenticationRefresh;
+  if (!refresh) {
+    return;
+  }
+
+  if (refresh === 'Timer') {
+    const setTimeout = window.setTimeout;
+    window.setTimeout = (handler, timeout, ...args) => {
+      if (timeout >= 34 * 60 * 1000 && timeout <= 35 * 60 * 1000) {
+        window.runAuthenticationRefreshTimer = () => handler(...args);
+      }
+
+      return setTimeout(handler, timeout, ...args);
+    };
+  }
+
+  options.circuit ??= {};
+  const configureSignalR = options.circuit.configureSignalR;
+  options.circuit.configureSignalR = builder => {
+    configureSignalR?.(builder);
+    if (refresh === 'LongPolling') {
+      builder.withUrl('_blazor', 4).withAuthenticationRefresh({ enableAutoRefresh: false });
+    }
+
+    const build = builder.build.bind(builder);
+    builder.build = () => {
+      const connection = build();
+      window.authenticationRefreshConnection = connection;
+      return connection;
+    };
   };
 }
 

@@ -27,6 +27,12 @@ public sealed class NotFoundSettings
     /// <summary>Blazor's router has an <c>OnNavigateAsync</c> handler that completes asynchronously.</summary>
     public bool OnNavigateAsync { get; init; }
 
+    /// <summary>
+    /// Blazor's router renders through <c>AuthorizeRouteView</c>, with <c>AuthorizedNotFoundPage</c>, which needs a role
+    /// that anonymous users don't have, as its <c>NotFoundPage</c> and as the path that the app sets.
+    /// </summary>
+    public bool AuthorizedPage { get; init; }
+
     public static NotFoundSettings From(IConfiguration configuration)
     {
         var section = configuration.GetSection("NotFound");
@@ -38,6 +44,7 @@ public sealed class NotFoundSettings
             CustomRouter = section.GetValue<bool>(nameof(CustomRouter)),
             AppSetsPath = section.GetValue<bool>(nameof(AppSetsPath)),
             OnNavigateAsync = section.GetValue<bool>(nameof(OnNavigateAsync)),
+            AuthorizedPage = section.GetValue<bool>(nameof(AuthorizedPage)),
         };
     }
 }

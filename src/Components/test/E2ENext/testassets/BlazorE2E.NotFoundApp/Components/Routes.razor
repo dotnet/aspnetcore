@@ -1,4 +1,5 @@
 @implements IDisposable
+@using Microsoft.AspNetCore.Components.Authorization
 @inject IConfiguration Configuration
 @inject NavigationManager NavigationManager
 
@@ -9,6 +10,18 @@
             <RouteView RouteData="routeData" />
         </Found>
     </CustomRouter>
+}
+else if (settings.AuthorizedPage)
+{
+    <Router AppAssembly="typeof(Routes).Assembly" NotFoundPage="typeof(AuthorizedNotFoundPage)">
+        <Found Context="routeData">
+            <AuthorizeRouteView RouteData="routeData">
+                <NotAuthorized>
+                    <p id="not-authorized-content">Not authorized to view this page.</p>
+                </NotAuthorized>
+            </AuthorizeRouteView>
+        </Found>
+    </Router>
 }
 else if (settings.CustomPage)
 {
@@ -41,7 +54,8 @@ else
     }
 
     // The app chooses the page that renders for "not found", by its route.
-    private void SetNotFoundPath(object? sender, NotFoundEventArgs e) => e.Path = CustomNotFoundPage.Route;
+    private void SetNotFoundPath(object? sender, NotFoundEventArgs e)
+        => e.Path = settings.AuthorizedPage ? AuthorizedNotFoundPage.Route : CustomNotFoundPage.Route;
 
     private async Task OnNavigateAsync(NavigationContext context)
     {

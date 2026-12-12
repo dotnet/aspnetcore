@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Text.Encodings.Web;
 using BlazorE2E.Scenarios;
+using BlazorE2E.Scenarios.Auth;
 using BlazorE2E.Scenarios.Circuits;
 using BlazorE2E.Scenarios.Globalization;
 using BlazorE2E.Scenarios.MixedRenderModes;
@@ -14,6 +15,7 @@ using BlazorE2E.Shared;
 using BlazorE2E.WebApp;
 using BlazorE2E.WebApp.Circuits;
 using BlazorE2E.WebApp.Components;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.Components.Server;
 using Microsoft.AspNetCore.Components.Server.Circuits;
@@ -58,6 +60,13 @@ builder.Services.AddSession(options =>
 builder.Services.AddScoped<IStreamingControl, StreamingControl>();
 builder.Services.AddScoped<IStatePersistenceStreamingControl, StatePersistenceStreamingControl>();
 
+// The auth scenarios. Tests sign in with the test infrastructure (Context.SignInAsync), which takes over authentication
+// from the app's scheme for signed-in browser contexts; the authentication state scenarios use the app's own fake sign-in.
+builder.Services.AddAuthentication(FakeAuthenticationHandler.SchemeName)
+    .AddScheme<AuthenticationSchemeOptions, FakeAuthenticationHandler>(FakeAuthenticationHandler.SchemeName, configureOptions: null);
+builder.Services.AddAuthorization();
+builder.Services.AddAuthScenarioServices();
+
 var razorComponents = builder.Services.AddRazorComponents();
 
 // Tests set the form mapping limits with [AppConfiguration("RazorComponents:...")].
@@ -97,6 +106,12 @@ if (renderMode.UsesServer)
 if (renderMode.UsesWebAssembly)
 {
     razorComponents.AddInteractiveWebAssemblyComponents();
+
+    // WebAssembly components get the user of the request that rendered the page. The auth scenarios check claims other
+    // than the name and roles, so the app passes all of them, unless a test asks for the default with
+    // [AppConfiguration("Auth:SerializeAllClaims", "false")].
+    razorComponents.AddAuthenticationStateSerialization(
+        options => options.SerializeAllClaims = builder.Configuration.GetValue("Auth:SerializeAllClaims", defaultValue: true));
 }
 
 if (renderMode.UsesServer && renderMode.UsesWebAssembly)

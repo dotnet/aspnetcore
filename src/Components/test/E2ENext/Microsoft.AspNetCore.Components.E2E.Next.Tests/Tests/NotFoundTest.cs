@@ -12,9 +12,9 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // NavigationManager.NotFound() in statically rendered pages, in an app of its own (BlazorE2E.NotFoundApp) whose shape each
 // test declares with [AppConfiguration("NotFound:...")]: re-execution of 404 responses, Blazor's router with or without a
-// NotFoundPage, a router of the app's own, the app setting the not-found path, and an OnNavigateAsync handler. Each shape
-// is an app instance. The Selenium suite's app chose them per request, by query string and path prefix. The tests don't
-// depend on the run's configuration, so they run once, with static rendering.
+// NotFoundPage, a router of the app's own, the app setting the not-found path, an OnNavigateAsync handler, and
+// AuthorizeRouteView. Each shape is an app instance. The Selenium suite's app chose them per request, by query string and
+// path prefix. The tests don't depend on the run's configuration, so they run once, with static rendering.
 [TestClass]
 [RequiresStaticRendering]
 [AllowErrors("the server responded with a status of 404")]
@@ -70,6 +70,24 @@ public partial class NotFoundTest : PageTest<App>
             await AssertCustomNotFoundPageAsync();
         }
 
+        AssertUrl(url);
+    }
+
+    // The router authorizes its not-found page like its other pages: an anonymous user gets its not-authorized content.
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    [AppConfiguration("NotFound:AuthorizedPage", "true")]
+    [AppConfiguration("NotFound:AppSetsPath", FromParameter = nameof(appSetsPath))]
+    public async Task NotFoundSetOnInitialization_AuthorizedNotFoundPage_AnonymousUser_RendersNotAuthorizedContent(bool appSetsPath)
+    {
+        // The Selenium tests NotFoundSetOnInitialization_AuthorizedNotFoundPage_AnonymousUser_RendersNotAuthorizedContent and
+        // ..._AppSetsEventArgsPathToAuthorizedRoute_AnonymousUser_... (appSetsPath).
+        var url = "set-not-found-ssr";
+        await GoToAsync(url);
+
+        await Expect(Page.Locator("#not-authorized-content")).ToHaveTextAsync("Not authorized to view this page.");
+        await Expect(Page.Locator("#protected-not-found-content")).ToHaveCountAsync(0);
         AssertUrl(url);
     }
 

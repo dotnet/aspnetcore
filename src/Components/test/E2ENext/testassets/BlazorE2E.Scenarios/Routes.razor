@@ -1,14 +1,31 @@
+@using BlazorE2E.Scenarios.Auth
 @using BlazorE2E.Scenarios.RouterTest
+@using Microsoft.AspNetCore.Components.Authorization
 @implements IDisposable
 @inject OnNavigateScenario OnNavigateScenario
 
 @* The router renders each page through ScenarioPage, with the page's route values, so that the page can become
-   interactive individually. FocusOnNavigate focuses the element of a page that asks for it with data-focus-on-navigate. *@
+   interactive individually. FocusOnNavigate focuses the element of a page that asks for it with data-focus-on-navigate.
+   The auth scenarios render through AuthorizeRouteView instead, which applies their pages' authorization rules. *@
 <Router AppAssembly="typeof(Routes).Assembly" AdditionalAssemblies="RouterAdditionalAssemblies" NotFoundPage="@(UseNotFoundPage ? typeof(NotFound) : null)" OnNavigateAsync="OnNavigateAsync" Navigating="Navigating">
     <Found Context="routeData">
-        <LayoutView Layout="typeof(ScenarioLayout)">
-            <ScenarioPage PageType="@routeData.PageType.AssemblyQualifiedName" @attributes="routeData.RouteValues" @rendermode="PageRenderMode" />
-        </LayoutView>
+        @if (AuthScenarios.UsesAuthorizeRouteView(routeData.PageType))
+        {
+            <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(AuthLayout)">
+                <Authorizing>Authorizing...</Authorizing>
+                <NotAuthorized>
+                    <div id="auth-failure">
+                        Sorry, @(context.User.Identity?.Name ?? "anonymous"), you're not authorized.
+                    </div>
+                </NotAuthorized>
+            </AuthorizeRouteView>
+        }
+        else
+        {
+            <LayoutView Layout="typeof(ScenarioLayout)">
+                <ScenarioPage PageType="@routeData.PageType.AssemblyQualifiedName" @attributes="routeData.RouteValues" @rendermode="PageRenderMode" />
+            </LayoutView>
+        }
         <FocusOnNavigate RouteData="routeData" Selector="[data-focus-on-navigate]" />
     </Found>
 </Router>

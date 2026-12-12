@@ -10,6 +10,9 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddRazorComponents();
 
+// The router with AuthorizeRouteView (NotFound:AuthorizedPage) authorizes the pages that it renders.
+builder.Services.AddAuthorization();
+
 var app = builder.Build();
 
 var settings = NotFoundSettings.From(app.Configuration);
