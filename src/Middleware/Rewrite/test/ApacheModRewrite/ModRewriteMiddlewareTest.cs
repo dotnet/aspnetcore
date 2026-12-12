@@ -549,4 +549,36 @@ RewriteRule (.*) http://localhost:80/home/report/%1 [R=301,L,QSD]"));
 
         Assert.Equal("http://localhost:80/home/report/123", response.Headers.Location.OriginalString);
     }
+    
+    [Theory]
+    [InlineData("mode=daily", "http://localhost:80/home/report/")]
+    [InlineData("report_id=123", "http://localhost:80/home/report/123")]
+    public async Task CapturedVariablesFromOrBranchesArePreservedAcrossStringComparisonCondition(string queryString, string expectedLocation)
+    {
+        var options = new RewriteOptions().AddApacheModRewrite(new StringReader(@"RewriteCond %{QUERY_STRING} ^mode=daily$ [OR]
+RewriteCond %{QUERY_STRING} ^report_id=([0-9]+)$
+RewriteCond %{REQUEST_METHOD} =GET
+RewriteRule (.*) http://localhost:80/home/report/%1 [R=301,L,QSD]"));
+        using var host = new HostBuilder()
+            .ConfigureWebHost(webHostBuilder =>
+            {
+                webHostBuilder
+                    .UseTestServer()
+                    .Configure(app =>
+                    {
+                        app.UseRewriter(options);
+                        app.Run(context => context.Response.WriteAsync(
+                            context.Request.Path +
+                            context.Request.QueryString));
+                    });
+            }).Build();
+
+        await host.StartAsync();
+
+        var server = host.GetTestServer();
+        server.BaseAddress = new Uri("http://localhost:5000/foo");
+        var response = await server.CreateClient().GetAsync($"/home?{queryString}");
+
+        Assert.Equal(expectedLocation, response.Headers.Location.OriginalString);
+    }
 }
