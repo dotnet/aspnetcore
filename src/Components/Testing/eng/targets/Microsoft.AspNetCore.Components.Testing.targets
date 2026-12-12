@@ -37,6 +37,10 @@
     Configure and restore the app project for Native AOT and its supported RuntimeIdentifiers.
     Set E2ENativeAot=true and E2ERuntimeIdentifier=<selected RID> on the ProjectReference.
 
+  .NET version:
+    The process of each app (except Native AOT apps) loads the test assembly, so each app must target the test
+    project's .NET version or a later one. The build fails with an explanation otherwise.
+
   The test fixture reads the manifest at runtime to determine how to launch each app.
 -->
 <Project>
@@ -128,6 +132,17 @@
     <Error
       Text="E2EApp ProjectReference '%(_E2ENativeAotAppProjects.Identity)' has E2ENativeAot=true but no E2ERuntimeIdentifier metadata. Specify exactly one RID for this invocation."
       Condition="'@(_E2ENativeAotAppProjects)' != '' and '%(_E2ENativeAotAppProjects.E2ERuntimeIdentifier)' == ''" />
+
+    <!--
+      The process of a managed app loads the test assembly (a startup hook and a hosting startup), so the app must run on
+      the test project's .NET version or later. Native AOT apps compile the harness in instead.
+    -->
+    <ItemGroup>
+      <_E2EManagedAppProjects Include="@(_E2EAppProjects)" Condition="'%(_E2EAppProjects.E2ENativeAot)' != 'true' and '%(_E2EAppProjects.NearestTargetFramework)' != ''" />
+    </ItemGroup>
+    <Error
+      Text="E2E app '%(_E2EManagedAppProjects.Filename)' targets %(_E2EManagedAppProjects.NearestTargetFramework), but this test project targets $(TargetFramework). The app's process loads the test assembly, so the app must target the test project's .NET version or a later one. Target the app at $(TargetFramework) or later."
+      Condition="'@(_E2EManagedAppProjects)' != '' and $([MSBuild]::VersionLessThan($([MSBuild]::GetTargetFrameworkVersion('%(_E2EManagedAppProjects.NearestTargetFramework)')), $([MSBuild]::GetTargetFrameworkVersion('$(TargetFramework)'))))" />
 
     <!--
       Copy project source for build/all modes.
