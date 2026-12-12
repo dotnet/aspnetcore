@@ -19,6 +19,7 @@ public partial class OutgoingCallTests : PageTest<App>
     {
         _backend = await StartAppAsync<App>();
         options.App.Configuration["Backend:Url"] = _backend.DirectUrl;
+        options.App.Configuration["services:backend:http:0"] = _backend.DirectUrl;
     }
 
     [TestMethod]
@@ -27,6 +28,18 @@ public partial class OutgoingCallTests : PageTest<App>
         await Page.GotoAsync("/call-backend?message=from-request");
 
         var entry = await GetServerLog(_backend, ServerLogScope.App).WaitForEntryAsync("Logged on request: from-request");
+
+        Assert.IsTrue(entry.IsFromTest);
+    }
+
+    // The app calls the backend by a service discovery name, which a handler of the client resolves to the backend's
+    // address on this machine.
+    [TestMethod]
+    public async Task CallsToAServiceDiscoveryName_CarryTheTest()
+    {
+        await Page.GotoAsync("/call-backend-by-name?message=by-name");
+
+        var entry = await GetServerLog(_backend, ServerLogScope.App).WaitForEntryAsync("Logged on request: by-name");
 
         Assert.IsTrue(entry.IsFromTest);
     }

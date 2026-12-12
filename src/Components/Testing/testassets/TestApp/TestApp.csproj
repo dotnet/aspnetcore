@@ -33,6 +33,7 @@
   <ItemGroup>
     <ProjectReference Include="$(RepoRoot)src\Components\Testing\testassets\TestApp.Client\TestApp.Client.csproj" />
     <PackageReference Include="Microsoft.Extensions.Http" />
+    <PackageReference Include="Microsoft.Extensions.ServiceDiscovery" />
   </ItemGroup>
 
 </Project>

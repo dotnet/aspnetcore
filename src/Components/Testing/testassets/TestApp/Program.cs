@@ -26,6 +26,12 @@ builder.Services.Configure<CircuitOptions>(builder.Configuration.GetSection("Cir
 // Another app that this one calls, as a front end calls its backend, for tests of the test session on outgoing calls.
 builder.Services.AddHttpClient("backend", client => client.BaseAddress = new Uri(builder.Configuration["Backend:Url"] ?? "http://localhost/"));
 
+// The same backend by a service discovery name, as the Aspire templates call their API. Service discovery resolves
+// "backend" from the services:backend:http:0 configuration value.
+builder.Services.AddServiceDiscovery();
+builder.Services.AddHttpClient("backend-by-name", client => client.BaseAddress = new Uri("http://backend/"))
+    .AddServiceDiscovery();
+
 var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
@@ -73,6 +79,10 @@ app.MapGet("/leak-faulted-task", async (string message) =>
 // Makes the backend log a message, from a request of this app.
 app.MapGet("/call-backend", (string message, IHttpClientFactory httpClients)
     => httpClients.CreateClient("backend").GetStringAsync($"logging/Information?message={Uri.EscapeDataString(message)}"));
+
+// The same, by the backend's service discovery name.
+app.MapGet("/call-backend-by-name", (string message, IHttpClientFactory httpClients)
+    => httpClients.CreateClient("backend-by-name").GetStringAsync($"logging/Information?message={Uri.EscapeDataString(message)}"));
 
 // A file that the browser downloads, for tests of links that don't load a page.
 app.MapGet("/download", () => Results.File("Downloaded"u8.ToArray(), "text/plain", "downloaded.txt"));
