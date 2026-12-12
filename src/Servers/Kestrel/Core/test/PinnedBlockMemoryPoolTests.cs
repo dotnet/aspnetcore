@@ -452,36 +452,42 @@ public class PinnedBlockMemoryPoolTests : MemoryPoolTests
             }
         });
 
-        var workerCount = Math.Max(4, Environment.ProcessorCount);
-        var workers = new Task[workerCount];
-        for (var w = 0; w < workerCount; w++)
+        try
         {
-            workers[w] = Task.Run(() =>
+            var workerCount = Math.Max(4, Environment.ProcessorCount);
+            var workers = new Task[workerCount];
+            for (var w = 0; w < workerCount; w++)
             {
-                var leased = new IMemoryOwner<byte>[3];
-                for (var i = 0; i < 2000; i++)
+                workers[w] = Task.Run(() =>
                 {
-                    var batch = (i % 3) + 1;
-                    for (var j = 0; j < batch; j++)
+                    var leased = new IMemoryOwner<byte>[3];
+                    for (var i = 0; i < 2000; i++)
                     {
-                        var block = pool.Rent();
-                        Assert.True(activeLeases.TryAdd(block, 0), "Block leased to multiple callers simultaneously.");
-                        leased[j] = block;
-                    }
+                        var batch = (i % 3) + 1;
+                        for (var j = 0; j < batch; j++)
+                        {
+                            var block = pool.Rent();
+                            Assert.True(activeLeases.TryAdd(block, 0), "Block leased to multiple callers simultaneously.");
+                            leased[j] = block;
+                        }
 
-                    for (var j = 0; j < batch; j++)
-                    {
-                        var block = leased[j];
-                        Assert.True(activeLeases.TryRemove(block, out _));
-                        block.Dispose();
+                        for (var j = 0; j < batch; j++)
+                        {
+                            var block = leased[j];
+                            Assert.True(activeLeases.TryRemove(block, out _));
+                            block.Dispose();
+                        }
                     }
-                }
-            });
+                });
+            }
+
+            await Task.WhenAll(workers);
         }
-
-        await Task.WhenAll(workers);
-        cts.Cancel();
-        await evictor;
+        finally
+        {
+            cts.Cancel();
+            await evictor;
+        }
 
         Assert.Empty(activeLeases);
         Assert.Equal((long)pool.BlockCount() * PinnedBlockMemoryPool.BlockSize, pooledMetric.GetMeasurementSnapshot().EvaluateAsCounter());
