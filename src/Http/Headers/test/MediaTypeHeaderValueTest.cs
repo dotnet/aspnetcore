@@ -8,7 +8,18 @@ namespace Microsoft.Net.Http.Headers;
 public class MediaTypeHeaderValueTest
 {
     [Fact]
-    public void TryParse_TooManyParameters_ReturnsFalse() { var tooMany = "text/plain" + string.Concat(Enumerable.Range(0, 101).Select(i => $"; p{i}=v")); Assert.False(MediaTypeHeaderValue.TryParse(tooMany, out _)); var atLimit = "text/plain" + string.Concat(Enumerable.Range(0, 100).Select(i => $"; p{i}=v")); Assert.True(MediaTypeHeaderValue.TryParse(atLimit, out var parsed)); Assert.Equal(100, parsed.Parameters.Count); } [Fact] public void Ctor_MediaTypeNull_Throw()
+    public void TryParse_TooManyParameters_ReturnsFalse()
+    {
+        var tooMany = "text/plain" + string.Concat(Enumerable.Range(0, 101).Select(i => $"; p{i}=v"));
+        Assert.False(MediaTypeHeaderValue.TryParse(tooMany, out _));
+
+        var atLimit = "text/plain" + string.Concat(Enumerable.Range(0, 100).Select(i => $"; p{i}=v"));
+        Assert.True(MediaTypeHeaderValue.TryParse(atLimit, out var parsed));
+        Assert.Equal(100, parsed.Parameters.Count);
+    }
+
+    [Fact]
+    public void Ctor_MediaTypeNull_Throw()
     {
         Assert.Throws<ArgumentException>(() => new MediaTypeHeaderValue(null));
         // null and empty should be treated the same. So we also throw for empty strings.
