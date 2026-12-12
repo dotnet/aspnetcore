@@ -102,7 +102,11 @@ public abstract class ContextTest : BrowserTest
 /// <see cref="BrowserNewContextOptions.BaseURL"/>, so tests navigate with relative URLs.
 /// </para>
 /// </remarks>
-/// <typeparam name="TApp">Any public type from the app's assembly, which the test project references as an app.</typeparam>
+/// <typeparam name="TApp">
+/// Any public type from the app's assembly, which the test project references as an app. If the test project references
+/// more than one app, use a type other than <c>Program</c>: each app has a public <c>Program</c> in the global namespace,
+/// so the name is ambiguous.
+/// </typeparam>
 public abstract class ContextTest<TApp> : ContextTest
 {
     private AppInstance? _app;
@@ -132,6 +136,26 @@ public abstract class ContextTest<TApp> : ContextTest
     /// Override to add options that are only known at run time, such as the URL of another app. Runs after the options
     /// that <see cref="TestOptionAttribute"/> attributes declare, before the app starts.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The values that it sets replace those that the attributes set. To set a default that a test's attribute can change,
+    /// set it only when it's missing, for example with <c>options.App.Configuration.TryAdd(key, value)</c>.
+    /// </para>
+    /// <para>
+    /// The attributes configure only the test's app. Start the other apps that the test needs here, with their own
+    /// options, and pass their URLs to the test's app.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// protected override async Task ConfigureAppAsync(TestOptions options)
+    /// {
+    ///     var api = await StartAppAsync&lt;CatalogApi.CatalogDb&gt;(api =&gt;
+    ///         api.ConfigureTestServices(static services =&gt; services.AddSingleton&lt;IPayments, FakePayments&gt;()));
+    ///     options.App.Configuration.TryAdd("services:catalogapi:http:0", api.DirectUrl);
+    /// }
+    /// </code>
+    /// </example>
     /// <param name="options">The options that the test declared.</param>
     protected virtual Task ConfigureAppAsync(TestOptions options) => Task.CompletedTask;
 

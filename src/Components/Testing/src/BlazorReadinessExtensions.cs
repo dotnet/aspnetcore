@@ -27,8 +27,14 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// enhanced navigation is in progress, and the interactive renderer of every interactive component on the page has
 /// rendered it and is connected. A standalone WebAssembly or WebView app attaches its root components to elements one
 /// at a time, so its page is ready once Blazor has rendered the root components that it has attached so far. A page
-/// without Blazor is ready once it has loaded. Readiness doesn't wait for what components do after they render, such as
-/// loading data, so assert on that content with Playwright's assertions.
+/// without Blazor is ready once it has loaded.
+/// </para>
+/// <para>
+/// Readiness only covers Blazor's own work. It doesn't cover what the app or its components do after they render, such
+/// as loading data, setting up JavaScript, or moving the focus. For those, wait for something that the page shows when
+/// they're done: a loading indicator that goes away, a control that becomes enabled, or an attribute that a component
+/// sets. Playwright's assertions retry until that happens. A component library that sets up JavaScript after it renders
+/// should mark in the page when the setup is done, so that tests can wait for it.
 /// </para>
 /// </remarks>
 /// <example>

@@ -119,7 +119,10 @@ public abstract class UITest : IAsyncDisposable
     /// (<see cref="AppStartOptions.Dedicated"/>), which stops when the test ends. Shared instances stop when the test
     /// process exits.
     /// </remarks>
-    /// <typeparam name="TApp">Any public type from the app's assembly.</typeparam>
+    /// <typeparam name="TApp">
+    /// Any public type from the app's assembly. If the test project references more than one app, use a type other than
+    /// <c>Program</c>: each app has a public <c>Program</c> in the global namespace, so the name is ambiguous.
+    /// </typeparam>
     /// <param name="options">The options to start the app with, or <see langword="null"/> for the defaults.</param>
     /// <param name="cancellationToken">
     /// Stops waiting for the app, as the test framework's cancellation of the test also does. Another test that waits for
@@ -136,7 +139,10 @@ public abstract class UITest : IAsyncDisposable
     /// <remarks>
     /// See <see cref="StartAppAsync{TApp}(AppStartOptions?, CancellationToken)"/>.
     /// </remarks>
-    /// <typeparam name="TApp">Any public type from the app's assembly.</typeparam>
+    /// <typeparam name="TApp">
+    /// Any public type from the app's assembly. If the test project references more than one app, use a type other than
+    /// <c>Program</c>: each app has a public <c>Program</c> in the global namespace, so the name is ambiguous.
+    /// </typeparam>
     /// <param name="configure">Sets the options to start the app with.</param>
     /// <param name="cancellationToken">
     /// Stops waiting for the app, as the test framework's cancellation of the test also does. Another test that waits for
