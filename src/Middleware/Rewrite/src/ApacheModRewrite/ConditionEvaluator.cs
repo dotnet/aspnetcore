@@ -30,7 +30,7 @@ internal static class ConditionEvaluator
             }
 
             condResult = condition.Evaluate(context, backReferences, prevBackReferences);
-            var currentBackReferences = condResult.BackReferences;
+            var currentBackReferences = condResult.BackReferences ?? prevBackReferences;
             if (condition.OrNext)
             {
                 orSucceeded = condResult.Success;
