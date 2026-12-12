@@ -210,7 +210,7 @@ internal struct StaticFileContext
             // the Range header field.
             if (ifRangeHeader.LastModified.HasValue)
             {
-                if (_lastModified > ifRangeHeader.LastModified)
+                if (_lastModified != ifRangeHeader.LastModified)
                 {
                     IsRangeRequest = false;
                 }
