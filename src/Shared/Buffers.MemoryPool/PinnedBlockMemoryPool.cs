@@ -107,7 +107,8 @@ internal sealed class PinnedBlockMemoryPool : MemoryPool<byte>, IThreadPoolWorkI
         MemoryPoolBlock? block;
         if ((slot.Block0 is not null && (block = Interlocked.Exchange(ref slot.Block0, null)) is not null) ||
             (slot.Block1 is not null && (block = Interlocked.Exchange(ref slot.Block1, null)) is not null) ||
-            _blocks.TryDequeue(out block))
+            _blocks.TryDequeue(out block) ||
+            (block = TryStealBlock()) is not null)
         {
             _metrics?.UpdatePooledMemory(-block.Memory.Length, _owner);
             _metrics?.AddRentedMemory(block.Memory.Length, _owner);
@@ -338,6 +339,24 @@ internal sealed class PinnedBlockMemoryPool : MemoryPool<byte>, IThreadPoolWorkI
         }
 
         return count;
+    }
+
+    private MemoryPoolBlock? TryStealBlock()
+    {
+        foreach (ref var slot in _perCoreSlots.AsSpan())
+        {
+            if (slot.Block0 is not null && Interlocked.Exchange(ref slot.Block0, null) is { } block0)
+            {
+                return block0;
+            }
+
+            if (slot.Block1 is not null && Interlocked.Exchange(ref slot.Block1, null) is { } block1)
+            {
+                return block1;
+            }
+        }
+
+        return null;
     }
 
     [StructLayout(LayoutKind.Sequential)]
