@@ -403,7 +403,8 @@ public class NameValueHeaderValue
         var parameterCount = 0;
         while (true)
         {
-            var nameValueLength = parameterCount++ >= MaxParameterCount ? 0 : GetNameValueLength(input, current, out var parameter);
+            NameValueHeaderValue? parameter = null;
+            var nameValueLength = parameterCount++ >= MaxParameterCount ? 0 : GetNameValueLength(input, current, out parameter);
                                                      
             if (nameValueLength == 0)
             {
