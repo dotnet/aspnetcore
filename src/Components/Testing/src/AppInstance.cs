@@ -29,7 +29,8 @@ public sealed class AppInstance
     private readonly StringBuilder _stdoutBuffer = new();
     private readonly StringBuilder _stderrBuffer = new();
 
-    // Identifies the instance to the proxy, which routes the requests with this X-Test-Backend header value to it.
+    // Identifies the instance to the proxy, which routes the requests of the browser contexts with this value in their
+    // e2e-test-backend cookie to it.
     internal string Id { get; } = Guid.NewGuid().ToString("N")[..8];
 
     /// <summary>

@@ -13,9 +13,10 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
 // Records what the app logs, in the app process, so that tests can read it through GET /_test/log (see ServerLog).
 //
-// Each entry is attributed to the test whose request logged it. Tests send their session in the X-Test-Session header
-// on every request, including the WebSocket requests that carry circuits, and in a cookie for the requests that the
-// browser sends without the contexts' extra HTTP headers, such as beacons. The middleware maps the request's trace
+// Each entry is attributed to the test whose request logged it. Browser contexts send their session in a cookie with every
+// request, including the WebSocket requests that carry circuits and the beacons that a page sends while it unloads.
+// Requests from another app (see TestSessionForwardingFilter) send it in the X-Test-Session header. The middleware maps
+// the request's trace
 // identifier to the session, and the logger finds the request through the hosting log scope (RequestId), which also
 // covers what the app logs on the request's circuit. Entries logged outside a request, such as by background work or
 // finalizers, aren't attributed to a test, unless the app is dedicated to one (AppStartOptions.Dedicated): such an app

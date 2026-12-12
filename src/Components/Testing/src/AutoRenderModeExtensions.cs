@@ -159,8 +159,8 @@ public static class AutoRenderModeExtensions
         string warmUpRelativeUrl)
     {
         var warmUpUrl = $"{server.Url.TrimEnd('/')}/{warmUpRelativeUrl.TrimStart('/')}";
-        await using var context = await browser.NewContextAsync(new BrowserNewContextOptions().WithAppRouting(server))
-            .ConfigureAwait(false);
+        await using var context = await browser.NewContextAsync().ConfigureAwait(false);
+        await context.AddTestCookiesAsync(server, testSession: null).ConfigureAwait(false);
         var page = await context.NewPageAsync().ConfigureAwait(false);
         await page.GotoAsync(warmUpUrl).ConfigureAwait(false);
 

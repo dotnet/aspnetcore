@@ -1,7 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System.Linq;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.Playwright;
 
@@ -17,15 +16,24 @@ internal static class PlaywrightExtensions
             "1",
             StringComparison.Ordinal);
 
-    // Sets the routing header, so that the proxy sends the context's requests to app.
-    internal static BrowserNewContextOptions WithAppRouting(
-        this BrowserNewContextOptions options, AppInstance app)
+    // Adds the cookies by which the proxy sends the context's requests to app, and the apps attribute them to the test.
+    // Cookies rather than extra HTTP headers, so that the requests to other origins are as the app sends them: a custom
+    // header makes the browser send a CORS preflight, which an API's CORS policy rejects unless it allows that header.
+    // The apps run on localhost, and cookies don't depend on the port, so the cookies reach every app instance.
+    internal static Task AddTestCookiesAsync(this IBrowserContext context, AppInstance? app, string? testSession)
     {
-        var headers = options.ExtraHTTPHeaders?.ToDictionary(h => h.Key, h => h.Value)
-            ?? new Dictionary<string, string>();
-        headers[AppFactory.BackendHeader] = app.Id;
-        options.ExtraHTTPHeaders = headers;
-        return options;
+        var cookies = new List<Cookie>();
+        if (testSession is not null)
+        {
+            cookies.Add(new() { Name = ServerLogRecorder.SessionCookie, Value = testSession, Url = "http://localhost", HttpOnly = true });
+        }
+
+        if (app is not null)
+        {
+            cookies.Add(new() { Name = AppFactory.BackendCookie, Value = app.Id, Url = "http://localhost", HttpOnly = true });
+        }
+
+        return cookies.Count == 0 ? Task.CompletedTask : context.AddCookiesAsync(cookies);
     }
 
     // Records video into artifactDir when PLAYWRIGHT_RECORD_VIDEO=1. Must be called before creating the context

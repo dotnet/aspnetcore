@@ -17,10 +17,10 @@ namespace Microsoft.AspNetCore.Components.Testing;
 // Starts the apps of one test assembly, from its manifest, behind a proxy that routes each browser context to its app.
 internal sealed class AppFactory : IAsyncDisposable
 {
-    // The proxy routes each request to an app instance by this header, which the browser contexts send.
+    // The proxy routes each request to an app instance by this header. The proxy sets it from the cookie below.
     internal const string BackendHeader = "X-Test-Backend";
 
-    // The same, for requests that the browser sends without the contexts' extra HTTP headers.
+    // The app instance of a browser context, which the test base classes add to their contexts.
     internal const string BackendCookie = "e2e-test-backend";
 
     private readonly Assembly _testAssembly;
@@ -60,14 +60,26 @@ internal sealed class AppFactory : IAsyncDisposable
 
         _proxyApp = builder.Build();
 
-        // Routes requests that the browser sends without the context's extra HTTP headers, such as the beacons that a page
-        // sends while it unloads, by the cookie that the test base classes add to their browser contexts.
+        // Routes each request to the app instance of the browser context that sent it, by the cookie that the test base
+        // classes add to their contexts. A request without it can't be routed, which happens when a test clears the
+        // context's cookies, so the proxy explains that instead of answering 404.
         _proxyApp.Use((context, next) =>
         {
-            if (!context.Request.Headers.ContainsKey(BackendHeader) &&
-                context.Request.Cookies.TryGetValue(BackendCookie, out var backend))
+            if (!context.Request.Headers.ContainsKey(BackendHeader))
             {
-                context.Request.Headers[BackendHeader] = backend;
+                if (context.Request.Cookies.TryGetValue(BackendCookie, out var backend))
+                {
+                    context.Request.Headers[BackendHeader] = backend;
+                }
+                else if (!context.Request.Path.StartsWithSegments("/_ready"))
+                {
+                    context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                    return context.Response.WriteAsync(
+                        $"The test proxy can't tell which app this request is for, because it has no '{BackendCookie}' cookie. " +
+                        "The test base classes add the cookie to the browser contexts that they create. If the test clears " +
+                        "the context's cookies, clear only the app's, for example with " +
+                        $"ClearCookiesAsync(new() {{ Name = \"...\" }}). Clients in the test process use {nameof(AppInstance)}.{nameof(AppInstance.DirectUrl)}.");
+                }
             }
 
             return next(context);

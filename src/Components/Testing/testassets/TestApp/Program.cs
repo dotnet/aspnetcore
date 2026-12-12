@@ -32,6 +32,11 @@ builder.Services.AddServiceDiscovery();
 builder.Services.AddHttpClient("backend-by-name", client => client.BaseAddress = new Uri("http://backend/"))
     .AddServiceDiscovery();
 
+// An API's CORS policy that allows only its own request headers, for tests of calls from the browser to another origin.
+builder.Services.AddCors(options => options.AddPolicy("api", policy => policy
+    .SetIsOriginAllowed(origin => new Uri(origin).IsLoopback)
+    .WithHeaders("Content-Type")));
+
 var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
@@ -42,6 +47,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseAntiforgery();
+app.UseCors();
 
 app.MapStaticAssets();
 
@@ -86,6 +92,9 @@ app.MapGet("/call-backend-by-name", (string message, IHttpClientFactory httpClie
 
 // A file that the browser downloads, for tests of links that don't load a page.
 app.MapGet("/download", () => Results.File("Downloaded"u8.ToArray(), "text/plain", "downloaded.txt"));
+
+// An API endpoint with the CORS policy above.
+app.MapGet("/api/ping", () => "pong").RequireCors("api");
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()

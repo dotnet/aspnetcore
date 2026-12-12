@@ -125,8 +125,8 @@ internal class TestInfrastructureStartupFilter : IStartupFilter
         return key;
     }
 
-    // The test that sent the request: from the header that browser contexts send, or from the cookie for requests that
-    // the browser sends without the contexts' extra HTTP headers, such as beacons.
+    // The test that sent the request: from the header that another app's forwarded requests carry, or from the cookie
+    // that browser contexts send.
     private static string? GetTestSession(HttpContext context)
         => context.Request.Headers.TryGetValue(ServerLogRecorder.SessionHeader, out var header) && header.ToString() is { Length: > 0 } fromHeader
             ? fromHeader

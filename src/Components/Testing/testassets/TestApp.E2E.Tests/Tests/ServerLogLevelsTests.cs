@@ -24,8 +24,8 @@ public partial class ServerLogLevelsTests : BrowserTest
         await page.Locator("button").First.WaitForInteractiveAsync();
         var log = GetServerLog(server);
 
-        // Leaving the page ends the circuit with a beacon that the browser sends as the page unloads. Beacons don't carry
-        // the context's extra HTTP headers, so this also checks that they reach the app and count for the test.
+        // Leaving the page ends the circuit with a beacon that the browser sends as the page unloads, so this also checks
+        // that beacons reach the app and count for the test.
         await page.GotoAsync("about:blank");
 
         var terminated = await log.WaitForEventAsync("CircuitTerminatedGracefully");

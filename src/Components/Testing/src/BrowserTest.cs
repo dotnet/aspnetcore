@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Globalization;
-using System.Linq;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.Playwright;
 using Microsoft.Playwright.TestAdapter;
@@ -123,18 +122,17 @@ public abstract class BrowserTest : PlaywrightTest
 
         options ??= new();
         options.BaseURL ??= app.Url;
-        return await NewContextCoreAsync(options.WithAppRouting(app)).ConfigureAwait(false);
+        return await NewContextCoreAsync(options, app).ConfigureAwait(false);
     }
 
     // Creates a traced browser context with the test's session, and tracks it until the test ends.
-    private async Task<IBrowserContext> NewContextCoreAsync(BrowserNewContextOptions options)
+    private async Task<IBrowserContext> NewContextCoreAsync(BrowserNewContextOptions options, AppInstance? app = null)
     {
         var directory = ArtifactManager.CreateArtifactDirectory("browser");
-        options = WithTestSession(options);
         var tracedContext = await PlaywrightExtensions.NewTracedContextAsync(
             Browser, directory, ArtifactManager, options).ConfigureAwait(false);
         RegisterForDisposal(tracedContext);
-        await AddTestCookiesAsync(tracedContext.Context, options).ConfigureAwait(false);
+        await tracedContext.Context.AddTestCookiesAsync(app, TestSessionId).ConfigureAwait(false);
         RecordBrowserConsole(tracedContext.Context);
         await BlazorReadinessExtensions.InstallAsync(tracedContext.Context).ConfigureAwait(false);
         return tracedContext.Context;
@@ -171,35 +169,6 @@ public abstract class BrowserTest : PlaywrightTest
         }
 
         await base.CollectUnexpectedErrorsAsync(reports).ConfigureAwait(false);
-    }
-
-    // The requests of every context that the test creates carry the test's session, so that the apps attribute what
-    // they log for these requests to the test (see ServerLog).
-    private BrowserNewContextOptions WithTestSession(BrowserNewContextOptions options)
-    {
-        var headers = options.ExtraHTTPHeaders?.ToDictionary(header => header.Key, header => header.Value)
-            ?? new Dictionary<string, string>();
-        headers[ServerLogRecorder.SessionHeader] = TestSessionId;
-        options.ExtraHTTPHeaders = headers;
-        return options;
-    }
-
-    // Browsers send some requests without the context's extra HTTP headers, such as the beacons that a page sends while
-    // it unloads. Cookies carry the same routing and session for them. The apps run on localhost, and cookies don't
-    // depend on the port, so the cookies reach every app instance.
-    private async Task AddTestCookiesAsync(IBrowserContext context, BrowserNewContextOptions options)
-    {
-        var cookies = new List<Cookie>
-        {
-            new() { Name = ServerLogRecorder.SessionCookie, Value = TestSessionId, Url = "http://localhost", HttpOnly = true },
-        };
-
-        if (options.ExtraHTTPHeaders?.FirstOrDefault(header => header.Key == AppFactory.BackendHeader).Value is { } backend)
-        {
-            cookies.Add(new() { Name = AppFactory.BackendCookie, Value = backend, Url = "http://localhost", HttpOnly = true });
-        }
-
-        await context.AddCookiesAsync(cookies).ConfigureAwait(false);
     }
 
     // Records the console of a context that the test created, with the errors that the test's attributes expect, so
