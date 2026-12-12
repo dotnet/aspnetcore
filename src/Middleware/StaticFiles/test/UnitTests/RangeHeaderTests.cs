@@ -179,6 +179,25 @@ public class RangeHeaderTests
     }
 
     // 14.27 If-Range
+    // The date must be an exact match with the current Last-Modified, otherwise the server MUST ignore the Range header.
+    [Fact]
+    public async Task IfRangeWithNewerDateShouldServeFullContent()
+    {
+        using var host = await StaticFilesTestServer.Create(app => app.UseFileServer());
+        using var server = host.GetTestServer();
+        HttpResponseMessage original = await server.CreateClient().GetAsync("http://localhost/SubFolder/ranges.txt");
+
+        var req = new HttpRequestMessage(HttpMethod.Get, "http://localhost/SubFolder/ranges.txt");
+        req.Headers.Add("If-Range", original.Content.Headers.LastModified.Value.Add(TimeSpan.FromDays(1)).ToString("r"));
+        req.Headers.Add("Range", "bytes=0-10");
+        HttpResponseMessage resp = await server.CreateClient().SendAsync(req);
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.Null(resp.Content.Headers.ContentRange);
+        Assert.Equal(62, resp.Content.Headers.ContentLength);
+        Assert.Equal("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", await resp.Content.ReadAsStringAsync());
+    }
+
+    // 14.27 If-Range
     // If the entity tag/date does not match, then the server SHOULD return the entire entity using a 200 (OK) response.
     [Fact]
     public async Task HEADIfRangeWithOldDateShouldServeFullContent()
