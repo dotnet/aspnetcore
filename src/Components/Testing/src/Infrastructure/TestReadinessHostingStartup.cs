@@ -28,6 +28,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 ///   <item>Static method service overrides, in order (when <c>E2E_TEST_SERVICES_0_TYPE</c> + <c>E2E_TEST_SERVICES_0_METHOD</c>, and so on, are set)</item>
 ///   <item>The static web assets of the app's build output in every environment, not only in Development</item>
 ///   <item>The test's session on the app's <c>IHttpClientFactory</c> calls to other apps on this machine</item>
+///   <item>In apps that use authentication, the users that tests sign browser contexts in as (see <see cref="TestSignInExtensions"/>)</item>
 /// </list>
 /// <para>
 /// The <c>[assembly: HostingStartup]</c> attribute is NOT in this file — it is emitted by the
@@ -94,6 +95,12 @@ public sealed class TestReadinessHostingStartup : IHostingStartup
             if (TestSessionForwarding.IsUsedBy(services))
             {
                 TestSessionForwarding.AddTo(services);
+            }
+
+            // Tests can sign browser contexts in as users of apps that use authentication (see TestSignInExtensions).
+            if (TestSignIn.IsUsedBy(services))
+            {
+                TestSignIn.AddTo(services);
             }
         }));
     }

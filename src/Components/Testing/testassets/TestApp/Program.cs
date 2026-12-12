@@ -2,7 +2,9 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Net.Http;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Server;
+using Microsoft.AspNetCore.Identity;
 using TestApp.Components;
 using TestApp.Services;
 
@@ -36,6 +38,12 @@ builder.Services.AddHttpClient("backend-by-name", client => client.BaseAddress =
 builder.Services.AddCors(options => options.AddPolicy("api", policy => policy
     .SetIsOriginAllowed(origin => new Uri(origin).IsLoopback)
     .WithHeaders("Content-Type")));
+
+// ASP.NET Core Identity with the Identity cookie, and an in-memory user store, for tests of the test sign-in.
+builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
+builder.Services.AddIdentityCore<TestAppUser>().AddUserStore<InMemoryUserStore>().AddSignInManager();
+builder.Services.AddAuthorization();
+builder.Services.AddCascadingAuthenticationState();
 
 var app = builder.Build();
 
@@ -95,6 +103,22 @@ app.MapGet("/download", () => Results.File("Downloaded"u8.ToArray(), "text/plain
 
 // An API endpoint with the CORS policy above.
 app.MapGet("/api/ping", () => "pong").RequireCors("api");
+
+// The user of the request, for tests of the test sign-in: its name, ID and authentication type, and whether it has a role.
+app.MapGet("/auth/user", (ClaimsPrincipal user, string? role) => user.Identity?.IsAuthenticated == true
+    ? $"{user.Identity.Name} {user.FindFirstValue(ClaimTypes.NameIdentifier)} {user.Identity.AuthenticationType}" +
+        (role is null ? "" : $" {role}:{user.IsInRole(role)}")
+    : "anonymous");
+
+// An endpoint that needs a signed-in user. Anonymous requests get the Identity cookie's redirect to its login page.
+app.MapGet("/auth/protected", () => "protected").RequireAuthorization();
+
+// Signs the browser in with the app's own Identity cookie, as its login page would.
+app.MapGet("/auth/sign-in-with-identity", async (string user, SignInManager<TestAppUser> signInManager) =>
+{
+    await signInManager.SignInAsync((await signInManager.UserManager.FindByNameAsync(user))!, isPersistent: false);
+    return "signed in";
+});
 
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()

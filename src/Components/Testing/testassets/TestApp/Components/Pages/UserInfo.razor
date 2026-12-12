@@ -1,0 +1,22 @@
+@page "/user-info"
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Components.Authorization
+
+<PageTitle>User Info</PageTitle>
+
+<h1>User Info</h1>
+
+@* The user of the circuit, which it gets from the request that started it. *@
+<p role="status">@(RendererInfo.IsInteractive ? user : "Loading")</p>
+
+@code {
+    private string user = "";
+
+    [CascadingParameter] private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var state = await AuthenticationState;
+        user = state.User.Identity?.IsAuthenticated == true ? state.User.Identity.Name! : "anonymous";
+    }
+}

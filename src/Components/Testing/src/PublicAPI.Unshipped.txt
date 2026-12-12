@@ -352,3 +352,14 @@ virtual Microsoft.AspNetCore.Components.Testing.ContextTest<TApp>.ConfigureAppAs
 virtual Microsoft.AspNetCore.Components.Testing.ContextTest<TApp>.StartAppAsync(Microsoft.AspNetCore.Components.Testing.AppStartOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.AppInstance!>!
 virtual Microsoft.AspNetCore.Components.Testing.UITest.CleanupCoreAsync() -> System.Threading.Tasks.Task!
 virtual Microsoft.AspNetCore.Components.Testing.UITest.InitializeCoreAsync() -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.ITestUserResolver
+Microsoft.AspNetCore.Components.Testing.ITestUserResolver.ResolveUserAsync(string! user, Microsoft.AspNetCore.Http.HttpContext! httpContext) -> System.Threading.Tasks.Task<System.Security.Claims.ClaimsPrincipal?>!
+Microsoft.AspNetCore.Components.Testing.TestSignInExtensions
+static Microsoft.AspNetCore.Components.Testing.TestSignInExtensions.SignInAsync(this Microsoft.Playwright.IBrowserContext! context, Microsoft.AspNetCore.Components.Testing.TestUser! user) -> System.Threading.Tasks.Task!
+static Microsoft.AspNetCore.Components.Testing.TestSignInExtensions.SignInAsync(this Microsoft.Playwright.IBrowserContext! context, string! user) -> System.Threading.Tasks.Task!
+static Microsoft.AspNetCore.Components.Testing.TestSignInExtensions.SignOutAsync(this Microsoft.Playwright.IBrowserContext! context) -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.TestUser
+Microsoft.AspNetCore.Components.Testing.TestUser.Claims.get -> System.Collections.Generic.IList<System.Security.Claims.Claim!>!
+Microsoft.AspNetCore.Components.Testing.TestUser.Name.get -> string!
+Microsoft.AspNetCore.Components.Testing.TestUser.Roles.get -> System.Collections.Generic.IList<string!>!
+Microsoft.AspNetCore.Components.Testing.TestUser.TestUser(string! name) -> void
