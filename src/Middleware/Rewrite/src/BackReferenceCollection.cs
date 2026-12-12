@@ -47,4 +47,12 @@ internal sealed class BackReferenceCollection
             _backReferences.AddRange(references._backReferences);
         }
     }
+
+    public void PadWithEmptyValues(int count)
+    {
+        while (_backReferences.Count < count)
+        {
+            _backReferences.Add(string.Empty);
+        }
+    }
 }
