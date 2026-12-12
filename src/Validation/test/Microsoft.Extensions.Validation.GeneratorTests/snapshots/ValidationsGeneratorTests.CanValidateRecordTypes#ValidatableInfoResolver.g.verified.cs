@@ -33,7 +33,9 @@ namespace Microsoft.Extensions.Validation.Generated
             global::System.Type containingType,
             global::System.Type propertyType,
             string name,
-            global::Microsoft.Extensions.Validation.Generated.DisplayNameInfo? displayNameInfo = null) : base(containingType, propertyType, name, displayNameInfo)
+            global::Microsoft.Extensions.Validation.Generated.DisplayNameInfo? displayNameInfo = null,
+            bool isUnionValue = false,
+            global::System.Func<object, bool>? skipValidation = null) : base(containingType, propertyType, name, displayNameInfo, isUnionValue, skipValidation)
         {
             ContainingType = containingType;
         }
@@ -424,12 +426,14 @@ namespace Microsoft.Extensions.Validation.Generated
         }
     }
 
+    [global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Extensions.Validation.ValidationsGenerator, Version=42.42.42.42, Culture=neutral, PublicKeyToken=adb9793829ddae60", "42.42.42.42")]
     file abstract class DisplayNameInfo
     {
         public abstract string? GetDisplayName(global::Microsoft.Extensions.Validation.ValidateContext context, global::System.Type type);
     }
 
 
+    [global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Extensions.Validation.ValidationsGenerator, Version=42.42.42.42, Culture=neutral, PublicKeyToken=adb9793829ddae60", "42.42.42.42")]
     file static class LocalizationHelpers
     {
         public static global::Microsoft.Extensions.Localization.IStringLocalizer CreateStringLocalizer(
@@ -488,6 +492,7 @@ namespace Microsoft.Extensions.Validation.Generated
     }
 
 
+    [global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Extensions.Validation.ValidationsGenerator, Version=42.42.42.42, Culture=neutral, PublicKeyToken=adb9793829ddae60", "42.42.42.42")]
     file abstract class ValidatableInfo
     {
         protected ValidatableInfo()
@@ -807,6 +812,7 @@ namespace Microsoft.Extensions.Validation.Generated
     }
 
 
+    [global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Extensions.Validation.ValidationsGenerator, Version=42.42.42.42, Culture=neutral, PublicKeyToken=adb9793829ddae60", "42.42.42.42")]
     file abstract class ValidatableTypeInfo : ValidatableInfo, global::Microsoft.Extensions.Validation.IValidatableTypeInfo
     {
         private readonly int _membersCount;
@@ -1196,6 +1202,7 @@ namespace Microsoft.Extensions.Validation.Generated
     }
 
 
+    [global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Extensions.Validation.ValidationsGenerator, Version=42.42.42.42, Culture=neutral, PublicKeyToken=adb9793829ddae60", "42.42.42.42")]
     file abstract class ValidatablePropertyInfo : ValidatableInfo, global::Microsoft.Extensions.Validation.IValidatablePropertyInfo
     {
         private global::System.ComponentModel.DataAnnotations.RequiredAttribute? _requiredAttribute;
@@ -1205,12 +1212,16 @@ namespace Microsoft.Extensions.Validation.Generated
             global::System.Type declaringType,
             global::System.Type propertyType,
             string name,
-            DisplayNameInfo? displayNameInfo = null)
+            DisplayNameInfo? displayNameInfo = null,
+            bool isUnionValue = false,
+            global::System.Func<object, bool>? skipValidation = null)
         {
             DeclaringType = declaringType;
             PropertyType = propertyType;
             Name = name;
             DisplayNameInfo = displayNameInfo;
+            IsUnionValue = isUnionValue;
+            SkipValidation = skipValidation;
         }
 
         [global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties)]
@@ -1221,6 +1232,11 @@ namespace Microsoft.Extensions.Validation.Generated
         internal string Name { get; }
 
         internal DisplayNameInfo? DisplayNameInfo { get; }
+
+        // The synthesized union Value property is object-typed, so collection detection must use the active case type.
+        internal bool IsUnionValue { get; }
+
+        internal global::System.Func<object, bool>? SkipValidation { get; }
 
         private global::System.Reflection.PropertyInfo Property
             => DeclaringType.GetProperty(Name, global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.Public | global::System.Reflection.BindingFlags.DeclaredOnly) ?? throw new global::System.InvalidOperationException($"Property '{Name}' not found on type '{DeclaringType.Name}'.");
@@ -1262,6 +1278,11 @@ namespace Microsoft.Extensions.Validation.Generated
             global::System.ArgumentNullException.ThrowIfNull(containingObject);
 
             var propertyValue = Property.GetValue(containingObject);
+            if (propertyValue is not null && SkipValidation?.Invoke(propertyValue) is true)
+            {
+                return;
+            }
+
             var validationAttributes = GetValidationAttributes();
 
             // Calculate and save the current path
@@ -1305,8 +1326,14 @@ namespace Microsoft.Extensions.Validation.Generated
             try
             {
                 // Handle enumerable values
-                if (IsEnumerable(PropertyType) && propertyValue is System.Collections.IEnumerable enumerable)
+                if (IsEnumerable(IsUnionValue && propertyValue is not null ? propertyValue.GetType() : PropertyType) && propertyValue is System.Collections.IEnumerable enumerable)
                 {
+                    // Collection union cases can have validation of their own as well as validatable elements.
+                    if (IsUnionValue && validationOptions.TryGetValidatableTypeInfo(propertyValue.GetType(), out var collectionType))
+                    {
+                        await collectionType.ValidateAsync(propertyValue, context, cancellationToken);
+                    }
+
                     var index = 0;
                     var currentPrefix = context.CurrentValidationPath;
 
@@ -1362,6 +1389,11 @@ namespace Microsoft.Extensions.Validation.Generated
             global::System.ArgumentNullException.ThrowIfNull(containingObject);
 
             var propertyValue = Property.GetValue(containingObject);
+            if (propertyValue is not null && SkipValidation?.Invoke(propertyValue) is true)
+            {
+                return;
+            }
+
             var validationAttributes = GetValidationAttributes();
 
             // Calculate and save the current path
@@ -1405,8 +1437,14 @@ namespace Microsoft.Extensions.Validation.Generated
             try
             {
                 // Handle enumerable values
-                if (IsEnumerable(PropertyType) && propertyValue is System.Collections.IEnumerable enumerable)
+                if (IsEnumerable(IsUnionValue && propertyValue is not null ? propertyValue.GetType() : PropertyType) && propertyValue is System.Collections.IEnumerable enumerable)
                 {
+                    // Collection union cases can have validation of their own as well as validatable elements.
+                    if (IsUnionValue && validationOptions.TryGetValidatableTypeInfo(propertyValue.GetType(), out var collectionType))
+                    {
+                        collectionType.Validate(propertyValue, context);
+                    }
+
                     var index = 0;
                     var currentPrefix = context.CurrentValidationPath;
 
@@ -1469,6 +1507,7 @@ namespace Microsoft.Extensions.Validation.Generated
     }
 
 
+    [global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Extensions.Validation.ValidationsGenerator, Version=42.42.42.42, Culture=neutral, PublicKeyToken=adb9793829ddae60", "42.42.42.42")]
     file abstract class ValidatableParameterInfo : ValidatableInfo, global::Microsoft.Extensions.Validation.IValidatableParameterInfo
     {
         private global::System.ComponentModel.DataAnnotations.RequiredAttribute? _requiredAttribute;
@@ -1673,6 +1712,7 @@ namespace Microsoft.Extensions.Validation.Generated
     }
 
 
+    [global::System.CodeDom.Compiler.GeneratedCodeAttribute("Microsoft.Extensions.Validation.ValidationsGenerator, Version=42.42.42.42, Culture=neutral, PublicKeyToken=adb9793829ddae60", "42.42.42.42")]
     file sealed class RuntimeValidatableParameterInfoResolver : global::Microsoft.Extensions.Validation.IValidatableInfoResolver
     {
         // TODO: the implementation currently relies on static discovery of types.
