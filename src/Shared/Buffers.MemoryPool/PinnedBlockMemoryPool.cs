@@ -4,6 +4,8 @@
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
+using System.Numerics;
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 
 #nullable enable
@@ -43,6 +45,8 @@ internal sealed class PinnedBlockMemoryPool : MemoryPool<byte>, IThreadPoolWorkI
     /// </summary>
     private readonly ConcurrentQueue<MemoryPoolBlock> _blocks = new ConcurrentQueue<MemoryPoolBlock>();
 
+    private readonly PerCoreSlot[] _perCoreSlots;
+
     /// <summary>
     /// This is part of implementing the IDisposable pattern.
     /// </summary>
@@ -53,9 +57,6 @@ internal sealed class PinnedBlockMemoryPool : MemoryPool<byte>, IThreadPoolWorkI
     private readonly ILogger? _logger;
 
     private DateTimeOffset _nextEviction = DateTime.UtcNow.Add(DefaultEvictionDelay);
-
-    private ulong _rentCount;
-    private ulong _returnCount;
 
     private readonly object _disposeSync = new object();
 
@@ -75,6 +76,7 @@ internal sealed class PinnedBlockMemoryPool : MemoryPool<byte>, IThreadPoolWorkI
         _metrics = metrics;
         _owner = owner;
         _logger = logger;
+        _perCoreSlots = new PerCoreSlot[BitOperations.RoundUpToPowerOf2((uint)Environment.ProcessorCount)];
     }
 
     /// <summary>
@@ -98,9 +100,14 @@ internal sealed class PinnedBlockMemoryPool : MemoryPool<byte>, IThreadPoolWorkI
             MemoryPoolThrowHelper.ThrowObjectDisposedException(MemoryPoolThrowHelper.ExceptionArgument.MemoryPool);
         }
 
-        Interlocked.Increment(ref _rentCount);
+        var slots = _perCoreSlots;
+        ref var slot = ref slots[(uint)Thread.GetCurrentProcessorId() & (uint)(slots.Length - 1)];
+        slot.RentCount++;
 
-        if (_blocks.TryDequeue(out var block))
+        MemoryPoolBlock? block;
+        if ((slot.Block0 is not null && (block = Interlocked.Exchange(ref slot.Block0, null)) is not null) ||
+            (slot.Block1 is not null && (block = Interlocked.Exchange(ref slot.Block1, null)) is not null) ||
+            _blocks.TryDequeue(out block))
         {
             _metrics?.UpdatePooledMemory(-block.Memory.Length, _owner);
             _metrics?.AddRentedMemory(block.Memory.Length, _owner);
@@ -115,7 +122,7 @@ internal sealed class PinnedBlockMemoryPool : MemoryPool<byte>, IThreadPoolWorkI
         // We already counted this Rent call above, but since we're now allocating (need more blocks)
         // that means the pool is 'very' active and we probably shouldn't evict blocks, so we count again
         // to reduce the chance of eviction occurring this cycle.
-        Interlocked.Increment(ref _rentCount);
+        slot.RentCount++;
 
         return new MemoryPoolBlock(this, BlockSize);
     }
@@ -136,11 +143,35 @@ internal sealed class PinnedBlockMemoryPool : MemoryPool<byte>, IThreadPoolWorkI
         block.IsLeased = false;
 #endif
 
-        Interlocked.Increment(ref _returnCount);
+        var slots = _perCoreSlots;
+        ref var slot = ref slots[(uint)Thread.GetCurrentProcessorId() & (uint)(slots.Length - 1)];
+        slot.ReturnCount++;
 
         if (!_isDisposed)
         {
             _metrics?.UpdatePooledMemory(block.Memory.Length, _owner);
+
+            if (slot.Block0 is null)
+            {
+                var previous = Interlocked.Exchange(ref slot.Block0, block);
+                if (previous is null)
+                {
+                    return;
+                }
+
+                block = previous;
+            }
+
+            if (slot.Block1 is null)
+            {
+                var previous = Interlocked.Exchange(ref slot.Block1, block);
+                if (previous is null)
+                {
+                    return;
+                }
+
+                block = previous;
+            }
 
             _blocks.Enqueue(block);
         }
@@ -179,13 +210,18 @@ internal sealed class PinnedBlockMemoryPool : MemoryPool<byte>, IThreadPoolWorkI
     /// </summary>
     internal void PerformEviction()
     {
-        var currentCount = (ulong)_blocks.Count;
+        var currentCount = (ulong)BlockCount();
         var burstAmount = 0ul;
 
-        var rentCount = _rentCount;
-        var returnCount = _returnCount;
-        _rentCount = 0;
-        _returnCount = 0;
+        var rentCount = 0ul;
+        var returnCount = 0ul;
+        foreach (ref var slot in _perCoreSlots.AsSpan())
+        {
+            rentCount += slot.RentCount;
+            returnCount += slot.ReturnCount;
+            slot.RentCount = 0;
+            slot.ReturnCount = 0;
+        }
 
         // If any activity
         if (rentCount + returnCount > 0)
@@ -219,6 +255,35 @@ internal sealed class PinnedBlockMemoryPool : MemoryPool<byte>, IThreadPoolWorkI
 
             burstAmount--;
         }
+
+        if (burstAmount > 0)
+        {
+            foreach (ref var slot in _perCoreSlots.AsSpan())
+            {
+                if (burstAmount == 0)
+                {
+                    break;
+                }
+
+                if (slot.Block0 is not null && Interlocked.Exchange(ref slot.Block0, null) is { } block0)
+                {
+                    _metrics?.UpdatePooledMemory(-block0.Memory.Length, _owner);
+                    _metrics?.AddEvictedMemory(block0.Memory.Length, _owner);
+                    burstAmount--;
+                    if (burstAmount == 0)
+                    {
+                        break;
+                    }
+                }
+
+                if (slot.Block1 is not null && Interlocked.Exchange(ref slot.Block1, null) is { } block1)
+                {
+                    _metrics?.UpdatePooledMemory(-block1.Memory.Length, _owner);
+                    _metrics?.AddEvictedMemory(block1.Memory.Length, _owner);
+                    burstAmount--;
+                }
+            }
+        }
     }
 
     protected override void Dispose(bool disposing)
@@ -241,6 +306,12 @@ internal sealed class PinnedBlockMemoryPool : MemoryPool<byte>, IThreadPoolWorkI
 
             if (disposing)
             {
+                foreach (ref var slot in _perCoreSlots.AsSpan())
+                {
+                    Interlocked.Exchange(ref slot.Block0, null);
+                    Interlocked.Exchange(ref slot.Block1, null);
+                }
+
                 // Discard blocks in pool
                 while (_blocks.TryDequeue(out _))
                 {
@@ -251,5 +322,36 @@ internal sealed class PinnedBlockMemoryPool : MemoryPool<byte>, IThreadPoolWorkI
     }
 
     // Used for testing
-    public int BlockCount() => _blocks.Count;
+    public int BlockCount()
+    {
+        var count = _blocks.Count;
+        foreach (ref var slot in _perCoreSlots.AsSpan())
+        {
+            if (Volatile.Read(ref slot.Block0) is not null)
+            {
+                count++;
+            }
+            if (Volatile.Read(ref slot.Block1) is not null)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PerCoreSlot
+    {
+        public MemoryPoolBlock? Block0;
+        public MemoryPoolBlock? Block1;
+        public nuint RentCount;
+        public nuint ReturnCount;
+        private readonly Padding _padding;
+
+        [StructLayout(LayoutKind.Explicit, Size = 96)]
+        private struct Padding
+        {
+        }
+    }
 }
