@@ -295,6 +295,42 @@ public class ClientValidationTest : ClientValidationTestBase
         Browser.DoesNotExist(By.CssSelector("blazor-client-validation-data"));
     }
 
+    [Fact]
+    public void ModelLevelSummary_ServerMessageSurvivesClientValidation()
+    {
+        // The submit interceptor stays off: the valid submit must POST so the server renders the
+        // model-level error that only it can produce.
+        NavigateToClientValidationPage("model-level-summary", interceptSubmit: false);
+
+        // A summary scoped to a model lists model-level messages only, which the JS engine never
+        // produces, so it is not marked as the carrier the engine rewrites.
+        Browser.Exists(By.Id("model-summary"));
+        Browser.DoesNotExist(By.CssSelector("ul[data-valmsg-summary]"));
+        AssertModelSummaryHidden();
+
+        // Empty submit: the field reports its error, the model summary stays empty and hidden.
+        Browser.Exists(By.Id("submit")).Click();
+        Browser.Equal("Email is required.", () => FieldMessage("Form.Email"));
+        Browser.Equal(0, () => Browser.FindElements(By.CssSelector("#model-summary > li")).Count);
+        AssertModelSummaryHidden();
+
+        Browser.Exists(By.Id("email")).SendKeys("taken@example.com");
+        Browser.Exists(By.Id("submit")).Click();
+        Browser.Equal("That email address is already registered.", () => ModelSummaryMessage());
+
+        // Registering the posted page's form does not clear the server's message.
+        Browser.Exists(By.CssSelector("form[novalidate]"));
+        Browser.Equal("That email address is already registered.", () => ModelSummaryMessage());
+
+        // An invalid client submit reports the field error in the field message and leaves the
+        // model summary alone.
+        Browser.Exists(By.Id("email")).Clear();
+        Browser.Exists(By.Id("submit")).Click();
+        Browser.Equal("Email is required.", () => FieldMessage("Form.Email"));
+        Browser.Equal("That email address is already registered.", () => ModelSummaryMessage());
+        Browser.Equal(1, () => Browser.FindElements(By.CssSelector("#model-summary > li")).Count);
+    }
+
     private string FieldMessage(string fieldName)
         => Browser.Exists(By.CssSelector($"[data-valmsg-for='{fieldName}']")).Text;
 
@@ -303,6 +339,12 @@ public class ClientValidationTest : ClientValidationTestBase
 
     private void AssertSummaryHidden()
         => Browser.Equal("none", () => Browser.Exists(By.CssSelector("ul[data-valmsg-summary]")).GetCssValue("display"));
+
+    private string ModelSummaryMessage()
+        => Browser.Exists(By.CssSelector("#model-summary > li.validation-message")).Text;
+
+    private void AssertModelSummaryHidden()
+        => Browser.Equal("none", () => Browser.Exists(By.Id("model-summary")).GetCssValue("display"));
 
     private void ReplaceText(By selector, string text)
     {

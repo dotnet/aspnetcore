@@ -20,6 +20,8 @@ public class ValidationSummary : ComponentBase, IDisposable
     /// <summary>
     /// Gets or sets the model to produce the list of validation messages for.
     /// When specified, this lists all errors that are associated with the model instance.
+    /// During static server-side rendering, a summary with a model is rendered by the server only
+    /// and is not updated by client-side validation.
     /// </summary>
     [Parameter] public object? Model { get; set; }
 
@@ -112,13 +114,19 @@ public class ValidationSummary : ComponentBase, IDisposable
 
         // The <ul> itself is the carrier the JS client-validation engine locates via
         // data-valmsg-summary. The state class starts as validation-summary-errors/-valid so
-        // server-rendered errors are styled before the JS engine runs.
+        // server-rendered errors are styled before the JS engine runs. A summary scoped to a
+        // model lists model-level messages only, which the JS engine does not produce, so it is
+        // left to the server and not marked as the carrier.
         builder.OpenElement(0, "ul");
         builder.AddAttribute(1, "class", hasErrors
             ? "validation-errors validation-summary-errors"
             : "validation-errors validation-summary-valid");
         builder.AddMultipleAttributes(2, AdditionalAttributes);
-        builder.AddAttribute(3, "data-valmsg-summary", "true");
+        if (Model is null)
+        {
+            builder.AddAttribute(3, "data-valmsg-summary", "true");
+        }
+
         if (!hasErrors)
         {
             // No server-side messages: keep the empty summary out of the layout until the JS engine
