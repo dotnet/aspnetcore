@@ -37,6 +37,13 @@
     <ProjectReference Include="$(RepoRoot)src\Components\Testing\testassets\SlimBuilderTestApp\SlimBuilderTestApp.csproj">
       <E2EApp>true</E2EApp>
     </ProjectReference>
+    <!-- A standalone app that the Blazor gateway runs, from its published output. -->
+    <ProjectReference Include="$(RepoRoot)src\Components\Testing\testassets\GatewayTestApp\GatewayTestApp.csproj">
+      <E2EApp>true</E2EApp>
+      <E2EAppMode>publish</E2EAppMode>
+    </ProjectReference>
+    <!-- The gateway that runs GatewayTestApp. -->
+    <ProjectReference Include="$(RepoRoot)src\Components\Testing\testassets\TestGateway\TestGateway.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <!--

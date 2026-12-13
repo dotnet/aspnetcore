@@ -104,6 +104,8 @@
       "src\\Components\\Testing\\test\\Microsoft.AspNetCore.Components.Testing.Tests.csproj",
       "src\\Components\\Testing\\testassets\\TestApp\\TestApp.csproj",
       "src\\Components\\Testing\\testassets\\SlimBuilderTestApp\\SlimBuilderTestApp.csproj",
+      "src\\Components\\Testing\\testassets\\GatewayTestApp\\GatewayTestApp.csproj",
+      "src\\Components\\Testing\\testassets\\TestGateway\\TestGateway.csproj",
       "src\\Components\\Testing\\testassets\\TestApp.Client\\TestApp.Client.csproj",
       "src\\Components\\Testing\\testassets\\TestApp.E2E.Tests\\TestApp.E2E.Tests.csproj",
       "src\\DataProtection\\Abstractions\\src\\Microsoft.AspNetCore.DataProtection.Abstractions.csproj",

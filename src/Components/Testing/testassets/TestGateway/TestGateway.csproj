@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>$(DefaultNetCoreTargetFramework)</TargetFramework>
+    <Nullable>enable</Nullable>
+    <!-- The name of the gateway in the gateway package. -->
+    <AssemblyName>blazor-gateway</AssemblyName>
+  </PropertyGroup>
+
+  <!-- The Blazor gateway's code from this repo, built for the .NET that the repo uses. The gateway's own project runs on
+       the shared framework that the repo builds, which a build without the shared framework doesn't have. -->
+  <ItemGroup>
+    <Compile Include="$(RepoRoot)src\Components\Gateway\src\*.cs" LinkBase="Gateway" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.ServiceDiscovery" />
+    <PackageReference Include="Microsoft.Extensions.ServiceDiscovery.Yarp" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
+    <PackageReference Include="Yarp.ReverseProxy" />
+  </ItemGroup>
+
+</Project>

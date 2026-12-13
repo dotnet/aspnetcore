@@ -37,6 +37,11 @@
     Configure and restore the app project for Native AOT and its supported RuntimeIdentifiers.
     Set E2ENativeAot=true and E2ERuntimeIdentifier=<selected RID> on the ProjectReference.
 
+  Standalone Blazor WebAssembly apps:
+    The Blazor gateway runs a standalone app made from the template: its package's targets make 'dotnet run' start it.
+    Build mode works the same way. In publish mode, the gateway is copied into the folder blazor-gateway of the app's
+    published output, and the manifest starts it there.
+
   .NET version:
     The process of each app (except Native AOT apps) loads the test assembly, so each app must target the test
     project's .NET version or a later one. The build fails with an explanation otherwise.
@@ -143,7 +148,7 @@
       Condition="'@(_E2ENativeAotAppProjects)' != '' and '%(_E2ENativeAotAppProjects.E2ERuntimeIdentifier)' == ''" />
 
     <!--
-      The process of a managed app loads the test assembly (a startup hook and a hosting startup), so the app must run on
+      The process of a managed app loads the test assembly (a startup hook), so the app must run on
       the test project's .NET version or later. Native AOT apps compile the harness in instead.
     -->
     <ItemGroup>
@@ -193,6 +198,45 @@
       Targets="Publish"
       Properties="Configuration=$(Configuration);%(_E2EPublishSecondaryAppProjects.SetConfiguration);%(_E2EPublishSecondaryAppProjects.SetPlatform);%(_E2EPublishSecondaryAppProjects.SetTargetFramework)" />
 
+    <!--
+      A standalone WebAssembly app that the Blazor gateway runs has nothing to run in its published output: the gateway
+      package's targets make 'dotnet run' start the gateway. Those targets name the gateway, which is copied into a folder
+      of the app's published output, where the manifest starts it.
+    -->
+    <MSBuild
+      Condition="'@(_E2EManagedPrimaryAppProjects)' != ''"
+      Projects="@(_E2EManagedPrimaryAppProjects)"
+      Targets="GetBlazorGateway"
+      SkipNonexistentTargets="true"
+      Properties="Configuration=$(Configuration);%(_E2EManagedPrimaryAppProjects.SetConfiguration);%(_E2EManagedPrimaryAppProjects.SetPlatform);%(_E2EManagedPrimaryAppProjects.SetTargetFramework)">
+      <Output TaskParameter="TargetOutputs" ItemName="_E2EPrimaryBlazorGateways" />
+    </MSBuild>
+    <MSBuild
+      Condition="'@(_E2EPublishSecondaryAppProjects)' != ''"
+      Projects="@(_E2EPublishSecondaryAppProjects)"
+      Targets="GetBlazorGateway"
+      SkipNonexistentTargets="true"
+      Properties="Configuration=$(Configuration);%(_E2EPublishSecondaryAppProjects.SetConfiguration);%(_E2EPublishSecondaryAppProjects.SetPlatform);%(_E2EPublishSecondaryAppProjects.SetTargetFramework)">
+      <Output TaskParameter="TargetOutputs" ItemName="_E2ESecondaryBlazorGateways" />
+    </MSBuild>
+    <ItemGroup>
+      <_E2EBlazorGatewayApps Include="%(_E2EPrimaryBlazorGateways.MSBuildSourceProjectFile)"
+                             GatewayPath="%(_E2EPrimaryBlazorGateways.FullPath)"
+                             GatewayDirectory="%(_E2EPrimaryBlazorGateways.RootDir)%(_E2EPrimaryBlazorGateways.Directory)"
+                             AppSubPath="" />
+      <_E2EBlazorGatewayApps Include="%(_E2ESecondaryBlazorGateways.MSBuildSourceProjectFile)"
+                             GatewayPath="%(_E2ESecondaryBlazorGateways.FullPath)"
+                             GatewayDirectory="%(_E2ESecondaryBlazorGateways.RootDir)%(_E2ESecondaryBlazorGateways.Directory)"
+                             AppSubPath="publish" />
+      <_E2EBlazorGatewayFiles Include="%(_E2EBlazorGatewayApps.GatewayDirectory)**\*"
+                              DestinationDirectory="$([System.IO.Path]::Combine('$(_E2EAppsOutputDir)', '%(_E2EBlazorGatewayApps.AppSubPath)', '%(_E2EBlazorGatewayApps.Filename)', 'blazor-gateway'))" />
+    </ItemGroup>
+    <Copy
+      Condition="'@(_E2EBlazorGatewayFiles)' != ''"
+      SourceFiles="@(_E2EBlazorGatewayFiles)"
+      DestinationFiles="@(_E2EBlazorGatewayFiles->'%(DestinationDirectory)\%(RecursiveDir)%(Filename)%(Extension)')"
+      SkipUnchangedFiles="true" />
+
     <!-- Warn loudly if E2E app projects are declared but the task assembly is missing -->
     <Warning
       Text="E2E app project(s) found (@(_E2EAppProjects)) but the GenerateE2EManifest task assembly could not be located. The e2e-manifest.json will NOT be generated. Ensure the Microsoft.AspNetCore.Components.Testing package is correctly installed."
@@ -201,6 +245,7 @@
     <!-- Generate manifest -->
     <GenerateE2EManifest
       AppItems="@(_E2EAppProjects)"
+      BlazorGatewayApps="@(_E2EBlazorGatewayApps)"
       ManifestPath="$(_ManifestPath)"
       E2EAppsOutputDir="$(_E2EAppsOutputDir)"
       E2EAppsRelativeDir="$(E2EAppsRelativeDir)"
