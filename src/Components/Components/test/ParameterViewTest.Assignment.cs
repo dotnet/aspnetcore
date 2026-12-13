@@ -795,18 +795,6 @@ public partial class ParameterViewTest
         [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object> CaptureUnmatchedValues { get; set; }
     }
 
-    class HasWriteOnlyCaptureUnmatchedValuesProperty
-    {
-        public Dictionary<string, object> CapturedValues;
-
-        [Parameter] public string Text { get; set; }
-        [Parameter(CaptureUnmatchedValues = true)]
-        public Dictionary<string, object> Attributes
-        {
-            set => CapturedValues = value;
-        }
-    }
-
     class HasCaptureUnmatchedValuesPropertyAndCascadingParameter
     {
         [CascadingParameter] public string Cascading { get; set; }
