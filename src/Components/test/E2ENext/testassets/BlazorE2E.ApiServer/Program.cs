@@ -4,41 +4,32 @@
 using System.Globalization;
 using Microsoft.AspNetCore.SignalR;
 
-namespace BlazorE2E.WebApp;
+namespace BlazorE2E.ApiServer;
 
 /// <summary>
-/// The Blazor Web App as the API origin of the HTTP and SignalR client scenarios, when a test starts an instance with
-/// <see cref="ConfigurationKey"/>. The scenarios call it from WebAssembly, on another origin, with CORS. From the Selenium
-/// suite's CorsStartup, its controllers, and its ChatHub.
+/// The API that the HTTP and SignalR client scenarios call from WebAssembly, on another origin, with CORS. From the
+/// Selenium suite's CorsStartup, its controllers, and its ChatHub.
 /// </summary>
-public static class ApiOrigin
+public class Program
 {
-    public const string ConfigurationKey = "Scenarios:ApiOrigin";
-
-    private const string CorsPolicy = "ApiOrigin";
+    private const string CorsPolicy = "Scenarios";
     private const string CounterCookie = "test-counter-cookie";
 
-    public static bool IsEnabled(IConfiguration configuration) => configuration.GetValue<bool>(ConfigurationKey);
-
-    public static void AddApiOrigin(this IServiceCollection services)
+    public static void Main(string[] args)
     {
-        services.AddCors(options => options.AddPolicy(CorsPolicy, policy => policy
+        var builder = WebApplication.CreateBuilder(args);
+        builder.Services.AddCors(options => options.AddPolicy(CorsPolicy, policy => policy
             // Requests with credentials need the origin itself rather than a wildcard. The test apps run on loopback.
             .SetIsOriginAllowed(origin => new Uri(origin).IsLoopback)
             .AllowAnyHeader()
             .WithExposedHeaders("MyCustomHeader")
             .AllowAnyMethod()
             .AllowCredentials()));
-        services.AddSignalR();
-    }
+        builder.Services.AddSignalR();
 
-    public static void UseApiOrigin(this WebApplication app)
-    {
+        var app = builder.Build();
         app.UseCors(CorsPolicy);
-    }
 
-    public static void MapApiOrigin(this WebApplication app)
-    {
         var api = app.MapGroup("api");
 
         api.MapGet("person", (HttpResponse response) =>
@@ -83,6 +74,8 @@ public static class ApiOrigin
         });
 
         app.MapHub<ChatHub>("/chathub");
+
+        app.Run();
     }
 
     internal sealed class Person

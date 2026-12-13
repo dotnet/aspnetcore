@@ -12,9 +12,19 @@ Playwright-based end-to-end tests for Blazor that use `Microsoft.AspNetCore.Comp
 | `testassets/BlazorE2E.StandaloneApp` | Standalone Blazor WebAssembly app |
 | `testassets/BlazorE2E.StandaloneHost` | Serves the standalone app as static files. It signs users in with a cookie and gives the app the user (`api/user`), like an ASP.NET Core app that hosts a WebAssembly app. |
 | `testassets/BlazorE2E.WebViewHost` | Blazor Hybrid host. A browser page stands in for the native web view: each page gets its own `WebViewManager`, which serves the app's files and exchanges messages with `blazor.webview.js` over a WebSocket. It covers the WebView renderer, IPC, JS interop, and navigation in this repo, but not the native WinForms, WPF, or MAUI controls, which live in dotnet/maui. |
+| `testassets/BlazorE2E.NotFoundApp` | Statically rendered Blazor Web App whose handling of "not found" each `NotFoundTest` case chooses (`NotFound:*` configuration). |
+| `testassets/BlazorE2E.ApiServer` | API on another origin, with CORS and a SignalR hub, for the HTTP and SignalR client scenarios. |
+| `testassets/BlazorE2E.RouterLibrary`, `BlazorE2E.OtherLibrary` | Class libraries with a page each: one in the router's additional assemblies, one that the router doesn't search (`RoutingTest`). |
 | `testassets/Shared` | Code that every host app compiles in, such as the endpoints that report the app options a test declared. |
 
 The host apps set `IsE2EHostApp`, which makes them reference every project of the shared framework (`Directory.Build.targets`), so they run on the ASP.NET Core that this repo builds. The shared framework that comes with the SDK doesn't contain the repo's changes.
+
+Keep the set of apps small, and don't turn an app into another app at run time:
+
+- The run's configuration chooses the hosting model and the render mode (see [Test configurations](#test-configurations)).
+- Per-test configuration sets real framework options, as an app would: circuit, form mapping, endpoint, and browser options.
+- A structural variant that several tests need, such as another role, root component, router, or middleware, gets an app of its own or a fixed path in an app. A variant that one test needs may stay a configuration switch.
+- Browser behavior that only some pages need is an opt-in of the scenarios' JavaScript initializer (see [Adding a scenario](#adding-a-scenario)).
 
 ## Test configurations
 
@@ -67,7 +77,7 @@ Each distinct set of app options runs in its own app instance, which every test 
 - The Blazor Web App binds `CircuitOptions` to the `CircuitOptions` configuration section, so tests set circuit options with `[AppConfiguration("CircuitOptions:RootComponents:MaxJSRootComponents", "5")]`. `[AppConfiguration("DetailedErrors", "false")]` turns off the detailed errors that the hosts' Development environment turns on.
 - The Blazor Web App also binds `RazorComponentsServiceOptions` to `RazorComponents` (for example `RazorComponents:MaxFormMappingCollectionSize`), and reads `Scenarios:NotFoundPage` (the router without its `NotFoundPage`) and `Scenarios:RootComponent` (another root component than `App`, such as `NamedForm`).
 - The Server render mode's endpoint options come from `Scenarios:ServerTransports` (the SignalR transports that the server accepts), `Scenarios:WebSocketCompression:*`, `Scenarios:AuthenticationExpiration` (connections close when their authentication expires, 40 minutes after it was last refreshed), and `Scenarios:LongPolling:PollTimeoutMilliseconds` (see `ServerEndpointScenarios` and `[WebSocketCompression]`). The client's transport is the scenarios' `scenarios.signalRTransport` start option, which their JavaScript initializer turns into a `configureSignalR` callback. The `scenarios.authenticationRefresh` start option exposes the circuit's connection to the auth tests (`ServerAuthTest`).
-- `Scenarios:ApiOrigin` makes an instance the API origin of the HTTP and SignalR client scenarios, with CORS. Tests derive from `ApiOriginScenarioTest`, which starts that instance and passes its direct URL, another origin than the test proxy's.
+- The HTTP and SignalR client scenarios call `BlazorE2E.ApiServer`, an API with CORS. Tests derive from `ApiOriginScenarioTest`, which starts it and passes its direct URL, another origin than the test proxy's.
 - Tests sign the browser context in with Components.Testing's `Context.SignInAsync` (see `AuthTest`). In the standalone app, the auth scenarios get the user from the host's `api/user`. The Blazor Web App also has its own fake sign-in, whose user comes from a `username` query parameter, for the authentication state scenarios. It passes all of the user's claims to WebAssembly unless a test sets `[AppConfiguration("Auth:SerializeAllClaims", "false")]`.
 
 The options apply to the app's .NET process, not to WebAssembly code in the browser. `AppOptionsTest` checks that they reach the app.

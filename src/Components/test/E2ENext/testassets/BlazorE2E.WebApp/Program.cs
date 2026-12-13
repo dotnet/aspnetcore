@@ -126,13 +126,6 @@ if (renderMode.UsesServer && renderMode.UsesWebAssembly)
     builder.Services.AddScoped<InteractiveAutoService>();
 }
 
-// Tests start another instance as the API origin of the HTTP and SignalR client scenarios.
-var isApiOrigin = ApiOrigin.IsEnabled(builder.Configuration);
-if (isApiOrigin)
-{
-    builder.Services.AddApiOrigin();
-}
-
 // The browser configuration tests choose the options that the streaming interactivity page adds.
 builder.Services.AddSingleton<IStreamingInteractivityBrowserOptions, BrowserOptionsScenarios.StreamingInteractivity>();
 
@@ -143,11 +136,6 @@ var app = builder.Build();
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/error", createScopeForErrors: true);
-}
-
-if (isApiOrigin)
-{
-    app.UseApiOrigin();
 }
 
 // Like the Blazor Web App template: requests that no endpoint handles render the router's NotFoundPage.
@@ -259,11 +247,6 @@ app.MapPost("api/antiforgery-form", (
 
     return TypedResults.Text($"<p id='pass'>Hello {HtmlEncoder.Default.Encode(value ?? "")}!</p>", "text/html");
 });
-
-if (isApiOrigin)
-{
-    app.MapApiOrigin();
-}
 
 // Tests map another root component with [AppConfiguration("Scenarios:RootComponent", ...)], for scenarios whose root
 // renders more than the router. The pages still provide the app's endpoints.

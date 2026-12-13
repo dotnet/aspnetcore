@@ -48,6 +48,9 @@
     <ProjectReference Include="..\testassets\BlazorE2E.NotFoundApp\BlazorE2E.NotFoundApp.csproj">
       <E2EApp>true</E2EApp>
     </ProjectReference>
+    <ProjectReference Include="..\testassets\BlazorE2E.ApiServer\BlazorE2E.ApiServer.csproj">
+      <E2EApp>true</E2EApp>
+    </ProjectReference>
     <ProjectReference Include="..\testassets\BlazorE2E.StandaloneHost\BlazorE2E.StandaloneHost.csproj">
       <E2EApp>true</E2EApp>
     </ProjectReference>

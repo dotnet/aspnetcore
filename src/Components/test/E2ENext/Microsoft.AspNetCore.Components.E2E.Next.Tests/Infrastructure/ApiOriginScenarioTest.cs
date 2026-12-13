@@ -6,9 +6,8 @@ using Microsoft.AspNetCore.Components.Testing;
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 
 /// <summary>
-/// A scenario test whose scenarios call an API on another origin: another instance of the Blazor Web App that serves the
-/// API with CORS (<see cref="BlazorE2E.WebApp.ApiOrigin"/>). The browser reaches it at its direct URL, which is another
-/// origin than the test proxy's.
+/// A scenario test whose scenarios call an API on another origin: BlazorE2E.ApiServer, which serves the API with CORS.
+/// The browser reaches it at its direct URL, which is another origin than the test proxy's.
 /// </summary>
 public abstract partial class ApiOriginScenarioTest : ScenarioTest
 {
@@ -20,9 +19,6 @@ public abstract partial class ApiOriginScenarioTest : ScenarioTest
     protected override async Task ConfigureAppAsync(TestOptions options)
     {
         await base.ConfigureAppAsync(options);
-        _apiOrigin = await StartAppAsync<BlazorE2E.WebApp.AppRenderMode>(new AppStartOptions
-        {
-            Configuration = { [BlazorE2E.WebApp.ApiOrigin.ConfigurationKey] = "true" },
-        });
+        _apiOrigin = await StartAppAsync<BlazorE2E.ApiServer.Program>();
     }
 }
