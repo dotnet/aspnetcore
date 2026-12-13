@@ -63,23 +63,28 @@ internal sealed class UITestClassModel
     // Whether the class needs a generated binding: neither it nor a base class implements the binding, and no base class
     // gets one from this compilation's generator.
     public bool NeedsBinding(INamedTypeSymbol type)
-    {
-        if (Implements(type, Binding))
-        {
-            return false;
-        }
+        => !Implements(type, Binding) && !HasBoundBaseClass(type);
 
+    // Whether a base class has the binding, or gets one from this compilation's generator, so that MSTest runs the
+    // class's own [TestInitialize] and [TestCleanup] methods within the test infrastructure's.
+    public bool HasBoundBaseClass(INamedTypeSymbol type)
+    {
         for (var current = type.BaseType; current is not null; current = current.BaseType)
         {
-            if (Implements(current, Binding) ||
-                (current.DeclaringSyntaxReferences.Length > 0 && IsTestClass(current) && !IsGeneric(current)))
+            if (IsBound(current))
             {
-                return false;
+                return true;
             }
         }
 
-        return true;
+        return false;
     }
+
+    // Whether the class has the binding, or is a class that MSTest runs, which this compilation's generator binds unless a
+    // base class has the binding.
+    public bool IsBound(INamedTypeSymbol type)
+        => Implements(type, Binding) ||
+            (type.DeclaringSyntaxReferences.Length > 0 && IsTestClass(type) && !IsGeneric(type));
 
     // Whether MSTest needs a generated [TestClass] to discover the class, which doesn't inherit the attribute.
     public bool NeedsTestClassAttribute(INamedTypeSymbol type)

@@ -15,14 +15,16 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// </remarks>
 public abstract class PageTest : ContextTest
 {
+    private IPage? _page;
+
     /// <summary>The page for the current test.</summary>
-    public IPage Page { get; private set; } = null!;
+    public IPage Page => _page ?? throw NotStarted(nameof(Page));
 
     /// <summary>Creates the per-test <see cref="Page"/>.</summary>
     protected internal override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync().ConfigureAwait(false);
-        Page = await Context.NewPageAsync().ConfigureAwait(false);
+        _page = await Context.NewPageAsync().ConfigureAwait(false);
     }
 }
 
@@ -54,13 +56,15 @@ public abstract class PageTest : ContextTest
 /// <typeparam name="TApp">Any public type from the app's assembly, which the test project references as an app.</typeparam>
 public abstract class PageTest<TApp> : ContextTest<TApp>
 {
+    private IPage? _page;
+
     /// <summary>The page for the current test.</summary>
-    public IPage Page { get; private set; } = null!;
+    public IPage Page => _page ?? throw NotStarted(nameof(Page));
 
     /// <summary>Creates the per-test <see cref="Page"/>.</summary>
     protected internal override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync().ConfigureAwait(false);
-        Page = await Context.NewPageAsync().ConfigureAwait(false);
+        _page = await Context.NewPageAsync().ConfigureAwait(false);
     }
 }

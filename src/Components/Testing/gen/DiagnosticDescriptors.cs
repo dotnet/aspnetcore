@@ -103,4 +103,20 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         customTags: WellKnownDiagnosticTags.CompilationEnd);
+
+    internal static readonly DiagnosticDescriptor LifecycleMethodInBoundClass = new(
+        "E2E013",
+        "Test class has its own [TestInitialize] or [TestCleanup] method",
+        "'{0}' has a [{1}] method, but the test infrastructure generates the [{1}] method of '{0}', and MSTest can't discover the project's tests when a class has two. {2}.",
+        "Microsoft.AspNetCore.Components.Testing",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor TestInitializeInBaseClass = new(
+        "E2E014",
+        "[TestInitialize] method of a base class runs before the test starts",
+        "'{0}' is a [TestInitialize] method of base class '{1}', which MSTest runs before the test infrastructure starts the test, so the test's app, browser context and page don't exist yet. {2}.",
+        "Microsoft.AspNetCore.Components.Testing",
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
 }

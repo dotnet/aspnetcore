@@ -23,8 +23,10 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// </remarks>
 public abstract class ContextTest : BrowserTest
 {
+    private IBrowserContext? _context;
+
     /// <summary>The browser context for the current test.</summary>
-    public IBrowserContext Context { get; private set; } = null!;
+    public IBrowserContext Context => _context ?? throw NotStarted(nameof(Context));
 
     /// <summary>
     /// The console of <see cref="Context"/>. The test fails if it logs an error that the test doesn't expect (see
@@ -38,6 +40,34 @@ public abstract class ContextTest : BrowserTest
     /// without options. The default sets <see cref="BrowserNewContextOptions.Locale"/> to <c>en-US</c>, so the
     /// browser's language doesn't depend on the machine.
     /// </summary>
+    /// <remarks>
+    /// The class calls it before each test, so the options can depend on the test and its data row (see
+    /// <see cref="UITest.TestCase"/>).
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// [TestMethod]
+    /// [DataRow(390, true)]
+    /// [DataRow(1280, false)]
+    /// public async Task NavigationMenu_CollapsesOnNarrowScreens(int width, bool collapsed)
+    /// {
+    ///     await Page.GotoAsync("/");
+    ///     await Expect(Page.GetByRole(AriaRole.Button, new() { Name = "Navigation menu" }))
+    ///         .ToBeVisibleAsync(new() { Visible = collapsed });
+    /// }
+    ///
+    /// public override BrowserNewContextOptions ContextOptions()
+    /// {
+    ///     var options = base.ContextOptions();
+    ///     if (TestCase.Method.Name == nameof(NavigationMenu_CollapsesOnNarrowScreens))
+    ///     {
+    ///         options.ViewportSize = new() { Width = TestCase.GetArgument&lt;int&gt;("width"), Height = 800 };
+    ///     }
+    ///
+    ///     return options;
+    /// }
+    /// </code>
+    /// </example>
     /// <returns>The context options.</returns>
     public virtual BrowserNewContextOptions ContextOptions() => new() { Locale = "en-US" };
 
@@ -52,8 +82,14 @@ public abstract class ContextTest : BrowserTest
     protected internal override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync().ConfigureAwait(false);
-        Context = await CreateContextAsync().ConfigureAwait(false);
+        _context = await CreateContextAsync().ConfigureAwait(false);
     }
+
+    // For the members that exist once the test has started, which a [TestInitialize] method of a base class can't use.
+    private protected static InvalidOperationException NotStarted(string member)
+        => new($"{member} is available once the test has started. A [TestInitialize] method of a base class runs before that: " +
+            "override ConfigureContextAsync to prepare each browser context, or override InitializeCoreAsync and call " +
+            "base.InitializeCoreAsync() first.");
 
     private protected virtual async Task<IBrowserContext> CreateContextAsync()
     {
@@ -113,7 +149,7 @@ public abstract class ContextTest<TApp> : ContextTest
     private TestOptions? _options;
 
     /// <summary>The test's app.</summary>
-    public AppInstance App => _app ?? throw NotInitialized(nameof(App));
+    public AppInstance App => _app ?? throw NotStarted(nameof(App));
 
     /// <summary>
     /// What <see cref="App"/> logged for the test's requests and circuits. The test fails if the app logs an error for
@@ -122,7 +158,7 @@ public abstract class ContextTest<TApp> : ContextTest
     public ServerLog ServerLog => GetServerLog(App);
 
     /// <summary>The options that the test's app and browser contexts started with.</summary>
-    public TestOptions Options => _options ?? throw NotInitialized(nameof(Options));
+    public TestOptions Options => _options ?? throw NotStarted(nameof(Options));
 
     /// <summary>
     /// Gets the lock named <paramref name="name"/> that the test holds on the code of <see cref="App"/> (see
@@ -192,7 +228,4 @@ public abstract class ContextTest<TApp> : ContextTest
         _app = await StartAppAsync(_options.App, TestCancellation).ConfigureAwait(false);
         return await NewAppContextAsync().ConfigureAwait(false);
     }
-
-    private static InvalidOperationException NotInitialized(string member)
-        => new($"{member} is available once the test has started its app. In an override of InitializeCoreAsync, call base.InitializeCoreAsync() first.");
 }

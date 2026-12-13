@@ -27,7 +27,9 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
             DiagnosticDescriptors.TestOptionHasNoEffect,
             DiagnosticDescriptors.FromParameterNotFound,
             DiagnosticDescriptors.TestOptionValueSource,
-            DiagnosticDescriptors.FromParameterTypeMismatch);
+            DiagnosticDescriptors.FromParameterTypeMismatch,
+            DiagnosticDescriptors.LifecycleMethodInBoundClass,
+            DiagnosticDescriptors.TestInitializeInBaseClass);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -75,6 +77,11 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
             }
         }
 
+        if (classModel is not null)
+        {
+            AnalyzeLifecycleMethods(context, type, types, classModel);
+        }
+
         var appliesOptions = InheritsFrom(type, types.ContextTest);
         var hasApp = InheritsFrom(type, types.ContextTestOfTApp);
         var attributes = type.GetAttributes().Concat(type.GetMembers().OfType<IMethodSymbol>().SelectMany(method => method.GetAttributes()));
@@ -107,6 +114,43 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
             AnalyzeParameterOptions(context, type, types);
         }
     }
+
+    // The binding starts the test in its [TestInitialize] method, and checks and cleans it up in its [TestCleanup] method.
+    // MSTest runs the [TestInitialize] methods of base classes first, and rejects a class that has two, so only the
+    // classes that derive from the class with the binding can have their own.
+    private static void AnalyzeLifecycleMethods(SymbolAnalysisContext context, INamedTypeSymbol type, KnownTypes types, UITestClassModel classModel)
+    {
+        if (classModel.HasBoundBaseClass(type) || (classModel.IsTestClass(type) && UITestClassModel.IsGeneric(type)))
+        {
+            return;
+        }
+
+        var isBound = classModel.IsBound(type);
+        var initializeHint = InheritsFrom(type, types.ContextTest)
+            ? "Override ConfigureContextAsync to prepare each browser context, or override InitializeCoreAsync and call base.InitializeCoreAsync() first"
+            : "Override InitializeCoreAsync, and call base.InitializeCoreAsync() first";
+        foreach (var method in type.GetMembers().OfType<IMethodSymbol>())
+        {
+            var isInitialize = HasAttribute(method, types.TestInitializeAttribute);
+            if (isBound && (isInitialize || HasAttribute(method, types.TestCleanupAttribute)))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    DiagnosticDescriptors.LifecycleMethodInBoundClass,
+                    method.Locations[0],
+                    type.Name,
+                    isInitialize ? "TestInitialize" : "TestCleanup",
+                    isInitialize ? initializeHint : "Override CleanupCoreAsync, and call base.CleanupCoreAsync() last"));
+            }
+            else if (!isBound && isInitialize)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    DiagnosticDescriptors.TestInitializeInBaseClass, method.Locations[0], method.Name, type.Name, initializeHint));
+            }
+        }
+    }
+
+    private static bool HasAttribute(IMethodSymbol method, INamedTypeSymbol? attributeType)
+        => attributeType is not null && method.GetAttributes().Any(attribute => InheritsFrom(attribute.AttributeClass, attributeType));
 
     // Checks the options that take their value from a test method parameter (FromParameter) against the test methods that
     // they apply to: those of the method, the class with its base classes, and the assembly.
@@ -290,6 +334,8 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
             AppOptionAttributes = GetAll(compilation, "AppConfigurationAttribute", "AppContextSwitchAttribute", "AppEnvironmentAttribute", "ServerLogLevelAttribute", "DedicatedAppAttribute");
             ValueOptionAttributes = GetAll(compilation, "AppConfigurationAttribute", "AppContextSwitchAttribute", "BlazorStartOptionAttribute");
             TestMethodAttribute = compilation.GetTypeByMetadataName("Microsoft.VisualStudio.TestTools.UnitTesting.TestMethodAttribute");
+            TestInitializeAttribute = compilation.GetTypeByMetadataName("Microsoft.VisualStudio.TestTools.UnitTesting.TestInitializeAttribute");
+            TestCleanupAttribute = compilation.GetTypeByMetadataName("Microsoft.VisualStudio.TestTools.UnitTesting.TestCleanupAttribute");
         }
 
         public INamedTypeSymbol UITest { get; }
@@ -313,6 +359,10 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
 
         // Null if the compilation doesn't reference MSTest.
         public INamedTypeSymbol? TestMethodAttribute { get; }
+
+        public INamedTypeSymbol? TestInitializeAttribute { get; }
+
+        public INamedTypeSymbol? TestCleanupAttribute { get; }
 
         public static KnownTypes? Create(Compilation compilation)
             => Get(compilation, "UITest") is { } uiTest &&

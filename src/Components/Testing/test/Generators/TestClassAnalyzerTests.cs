@@ -24,6 +24,8 @@ public class TestClassAnalyzerTests
     [InlineData("public partial class Tests : PageTest<App> { [TestMethod] [AppContextSwitch(\"Switch\", FromParameter = nameof(isEnabled))] public void Test(bool isEnabled) { } }")]
     [InlineData("[AppConfiguration(\"Key\", FromParameter = \"mode\")] public partial class Tests : PageTest<App> { [TestMethod] public void A(string mode) { } [TestMethod] public void B(int mode) { } }")]
     [InlineData("[AppEnvironment(\"Testing\")] public partial class Tests : PageTest<App> { [TestMethod] public void Test() { } }")]
+    [InlineData("public partial class Base : PageTest { [TestMethod] public void Test() { } } public partial class Tests : Base { [TestInitialize] public void Setup() { } [TestCleanup] public void Teardown() { } }")]
+    [InlineData("public abstract class Base : PageTest<App> { [TestCleanup] public void Teardown() { } } public partial class Tests : Base { [TestMethod] public void Test() { } }")]
     public async Task NoDiagnostics_WhenTheTestInfrastructureAppliesTheDeclarations(string declarations)
     {
         var diagnostics = await GetAnalyzerDiagnosticsAsync(declarations);
@@ -85,6 +87,15 @@ public class TestClassAnalyzerTests
     [InlineData(
         "public partial class Tests : PageTest<App> { [TestMethod] [AppContextSwitch(\"Switch\", FromParameter = nameof(mode))] public void Test(string mode) { } }",
         "E2E010", "[AppContextSwitch] needs a bool value, but parameter 'mode' of test method 'Test' is a string")]
+    [InlineData(
+        "public partial class Tests : PageTest<App> { [TestInitialize] public void Setup() { } [TestMethod] public void Test() { } }",
+        "E2E013", "'Tests' has a [TestInitialize] method, but the test infrastructure generates the [TestInitialize] method of 'Tests'")]
+    [InlineData(
+        "public partial class Tests : PageTest<App> { [TestCleanup] public void Teardown() { } [TestMethod] public void Test() { } }",
+        "E2E013", "'Tests' has a [TestCleanup] method, but the test infrastructure generates the [TestCleanup] method of 'Tests'")]
+    [InlineData(
+        "public abstract class Base : PageTest<App> { [TestInitialize] public void Setup() { } } public partial class Tests : Base { [TestMethod] public void Test() { } }",
+        "E2E014", "'Setup' is a [TestInitialize] method of base class 'Base', which MSTest runs before the test infrastructure starts the test")]
     public async Task ReportsDeclarationsThatTheTestInfrastructureIgnoresOrRejects(string declarations, string id, string message)
     {
         var diagnostics = await GetAnalyzerDiagnosticsAsync(declarations);
@@ -108,9 +119,32 @@ public class TestClassAnalyzerTests
         Assert.StartsWith($"The project references {assemblyName}, whose base classes", diagnostic.GetMessage(CultureInfo.InvariantCulture));
     }
 
+    [Fact]
+    public async Task DoesNotReportTheGeneratedTestInitializeAndTestCleanupMethods()
+    {
+        CSharpGeneratorDriver.Create(new UITestGenerator()).RunGeneratorsAndUpdateCompilation(
+            CreateCompilation("public partial class Tests : PageTest<App> { [TestMethod] public void Test() { } }"),
+            out var compilation,
+            out _,
+            TestContext.Current.CancellationToken);
+
+        var diagnostics = await compilation
+            .WithAnalyzers([new TestClassAnalyzer()])
+            .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
+
+        Assert.Empty(diagnostics);
+    }
+
     private static async Task<ImmutableArray<Diagnostic>> GetAnalyzerDiagnosticsAsync(string declarations, params MetadataReference[] references)
     {
-        var compilation = StartupHookGeneratorTests.CreateCompilationWithLibrary($$"""
+        return await CreateCompilation(declarations)
+            .AddReferences(references)
+            .WithAnalyzers([new TestClassAnalyzer()])
+            .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static Compilation CreateCompilation(string declarations)
+        => StartupHookGeneratorTests.CreateCompilationWithLibrary($$"""
             using Microsoft.AspNetCore.Components.Testing;
             using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -118,10 +152,4 @@ public class TestClassAnalyzerTests
 
             public class App { }
             """);
-
-        return await compilation
-            .AddReferences(references)
-            .WithAnalyzers([new TestClassAnalyzer()])
-            .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
-    }
 }
