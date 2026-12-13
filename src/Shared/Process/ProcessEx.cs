@@ -10,7 +10,6 @@ using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Internal;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -256,7 +255,8 @@ internal sealed class ProcessEx : IDisposable
 
         if (_process != null && !_process.HasExited)
         {
-            _process.KillTree();
+            _process.Kill(entireProcessTree: true);
+            _process.WaitForExitStatus();
         }
 
         if (_process != null)
