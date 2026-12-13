@@ -85,7 +85,7 @@ public sealed class AppInstance
         {
             throw new InvalidOperationException(
                 $"The app '{Name}' didn't collect garbage ({(int)response.StatusCode}). The test infrastructure does it only in apps " +
-                "that load its hosting startup, which apps that use WebApplication.CreateSlimBuilder and compiled (Native AOT) harnesses don't.");
+                "that it starts with its startup hook, not in apps with a compiled (Native AOT) harness.");
         }
     }
 
@@ -120,7 +120,7 @@ public sealed class AppInstance
         {
             throw new InvalidOperationException(
                 $"The app '{Name}' didn't {action} ({(int)response.StatusCode}). The test infrastructure provides locks only in apps " +
-                "that load its hosting startup, which apps that use WebApplication.CreateSlimBuilder and compiled (Native AOT) harnesses don't.");
+                "that it starts with its startup hook, not in apps with a compiled (Native AOT) harness.");
         }
     }
 
@@ -136,7 +136,6 @@ public sealed class AppInstance
         E2EAppEntry appEntry,
         AppStartOptions options,
         string testAssemblyLocation,
-        string testAssemblyName,
         string readyUrl,
         Task readySignal)
     {
@@ -151,7 +150,6 @@ public sealed class AppInstance
             options,
             DirectUrl,
             testAssemblyLocation,
-            testAssemblyName,
             readyUrl);
 
         ApplyProcessEnvironment(
@@ -320,7 +318,6 @@ public sealed class AppInstance
         AppStartOptions options,
         string appUrl,
         string testAssemblyLocation,
-        string testAssemblyName,
         string readyUrl)
     {
         var isCompiledHarness = appEntry.HarnessMode == E2EAppEntry.CompiledHarnessMode;
@@ -362,7 +359,6 @@ public sealed class AppInstance
 
         if (!isCompiledHarness)
         {
-            environment["ASPNETCORE_HOSTINGSTARTUPASSEMBLIES"] = testAssemblyName;
             environment["DOTNET_STARTUP_HOOKS"] = testAssemblyLocation;
         }
 
@@ -474,6 +470,10 @@ public sealed class AppInstance
         IReadOnlyDictionary<string, string> environment,
         bool isCompiledHarness)
     {
+        // ProcessStartInfo starts with a copy of the parent environment. The hosting startups of the test process aren't the
+        // app's; the app gets the ones that its manifest entry or the test's options set.
+        startInfo.Environment.Remove("ASPNETCORE_HOSTINGSTARTUPASSEMBLIES");
+
         foreach (var (key, value) in environment)
         {
             startInfo.Environment[key] = value;

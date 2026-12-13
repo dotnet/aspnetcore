@@ -28,8 +28,8 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// own sign-out doesn't end a test sign-in; <see cref="SignOutAsync(IBrowserContext)"/> does.
 /// </para>
 /// <para>
-/// The test infrastructure signs users in to apps that load its hosting startup, which apps that use
-/// <c>WebApplication.CreateSlimBuilder</c> and compiled (Native AOT) harnesses don't.
+/// The test infrastructure signs users in to apps that it starts with its startup hook, not to apps with a compiled
+/// (Native AOT) harness.
 /// </para>
 /// </remarks>
 /// <example>

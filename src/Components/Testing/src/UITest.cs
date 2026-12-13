@@ -254,7 +254,7 @@ public abstract class UITest : IAsyncDisposable
         {
             throw new ServerLogUnavailableException(
                 $"The app '{app.Name}' doesn't record a server log. The test infrastructure records it only in apps that " +
-                "load its hosting startup, which apps that use WebApplication.CreateSlimBuilder and compiled (Native AOT) harnesses don't.");
+                "it starts with its startup hook, not in apps with a compiled (Native AOT) harness.");
         }
 
         return scope is ServerLogScope.App ? logs.App : logs.Test;

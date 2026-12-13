@@ -12,7 +12,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The service is scoped. It's available in every app that loads the test infrastructure's hosting startup. The browser
+/// The service is scoped. It's available in every app that the test infrastructure starts with its startup hook. The browser
 /// contexts that the test infrastructure creates identify the test on every request, so a request scope and a circuit
 /// scope both know their test. Work that no test sent, such as the app's background work, has no test.
 /// </para>

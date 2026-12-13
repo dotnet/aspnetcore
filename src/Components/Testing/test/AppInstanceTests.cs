@@ -142,13 +142,12 @@ public class AppInstanceTests
             new AppStartOptions(),
             "http://localhost:5001",
             "C:/tests/TestAssembly.dll",
-            "TestAssembly",
             "http://localhost:6001/_ready/token");
 
         Assert.Equal("http://localhost:5001", environment["ASPNETCORE_URLS"]);
         Assert.Equal("http://localhost:6001/_ready/token", environment["E2E_READY_URL"]);
-        Assert.Equal("TestAssembly", environment["ASPNETCORE_HOSTINGSTARTUPASSEMBLIES"]);
         Assert.Equal("C:/tests/TestAssembly.dll", environment["DOTNET_STARTUP_HOOKS"]);
+        Assert.DoesNotContain("ASPNETCORE_HOSTINGSTARTUPASSEMBLIES", environment);
         Assert.Equal(
             Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture),
             environment["TEST_PARENT_PID"]);
@@ -166,7 +165,6 @@ public class AppInstanceTests
             new AppStartOptions { EnvironmentName = environmentName },
             "http://localhost:5001",
             "C:/tests/TestAssembly.dll",
-            "TestAssembly",
             "http://localhost:6001/_ready/token");
 
         Assert.Equal(expected, environment["ASPNETCORE_ENVIRONMENT"]);
@@ -183,7 +181,6 @@ public class AppInstanceTests
             options,
             "http://localhost:5001",
             "C:/tests/TestAssembly.dll",
-            "TestAssembly",
             "http://localhost:6001/_ready/token"));
 
         Assert.Contains("both the environment name 'Testing' and the ASPNETCORE_ENVIRONMENT environment variable", exception.Message);
@@ -208,7 +205,6 @@ public class AppInstanceTests
             options,
             "http://localhost:5001",
             "C:/tests/TestAssembly.dll",
-            "TestAssembly",
             "http://localhost:6001/_ready/token");
 
         Assert.Equal(typeof(AppInstanceTests).AssemblyQualifiedName, environment["E2E_TEST_SERVICES_0_TYPE"]);
@@ -238,7 +234,6 @@ public class AppInstanceTests
             options,
             "http://localhost:5002",
             "C:/tests/TestAssembly.dll",
-            "TestAssembly",
             "http://localhost:6002/_ready/token");
 
         Assert.Equal("http://localhost:5002", environment["ASPNETCORE_URLS"]);
@@ -265,7 +260,6 @@ public class AppInstanceTests
                 options,
                 "http://localhost:5003",
                 "C:/tests/TestAssembly.dll",
-                "TestAssembly",
                 "http://localhost:6003/_ready/token"));
 
         Assert.Contains("ConfigureTestServices cannot be used with a compiled E2E harness", exception.Message);
@@ -304,7 +298,6 @@ public class AppInstanceTests
             options,
             "http://localhost:5006",
             "C:/tests/TestAssembly.dll",
-            "TestAssembly",
             "http://localhost:6006/_ready/token");
 
         Assert.Equal("A.Switch=true;B.Switch=false", environment["E2E_APPCONTEXT_SWITCHES"]);
@@ -321,7 +314,6 @@ public class AppInstanceTests
             options,
             "http://localhost:5006",
             "C:/tests/TestAssembly.dll",
-            "TestAssembly",
             "http://localhost:6006/_ready/token");
 
         Assert.Equal("true", environment["Features__NewCheckout"]);
@@ -343,7 +335,6 @@ public class AppInstanceTests
                 options,
                 "http://localhost:5007",
                 "C:/tests/TestAssembly.dll",
-                "TestAssembly",
                 "http://localhost:6007/_ready/token"));
 
         Assert.Contains("isn't a valid AppContext switch name", exception.Message);
@@ -362,7 +353,6 @@ public class AppInstanceTests
                 options,
                 "http://localhost:5008",
                 "C:/tests/TestAssembly.dll",
-                "TestAssembly",
                 "http://localhost:6008/_ready/token"));
 
         Assert.Contains("AppContextSwitches cannot be used with a compiled E2E harness", exception.Message);
@@ -380,7 +370,6 @@ public class AppInstanceTests
             options,
             "http://localhost:5009",
             "C:/tests/TestAssembly.dll",
-            "TestAssembly",
             "http://localhost:6009/_ready/token");
 
         Assert.Equal("Debug", environment["Logging__ComponentsTesting__LogLevel__Microsoft.AspNetCore.Components.Server"]);
@@ -401,7 +390,6 @@ public class AppInstanceTests
                 options,
                 "http://localhost:5010",
                 "C:/tests/TestAssembly.dll",
-                "TestAssembly",
                 "http://localhost:6010/_ready/token"));
 
         Assert.Contains("ServerLogLevels cannot be used with a compiled E2E harness", exception.Message);
@@ -417,7 +405,6 @@ public class AppInstanceTests
             Dedicated("test-a"),
             "http://localhost:5011",
             "C:/tests/TestAssembly.dll",
-            "TestAssembly",
             "http://localhost:6011/_ready/token");
 
         Assert.Equal("test-a", environment["E2E_DEDICATED_TEST_SESSION"]);
@@ -436,7 +423,6 @@ public class AppInstanceTests
                 new AppStartOptions(),
                 "http://localhost:5004",
                 "C:/tests/TestAssembly.dll",
-                "TestAssembly",
                 "http://localhost:6004/_ready/token"));
 
         Assert.Contains("Unsupported E2E harness mode 'unknown'", exception.Message);
@@ -459,6 +445,22 @@ public class AppInstanceTests
         Assert.Equal("http://localhost:5005", startInfo.Environment["ASPNETCORE_URLS"]);
         Assert.Equal("http://localhost:6005/_ready/token", startInfo.Environment["E2E_READY_URL"]);
         Assert.DoesNotContain("DOTNET_STARTUP_HOOKS", startInfo.Environment);
+        Assert.DoesNotContain("ASPNETCORE_HOSTINGSTARTUPASSEMBLIES", startInfo.Environment);
+    }
+
+    [Fact]
+    public void ApplyProcessEnvironment_StartupHookHarness_RemovesInheritedHostingStartups()
+    {
+        var startInfo = new System.Diagnostics.ProcessStartInfo();
+        startInfo.Environment["ASPNETCORE_HOSTINGSTARTUPASSEMBLIES"] = "Inherited.Assembly";
+        var environment = new Dictionary<string, string>
+        {
+            ["DOTNET_STARTUP_HOOKS"] = "C:/tests/TestAssembly.dll",
+        };
+
+        AppInstance.ApplyProcessEnvironment(startInfo, environment, isCompiledHarness: false);
+
+        Assert.Equal("C:/tests/TestAssembly.dll", startInfo.Environment["DOTNET_STARTUP_HOOKS"]);
         Assert.DoesNotContain("ASPNETCORE_HOSTINGSTARTUPASSEMBLIES", startInfo.Environment);
     }
 

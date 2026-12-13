@@ -16,8 +16,8 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// <see cref="ContextTest{TApp}.GetServerLock(string)"/>.
 /// </para>
 /// <para>
-/// The test infrastructure provides locks in apps that load its hosting startup, which apps that use
-/// <c>WebApplication.CreateSlimBuilder</c> and compiled (Native AOT) harnesses don't.
+/// The test infrastructure provides locks in apps that it starts with its startup hook, not in apps with a compiled
+/// (Native AOT) harness.
 /// </para>
 /// </remarks>
 /// <example>

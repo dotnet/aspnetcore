@@ -92,7 +92,7 @@ public class PackageIntegrationTests
 
         Assert.DoesNotContain(
             generatedSources,
-            path => File.ReadAllText(path).Contains("NativeAotTestHarnessHostingStartup", StringComparison.Ordinal));
+            path => File.ReadAllText(path).Contains("NativeAotTestHarnessInitializer", StringComparison.Ordinal));
         Assert.False(
             File.Exists(Path.Combine(TestData.AppOutputPath, "Microsoft.AspNetCore.Components.Testing.NativeAot.dll")),
             "The build-only Native AOT package must not contribute a runtime assembly.");
@@ -126,7 +126,7 @@ public class PackageIntegrationTests
             .EnumerateFiles(TestData.NativeAotAppGeneratedSourcesPath, "NativeAotTestHarness.g.cs", SearchOption.AllDirectories)
             .Single();
         var generatedSource = File.ReadAllText(generatedSourcePath);
-        Assert.Contains("NativeAotTestHarnessHostingStartup", generatedSource);
+        Assert.Contains("NativeAotTestHarnessInitializer", generatedSource);
         Assert.Contains("\"E2E_READY_URL\"", generatedSource);
         Assert.Contains("\"TEST_PARENT_PID\"", generatedSource);
         Assert.DoesNotContain("Microsoft.AspNetCore.Components.Testing.Infrastructure", generatedSource);

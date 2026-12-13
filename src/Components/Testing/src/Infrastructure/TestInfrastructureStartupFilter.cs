@@ -10,7 +10,7 @@ using Microsoft.Extensions.Hosting;
 namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
 // IStartupFilter that injects E2E test middleware into the app pipeline.
-// Registered by TestReadinessHostingStartup so it runs in every E2E app process.
+// Registered by TestHarness so it runs in every E2E app process.
 //
 // Adds these behaviors early in the pipeline:
 //   1. Test session: the test that sent the request, from its X-Test-Session header or e2e-test-session cookie, for the
@@ -20,7 +20,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 //   3. Server log endpoint: GET /_test/log → the entries that ServerLogRecorder recorded
 //   4. Garbage collection endpoint: POST /_test/gc → collects garbage and runs the finalizers (see AppInstance.CollectGarbageAsync)
 //   5. Outside Development, the hot reload settings that the framework serves only in Development, because the build
-//      output's static web assets, which TestReadinessHostingStartup serves in every environment, include the debug
+//      output's static web assets, which TestHarness serves in every environment, include the debug
 //      build's hot reload script, which requests them
 internal class TestInfrastructureStartupFilter : IStartupFilter
 {

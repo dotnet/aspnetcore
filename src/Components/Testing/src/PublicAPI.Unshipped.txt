@@ -40,6 +40,9 @@
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockProvider.Release(string! key) -> bool
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockProvider.TestLockProvider() -> void
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockProvider.WaitOn(string! key) -> System.Threading.Tasks.Task!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestReadinessHostingStartup
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestReadinessHostingStartup.Configure(Microsoft.AspNetCore.Hosting.IWebHostBuilder! builder) -> void
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestReadinessHostingStartup.TestReadinessHostingStartup() -> void
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestSessionContext
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestSessionContext.Id.get -> string?
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestSessionContext.Id.set -> void
@@ -210,6 +213,7 @@ Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.Tes
 Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.TestCancellation.get -> System.Threading.CancellationToken
 Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.TestMethod.get -> System.Reflection.MethodInfo!
 Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBinding
+Microsoft.AspNetCore.Components.Testing.Infrastructure.TestHarness
 Microsoft.AspNetCore.Components.Testing.Infrastructure.TestOutcome
 Microsoft.AspNetCore.Components.Testing.Infrastructure.TestOutcome.Failed = 2 -> Microsoft.AspNetCore.Components.Testing.Infrastructure.TestOutcome
 Microsoft.AspNetCore.Components.Testing.Infrastructure.TestOutcome.NotCompleted = 0 -> Microsoft.AspNetCore.Components.Testing.Infrastructure.TestOutcome
@@ -337,6 +341,7 @@ static Microsoft.AspNetCore.Components.Testing.FormFieldExtensions.ChangeValueAs
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBinding.CleanupAsync(Microsoft.AspNetCore.Components.Testing.UITest! test) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBinding.FindTestMethod(System.Type! testClass, string! methodName, System.Collections.Generic.IReadOnlyList<object?>! arguments, System.Type! testMethodAttribute) -> System.Reflection.MethodInfo!
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBinding.InitializeAsync(Microsoft.AspNetCore.Components.Testing.UITest! test) -> System.Threading.Tasks.Task!
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestHarness.Initialize(System.Reflection.Assembly! testAssembly) -> void
 static Microsoft.AspNetCore.Components.Testing.PageVisibilityExtensions.SetVisibilityStateAsync(this Microsoft.Playwright.IPage! page, Microsoft.AspNetCore.Components.Testing.PageVisibilityState state) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.IAPIResponse! response, string! message) -> Microsoft.Playwright.IAPIResponseAssertions!
 static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.IAPIResponse! response) -> Microsoft.Playwright.IAPIResponseAssertions!

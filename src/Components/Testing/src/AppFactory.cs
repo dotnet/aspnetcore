@@ -158,7 +158,7 @@ internal sealed class AppFactory : IAsyncDisposable
 
             try
             {
-                await instance.LaunchAsync(appEntry, options, _testAssemblyLocation, _testAssemblyName, readyUrl, readyTcs.Task).ConfigureAwait(false);
+                await instance.LaunchAsync(appEntry, options, _testAssemblyLocation, readyUrl, readyTcs.Task).ConfigureAwait(false);
             }
             catch (Exception launchException)
             {

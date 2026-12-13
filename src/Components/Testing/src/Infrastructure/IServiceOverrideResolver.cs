@@ -20,7 +20,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// direct delegate references — eliminating reflection at runtime.
 /// </para>
 /// <para>
-/// <see cref="TestReadinessHostingStartup"/> discovers the generated resolver
+/// <see cref="TestHarness"/> discovers the generated resolver
 /// in the test assembly and calls <see cref="TryResolve"/> before falling back
 /// to reflection for any unresolved overrides.
 /// </para>
