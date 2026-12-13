@@ -349,13 +349,25 @@ public partial class Router : IComponent, IHandleAfterRender, IDisposable
         // invocation.
         await _previousOnNavigateTask;
 
-        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _previousOnNavigateTask = tcs.Task;
-
         if (!OnNavigateAsync.HasDelegate)
         {
-            Refresh(isNavigationIntercepted);
+            // There is nothing to wait for, so render the route now. This must happen before
+            // _previousOnNavigateTask is replaced with an incomplete task below, otherwise Refresh
+            // treats the navigation as in progress and renders Navigating instead of the route.
+            try
+            {
+                Refresh(isNavigationIntercepted);
+            }
+            catch (Exception e)
+            {
+                _renderHandle.Render(builder => ExceptionDispatchInfo.Throw(e));
+            }
+
+            return;
         }
+
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _previousOnNavigateTask = tcs.Task;
 
         _onNavigateCts = new CancellationTokenSource();
         var navigateContext = new NavigationContext(path, _onNavigateCts.Token);

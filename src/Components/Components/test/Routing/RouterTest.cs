@@ -228,6 +228,86 @@ public class RouterTest
     }
 
     [Fact]
+    public async Task DoesNotRenderNavigatingContentWithoutOnNavigateAsync()
+    {
+        // Arrange
+        var navigatingRenderCount = 0;
+        RenderFragment navigating = builder =>
+        {
+            navigatingRenderCount++;
+            builder.AddContent(0, "Navigating...");
+        };
+        var parameters = new Dictionary<string, object>
+        {
+            { nameof(Router.AppAssembly), typeof(RouterTest).Assembly },
+            { nameof(Router.Navigating), navigating },
+        };
+
+        // Act
+        await _renderer.Dispatcher.InvokeAsync(() =>
+            _router.SetParametersAsync(ParameterView.FromDictionary(parameters)));
+        await _renderer.Dispatcher.InvokeAsync(() =>
+            _navigationManager.NotifyLocationChanged("https://www.example.com/subdir/feb", false));
+
+        // Assert
+        Assert.Equal(0, navigatingRenderCount);
+        var renderedFrame = _renderer.Batches.Last().ReferenceFrames.First();
+        Assert.Equal($"Rendering route matching {typeof(FebComponent)}", renderedFrame.TextContent);
+    }
+
+    [Fact]
+    public async Task KeepsRoutedComponentWhenNavigatingToSameRouteWithoutOnNavigateAsync()
+    {
+        // Arrange
+        _router.Found = routeData => builder =>
+        {
+            builder.OpenComponent(0, routeData.PageType);
+            builder.CloseComponent();
+        };
+        var parameters = new Dictionary<string, object>
+        {
+            { nameof(Router.AppAssembly), typeof(RouterTest).Assembly },
+            { nameof(Router.Navigating), (RenderFragment)(builder => builder.AddContent(0, "Navigating...")) },
+        };
+        await _renderer.Dispatcher.InvokeAsync(() =>
+            _router.SetParametersAsync(ParameterView.FromDictionary(parameters)));
+        Assert.Single(_renderer.Batches.Last().GetComponentFrames<JanComponent>());
+        _renderer.Batches.Clear();
+
+        // Act
+        await _renderer.Dispatcher.InvokeAsync(() =>
+            _navigationManager.NotifyLocationChanged("https://www.example.com/subdir/jan", false));
+        await _renderer.Dispatcher.InvokeAsync(() =>
+            _navigationManager.NotifyLocationChanged("https://www.example.com/subdir/jan", false));
+
+        // Assert
+        Assert.All(_renderer.Batches, batch => Assert.Empty(batch.DisposedComponentIDs));
+        Assert.All(_renderer.Batches, batch => Assert.Empty(batch.GetComponentFrames<JanComponent>()));
+        Assert.Equal(2, _renderer.Batches.Count);
+    }
+
+    [Fact]
+    public async Task RendersRoutingExceptionWithoutOnNavigateAsync()
+    {
+        // Arrange
+        var parameters = new Dictionary<string, object>
+        {
+            { nameof(Router.AppAssembly), typeof(RouterTest).Assembly },
+        };
+        await _renderer.Dispatcher.InvokeAsync(() =>
+            _router.SetParametersAsync(ParameterView.FromDictionary(parameters)));
+        var exception = new InvalidOperationException("Routing failed.");
+        _router.Found = routeData => throw exception;
+
+        // Act
+        await _renderer.Dispatcher.InvokeAsync(() =>
+            _navigationManager.NotifyLocationChanged("https://www.example.com/subdir/feb", false));
+
+        // Assert
+        Assert.Same(exception, Assert.Single(_renderer.HandledExceptions));
+    }
+
+    [Fact]
     public async Task UsesNotFoundContentIfSpecified()
     {
         // Arrange
