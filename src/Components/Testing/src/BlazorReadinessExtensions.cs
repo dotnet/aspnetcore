@@ -490,6 +490,19 @@ public static class BlazorReadinessExtensions
             return pending;
           }
 
+          // The fields that fail validation, which keep the browser, or Blazor's client validation, from submitting their
+          // form.
+          function describeInvalidFields() {
+            return Array.from(document.querySelectorAll('input, select, textarea, [aria-invalid="true"]'))
+              .filter(field => field.getAttribute('aria-invalid') === 'true' || field.matches(':invalid'))
+              .slice(0, 5)
+              .map(field => {
+                const name = field.getAttribute('name');
+                const target = name ? `${field.localName}[name="${name}"]` : field.id ? `#${field.id}` : field.localName;
+                return field.validationMessage ? `${target}: ${field.validationMessage}` : target;
+              });
+          }
+
           // Runs the check whenever its result can change, until it returns a result or the time is up.
           function waitFor(check, timeoutMs, onTimeout) {
             return new Promise(resolve => {
@@ -634,6 +647,10 @@ public static class BlazorReadinessExtensions
                 const result = { ...timedOut(), navigated: getKind() !== null };
                 if (isLeavingDocument()) {
                   result.pending.push('A page load started, but the browser kept the document, as it does for a download or a response without content.');
+                }
+
+                if (!result.navigated) {
+                  result.invalidFields = describeInvalidFields();
                 }
 
                 return result;
@@ -846,16 +863,34 @@ public static class BlazorReadinessExtensions
     /// navigated to is ready for interaction.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The navigation can be an enhanced navigation, a full page load, or a change of the URL within the document. In
     /// the last case, for example a navigation of an interactive router, the router renders the new page after the
     /// URL changes, so assert on its content. If the action changes the URL and then loads a page, as Blazor does to
     /// reload the current URL, the navigation is the page load.
+    /// </para>
+    /// <para>
+    /// The method waits for one navigation. If the page that the action navigates to navigates again by itself, for
+    /// example a page that submits its form when it loads, wait for the last page with Playwright's
+    /// <c>WaitForURLAsync</c>, and then until it's ready with <see cref="WaitForBlazorReadyAsync(IPage, TimeSpan?)"/>.
+    /// </para>
     /// </remarks>
+    /// <example>
+    /// <code>
+    /// // The login page redirects to a page that submits itself, and then to the return URL.
+    /// await page.GetByRole(AriaRole.Button, new() { Name = "Log in" }).ClickAsync();
+    /// await page.WaitForURLAsync("**/orders");
+    /// await page.WaitForBlazorReadyAsync();
+    /// </code>
+    /// </example>
     /// <param name="page">The page.</param>
     /// <param name="action">The action that navigates, such as clicking a link or submitting a form.</param>
     /// <param name="timeout">How long to wait for the navigation and the page. The default is 15 seconds.</param>
     /// <returns>The navigation.</returns>
-    /// <exception cref="TimeoutException">The action didn't navigate, or the page isn't ready in time.</exception>
+    /// <exception cref="TimeoutException">
+    /// The action didn't navigate, or the page isn't ready in time. If the action didn't navigate, the message lists the
+    /// fields that fail validation, such as those of a form whose submit Blazor's client validation stopped.
+    /// </exception>
     /// <exception cref="InvalidOperationException">
     /// The page is a standalone WebAssembly or WebView app, which started before the methods could observe it.
     /// </exception>
@@ -1162,6 +1197,15 @@ public static class BlazorReadinessExtensions
             foreach (var work in pending.EnumerateArray())
             {
                 builder.AppendLine().Append("  ").Append(work.GetString());
+            }
+        }
+
+        if (result.TryGetProperty("invalidFields", out var invalidFields) && invalidFields.GetArrayLength() > 0)
+        {
+            builder.AppendLine().Append("The page has fields that fail validation, which keeps their form from being submitted:");
+            foreach (var field in invalidFields.EnumerateArray())
+            {
+                builder.AppendLine().Append("  ").Append(field.GetString());
             }
         }
 

@@ -302,4 +302,18 @@ public partial class ReadinessTests : BrowserTest
 
         StringAssert.Contains(exception.Message, "The action didn't navigate within 0.5 seconds.");
     }
+
+    [TestMethod]
+    public async Task RunAndWaitForBlazorNavigationAsync_ListsTheFieldsThatFailValidation_WhenTheActionDoesNotNavigate()
+    {
+        await _page.GotoAndWaitForBlazorReadyAsync($"{_server.Url}/client-validation");
+
+        // Blazor's client validation stops the submit of the form, whose field is empty.
+        var exception = await Assert.ThrowsExactlyAsync<TimeoutException>(() => _page.RunAndWaitForBlazorNavigationAsync(
+            () => _page.GetByRole(AriaRole.Button, new() { Name = "Submit" }).ClickAsync(),
+            NotReadyTimeout));
+
+        StringAssert.Contains(exception.Message, "The action didn't navigate within 0.5 seconds.");
+        StringAssert.Contains(exception.Message, "input[name=\"Form.Name\"]: Name is required.");
+    }
 }
