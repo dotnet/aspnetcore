@@ -1,0 +1,49 @@
+@* Fetches the weather from the API that service discovery finds. *@
+@inject IHttpClientFactory HttpClientFactory
+
+<h1>Weather forecast</h1>
+
+@if (_forecasts is null)
+{
+    <p><em>Loading...</em></p>
+}
+else
+{
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Date</th>
+                <th>Temp. (C)</th>
+                <th>Summary</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var forecast in _forecasts)
+            {
+                <tr>
+                    <td>@forecast.Date</td>
+                    <td>@forecast.TemperatureC</td>
+                    <td>@forecast.Summary</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private WeatherForecast[]? _forecasts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _forecasts = await HttpClientFactory.CreateClient("weatherapi").GetFromJsonAsync<WeatherForecast[]>("weatherforecast");
+    }
+
+    private sealed class WeatherForecast
+    {
+        public string? Date { get; set; }
+
+        public int TemperatureC { get; set; }
+
+        public string? Summary { get; set; }
+    }
+}

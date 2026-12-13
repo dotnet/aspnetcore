@@ -132,6 +132,8 @@
     <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.ClassicHost/BlazorE2E.ClassicHost.csproj" />
     <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.ClassicHost.Client/BlazorE2E.ClassicHost.Client.csproj" />
     <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.ClassicHost.PathBaseClient/BlazorE2E.ClassicHost.PathBaseClient.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.GatewayClient/BlazorE2E.GatewayClient.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.GatewayHost/BlazorE2E.GatewayHost.csproj" />
     <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.StandaloneHost/BlazorE2E.StandaloneHost.csproj" />
     <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.WebApp.Client/BlazorE2E.WebApp.Client.csproj" />
     <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.WebApp/BlazorE2E.WebApp.csproj" />

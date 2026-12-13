@@ -81,6 +81,8 @@
       "src\\Components\\test\\E2ENext\\testassets\\BlazorE2E.ClassicHost\\BlazorE2E.ClassicHost.csproj",
       "src\\Components\\test\\E2ENext\\testassets\\BlazorE2E.ClassicHost.Client\\BlazorE2E.ClassicHost.Client.csproj",
       "src\\Components\\test\\E2ENext\\testassets\\BlazorE2E.ClassicHost.PathBaseClient\\BlazorE2E.ClassicHost.PathBaseClient.csproj",
+      "src\\Components\\test\\E2ENext\\testassets\\BlazorE2E.GatewayClient\\BlazorE2E.GatewayClient.csproj",
+      "src\\Components\\test\\E2ENext\\testassets\\BlazorE2E.GatewayHost\\BlazorE2E.GatewayHost.csproj",
       "src\\Components\\test\\E2ENext\\testassets\\BlazorE2E.StandaloneHost\\BlazorE2E.StandaloneHost.csproj",
       "src\\Components\\test\\E2ENext\\testassets\\BlazorE2E.WebApp.Client\\BlazorE2E.WebApp.Client.csproj",
       "src\\Components\\test\\E2ENext\\testassets\\BlazorE2E.WebApp\\BlazorE2E.WebApp.csproj",

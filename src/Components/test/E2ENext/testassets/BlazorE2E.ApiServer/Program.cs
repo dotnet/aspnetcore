@@ -8,7 +8,8 @@ namespace BlazorE2E.ApiServer;
 
 /// <summary>
 /// The API that the HTTP and SignalR client scenarios call from WebAssembly, on another origin, with CORS. From the
-/// Selenium suite's CorsStartup, its controllers, and its ChatHub.
+/// Selenium suite's CorsStartup, its controllers, and its ChatHub. It's also the weather API and the OpenTelemetry
+/// collector of the gateway tests.
 /// </summary>
 public class Program
 {
@@ -75,8 +76,33 @@ public class Program
 
         app.MapHub<ChatHub>("/chathub");
 
+        // The weather API that BlazorE2E.GatewayClient calls through service discovery.
+        app.MapGet("weatherforecast", (ILogger<Program> logger) =>
+        {
+            logger.LogInformation("Weather forecast requested.");
+            return new WeatherForecast[]
+            {
+                new("2026-01-01", 25, "Warm"),
+                new("2026-01-02", 30, "Hot"),
+                new("2026-01-03", 15, "Cool"),
+            };
+        });
+
+        // A collector for the OpenTelemetry data that BlazorE2E.GatewayClient exports through the gateway's reverse
+        // proxy. It logs each export, so tests can wait for it in the server log. The exporter adds the gRPC method's
+        // path to the signal's endpoint.
+        app.MapPost("v1/{signal}/{**method}", async (string signal, HttpRequest request, ILogger<Program> logger) =>
+        {
+            using var body = new MemoryStream();
+            await request.Body.CopyToAsync(body);
+            logger.LogInformation("OTLP {Signal} export received ({Length} bytes).", signal, body.Length);
+            return Results.Ok();
+        });
+
         app.Run();
     }
+
+    internal sealed record WeatherForecast(string Date, int TemperatureC, string Summary);
 
     internal sealed class Person
     {
