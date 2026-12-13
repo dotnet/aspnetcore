@@ -36,10 +36,16 @@ public static class BrowserOptionsScenarios
     /// <summary>The streaming form page turns off DOM preservation in its responses to posts, and has an interactive counter.</summary>
     public const string DisableOnFormPostKey = Section + ":DisableOnFormPost";
 
+    /// <summary>
+    /// The WebAssembly renderer sends serialized render batches to the browser, as the Server renderer does, instead of
+    /// sharing memory with it (an environment variable of the WebAssembly runtime).
+    /// </summary>
+    public const string WebAssemblyOutOfProcessRendererKey = Section + ":WebAssemblyOutOfProcessRenderer";
+
     public static readonly BrowserOptions DisableDomPreservation = new() { StaticServer = { PreserveDom = false } };
 
     public static bool HasAppOptions(IConfiguration configuration)
-        => new[] { LogLevelKey, PreserveDomKey, CircuitInactivityTimeoutMsKey, ReconnectionMaxRetriesKey, ReconnectionRetryIntervalMsKey }
+        => new[] { LogLevelKey, PreserveDomKey, CircuitInactivityTimeoutMsKey, ReconnectionMaxRetriesKey, ReconnectionRetryIntervalMsKey, WebAssemblyOutOfProcessRendererKey }
             .Any(key => configuration[key] is { Length: > 0 });
 
     public static void Configure(BrowserOptions options, IConfiguration configuration)
@@ -55,6 +61,11 @@ public static class BrowserOptionsScenarios
         if (configuration.GetValue<double?>(ReconnectionRetryIntervalMsKey) is { } retryInterval)
         {
             options.InteractiveServer.ReconnectionRetryInterval = TimeSpan.FromMilliseconds(retryInterval);
+        }
+
+        if (configuration.GetValue<bool>(WebAssemblyOutOfProcessRendererKey))
+        {
+            options.InteractiveWebAssembly.EnvironmentVariables["__BLAZOR_WEBASSEMBLY_OUT_OF_PROCESS_RENDERER"] = "true";
         }
     }
 
