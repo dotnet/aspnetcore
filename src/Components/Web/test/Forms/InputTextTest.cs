@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Linq.Expressions;
 using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.Components.Test.Helpers;
 
@@ -9,6 +10,41 @@ namespace Microsoft.AspNetCore.Components.Forms;
 public class InputTextTest
 {
     private readonly TestRenderer _testRenderer = new TestRenderer();
+
+    [Fact]
+    public async Task PreservesCapturedAttributesDuringLifecycleAndRemovesThemWhenParentOmitsThem()
+    {
+        var model = new TestModel();
+        var component = new InputText();
+        var componentId = _testRenderer.AssignRootComponentId(component);
+        var parameters = ParameterView.FromDictionary(new Dictionary<string, object>
+        {
+            [nameof(InputText.ValueExpression)] = (Expression<Func<string>>)(() => model.StringProperty),
+            [nameof(InputText.Value)] = "Initial",
+            ["class"] = "highlight",
+            ["title"] = "Captured title",
+        });
+
+        await _testRenderer.RenderRootComponentAsync(componentId, parameters);
+
+        Assert.NotNull(component.AdditionalAttributes);
+        Assert.Equal("highlight", component.AdditionalAttributes["class"]);
+        Assert.Equal("Captured title", component.AdditionalAttributes["title"]);
+        var frames = _testRenderer.GetCurrentRenderTreeFrames(componentId);
+        Assert.Contains(frames.Array.Take(frames.Count),
+            frame => frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == "title" &&
+                Equals(frame.AttributeValue, "Captured title"));
+
+        await _testRenderer.RenderRootComponentAsync(componentId, ParameterView.Empty);
+
+        Assert.Null(component.AdditionalAttributes);
+        frames = _testRenderer.GetCurrentRenderTreeFrames(componentId);
+        Assert.DoesNotContain(frames.Array.Take(frames.Count),
+            frame => frame.FrameType == RenderTreeFrameType.Attribute &&
+                (frame.AttributeName == "title" || frame.AttributeName == "class"));
+        Assert.Contains(_testRenderer.Batches[1].DiffsByComponentId[componentId].Single().Edits,
+            edit => edit.Type == RenderTreeEditType.RemoveAttribute && edit.RemovedAttributeName == "title");
+    }
 
     [Fact]
     public async Task InputElementIsAssignedSuccessfully()

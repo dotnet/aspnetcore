@@ -365,47 +365,82 @@ public partial class ParameterViewTest
             });
     }
 
-    [Fact]
-    public void CaptureUnmatchedValues_IsResetToEmpty_WhenNoUnmatchedValuesAreSupplied()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void CaptureUnmatchedValues_PreservesAndRestoresInitialValue_WhenNoUnmatchedValuesAreSupplied(int initialValueKind)
     {
-        // Regression for issue #56463: a render that supplies only direct parameters (no unmatched)
-        // must reset the previously-captured CaptureUnmatchedValues so the renderer emits
-        // RemoveAttribute edits for the omitted attributes.
+        var initialValue = initialValueKind switch
+        {
+            0 => null,
+            1 => new Dictionary<string, object>(),
+            _ => new Dictionary<string, object> { { "role", "status" }, { "aria-live", "polite" } },
+        };
         var target = new HasCaptureUnmatchedValuesProperty
         {
-            CaptureUnmatchedValues = new Dictionary<string, object> { { "old", "value" } }
+            CaptureUnmatchedValues = initialValue
         };
         var parameters = new ParameterViewBuilder
         {
             { nameof(HasCaptureUnmatchedValuesProperty.StringProp), "hi" },
-        }.Build();
-
+        }.Build().WithDirectParameterUpdate();
         parameters.SetParameterProperties(target);
 
-        Assert.Equal("hi", target.StringProp);
-        Assert.NotNull(target.CaptureUnmatchedValues);
-        Assert.Empty(target.CaptureUnmatchedValues);
+        Assert.Same(initialValue, target.CaptureUnmatchedValues);
+        foreach (var value in new[] { "First capture", "Updated capture" })
+        {
+            var capturedParameters = new ParameterViewBuilder
+            {
+                { "class", value },
+            }.Build();
+            capturedParameters.SetParameterProperties(target);
+
+            Assert.Equal(value, target.CaptureUnmatchedValues["class"]);
+        }
+
+        parameters.Clone().SetParameterProperties(target);
+
+        Assert.Same(initialValue, target.CaptureUnmatchedValues);
+        if (initialValueKind == 2)
+        {
+            Assert.Equal(2, target.CaptureUnmatchedValues.Count);
+            Assert.Equal("status", target.CaptureUnmatchedValues["role"]);
+            Assert.Equal("polite", target.CaptureUnmatchedValues["aria-live"]);
+        }
     }
 
-    [Fact]
-    public void CaptureUnmatchedValues_IsPreserved_WhenOnlyCascadingParametersAreSupplied()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CaptureUnmatchedValues_PreservesExplicitValue_AfterImplicitCapture(bool useNull)
     {
-        // Regression for: when a re-render supplies only cascading values (e.g. a parent cascading
-        // value that did not change) and no direct parameters, we must not clear previously-captured
-        // unmatched attributes, because the parent did not actually stop supplying them.
-        var target = new HasCaptureUnmatchedValuesPropertyAndCascadingParameter
+        var target = new HasCaptureUnmatchedValuesProperty();
+        var unmatchedParameters = new ParameterViewBuilder
         {
-            CaptureUnmatchedValues = new Dictionary<string, object> { { "class", "kept" } }
-        };
-        var builder = new ParameterViewBuilder();
-        builder.Add(nameof(HasCaptureUnmatchedValuesPropertyAndCascadingParameter.Cascading), "hi", cascading: true);
-        var parameters = builder.Build();
+            { "class", "captured" },
+        }.Build();
+        unmatchedParameters.SetParameterProperties(target);
+        var explicitValue = useNull ? null : new Dictionary<string, object> { { "role", "status" } };
+        var explicitParameters = new ParameterViewBuilder
+        {
+            { nameof(HasCaptureUnmatchedValuesProperty.CaptureUnmatchedValues), explicitValue },
+        }.Build();
 
+        explicitParameters.SetParameterProperties(target);
+
+        var parameters = new ParameterViewBuilder
+        {
+            { nameof(HasCaptureUnmatchedValuesProperty.StringProp), "hi" },
+        }.Build().WithDirectParameterUpdate();
         parameters.SetParameterProperties(target);
 
-        Assert.Equal("hi", target.Cascading);
-        Assert.NotNull(target.CaptureUnmatchedValues);
-        Assert.Equal("kept", target.CaptureUnmatchedValues["class"]);
+        Assert.Same(explicitValue, target.CaptureUnmatchedValues);
+
+        unmatchedParameters.SetParameterProperties(target);
+        parameters.SetParameterProperties(target);
+
+        Assert.Same(explicitValue, target.CaptureUnmatchedValues);
     }
 
     [Fact]
@@ -666,6 +701,22 @@ public partial class ParameterViewTest
             // Assert
             Assert.Equal(5, target.IntProp);
             Assert.Equal("Hello", target.StringProp);
+
+            var captureDefault = new Dictionary<string, object> { { "role", "status" } };
+            var captureTarget = new HasCaptureUnmatchedValuesProperty
+            {
+                CaptureUnmatchedValues = captureDefault
+            };
+            new ParameterViewBuilder
+            {
+                { "class", "captured" },
+            }.Build().SetParameterProperties(captureTarget);
+            new ParameterViewBuilder
+            {
+                { nameof(HasCaptureUnmatchedValuesProperty.StringProp), "Updated" },
+            }.Build().WithDirectParameterUpdate().SetParameterProperties(captureTarget);
+
+            Assert.Same(captureDefault, captureTarget.CaptureUnmatchedValues);
         }, options);
     }
 
@@ -742,6 +793,18 @@ public partial class ParameterViewTest
         [Parameter] public string StringProp { get; set; }
         [Parameter] public object ObjectProp { get; set; }
         [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object> CaptureUnmatchedValues { get; set; }
+    }
+
+    class HasWriteOnlyCaptureUnmatchedValuesProperty
+    {
+        public Dictionary<string, object> CapturedValues;
+
+        [Parameter] public string Text { get; set; }
+        [Parameter(CaptureUnmatchedValues = true)]
+        public Dictionary<string, object> Attributes
+        {
+            set => CapturedValues = value;
+        }
     }
 
     class HasCaptureUnmatchedValuesPropertyAndCascadingParameter

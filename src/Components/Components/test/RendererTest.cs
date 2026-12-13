@@ -2208,6 +2208,38 @@ public class RendererTest
         AssertFrame.Text(renderer.Batches[1].ReferenceFrames[edit.ReferenceFrameIndex], "Updated");
     }
 
+    [Fact]
+    public void RemovesLastUnmatchedAttributeWhenParentOmitsIt()
+    {
+        var renderer = new TestRenderer();
+        var includeClass = true;
+        var parent = new TestComponent(builder =>
+        {
+            builder.OpenComponent<ComponentWithInitializedCaptureUnmatchedValues>(0);
+            if (includeClass)
+            {
+                builder.AddComponentParameter(1, "class", "highlight");
+            }
+            builder.CloseComponent();
+        });
+        renderer.AssignRootComponentId(parent);
+        parent.TriggerRender();
+        var firstBatch = renderer.Batches.Single();
+        var childFrame = firstBatch.ReferenceFrames
+            .Single(frame => frame.FrameType == RenderTreeFrameType.Component);
+        var child = (ComponentWithInitializedCaptureUnmatchedValues)childFrame.Component;
+        Assert.Equal("highlight", child.Attributes["class"]);
+        AssertFrame.Attribute(renderer.GetCurrentRenderTreeFrames(childFrame.ComponentId).Array[1], "class", "highlight");
+
+        includeClass = false;
+        parent.TriggerRender();
+
+        Assert.Empty(child.Attributes);
+        var edit = Assert.Single(renderer.Batches[1].DiffsByComponentId[childFrame.ComponentId].Single().Edits);
+        Assert.Equal(RenderTreeEditType.RemoveAttribute, edit.Type);
+        Assert.Equal("class", edit.RemovedAttributeName);
+    }
+
     // This is a sanity check that diffs of "unmatched" values *just work* without any specialized
     // code in the renderer to handle it. All of the data that's used in the diff is contained in
     // the render tree, and the diff process does not need to inspect the state of the component.
