@@ -1,0 +1,7 @@
+<h4 id="should-render-count">Component with ShouldRender=false was rendered @(++renderCount) time(s).</h4>
+
+@code {
+    private int renderCount;
+
+    protected override bool ShouldRender() => false;
+}

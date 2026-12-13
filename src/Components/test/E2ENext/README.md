@@ -15,8 +15,11 @@ Playwright-based end-to-end tests for Blazor that use `Microsoft.AspNetCore.Comp
 | `testassets/BlazorE2E.NotFoundApp` | Statically rendered Blazor Web App whose handling of "not found" each `NotFoundTest` case chooses (`NotFound:*` configuration). |
 | `testassets/BlazorE2E.ApiServer` | API on another origin, with CORS and a SignalR hub, for the HTTP and SignalR client scenarios. Also the weather API and the OpenTelemetry collector of `GatewayTelemetryTest`: it logs each export. |
 | `testassets/BlazorE2E.GatewayHost` (+ `BlazorE2E.GatewayClient`) | The Blazor gateway, compiled from this repo's sources, serving a standalone app with the WebAssembly service defaults of the template (OpenTelemetry, service discovery). The tests configure the client's configuration and the reverse proxy routes, as Aspire does. |
-| `testassets/BlazorE2E.ClassicHost` (+ `.Client`, `.PathBaseClient`) | The hosting models before .NET 8, at fixed paths: Razor pages that render components with the component tag helper and `<persist-component-state />`, interactive with Blazor Server (`blazor.server.js`) or WebAssembly, and WebAssembly apps hosted with `UseBlazorFrameworkFiles` and `MapFallbackToFile` at `/`, at `/app` (the second client), and in a pipeline branch for `/subdir`. |
+| `testassets/BlazorE2E.ClassicHost` (+ `.Client`, `.PathBaseClient`) | The hosting models before .NET 8, at fixed paths: Razor pages that render components with the component tag helper and `<persist-component-state />`, interactive with Blazor Server (`blazor.server.js`) or WebAssembly, and WebAssembly apps hosted with `UseBlazorFrameworkFiles` and `MapFallbackToFile` at `/`, at `/app` (the second client), and in a pipeline branch for `/subdir`. Its root app's `custom-boot-resources.html` loads the boot resources itself (`BootResourceCachingTest`). |
+| `testassets/BlazorE2E.RemoteAuthApp` (+ `.Client`) | A Blazor Web App whose WebAssembly components sign in with OIDC, a fake identity provider for them, and a page that initializes MSAL (`RemoteAuthenticationTest`). |
+| `testassets/BlazorE2E.BenchmarkHost` | Serves the WebAssembly benchmark app (`src/Components/benchmarkapps/Wasm.Performance/TestApp`) as static files (`PerformanceTest`). |
 | `testassets/BlazorE2E.RouterLibrary`, `BlazorE2E.OtherLibrary` | Class libraries with a page each: one in the router's additional assemblies, one that the router doesn't search (`RoutingTest`). |
+| `testassets/BlazorE2E.LazyLibrary` | A class library with a page, which the standalone app loads lazily (`WebAssemblyLazyLoadTest`). |
 | `testassets/Shared` | Code that every host app compiles in, such as the endpoints that report the app options a test declared. |
 
 The host apps set `IsE2EHostApp`, which makes them reference every project of the shared framework (`Directory.Build.targets`), so they run on the ASP.NET Core that this repo builds. The shared framework that comes with the SDK doesn't contain the repo's changes.
@@ -49,7 +52,7 @@ Tests declare what they need instead of listing configurations:
 
 - `[RequiresInteractivity]` skips the test when the app is static.
 - `[RequiresServerSideRendering]` skips the test unless the server renders the page's HTML, with static rendering or prerendering.
-- `[RequiresMixedRenderModes]` runs the test only with `E2E_RENDER_MODE=Auto` and default options for the rest. These tests put components with their own render modes on statically rendered pages (`[ExcludeFromInteractiveRouting]`), for example to test how `Auto` chooses between Server and WebAssembly, so the other options don't affect them. The tests of `BlazorE2E.ClassicHost` use it too: they choose their own render modes and don't depend on the run's configuration.
+- `[RequiresMixedRenderModes]` runs the test only with `E2E_RENDER_MODE=Auto` and default options for the rest. These tests put components with their own render modes on statically rendered pages (`[ExcludeFromInteractiveRouting]`), for example to test how `Auto` chooses between Server and WebAssembly, so the other options don't affect them. The tests of `BlazorE2E.ClassicHost`, `BlazorE2E.RemoteAuthApp`, and `BlazorE2E.BenchmarkHost` use it too: they don't depend on the run's configuration.
 - `[RequiresStaticRendering]` runs the test only with `E2E_RENDER_MODE=Static`, for what only static server-side rendering does, such as handling form posts and redirections on the server.
 - `[RequiresCircuit]` runs the test only when the scenario pages run interactively on the server: with `Server`, or with `Auto` on a first visit.
 - `[RequiresWebAssembly]` runs the test only when the scenario pages run on WebAssembly: with `WebAssembly`, with `Auto` on a returning visit, and in the standalone app.
@@ -57,6 +60,7 @@ Tests declare what they need instead of listing configurations:
 - `[RequiresTestSignIn]` runs the test only when a server authenticates the browser's requests, so the test can sign in (see [App options](#app-options)): in the Blazor Web App and the standalone app, not in the WebView app.
 - `[RequiresGlobalInteractivity]` runs the test only when the whole app is interactive, including its root components such as `HeadOutlet`: with `Global` interactivity, and in the standalone and WebView apps. With `PerPage`, the host renders `HeadOutlet` statically, so the pages can't change the document's head once they're interactive.
 - `[ExcludesPerPageInteractivity]` skips the test with `PerPage` interactivity in the Blazor Web App. Static rendering, global interactivity, and the standalone and WebView apps run it. `RoutingTest` uses it: per-page routing coverage is deferred.
+- `[RequiresPublishedRelease]` runs the test only when the apps run published in Release (see [Published apps](#published-apps)), for what the trimmer does to WebAssembly.
 
 ## Options per test
 
@@ -91,7 +95,7 @@ The options apply to the app's .NET process, not to WebAssembly code in the brow
 
 The options depend on the Blazor script: `blazor.webassembly.js` ignores the `ssr` and `circuit` options of `blazor.web.js`, and `blazor.webview.js` ignores all options. Use conditions or `TestConfiguration` (for example `UsesEnhancedNavigation`) for what to expect in each configuration.
 
-Options under `scenarios` are for the scenarios' JavaScript initializer, which Blazor ignores. They choose behavior that the app's .NET code in the browser can't get from the app options. For example, `scenarios.customLogger` makes the WebAssembly apps register the custom logger of `WebAssemblyLoggingTest` (`ScenarioLogging`).
+Options under `scenarios` are for the scenarios' JavaScript initializer, which Blazor ignores. They choose behavior that the app's .NET code in the browser can't get from the app options. For example, `scenarios.customLogger` makes the WebAssembly apps register the custom logger of `WebAssemblyLoggingTest` (`ScenarioLogging`), and `scenarios.lazyLoading` makes the standalone app's router load assemblies lazily (`LazyRouteAssemblies`).
 
 `TestConfigurationTest` checks that the app really runs in the selected configuration.
 
@@ -166,6 +170,16 @@ dotnet run --project src/Components/test/E2ENext/Microsoft.AspNetCore.Components
 To watch the browser perform a test, set `$env:HEADED = "1"`, which shows the browser's window. `$env:PLAYWRIGHT_SLOWMO = "500"` also waits 500 ms before each browser operation, so the steps can be followed.
 
 Failed tests keep a Playwright trace, the browser console, the app's output, and its server log under `test-artifacts` in the test output directory. `$env:PLAYWRIGHT_TRACE = "on"` also keeps the traces of tests that pass, and `"off"` turns tracing off. To step through a trace, open it with `pwsh artifacts\bin\Microsoft.AspNetCore.Components.E2E.Next.Tests\Debug\net12.0\playwright.ps1 show-trace <path to trace.zip>`.
+
+### Published apps
+
+By default, the tests run the apps from their build output (`dotnet run`). To run them published, as CI and users deploy them, build in Release with `E2EAppMode=publish`:
+
+```powershell
+dotnet build src/Components/test/E2ENext/Microsoft.AspNetCore.Components.E2E.Next.Tests/Microsoft.AspNetCore.Components.E2E.Next.Tests.csproj -c Release -p:E2EAppMode=publish
+```
+
+The apps are then published into `e2e-apps` in the test output directory, and their WebAssembly is trimmed. Release also turns off the features that a published app doesn't have, such as Hot Reload. Run the tests the same way, with `-c Release`. `[RequiresPublishedRelease]` marks the tests that check the trimmed output, such as `WebAssemblyTrimmingTest`; the test project records the mode when it builds.
 
 ## Known failures
 

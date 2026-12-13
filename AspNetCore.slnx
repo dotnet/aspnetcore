@@ -134,10 +134,14 @@
     <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.ClassicHost.PathBaseClient/BlazorE2E.ClassicHost.PathBaseClient.csproj" />
     <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.GatewayClient/BlazorE2E.GatewayClient.csproj" />
     <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.GatewayHost/BlazorE2E.GatewayHost.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.RemoteAuthApp/BlazorE2E.RemoteAuthApp.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.RemoteAuthApp.Client/BlazorE2E.RemoteAuthApp.Client.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.BenchmarkHost/BlazorE2E.BenchmarkHost.csproj" />
     <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.StandaloneHost/BlazorE2E.StandaloneHost.csproj" />
     <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.WebApp.Client/BlazorE2E.WebApp.Client.csproj" />
     <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.WebApp/BlazorE2E.WebApp.csproj" />
     <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.WebViewHost/BlazorE2E.WebViewHost.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.LazyLibrary/BlazorE2E.LazyLibrary.csproj" />
     <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.RouterLibrary/BlazorE2E.RouterLibrary.csproj" />
     <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.OtherLibrary/BlazorE2E.OtherLibrary.csproj" />
   </Folder>

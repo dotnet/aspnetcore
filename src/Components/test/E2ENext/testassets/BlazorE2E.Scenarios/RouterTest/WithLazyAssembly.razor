@@ -1,15 +1,23 @@
 @page "/router-test/WithLazyAssembly"
 @layout RouterTestLayout
+@using Newtonsoft.Json
 
-@* The Selenium suite's page uses an assembly that the router's OnNavigateAsync loads lazily, which
-   WebAssemblyLazyLoadTest tests. RoutingTest only needs a page without #test-info, and the route for OnNavigateCases. *@
+@* A page that uses a package, which the standalone app loads lazily: the router's OnNavigateAsync loads it when the
+   tests ask for lazy loading (LazyRouteAssemblies, WebAssemblyLazyLoadTest). RoutingTest only needs a page without
+   #test-info, and the route for OnNavigateCases. *@
 <p>Just a webpage that uses a lazy-loaded dependency.</p>
 
 <button @onclick="UsePackage" id="use-package-button">Click Me</button>
 
+<p id="package-result">@packageResult</p>
+
 @code
 {
+    private string packageResult;
+
     private void UsePackage()
     {
+        var value = JsonConvert.DeserializeObject<Dictionary<string, string>>("{ 'type': 'Test' }");
+        packageResult = $"Deserialized type: {value["type"]}";
     }
 }

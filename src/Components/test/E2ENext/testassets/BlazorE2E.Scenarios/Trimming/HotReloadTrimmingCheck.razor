@@ -1,0 +1,39 @@
+@page "/trimming/hot-reload"
+@using System.Diagnostics.CodeAnalysis
+@using System.Reflection
+
+@* Whether the trimmer removed the Hot Reload code of the framework, which a published app doesn't support. *@
+<h2>Hot Reload Trimming Check</h2>
+<p>
+    HotReloadManager type found:
+    <span id="hot-reload-manager-found">@HotReloadManagerFound</span>
+</p>
+<p>
+    UpdateApplication method found:
+    <span id="update-application-found">@UpdateApplicationFound</span>
+</p>
+
+@code {
+    string HotReloadManagerFound { get; set; } = "unknown";
+    string UpdateApplicationFound { get; set; } = "unknown";
+
+    [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026:RequiresUnreferencedCode",
+        Justification = "The page checks with reflection what the trimmer kept.")]
+    protected override void OnInitialized()
+    {
+        HotReloadManagerFound = "false";
+        UpdateApplicationFound = "false";
+
+        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            var hotReloadManagerType = assembly.GetType("Microsoft.AspNetCore.Components.HotReload.HotReloadManager");
+            if (hotReloadManagerType is not null)
+            {
+                HotReloadManagerFound = "true";
+                var method = hotReloadManagerType.GetMethod("UpdateApplication", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                UpdateApplicationFound = method is not null ? "true" : "false";
+                break;
+            }
+        }
+    }
+}

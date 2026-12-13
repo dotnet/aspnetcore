@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Text.RegularExpressions;
+using BlazorE2E.Scenarios.RouterTest;
 using Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -11,6 +12,20 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 [TestClass]
 public partial class PrerenderingTest : ScenarioTest
 {
+    // The Selenium suite prerendered a router that loads assemblies lazily, on a Blazor Server host. On the server, the
+    // loader finds the assemblies that the app has already (LazyRouteAssemblies), and the router renders the page.
+    [TestMethod]
+    [RequiresCircuit]
+    [RequiresPrerendering]
+    [AppConfiguration(LazyRouteAssemblies.ConfigurationKey, "true")]
+    public async Task IsCompatibleWithLazyLoadWebAssembly()
+    {
+        await NavigateToScenarioAsync("router-test/WithLazyAssembly");
+        await ServerLog.WaitForEntryAsync("Loaded Newtonsoft.Json.wasm for router-test/WithLazyAssembly");
+
+        await Page.Locator("#use-package-button").ClickAsync();
+        await Expect(Page.Locator("#package-result")).ToHaveTextAsync("Deserialized type: Test");
+    }
     [TestMethod]
     [RequiresServerSideRendering]
     [RequiresInteractivity]

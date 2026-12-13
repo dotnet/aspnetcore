@@ -2,6 +2,8 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Globalization;
+using System.Reflection;
+using System.Reflection.Metadata;
 using System.Text.Encodings.Web;
 using BlazorE2E.Scenarios;
 using BlazorE2E.Scenarios.Auth;
@@ -9,6 +11,7 @@ using BlazorE2E.Scenarios.Circuits;
 using BlazorE2E.Scenarios.Globalization;
 using BlazorE2E.Scenarios.MixedRenderModes;
 using BlazorE2E.Scenarios.Redirections;
+using BlazorE2E.Scenarios.RouterTest;
 using BlazorE2E.Scenarios.StatePersistence;
 using BlazorE2E.Scenarios.Streaming;
 using BlazorE2E.Shared;
@@ -44,6 +47,9 @@ if (builder.Configuration[ScenarioUICulture.ConfigurationKey] is { Length: > 0 }
 }
 
 builder.Services.AddScenarioServices();
+
+// PrerenderingTest's lazy loading on the server, with [AppConfiguration("Scenarios:LazyLoading", "true")].
+LazyRouteAssemblies.AddOnServer(builder.Services, builder.Configuration);
 
 // The SSR form scenarios read the request through it.
 builder.Services.AddHttpContextAccessor();
@@ -165,6 +171,18 @@ app.MapGet("external-navigation-target", () => Results.Content(
 
 // A file download, which the browser handles without leaving the page.
 app.MapGet("download", () => Results.File("The quick brown fox jumped over the lazy dog."u8.ToArray(), "text/plain", "test.txt"));
+
+// HotReloadTest: applies a Hot Reload update the way the runtime's Hot Reload agent does, which calls UpdateApplication on
+// the types that an assembly names with [MetadataUpdateHandler]. The Components handler renders the components again.
+app.MapPost("hot-reload/apply-update", () =>
+{
+    foreach (var attribute in typeof(Microsoft.AspNetCore.Components.ComponentBase).Assembly.GetCustomAttributes<MetadataUpdateHandlerAttribute>())
+    {
+        attribute.HandlerType
+            .GetMethod("UpdateApplication", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, [typeof(Type[])])
+            ?.Invoke(null, [null]);
+    }
+});
 
 // Enhanced navigation scenarios: responses that aren't Blazor pages.
 app.Map("enhanced-nav/non-html-response", () => "Hello, this is plain text");

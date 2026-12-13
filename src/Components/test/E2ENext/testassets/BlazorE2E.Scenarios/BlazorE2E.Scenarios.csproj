@@ -10,11 +10,15 @@
   <ItemGroup>
     <!-- The culture-specific resources of Localization/LocalizedText go into a satellite assembly, without a class. -->
     <EmbeddedResource Update="Localization\LocalizedResources.fr.resx" GenerateSource="false" />
+    <!-- Globalization/IcuSharding: the same for its cultures. -->
+    <EmbeddedResource Update="Globalization\IcuShardingResources.*.resx" GenerateSource="false" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- The WebAssembly apps' logging configuration (ScenarioLogging). -->
     <PackageReference Include="Microsoft.Extensions.Logging.Configuration" />
+    <!-- RouterTest/WithLazyAssembly: a package that the standalone app loads lazily. -->
+    <PackageReference Include="Newtonsoft.Json" />
     <ProjectReference Include="$(RepoRoot)src\Components\Components\src\Microsoft.AspNetCore.Components.csproj" />
     <!-- The auth scenarios. -->
     <ProjectReference Include="$(RepoRoot)src\Components\Authorization\src\Microsoft.AspNetCore.Components.Authorization.csproj" />

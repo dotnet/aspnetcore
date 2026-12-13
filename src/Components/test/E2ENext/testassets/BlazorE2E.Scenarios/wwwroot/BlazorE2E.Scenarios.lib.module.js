@@ -24,6 +24,7 @@ export function beforeStart(options) {
   configureRuntimeFromQuery(options, /* nested */ false);
   exposeUICulture(options);
   exposeCustomLoggerRequest(options);
+  exposeLazyLoadingRequest(options);
   defineCustomElements();
   defineJSRootComponentInitializers(window.Blazor);
   markInitializerCallback('initializer-start', 'Before starting');
@@ -174,6 +175,12 @@ function exposeUICulture(options) {
 // "scenarios.customLogger" option of Blazor.start): the app registers it when it creates its loggers (ScenarioLogging).
 function exposeCustomLoggerRequest(options) {
   window.isScenarioCustomLoggerRequested = () => options?.scenarios?.customLogger === true;
+}
+
+// RouterTest, when the test asks the standalone app's router to load assemblies lazily (the "scenarios.lazyLoading"
+// option of Blazor.start): the app registers the router's lazy loading enabled (LazyRouteAssemblies).
+function exposeLazyLoadingRequest(options) {
+  window.isScenarioLazyLoadingRequested = () => options?.scenarios?.lazyLoading === true;
 }
 
 // Circuits/AutoPause, on the pages whose URL has the "auto-pause-delay-ms" query parameter: records each call of the

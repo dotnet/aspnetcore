@@ -10,11 +10,20 @@
 
   <PropertyGroup>
     <BlazorRoutingEnableRegexConstraint>true</BlazorRoutingEnableRegexConstraint>
+    <!-- WebAssemblyTrimmingTest: with metrics off, the trimmer removes the framework's metrics code. -->
+    <MetricsSupport>false</MetricsSupport>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="$(RepoRoot)src\Components\WebAssembly\WebAssembly\src\Microsoft.AspNetCore.Components.WebAssembly.csproj" />
     <ProjectReference Include="..\BlazorE2E.Scenarios\BlazorE2E.Scenarios.csproj" />
+    <ProjectReference Include="..\BlazorE2E.LazyLibrary\BlazorE2E.LazyLibrary.csproj" />
+  </ItemGroup>
+
+  <!-- WebAssemblyLazyLoadTest: the scenarios' router loads them when it navigates to their pages (LazyRouteAssemblies). -->
+  <ItemGroup>
+    <BlazorWebAssemblyLazyLoad Include="Newtonsoft.Json.wasm" />
+    <BlazorWebAssemblyLazyLoad Include="BlazorE2E.LazyLibrary.wasm" />
   </ItemGroup>
 
 </Project>

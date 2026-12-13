@@ -1,0 +1,11 @@
+@page "/test-remote-authentication"
+
+<AuthorizeView>
+    <Authorized>
+        <h1>Hello, @context.User.Identity?.Name!</h1>
+    </Authorized>
+    <NotAuthorized>
+        @* Rather than [Authorize], which the server's endpoint routing would apply. *@
+        <RedirectToLogin />
+    </NotAuthorized>
+</AuthorizeView>

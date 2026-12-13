@@ -270,7 +270,9 @@ public partial class WebAssemblyConfigureRuntimeTest : ScenarioTest
 [RequiresWebAssembly]
 public partial class WebAssemblyConfigurationTest : ScenarioTest
 {
+    // A standalone app's default environment is Development in build output and Production when published, so the test sets it.
     [TestMethod]
+    [ScenarioEnvironment("Development")]
     public Task ReadsDevelopmentSettings() => AssertSettingsAsync("Development", "Development key2-value", "Development key3-value");
 
     [TestMethod]

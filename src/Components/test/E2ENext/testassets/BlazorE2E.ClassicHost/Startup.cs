@@ -14,8 +14,23 @@ public class Startup
         services.AddScoped<PreserveStateService>();
     }
 
-    public void Configure(IApplicationBuilder app, IWebHostEnvironment environment, IConfiguration configuration)
+    public void Configure(IApplicationBuilder app, IWebHostEnvironment environment, IConfiguration configuration, ILoggerFactory loggerFactory)
     {
+        // BootResourceCachingTest: the root app's custom-boot-resources.html marks the requests for the app's boot
+        // resources (customizedbootresource), and the host logs the ones that it answers with content, rather than with
+        // 304 Not Modified.
+        var bootResourcesLogger = loggerFactory.CreateLogger("BlazorE2E.ClassicHost.BootResources");
+        app.Use(async (context, next) =>
+        {
+            // Before the static files middleware rewrites it to the compressed file.
+            var originalPath = context.Request.Path.Value;
+            await next(context);
+            if ((context.Request.Query.ContainsKey("customizedbootresource") || context.Request.Headers.ContainsKey("customizedbootresource")) &&
+                context.Response.StatusCode != StatusCodes.Status304NotModified)
+            {
+                bootResourcesLogger.LogInformation("Sent boot resource {Path}", originalPath);
+            }
+        });
         // In Development, the WebAssembly runtime's browser tools ask for their Hot Reload settings. Outside dotnet
         // watch, Blazor Web Apps and the Blazor gateway answer that Hot Reload is off, so the request doesn't fail; this
         // host does the same, like BlazorE2E.StandaloneHost. UseBlazorFrameworkFiles answers the request with a 404

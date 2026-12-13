@@ -6,6 +6,7 @@ using BlazorE2E.Scenarios.Auth;
 using BlazorE2E.Scenarios.Configuration;
 using BlazorE2E.Scenarios.ErrorNotification;
 using BlazorE2E.Scenarios.Globalization;
+using BlazorE2E.Scenarios.RouterTest;
 using BlazorE2E.StandaloneApp;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -24,7 +25,10 @@ builder.Logging.AddScenarioLogging(builder.Configuration);
 builder.Services.AddAuthScenarioServices();
 builder.Services.AddScoped<AuthenticationStateProvider, HostAuthenticationStateProvider>();
 
+LazyRouteAssemblies.AddInWebAssembly(builder.Services);
+
 var host = builder.Build();
 ScenarioUICulture.ApplyInWebAssembly(host.Services);
+ProgramCulture.ApplyIfRequested(host.Services.GetRequiredService<NavigationManager>());
 await StartupErrors.ThrowIfRequestedAsync(host.Services.GetRequiredService<NavigationManager>());
 await host.RunAsync();

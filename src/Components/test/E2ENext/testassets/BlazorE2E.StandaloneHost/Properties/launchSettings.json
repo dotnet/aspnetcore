@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "BlazorE2E.StandaloneHost": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:54666;http://localhost:54667"
+    }
+  }
+}
