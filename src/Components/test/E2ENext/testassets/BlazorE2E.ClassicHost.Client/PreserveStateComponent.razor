@@ -1,0 +1,92 @@
+@* Persists a value in the page when the server prerenders it, and shows whether the interactive render restored it.
+   The extra state is persisted too, but the component reads it only when the button is clicked, after its first
+   render, when the persisted state is no longer available. *@
+@inject PersistentComponentState AppState
+@inject PreserveStateService PreserveService
+@implements IDisposable
+
+<p id="state-@State">@State: @_state</p>
+@if (_restored)
+{
+    <p id="restored-@State">true</p>
+}
+
+<p>Service state at @State render time: <span id="service-@State">@PreserveService.Guid</span></p>
+
+@if (ExtraState is not null)
+{
+    <button id="button-@ExtraState" @onclick="DisplayExtraState">DisplayExtraState</button>
+    @if (_extraStateAvailable is true)
+    {
+        <p>Extra state available: true</p>
+        <p>Extra state: <span id="extra-@ExtraState">@_extraState</span></p>
+    }
+    else if (_extraStateAvailable is null)
+    {
+        <p>Extra state available: unknown</p>
+    }
+    else
+    {
+        <p>Extra state available: false</p>
+        <p>Extra state: <span id="extra-@ExtraState">@_extraState</span></p>
+    }
+}
+
+@code {
+    private string? _state;
+    private string? _extraState;
+    private bool _restored;
+    private bool? _extraStateAvailable;
+    private PersistingComponentStateSubscription _registration;
+
+    [Parameter] public string State { get; set; } = default!;
+
+    [Parameter] public string? ExtraState { get; set; }
+
+    protected override void OnInitialized()
+    {
+        if (AppState.TryTakeFromJson<string>(State, out var preserved))
+        {
+            _state = preserved;
+            _restored = true;
+        }
+        else
+        {
+            if (ExtraState is not null)
+            {
+                _extraStateAvailable = true;
+            }
+
+            _state = Guid.NewGuid().ToString();
+            _extraState = Guid.NewGuid().ToString();
+            _registration = AppState.RegisterOnPersisting(PersistState);
+        }
+    }
+
+    private Task PersistState()
+    {
+        AppState.PersistAsJson(State, _state);
+        if (ExtraState is not null)
+        {
+            AppState.PersistAsJson(ExtraState, _extraState);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private void DisplayExtraState()
+    {
+        if (AppState.TryTakeFromJson<string>(ExtraState!, out var extraState))
+        {
+            _extraStateAvailable = true;
+            _extraState = extraState;
+        }
+        else
+        {
+            _extraStateAvailable = false;
+            _extraState = Guid.NewGuid().ToString();
+        }
+    }
+
+    void IDisposable.Dispose() => _registration.Dispose();
+}

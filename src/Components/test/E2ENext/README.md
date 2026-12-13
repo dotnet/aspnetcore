@@ -14,6 +14,7 @@ Playwright-based end-to-end tests for Blazor that use `Microsoft.AspNetCore.Comp
 | `testassets/BlazorE2E.WebViewHost` | Blazor Hybrid host. A browser page stands in for the native web view: each page gets its own `WebViewManager`, which serves the app's files and exchanges messages with `blazor.webview.js` over a WebSocket. It covers the WebView renderer, IPC, JS interop, and navigation in this repo, but not the native WinForms, WPF, or MAUI controls, which live in dotnet/maui. |
 | `testassets/BlazorE2E.NotFoundApp` | Statically rendered Blazor Web App whose handling of "not found" each `NotFoundTest` case chooses (`NotFound:*` configuration). |
 | `testassets/BlazorE2E.ApiServer` | API on another origin, with CORS and a SignalR hub, for the HTTP and SignalR client scenarios. |
+| `testassets/BlazorE2E.ClassicHost` (+ `.Client`, `.PathBaseClient`) | The hosting models before .NET 8, at fixed paths: Razor pages that render components with the component tag helper and `<persist-component-state />`, interactive with Blazor Server (`blazor.server.js`) or WebAssembly, and WebAssembly apps hosted with `UseBlazorFrameworkFiles` and `MapFallbackToFile` at `/`, at `/app` (the second client), and in a pipeline branch for `/subdir`. |
 | `testassets/BlazorE2E.RouterLibrary`, `BlazorE2E.OtherLibrary` | Class libraries with a page each: one in the router's additional assemblies, one that the router doesn't search (`RoutingTest`). |
 | `testassets/Shared` | Code that every host app compiles in, such as the endpoints that report the app options a test declared. |
 
@@ -47,7 +48,7 @@ Tests declare what they need instead of listing configurations:
 
 - `[RequiresInteractivity]` skips the test when the app is static.
 - `[RequiresServerSideRendering]` skips the test unless the server renders the page's HTML, with static rendering or prerendering.
-- `[RequiresMixedRenderModes]` runs the test only with `E2E_RENDER_MODE=Auto` and default options for the rest. These tests put components with their own render modes on statically rendered pages (`[ExcludeFromInteractiveRouting]`), for example to test how `Auto` chooses between Server and WebAssembly, so the other options don't affect them.
+- `[RequiresMixedRenderModes]` runs the test only with `E2E_RENDER_MODE=Auto` and default options for the rest. These tests put components with their own render modes on statically rendered pages (`[ExcludeFromInteractiveRouting]`), for example to test how `Auto` chooses between Server and WebAssembly, so the other options don't affect them. The tests of `BlazorE2E.ClassicHost` use it too: they choose their own render modes and don't depend on the run's configuration.
 - `[RequiresStaticRendering]` runs the test only with `E2E_RENDER_MODE=Static`, for what only static server-side rendering does, such as handling form posts and redirections on the server.
 - `[RequiresCircuit]` runs the test only when the scenario pages run interactively on the server: with `Server`, or with `Auto` on a first visit.
 - `[RequiresWebAssembly]` runs the test only when the scenario pages run on WebAssembly: with `WebAssembly`, with `Auto` on a returning visit, and in the standalone app.

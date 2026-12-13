@@ -1,0 +1,23 @@
+@page "/component-with-parameters"
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Component with parameters</title>
+    <base href="~/" />
+</head>
+<body>
+    <component type="typeof(ComponentWithParameters)"
+               render-mode="ServerPrerendered"
+               param-Param1="ComponentWithParameters.TestModelValues"
+               param-Param2="ComponentWithParameters.DerivedModelValue"
+               param-key1="QueryValue"
+               param-key2="43" />
+
+    <script src="_framework/blazor.server.js"></script>
+</body>
+</html>
+
+@functions {
+    [BindProperty(SupportsGet = true)]
+    public string? QueryValue { get; set; }
+}
