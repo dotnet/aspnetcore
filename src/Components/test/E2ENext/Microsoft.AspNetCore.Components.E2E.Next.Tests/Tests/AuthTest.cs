@@ -11,9 +11,10 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // Legacy AuthTest, which ServerAuthTest ran again on Server: CascadingAuthenticationState, AuthorizeView, and the
 // authorization rules of pages that the router renders through AuthorizeRouteView. The tests navigate with the
 // interactive router, which applies the rules; the server applies them to requests for the pages (not tested here). The
-// legacy tests signed in with a sign-in page of the test server; these sign in with the test infrastructure.
+// legacy tests signed in with a sign-in page of the test server; these sign in with the test infrastructure. The
+// standalone app gets the user from its host, as the legacy suite's hosted WebAssembly app did.
 [TestClass]
-[RequiresWebApp]
+[RequiresTestSignIn]
 [RequiresGlobalInteractivity]
 public partial class AuthTest : ScenarioTest
 {

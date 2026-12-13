@@ -8,7 +8,7 @@ namespace BlazorE2E.Scenarios.Auth;
 
 /// <summary>
 /// The authorization rules and services of the auth scenarios, which the Blazor Web App registers on the server and in
-/// WebAssembly. The hosts without server authentication (standalone WebAssembly, WebView) don't run them.
+/// WebAssembly, and the standalone app registers with the user from its host. The WebView host doesn't run them.
 /// </summary>
 public static class AuthScenarios
 {

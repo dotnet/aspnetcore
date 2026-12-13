@@ -13,6 +13,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The WebAssembly apps' logging configuration (ScenarioLogging). -->
+    <PackageReference Include="Microsoft.Extensions.Logging.Configuration" />
     <ProjectReference Include="$(RepoRoot)src\Components\Components\src\Microsoft.AspNetCore.Components.csproj" />
     <!-- The auth scenarios. -->
     <ProjectReference Include="$(RepoRoot)src\Components\Authorization\src\Microsoft.AspNetCore.Components.Authorization.csproj" />

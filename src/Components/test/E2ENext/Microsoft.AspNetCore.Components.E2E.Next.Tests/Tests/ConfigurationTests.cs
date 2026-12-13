@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Linq;
 using Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
@@ -128,12 +129,13 @@ public partial class BrowserConfigurationTest : ScenarioTest
 }
 
 /// <summary>
-/// The WebAssembly renderer logs unhandled exceptions with the default console logger. The Selenium test also checked a
-/// custom logger that BasicTestApp's Program registered; that needs a service override in the browser, which the library
-/// doesn't have.
+/// The WebAssembly renderer logs unhandled exceptions with the app's loggers: the default console logger, and a custom
+/// logger that the tests ask for (<c>scenarios.customLogger</c>), whose minimum level comes from the app's configuration
+/// (<c>Logging:PrependMessage</c> in its appsettings.json).
 /// </summary>
 [TestClass]
 [RequiresWebAssembly]
+[BlazorStartOption("scenarios.customLogger", true)]
 // The buttons throw on purpose.
 [AllowErrors("Unhandled exception rendering component")]
 [AllowErrors("InvalidTimeZoneException")]
@@ -155,6 +157,9 @@ public partial class WebAssemblyLoggingTest : ScenarioTest
         StringAssert.Contains(message.Text, "crit: Microsoft.AspNetCore.Components.WebAssembly.Rendering.WebAssemblyRenderer[100]");
         StringAssert.Contains(message.Text, "System.InvalidTimeZoneException: Doing something that won't work!");
         StringAssert.Contains(message.Text, "ErrorComponent.ThrowSimple");
+
+        var customMessage = await BrowserConsole.WaitForErrorAsync("[Custom logger] Unhandled exception rendering component: Doing something that won't work!");
+        StringAssert.Contains(customMessage.Text, "System.InvalidTimeZoneException: Doing something that won't work!");
     }
 
     [TestMethod]
@@ -167,6 +172,9 @@ public partial class WebAssemblyLoggingTest : ScenarioTest
         StringAssert.Contains(message.Text, "System.InvalidTimeZoneException: Here is the outer exception");
         StringAssert.Contains(message.Text, "System.ArithmeticException: Here is the inner exception");
         StringAssert.Contains(message.Text, "ErrorComponent.ThrowInner");
+
+        var customMessage = await BrowserConsole.WaitForErrorAsync("[Custom logger] Unhandled exception rendering component: Here is the outer exception");
+        StringAssert.Contains(customMessage.Text, "System.ArithmeticException: Here is the inner exception");
     }
 
     [TestMethod]
@@ -178,7 +186,39 @@ public partial class WebAssemblyLoggingTest : ScenarioTest
         {
             var message = await BrowserConsole.WaitForErrorAsync($"Unhandled exception rendering component: Aggregate exception {i}");
             StringAssert.Contains(message.Text, $"System.InvalidTimeZoneException: Aggregate exception {i}");
+            await BrowserConsole.WaitForErrorAsync($"[Custom logger] Unhandled exception rendering component: Aggregate exception {i}");
         }
+    }
+
+    // The custom logger logs from Warning on, while the default logger logs from Information on. Only Critical shows the
+    // error UI.
+    [TestMethod]
+    [AllowErrors("This is a Error message")]
+    [AllowErrors("This is a Critical message")]
+    public async Task LogsUsingCustomLogger()
+    {
+        await NavigateToScenarioAsync("config/logging");
+
+        foreach (var level in new[] { "none", "trace", "debug", "information" })
+        {
+            await Page.RunAndWaitForBlazorEventsAsync(() => Page.Locator($"#log-{level}").ClickAsync());
+        }
+
+        var messages = await BrowserConsole.GetMessagesAsync();
+        Assert.IsTrue(messages.Any(message => message.Text.Contains("This is a Information message with count=4")), "The default logger didn't log Information.");
+        Assert.IsFalse(messages.Any(message => message.Text.Contains("[Custom logger] This is a")), "The custom logger logged below Warning.");
+
+        await Page.RunAndWaitForBlazorEventsAsync(() => Page.Locator("#log-warning").ClickAsync());
+        var warning = await BrowserConsole.WaitForMessageAsync("[Custom logger] This is a Warning message with count=5");
+        Assert.AreEqual(BrowserConsoleLevel.Warning, warning.Level);
+
+        await Page.RunAndWaitForBlazorEventsAsync(() => Page.Locator("#log-error").ClickAsync());
+        await BrowserConsole.WaitForErrorAsync("[Custom logger] This is a Error message with count=6");
+        await Expect(Page.Locator("#blazor-error-ui")).ToHaveCSSAsync("display", "none");
+
+        await Page.RunAndWaitForBlazorEventsAsync(() => Page.Locator("#log-critical").ClickAsync());
+        await BrowserConsole.WaitForErrorAsync("[Custom logger] This is a Critical message with count=7");
+        await Expect(Page.Locator("#blazor-error-ui")).ToHaveCSSAsync("display", "block");
     }
 }
 

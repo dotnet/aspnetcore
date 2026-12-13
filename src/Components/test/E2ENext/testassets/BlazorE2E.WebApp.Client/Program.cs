@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Web;
 using BlazorE2E.Scenarios;
 using BlazorE2E.Scenarios.Auth;
+using BlazorE2E.Scenarios.Configuration;
 using BlazorE2E.Scenarios.ErrorNotification;
 using BlazorE2E.Scenarios.Globalization;
 using BlazorE2E.Scenarios.MixedRenderModes;
@@ -16,6 +17,7 @@ using Microsoft.Extensions.DependencyInjection;
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.Services.AddScenarioServices();
 builder.RootComponents.RegisterScenarioJSComponents();
+builder.Logging.AddScenarioLogging(builder.Configuration);
 
 // The auth scenarios get the user that the server rendered the page for. The authentication state scenarios add a claim
 // in WebAssembly, from the page's additionalClaim parameter.

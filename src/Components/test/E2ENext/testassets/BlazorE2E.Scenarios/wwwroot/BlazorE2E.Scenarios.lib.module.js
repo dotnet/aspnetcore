@@ -9,6 +9,7 @@ export function beforeWebStart(options) {
   configureBrowserOptionsFromQuery(options);
   configureRuntimeFromQuery(options, /* nested */ true);
   exposeUICulture(options);
+  exposeCustomLoggerRequest(options);
   defineCustomElements();
   defineJSRootComponentInitializers(window.Blazor);
   markInitializerCallback('initializer-start', 'Before starting');
@@ -22,6 +23,7 @@ export function afterWebStarted(blazor) {
 export function beforeStart(options) {
   configureRuntimeFromQuery(options, /* nested */ false);
   exposeUICulture(options);
+  exposeCustomLoggerRequest(options);
   defineCustomElements();
   defineJSRootComponentInitializers(window.Blazor);
   markInitializerCallback('initializer-start', 'Before starting');
@@ -166,6 +168,12 @@ function configureAuthenticationRefresh(options) {
 // UI culture from here and sets it before it runs (ScenarioUICulture).
 function exposeUICulture(options) {
   window.getScenarioUICulture = () => options?.scenarios?.uiCulture ?? null;
+}
+
+// Configuration/WebAssemblyLoggingTest, when the test asks for the WebAssembly app's custom logger (the
+// "scenarios.customLogger" option of Blazor.start): the app registers it when it creates its loggers (ScenarioLogging).
+function exposeCustomLoggerRequest(options) {
+  window.isScenarioCustomLoggerRequested = () => options?.scenarios?.customLogger === true;
 }
 
 // Circuits/AutoPause, on the pages whose URL has the "auto-pause-delay-ms" query parameter: records each call of the

@@ -1,6 +1,7 @@
 @page "/config/logging"
 
-@* From the Selenium suite's ErrorComponent: buttons whose handlers throw, for the renderer's logging. *@
+@* From the Selenium suite's ErrorComponent and LoggingComponent: buttons whose handlers throw, for the renderer's
+   logging, and buttons that log at each level. *@
 <div>
     <h2>Error throwing buttons</h2>
     <p>
@@ -9,6 +10,8 @@
         <button id="throw-aggregate-exception" @onclick="@(ThrowAggregate)">Throw aggregate exception</button>
     </p>
 </div>
+
+<LoggingComponent />
 
 @code {
     int currentCount = 0;

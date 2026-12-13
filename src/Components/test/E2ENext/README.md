@@ -10,7 +10,7 @@ Playwright-based end-to-end tests for Blazor that use `Microsoft.AspNetCore.Comp
 | `testassets/BlazorE2E.Scenarios` | Razor class library with the test scenarios, their routes, and the shared layout. All hosts render these components. |
 | `testassets/BlazorE2E.WebApp` (+ `.Client`) | Blazor Web App host. Its render mode, interactivity location, and prerendering come from the `E2EApp:*` configuration values. |
 | `testassets/BlazorE2E.StandaloneApp` | Standalone Blazor WebAssembly app |
-| `testassets/BlazorE2E.StandaloneHost` | Serves the standalone app as static files |
+| `testassets/BlazorE2E.StandaloneHost` | Serves the standalone app as static files. It signs users in with a cookie and gives the app the user (`api/user`), like an ASP.NET Core app that hosts a WebAssembly app. |
 | `testassets/BlazorE2E.WebViewHost` | Blazor Hybrid host. A browser page stands in for the native web view: each page gets its own `WebViewManager`, which serves the app's files and exchanges messages with `blazor.webview.js` over a WebSocket. It covers the WebView renderer, IPC, JS interop, and navigation in this repo, but not the native WinForms, WPF, or MAUI controls, which live in dotnet/maui. |
 | `testassets/Shared` | Code that every host app compiles in, such as the endpoints that report the app options a test declared. |
 
@@ -41,6 +41,7 @@ Tests declare what they need instead of listing configurations:
 - `[RequiresStaticRendering]` runs the test only with `E2E_RENDER_MODE=Static`, for what only static server-side rendering does, such as handling form posts and redirections on the server.
 - `[RequiresCircuit]` runs the test only when the scenario pages run interactively on the server: with `Server`, or with `Auto` on a first visit.
 - `[RequiresWebAssembly]` runs the test only when the scenario pages run on WebAssembly: with `WebAssembly`, with `Auto` on a returning visit, and in the standalone app.
+- `[RequiresTestSignIn]` runs the test only when a server authenticates the browser's requests, so the test can sign in (see [App options](#app-options)): in the Blazor Web App and the standalone app, not in the WebView app.
 - `[RequiresGlobalInteractivity]` runs the test only when the whole app is interactive, including its root components such as `HeadOutlet`: with `Global` interactivity, and in the standalone and WebView apps. With `PerPage`, the host renders `HeadOutlet` statically, so the pages can't change the document's head once they're interactive.
 - `[ExcludesPerPageInteractivity]` skips the test with `PerPage` interactivity in the Blazor Web App. Static rendering, global interactivity, and the standalone and WebView apps run it. `RoutingTest` uses it: per-page routing coverage is deferred.
 
@@ -67,7 +68,7 @@ Each distinct set of app options runs in its own app instance, which every test 
 - The Blazor Web App also binds `RazorComponentsServiceOptions` to `RazorComponents` (for example `RazorComponents:MaxFormMappingCollectionSize`), and reads `Scenarios:NotFoundPage` (the router without its `NotFoundPage`) and `Scenarios:RootComponent` (another root component than `App`, such as `NamedForm`).
 - The Server render mode's endpoint options come from `Scenarios:ServerTransports` (the SignalR transports that the server accepts), `Scenarios:WebSocketCompression:*`, `Scenarios:AuthenticationExpiration` (connections close when their authentication expires, 40 minutes after it was last refreshed), and `Scenarios:LongPolling:PollTimeoutMilliseconds` (see `ServerEndpointScenarios` and `[WebSocketCompression]`). The client's transport is the scenarios' `scenarios.signalRTransport` start option, which their JavaScript initializer turns into a `configureSignalR` callback. The `scenarios.authenticationRefresh` start option exposes the circuit's connection to the auth tests (`ServerAuthTest`).
 - `Scenarios:ApiOrigin` makes an instance the API origin of the HTTP and SignalR client scenarios, with CORS. Tests derive from `ApiOriginScenarioTest`, which starts that instance and passes its direct URL, another origin than the test proxy's.
-- Tests sign the browser context in with Components.Testing's `Context.SignInAsync` (see `AuthTest`). The Blazor Web App also has its own fake sign-in, whose user comes from a `username` query parameter, for the authentication state scenarios. It passes all of the user's claims to WebAssembly unless a test sets `[AppConfiguration("Auth:SerializeAllClaims", "false")]`.
+- Tests sign the browser context in with Components.Testing's `Context.SignInAsync` (see `AuthTest`). In the standalone app, the auth scenarios get the user from the host's `api/user`. The Blazor Web App also has its own fake sign-in, whose user comes from a `username` query parameter, for the authentication state scenarios. It passes all of the user's claims to WebAssembly unless a test sets `[AppConfiguration("Auth:SerializeAllClaims", "false")]`.
 
 The options apply to the app's .NET process, not to WebAssembly code in the browser. `AppOptionsTest` checks that they reach the app.
 
@@ -76,6 +77,8 @@ The options apply to the app's .NET process, not to WebAssembly code in the brow
 `[BlazorStartOption("ssr.disableDomPreservation", true)]` makes the test's pages start Blazor with `Blazor.start({ ssr: { disableDomPreservation: true } })` instead of the default start. The path is relative to the options object of the app's Blazor script, and the value can be a bool, a number, or a string. The options apply to the test's browser context (`ConfigureBlazorStartAsync` in Components.Testing), so the hosts need no code for them, and tests with different start options share the app.
 
 The options depend on the Blazor script: `blazor.webassembly.js` ignores the `ssr` and `circuit` options of `blazor.web.js`, and `blazor.webview.js` ignores all options. Use conditions or `TestConfiguration` (for example `UsesEnhancedNavigation`) for what to expect in each configuration.
+
+Options under `scenarios` are for the scenarios' JavaScript initializer, which Blazor ignores. They choose behavior that the app's .NET code in the browser can't get from the app options. For example, `scenarios.customLogger` makes the WebAssembly apps register the custom logger of `WebAssemblyLoggingTest` (`ScenarioLogging`).
 
 `TestConfigurationTest` checks that the app really runs in the selected configuration.
 
