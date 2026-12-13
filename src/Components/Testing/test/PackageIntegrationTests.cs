@@ -119,6 +119,18 @@ public class PackageIntegrationTests
         Assert.True(File.Exists(Path.Combine(publishedAppDirectory, "PackageConsumer.App.runtimeconfig.json")));
     }
 
+    [Fact(Skip = "Package build outputs are not available in the published test payload.", SkipUnless = nameof(HasPackageBuildOutputs))]
+    public void PackageConsumer_AppsOutputHasOnlyTheApps()
+    {
+        // The consumer has no app that the Blazor gateway runs, so neither output gets a gateway folder.
+        Assert.False(
+            Directory.Exists(Path.Combine(TestData.ConsumerOutputPath, "e2e-apps")),
+            "A build in build mode must not copy anything into e2e-apps.");
+        Assert.Equal(
+            ["PackageConsumer.App"],
+            Directory.GetDirectories(Path.Combine(TestData.PublishOutputPath, "e2e-apps")).Select(Path.GetFileName));
+    }
+
     [Fact(Skip = "Enable with EnableNativeAotPackageIntegrationTests=true and a supported PackageConsumerRuntimeIdentifier.", SkipUnless = nameof(HasNativeAotPackageBuildOutputs))]
     public void PackageConsumer_NativeAotPublish_EmitsCompiledHarnessAndNativeManifest()
     {
