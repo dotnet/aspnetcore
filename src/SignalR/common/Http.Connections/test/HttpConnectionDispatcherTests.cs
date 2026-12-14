@@ -210,13 +210,15 @@ public partial class HttpConnectionDispatcherTests : VerifiableLoggedTest
         }
     }
 
-    [Fact]
-    public async Task NegotiatedConnectionRejectsAnonymousUserOnFirstGetAndLogsNegotiatedUser()
+    [Theory]
+    [InlineData(ClaimTypes.NameIdentifier, "alice-id")]
+    [InlineData(ClaimTypes.Name, "(authenticated)")]
+    [InlineData("employeeId", "(authenticated)")]
+    public async Task NegotiatedConnectionRejectsAnonymousUserOnFirstGetAndLogsNegotiatedUser(string claimType, string expectedPreviousUserName)
     {
         var negotiatedUser = new ClaimsPrincipal(new ClaimsIdentity(
         [
-            new Claim(ClaimTypes.NameIdentifier, "alice-id"),
-            new Claim(ClaimTypes.Name, "alice@example.com"),
+            new Claim(claimType, "alice-id"),
         ], "Test"));
 
         await AssertFirstGetStatusAsync(
@@ -227,9 +229,9 @@ public partial class HttpConnectionDispatcherTests : VerifiableLoggedTest
 
         var log = Assert.Single(TestSink.Writes, write => write.EventId.Name == "UserNameChangedRejected");
         var state = Assert.IsAssignableFrom<IReadOnlyList<KeyValuePair<string, object>>>(log.State);
-        Assert.Equal("alice-id", Assert.Single(state, entry => entry.Key == "PreviousUserName").Value);
+        Assert.Equal(expectedPreviousUserName, Assert.Single(state, entry => entry.Key == "PreviousUserName").Value);
         Assert.Equal(
-            "Rejecting the request because the user identity changed from 'alice-id' to '(null)' for an existing connection.",
+            $"Rejecting the request because the user identity changed from '{expectedPreviousUserName}' to '(null)' for an existing connection.",
             log.Message);
     }
 

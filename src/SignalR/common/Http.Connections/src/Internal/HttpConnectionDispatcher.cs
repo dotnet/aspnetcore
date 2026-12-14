@@ -1158,7 +1158,9 @@ internal sealed partial class HttpConnectionDispatcher
     {
         var originalIdentity = originalUser is null ? null : UserIdentitySnapshot.GetUserIdentityKey(originalUser);
         var newIdentity = UserIdentitySnapshot.GetUserIdentityKey(newUser);
-        Log.UserNameChangedRejected(_logger, originalIdentity?.Value, newIdentity?.Value);
+        Log.UserNameChangedRejected(_logger,
+            originalIdentity?.Value ?? (originalUser?.Identities.Any(identity => identity.IsAuthenticated) is true ? "(authenticated)" : null),
+            newIdentity?.Value ?? (newUser.Identities.Any(identity => identity.IsAuthenticated) ? "(authenticated)" : null));
     }
 
     private async Task<HttpConnectionContext?> GetConnectionAsync(HttpContext context, HttpConnectionEndpointMetadata? endpointMetadata)
