@@ -130,6 +130,8 @@ safe-outputs:
   staged: false
   activation-comments: false
   footer: false
+  messages:
+    footer: "React to each inline finding with 👍 if it was helpful or 👎 if it wasn't. If you give a 👎, please reply with what the review got wrong or missed so we can improve future reviews."
   report-incomplete:
     create-issue: false
   report-failed-jobs: false
@@ -164,6 +166,7 @@ safe-outputs:
     target: triggering
     commit-id: ${{ needs.freeze_pr_head.outputs.head_sha }}
     allowed-events: [COMMENT]
+    footer: always
 
   steps:
       - name: Reject incomplete or partial publication sets
