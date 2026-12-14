@@ -22,6 +22,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 [RequiresPrerendering]
 [AppConfiguration("CircuitOptions:DisconnectedCircuitMaxRetained", "0")]
 [AppConfiguration("CircuitOptions:DetailedErrors", "true")]
+[DependsOnConfiguration(ConfigurationDimensions.Interactivity | ConfigurationDimensions.AutoRenderMode)]
 public partial class ServerResumeTests : ScenarioTest
 {
     private ILocator PersistentCount => Page.Locator("#persistent-counter-count");

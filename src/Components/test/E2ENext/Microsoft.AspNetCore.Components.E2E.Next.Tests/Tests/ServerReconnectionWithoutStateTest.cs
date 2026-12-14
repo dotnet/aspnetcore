@@ -22,6 +22,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 [AppConfiguration("CircuitOptions:DisconnectedCircuitMaxRetained", "0")]
 [AppConfiguration("CircuitOptions:PersistedCircuitInMemoryMaxRetained", "0")]
 [AppConfiguration("CircuitOptions:DetailedErrors", "true")]
+[DependsOnConfiguration(ConfigurationDimensions.Interactivity | ConfigurationDimensions.AutoRenderMode)]
 public partial class ServerReconnectionWithoutStateTest : ScenarioTest
 {
     [TestMethod]

@@ -15,6 +15,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 [AppConfiguration(ScenarioJSComponentConfigurationExtensions.RegisterOnServerConfigurationKey, "true")]
 // The parameter values that the custom elements render are formatted with the app's culture.
 [ScenarioCulture("en-US")]
+[DependsOnConfiguration(ConfigurationDimensions.Interactivity | ConfigurationDimensions.Prerendering)]
 public partial class CustomElementsTest : ScenarioTest
 {
     protected override async Task InitializeCoreAsync()

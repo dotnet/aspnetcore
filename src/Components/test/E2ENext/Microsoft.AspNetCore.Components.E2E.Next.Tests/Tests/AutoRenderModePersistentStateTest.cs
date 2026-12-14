@@ -11,6 +11,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // which one the browser will use. These tests restore it on each of them.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class AutoRenderModePersistentStateTest : ScenarioTest
 {
     [TestMethod]

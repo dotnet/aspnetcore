@@ -15,6 +15,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// </summary>
 [TestClass]
 [RequiresCircuit]
+[DependsOnConfiguration(ConfigurationDimensions.Interactivity | ConfigurationDimensions.Prerendering)]
 public partial class WebSocketCompressionTest : ScenarioTest
 {
     private const string IFramePage = "websocket-compression/iframe";

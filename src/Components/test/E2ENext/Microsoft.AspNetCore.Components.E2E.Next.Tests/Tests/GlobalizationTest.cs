@@ -16,6 +16,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 [TestClass]
 [RequiresInteractivity]
 [ScenarioCulture(FromParameter = "culture")]
+[DependsOnConfiguration(ConfigurationDimensions.Interactivity | ConfigurationDimensions.Prerendering)]
 public partial class GlobalizationTest : ScenarioTest
 {
     private static readonly DateTime InitialDate = new(1985, 3, 4);

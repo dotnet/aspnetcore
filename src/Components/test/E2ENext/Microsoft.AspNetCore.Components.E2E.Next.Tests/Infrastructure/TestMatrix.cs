@@ -1,0 +1,32 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
+using Microsoft.AspNetCore.Components.Testing;
+
+// The configurations of the test matrix. The build generates what CI runs from them: see E2EConfigurationAttribute and
+// the README. Per-test times are from CI on Linux agents, for balancing the CI shards.
+
+[assembly: E2EConfiguration("Static", RenderMode = TestRenderMode.Static)]
+
+[assembly: E2EConfiguration("Server-Global-Prerender", RenderMode = TestRenderMode.Server, Interactivity = InteractivityLocation.Global, Prerender = true)]
+[assembly: E2EConfiguration("Server-Global-NoPrerender", RenderMode = TestRenderMode.Server, Interactivity = InteractivityLocation.Global, Prerender = false)]
+[assembly: E2EConfiguration("Server-PerPage-Prerender", RenderMode = TestRenderMode.Server, Interactivity = InteractivityLocation.PerPage, Prerender = true)]
+[assembly: E2EConfiguration("Server-PerPage-NoPrerender", RenderMode = TestRenderMode.Server, Interactivity = InteractivityLocation.PerPage, Prerender = false)]
+
+[assembly: E2EConfiguration("WebAssembly-Global-Prerender", RenderMode = TestRenderMode.WebAssembly, Interactivity = InteractivityLocation.Global, Prerender = true, EstimatedSecondsPerTest = 2.6)]
+[assembly: E2EConfiguration("WebAssembly-Global-NoPrerender", RenderMode = TestRenderMode.WebAssembly, Interactivity = InteractivityLocation.Global, Prerender = false, EstimatedSecondsPerTest = 2.6)]
+[assembly: E2EConfiguration("WebAssembly-PerPage-Prerender", RenderMode = TestRenderMode.WebAssembly, Interactivity = InteractivityLocation.PerPage, Prerender = true, EstimatedSecondsPerTest = 2.6)]
+[assembly: E2EConfiguration("WebAssembly-PerPage-NoPrerender", RenderMode = TestRenderMode.WebAssembly, Interactivity = InteractivityLocation.PerPage, Prerender = false, EstimatedSecondsPerTest = 2.6)]
+
+[assembly: E2EConfiguration("Auto-FirstVisit-Global-Prerender", RenderMode = TestRenderMode.Auto, AutoVisit = AutoRenderModeVisit.FirstVisit, Interactivity = InteractivityLocation.Global, Prerender = true, EstimatedSecondsPerTest = 0.8)]
+[assembly: E2EConfiguration("Auto-FirstVisit-Global-NoPrerender", RenderMode = TestRenderMode.Auto, AutoVisit = AutoRenderModeVisit.FirstVisit, Interactivity = InteractivityLocation.Global, Prerender = false, EstimatedSecondsPerTest = 0.8)]
+[assembly: E2EConfiguration("Auto-FirstVisit-PerPage-Prerender", RenderMode = TestRenderMode.Auto, AutoVisit = AutoRenderModeVisit.FirstVisit, Interactivity = InteractivityLocation.PerPage, Prerender = true, EstimatedSecondsPerTest = 0.8)]
+[assembly: E2EConfiguration("Auto-FirstVisit-PerPage-NoPrerender", RenderMode = TestRenderMode.Auto, AutoVisit = AutoRenderModeVisit.FirstVisit, Interactivity = InteractivityLocation.PerPage, Prerender = false, EstimatedSecondsPerTest = 0.8)]
+[assembly: E2EConfiguration("Auto-ReturningVisit-Global-Prerender", RenderMode = TestRenderMode.Auto, AutoVisit = AutoRenderModeVisit.ReturningVisit, Interactivity = InteractivityLocation.Global, Prerender = true, EstimatedSecondsPerTest = 2.8)]
+[assembly: E2EConfiguration("Auto-ReturningVisit-Global-NoPrerender", RenderMode = TestRenderMode.Auto, AutoVisit = AutoRenderModeVisit.ReturningVisit, Interactivity = InteractivityLocation.Global, Prerender = false, EstimatedSecondsPerTest = 2.8)]
+[assembly: E2EConfiguration("Auto-ReturningVisit-PerPage-Prerender", RenderMode = TestRenderMode.Auto, AutoVisit = AutoRenderModeVisit.ReturningVisit, Interactivity = InteractivityLocation.PerPage, Prerender = true, EstimatedSecondsPerTest = 2.8)]
+[assembly: E2EConfiguration("Auto-ReturningVisit-PerPage-NoPrerender", RenderMode = TestRenderMode.Auto, AutoVisit = AutoRenderModeVisit.ReturningVisit, Interactivity = InteractivityLocation.PerPage, Prerender = false, EstimatedSecondsPerTest = 2.8)]
+
+[assembly: E2EConfiguration("StandaloneWebAssembly", HostingModel = HostingModel.StandaloneWebAssembly, EstimatedSecondsPerTest = 2.2)]
+[assembly: E2EConfiguration("WebView", HostingModel = HostingModel.WebView, EstimatedSecondsPerTest = 0.45)]

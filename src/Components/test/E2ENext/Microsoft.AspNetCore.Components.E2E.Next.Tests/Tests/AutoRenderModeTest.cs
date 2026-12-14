@@ -13,6 +13,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // on the other interactive components on the page.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class AutoRenderModeTest : ScenarioTest
 {
     private const string AddServerPrerenderedId = "add-server-counter-prerendered-link";

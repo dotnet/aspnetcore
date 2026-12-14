@@ -23,6 +23,7 @@ public partial class RenderingTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     public async Task CanRenderLargeComponentsWithServerRenderMode()
     {
         await NavigateToScenarioAsync("rendering/large-html");
@@ -77,6 +78,7 @@ public partial class RenderingTest : ScenarioTest
     // disposes the renderer with the request, so that render never runs, redirection or not.)
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [AppContextSwitch(FrameworkSwitches.DisableThrowNavigationException, true)]
     [DataRow(false, "ServerPrerendered")]
     [DataRow(true, "ServerPrerendered")]

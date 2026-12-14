@@ -9,6 +9,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // Verifies that the app really runs in the run's configuration, so that a misconfigured run can't pass silently.
 [TestClass]
+[DependsOnConfiguration(ConfigurationDimensions.All)]
 public partial class TestConfigurationTest : ScenarioTest
 {
     [TestMethod]

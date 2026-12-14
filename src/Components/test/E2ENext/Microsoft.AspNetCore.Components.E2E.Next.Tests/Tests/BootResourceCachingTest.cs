@@ -13,6 +13,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // BlazorE2E.ClassicHost.Client). The test doesn't depend on the run's configuration, so it runs once.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class BootResourceCachingTest : PageTest<BlazorE2E.ClassicHost.Program>
 {
     private const string BootResourcesCategory = "BlazorE2E.ClassicHost.BootResources";

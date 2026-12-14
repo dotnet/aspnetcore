@@ -11,6 +11,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // an app with both runtimes.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class BlazorWebJsInitializersTest : ScenarioTest
 {
     [TestMethod]

@@ -19,6 +19,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// </summary>
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class ServerBrowserConfigurationTest : ScenarioTest
 {
     private const string StartPage = "mixed-render-modes/streaming-interactivity";

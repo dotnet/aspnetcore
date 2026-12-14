@@ -11,6 +11,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // The framework renders the error page without interactivity, so the Server component in its layout stays static.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 [AppEnvironment("Production")]
 public partial class ErrorHandlingTest : ScenarioTest
 {

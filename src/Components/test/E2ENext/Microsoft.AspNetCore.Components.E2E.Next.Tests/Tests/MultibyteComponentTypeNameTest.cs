@@ -9,6 +9,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class MultibyteComponentTypeNameTest : ScenarioTest
 {
     [TestMethod]

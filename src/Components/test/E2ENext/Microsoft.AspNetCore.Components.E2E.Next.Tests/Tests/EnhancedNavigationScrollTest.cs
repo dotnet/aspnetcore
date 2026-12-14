@@ -17,6 +17,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // time, to check that Blazor resets the scroll only after it has updated the document.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class EnhancedNavigationScrollTest : ScenarioTest
 {
     private const string FragmentId = "some-content";

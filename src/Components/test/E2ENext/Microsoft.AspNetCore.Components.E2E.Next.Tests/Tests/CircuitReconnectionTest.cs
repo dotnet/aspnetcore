@@ -15,6 +15,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // disconnected, and then lets it reconnect.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class CircuitReconnectionTest : ScenarioTest
 {
     private const string AddServerCounterId = "add-server-counter-prerendered-link";

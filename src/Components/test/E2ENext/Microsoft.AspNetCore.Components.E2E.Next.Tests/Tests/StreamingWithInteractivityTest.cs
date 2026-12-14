@@ -13,6 +13,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // the response with a server lock.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class StreamingWithInteractivityTest : ScenarioTest
 {
     protected override Task ConfigureAppAsync(TestOptions options)

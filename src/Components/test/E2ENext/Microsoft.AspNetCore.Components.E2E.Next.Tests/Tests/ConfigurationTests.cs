@@ -86,6 +86,7 @@ public partial class EnvironmentViewTest : ScenarioTest
 /// </summary>
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class BrowserConfigurationTest : ScenarioTest
 {
     private async Task AssertConfigurationAsync(string culture = "en-CA")
@@ -139,6 +140,7 @@ public partial class BrowserConfigurationTest : ScenarioTest
 // The buttons throw on purpose.
 [AllowErrors("Unhandled exception rendering component")]
 [AllowErrors("InvalidTimeZoneException")]
+[DependsOnConfiguration(ConfigurationDimensions.All)]
 public partial class WebAssemblyLoggingTest : ScenarioTest
 {
     private async Task ClickAndWaitForErrorUIAsync(string button)
@@ -230,6 +232,7 @@ public partial class WebAssemblyLoggingTest : ScenarioTest
 /// </summary>
 [TestClass]
 [RequiresWebAssembly]
+[DependsOnConfiguration(ConfigurationDimensions.All)]
 public partial class WebAssemblyConfigureRuntimeTest : ScenarioTest
 {
     [TestMethod]
@@ -268,6 +271,7 @@ public partial class WebAssemblyConfigureRuntimeTest : ScenarioTest
 /// </summary>
 [TestClass]
 [RequiresWebAssembly]
+[DependsOnConfiguration(ConfigurationDimensions.All)]
 public partial class WebAssemblyConfigurationTest : ScenarioTest
 {
     // A standalone app's default environment is Development in build output and Production when published, so the test sets it.

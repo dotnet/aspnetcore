@@ -10,6 +10,7 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 [TestClass]
+[DependsOnConfiguration(ConfigurationDimensions.Interactivity | ConfigurationDimensions.Prerendering)]
 public partial class PrerenderingTest : ScenarioTest
 {
     // The Selenium suite prerendered a router that loads assemblies lazily, on a Blazor Server host. On the server, the

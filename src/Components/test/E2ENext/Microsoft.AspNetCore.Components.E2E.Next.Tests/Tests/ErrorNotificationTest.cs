@@ -12,6 +12,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 [RequiresInteractivity]
 // The exception is unhandled on purpose. When the page runs on the server, it also ends the circuit, which the app logs.
 [AllowErrors(ExceptionMessage)]
+[DependsOnConfiguration(ConfigurationDimensions.Interactivity | ConfigurationDimensions.Prerendering)]
 public partial class ErrorNotificationTest : ScenarioTest
 {
     private const string ExceptionMessage = "Doing something that won't work!";

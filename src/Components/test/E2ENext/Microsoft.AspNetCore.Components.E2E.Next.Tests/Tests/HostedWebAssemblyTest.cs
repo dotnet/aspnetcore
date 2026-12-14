@@ -13,6 +13,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // app mapped the apps by configuration. The tests don't depend on the run's configuration, so they run once.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class HostedWebAssemblyTest : PageTest<BlazorE2E.ClassicHost.Program>
 {
     [TestMethod]

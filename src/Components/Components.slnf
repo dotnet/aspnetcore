@@ -93,6 +93,7 @@
       "src\\Components\\test\\E2ENext\\testassets\\BlazorE2E.LazyLibrary\\BlazorE2E.LazyLibrary.csproj",
       "src\\Components\\test\\E2ENext\\testassets\\BlazorE2E.RouterLibrary\\BlazorE2E.RouterLibrary.csproj",
       "src\\Components\\test\\E2ENext\\testassets\\BlazorE2E.OtherLibrary\\BlazorE2E.OtherLibrary.csproj",
+      "src\\Components\\test\\E2ENext\\testassets\\BlazorE2E.Matrix.Tasks\\BlazorE2E.Matrix.Tasks.csproj",
       "src\\Components\\test\\testassets\\BasicTestApp\\BasicTestApp.csproj",
       "src\\Components\\test\\testassets\\Components.TestServer\\Components.TestServer.csproj",
       "src\\Components\\test\\testassets\\Components.WasmMinimal\\Components.WasmMinimal.csproj",

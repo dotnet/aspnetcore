@@ -16,6 +16,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 [TestClass]
 [RequiresTestSignIn]
 [RequiresGlobalInteractivity]
+[DependsOnConfiguration(ConfigurationDimensions.Prerendering)]
 public partial class AuthTest : ScenarioTest
 {
     // The links of the auth scenarios' layout (BlazorE2E.Scenarios/Auth/AuthLayout.razor).

@@ -11,6 +11,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // them a HeadOutlet in the page's head. The test chooses its own render mode, so it runs once.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 [StartBlazorManually]
 public partial class WebAssemblyPrerenderedTest : PageTest<BlazorE2E.ClassicHost.Program>
 {

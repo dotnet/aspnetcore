@@ -12,6 +12,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // ClientValidationTest, whose other tests run only with static rendering.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class ClientValidationInteractivityTest : ScenarioTest
 {
     [TestMethod]

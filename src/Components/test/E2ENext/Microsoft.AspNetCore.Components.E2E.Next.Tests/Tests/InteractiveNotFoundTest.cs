@@ -11,12 +11,14 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // App re-executes every unhandled request to its not-found page; the legacy app did it under "/reexecution" with a
 // page of its own.
 [TestClass]
+[DependsOnConfiguration(ConfigurationDimensions.Prerendering)]
 public partial class InteractiveNotFoundTest : ScenarioTest
 {
     private const string NotFoundStatusError = "the server responded with a status of 404";
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [DataRow(true)]
     [DataRow(false)]
     [AppContextSwitch(FrameworkSwitches.DisableThrowNavigationException, FromParameter = nameof(disableThrowNavigationException))]
@@ -32,6 +34,7 @@ public partial class InteractiveNotFoundTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [DataRow("ServerNonPrerendered", true)]
     [DataRow("WebAssemblyNonPrerendered", true)]
     [DataRow("ServerNonPrerendered", false)]

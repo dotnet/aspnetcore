@@ -19,6 +19,7 @@ public partial class ResourceCollectionTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [DataRow("Server")]
     [DataRow("WebAssembly")]
     public Task StaticRendering_CanUseFingerprintedResources_InteractiveModes(string renderMode)
@@ -28,6 +29,7 @@ public partial class ResourceCollectionTest : ScenarioTest
     // auto-pause initializer once its Server component is interactive.
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     public async Task StaticRendering_ImportsFingerprintedAutoPauseInitializer()
     {
         await NavigateToScenarioAsync("resource-collection?render-mode=Server");

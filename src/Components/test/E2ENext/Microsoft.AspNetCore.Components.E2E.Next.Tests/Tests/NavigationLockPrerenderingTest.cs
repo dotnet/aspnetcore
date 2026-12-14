@@ -17,6 +17,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 [RequiresInteractivity]
 // Per-page routing coverage is deferred (MIGRATION-EXPLORATION-LOG.md, G7), like RoutingTest's.
 [ExcludesPerPageInteractivity]
+[DependsOnConfiguration(ConfigurationDimensions.Prerendering)]
 public partial class NavigationLockPrerenderingTest : ScenarioTest
 {
     // The browser asks to confirm the navigation with its beforeunload dialog, which the test dismisses. The browser only

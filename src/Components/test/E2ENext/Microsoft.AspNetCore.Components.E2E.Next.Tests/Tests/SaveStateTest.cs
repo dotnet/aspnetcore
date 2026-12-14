@@ -13,6 +13,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // modes, so they run once.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 [StartBlazorManually]
 public partial class SaveStateTest : PageTest<BlazorE2E.ClassicHost.Program>
 {

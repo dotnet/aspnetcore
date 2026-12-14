@@ -9,6 +9,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 [TestClass]
 [RequiresGlobalInteractivity]
+[DependsOnConfiguration(ConfigurationDimensions.Prerendering)]
 public partial class HeadModificationTest : ScenarioTest
 {
     // The title of the host page, which HeadOutlet shows when no page title is attached.

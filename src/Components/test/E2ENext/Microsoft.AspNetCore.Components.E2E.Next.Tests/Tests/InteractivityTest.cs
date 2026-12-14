@@ -10,6 +10,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 [TestClass]
 [RequiresInteractivity]
+[DependsOnConfiguration(ConfigurationDimensions.Interactivity | ConfigurationDimensions.Prerendering)]
 public partial class InteractivityTest : ScenarioTest
 {
     // NavigateTo from an interactive event handler. An interactive router navigates within the document, and the
@@ -43,6 +44,7 @@ public partial class InteractivityTest : ScenarioTest
     // WebAssembly loads the library's assembly when the server asks it to render the component.
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     public async Task CanRenderInteractiveWebAssemblyComponentFromRazorClassLibraryThatIsNotExplicitlyReferenced()
     {
         await Page.GotoAsync("libraries/not-explicitly-referenced-in-wasm-code");
@@ -55,6 +57,7 @@ public partial class InteractivityTest : ScenarioTest
     // time with its own state.
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [DataRow(true)]
     [DataRow(false)]
     public async Task CacheView_CacheHit_RendersInteractiveComponent(bool useTypeRenderMode)

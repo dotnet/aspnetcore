@@ -20,7 +20,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// </summary>
 [TestClass]
 [RequiresCircuit]
-[RepresentativeConfigurations]
 [AppConfiguration("CircuitOptions:DisconnectedCircuitMaxRetained", "0")]
 // The steps wait for the end of a pause in the page through the console, and on the server through the server log (see
 // CircuitResumeExtensions).

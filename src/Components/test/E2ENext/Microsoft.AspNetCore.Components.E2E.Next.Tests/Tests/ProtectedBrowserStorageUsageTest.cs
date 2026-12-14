@@ -13,6 +13,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // starts with empty session storage.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class ProtectedBrowserStorageUsageTest : ScenarioTest
 {
     private const string Url = "protected-browser-storage/usage";
@@ -58,6 +59,7 @@ public partial class ProtectedBrowserStorageUsageTest : ScenarioTest
 // PlatformNotSupportedException with WebAssembly, but it ran only with server execution.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class ProtectedBrowserStorageInjectionTest : ScenarioTest
 {
     [TestMethod]

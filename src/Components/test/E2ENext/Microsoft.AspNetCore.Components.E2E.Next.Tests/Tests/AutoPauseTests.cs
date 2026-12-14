@@ -21,6 +21,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // CircuitResumeExtensions).
 [BlazorStartOption("circuit.logLevel", 2)]
 [ServerLogLevel(CircuitResumeExtensions.CircuitHostCategory, LogLevel.Debug)]
+[DependsOnConfiguration(ConfigurationDimensions.Interactivity | ConfigurationDimensions.AutoRenderMode)]
 public partial class AutoPauseTests : ScenarioTest
 {
     private const string Scenario = "circuit/disconnection?auto-pause-delay-ms=200";
@@ -101,6 +102,7 @@ public partial class AutoPauseTests : ScenarioTest
 /// </summary>
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 [AppConfiguration("CircuitOptions:DisconnectedCircuitMaxRetained", "0")]
 [BlazorStartOption("circuit.logLevel", 2)]
 [ServerLogLevel(CircuitResumeExtensions.CircuitHostCategory, LogLevel.Debug)]

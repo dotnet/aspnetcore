@@ -139,6 +139,7 @@ public partial class FocusOnNavigateTest : ScenarioTest
     // interactive render replaces the heading, and blazor.web.js focuses the new one.
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     public async Task FocusIsRestored_WhenInteractiveRenderReplacesFocusedPrerenderedElement()
     {
         await NavigateToScenarioAsync("focus-on-navigate");

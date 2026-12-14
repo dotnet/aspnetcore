@@ -11,6 +11,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // in the Selenium FormWithParentBindingContextTest, whose other tests run without interactivity.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class AntiforgeryTests : ScenarioTest
 {
     // The interactive component renders a form after an enhanced navigation. The browser posts it, and the component's

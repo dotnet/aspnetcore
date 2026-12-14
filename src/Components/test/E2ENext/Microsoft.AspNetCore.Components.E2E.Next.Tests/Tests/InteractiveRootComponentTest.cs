@@ -13,6 +13,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // console logged an error that the test doesn't expect.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 [BlazorStartOption("circuit.logLevel", InformationLogLevel)]
 [BlazorStartOption("ssr.circuitInactivityTimeoutMs", 100)]
 public partial class InteractiveRootComponentTest : ScenarioTest

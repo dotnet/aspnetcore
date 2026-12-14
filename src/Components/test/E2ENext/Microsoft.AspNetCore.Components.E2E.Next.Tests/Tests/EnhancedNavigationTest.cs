@@ -163,6 +163,7 @@ public partial class EnhancedNavigationTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [DataRow("server")]
     [DataRow("webassembly")]
     public async Task CanPerformProgrammaticEnhancedNavigation(string renderMode)
@@ -188,6 +189,7 @@ public partial class EnhancedNavigationTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [DataRow("server", "refresh-with-navigate-to")]
     [DataRow("webassembly", "refresh-with-navigate-to")]
     [DataRow("server", "refresh-with-refresh")]
@@ -209,6 +211,7 @@ public partial class EnhancedNavigationTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [DataRow("server", "reload-with-navigate-to")]
     [DataRow("webassembly", "reload-with-navigate-to")]
     [DataRow("server", "reload-with-refresh")]
@@ -229,6 +232,7 @@ public partial class EnhancedNavigationTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [BlazorStartOption("ssr.disableDomPreservation", true)]
     [DataRow("server")]
     [DataRow("webassembly")]
@@ -250,6 +254,7 @@ public partial class EnhancedNavigationTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     public async Task CanRegisterAndRemoveEnhancedPageUpdateCallback()
     {
         await GoToPreserveContentPageAsync();
@@ -266,6 +271,7 @@ public partial class EnhancedNavigationTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     public async Task ElementsWithDataPermanentAttribute_HavePreservedContent()
     {
         await GoToPreserveContentPageAsync();
@@ -280,6 +286,7 @@ public partial class EnhancedNavigationTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     public async Task ElementsWithoutDataPermanentAttribute_DoNotHavePreservedContent()
     {
         await GoToPreserveContentPageAsync();
@@ -292,6 +299,7 @@ public partial class EnhancedNavigationTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     public async Task ElementsWithDataPermanentAttribute_HavePreservedAttributes()
     {
         await GoToPreserveContentPageAsync();
@@ -323,6 +331,7 @@ public partial class EnhancedNavigationTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [DataRow("server")]
     [DataRow("wasm")]
     public async Task LocationChangedEventGetsInvokedOnEnhancedNavigation_OnlyServerOrWebAssembly(string renderMode)
@@ -337,6 +346,7 @@ public partial class EnhancedNavigationTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [DataRow("server")]
     [DataRow("wasm")]
     public async Task LocationChangedEventGetsInvokedOnEnhancedNavigation_BothServerAndWebAssembly(string runtimeThatInvokedNavigation)
@@ -354,6 +364,7 @@ public partial class EnhancedNavigationTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [DataRow("server")]
     [DataRow("wasm")]
     public async Task NavigationManagerUriGetsUpdatedOnEnhancedNavigation_OnlyServerOrWebAssembly(string renderMode)
@@ -368,6 +379,7 @@ public partial class EnhancedNavigationTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [DataRow("server")]
     [DataRow("wasm")]
     public async Task NavigationManagerUriGetsUpdatedOnEnhancedNavigation_BothServerAndWebAssembly(string runtimeThatInvokedNavigation)
@@ -384,6 +396,7 @@ public partial class EnhancedNavigationTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [DataRow("server")]
     [DataRow("wasm")]
     public async Task SupplyParameterFromQueryGetsUpdatedOnEnhancedNavigation_OnlyServerOrWebAssembly(string renderMode)
@@ -399,6 +412,7 @@ public partial class EnhancedNavigationTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [DataRow("server")]
     [DataRow("wasm")]
     public async Task SupplyParameterFromQueryGetsUpdatedOnEnhancedNavigation_BothServerAndWebAssembly(string runtimeThatInvokedNavigation)
@@ -416,6 +430,7 @@ public partial class EnhancedNavigationTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [DataRow("server")]
     [DataRow("wasm")]
     public async Task LocationChangingEventGetsInvokedOnEnhancedNavigation_OnlyServerOrWebAssembly(string renderMode)
@@ -430,6 +445,7 @@ public partial class EnhancedNavigationTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [DataRow("server")]
     [DataRow("wasm")]
     public async Task LocationChangingEventGetsInvokedOnEnhancedNavigationOnlyForRuntimeThatInvokedNavigation(string runtimeThatInvokedNavigation)
@@ -450,6 +466,7 @@ public partial class EnhancedNavigationTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [DataRow("server")]
     [DataRow("wasm")]
     public async Task CanReceiveNullParameterValueOnEnhancedNavigation(string renderMode)
@@ -498,6 +515,7 @@ public partial class EnhancedNavigationTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     public async Task CanNavigateBetweenPagesWhenLayoutContainsInteractiveComponent()
     {
         // Regression test for https://github.com/dotnet/aspnetcore/issues/64722

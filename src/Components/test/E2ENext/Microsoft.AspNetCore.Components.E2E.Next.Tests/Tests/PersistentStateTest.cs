@@ -11,6 +11,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // AutoRenderModePersistentStateTest. Components with their own render modes on statically rendered pages.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class PersistentStateTest : ScenarioTest
 {
     [TestMethod]

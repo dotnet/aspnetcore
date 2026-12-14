@@ -15,6 +15,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // own render modes, so they run once.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 [StartBlazorManually]
 public partial class MultipleComponentsTest : PageTest<BlazorE2E.ClassicHost.Program>
 {

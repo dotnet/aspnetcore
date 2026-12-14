@@ -21,6 +21,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 [RequiresPrerendering]
 [AppConfiguration("CircuitOptions:PersistedCircuitInMemoryRetentionPeriod", "00:00:00")]
 [AppConfiguration("CircuitOptions:PersistedCircuitDistributedRetentionPeriod", "00:00:00")]
+[DependsOnConfiguration(ConfigurationDimensions.Interactivity | ConfigurationDimensions.AutoRenderMode)]
 public partial class ServerResumeWithExpiredStateTest : ScenarioTest
 {
     [TestMethod]

@@ -12,6 +12,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // the page never becomes ready. The hosts render the error UI statically, so it exists although Blazor renders nothing.
 [TestClass]
 [RequiresWebAssembly]
+[DependsOnConfiguration(ConfigurationDimensions.All)]
 public partial class StartupErrorNotificationTest : ScenarioTest
 {
     [TestMethod]

@@ -15,6 +15,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 [AppConfiguration(ScenarioJSComponentConfigurationExtensions.RegisterOnServerConfigurationKey, "true")]
 // The parameter values that the root components render are formatted with the app's culture.
 [ScenarioCulture("en-US")]
+[DependsOnConfiguration(ConfigurationDimensions.Interactivity | ConfigurationDimensions.Prerendering)]
 public partial class JSRootComponentsTest : ScenarioTest
 {
     private const string ScenarioUrl = "js-root-components";

@@ -19,6 +19,7 @@ public partial class ServerRenderedAuthenticationStateTest : ScenarioTest
 {
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [DataRow("Static")]
     [DataRow("Server")]
     [DataRow("WebAssembly")]
@@ -45,6 +46,7 @@ public partial class ServerRenderedAuthenticationStateTest : ScenarioTest
 
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     public async Task CanUseCustomNameAndRoleTypeOnWebAssembly()
     {
         await NavigateToScenarioAsync("auth-state/webassembly-interactive?roleClaimType=role&nameClaimType=name");
@@ -64,6 +66,7 @@ public partial class ServerRenderedAuthenticationStateTest : ScenarioTest
     // The Web App adds a claim when it deserializes the state in WebAssembly, from the page's additionalClaim parameter.
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     public async Task CanCustomizeAuthenticationStateDeserialization()
     {
         await NavigateToScenarioAsync("auth-state/webassembly-interactive?additionalClaim=Custom%20claim%20value");
@@ -86,6 +89,7 @@ public partial class ServerRenderedAuthenticationStateTest : ScenarioTest
     // claims to WebAssembly.
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [AppConfiguration("Auth:SerializeAllClaims", "false")]
     public async Task DoesNotSerializeAllClaimsByDefault()
     {

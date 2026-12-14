@@ -13,6 +13,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // the legacy "app assembly" and "Razor class library" variants test the same thing here.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class InteractiveComponentsTest : ScenarioTest
 {
     [TestMethod]

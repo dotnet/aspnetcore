@@ -19,6 +19,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // manually to see the prerendered page.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class StatePersistenceTest : ScenarioTest
 {
     private readonly Dictionary<string, int> streamedResponses = new(StringComparer.Ordinal);

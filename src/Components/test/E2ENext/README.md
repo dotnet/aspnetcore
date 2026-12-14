@@ -21,6 +21,7 @@ Playwright-based end-to-end tests for Blazor that use `Microsoft.AspNetCore.Comp
 | `testassets/BlazorE2E.RouterLibrary`, `BlazorE2E.OtherLibrary` | Class libraries with a page each: one in the router's additional assemblies, one that the router doesn't search (`RoutingTest`). |
 | `testassets/BlazorE2E.LazyLibrary` | A class library with a page, which the standalone app loads lazily (`WebAssemblyLazyLoadTest`). |
 | `testassets/Shared` | Code that every host app compiles in, such as the endpoints that report the app options a test declared. |
+| `testassets/BlazorE2E.Matrix.Tasks` | The MSBuild task that generates the [test matrix](#test-matrix) from the test assembly |
 
 The host apps set `IsE2EHostApp`, which makes them reference every project of the shared framework (`Directory.Build.targets`), so they run on the ASP.NET Core that this repo builds. The shared framework that comes with the SDK doesn't contain the repo's changes.
 
@@ -61,7 +62,38 @@ Tests declare what they need instead of listing configurations:
 - `[RequiresGlobalInteractivity]` runs the test only when the whole app is interactive, including its root components such as `HeadOutlet`: with `Global` interactivity, and in the standalone and WebView apps. With `PerPage`, the host renders `HeadOutlet` statically, so the pages can't change the document's head once they're interactive.
 - `[ExcludesPerPageInteractivity]` skips the test with `PerPage` interactivity in the Blazor Web App. Static rendering, global interactivity, and the standalone and WebView apps run it. `RoutingTest` uses it: per-page routing coverage is deferred.
 - `[RequiresPublishedRelease]` runs the test only when the apps run published in Release (see [Published apps](#published-apps)), for what the trimmer does to WebAssembly.
-- `[RepresentativeConfigurations]` runs the test only with `E2E_RENDER_MODE=Server` or `WebAssembly` and the default options for the rest (global interactivity, prerendering): one configuration per renderer of the Blazor Web App. For large families of tests of a feature whose behavior doesn't depend on the rest of the configuration, such as the Virtualize tests, where running every case in every configuration would cost far more than it covers. A few of the family's tests don't have it, so that every configuration still runs the feature. With `[RequiresCircuit]`, only the Server configuration runs the test.
+
+## Test matrix
+
+CI doesn't run every test in every configuration. By default, a test runs once per renderer and hosting model: in `Static`, `Server-Global-Prerender`, `WebAssembly-Global-Prerender`, `StandaloneWebAssembly`, and `WebView`. The other configurations change dimensions of the Blazor Web App from these defaults, and each runs only the tests that depend on every dimension that it changes:
+
+| Dimension | Changed by |
+|---|---|
+| `Interactivity` | `E2E_INTERACTIVITY=PerPage` |
+| `Prerendering` | `E2E_PRERENDER=false` |
+| `AutoRenderMode` | `E2E_RENDER_MODE=Auto` |
+
+A test declares the dimensions that its behavior depends on with `[DependsOnConfiguration]`, on the class or the method. For example, `WebAssembly-PerPage-NoPrerender` runs `PrerenderingTest`, which has:
+
+```csharp
+[DependsOnConfiguration(ConfigurationDimensions.Interactivity | ConfigurationDimensions.Prerendering)]
+```
+
+Declare a dimension when the test checks something that differs with it, such as how a page becomes interactive, the HTML that prerendering produces, or which renderer `Auto` chooses. Dimensions widen where a test runs, and its conditions (`[Requires...]`) still narrow it. So a test with `[RequiresMixedRenderModes]` needs `[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]` on the same class or method, because it runs only in `Auto-FirstVisit-Global-Prerender`. The build fails with `E2EMATRIX001` for a test that runs in no configuration.
+
+`[DependsOnConfiguration]` is a test category for each dimension, such as `DependsOnConfiguration.Prerendering`, so a configuration selects its tests with a test filter: `TestCategory=DependsOnConfiguration.Interactivity&TestCategory=DependsOnConfiguration.Prerendering`.
+
+`Infrastructure/TestMatrix.cs` declares the configurations with `[assembly: E2EConfiguration]`. After the build, `GenerateE2EMatrix` (`testassets/BlazorE2E.Matrix.Tasks`, `eng/E2EMatrix.targets`) reads them, and the tests' categories and conditions, from the test assembly, and writes `e2e-matrix` in the test output: each configuration's environment variables (`<name>.env`) and test filter (`<name>.filter`), the configurations of each CI shard (`shard-<n>.txt`), and `matrix.json`. It logs the estimated tests and minutes of each configuration, and drops a configuration that no test depends on.
+
+Pull requests and the `aspnetcore-ci` Helix work items run this matrix. Branch builds of `aspnetcore-components-e2e` and the `helix-matrix` pipeline run every test in every configuration that its conditions allow, as `-p:E2EAllConfigurations=true` does locally.
+
+To run the matrix locally like CI, each configuration in its own process with a summary at the end:
+
+```powershell
+.\src\Components\test\E2ENext\eng\run-matrix.ps1 -Filter "FullyQualifiedName~RoutingTest"
+```
+
+`-Name` runs only the given configurations, and `-Configuration Release` runs the Release build.
 
 ## Options per test
 
@@ -185,9 +217,9 @@ The apps are then published into `e2e-apps` in the test output directory, and th
 
 ## CI
 
-CI builds the tests in Release and runs them on Helix, on Windows like the other Playwright tests. Each configuration runs as its own Helix work item, named after the configuration, such as `Microsoft.AspNetCore.Components.E2E.Next.Tests--net12.0--WebAssembly-PerPage-Prerender`. The `HelixTestShard` items in the test project define the configurations and set their environment variables.
+CI builds the tests in Release and runs them on Helix, on Windows like the other Playwright tests. Each configuration of the [test matrix](#test-matrix) runs as its own Helix work item, named after the configuration, such as `Microsoft.AspNetCore.Components.E2E.Next.Tests--net12.0--WebAssembly-PerPage-Prerender`, with the configuration's environment variables and test filter (`eng/E2EMatrix.targets`).
 
-The `aspnetcore-components-e2e` pipeline also runs the tests on Linux, next to the Selenium tests (`.azure/pipelines/components-e2e-tests.yml`). Its jobs each run a few configurations, one step and one test run per configuration. A new configuration needs to be added both there and to the `HelixTestShard` items.
+The `aspnetcore-components-e2e` pipeline also runs the tests on Linux, next to the Selenium tests (`.azure/pipelines/components-e2e-tests.yml`). The build splits the matrix into shards, one job each, and `eng/run-matrix-shard.sh` runs the configurations of the job's shard, one test run per configuration. A new configuration only needs its `[assembly: E2EConfiguration]`.
 
 ## Known failures
 

@@ -11,6 +11,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // A component sees its assigned render mode, and whether it's interactive, before and after Blazor starts.
 [TestClass]
 [RequiresMixedRenderModes]
+[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class InteractiveHostRendermodeTest : ScenarioTest
 {
     [TestMethod]

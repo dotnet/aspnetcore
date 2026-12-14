@@ -48,6 +48,7 @@ public partial class LocalizationTest : ScenarioTest
     // context's en-US locale).
     [TestMethod]
     [RequiresMixedRenderModes]
+    [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
     [RequestLocalization]
     [StartBlazorManually]
     [DataRow(true)]
