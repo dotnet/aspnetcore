@@ -20,15 +20,18 @@ namespace BlazorE2E.Matrix.Tasks;
 /// <para>
 /// A test runs in the configurations whose options are at their defaults, except for the options (dimensions) that the
 /// test declares with [DependsOnConfiguration], and in the configurations that run every test
-/// ([E2EConfiguration(RunsAllTests = true)]). The filter of a configuration selects the tests whose categories include
-/// every dimension that the configuration changes. <see cref="AllConfigurations"/> drops the filters, so that every test
-/// runs in every configuration that its conditions allow.
+/// ([E2EConfiguration(RunsAllTests = true)]). WebAssembly runs in the standalone app by default, so the Blazor Web App's
+/// WebAssembly configuration with the default options runs only the tests that declare a dimension. The filter of a
+/// configuration selects the tests whose categories include every dimension that the configuration changes.
+/// <see cref="AllConfigurations"/> drops the filters, so that every test runs in every configuration that its conditions
+/// allow.
 /// </para>
 /// <para>
-/// The task reports a test that runs in no configuration of the matrix and a dimension that a class declares but that
-/// adds no configuration in which its tests' conditions let them run. It drops the configurations that no test opts
-/// into, and estimates each configuration's run time from the test conditions that it knows, to balance the shards.
-/// The estimates don't affect which tests run: the conditions decide that when the tests run.
+/// The task reports a test that runs in no configuration of the matrix, a test that its conditions allow on WebAssembly
+/// but that runs WebAssembly in no configuration, and a dimension that a class declares but that adds no configuration in
+/// which its tests' conditions let them run. It drops the configurations that no test opts into, and estimates each
+/// configuration's run time from the test conditions that it knows, to balance the shards. The estimates don't affect
+/// which tests run: the conditions decide that when the tests run.
 /// </para>
 /// </remarks>
 public sealed class GenerateE2EMatrix : Microsoft.Build.Utilities.Task
@@ -79,6 +82,7 @@ public sealed class GenerateE2EMatrix : Microsoft.Build.Utilities.Task
         if (!AllConfigurations)
         {
             ReportTestsThatRunNowhere(tests, configurations, dimensions);
+            ReportTestsThatRunWebAssemblyNowhere(tests, configurations, dimensions);
             ReportDimensionsThatAddNoConfiguration(tests, configurations, dimensions);
         }
 
@@ -117,7 +121,7 @@ public sealed class GenerateE2EMatrix : Microsoft.Build.Utilities.Task
                 continue;
             }
 
-            var needed = allowed.Aggregate(~0, (common, configuration) => common & configuration.Dimensions) & ~test.Dimensions;
+            var (suggested, needed) = GetFewestMissingDimensions(test, allowed);
             Log.LogError(
                 subcategory: null,
                 errorCode: "E2EMATRIX001",
@@ -128,10 +132,61 @@ public sealed class GenerateE2EMatrix : Microsoft.Build.Utilities.Task
                 endLineNumber: 0,
                 endColumnNumber: 0,
                 message: $"{test.ClassName}.{test.MethodName} runs in no configuration of the test matrix. Its conditions allow only " +
-                    $"{string.Join(", ", allowed.Select(configuration => configuration.Name))}, which change " +
-                    $"{string.Join(" and ", dimensions.GetNames(needed))}. Declare that the test depends on them with " +
+                    $"{string.Join(", ", allowed.Select(configuration => configuration.Name))}. To run it in {suggested.Name}, declare that it depends on " +
+                    $"{string.Join(" and ", dimensions.GetNames(needed))} with " +
                     $"[DependsOnConfiguration({string.Join(" | ", dimensions.GetNames(needed).Select(name => "ConfigurationDimensions." + name))})].");
         }
+    }
+
+    // A test that runs WebAssembly only in a Blazor Web App doesn't run there by default, because WebAssembly runs in the
+    // standalone app by default. Without this check, such a test would silently lose its WebAssembly coverage.
+    private void ReportTestsThatRunWebAssemblyNowhere(List<TestCase> tests, List<MatrixConfiguration> configurations, MatrixDimensions dimensions)
+    {
+        foreach (var test in tests)
+        {
+            var allowed = configurations.Where(configuration => configuration.PageRendererName == "WebAssembly" && Conditions.AreMet(test, configuration)).ToList();
+            if (allowed.Count == 0 ||
+                allowed.Any(configuration => configuration.Selects(test)) ||
+                !configurations.Any(configuration => configuration.Selects(test) && Conditions.AreMet(test, configuration)))
+            {
+                // No WebAssembly configuration allows the test, one runs it, or E2EMATRIX001 reports that it runs nowhere.
+                continue;
+            }
+
+            var (suggested, needed) = GetFewestMissingDimensions(test, allowed);
+            Log.LogError(
+                subcategory: null,
+                errorCode: "E2EMATRIX003",
+                helpKeyword: null,
+                file: null,
+                lineNumber: 0,
+                columnNumber: 0,
+                endLineNumber: 0,
+                endColumnNumber: 0,
+                message: $"{test.ClassName}.{test.MethodName} runs in no WebAssembly configuration of the test matrix. Its conditions allow " +
+                    $"WebAssembly only in {string.Join(", ", allowed.Select(configuration => configuration.Name))}. To run it in {suggested.Name}, " +
+                    $"declare that it depends on {string.Join(" and ", dimensions.GetNames(needed))} with " +
+                    $"[DependsOnConfiguration({string.Join(" | ", dimensions.GetNames(needed).Select(name => "ConfigurationDimensions." + name))})], " +
+                    "or give it conditions that rule out WebAssembly if it doesn't need WebAssembly.");
+        }
+    }
+
+    // The configuration that runs the test with the fewest more dimensions declared, and those dimensions.
+    private static (MatrixConfiguration Configuration, int Missing) GetFewestMissingDimensions(TestCase test, List<MatrixConfiguration> configurations)
+        => configurations
+            .Select(configuration => (configuration, configuration.GetMissingDimensions(test)))
+            .OrderBy(candidate => CountBits(candidate.Item2))
+            .First();
+
+    private static int CountBits(int value)
+    {
+        var count = 0;
+        for (; value != 0; value &= value - 1)
+        {
+            count++;
+        }
+
+        return count;
     }
 
     // A dimension that a class declares must run some of its tests in a configuration that changes the dimension.
@@ -259,7 +314,12 @@ internal sealed class MatrixDimensions(Dictionary<string, long> values, string c
 
     public int AutoRenderMode { get; } = (int)values["AutoRenderMode"];
 
-    public IEnumerable<(string Name, int Value)> All => [("Interactivity", Interactivity), ("Prerendering", Prerendering), ("AutoRenderMode", AutoRenderMode)];
+    public int WebAssemblyHosting { get; } = (int)values["WebAssemblyHosting"];
+
+    // The options of the Blazor Web App. A test that depends on one runs WebAssembly in the Blazor Web App.
+    public int WebAppOptions => Interactivity | Prerendering | AutoRenderMode;
+
+    public IEnumerable<(string Name, int Value)> All => [("Interactivity", Interactivity), ("Prerendering", Prerendering), ("AutoRenderMode", AutoRenderMode), ("WebAssemblyHosting", WebAssemblyHosting)];
 
     public IEnumerable<string> GetNames(int dimensions)
     {
@@ -279,6 +339,9 @@ internal sealed class MatrixDimensions(Dictionary<string, long> values, string c
 internal sealed class MatrixConfiguration
 {
     private readonly bool _runsAllTests;
+
+    // When set, the configuration runs the tests that depend on any of these dimensions, rather than on all of Dimensions.
+    private readonly int _selectsAnyOf;
 
     public MatrixConfiguration(CatalogEntry entry, MatrixDimensions dimensions, Dictionary<string, string> variables, bool runsAllTests)
     {
@@ -323,7 +386,20 @@ internal sealed class MatrixConfiguration
             Dimensions |= dimensions.AutoRenderMode;
         }
 
-        Filter = _runsAllTests ? "" : string.Join("&", dimensions.GetNames(Dimensions).Select(name => "TestCategory=" + dimensions.GetCategory(name)));
+        // The Blazor Web App's WebAssembly configuration with the default options. WebAssembly runs in the standalone app
+        // by default, so this configuration runs the tests that depend on WebAssemblyHosting, and the tests that depend
+        // on another option of the Blazor Web App, which run WebAssembly in the Blazor Web App anyway.
+        if (IsWebApp && RenderMode == "WebAssembly" && Dimensions == 0)
+        {
+            Dimensions = dimensions.WebAssemblyHosting;
+            _selectsAnyOf = dimensions.WebAssemblyHosting | dimensions.WebAppOptions;
+        }
+
+        Filter = _runsAllTests
+            ? ""
+            : _selectsAnyOf != 0
+                ? string.Join("|", dimensions.GetNames(_selectsAnyOf).Select(name => "TestCategory=" + dimensions.GetCategory(name)))
+                : string.Join("&", dimensions.GetNames(Dimensions).Select(name => "TestCategory=" + dimensions.GetCategory(name)));
 
         AddVariable(variables["HostingModelVariable"], entry.HostingModel);
         AddVariable(variables["RenderModeVariable"], entry.RenderMode);
@@ -375,8 +451,16 @@ internal sealed class MatrixConfiguration
     public bool RunsMixedRenderModeTests => IsWebApp && RenderMode == "Auto" && Interactivity == "Global" && Prerender && AutoVisit == "FirstVisit";
 
     // Whether the configuration runs the test: every test when the matrix runs all configurations, otherwise the tests that
-    // depend on every dimension that the configuration changes.
-    public bool Selects(TestCase test) => _runsAllTests || (Dimensions & ~test.Dimensions) == 0;
+    // depend on every dimension that the configuration changes (or on any of _selectsAnyOf).
+    public bool Selects(TestCase test) => GetMissingDimensions(test) == 0;
+
+    // The dimensions that the test must declare for the configuration to run it.
+    public int GetMissingDimensions(TestCase test)
+        => _runsAllTests
+            ? 0
+            : _selectsAnyOf != 0
+                ? ((test.Dimensions & _selectsAnyOf) != 0 ? 0 : Dimensions)
+                : Dimensions & ~test.Dimensions;
 
     public ITaskItem ToTaskItem()
     {

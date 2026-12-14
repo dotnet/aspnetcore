@@ -72,6 +72,7 @@ public partial class SupplyParameterFromSessionAttributeTest : ScenarioTest
 [TestClass]
 [RequiresInteractivity]
 [RequiresServerSideRendering]
+[DependsOnConfiguration(ConfigurationDimensions.WebAssemblyHosting)]
 public partial class SupplyParameterFromInteractiveTest : ScenarioTest
 {
     // With WebAssembly, nothing supplies the parameter, so it keeps its initial value, "(empty)". With Server, the

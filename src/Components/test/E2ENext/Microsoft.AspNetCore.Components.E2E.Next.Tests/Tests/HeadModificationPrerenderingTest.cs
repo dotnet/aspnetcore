@@ -12,6 +12,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 [TestClass]
 [RequiresServerSideRendering]
 [RequiresGlobalInteractivity]
+[DependsOnConfiguration(ConfigurationDimensions.WebAssemblyHosting)]
 public partial class HeadModificationPrerenderingTest : ScenarioTest
 {
     private const string SvgTitle = "This element is used to test that PageTitle prerendering doesn't interfere with non-head title elements.";

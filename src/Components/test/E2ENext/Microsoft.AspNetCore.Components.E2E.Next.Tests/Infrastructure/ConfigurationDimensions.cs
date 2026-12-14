@@ -4,9 +4,10 @@
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 
 /// <summary>
-/// The options of a <see cref="TestConfiguration"/> beyond its hosting model and renderer. A test runs in one
-/// configuration per hosting model and renderer, with the default value of each of these options, unless it declares
-/// that it depends on an option with <see cref="DependsOnConfigurationAttribute"/>.
+/// The options of a <see cref="TestConfiguration"/> beyond its renderer. A test runs in one configuration per hosting
+/// model and renderer, with the default value of each of these options, unless it declares that it depends on an option
+/// with <see cref="DependsOnConfigurationAttribute"/>. WebAssembly is the exception: by default, a test runs it in the
+/// standalone app when its conditions allow that, and in a Blazor Web App otherwise (<see cref="WebAssemblyHosting"/>).
 /// </summary>
 [Flags]
 public enum ConfigurationDimensions
@@ -25,5 +26,12 @@ public enum ConfigurationDimensions
     /// </summary>
     AutoRenderMode = 4,
 
-    All = Interactivity | Prerendering | AutoRenderMode,
+    /// <summary>
+    /// WebAssembly in a Blazor Web App as well as in the standalone app (<c>E2E_HOSTING_MODEL</c>). By default, a test
+    /// that can run in the standalone app runs WebAssembly only there. A test that depends on another dimension runs in
+    /// the Blazor Web App anyway, because the other dimensions are options of the Blazor Web App.
+    /// </summary>
+    WebAssemblyHosting = 8,
+
+    All = Interactivity | Prerendering | AutoRenderMode | WebAssemblyHosting,
 }

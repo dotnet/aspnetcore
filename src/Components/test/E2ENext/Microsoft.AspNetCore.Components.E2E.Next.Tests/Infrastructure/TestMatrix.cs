@@ -10,6 +10,10 @@ using Microsoft.AspNetCore.Components.Testing;
 // Server-Global-NoPrerender runs every test: Server tests are cheap, and it keeps the Selenium suite's coverage of
 // Server without prerendering, which the default configurations don't have. (WebAssembly without prerendering is
 // covered by StandaloneWebAssembly.)
+//
+// WebAssembly runs in StandaloneWebAssembly by default. WebAssembly-Global-Prerender runs only the tests that depend on
+// a dimension (ConfigurationDimensions.WebAssemblyHosting or an option of the Blazor Web App): WebAssembly tests are
+// expensive, and running every renderer-level test in it found no failure that the other configurations didn't find.
 
 [assembly: E2EConfiguration("Static", RenderMode = TestRenderMode.Static)]
 

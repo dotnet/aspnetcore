@@ -14,6 +14,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 [RequiresInteractivity]
 [RequiresServerSideRendering]
 [ExcludesPerPageInteractivity]
+[DependsOnConfiguration(ConfigurationDimensions.WebAssemblyHosting)]
 public partial class UnifiedRoutingTests : ScenarioTest
 {
     [TestMethod]

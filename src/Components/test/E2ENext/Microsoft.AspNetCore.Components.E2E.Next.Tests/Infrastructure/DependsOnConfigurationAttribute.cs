@@ -8,7 +8,8 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 /// <summary>
 /// Declares the configuration options, beyond the hosting model and the renderer, that a test's behavior depends on, so
 /// that the test also runs in the configurations that change them. Without it, a test runs in one configuration per
-/// hosting model and renderer, with global interactivity and prerendering, and not with the Auto render mode.
+/// hosting model and renderer, with global interactivity and prerendering, and not with the Auto render mode, and runs
+/// WebAssembly in the standalone app when it can (see <see cref="ConfigurationDimensions.WebAssemblyHosting"/>).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -39,7 +40,7 @@ public sealed class DependsOnConfigurationAttribute : TestCategoryBaseAttribute
     public static IList<string> GetCategories(ConfigurationDimensions dimensions)
     {
         var categories = new List<string>();
-        foreach (var dimension in new[] { ConfigurationDimensions.Interactivity, ConfigurationDimensions.Prerendering, ConfigurationDimensions.AutoRenderMode })
+        foreach (var dimension in new[] { ConfigurationDimensions.Interactivity, ConfigurationDimensions.Prerendering, ConfigurationDimensions.AutoRenderMode, ConfigurationDimensions.WebAssemblyHosting })
         {
             if (dimensions.HasFlag(dimension))
             {

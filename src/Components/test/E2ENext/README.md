@@ -65,13 +65,14 @@ Tests declare what they need instead of listing configurations:
 
 ## Test matrix
 
-CI doesn't run every test in every configuration. By default, a test runs once per renderer and hosting model: in `Static`, `Server-Global-Prerender`, `WebAssembly-Global-Prerender`, `StandaloneWebAssembly`, and `WebView`. `Server-Global-NoPrerender` also runs every test (`[E2EConfiguration(RunsAllTests = true)]`): Server tests are cheap, and it keeps the coverage of Server without prerendering that the Selenium suite had, as `StandaloneWebAssembly` does for WebAssembly. The other configurations change dimensions of the Blazor Web App from these defaults, and each runs only the tests that depend on every dimension that it changes:
+CI doesn't run every test in every configuration. By default, a test runs once per renderer and hosting model: in `Static`, `Server-Global-Prerender`, `StandaloneWebAssembly`, and `WebView`. WebAssembly is the exception: a test runs it in `StandaloneWebAssembly` when its conditions allow that, and `WebAssembly-Global-Prerender` runs only the tests that declare a dimension, because WebAssembly tests are expensive. `Server-Global-NoPrerender` also runs every test (`[E2EConfiguration(RunsAllTests = true)]`): Server tests are cheap, and it keeps the coverage of Server without prerendering that the Selenium suite had, as `StandaloneWebAssembly` does for WebAssembly. The other configurations change dimensions of the Blazor Web App from these defaults, and each runs only the tests that depend on every dimension that it changes:
 
 | Dimension | Changed by |
 |---|---|
 | `Interactivity` | `E2E_INTERACTIVITY=PerPage` |
 | `Prerendering` | `E2E_PRERENDER=false` |
 | `AutoRenderMode` | `E2E_RENDER_MODE=Auto` |
+| `WebAssemblyHosting` | `E2E_RENDER_MODE=WebAssembly` in the Blazor Web App (`WebAssembly-Global-Prerender`), which also runs the tests that declare another dimension |
 
 A test declares the dimensions that its behavior depends on with `[DependsOnConfiguration]`, on the class or the method. For example, `WebAssembly-PerPage-NoPrerender` runs `PrerenderingTest`, which has:
 
@@ -81,7 +82,9 @@ A test declares the dimensions that its behavior depends on with `[DependsOnConf
 
 Declare a dimension when the test checks something that differs with it, such as how a page becomes interactive, the HTML that prerendering produces, or which renderer `Auto` chooses. Dimensions widen where a test runs, and its conditions (`[Requires...]`) still narrow it. So a test with `[RequiresMixedRenderModes]` needs `[DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]` on the same class or method, because it runs only in `Auto-FirstVisit-Global-Prerender`. The build fails with `E2EMATRIX001` for a test that runs in no configuration.
 
-`[DependsOnConfiguration]` is a test category for each dimension, such as `DependsOnConfiguration.Prerendering`, so a configuration selects its tests with a test filter: `TestCategory=DependsOnConfiguration.Interactivity&TestCategory=DependsOnConfiguration.Prerendering`.
+Declare `WebAssemblyHosting` when the test depends on WebAssembly running in a Blazor Web App, or when its conditions rule out the standalone app, as with `[RequiresServerSideRendering]`. The build fails with `E2EMATRIX003` for a test that its conditions allow on WebAssembly but that runs WebAssembly in no configuration.
+
+`[DependsOnConfiguration]` is a test category for each dimension, such as `DependsOnConfiguration.Prerendering`, so a configuration selects its tests with a test filter: `TestCategory=DependsOnConfiguration.Interactivity&TestCategory=DependsOnConfiguration.Prerendering`. `WebAssembly-Global-Prerender` selects the tests with any of the categories.
 
 `Infrastructure/TestMatrix.cs` declares the configurations with `[assembly: E2EConfiguration]`. After the build, `GenerateE2EMatrix` (`testassets/BlazorE2E.Matrix.Tasks`, `eng/E2EMatrix.targets`) reads them, and the tests' categories and conditions, from the test assembly, and writes `e2e-matrix` in the test output: each configuration's environment variables (`<name>.env`) and test filter (`<name>.filter`), the configurations of each CI shard (`shard-<n>.txt`), and `matrix.json`. It logs the estimated tests and minutes of each configuration, and drops a configuration that no test depends on.
 

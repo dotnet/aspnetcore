@@ -14,6 +14,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 [TestClass]
 [RequiresWebApp]
 [RequiresWebAssembly]
+[DependsOnConfiguration(ConfigurationDimensions.WebAssemblyHosting)]
 [AppConfiguration(BrowserOptionsScenarios.WebAssemblyOutOfProcessRendererKey, "true")]
 public partial class WebAssemblyOutOfProcessRendererTest : ScenarioTest
 {
