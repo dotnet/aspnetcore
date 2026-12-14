@@ -79,6 +79,24 @@ public class StatePersistenceTest : ServerTestBase<BasicTestAppServerSiteFixture
         AssertWebAssemblyDestinationIsInteractive();
     }
 
+    [Fact]
+    public void CanRestoreWebAssemblyStartupStateAfterNavigatingWithoutPersistedState()
+    {
+        Navigate("subdir/persistent-state/wasm-startup?withoutState=true");
+        Browser.Click(By.Id("wasm-startup-confirm"));
+        Browser.Exists(By.Id("wasm-startup-release"));
+        Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("render-mode-wasm-startup-outgoing")).Text);
+
+        Browser.Click(By.Id("wasm-startup-navigate"));
+        Browser.Exists(By.Id("wasm-startup-destination"));
+        Browser.True(() => Browser.GetBrowserLogs(LogLevel.Info)
+            .Any(entry => entry.Message.Contains("WebAssembly startup outgoing root disposed", StringComparison.Ordinal)));
+        Browser.Click(By.Id("wasm-startup-release"));
+
+        Browser.Equal("No initial state", () => Browser.FindElement(By.Id("wasm-startup-destination-state")).Text);
+        Browser.Equal("Restored initial state", () => Browser.FindElement(By.Id("wasm-startup-initial-state")).Text);
+    }
+
     private void AssertWebAssemblyDestinationIsInteractive()
     {
         Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("render-mode-wasm-startup-browser-only")).Text);

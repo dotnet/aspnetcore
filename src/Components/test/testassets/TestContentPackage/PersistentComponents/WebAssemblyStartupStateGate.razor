@@ -1,15 +1,22 @@
 @implements IDisposable
 @inject PersistentComponentState State
 
-@if (OperatingSystem.IsBrowser())
+@if (ReadInitialStateImmediately)
 {
-    <button id="wasm-startup-confirm" @onclick="() => _confirmed = true">Confirm WebAssembly is interactive</button>
-    @if (_confirmed)
-    {
-        <button id="wasm-startup-release" @onclick="() => _release.SetResult()">Finish initial rendering</button>
-    }
+    <p id="wasm-startup-destination-state">@(_initialState ?? "No initial state")</p>
 }
-<p id="wasm-startup-initial-state">@_initialState</p>
+else
+{
+    @if (OperatingSystem.IsBrowser())
+    {
+        <button id="wasm-startup-confirm" @onclick="() => _confirmed = true">Confirm WebAssembly is interactive</button>
+        @if (_confirmed)
+        {
+            <button id="wasm-startup-release" @onclick="() => _release.SetResult()">Finish initial rendering</button>
+        }
+    }
+    <p id="wasm-startup-initial-state">@_initialState</p>
+}
 
 @code {
     private const string StateKey = "wasm-startup-initial-state";
@@ -17,6 +24,8 @@
     private PersistingComponentStateSubscription _subscription;
     private bool _confirmed;
     private string _initialState;
+
+    [Parameter] public bool ReadInitialStateImmediately { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
@@ -30,14 +39,17 @@
             return;
         }
 
-        await _release.Task;
+        if (!ReadInitialStateImmediately)
+        {
+            await _release.Task;
+        }
         State.TryTakeFromJson(StateKey, out _initialState);
     }
 
     public void Dispose()
     {
         _subscription.Dispose();
-        if (OperatingSystem.IsBrowser() && !_release.Task.IsCompleted)
+        if (OperatingSystem.IsBrowser() && !ReadInitialStateImmediately && !_release.Task.IsCompleted)
         {
             Console.WriteLine("WebAssembly startup gate disposed while initialization was pending");
         }

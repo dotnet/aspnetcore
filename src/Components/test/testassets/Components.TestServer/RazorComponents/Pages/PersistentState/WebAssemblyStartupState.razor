@@ -1,21 +1,30 @@
 @page "/persistent-state/wasm-startup"
 
-@if (!Destination || !RemoveGate)
-{
-    <TestContentPackage.PersistentComponents.WebAssemblyStartupStateGate @rendermode="RenderMode.InteractiveWebAssembly" />
-}
+<div>
+    @if (!Destination || !RemoveGate)
+    {
+        <TestContentPackage.PersistentComponents.WebAssemblyStartupStateGate @rendermode="RenderMode.InteractiveWebAssembly" />
+    }
 
-@if (Destination)
-{
-    <h1 id="wasm-startup-destination">Destination</h1>
-    <TestContentPackage.PersistentComponents.WebAssemblyStartupStateCounter @rendermode="RenderMode.InteractiveWebAssembly" />
-    <TestContentPackage.Counter @rendermode="@(new InteractiveWebAssemblyRenderMode(prerender: false))" IncrementAmount="1" IdSuffix="wasm-startup-browser-only" />
-}
-else
-{
-    <TestContentPackage.Counter @rendermode="@(new InteractiveWebAssemblyRenderMode(prerender: false))" IncrementAmount="1" IdSuffix="wasm-startup-outgoing" DisposeBrowserConsoleMessage="WebAssembly startup outgoing root disposed" />
-    <a id="wasm-startup-navigate" href="@($"persistent-state/wasm-startup?destination=true&removeGate={RemoveGate}")">Go to destination</a>
-}
+    @if (Destination)
+    {
+        <h1 id="wasm-startup-destination">Destination</h1>
+        @if (WithoutState)
+        {
+            <TestContentPackage.PersistentComponents.WebAssemblyStartupStateGate @rendermode="@(new InteractiveWebAssemblyRenderMode(prerender: false))" ReadInitialStateImmediately="true" />
+        }
+        else
+        {
+            <TestContentPackage.PersistentComponents.WebAssemblyStartupStateCounter @rendermode="RenderMode.InteractiveWebAssembly" />
+            <TestContentPackage.Counter @rendermode="@(new InteractiveWebAssemblyRenderMode(prerender: false))" IncrementAmount="1" IdSuffix="wasm-startup-browser-only" />
+        }
+    }
+    else
+    {
+        <TestContentPackage.Counter @rendermode="@(new InteractiveWebAssemblyRenderMode(prerender: false))" IncrementAmount="1" IdSuffix="wasm-startup-outgoing" DisposeBrowserConsoleMessage="WebAssembly startup outgoing root disposed" />
+        <a id="wasm-startup-navigate" href="@(WithoutState ? "persistent-state/wasm-startup-without-state?destination=true&withoutState=true" : $"persistent-state/wasm-startup?destination=true&removeGate={RemoveGate}")">Go to destination</a>
+    }
+</div>
 
 @code {
     [SupplyParameterFromQuery]
@@ -23,4 +32,7 @@ else
 
     [SupplyParameterFromQuery]
     public bool RemoveGate { get; set; }
+
+    [SupplyParameterFromQuery]
+    public bool WithoutState { get; set; }
 }

@@ -68,7 +68,7 @@ internal sealed partial class WebAssemblyRenderer : WebRenderer
         TaskCompletionSource? taskCompletionSource = null;
         var stateUpdateTask = Task.CompletedTask;
         var store = !string.IsNullOrEmpty(appState) ? new PrerenderComponentApplicationStore(appState) : null;
-        if (store is not null || _pendingStateUpdates is not null)
+        if (store is not null || _pendingStateUpdates is not null || _initialStateStore.ExistingState.Count > 0)
         {
             taskCompletionSource = new TaskCompletionSource();
             stateUpdateTask = store is not null
