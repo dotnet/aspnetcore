@@ -18,6 +18,7 @@ export function beforeWebStart(options) {
 export function afterWebStarted(blazor) {
   markInitializerCallback('initializer-end', 'After started');
   listenForPreserveContentUpdates(blazor);
+  listenForCircuitActivity(blazor);
 }
 
 export function beforeStart(options) {
@@ -184,22 +185,38 @@ function exposeLazyLoadingRequest(options) {
 }
 
 // Circuits/AutoPause, on the pages whose URL has the "auto-pause-delay-ms" query parameter: records each call of the
-// circuit's pausing handlers, with the visibility of the page at that time, in window.autoPauseEvents.
+// circuit's pausing handlers, with the visibility of the page at that time, in window.autoPauseEvents, and runs the
+// pausing handlers that a test adds to window.autoPausePausingHandlers. With the circuit's activity changes
+// (listenForCircuitActivity), window.autoPauseLog has both in order.
 function recordCircuitPausing(options) {
   if (!new URLSearchParams(location.search).has('auto-pause-delay-ms')) {
     return;
   }
 
   window.autoPauseEvents = [];
+  window.autoPauseLog = [];
+  window.autoPausePausingHandlers = [];
   options.circuit ??= {};
   options.circuit.circuitHandlers = [
     ...(options.circuit.circuitHandlers ?? []),
     {
       onCircuitPausing: async (signal) => {
         window.autoPauseEvents.push({ visibility: document.visibilityState, aborted: signal.aborted });
+        window.autoPauseLog.push('pausing');
+        await Promise.all(window.autoPausePausingHandlers.map(handler => handler(signal)));
       },
     },
   ];
+}
+
+// AutoPause: records the circuit's activity changes in window.autoPauseLog, as "busy" and "idle". Auto-pause waits until
+// the circuit is idle before it pauses.
+function listenForCircuitActivity(blazor) {
+  if (!new URLSearchParams(location.search).has('auto-pause-delay-ms')) {
+    return;
+  }
+
+  blazor.addEventListener('circuitactivitychanged', event => window.autoPauseLog.push(event.busy ? 'busy' : 'idle'));
 }
 
 // EnhancedNav/PreserveContent, on the pages whose URL has the "preserve-content" query parameter: lets the page count

@@ -7,6 +7,7 @@ using System.Reflection.Metadata;
 using System.Text.Encodings.Web;
 using BlazorE2E.Scenarios;
 using BlazorE2E.Scenarios.Auth;
+using BlazorE2E.Scenarios.AutoPause;
 using BlazorE2E.Scenarios.Circuits;
 using BlazorE2E.Scenarios.Globalization;
 using BlazorE2E.Scenarios.MixedRenderModes;
@@ -16,6 +17,7 @@ using BlazorE2E.Scenarios.StatePersistence;
 using BlazorE2E.Scenarios.Streaming;
 using BlazorE2E.Shared;
 using BlazorE2E.WebApp;
+using BlazorE2E.WebApp.AutoPause;
 using BlazorE2E.WebApp.Circuits;
 using BlazorE2E.WebApp.Components;
 using Microsoft.AspNetCore.Authentication;
@@ -65,6 +67,9 @@ builder.Services.AddSession(options =>
 // Tests replace it to control the streaming scenarios.
 builder.Services.AddScoped<IStreamingControl, StreamingControl>();
 builder.Services.AddScoped<IStatePersistenceStreamingControl, StatePersistenceStreamingControl>();
+
+// Tests replace it to keep the auto-pause scenarios' work in flight.
+builder.Services.AddScoped<IAutoPauseWorkControl, AutoPauseWorkControl>();
 
 // The auth scenarios. Tests sign in with the test infrastructure (Context.SignInAsync), which takes over authentication
 // from the app's scheme for signed-in browser contexts; the authentication state scenarios use the app's own fake sign-in.
@@ -171,6 +176,9 @@ app.MapGet("external-navigation-target", () => Results.Content(
 
 // A file download, which the browser handles without leaving the page.
 app.MapGet("download", () => Results.File("The quick brown fox jumped over the lazy dog."u8.ToArray(), "text/plain", "test.txt"));
+
+// AutoPauseDeferralTests: a download, an upload, and the waits of JavaScript outside the circuit.
+app.MapAutoPauseWorkEndpoints();
 
 // HotReloadTest: applies a Hot Reload update the way the runtime's Hot Reload agent does, which calls UpdateApplication on
 // the types that an assembly names with [MetadataUpdateHandler]. The Components handler renders the components again.
