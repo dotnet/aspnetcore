@@ -290,6 +290,63 @@ public class ClientValidationTest : ClientValidationTestBase
         }
     }
 
+    [Fact]
+    public async Task NonStreamingForm_StreamingChild_ValidatesLateInput()
+    {
+        var runId = Guid.NewGuid().ToString("N");
+        using var client = new HttpClient();
+        try
+        {
+            InitializeBrowser(BrowserFixture.StreamingContext);
+            Navigate($"subdir/forms/client-validation/non-streaming-form-validation/{runId}");
+            Browser.Equal(runId, () => Browser.Exists(By.Id("lifecycle-run")).Text);
+            Browser.Exists(By.Id("blazor-started"));
+            Browser.Equal("0", () => Browser.Exists(By.Id("child-stage")).Text);
+            InstallLifecycleSubmitProbe();
+
+            await ReleaseValidationStageAsync(client, runId, 1);
+            Browser.Equal("1", () => Browser.Exists(By.Id("child-stage")).Text);
+            var name = Browser.Exists(By.Id("late")).GetAttribute("name");
+            Browser.Exists(By.Id("submit-lifecycle")).Click();
+            Browser.Equal("valid:false;errors:1", () => LifecycleProbeValue("result"));
+            Browser.Equal("Late name is required.", () => FieldMessage(name));
+            Assert.Equal("0", LifecycleProbeValue("submits"));
+        }
+        finally
+        {
+            await ReleaseValidationStagesAsync(client, runId);
+        }
+    }
+
+    [Fact]
+    public async Task StreamingLastCarrierRemoval_RestoresNativeValidation_AndPreservesExplicitOptOut()
+    {
+        using var client = new HttpClient();
+        foreach (var explicitOptOut in new[] { false, true })
+        {
+            var runId = Guid.NewGuid().ToString("N");
+            try
+            {
+                NavigateToLifecycleValidationPage(
+                    explicitOptOut ? "native-removal-opt-out" : "native-removal", runId, expectTrackedForm: true);
+                Browser.Exists(By.Id("late"));
+                await ReleaseValidationStageAsync(client, runId, 1);
+                Browser.Equal("1", () => Browser.Exists(By.Id("child-stage")).Text);
+                Browser.DoesNotExist(By.Id("late"));
+                Browser.DoesNotExist(By.CssSelector("#lifecycle-form blazor-client-validation-data"));
+                Browser.Equal(explicitOptOut, () => (bool)((IJavaScriptExecutor)Browser).ExecuteScript(
+                    "return document.getElementById('lifecycle-form').noValidate;"));
+                Browser.Exists(By.Id("submit-lifecycle")).Click();
+                Assert.Equal(explicitOptOut ? "1" : "0", LifecycleProbeValue("submits"));
+                Assert.Equal("0", LifecycleProbeValue("validations"));
+            }
+            finally
+            {
+                await ReleaseValidationStagesAsync(client, runId);
+            }
+        }
+    }
+
     private void NavigateToLifecycleValidationPage(string scenario, string runId, bool expectTrackedForm = false)
     {
         // Keep the normal browser context for the existing tests. These responses deliberately

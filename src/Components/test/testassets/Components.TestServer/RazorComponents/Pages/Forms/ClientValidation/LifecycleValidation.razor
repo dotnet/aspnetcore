@@ -8,7 +8,12 @@
 <p id="lifecycle-run">@RunId</p>
 <p id="parent-stage">@_stage</p>
 
-<EditForm id="lifecycle-form" Model="_model" FormName="lifecycle-validation" method="post">
+<EditForm id="lifecycle-form" Model="_model" FormName="lifecycle-validation" method="post"
+          novalidate="@(Scenario == "native-removal-opt-out" ? "" : null)">
+    @if (Scenario is "native-removal" or "native-removal-opt-out")
+    {
+        <input id="native-required" name="NativeRequired" required />
+    }
     @if (Scenario == "opt-out")
     {
         <DataAnnotationsValidator @key="@(_stage > 0)" DisableClientValidation="@(_stage > 0)" />
@@ -31,7 +36,7 @@
         }
         <ValidationMessage For="() => _model.RequiredName" />
     }
-    else if (Scenario is "removal" or "server-summary-removal" or "reused-summary-removal")
+    else if (Scenario is "removal" or "server-summary-removal" or "reused-summary-removal" or "native-removal" or "native-removal-opt-out")
     {
         <DataAnnotationsValidator />
         <LifecycleValidationLateInput RunId="@RunId" Model="_model" Remove="true"
@@ -59,18 +64,14 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (Scenario is not ("opt-out" or "replacement" or "streaming" or "deep-streaming" or "removal" or "server-summary-removal" or "reused-summary-removal"))
+        if (Scenario is not ("opt-out" or "replacement" or "streaming" or "deep-streaming" or "removal" or "server-summary-removal" or "reused-summary-removal" or "native-removal" or "native-removal-opt-out"))
         {
             throw new InvalidOperationException("Unknown lifecycle scenario.");
         }
 
-        Gates[RunId] =
-        [
-            new(TaskCreationOptions.RunContinuationsAsynchronously),
-            new(TaskCreationOptions.RunContinuationsAsynchronously),
-        ];
+        InitializeGates(RunId);
 
-        if (Scenario is "streaming" or "deep-streaming" or "removal" or "server-summary-removal" or "reused-summary-removal")
+        if (Scenario is "streaming" or "deep-streaming" or "removal" or "server-summary-removal" or "reused-summary-removal" or "native-removal" or "native-removal-opt-out")
         {
             // Only the child has pending initialization; adding its input must not rerender us.
             return;
@@ -85,6 +86,15 @@
     }
 
     internal static Task WaitForStageAsync(string runId, int stage) => Gates[runId][stage - 1].Task;
+
+    internal static void InitializeGates(string runId)
+    {
+        Gates[runId] =
+        [
+            new(TaskCreationOptions.RunContinuationsAsynchronously),
+            new(TaskCreationOptions.RunContinuationsAsynchronously),
+        ];
+    }
 
     internal static string Release(string runId, int stage)
     {

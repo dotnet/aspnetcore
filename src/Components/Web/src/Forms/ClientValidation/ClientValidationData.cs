@@ -101,6 +101,7 @@ internal sealed class ClientValidationData : IComponent, IDisposable
         _registry?.OnFieldRegistered -= _onFieldRegistered;
     }
 
+    [StreamRendering]
     private sealed class DeferredRulesRenderer : IComponent
     {
         private RenderHandle _handle;

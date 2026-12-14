@@ -13,6 +13,7 @@ const ClientValidationElementName = 'blazor-client-validation-data';
 // lives in an attribute (not text content) so the carrier element renders nothing - no CSS or
 // hidden attribute is needed to keep it out of the visible page.
 const ClientValidationRulesAttributeName = 'data-rules';
+const OwnedNovalidateAttributeName = 'data-blazor-validation-novalidate';
 
 interface ClientValidationFormDescriptor {
   fields: ClientValidationFieldDescriptor[];
@@ -76,6 +77,8 @@ function defineBlazorClientValidationDataElement(
     return;
   }
 
+  const formCarriers = new WeakMap<HTMLFormElement, Set<HTMLElement>>();
+
   class BlazorClientValidationDataElement extends HTMLElement {
     static formAssociated = true;
 
@@ -84,6 +87,8 @@ function defineBlazorClientValidationDataElement(
     private internals: ElementInternals;
 
     private registeredInputs: Map<ValidatableElement, string> = new Map();
+
+    private associatedForm: HTMLFormElement | null = null;
 
     constructor() {
       super();
@@ -111,8 +116,44 @@ function defineBlazorClientValidationDataElement(
     // is not pre-empted.
     ensureNovalidate(): void {
       const form = this.internals.form;
-      if (form && !form.hasAttribute('novalidate')) {
+      if (!form) {
+        return;
+      }
+
+      if (this.associatedForm !== form) {
+        this.releaseNovalidate();
+        this.associatedForm = form;
+        let carriers = formCarriers.get(form);
+        if (!carriers) {
+          carriers = new Set();
+          formCarriers.set(form, carriers);
+        }
+
+        carriers.add(this);
+      }
+
+      if (!form.hasAttribute('novalidate')) {
         form.setAttribute('novalidate', '');
+        // A server DOM merge removes this marker if novalidate becomes server-owned.
+        form.setAttribute(OwnedNovalidateAttributeName, '');
+      }
+    }
+
+    private releaseNovalidate(): void {
+      const form = this.associatedForm;
+      if (!form) {
+        return;
+      }
+
+      this.associatedForm = null;
+      const carriers = formCarriers.get(form);
+      carriers?.delete(this);
+      if (carriers?.size === 0) {
+        formCarriers.delete(form);
+        if (form.hasAttribute(OwnedNovalidateAttributeName)) {
+          form.removeAttribute('novalidate');
+          form.removeAttribute(OwnedNovalidateAttributeName);
+        }
       }
     }
 
@@ -150,6 +191,8 @@ function defineBlazorClientValidationDataElement(
       for (const form of forms) {
         engine.updateValidationSummary(form);
       }
+
+      this.releaseNovalidate();
     }
 
     /**
