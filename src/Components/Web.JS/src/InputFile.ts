@@ -74,6 +74,7 @@ function init(callbackWrapper: DotNetObject, elem: InputElement): void {
 function notifyChange(callbackWrapper: DotNetObject, elem: InputElement, files: unknown[]): Promise<void> {
   const pending = pendingChanges.get(elem);
   if (pending) {
+    // Older selections no longer have valid file references, so retain only the latest change.
     pending.files = files;
     return Promise.resolve();
   }
