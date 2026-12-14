@@ -111,7 +111,7 @@ function insertStreamingContentIntoDocument(componentIdAsString: string, docFrag
   const markers = findStreamingMarkers(componentIdAsString);
   if (markers) {
     const { startMarker, endMarker } = markers;
-    synchronizeDomContent({ startExclusive: startMarker, endExclusive: endMarker }, docFrag, preserveDomForHotReload || !getSsrOptions()?.disableDomPreservation);
+    synchronizeDomContent({ startExclusive: startMarker, endExclusive: endMarker }, docFrag, preserveDomForHotReload || !getSsrOptions()?.disableDomPreservation, preserveDomForHotReload);
 
     navigationEnhancementCallbacks.documentUpdated();
   }

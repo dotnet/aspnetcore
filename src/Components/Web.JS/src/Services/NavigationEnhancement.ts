@@ -340,7 +340,7 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
           synchronizeDomContent(document.documentElement, parsedHtml.documentElement, /* preserveExisting */ false);
           replaceDocumentLevelComments(parsedHtml);
         } else {
-          synchronizeDomContent(document, parsedHtml);
+          synchronizeDomContent(document, parsedHtml, /* preserveExisting */ true, preserveDomForHotReload);
         }
         navigationEnhancementCallbacks.documentUpdated();
       } else if (responseContentType?.startsWith('text/') && initialContent) {
