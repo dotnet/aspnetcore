@@ -90,11 +90,6 @@ internal sealed partial class CacheViewService : IDisposable
         }
 
         var key = CacheViewKeyResolver.ComputeKey(cacheView, httpContext);
-        var state = new CacheViewRenderState(key, GetVaryBy(cacheView))
-        {
-            Content = cacheView.ChildContent,
-        };
-
         var resolutions = GetInFlightResolutions(httpContext);
         if (resolutions.TryGetValue(key, out var existing))
         {
@@ -106,12 +101,18 @@ internal sealed partial class CacheViewService : IDisposable
                     $"Set a unique {nameof(CacheView.CacheKey)} on each CacheView so every CacheView on the page has a distinct cache key.");
             }
 
-            await ApplyDuplicateResolutionAsync(state, key, existing.Task);
-            return state;
+            existing.State.Content = cacheView.ChildContent;
+            existing.State.VaryBy = GetVaryBy(cacheView);
+            await ApplyDuplicateResolutionAsync(existing.State, key, existing.Task);
+            return existing.State;
         }
 
+        var state = new CacheViewRenderState(key, GetVaryBy(cacheView))
+        {
+            Content = cacheView.ChildContent,
+        };
         var resolution = new TaskCompletionSource<SerializedRenderFragment?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        resolutions[key] = (cacheView, resolution.Task);
+        resolutions[key] = (cacheView, state, resolution.Task);
 
         await ResolveOrBeginCreateAsync(cacheView, state, resolution, httpContext.RequestAborted);
         return state;
@@ -313,7 +314,7 @@ internal sealed partial class CacheViewService : IDisposable
                 // Checks in the original fragment and components restored as cached markup do not run again.
                 // Live components rerender and rerun their checks, but receive cached parameter values.
                 // Include values that affect the output in the cache key, or run the checks outside the cached subtree.
-                state.Content = DeserializeCachedContent(cachedPayload) ?? cacheView.ChildContent;
+                state.Content = DeserializeCachedContent(cachedPayload) ?? state.Content;
                 resolution.TrySetResult(cachedPayload);
             }
             else
@@ -365,11 +366,11 @@ internal sealed partial class CacheViewService : IDisposable
         }
     }
 
-    private static Dictionary<string, (CacheView Owner, Task<SerializedRenderFragment?> Task)> GetInFlightResolutions(HttpContext httpContext)
+    private static Dictionary<string, (CacheView Owner, CacheViewRenderState State, Task<SerializedRenderFragment?> Task)> GetInFlightResolutions(HttpContext httpContext)
     {
-        if (httpContext.Items[_inFlightResolutionsItemKey] is not Dictionary<string, (CacheView Owner, Task<SerializedRenderFragment?> Task)> resolutions)
+        if (httpContext.Items[_inFlightResolutionsItemKey] is not Dictionary<string, (CacheView Owner, CacheViewRenderState State, Task<SerializedRenderFragment?> Task)> resolutions)
         {
-            resolutions = new Dictionary<string, (CacheView, Task<SerializedRenderFragment?>)>(StringComparer.Ordinal);
+            resolutions = new Dictionary<string, (CacheView, CacheViewRenderState, Task<SerializedRenderFragment?>)>(StringComparer.Ordinal);
             httpContext.Items[_inFlightResolutionsItemKey] = resolutions;
         }
 
