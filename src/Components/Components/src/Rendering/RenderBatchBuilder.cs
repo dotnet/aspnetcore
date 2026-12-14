@@ -19,7 +19,10 @@ internal sealed class RenderBatchBuilder : IDisposable
     // may have been returned to the shared pool.
     private int _parameterViewValidityStamp;
     private Dictionary<int, RouteQueryRender>? _routeQueryRenders;
-    internal Queue<(ComponentState Component, ParameterView Parameters, RouteQueryRender? Route)>? DeferredRouteParameters;
+    private Queue<(ComponentState Component, ParameterView Parameters, RouteQueryRender? Route)>? _deferredRouteParameters;
+    private Dictionary<int, int>? _deferredRouteParameterCounts;
+    private Dictionary<int, int>? _queuedRenderCounts;
+    private Dictionary<(int ComponentId, RouteQueryRender? Route), int>? _queuedRouteRenderCounts;
 
     // Primary result data
     public ArrayBuilder<RenderTreeDiff> UpdatedComponentDiffs { get; } = new ArrayBuilder<RenderTreeDiff>();
@@ -32,7 +35,9 @@ internal sealed class RenderBatchBuilder : IDisposable
     public ArrayBuilder<RenderTreeFrame> ReferenceFramesBuffer { get; } = new ArrayBuilder<RenderTreeFrame>(64);
 
     // State of render pipeline
-    public Queue<RenderQueueEntry> ComponentRenderQueue { get; } = new Queue<RenderQueueEntry>();
+    private readonly Queue<RenderQueueEntry> _componentRenderQueue = new();
+    public int ComponentRenderQueueCount => _componentRenderQueue.Count;
+    internal bool HasDeferredRouteParameters => _deferredRouteParameters is { Count: > 0 };
     public Queue<int> ComponentDisposalQueue { get; } = new Queue<int>();
 
     // Scratch data structure for understanding attribute diffs.
@@ -43,12 +48,47 @@ internal sealed class RenderBatchBuilder : IDisposable
     internal RouteQueryRender? GetRouteQueryRender(int componentId)
         => _routeQueryRenders is not null && _routeQueryRenders.TryGetValue(componentId, out var render) ? render : null;
 
+    internal void EnqueueRender(RenderQueueEntry entry)
+    {
+        _componentRenderQueue.Enqueue(entry);
+        if (_queuedRenderCounts is not null)
+        {
+            IndexQueuedRender(entry);
+        }
+    }
+
+    internal RenderQueueEntry DequeueRender()
+    {
+        var entry = _componentRenderQueue.Dequeue();
+        if (_queuedRenderCounts is not null)
+        {
+            var componentId = entry.ComponentState.ComponentId;
+            DecrementCount(_queuedRenderCounts, componentId);
+            DecrementCount(_queuedRouteRenderCounts!, (componentId, entry.RouteQueryRender));
+        }
+
+        return entry;
+    }
+
+    internal bool TryDequeueDeferredRouteParameters(out (ComponentState Component, ParameterView Parameters, RouteQueryRender? Route) deferred)
+    {
+        if (_deferredRouteParameters is not null && _deferredRouteParameters.TryDequeue(out deferred))
+        {
+            DecrementCount(_deferredRouteParameterCounts!, deferred.Component.ComponentId);
+            return true;
+        }
+
+        deferred = default;
+        return false;
+    }
+
     internal void SupplyRetainedComponentParameters(ComponentState component, ParameterView parameters, RouteQueryRender? route)
     {
         if (MustDeferRouteParameters(component, route))
         {
             // Finish already queued renders before changing the parameters they might read.
-            (DeferredRouteParameters ??= new()).Enqueue((component, parameters.Clone(ParameterViewLifetime.Unbound), route));
+            (_deferredRouteParameters ??= new()).Enqueue((component, parameters.Clone(ParameterViewLifetime.Unbound), route));
+            IncrementCount(_deferredRouteParameterCounts ??= new(), component.ComponentId);
             return;
         }
 
@@ -58,29 +98,53 @@ internal sealed class RenderBatchBuilder : IDisposable
 
     private bool MustDeferRouteParameters(ComponentState component, RouteQueryRender? route)
     {
-        if (DeferredRouteParameters is { Count: > 0 } deferred)
+        var componentId = component.ComponentId;
+        if (_deferredRouteParameterCounts?.ContainsKey(componentId) == true)
         {
-            foreach (var entry in deferred)
+            return true;
+        }
+
+        if (_componentRenderQueue.Count == 0 || (route is null && GetRouteQueryRender(componentId) is null))
+        {
+            return false;
+        }
+
+        // Build the index only if route parameter delivery needs to inspect an existing queue.
+        if (_queuedRenderCounts is null)
+        {
+            _queuedRenderCounts = new();
+            _queuedRouteRenderCounts = new();
+            foreach (var entry in _componentRenderQueue)
             {
-                if (entry.Component == component)
-                {
-                    return true;
-                }
+                IndexQueuedRender(entry);
             }
         }
 
-        if (route is not null || GetRouteQueryRender(component.ComponentId) is not null)
-        {
-            foreach (var entry in ComponentRenderQueue)
-            {
-                if (entry.ComponentState == component && entry.RouteQueryRender != route)
-                {
-                    return true;
-                }
-            }
-        }
+        return _queuedRenderCounts.TryGetValue(componentId, out var count) &&
+            count > _queuedRouteRenderCounts!.GetValueOrDefault((componentId, route));
+    }
 
-        return false;
+    private void IndexQueuedRender(RenderQueueEntry entry)
+    {
+        var componentId = entry.ComponentState.ComponentId;
+        IncrementCount(_queuedRenderCounts!, componentId);
+        IncrementCount(_queuedRouteRenderCounts!, (componentId, entry.RouteQueryRender));
+    }
+
+    private static void IncrementCount<TKey>(Dictionary<TKey, int> counts, TKey key) where TKey : notnull
+        => counts[key] = counts.GetValueOrDefault(key) + 1;
+
+    private static void DecrementCount<TKey>(Dictionary<TKey, int> counts, TKey key) where TKey : notnull
+    {
+        var count = counts[key];
+        if (count == 1)
+        {
+            counts.Remove(key);
+        }
+        else
+        {
+            counts[key] = count - 1;
+        }
     }
 
     internal void ClearRouteQueryRenders() => _routeQueryRenders?.Clear();
@@ -115,10 +179,8 @@ internal sealed class RenderBatchBuilder : IDisposable
     {
         // This method is used to reset the builder back to a default state so it can
         // begin building the next batch. That means clearing all the tracked state, but
-        // *not* clearing ComponentRenderQueue because that may hold information about
-        // the next batch we want to build. We shouldn't ever need to clear
-        // ComponentRenderQueue explicitly, because it gets cleared as an aspect of
-        // processing the render queue.
+        // *not* clearing the render queue because it may already hold work for the
+        // next batch. Its index can be rebuilt if the next batch needs it.
 
         EditsBuffer.Clear();
         ReferenceFramesBuffer.Clear();
@@ -128,7 +190,10 @@ internal sealed class RenderBatchBuilder : IDisposable
         AttributeDiffSet.Clear();
         NamedEventChanges?.Clear();
         ClearRouteQueryRenders();
-        DeferredRouteParameters?.Clear();
+        _deferredRouteParameters?.Clear();
+        _deferredRouteParameterCounts?.Clear();
+        _queuedRenderCounts = null;
+        _queuedRouteRenderCounts = null;
     }
 
     public RenderBatch ToBatch()

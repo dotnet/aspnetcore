@@ -774,7 +774,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
 
         var inheritedRouteQueryRender = _batchBuilder.GetRouteQueryRender(componentId);
         routeQueryRender?.Parent = inheritedRouteQueryRender;
-        _batchBuilder.ComponentRenderQueue.Enqueue(
+        _batchBuilder.EnqueueRender(
             new RenderQueueEntry(componentState, renderFragment, routeQueryRender ?? inheritedRouteQueryRender));
 
         if (!_isBatchInProgress)
@@ -861,7 +861,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
 
         try
         {
-            if (_batchBuilder.ComponentRenderQueue.Count == 0)
+            if (_batchBuilder.ComponentRenderQueueCount == 0)
             {
                 if (_batchBuilder.ComponentDisposalQueue.Count == 0)
                 {
@@ -880,9 +880,9 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
             HashSet<SupplyParameterFromQueryValueProvider>? queryProviders = null;
             do
             {
-                while (_batchBuilder.ComponentRenderQueue.Count > 0)
+                while (_batchBuilder.ComponentRenderQueueCount > 0)
                 {
-                    var nextToRender = _batchBuilder.ComponentRenderQueue.Dequeue();
+                    var nextToRender = _batchBuilder.DequeueRender();
                     if (RenderInExistingBatch(nextToRender) &&
                         nextToRender.RouteQueryRender is { } routeQueryRender &&
                         routeQueryRender.Router == nextToRender.ComponentState.Component)
@@ -891,7 +891,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
                     }
                 }
 
-                if (_batchBuilder.DeferredRouteParameters?.TryDequeue(out var deferred) == true)
+                if (_batchBuilder.TryDequeueDeferredRouteParameters(out var deferred))
                 {
                     if (GetOptionalComponentState(deferred.Component.ComponentId) is not null)
                     {
@@ -929,7 +929,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
                     }
                 }
             }
-            while (_batchBuilder.ComponentRenderQueue.Count > 0 || _batchBuilder.DeferredRouteParameters is { Count: > 0 } || renderedRoutes is { Count: > 0 });
+            while (_batchBuilder.ComponentRenderQueueCount > 0 || _batchBuilder.HasDeferredRouteParameters || renderedRoutes is { Count: > 0 });
 
             var batch = _batchBuilder.ToBatch();
             updateDisplayTask = UpdateDisplayAsync(batch);
@@ -965,7 +965,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
         // Note: we do *not* re-render implicitly after the OnAfterRenderAsync-returned
         // task (that would be an infinite loop). We only render after an explicit render
         // request (e.g., StateHasChanged()).
-        if (_batchBuilder.ComponentRenderQueue.Count > 0)
+        if (_batchBuilder.ComponentRenderQueueCount > 0)
         {
             ProcessRenderQueue();
         }
