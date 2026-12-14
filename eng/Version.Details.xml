@@ -418,25 +418,25 @@
       <Uri>https://github.com/dotnet/extensions</Uri>
       <Sha>4ce23635cd1397ca82f7bc4e1acaa5eb4a79fb53</Sha>
     </Dependency>
-    <Dependency Name="optimization.windows_nt-x64.MIBC.Runtime" Version="1.0.0-prerelease.26527.2">
+    <Dependency Name="optimization.windows_nt-x64.MIBC.Runtime" Version="1.0.0-prerelease.26603.1">
       <Uri>https://dev.azure.com/dnceng/internal/_git/dotnet-optimization</Uri>
-      <Sha>411c91bafab37c89be7d08e8aab491a7763fcbdf</Sha>
+      <Sha>71d5795cc0ccc530ea71bd12e880020fcd773c25</Sha>
     </Dependency>
-    <Dependency Name="optimization.windows_nt-x86.MIBC.Runtime" Version="1.0.0-prerelease.26527.2">
+    <Dependency Name="optimization.windows_nt-x86.MIBC.Runtime" Version="1.0.0-prerelease.26603.1">
       <Uri>https://dev.azure.com/dnceng/internal/_git/dotnet-optimization</Uri>
-      <Sha>411c91bafab37c89be7d08e8aab491a7763fcbdf</Sha>
+      <Sha>71d5795cc0ccc530ea71bd12e880020fcd773c25</Sha>
     </Dependency>
-    <Dependency Name="optimization.linux-x64.MIBC.Runtime" Version="1.0.0-prerelease.26527.2">
+    <Dependency Name="optimization.linux-x64.MIBC.Runtime" Version="1.0.0-prerelease.26603.1">
       <Uri>https://dev.azure.com/dnceng/internal/_git/dotnet-optimization</Uri>
-      <Sha>411c91bafab37c89be7d08e8aab491a7763fcbdf</Sha>
+      <Sha>71d5795cc0ccc530ea71bd12e880020fcd773c25</Sha>
     </Dependency>
-    <Dependency Name="optimization.windows_nt-arm64.MIBC.Runtime" Version="1.0.0-prerelease.26527.2">
+    <Dependency Name="optimization.windows_nt-arm64.MIBC.Runtime" Version="1.0.0-prerelease.26603.1">
       <Uri>https://dev.azure.com/dnceng/internal/_git/dotnet-optimization</Uri>
-      <Sha>411c91bafab37c89be7d08e8aab491a7763fcbdf</Sha>
+      <Sha>71d5795cc0ccc530ea71bd12e880020fcd773c25</Sha>
     </Dependency>
-    <Dependency Name="optimization.linux-arm64.MIBC.Runtime" Version="1.0.0-prerelease.26527.2">
+    <Dependency Name="optimization.linux-arm64.MIBC.Runtime" Version="1.0.0-prerelease.26603.1">
       <Uri>https://dev.azure.com/dnceng/internal/_git/dotnet-optimization</Uri>
-      <Sha>411c91bafab37c89be7d08e8aab491a7763fcbdf</Sha>
+      <Sha>71d5795cc0ccc530ea71bd12e880020fcd773c25</Sha>
     </Dependency>
     <!-- Dependencies required for source build to lift to the previously-source-built version. -->
     <!-- These versions are manually updated -->
