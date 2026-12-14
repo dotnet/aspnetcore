@@ -37,6 +37,11 @@
     <PackageReference Include="MSTest.TestFramework" />
   </ItemGroup>
 
+  <!-- Like the Selenium suite, a Release build runs the apps published, so their WebAssembly is trimmed. -->
+  <PropertyGroup>
+    <E2EAppMode Condition="'$(Configuration)' == 'Release'">publish</E2EAppMode>
+  </PropertyGroup>
+
   <!-- Whether the tests run against published apps ([RequiresPublishedRelease]). -->
   <ItemGroup>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">

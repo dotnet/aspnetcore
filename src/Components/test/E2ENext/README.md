@@ -173,13 +173,13 @@ Failed tests keep a Playwright trace, the browser console, the app's output, and
 
 ### Published apps
 
-By default, the tests run the apps from their build output (`dotnet run`). To run them published, as CI and users deploy them, build in Release with `E2EAppMode=publish`:
+In Debug, the tests run the apps from their build output (`dotnet run`). In Release, they run them published, as users deploy them:
 
 ```powershell
-dotnet build src/Components/test/E2ENext/Microsoft.AspNetCore.Components.E2E.Next.Tests/Microsoft.AspNetCore.Components.E2E.Next.Tests.csproj -c Release -p:E2EAppMode=publish
+dotnet build src/Components/test/E2ENext/Microsoft.AspNetCore.Components.E2E.Next.Tests/Microsoft.AspNetCore.Components.E2E.Next.Tests.csproj -c Release
 ```
 
-The apps are then published into `e2e-apps` in the test output directory, and their WebAssembly is trimmed. Release also turns off the features that a published app doesn't have, such as Hot Reload. Run the tests the same way, with `-c Release`. `[RequiresPublishedRelease]` marks the tests that check the trimmed output, such as `WebAssemblyTrimmingTest`; the test project records the mode when it builds.
+The apps are then published into `e2e-apps` in the test output directory, and their WebAssembly is trimmed. Release also turns off the features that a published app doesn't have, such as Hot Reload. Run the tests the same way, with `-c Release`. To run a Release build from the build output instead, add `-p:E2EAppMode=build`. `[RequiresPublishedRelease]` marks the tests that check the trimmed output, such as `WebAssemblyTrimmingTest`. They run only when the tests are built in Release, so CI must build the tests in Release.
 
 ## Known failures
 

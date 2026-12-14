@@ -9,8 +9,8 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 
 /// <summary>
 /// Runs a test only when the apps run from their published output, built in Release, as CI runs them: their WebAssembly
-/// is trimmed, with the Release defaults of the feature switches (Hot Reload is off, for example). Build the tests with
-/// <c>-c Release -p:E2EAppMode=publish</c>.
+/// is trimmed, with the Release defaults of the feature switches (Hot Reload is off, for example). Build the tests in
+/// Release, which publishes the apps.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, Inherited = false)]
 public sealed class RequiresPublishedReleaseAttribute : ConditionBaseAttribute
@@ -20,7 +20,7 @@ public sealed class RequiresPublishedReleaseAttribute : ConditionBaseAttribute
     public RequiresPublishedReleaseAttribute()
         : base(ConditionMode.Include)
     {
-        IgnoreMessage = "The test requires apps published in Release (build with -c Release -p:E2EAppMode=publish).";
+        IgnoreMessage = "The test requires apps published in Release (build the tests with -c Release).";
     }
 
     public override string GroupName => nameof(RequiresPublishedReleaseAttribute);
