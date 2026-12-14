@@ -3,18 +3,6 @@
   <Import Project="../../../Testing/eng/targets/Microsoft.AspNetCore.Components.Testing.props" />
 
   <PropertyGroup>
-    <!--
-      Like the Selenium E2E tests, skip building and running these tests in CI unless explicitly configured otherwise
-      via EXECUTE_COMPONENTS_E2E_TESTS. Build them locally unless SkipTestBuild is set.
-    -->
-    <_BuildAndTest>false</_BuildAndTest>
-    <_BuildAndTest Condition=" '$(ContinuousIntegrationBuild)' == 'true' AND '$(EXECUTE_COMPONENTS_E2E_TESTS)' == 'true' ">true</_BuildAndTest>
-    <_BuildAndTest Condition=" '$(ContinuousIntegrationBuild)' != 'true' AND '$(SkipTestBuild)' != 'true' ">true</_BuildAndTest>
-    <ExcludeFromBuild Condition=" !$(_BuildAndTest) ">true</ExcludeFromBuild>
-    <SkipTests Condition=" !$(_BuildAndTest) ">true</SkipTests>
-  </PropertyGroup>
-
-  <PropertyGroup>
     <TargetFramework>$(DefaultNetCoreTargetFramework)</TargetFramework>
     <Nullable>enable</Nullable>
     <OutputType>Exe</OutputType>
@@ -48,6 +36,37 @@
       <_Parameter1>E2EAppMode</_Parameter1>
       <_Parameter2>$(E2EAppMode)</_Parameter2>
     </AssemblyAttribute>
+  </ItemGroup>
+
+  <!--
+    On Helix, the tests run on Windows, like the other Playwright tests, in one work item per configuration
+    (see the README). Each configuration runs the whole suite.
+  -->
+  <PropertyGroup>
+    <IsWindowsOnlyTest>true</IsWindowsOnlyTest>
+    <HelixTimeout>01:00:00</HelixTimeout>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <HelixTestShard Include="Static" PreCommands='set "E2E_RENDER_MODE=Static"' />
+    <HelixTestShard Include="Server-Global-Prerender" PreCommands='set "E2E_RENDER_MODE=Server";set "E2E_INTERACTIVITY=Global";set "E2E_PRERENDER=true"' />
+    <HelixTestShard Include="Server-Global-NoPrerender" PreCommands='set "E2E_RENDER_MODE=Server";set "E2E_INTERACTIVITY=Global";set "E2E_PRERENDER=false"' />
+    <HelixTestShard Include="Server-PerPage-Prerender" PreCommands='set "E2E_RENDER_MODE=Server";set "E2E_INTERACTIVITY=PerPage";set "E2E_PRERENDER=true"' />
+    <HelixTestShard Include="Server-PerPage-NoPrerender" PreCommands='set "E2E_RENDER_MODE=Server";set "E2E_INTERACTIVITY=PerPage";set "E2E_PRERENDER=false"' />
+    <HelixTestShard Include="WebAssembly-Global-Prerender" PreCommands='set "E2E_RENDER_MODE=WebAssembly";set "E2E_INTERACTIVITY=Global";set "E2E_PRERENDER=true"' />
+    <HelixTestShard Include="WebAssembly-Global-NoPrerender" PreCommands='set "E2E_RENDER_MODE=WebAssembly";set "E2E_INTERACTIVITY=Global";set "E2E_PRERENDER=false"' />
+    <HelixTestShard Include="WebAssembly-PerPage-Prerender" PreCommands='set "E2E_RENDER_MODE=WebAssembly";set "E2E_INTERACTIVITY=PerPage";set "E2E_PRERENDER=true"' />
+    <HelixTestShard Include="WebAssembly-PerPage-NoPrerender" PreCommands='set "E2E_RENDER_MODE=WebAssembly";set "E2E_INTERACTIVITY=PerPage";set "E2E_PRERENDER=false"' />
+    <HelixTestShard Include="Auto-FirstVisit-Global-Prerender" PreCommands='set "E2E_RENDER_MODE=Auto";set "E2E_AUTO_VISIT=FirstVisit";set "E2E_INTERACTIVITY=Global";set "E2E_PRERENDER=true"' />
+    <HelixTestShard Include="Auto-FirstVisit-Global-NoPrerender" PreCommands='set "E2E_RENDER_MODE=Auto";set "E2E_AUTO_VISIT=FirstVisit";set "E2E_INTERACTIVITY=Global";set "E2E_PRERENDER=false"' />
+    <HelixTestShard Include="Auto-FirstVisit-PerPage-Prerender" PreCommands='set "E2E_RENDER_MODE=Auto";set "E2E_AUTO_VISIT=FirstVisit";set "E2E_INTERACTIVITY=PerPage";set "E2E_PRERENDER=true"' />
+    <HelixTestShard Include="Auto-FirstVisit-PerPage-NoPrerender" PreCommands='set "E2E_RENDER_MODE=Auto";set "E2E_AUTO_VISIT=FirstVisit";set "E2E_INTERACTIVITY=PerPage";set "E2E_PRERENDER=false"' />
+    <HelixTestShard Include="Auto-ReturningVisit-Global-Prerender" PreCommands='set "E2E_RENDER_MODE=Auto";set "E2E_AUTO_VISIT=ReturningVisit";set "E2E_INTERACTIVITY=Global";set "E2E_PRERENDER=true"' />
+    <HelixTestShard Include="Auto-ReturningVisit-Global-NoPrerender" PreCommands='set "E2E_RENDER_MODE=Auto";set "E2E_AUTO_VISIT=ReturningVisit";set "E2E_INTERACTIVITY=Global";set "E2E_PRERENDER=false"' />
+    <HelixTestShard Include="Auto-ReturningVisit-PerPage-Prerender" PreCommands='set "E2E_RENDER_MODE=Auto";set "E2E_AUTO_VISIT=ReturningVisit";set "E2E_INTERACTIVITY=PerPage";set "E2E_PRERENDER=true"' />
+    <HelixTestShard Include="Auto-ReturningVisit-PerPage-NoPrerender" PreCommands='set "E2E_RENDER_MODE=Auto";set "E2E_AUTO_VISIT=ReturningVisit";set "E2E_INTERACTIVITY=PerPage";set "E2E_PRERENDER=false"' />
+    <HelixTestShard Include="StandaloneWebAssembly" PreCommands='set "E2E_HOSTING_MODEL=StandaloneWebAssembly"' />
+    <HelixTestShard Include="WebView" PreCommands='set "E2E_HOSTING_MODEL=WebView"' />
   </ItemGroup>
 
   <ItemGroup>

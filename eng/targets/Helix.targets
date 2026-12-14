@@ -245,6 +245,8 @@
         <TestAssembly>$(TargetFileName)</TestAssembly>
         <TestFilter>%(_HelixTestShard.TestFilter)</TestFilter>
         <PreCommands>@(HelixPreCommand)</PreCommands>
+        <!-- A shard can add its own pre-commands, e.g. to set environment variables for its tests. -->
+        <PreCommands Condition="'%(_HelixTestShard.PreCommands)' != ''">@(HelixPreCommand);%(_HelixTestShard.PreCommands)</PreCommands>
         <PostCommands>@(HelixPostCommand)</PostCommands>
         <SkipHelixWorkItemBatching Condition="'$(TestDependsOnIIS)' == 'true' OR '$(TestDependsOnPlaywright)' == 'true' OR '$(TestDependsOnJava)' == 'true' OR '$(TestDependsOnNode)' == 'true' OR '$(TestDependsOnMssql)' == 'true' OR '$(SkipHelixWorkItemBatching)' == 'true' OR '$(HelixTimeout)' != '$(DefaultHelixTimeout)' OR '%(_HelixTestShard.TestFilter)' != ''">true</SkipHelixWorkItemBatching>
         <TargetFrameworkMoniker>$(TargetFramework)</TargetFrameworkMoniker>

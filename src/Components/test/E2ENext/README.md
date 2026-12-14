@@ -183,6 +183,10 @@ dotnet build src/Components/test/E2ENext/Microsoft.AspNetCore.Components.E2E.Nex
 
 The apps are then published into `e2e-apps` in the test output directory, and their WebAssembly is trimmed. Release also turns off the features that a published app doesn't have, such as Hot Reload. Run the tests the same way, with `-c Release`. To run a Release build from the build output instead, add `-p:E2EAppMode=build`. `[RequiresPublishedRelease]` marks the tests that check the trimmed output, such as `WebAssemblyTrimmingTest`. They run only when the tests are built in Release, so CI must build the tests in Release.
 
+## CI
+
+CI builds the tests in Release and runs them on Helix, on Windows like the other Playwright tests. Each configuration runs as its own Helix work item, named after the configuration, such as `Microsoft.AspNetCore.Components.E2E.Next.Tests--net12.0--WebAssembly-PerPage-Prerender`. The `HelixTestShard` items in the test project define the configurations and set their environment variables. A new configuration needs a new item there.
+
 ## Known failures
 
 Don't skip or quarantine a failing test in code. Every test runs, and in CI a known failure is filtered by a known-error issue (`Known Build Error`) that matches its failure message. So a test that fails because of a product bug must fail deterministically, with a message that identifies the failure without paths, ports, or other values that change between runs. The test's comment links the bug, as `RedirectionTest.NavigationException_InAsyncContext_DoesNotBecomeUnobservedTaskException` does.
