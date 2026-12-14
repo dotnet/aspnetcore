@@ -5081,11 +5081,17 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
     [InlineData(false, true)]
     public void AnchorMode_WindowScroll_End_PrependAtTop_ViewportStaysStable(bool variableHeight, bool useItemsProvider)
     {
-        MountWindowScrollAnchorModeComponent("2", variableHeight, useItemsProvider, delay: useItemsProvider);
+        var configuration = $"2|{variableHeight}|{useItemsProvider}|{useItemsProvider}";
+        Browser.MountTestComponent<VirtualizationAnchorModeWindowScroll>(configuration);
 
         var js = (IJavaScriptExecutor)Browser;
         var root = Browser.Exists(By.Id("virtualize-root"));
 
+        WaitForRenderToSettle(root, js, trackScrollHeight: true, useWindowAsViewport: true);
+        Browser.Exists(By.TagName("body")).SendKeys(Keys.Home);
+        Browser.Equal(0L, () => (long)js.ExecuteScript("return Math.round(window.scrollY)"));
+        WaitForRenderToSettle(root, js, trackScrollHeight: true, useWindowAsViewport: true);
+        Assert.Equal(0L, (long)js.ExecuteScript("return Math.round(window.scrollY)"));
         var (indexBefore, topBefore) = GetItemPositionInViewport(js, root, ".item[data-index]");
 
         Browser.Exists(By.Id("prepend-items")).Click();
@@ -5309,7 +5315,8 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         IWebElement container,
         IJavaScriptExecutor js,
         string itemSelector = ".item[data-index]",
-        bool trackScrollHeight = false)
+        bool trackScrollHeight = false,
+        bool useWindowAsViewport = false)
     {
         long lastScrollTop = -1;
         long lastScrollHeight = -1;
@@ -5322,18 +5329,26 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
             var result = js.ExecuteScript(@"
                 var c = arguments[0];
                 var selector = arguments[1];
+                var useWindowAsViewport = arguments[2];
                 var items = c.querySelectorAll(selector);
                 var cr = c.getBoundingClientRect();
+                var viewportTop = useWindowAsViewport ? 1 : cr.top + 2;
+                var viewportBottom = useWindowAsViewport ? window.innerHeight - 1 : cr.bottom - 2;
                 var firstIdx = '';
                 for (var i = 0; i < items.length; i++) {
                     var r = items[i].getBoundingClientRect();
-                    if (r.bottom > cr.top + 2 && r.top < cr.bottom - 2) {
+                    if (r.bottom > viewportTop && r.top < viewportBottom) {
                         firstIdx = items[i].getAttribute('data-index') || items[i].textContent;
                         break;
                     }
                 }
-                return { scrollTop: Math.round(c.scrollTop), scrollHeight: c.scrollHeight, itemCount: items.length, firstIndex: firstIdx };
-            ", container, itemSelector) as Dictionary<string, object>;
+                return {
+                    scrollTop: Math.round(useWindowAsViewport ? window.scrollY : c.scrollTop),
+                    scrollHeight: useWindowAsViewport ? document.documentElement.scrollHeight : c.scrollHeight,
+                    itemCount: items.length,
+                    firstIndex: firstIdx
+                };
+            ", container, itemSelector, useWindowAsViewport) as Dictionary<string, object>;
 
             var scrollTop = Convert.ToInt64(result["scrollTop"], CultureInfo.InvariantCulture);
             var scrollHeight = Convert.ToInt64(result["scrollHeight"], CultureInfo.InvariantCulture);
