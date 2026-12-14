@@ -599,16 +599,9 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void FilterGrowth_KeepsScrollPosition(bool useTable)
+    public void FilterGrowth_KeepsScrollPosition(bool useItemsProvider)
     {
-        if (useTable)
-        {
-            Browser.MountTestComponent<VirtualizationFilterGrowthTable>();
-        }
-        else
-        {
-            Browser.MountTestComponent<VirtualizationFilterGrowth>();
-        }
+        Browser.MountTestComponent<VirtualizationFilterGrowth>(useItemsProvider ? "items-provider" : null);
         var js = (IJavaScriptExecutor)Browser;
 
         Browser.True(() => Browser.Exists(By.Id("filter-row-0")).Displayed, TimeSpan.FromSeconds(10));
