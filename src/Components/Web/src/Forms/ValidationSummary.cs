@@ -19,7 +19,10 @@ public class ValidationSummary : ComponentBase, IDisposable
 
     /// <summary>
     /// Gets or sets the model to produce the list of validation messages for.
-    /// When specified, this lists all errors that are associated with the model instance.
+    /// When specified, this lists only the messages associated with the model instance itself,
+    /// not the messages for its properties. These are messages without a member name, such as
+    /// results from class-level validation attributes or messages added for
+    /// <c>new FieldIdentifier(Model, string.Empty)</c>.
     /// During static server-side rendering, a summary with a model is rendered by the server only
     /// and is not updated by client-side validation.
     /// </summary>
