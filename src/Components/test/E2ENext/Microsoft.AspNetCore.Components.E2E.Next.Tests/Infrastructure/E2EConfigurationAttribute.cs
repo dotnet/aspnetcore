@@ -31,6 +31,13 @@ public sealed class E2EConfigurationAttribute(string name) : Attribute
     public AutoRenderModeVisit AutoVisit { get; set; }
 
     /// <summary>
+    /// Whether this configuration runs every test that its conditions allow, also where the matrix otherwise runs only the
+    /// tests that depend on the configuration (see <see cref="DependsOnConfigurationAttribute"/>). For a configuration that
+    /// is cheap and covers what the default configurations don't.
+    /// </summary>
+    public bool RunsAllTests { get; set; }
+
+    /// <summary>
     /// The approximate time that a test takes in this configuration, in seconds, which the generator uses to balance the
     /// configurations across CI shards.
     /// </summary>

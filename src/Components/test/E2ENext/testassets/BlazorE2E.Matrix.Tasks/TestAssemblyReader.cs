@@ -64,6 +64,9 @@ internal sealed class TestAssemblyReader : IDisposable
                     case "EstimatedSecondsPerTest":
                         entry.EstimatedSecondsPerTest = (double)argument.Value;
                         break;
+                    case "RunsAllTests":
+                        entry.RunsAllTests = (bool)argument.Value;
+                        break;
                 }
             }
 

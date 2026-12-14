@@ -6,11 +6,15 @@ using Microsoft.AspNetCore.Components.Testing;
 
 // The configurations of the test matrix. The build generates what CI runs from them: see E2EConfigurationAttribute and
 // the README. Per-test times are from CI on Linux agents, for balancing the CI shards.
+//
+// Server-Global-NoPrerender runs every test: Server tests are cheap, and it keeps the Selenium suite's coverage of
+// Server without prerendering, which the default configurations don't have. (WebAssembly without prerendering is
+// covered by StandaloneWebAssembly.)
 
 [assembly: E2EConfiguration("Static", RenderMode = TestRenderMode.Static)]
 
 [assembly: E2EConfiguration("Server-Global-Prerender", RenderMode = TestRenderMode.Server, Interactivity = InteractivityLocation.Global, Prerender = true)]
-[assembly: E2EConfiguration("Server-Global-NoPrerender", RenderMode = TestRenderMode.Server, Interactivity = InteractivityLocation.Global, Prerender = false)]
+[assembly: E2EConfiguration("Server-Global-NoPrerender", RenderMode = TestRenderMode.Server, Interactivity = InteractivityLocation.Global, Prerender = false, RunsAllTests = true)]
 [assembly: E2EConfiguration("Server-PerPage-Prerender", RenderMode = TestRenderMode.Server, Interactivity = InteractivityLocation.PerPage, Prerender = true)]
 [assembly: E2EConfiguration("Server-PerPage-NoPrerender", RenderMode = TestRenderMode.Server, Interactivity = InteractivityLocation.PerPage, Prerender = false)]
 

@@ -19,7 +19,8 @@ namespace BlazorE2E.Matrix.Tasks;
 /// <remarks>
 /// <para>
 /// A test runs in the configurations whose options are at their defaults, except for the options (dimensions) that the
-/// test declares with [DependsOnConfiguration]. The filter of a configuration selects the tests whose categories include
+/// test declares with [DependsOnConfiguration], and in the configurations that run every test
+/// ([E2EConfiguration(RunsAllTests = true)]). The filter of a configuration selects the tests whose categories include
 /// every dimension that the configuration changes. <see cref="AllConfigurations"/> drops the filters, so that every test
 /// runs in every configuration that its conditions allow.
 /// </para>
@@ -142,7 +143,8 @@ public sealed class GenerateE2EMatrix : Microsoft.Build.Utilities.Task
             foreach (var (name, value) in dimensions.All)
             {
                 var declaring = testClass.Where(test => (test.Dimensions & value) != 0).ToList();
-                var changing = configurations.Where(configuration => (configuration.Dimensions & value) != 0).ToList();
+                // A configuration that runs every test runs these tests anyway, so the declaration doesn't add it.
+                var changing = configurations.Where(configuration => (configuration.Dimensions & value) != 0 && !configuration.RunsAllTests).ToList();
                 if (declaring.Count == 0 || declaring.Any(test => changing.Any(configuration => configuration.Selects(test) && Conditions.AreMet(test, configuration))))
                 {
                     continue;
@@ -245,6 +247,8 @@ internal sealed class CatalogEntry
     public string AutoVisit { get; set; }
 
     public double EstimatedSecondsPerTest { get; set; } = 0.5;
+
+    public bool RunsAllTests { get; set; }
 }
 
 internal sealed class MatrixDimensions(Dictionary<string, long> values, string categoryPrefix)
@@ -280,7 +284,8 @@ internal sealed class MatrixConfiguration
     {
         Name = entry.Name;
         SecondsPerTest = entry.EstimatedSecondsPerTest;
-        _runsAllTests = runsAllTests;
+        RunsAllTests = entry.RunsAllTests;
+        _runsAllTests = runsAllTests || entry.RunsAllTests;
 
         HostingModel = entry.HostingModel ?? "WebApp";
         switch (HostingModel)
@@ -318,7 +323,7 @@ internal sealed class MatrixConfiguration
             Dimensions |= dimensions.AutoRenderMode;
         }
 
-        Filter = runsAllTests ? "" : string.Join("&", dimensions.GetNames(Dimensions).Select(name => "TestCategory=" + dimensions.GetCategory(name)));
+        Filter = _runsAllTests ? "" : string.Join("&", dimensions.GetNames(Dimensions).Select(name => "TestCategory=" + dimensions.GetCategory(name)));
 
         AddVariable(variables["HostingModelVariable"], entry.HostingModel);
         AddVariable(variables["RenderModeVariable"], entry.RenderMode);
@@ -328,6 +333,9 @@ internal sealed class MatrixConfiguration
     }
 
     public string Name { get; }
+
+    // Whether the catalog marks the configuration to run every test ([E2EConfiguration(RunsAllTests = true)]).
+    public bool RunsAllTests { get; }
 
     public double SecondsPerTest { get; }
 

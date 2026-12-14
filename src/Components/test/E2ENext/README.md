@@ -65,7 +65,7 @@ Tests declare what they need instead of listing configurations:
 
 ## Test matrix
 
-CI doesn't run every test in every configuration. By default, a test runs once per renderer and hosting model: in `Static`, `Server-Global-Prerender`, `WebAssembly-Global-Prerender`, `StandaloneWebAssembly`, and `WebView`. The other configurations change dimensions of the Blazor Web App from these defaults, and each runs only the tests that depend on every dimension that it changes:
+CI doesn't run every test in every configuration. By default, a test runs once per renderer and hosting model: in `Static`, `Server-Global-Prerender`, `WebAssembly-Global-Prerender`, `StandaloneWebAssembly`, and `WebView`. `Server-Global-NoPrerender` also runs every test (`[E2EConfiguration(RunsAllTests = true)]`): Server tests are cheap, and it keeps the coverage of Server without prerendering that the Selenium suite had, as `StandaloneWebAssembly` does for WebAssembly. The other configurations change dimensions of the Blazor Web App from these defaults, and each runs only the tests that depend on every dimension that it changes:
 
 | Dimension | Changed by |
 |---|---|

@@ -14,7 +14,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// </summary>
 [TestClass]
 [RequiresCircuit]
-[DependsOnConfiguration(ConfigurationDimensions.Prerendering)]
 public partial class ServerReconnectionTest : ScenarioTest
 {
     [TestMethod]
