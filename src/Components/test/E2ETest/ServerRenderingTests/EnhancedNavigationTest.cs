@@ -917,6 +917,38 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
     }
 
     [Fact]
+    public void EnhancedNavigationResetsScrollPositionOfMarkedElement()
+    {
+        Navigate($"{ServerPathBase}/nav/scroll-area/1");
+        Browser.Equal("Scroll area page 1", () => Browser.Exists(By.TagName("h1")).Text);
+        var markedArea = Browser.Exists(By.Id("marked-scroll-area"));
+        var unmarkedArea = Browser.Exists(By.Id("unmarked-scroll-area"));
+        SetScrollTop(markedArea, 500);
+        SetScrollTop(unmarkedArea, 500);
+
+        // Like the window, the marked element keeps its position when the path stays the same
+        Browser.Exists(By.LinkText("Scroll area page 1 with query")).Click();
+        Browser.Equal("Color: green", () => Browser.Exists(By.Id("color")).Text);
+        Assert.Equal("500", markedArea.GetDomProperty("scrollTop"));
+
+        Browser.Exists(By.LinkText("Scroll area page 2")).Click();
+        Browser.Equal("Scroll area page 2", () => Browser.Exists(By.TagName("h1")).Text);
+        Browser.Equal("0", () => markedArea.GetDomProperty("scrollTop"));
+        Assert.Equal("500", unmarkedArea.GetDomProperty("scrollTop"));
+
+        // Back/forward navigation doesn't reset it
+        SetScrollTop(markedArea, 300);
+        Browser.Navigate().Back();
+        Browser.Equal("Scroll area page 1", () => Browser.Exists(By.TagName("h1")).Text);
+        Assert.Equal("300", markedArea.GetDomProperty("scrollTop"));
+
+        // A fragment is scrolled into view after the reset
+        Browser.Exists(By.LinkText("Scroll area page 2 with fragment")).Click();
+        Browser.Equal("Scroll area page 2", () => Browser.Exists(By.TagName("h1")).Text);
+        Browser.Equal(markedArea.Location.Y, () => Browser.Exists(By.Id("fragment")).Location.Y);
+    }
+
+    [Fact]
     public void CanNavigateBetweenPagesWhenLayoutContainsInteractiveComponent()
     {
         // Regression test for https://github.com/dotnet/aspnetcore/issues/64722
@@ -960,6 +992,9 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
         var logs = Browser.GetBrowserLogs(LogLevel.Warning);
         Assert.DoesNotContain(logs, log => log.Message.Contains("Error"));
     }
+
+    private void SetScrollTop(IWebElement element, int value)
+        => ((IJavaScriptExecutor)Browser).ExecuteScript("arguments[0].scrollTop = arguments[1];", element, value);
 
     private void AssertScrollPositionCorrect(bool useEnhancedNavigation, long previousScrollPosition)
     {

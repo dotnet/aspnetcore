@@ -130,4 +130,7 @@ export function resetScrollIfNeeded(triggerTiming: ScrollResetSchedule) {
   if (window.scrollTo) {
     window.scrollTo(0, 0);
   }
+
+  // Apps that scroll their content in other elements can mark those to be reset along with the window.
+  document.querySelectorAll('[data-reset-scroll-on-navigate]').forEach(element => element.scrollTo(0, 0));
 }
