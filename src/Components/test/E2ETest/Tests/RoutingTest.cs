@@ -1410,9 +1410,19 @@ public class RoutingTest : ServerTestBase<ToggleExecutionModeServerFixture<Progr
         Browser.Equal("Color: green", () => app.FindElement(By.Id("color")).Text);
         Assert.Equal("500", markedArea.GetDomProperty("scrollTop"));
 
+        // The element has smooth scrolling. An animated reset would pass through the positions in between.
+        ((IJavaScriptExecutor)Browser).ExecuteScript(@"
+            const area = arguments[0];
+            area.intermediateScrollCount = 0;
+            area.addEventListener('scroll', () => {
+                if (area.scrollTop > 0 && area.scrollTop < 500) {
+                    area.intermediateScrollCount++;
+                }
+            });", markedArea);
         app.FindElement(By.LinkText("Scroll area page 2")).Click();
         Browser.Equal("This is page 2 in a scroll area.", () => app.FindElement(By.Id("test-info")).Text);
         Browser.Equal("0", () => markedArea.GetDomProperty("scrollTop"));
+        Assert.Equal("0", markedArea.GetDomProperty("intermediateScrollCount"));
         Assert.Equal("500", unmarkedArea.GetDomProperty("scrollTop"));
 
         // Back/forward navigation doesn't reset it
@@ -1916,7 +1926,7 @@ public class RoutingTest : ServerTestBase<ToggleExecutionModeServerFixture<Progr
     }
 
     private void SetScrollTop(IWebElement element, int value)
-        => ((IJavaScriptExecutor)Browser).ExecuteScript("arguments[0].scrollTop = arguments[1];", element, value);
+        => ((IJavaScriptExecutor)Browser).ExecuteScript("arguments[0].scrollTo({ top: arguments[1], behavior: 'instant' });", element, value);
 
     private string SetUrlViaPushState(string relativeUri, bool forceLoad = false)
     {

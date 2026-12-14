@@ -931,9 +931,19 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
         Browser.Equal("Color: green", () => Browser.Exists(By.Id("color")).Text);
         Assert.Equal("500", markedArea.GetDomProperty("scrollTop"));
 
+        // The element has smooth scrolling. An animated reset would pass through the positions in between.
+        ((IJavaScriptExecutor)Browser).ExecuteScript(@"
+            const area = arguments[0];
+            area.intermediateScrollCount = 0;
+            area.addEventListener('scroll', () => {
+                if (area.scrollTop > 0 && area.scrollTop < 500) {
+                    area.intermediateScrollCount++;
+                }
+            });", markedArea);
         Browser.Exists(By.LinkText("Scroll area page 2")).Click();
         Browser.Equal("Scroll area page 2", () => Browser.Exists(By.TagName("h1")).Text);
         Browser.Equal("0", () => markedArea.GetDomProperty("scrollTop"));
+        Assert.Equal("0", markedArea.GetDomProperty("intermediateScrollCount"));
         Assert.Equal("500", unmarkedArea.GetDomProperty("scrollTop"));
 
         // Back/forward navigation doesn't reset it
@@ -994,7 +1004,7 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
     }
 
     private void SetScrollTop(IWebElement element, int value)
-        => ((IJavaScriptExecutor)Browser).ExecuteScript("arguments[0].scrollTop = arguments[1];", element, value);
+        => ((IJavaScriptExecutor)Browser).ExecuteScript("arguments[0].scrollTo({ top: arguments[1], behavior: 'instant' });", element, value);
 
     private void AssertScrollPositionCorrect(bool useEnhancedNavigation, long previousScrollPosition)
     {
