@@ -43,6 +43,27 @@ public partial class ServerAuthTest : ScenarioTest
         await AssertStateAsync(usernameAfter is null ? null : $"Welcome, {usernameAfter}!");
     }
 
+    // Legacy PrerenderingTest.CanAccessAuthenticationStateDuringStaticPrerendering: the server prerenders the page for the
+    // user of the page's request, and the circuit starts with the user of the request that connects it. The user changes
+    // after prerendering, while the page holds the Blazor script.
+    [TestMethod]
+    [RequiresServerSideRendering]
+    [DataRow(null, null)]
+    [DataRow(null, "user-a")]
+    [DataRow("user-a", null)]
+    [DataRow("user-a", "user-b")]
+    public async Task UpdatesAuthenticationStateWhenConnectingAfterPrerendering(string? prerenderedUsername, string? interactiveUsername)
+    {
+        await SignInAsAsync(prerenderedUsername);
+        await NavigateToScenarioAsync("auth/authorize-view-cases", async () =>
+        {
+            await AssertStateAsync(prerenderedUsername is null ? null : $"Welcome, {prerenderedUsername}!");
+            await SignInAsAsync(interactiveUsername);
+        });
+
+        await AssertStateAsync(interactiveUsername is null ? null : $"Welcome, {interactiveUsername}!");
+    }
+
     [TestMethod]
     [AppConfiguration(ServerEndpointScenarios.AuthenticationExpirationKey, "true")]
     [BlazorStartOption(AuthenticationRefresh, "Capture")]
