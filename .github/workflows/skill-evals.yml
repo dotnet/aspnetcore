@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - '.github/skills/**'
+      - '.github/workflows/pull-request-review.md'
       - 'eng/skill-evals/**'
       - '.github/workflows/skill-evals.yml'
   push:
@@ -13,6 +14,7 @@ on:
       - main
     paths:
       - '.github/skills/**'
+      - '.github/workflows/pull-request-review.md'
       - 'eng/skill-evals/**'
       - '.github/workflows/skill-evals.yml'
   workflow_dispatch:
@@ -62,7 +64,7 @@ jobs:
       github.event_name == 'pull_request' ||
       github.event_name == 'push' ||
       (github.event_name == 'workflow_dispatch' && inputs.action != 'Run')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Checkout repository
@@ -89,11 +91,31 @@ jobs:
             --userconfig "$RUNNER_TEMP/evaluation.npmrc" \
             --registry https://packagefeedproxy.microsoft.io/npm/
           "$RUNNER_TEMP/evaluation-tools/node_modules/.bin/vally" --version
-          "$RUNNER_TEMP/evaluation-tools/node_modules/.bin/copilot" --version
+          export COPILOT_CLI_PATH="$RUNNER_TEMP/evaluation-tools/node_modules/@github/copilot-linux-x64/copilot"
+          export COPILOT_SDK_DEFAULT_CONNECTION=stdio
+          "$COPILOT_CLI_PATH" --no-auto-update --version
           (
-            cd "$RUNNER_TEMP/evaluation-tools/node_modules/@github/copilot-sdk/dist"
-            node --input-type=module -e "import.meta.resolve('@github/copilot-linux-x64/sdk')"
+            cd "$RUNNER_TEMP/evaluation-tools"
+            node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+          import { CopilotClient } from '@github/copilot-sdk';
+
+          const expected = JSON.parse(readFileSync('package.json', 'utf8')).dependencies['@github/copilot'];
+          const client = new CopilotClient({ useLoggedInUser: false, telemetry: { enabled: false } });
+          try {
+            await client.start();
+            const { version } = await client.getStatus();
+            const { tools } = await client.rpc.tools.list({});
+            if (version !== expected || tools.length === 0) {
+              throw new Error(`Expected Copilot ${expected} with discoverable tools; got ${version} with ${tools.length} tools.`);
+            }
+          } finally {
+            await client.stop();
+          }
+          JS
           )
+          printf 'COPILOT_CLI_PATH=%s\nCOPILOT_SDK_DEFAULT_CONNECTION=%s\n' \
+            "$COPILOT_CLI_PATH" "$COPILOT_SDK_DEFAULT_CONNECTION" >> "$GITHUB_ENV"
 
       - name: Run skill eval checks
         shell: pwsh
@@ -102,10 +124,10 @@ jobs:
           SKILL_EVAL_VALLY: ${{ runner.temp }}/evaluation-tools/node_modules/.bin/vally
         run: ./eng/skill-evals/run.ps1 -Action $env:ACTION
 
-      - name: Test trusted staging boundary
+      - name: Run skill eval self-tests
         if: github.event_name != 'workflow_dispatch' || inputs.action == 'Validate'
         shell: pwsh
-        run: ./eng/skill-evals/test_stage_run.ps1
+        run: ./eng/skill-evals/run.ps1 -Action Test
 
   gate:
     name: Resolve PR evaluation
@@ -116,7 +138,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' &&
        inputs.action == 'Run' &&
        inputs.pr_number != '')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     concurrency:
       group: skill-eval-gate-${{ github.event.issue.number || inputs.pr_number }}
@@ -337,7 +359,7 @@ jobs:
         inputs.pr_number == '') ||
        (needs.gate.result == 'success' &&
         needs.gate.outputs.should_eval == 'true'))
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     environment: copilot-pat-pool
     permissions: {}
@@ -419,7 +441,7 @@ jobs:
         inputs.pr_number == '') ||
        (needs.gate.result == 'success' &&
         needs.gate.outputs.should_eval == 'true'))
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 120
     environment: copilot-pat-pool
     permissions:
@@ -530,11 +552,31 @@ jobs:
             --userconfig "$RUNNER_TEMP/evaluation.npmrc" \
             --registry https://packagefeedproxy.microsoft.io/npm/
           "$RUNNER_TEMP/evaluation-tools/node_modules/.bin/vally" --version
-          "$RUNNER_TEMP/evaluation-tools/node_modules/.bin/copilot" --version
+          export COPILOT_CLI_PATH="$RUNNER_TEMP/evaluation-tools/node_modules/@github/copilot-linux-x64/copilot"
+          export COPILOT_SDK_DEFAULT_CONNECTION=stdio
+          "$COPILOT_CLI_PATH" --no-auto-update --version
           (
-            cd "$RUNNER_TEMP/evaluation-tools/node_modules/@github/copilot-sdk/dist"
-            node --input-type=module -e "import.meta.resolve('@github/copilot-linux-x64/sdk')"
+            cd "$RUNNER_TEMP/evaluation-tools"
+            node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+          import { CopilotClient } from '@github/copilot-sdk';
+
+          const expected = JSON.parse(readFileSync('package.json', 'utf8')).dependencies['@github/copilot'];
+          const client = new CopilotClient({ useLoggedInUser: false, telemetry: { enabled: false } });
+          try {
+            await client.start();
+            const { version } = await client.getStatus();
+            const { tools } = await client.rpc.tools.list({});
+            if (version !== expected || tools.length === 0) {
+              throw new Error(`Expected Copilot ${expected} with discoverable tools; got ${version} with ${tools.length} tools.`);
+            }
+          } finally {
+            await client.stop();
+          }
+          JS
           )
+          printf 'COPILOT_CLI_PATH=%s\nCOPILOT_SDK_DEFAULT_CONNECTION=%s\n' \
+            "$COPILOT_CLI_PATH" "$COPILOT_SDK_DEFAULT_CONNECTION" >> "$GITHUB_ENV"
 
       - name: Stage trusted skill eval inputs
         if: steps.claim.outputs.claimed == 'true'
@@ -611,24 +653,11 @@ jobs:
               $arguments += @('--workers', '1')
 
               & pwsh @arguments
-              $vallyExitCode = $LASTEXITCODE
-              if ($vallyExitCode -notin @(0, 1)) {
-                  Write-Error "Vally failed for '$evalName' with unexpected exit code $vallyExitCode." -ErrorAction Continue
+              $runnerExitCode = $LASTEXITCODE
+              if ($runnerExitCode -ne 0) {
+                  Write-Error "Skill-eval runner failed for '$evalName' with exit code $runnerExitCode." -ErrorAction Continue
                   $failedEvals += $evalName
                   continue
-              }
-
-              try {
-                  & (Join-Path $executionRoot 'eng/skill-evals/assert_results.ps1') `
-                      -OutputDirectory $outputDirectory
-              } catch {
-                  Write-Error "The complete result-set gate failed for '$evalName': $_" -ErrorAction Continue
-                  $failedEvals += $evalName
-                  continue
-              }
-
-              if ($vallyExitCode -eq 1) {
-                  Write-Warning "Vally exited with code 1 for '$evalName'; both variants produced complete successful results and the skilled score met its threshold."
               }
           }
 
@@ -654,7 +683,7 @@ jobs:
       needs.gate.result == 'success' &&
       needs.gate.outputs.should_eval == 'true' &&
       needs.run.outputs.claimed != 'false'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       pull-requests: write
@@ -681,7 +710,9 @@ jobs:
               DESCRIPTION="$RUN_TYPE skill evaluation passed"
               BODY="✅ **$RUN_TYPE skill evaluation passed** for \`$EVAL_NAMES\` at \`${HEAD_SHA:0:7}\`."
               if [[ "$RUN_TYPE" == 'Smoke' ]]; then
-                BODY+=" Smoke validates the pipeline and skilled thresholds; use a Full run for persuasive quality evidence."
+                DESCRIPTION="Smoke pipeline checks passed"
+                BODY="✅ **Smoke pipeline checks passed** for \`$EVAL_NAMES\` at \`${HEAD_SHA:0:7}\`."
+                BODY+=" Smoke checks trial completion and the skilled score threshold with one trial per stimulus. Smoke is not accuracy evidence; use a Full run for quality comparisons."
               fi
               ;;
             failure)

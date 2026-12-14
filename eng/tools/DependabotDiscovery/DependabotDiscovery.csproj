@@ -35,15 +35,12 @@
     <PackageReference Include="Microsoft.AspNet.WebApi.Client" />
     <PackageReference Include="Microsoft.AspNetCore.AzureAppServices.SiteExtension.10.0.x64" />
     <PackageReference Include="Microsoft.AspNetCore.AzureAppServices.SiteExtension.10.0.x86" />
-    <PackageReference Include="Microsoft.AspNetCore.AzureAppServices.SiteExtension.8.0.x64" />
-    <PackageReference Include="Microsoft.AspNetCore.AzureAppServices.SiteExtension.8.0.x86" />
-    <PackageReference Include="Microsoft.AspNetCore.AzureAppServices.SiteExtension.9.0.x64" />
-    <PackageReference Include="Microsoft.AspNetCore.AzureAppServices.SiteExtension.9.0.x86" />
+    <PackageReference Include="Microsoft.AspNetCore.AzureAppServices.SiteExtension.11.0.x64" />
+    <PackageReference Include="Microsoft.AspNetCore.AzureAppServices.SiteExtension.11.0.x86" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Razor.Extensions" />
     <PackageReference Include="Microsoft.AspNetCore.Razor.Language" />
     <PackageReference Include="Microsoft.Azure.SignalR" />
     <PackageReference Include="Microsoft.Bcl.HashCode" />
-    <PackageReference Include="Microsoft.Build.Locator" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Analyzer.Testing" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.CodeFix.Testing" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.SourceGenerators.Testing" />
@@ -70,7 +67,6 @@
     <PackageReference Include="MSTest.TestFramework" />
     <PackageReference Include="Newtonsoft.Json" />
     <PackageReference Include="Newtonsoft.Json.Bson" />
-    <PackageReference Include="NSwag.ApiDescription.Client" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
@@ -86,7 +82,6 @@
     <PackageReference Include="StackExchange.Redis" />
     <PackageReference Include="Swashbuckle.AspNetCore" />
     <PackageReference Include="System.Buffers" />
-    <PackageReference Include="System.CodeDom" />
     <PackageReference Include="System.CommandLine.Experimental" />
     <PackageReference Include="System.ComponentModel" />
     <PackageReference Include="System.ComponentModel.Annotations" />

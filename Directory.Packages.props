@@ -6,6 +6,7 @@ are expressed as central `<PackageVersion>` items.
 <Project>
   <PropertyGroup Condition="'$(AspNetCoreMajorMinorVersion)' != ''">
     <ManagePackageVersionsCentrally Condition="'$(ManagePackageVersionsCentrally)' == ''">true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
     <CentralPackageFloatingVersionsEnabled Condition="'$(IsIdentityModelTestJob)' == 'true'">true</CentralPackageFloatingVersionsEnabled>
     <!-- Dependency flow adds feeds dynamically; this migration does not change package source mapping. -->
     <NoWarn>$(NoWarn);NU1507</NoWarn>
@@ -82,7 +83,6 @@ are expressed as central `<PackageVersion>` items.
         <PackageVersion Include="Microsoft.OpenApi.YamlReader" Version="$(MicrosoftOpenApiYamlReaderVersion)" />
         <PackageVersion Include="Microsoft.Win32.Registry" Version="$(MicrosoftWin32RegistryVersion)" />
         <PackageVersion Include="System.Buffers" Version="$(SystemBuffersVersion)" />
-        <PackageVersion Include="System.CodeDom" Version="$(SystemCodeDomVersion)" />
         <PackageVersion Include="System.CommandLine.Experimental" Version="$(SystemCommandLineExperimentalVersion)" />
         <PackageVersion Include="System.ComponentModel" Version="$(SystemComponentModelVersion)" />
         <PackageVersion Include="System.ComponentModel.Annotations" Version="$(SystemComponentModelAnnotationsVersion)" />
@@ -126,6 +126,8 @@ are expressed as central `<PackageVersion>` items.
         <_RuntimePackageVersion Include="Microsoft.NETCore.App.Runtime.linux-musl-x64" />
         <_RuntimePackageVersion Include="Microsoft.NETCore.App.Runtime.linux-musl-arm" />
         <_RuntimePackageVersion Include="Microsoft.NETCore.App.Runtime.linux-musl-arm64" />
+        <_RuntimePackageVersion Include="Microsoft.NETCore.App.Runtime.openharmony-x64" />
+        <_RuntimePackageVersion Include="Microsoft.NETCore.App.Runtime.openharmony-arm64" />
         <_RuntimePackageVersion Include="Microsoft.NETCore.App.Runtime.freebsd-x64" />
         <_RuntimePackageVersion Include="Microsoft.NETCore.App.Runtime.freebsd-arm64" />
         <_RuntimePackageVersion Include="Microsoft.NETCore.App.Runtime.openbsd-x64" />
@@ -148,6 +150,8 @@ are expressed as central `<PackageVersion>` items.
         <_RuntimePackageVersion Include="Microsoft.NETCore.App.Crossgen2.linux-musl-x64" />
         <_RuntimePackageVersion Include="Microsoft.NETCore.App.Crossgen2.linux-musl-arm" />
         <_RuntimePackageVersion Include="Microsoft.NETCore.App.Crossgen2.linux-musl-arm64" />
+        <_RuntimePackageVersion Include="Microsoft.NETCore.App.Crossgen2.openharmony-x64" />
+        <_RuntimePackageVersion Include="Microsoft.NETCore.App.Crossgen2.openharmony-arm64" />
         <_RuntimePackageVersion Include="Microsoft.NETCore.App.Crossgen2.freebsd-x64" />
         <_RuntimePackageVersion Include="Microsoft.NETCore.App.Crossgen2.freebsd-arm64" />
         <_RuntimePackageVersion Include="Microsoft.NETCore.App.Crossgen2.openbsd-x64" />
@@ -165,10 +169,8 @@ are expressed as central `<PackageVersion>` items.
         <PackageVersion Include="Microsoft.AspNet.WebApi.Client" Version="$(MicrosoftAspNetWebApiClientVersion)" />
         <PackageVersion Include="Microsoft.AspNetCore.AzureAppServices.SiteExtension.10.0.x64" Version="$(MicrosoftAspNetCoreAzureAppServicesSiteExtension100x64Version)" />
         <PackageVersion Include="Microsoft.AspNetCore.AzureAppServices.SiteExtension.10.0.x86" Version="$(MicrosoftAspNetCoreAzureAppServicesSiteExtension100x86Version)" />
-        <PackageVersion Include="Microsoft.AspNetCore.AzureAppServices.SiteExtension.8.0.x64" Version="$(MicrosoftAspNetCoreAzureAppServicesSiteExtension80x64Version)" />
-        <PackageVersion Include="Microsoft.AspNetCore.AzureAppServices.SiteExtension.8.0.x86" Version="$(MicrosoftAspNetCoreAzureAppServicesSiteExtension80x86Version)" />
-        <PackageVersion Include="Microsoft.AspNetCore.AzureAppServices.SiteExtension.9.0.x64" Version="$(MicrosoftAspNetCoreAzureAppServicesSiteExtension90x64Version)" />
-        <PackageVersion Include="Microsoft.AspNetCore.AzureAppServices.SiteExtension.9.0.x86" Version="$(MicrosoftAspNetCoreAzureAppServicesSiteExtension90x86Version)" />
+        <PackageVersion Include="Microsoft.AspNetCore.AzureAppServices.SiteExtension.11.0.x64" Version="$(MicrosoftAspNetCoreAzureAppServicesSiteExtension110x64Version)" />
+        <PackageVersion Include="Microsoft.AspNetCore.AzureAppServices.SiteExtension.11.0.x86" Version="$(MicrosoftAspNetCoreAzureAppServicesSiteExtension110x86Version)" />
         <PackageVersion Include="Microsoft.Bcl.AsyncInterfaces" Version="$(MicrosoftBclAsyncInterfacesVersion)" />
         <PackageVersion Include="Microsoft.DotNet.RemoteExecutor" Version="$(MicrosoftDotNetRemoteExecutorVersion)" />
         <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="$(MicrosoftEntityFrameworkCoreVersion)" />
@@ -195,7 +197,6 @@ are expressed as central `<PackageVersion>` items.
       <ItemGroup Label="MSBuild">
         <PackageVersion Include="Microsoft.Build" Version="$(MicrosoftBuildVersion)" />
         <PackageVersion Include="Microsoft.Build.Framework" Version="$(MicrosoftBuildFrameworkVersion)" />
-        <PackageVersion Include="Microsoft.Build.Locator" Version="$(MicrosoftBuildLocatorVersion)" />
         <PackageVersion Include="Microsoft.Build.Utilities.Core" Version="$(MicrosoftBuildUtilitiesCoreVersion)" />
       </ItemGroup>
 
@@ -229,7 +230,6 @@ are expressed as central `<PackageVersion>` items.
         <PackageVersion Include="Mono.TextTemplating" Version="$(MonoTextTemplatingVersion)" />
         <PackageVersion Include="Moq" Version="$(MoqVersion)" />
         <PackageVersion Include="Newtonsoft.Json.Bson" Version="$(NewtonsoftJsonBsonVersion)" />
-        <PackageVersion Include="NSwag.ApiDescription.Client" Version="$(NSwagApiDescriptionClientVersion)" />
         <PackageVersion Include="NuGet.Frameworks" Version="$(NuGetFrameworksVersion)" />
         <PackageVersion Include="NuGet.Versioning" Version="$(NuGetVersioningVersion)" />
         <PackageVersion Include="Photino.NET" Version="$(PhotinoNETVersion)" />
@@ -296,7 +296,6 @@ are expressed as central `<PackageVersion>` items.
       </ItemGroup>
       <ItemGroup Label="Build and project-specific dependencies">
         <PackageVersion Include="Microsoft.AspNetCore.AspNetCoreModuleV2" Version="2.2.0" />
-        <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="11.0.0-rc.1.26425.128" />
         <PackageVersion Include="Microsoft.AspNetCore.Hosting" Version="2.2.0" />
         <PackageVersion Include="Microsoft.AspNetCore.HttpsPolicy" Version="2.2.0" />
         <PackageVersion Include="Microsoft.AspNetCore.ResponseCompression" Version="2.2.0" />
