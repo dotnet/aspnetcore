@@ -210,6 +210,29 @@ public partial class HttpConnectionDispatcherTests : VerifiableLoggedTest
         }
     }
 
+    [Fact]
+    public async Task NegotiatedConnectionRejectsAnonymousUserOnFirstGetAndLogsNegotiatedUser()
+    {
+        var negotiatedUser = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim(ClaimTypes.NameIdentifier, "alice-id"),
+            new Claim(ClaimTypes.Name, "alice@example.com"),
+        ], "Test"));
+
+        await AssertFirstGetStatusAsync(
+            HttpTransportType.WebSockets,
+            negotiatedUser,
+            new ClaimsPrincipal(new ClaimsIdentity()),
+            StatusCodes.Status403Forbidden);
+
+        var log = Assert.Single(TestSink.Writes, write => write.EventId.Name == "UserNameChangedRejected");
+        var state = Assert.IsAssignableFrom<IReadOnlyList<KeyValuePair<string, object>>>(log.State);
+        Assert.Equal("alice-id", Assert.Single(state, entry => entry.Key == "PreviousUserName").Value);
+        Assert.Equal(
+            "Rejecting the request because the user identity changed from 'alice-id' to '(null)' for an existing connection.",
+            log.Message);
+    }
+
     [Theory]
     [InlineData(HttpTransportType.LongPolling)]
     [InlineData(HttpTransportType.ServerSentEvents)]
