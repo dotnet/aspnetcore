@@ -272,6 +272,7 @@ internal sealed partial class CacheViewService : IDisposable
         }
         else
         {
+            state.IsCacheHit = false;
             Log.BoundaryReRenderingFresh(_logger, key);
         }
     }
@@ -305,16 +306,19 @@ internal sealed partial class CacheViewService : IDisposable
             var firstFinished = await Task.WhenAny(inflight, factoryStarted.Task);
             if (firstFinished == inflight)
             {
-                // Cache hit: we are not the creator, so clear the capture reservation so TryBeginWrite does
-                // not capture this cacheView's output.
+                // This request does not own the fill, even if the payload cannot be restored.
                 state.CaptureCompletion = null;
-                state.IsCacheHit = true;
                 var cachedPayload = await inflight;
                 // Successfully restored content replaces the original ChildContent.
                 // Checks in the original fragment and components restored as cached markup do not run again.
                 // Live components rerender and rerun their checks, but receive cached parameter values.
                 // Include values that affect the output in the cache key, or run the checks outside the cached subtree.
-                state.Content = DeserializeCachedContent(cachedPayload) ?? state.Content;
+                if (DeserializeCachedContent(cachedPayload) is { } cachedContent)
+                {
+                    state.IsCacheHit = true;
+                    state.Content = cachedContent;
+                }
+
                 resolution.TrySetResult(cachedPayload);
             }
             else

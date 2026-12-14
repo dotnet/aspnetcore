@@ -1167,6 +1167,52 @@ public class EndpointHtmlRendererTest
     }
 
     [Fact]
+    public async Task CacheView_WaiterRendersFreshContentAfterEmptyFill_ValidatesNestedBoundaries()
+    {
+        var environment = new Mock<IWebHostEnvironment>();
+        environment.SetupGet(e => e.WebRootFileProvider).Returns(new NullFileProvider());
+        var services = new ServiceCollection();
+        services.AddRazorComponents();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddSingleton(environment.Object);
+        services.AddSingleton<IHostEnvironment>(new TestEnvironment(Environments.Development));
+        services.AddSingleton(_dataprotectorProvider);
+        await using var provider = services.BuildServiceProvider();
+
+        await using var seedScope = provider.CreateAsyncScope();
+        var (seedRenderer, seedRender) = StartRequest(seedScope.ServiceProvider, ParameterView.Empty);
+        var seedResult = await seedRender.DefaultTimeout();
+
+        await using var waiterScope = provider.CreateAsyncScope();
+        var waiterJoined = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (waiterRenderer, waiterRender) = StartRequest(waiterScope.ServiceProvider,
+            ParameterView.FromDictionary(new Dictionary<string, object>
+            {
+                [nameof(CacheViewAfterEmptyFillParent.WaiterJoined)] = waiterJoined,
+            }));
+
+        await waiterJoined.Task.DefaultTimeout();
+        Assert.False(waiterRender.IsCompleted);
+
+        // Writing the seed's empty output completes the fill the waiting request already joined.
+        Assert.Empty(await seedRenderer.Dispatcher.InvokeAsync(() => HtmlContentToString(seedResult)).DefaultTimeout());
+
+        var waiterResult = await waiterRender.DefaultTimeout();
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => waiterRenderer.Dispatcher.InvokeAsync(() => HtmlContentToString(waiterResult)).DefaultTimeout());
+        Assert.StartsWith("A CacheView cannot be nested inside another CacheView.", exception.Message);
+
+        (EndpointHtmlRenderer, Task<IHtmlAsyncContent>) StartRequest(IServiceProvider requestServices, ParameterView parameters)
+        {
+            var httpContext = GetHttpContext(new DefaultHttpContext { RequestServices = requestServices });
+            httpContext.Request.Method = HttpMethods.Get;
+            var requestRenderer = requestServices.GetRequiredService<EndpointHtmlRenderer>();
+            return (requestRenderer, requestRenderer.Dispatcher.InvokeAsync(
+                () => requestRenderer.PrerenderComponentAsync(httpContext, typeof(CacheViewAfterEmptyFillParent), null, parameters).AsTask()));
+        }
+    }
+
+    [Fact]
     public async Task Duplicate_NamedEventHandlers_AcrossComponents_ThowsOnDispatch()
     {
         // Arrange
@@ -1971,6 +2017,53 @@ public class EndpointHtmlRendererTest
                 childBuilder.AddContent(1, initialized ? text : "initializing");
                 childBuilder.CloseElement();
             }));
+            builder.CloseComponent();
+        }
+    }
+
+    private class CacheViewAfterEmptyFillParent : ComponentBase
+    {
+        private readonly TaskCompletionSource _firstContentRendered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private bool _initialized;
+
+        [Parameter] public TaskCompletionSource WaiterJoined { get; set; }
+
+        protected override async Task OnInitializedAsync()
+        {
+            if (WaiterJoined is not null)
+            {
+                await _firstContentRendered.Task.DefaultTimeout();
+                _initialized = true;
+            }
+        }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            var initialized = _initialized;
+            builder.OpenComponent<CacheView>(0);
+            builder.AddAttribute(1, nameof(CacheView.CacheKey), "empty-fill");
+            builder.AddAttribute(2, nameof(CacheView.ChildContent), (RenderFragment)(childBuilder =>
+            {
+                if (initialized)
+                {
+                    childBuilder.OpenComponent<CacheView>(0);
+                    childBuilder.AddAttribute(1, nameof(CacheView.Enabled), false);
+                    childBuilder.AddAttribute(2, nameof(CacheView.ChildContent), (RenderFragment)(content =>
+                        content.AddContent(0, "fresh nested content")));
+                    childBuilder.CloseComponent();
+                }
+                else if (WaiterJoined is not null)
+                {
+                    _firstContentRendered.TrySetResult();
+                }
+            }));
+
+            if (WaiterJoined is not null)
+            {
+                // Reference capture runs after the child has started setting its parameters.
+                builder.AddComponentReferenceCapture(3, _ => WaiterJoined.TrySetResult());
+            }
+
             builder.CloseComponent();
         }
     }
