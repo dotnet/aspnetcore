@@ -63,6 +63,14 @@ public partial class ImageTest : ScenarioTest
         await Expect(image).ToHaveAttributeAsync("src", BlobUrl);
         var firstSource = await image.GetAttributeAsync("src");
 
+        // In Auto, the page downloads the WebAssembly resources in the background, and once the browser has them, a
+        // reload renders with WebAssembly. Wait for the download and forget it, so that the reload renders on the server.
+        if (TestRoot.Configuration.RenderMode is TestRenderMode.Auto)
+        {
+            await Page.WaitForAutoRenderModeResourcesCachedAsync();
+            await Context.PrepareAutoRenderModeVisitAsync(App, TestRoot.Configuration.AutoVisit);
+        }
+
         await Page.ReloadAsync();
         await Page.WaitForBlazorReadyAsync();
         await ServerLog.RunAndWaitForEventAsync(() => Page.Locator("#load-cached-jpg").ClickAsync(), "CacheHit");
