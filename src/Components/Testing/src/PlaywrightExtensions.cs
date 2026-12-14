@@ -48,7 +48,8 @@ internal static class PlaywrightExtensions
         return options;
     }
 
-    // Creates a context on browser that records video when enabled and is traced according to PLAYWRIGHT_TRACE.
+    // Creates a context on browser that records video when enabled and is traced according to PLAYWRIGHT_TRACE and
+    // PLAYWRIGHT_TRACE_SNAPSHOTS.
     // Disposing the result saves or discards the artifacts, then closes the context.
     internal static async Task<TracedContext> NewTracedContextAsync(
         IBrowser browser,
@@ -65,7 +66,7 @@ internal static class PlaywrightExtensions
 
         var context = await browser.NewContextAsync(options).ConfigureAwait(false);
         var session = await TracingSession.StartAsync(
-            context, artifactDir, s_recordVideo, artifactManager, TracingSession.GetTraceMode()).ConfigureAwait(false);
+            context, artifactDir, s_recordVideo, artifactManager, TracingSession.GetTraceMode(), TracingSession.GetTraceSnapshots()).ConfigureAwait(false);
         return new TracedContext(context, session);
     }
 }

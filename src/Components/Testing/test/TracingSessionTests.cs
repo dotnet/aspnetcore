@@ -43,6 +43,38 @@ public class TracingSessionTests : IDisposable
     }
 
     [Theory]
+    [InlineData(null, true)]
+    [InlineData("", true)]
+    [InlineData("on", true)]
+    [InlineData(" OFF ", false)]
+    public void ParseTraceSnapshots_AcceptsOnAndOff(string value, bool expected)
+    {
+        Assert.Equal(expected, TracingSession.ParseTraceSnapshots(value));
+    }
+
+    [Fact]
+    public void ParseTraceSnapshots_RejectsOtherValues()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(() => TracingSession.ParseTraceSnapshots("false"));
+
+        Assert.Contains("PLAYWRIGHT_TRACE_SNAPSHOTS", exception.Message);
+        Assert.Contains("'false'", exception.Message);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TracesWithScreenshotsAndSources_AndSnapshotsWhenEnabled(bool snapshots)
+    {
+        await using (await TracingSession.StartAsync(_context.Object, _directory, recordVideo: false, _artifactManager, TraceMode.RetainOnFailure, snapshots))
+        {
+        }
+
+        _tracing.Verify(tracing => tracing.StartAsync(It.Is<TracingStartOptions>(options =>
+            options.Screenshots == true && options.Sources == true && options.Snapshots == snapshots)), Times.Once());
+    }
+
+    [Theory]
     [InlineData("retain-on-failure", false, false)]
     [InlineData("retain-on-failure", true, true)]
     [InlineData("on", false, true)]

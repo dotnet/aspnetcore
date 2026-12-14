@@ -29,6 +29,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 internal sealed class TracingSession : IAsyncDisposable
 {
     internal const string TraceModeVariable = "PLAYWRIGHT_TRACE";
+    internal const string TraceSnapshotsVariable = "PLAYWRIGHT_TRACE_SNAPSHOTS";
 
     private readonly IBrowserContext _context;
     private readonly string _artifactDir;
@@ -62,21 +63,37 @@ internal sealed class TracingSession : IAsyncDisposable
             $"The {TraceModeVariable} environment variable is '{value}'. It must be 'retain-on-failure' (the default), 'on' or 'off'."),
     };
 
+    // Reads whether traces record DOM snapshots from PLAYWRIGHT_TRACE_SNAPSHOTS, like Playwright Test's trace.snapshots
+    // option. Snapshots also record the body of every response the page loads, which costs time for a WebAssembly app's
+    // framework files, so CI can turn them off.
+    internal static bool GetTraceSnapshots() => ParseTraceSnapshots(Environment.GetEnvironmentVariable(TraceSnapshotsVariable));
+
+    internal static bool ParseTraceSnapshots(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        null or "" or "on" => true,
+        "off" => false,
+        _ => throw new InvalidOperationException(
+            $"The {TraceSnapshotsVariable} environment variable is '{value}'. It must be 'on' (the default) or 'off'."),
+    };
+
     /// <summary>
-    /// Starts tracing on the given browser context with screenshots, snapshots, and sources enabled.
+    /// Starts tracing on the given browser context with screenshots and sources, and with DOM snapshots unless
+    /// <paramref name="snapshots"/> is <see langword="false"/>.
     /// </summary>
     /// <param name="context">The browser context to trace.</param>
     /// <param name="artifactDir">The directory to store trace artifacts in.</param>
     /// <param name="recordVideo">Whether video recording is enabled.</param>
     /// <param name="artifactManager">Determines whether artifacts are retained and publishes retained files.</param>
     /// <param name="traceMode">Whether to trace the context, and when to keep the trace.</param>
+    /// <param name="snapshots">Whether the trace records DOM snapshots and the network.</param>
     /// <returns>A <see cref="TracingSession"/> managing the trace lifecycle.</returns>
     internal static async Task<TracingSession> StartAsync(
         IBrowserContext context,
         string artifactDir,
         bool recordVideo,
         ITestArtifactManager artifactManager,
-        TraceMode traceMode)
+        TraceMode traceMode,
+        bool snapshots = true)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(artifactDir);
@@ -89,7 +106,7 @@ internal sealed class TracingSession : IAsyncDisposable
             await context.Tracing.StartAsync(new()
             {
                 Screenshots = true,
-                Snapshots = true,
+                Snapshots = snapshots,
                 Sources = true
             }).ConfigureAwait(false);
         }

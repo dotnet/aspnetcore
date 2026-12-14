@@ -31,7 +31,8 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// <para>
 /// Every context that the test creates is traced. <c>PLAYWRIGHT_TRACE</c> sets which traces are kept, with the values
 /// of Playwright Test's <c>trace</c> option: <c>retain-on-failure</c> (the default) keeps the traces of failed tests,
-/// <c>on</c> keeps every trace, and <c>off</c> doesn't trace.
+/// <c>on</c> keeps every trace, and <c>off</c> doesn't trace. <c>PLAYWRIGHT_TRACE_SNAPSHOTS=off</c> traces without DOM
+/// snapshots and the network, which record the body of every response and slow down tests of WebAssembly apps.
 /// </para>
 /// </remarks>
 public abstract class BrowserTest : PlaywrightTest
