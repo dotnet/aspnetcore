@@ -5,7 +5,7 @@
 /* eslint-disable @typescript-eslint/no-non-null-assertion */
 import { Blazor } from './GlobalExports';
 import * as Environment from './Environment';
-import { monoPlatform, dispatcher, getInitializer } from './Platform/Mono/MonoPlatform';
+import { wasmPlatform, dispatcher, getInitializer } from './Platform/WasmPlatform';
 import { renderBatch, getRendererer, attachRootComponentToElement, attachRootComponentToLogicalElement } from './Rendering/Renderer';
 import { SharedMemoryRenderBatch } from './Rendering/RenderBatch/SharedMemoryRenderBatch';
 import { OutOfProcessRenderBatch } from './Rendering/RenderBatch/OutOfProcessRenderBatch';
@@ -95,7 +95,7 @@ async function startCore(components: RootComponentManager<WebAssemblyComponentDe
     // that are themselves triggered by the application of a renderbatch.
     const renderer = getRendererer(browserRendererId);
     if (renderer?.eventDelegator.getHandler(eventHandlerId)) {
-      monoPlatform.invokeWhenHeapUnlocked(continuation);
+      wasmPlatform.invokeWhenHeapUnlocked(continuation);
     }
   });
 
@@ -105,8 +105,8 @@ async function startCore(components: RootComponentManager<WebAssemblyComponentDe
   Blazor._internal.receiveWebAssemblyDotNetDataStream = receiveWebAssemblyDotNetDataStream;
   Blazor._internal.receiveByteArray = receiveByteArray;
 
-  // Configure environment for execution under Mono WebAssembly with shared-memory rendering
-  const platform = Environment.setPlatform(monoPlatform);
+  // Configure environment for execution under WebAssembly with shared-memory rendering
+  const platform = Environment.setPlatform(wasmPlatform);
   Blazor.platform = platform;
   Blazor._internal.renderBatch = (browserRendererId: number, batchAddress: Pointer) => {
     // We're going to read directly from the .NET memory heap, so indicate to the platform
@@ -114,7 +114,7 @@ async function startCore(components: RootComponentManager<WebAssemblyComponentDe
     // is only guaranteed by the fact that .NET code doesn't run during this time, but in the
     // future (when multithreading is implemented) we might need the .NET runtime to understand
     // that GC compaction isn't allowed during this critical section.
-    const heapLock = monoPlatform.beginHeapLock();
+    const heapLock = wasmPlatform.beginHeapLock();
     try {
       renderBatch(browserRendererId, new SharedMemoryRenderBatch(batchAddress));
     } finally {
@@ -228,7 +228,7 @@ export function loadWebAssemblyPlatformIfNotStarted(serverOptions: WebAssemblySe
         config.withEnvironmentVariable('__BLAZOR_WEBASSEMBLY_WAIT_FOR_ROOT_COMPONENTS', 'true');
       }
     };
-    await monoPlatform.load(finalOptions, resolveBootConfigPromise, justDownload);
+    await wasmPlatform.load(finalOptions, resolveBootConfigPromise, justDownload);
     if (!justDownload) {
       loadedWebAssemblyPlatform = true;
     }

@@ -4,33 +4,30 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable @typescript-eslint/no-non-null-assertion */
 /* eslint-disable no-prototype-builtins */
-import * as DotNet from '../../JSInterop/Microsoft.JSInterop';
-import { attachDebuggerHotkey } from './MonoDebugger';
-import { showErrorNotification } from '../../BootErrors';
-import { Platform, System_Array, Pointer, System_Object, HeapLock, PlatformApi } from '../Platform';
-import { WebAssemblyBootResourceType, WebAssemblyStartOptions } from '../WebAssemblyStartOptions';
-import { Blazor } from '../../GlobalExports';
-import { fetchAndInvokeInitializers } from '../../JSInitializers/JSInitializers.WebAssembly';
-import { JSInitializer } from '../../JSInitializers/JSInitializers';
+import * as DotNet from '../JSInterop/Microsoft.JSInterop';
+import { showErrorNotification } from '../BootErrors';
+import { Platform, System_Array, Pointer, System_Object, HeapLock, PlatformApi } from './Platform';
+import { WebAssemblyBootResourceType, WebAssemblyStartOptions } from './WebAssemblyStartOptions';
+import { Blazor } from '../GlobalExports';
+import { fetchAndInvokeInitializers } from '../JSInitializers/JSInitializers.WebAssembly';
+import { JSInitializer } from '../JSInitializers/JSInitializers';
 import { GlobalizationMode } from '@microsoft/dotnet-runtime';
 import type { DotnetModuleConfig, LoaderConfig, ModuleAPI, RuntimeAPI } from '@microsoft/dotnet-runtime';
 
 // initially undefined and only fully initialized after createEmscriptenModuleInstance()
 export let dispatcher: DotNet.ICallDispatcher = undefined as any;
-let MONO_INTERNAL: any = undefined as any;
-let isMonoRuntime = true;
 let runtime: RuntimeAPI = undefined as any;
 let dotnet: any = undefined;
 let jsInitializer: JSInitializer;
 
-let currentHeapLock: MonoHeapLock | null = null;
+let currentHeapLock: WasmHeapLock | null = null;
 let textDecoderUtf16: TextDecoder = null as any;
 
 export function getInitializer() {
   return jsInitializer;
 }
 
-export const monoPlatform: Platform = {
+export const wasmPlatform: Platform = {
   load: function load(options: Partial<WebAssemblyStartOptions>, onConfigLoaded?: (loadedConfig: LoaderConfig) => void, justDownload?: boolean): Promise<void> {
     return createRuntimeInstance(options, onConfigLoaded, justDownload);
   },
@@ -49,16 +46,12 @@ export const monoPlatform: Platform = {
   },
 
   getArrayEntryPtr: function getArrayEntryPtr<TPtr extends Pointer>(array: System_Array<TPtr>, index: number, itemSize: number): TPtr {
-    const address = isMonoRuntime
-      ? getArrayDataPointer(array) + 4 + index * itemSize
-      : getArrayDataPointer(array) + (index * itemSize);
+    const address = getArrayDataPointer(array) + (index * itemSize);
     return address as any as TPtr;
   },
 
   getObjectFieldsBaseAddress: function getObjectFieldsBaseAddress(referenceTypedObject: System_Object): Pointer {
-    return (isMonoRuntime
-      ? (referenceTypedObject as any + 8)
-      : (referenceTypedObject as any + 4)) as any as Pointer;
+    return (referenceTypedObject as any + 4) as any as Pointer;
   },
 
   readInt16Field: function readHeapInt16(baseAddress: Pointer, fieldOffset?: number): number {
@@ -83,19 +76,15 @@ export const monoPlatform: Platform = {
       return null;
     }
 
-    if (!isMonoRuntime) {
-      if (!textDecoderUtf16) {
-        textDecoderUtf16 = new TextDecoder('utf-16le');
-      }
-      // TODO-WASM cache interned strings
-      // https://github.com/dotnet/runtime/issues/121415
-      const length = runtime.getHeapU32(fieldValue as any + 4);
-      const ptr = fieldValue + 8;
-      const view = runtime.localHeapViewU8();
-      return textDecoderUtf16.decode(view.subarray(ptr, ptr + length * 2));
+    if (!textDecoderUtf16) {
+      textDecoderUtf16 = new TextDecoder('utf-16le');
     }
-
-    return MONO_INTERNAL.monoStringToStringUnsafe(fieldValue);
+    // TODO-WASM cache interned strings
+    // https://github.com/dotnet/runtime/issues/121415
+    const length = runtime.getHeapU32(fieldValue as any + 4);
+    const ptr = fieldValue + 8;
+    const view = runtime.localHeapViewU8();
+    return textDecoderUtf16.decode(view.subarray(ptr, ptr + length * 2));
   },
 
   readStructField: function readStructField<T extends Pointer>(baseAddress: Pointer, fieldOffset?: number): T {
@@ -104,7 +93,7 @@ export const monoPlatform: Platform = {
 
   beginHeapLock: function beginHeapLock() {
     assertHeapIsNotLocked();
-    currentHeapLock = MonoHeapLock.create();
+    currentHeapLock = WasmHeapLock.create();
     return currentHeapLock;
   },
 
@@ -208,11 +197,7 @@ async function configureRuntimeInstance(): Promise<PlatformApi> {
     throw new Error('The runtime must be loaded before it gets configured.');
   }
 
-  const { setModuleImports, INTERNAL: mono_internal, getConfig, invokeLibraryInitializers } = runtime;
-  MONO_INTERNAL = mono_internal;
-  isMonoRuntime = typeof MONO_INTERNAL.monoStringToStringUnsafe === 'function';
-
-  attachDebuggerHotkey(getConfig());
+  const { setModuleImports, invokeLibraryInitializers } = runtime;
 
   Blazor.runtime = runtime;
   Blazor._internal.dotNetCriticalError = printErr;
@@ -249,11 +234,7 @@ export const printErr = line => {
 };
 
 function getArrayDataPointer<T>(array: System_Array<T>): number {
-  if (isMonoRuntime) {
-    return <number><any>array + 12;
-  } else {
-    return <number><any>array + 8;
-  }
+  return <number><any>array + 8;
 }
 
 function attachInteropInvoker(): void {
@@ -300,7 +281,7 @@ function assertHeapIsNotLocked() {
   }
 }
 
-class MonoHeapLock implements HeapLock {
+class WasmHeapLock implements HeapLock {
   // eslint-disable-next-line @typescript-eslint/ban-types
   private postReleaseActions?: Function[];
 
@@ -318,10 +299,6 @@ class MonoHeapLock implements HeapLock {
       throw new Error('Trying to release a lock which isn\'t current');
     }
 
-    if (isMonoRuntime) {
-      MONO_INTERNAL.mono_wasm_gc_unlock();
-    }
-
     currentHeapLock = null;
 
     while (this.postReleaseActions?.length) {
@@ -335,10 +312,7 @@ class MonoHeapLock implements HeapLock {
     }
   }
 
-  static create(): MonoHeapLock {
-    if (isMonoRuntime) {
-      MONO_INTERNAL.mono_wasm_gc_lock();
-    }
-    return new MonoHeapLock();
+  static create(): WasmHeapLock {
+    return new WasmHeapLock();
   }
 }
