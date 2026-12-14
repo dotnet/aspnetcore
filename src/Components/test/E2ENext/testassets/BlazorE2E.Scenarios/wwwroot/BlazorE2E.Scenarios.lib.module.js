@@ -4,6 +4,7 @@
 
 export function beforeWebStart(options) {
   recordCircuitPausing(options);
+  trackDotNetCallsFromQuery();
   configureSignalRTransport(options);
   configureAuthenticationRefresh(options);
   configureBrowserOptionsFromQuery(options);
@@ -218,6 +219,51 @@ function listenForCircuitActivity(blazor) {
 
   blazor.addEventListener('circuitactivitychanged', event => window.autoPauseLog.push(event.busy ? 'busy' : 'idle'));
 }
+
+// Virtualization, on the pages whose URL has the "track-dotnet-calls" query parameter: counts the calls into .NET through
+// .NET object references that haven't completed, in window.pendingDotNetCalls. Virtualize reports what it measures this
+// way, and Blazor dispatches events this way.
+function trackDotNetCallsFromQuery() {
+  if (!new URLSearchParams(location.search).has('track-dotnet-calls')) {
+    return;
+  }
+
+  window.pendingDotNetCalls = 0;
+  const prototype = window.DotNet.DotNetObject.prototype;
+  const invokeMethodAsync = prototype.invokeMethodAsync;
+  prototype.invokeMethodAsync = function (...args) {
+    window.pendingDotNetCalls++;
+    return invokeMethodAsync.apply(this, args).finally(() => window.pendingDotNetCalls--);
+  };
+}
+
+// Virtualization: resolves when a virtualized list has settled. Virtualize settles through calls into .NET, renders, the
+// browser's observers, animation frames, and a 50 ms throttle of its observers' callbacks. The list has settled when no call
+// into .NET is in flight (trackDotNetCallsFromQuery), the scenario's items provider has no request in flight
+// (#provider-pending), and nothing in the list and its scroll position has changed for quietMilliseconds, which is longer
+// than the throttle and two frames. Checks once per frame.
+window.waitForVirtualizeSettled = (container, quietMilliseconds = 100) => new Promise(resolve => {
+  const scrollElement = container === document.body ? document.scrollingElement : container;
+  let lastChange = performance.now();
+  let lastScrollTop = scrollElement.scrollTop;
+  const observer = new MutationObserver(() => lastChange = performance.now());
+  observer.observe(container, { subtree: true, childList: true, attributes: true, characterData: true });
+  const check = () => {
+    const pendingProviderRequests = Number(document.getElementById('provider-pending')?.dataset.pending ?? 0);
+    if ((window.pendingDotNetCalls ?? 0) > 0 || pendingProviderRequests > 0 || scrollElement.scrollTop !== lastScrollTop) {
+      lastScrollTop = scrollElement.scrollTop;
+      lastChange = performance.now();
+    }
+
+    if (performance.now() - lastChange >= quietMilliseconds) {
+      observer.disconnect();
+      resolve();
+    } else {
+      requestAnimationFrame(check);
+    }
+  };
+  requestAnimationFrame(check);
+});
 
 // EnhancedNav/PreserveContent, on the pages whose URL has the "preserve-content" query parameter: lets the page count
 // Blazor's 'enhancedload' events while it listens. Blazor has an event registry once it has started.
