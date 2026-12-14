@@ -792,6 +792,9 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
         const string hasResourceHash = "return localStorage.getItem('blazor-resource-hash') !== null;";
         Browser.True(() => (bool)js.ExecuteScript(hasResourceHash));
 
+        Browser.Navigate().Refresh();
+        Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("render-mode-0")).Text);
+
         var chromeDriver = (ChromeDriver)Browser;
         var script = chromeDriver.ExecuteCdpCommand("Page.addScriptToEvaluateOnNewDocument", new Dictionary<string, object>
         {
@@ -801,6 +804,7 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
 
         try
         {
+            Browser.Manage().Logs.GetLog(LogType.Browser);
             Browser.Navigate().Refresh();
 
             Assert.True((bool)js.ExecuteScript(hasResourceHash));
@@ -808,6 +812,8 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
             Browser.Equal("Server", () => Browser.FindElement(By.Id("render-mode-0")).Text);
             Browser.Click(By.Id("increment-0"));
             Browser.Equal("1", () => Browser.FindElement(By.Id("count-0")).Text);
+            Assert.DoesNotContain(Browser.Manage().Logs.GetLog(LogType.Browser),
+                entry => entry.Message.Contains("This browser does not support WebAssembly."));
         }
         finally
         {
