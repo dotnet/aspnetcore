@@ -28,7 +28,7 @@ if (command === "cli-version") {
 assert.ok(["prepare", "review", "collect", "judge", "score"].includes(command) && requestedDir,
     "Usage: run.mjs cli-version | prepare <new-run-dir> <case-id>... [--runs N] | prepare <new-run-dir> --full | review|collect|judge|score <run-dir>");
 if (["prepare", "review", "judge"].includes(command)) {
-    assert.ok(process.platform === "linux" && process.getuid() > 0, "Use Linux or WSL as an unprivileged user");
+    assert.ok(["linux", "darwin"].includes(process.platform) && process.getuid() > 0, "Use Linux, WSL, or macOS as an unprivileged user");
 }
 const runDir = command === "prepare"
     ? join(realpathSync(dirname(resolve(requestedDir))), basename(resolve(requestedDir)))

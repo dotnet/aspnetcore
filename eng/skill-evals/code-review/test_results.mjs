@@ -47,8 +47,11 @@ test("the shared eval lockfile pins the same CLI as /review", () => {
     const { packages } = JSON.parse(readFileSync(new URL("../evaluation-tools/package-lock.json", import.meta.url), "utf8"));
     const { cliVersion } = reviewProfile(workflow);
     assert.equal(packages["node_modules/@github/copilot"].version, cliVersion);
-    for (const arch of ["x64", "arm64"]) {
-        assert.equal(packages[`node_modules/@github/copilot-linux-${arch}`].version, cliVersion);
+    for (const platform of ["linux", "darwin"]) {
+        for (const arch of ["x64", "arm64"]) {
+            const name = `node_modules/@github/copilot-${platform}-${arch}`;
+            assert.equal(packages[name]?.version, cliVersion, `${name} must match /review`);
+        }
     }
 });
 

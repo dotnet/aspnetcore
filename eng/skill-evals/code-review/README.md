@@ -23,8 +23,8 @@ only model-free harness checks.
 
 ## Run locally
 
-Use an unprivileged user on Linux or WSL with the checkout and run directory on
-the Linux filesystem. Use a full clone (no `--depth` or `--filter`), Git, and
+Use an unprivileged user on Linux, WSL, or macOS with the checkout and run directory on
+the native filesystem for that environment. Use a full clone (no `--depth` or `--filter`), Git, and
 Node.js 22 or later. No .NET SDK or build is needed.
 The commands below start at the checkout root:
 
@@ -34,7 +34,7 @@ npm ci --prefix "$VALLY_TOOLS"
 
 runner=eng/skill-evals/code-review/run.mjs
 scratch=$(mktemp -d "$HOME/code-review-eval.XXXXXXXX")
-export COPILOT_CLI_PATH="$VALLY_TOOLS/node_modules/@github/copilot-linux-$(node -p 'process.arch')/copilot"
+export COPILOT_CLI_PATH="$VALLY_TOOLS/node_modules/@github/copilot-$(node -p 'process.platform')-$(node -p 'process.arch')/copilot"
 export COPILOT_SDK_DEFAULT_CONNECTION=stdio
 "$COPILOT_CLI_PATH" --version
 ```
