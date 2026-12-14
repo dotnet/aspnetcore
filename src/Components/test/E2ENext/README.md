@@ -185,7 +185,9 @@ The apps are then published into `e2e-apps` in the test output directory, and th
 
 ## CI
 
-CI builds the tests in Release and runs them on Helix, on Windows like the other Playwright tests. Each configuration runs as its own Helix work item, named after the configuration, such as `Microsoft.AspNetCore.Components.E2E.Next.Tests--net12.0--WebAssembly-PerPage-Prerender`. The `HelixTestShard` items in the test project define the configurations and set their environment variables. A new configuration needs a new item there.
+CI builds the tests in Release and runs them on Helix, on Windows like the other Playwright tests. Each configuration runs as its own Helix work item, named after the configuration, such as `Microsoft.AspNetCore.Components.E2E.Next.Tests--net12.0--WebAssembly-PerPage-Prerender`. The `HelixTestShard` items in the test project define the configurations and set their environment variables.
+
+The `aspnetcore-components-e2e` pipeline also runs the tests on Linux, next to the Selenium tests (`.azure/pipelines/components-e2e-tests.yml`). Its jobs each run a few configurations, one step and one test run per configuration. A new configuration needs to be added both there and to the `HelixTestShard` items.
 
 ## Known failures
 

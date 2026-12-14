@@ -40,7 +40,8 @@
 
   <!--
     On Helix, the tests run on Windows, like the other Playwright tests, in one work item per configuration
-    (see the README). Each configuration runs the whole suite.
+    (see the README). Each configuration runs the whole suite. The aspnetcore-components-e2e pipeline runs the same
+    configurations (.azure/pipelines/components-e2e-tests.yml).
   -->
   <PropertyGroup>
     <IsWindowsOnlyTest>true</IsWindowsOnlyTest>
