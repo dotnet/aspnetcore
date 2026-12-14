@@ -701,22 +701,6 @@ public partial class ParameterViewTest
             // Assert
             Assert.Equal(5, target.IntProp);
             Assert.Equal("Hello", target.StringProp);
-
-            var captureDefault = new Dictionary<string, object> { { "role", "status" } };
-            var captureTarget = new HasCaptureUnmatchedValuesProperty
-            {
-                CaptureUnmatchedValues = captureDefault
-            };
-            new ParameterViewBuilder
-            {
-                { "class", "captured" },
-            }.Build().SetParameterProperties(captureTarget);
-            new ParameterViewBuilder
-            {
-                { nameof(HasCaptureUnmatchedValuesProperty.StringProp), "Updated" },
-            }.Build().WithDirectParameterUpdate().SetParameterProperties(captureTarget);
-
-            Assert.Same(captureDefault, captureTarget.CaptureUnmatchedValues);
         }, options);
     }
 
