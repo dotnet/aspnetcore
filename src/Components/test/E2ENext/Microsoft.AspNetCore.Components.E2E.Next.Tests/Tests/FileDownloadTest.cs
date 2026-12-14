@@ -80,6 +80,71 @@ public partial class FileDownloadTest : ScenarioTest
         await Expect(Page.Locator("#templated-download-status")).ToHaveTextAsync("Idle/Done");
     }
 
+    // A second click cancels the first download, so the app ignores how the first one ends.
+    [TestMethod]
+    public async Task RapidClicks_CancelsFirstAndStartsSecond()
+    {
+        var link = await ClickDownloadTwiceAsync();
+
+        // The first download fails after the second has started.
+        await Page.EvaluateAsync("() => window.heldDownloads[0].fail()");
+        await WaitForEarlierEventsAsync();
+        await Expect(link).Not.ToHaveAttributeAsync("data-state", "error");
+
+        var download = await Page.RunAndWaitForDownloadAsync(() => Page.EvaluateAsync("() => window.heldDownloads[1].complete()"));
+        Assert.AreEqual("test.png", download.SuggestedFilename);
+        await Expect(link).Not.ToHaveAttributeAsync("data-state", new System.Text.RegularExpressions.Regex(".+"));
+        Assert.AreEqual(1, downloads.Count, string.Join(", ", downloads.Select(d => d.SuggestedFilename)));
+    }
+
+    // The second download is loading until it ends, also after the app has handled the first one's cancellation.
+    [TestMethod]
+    public async Task RapidClicks_SecondDownloadStaysLoading()
+    {
+        var link = await ClickDownloadTwiceAsync();
+
+        await WaitForEarlierEventsAsync();
+        await Expect(link).ToHaveAttributeAsync("data-state", "loading");
+
+        await Page.RunAndWaitForDownloadAsync(() => Page.EvaluateAsync("() => window.heldDownloads[1].complete()"));
+        await Expect(link).Not.ToHaveAttributeAsync("data-state", new System.Text.RegularExpressions.Regex(".+"));
+    }
+
+    // Like the Selenium test, holds each call of the download's JS function until the test completes it (it downloads)
+    // or fails it, and clicks the link twice.
+    private async Task<ILocator> ClickDownloadTwiceAsync()
+    {
+        await Page.Locator("#show-download").ClickAsync();
+        var link = Page.Locator("#download-link");
+        await Page.EvaluateAsync("""
+            () => {
+                const media = Blazor._internal.BinaryMedia;
+                const download = media.downloadAsync;
+                window.heldDownloads = [];
+                media.downloadAsync = function (...args) {
+                    return new Promise((resolve, reject) => window.heldDownloads.push({
+                        complete: () => download.apply(this, args).then(resolve, reject),
+                        fail: () => resolve(false),
+                    }));
+                };
+            }
+            """);
+
+        await link.ClickAsync();
+        await Page.WaitForFunctionAsync("() => window.heldDownloads.length === 1");
+        await Expect(link).ToHaveAttributeAsync("data-state", "loading");
+        await link.ClickAsync();
+        await Page.WaitForFunctionAsync("() => window.heldDownloads.length === 2");
+        return link;
+    }
+
+    // The app handles events in order, so once another click has rendered, the app has handled everything before it.
+    private async Task WaitForEarlierEventsAsync()
+    {
+        await Page.Locator("#show-custom-href").ClickAsync();
+        await Expect(Page.Locator("#custom-href-download-link")).ToBeVisibleAsync();
+    }
+
     private async Task<IDownload> DownloadAsync(string showSelector, string linkSelector, string expectedFileName)
     {
         await Page.Locator(showSelector).ClickAsync();
