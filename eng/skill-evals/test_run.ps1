@@ -66,6 +66,41 @@ if ($env:SKILL_EVAL_FAKE_FAILURE) {
 } |
     ConvertTo-Json -Compress |
     Add-Content $env:SKILL_EVAL_RUNNER_RECORD
+if ($env:SKILL_EVAL_FAKE_EXIT_MODE -eq 'before-output') {
+    [Console]::Error.WriteLine('Vally could not start the requested run.')
+    exit 1
+}
+if ($args[0] -eq 'eval' -and $args -contains '--dry-run') {
+    [Console]::Error.WriteLine("error: unknown option '--dry-run'")
+    exit 1
+}
+if ($args[0] -eq 'experiment' -and $args -notcontains '--dry-run') {
+    $output = $args[([array]::IndexOf($args, '--output-dir') + 1)]
+    $run = Join-Path $output ('experiment-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $run -Force | Out-Null
+    $variants = @('baseline', 'skilled')
+    for ($index = 0; $index -lt $args.Count; $index++) {
+        if ($args[$index] -eq '--variant') {
+            $variants = @($args[++$index])
+        } elseif ($args[$index] -like '--variant=*') {
+            $variants = @($args[$index].Substring('--variant='.Length))
+        }
+    }
+    @{
+        evals = @($variants | ForEach-Object {
+            @{ variant = $_; plannedStimulusNames = @('s'); plannedStimulusCount = 1; runs = 1; threshold = $(if ($env:SKILL_EVAL_FAKE_EXPERIMENT_INVALID) { 'invalid' } else { 0.6 }) }
+        })
+    } | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $run 'plan-snapshot.json')
+    foreach ($variant in $variants) {
+        New-Item -ItemType Directory -Path (Join-Path $run $variant) | Out-Null
+        @{ type = 'trial-result'; variant = $variant; stimulus = 's'; status = 'success'; gradeResult = @{ score = $(if ($variant -eq 'baseline') { 0.1 } else { 1 }) } } |
+            ConvertTo-Json -Depth 10 -Compress |
+            Set-Content (Join-Path $run "$variant/results.jsonl")
+    }
+}
+if ($env:SKILL_EVAL_FAKE_EXIT_CODE) {
+    exit [int]$env:SKILL_EVAL_FAKE_EXIT_CODE
+}
 '@ | Set-Content $fakeVally
     Set-Content $specialized "name: specialized`n"
     Set-Content $customExperiment "name: custom`n"
@@ -83,7 +118,7 @@ if ($env:SKILL_EVAL_FAKE_FAILURE) {
             Where-Object { $_.Arguments[0] -eq 'experiment' }
     )
     Assert-True ($validateInvocations.Count -eq 2) (
-        'Default validation did not resolve both experiments.'
+        'Default validation did not resolve generic experiments.'
     )
     foreach ($invocation in $validateInvocations) {
         Assert-True ($invocation.Arguments[1] -eq 'run') (
@@ -120,6 +155,180 @@ if ($env:SKILL_EVAL_FAKE_FAILURE) {
     )
     Assert-True ($customValidateInvocations[0].Arguments -contains '--dry-run') (
         'Custom validation could invoke models.'
+    )
+
+    foreach ($syntax in @('Separate', 'Equals')) {
+        $variantArguments = if ($syntax -eq 'Separate') { @('--variant', 'skilled') } else { @('--variant=skilled') }
+        & $runner Run -Suite review-public-api -Vally $fakeVally -VallyPrefix @() `
+            -OutputDirectory (Join-Path $testRoot "selected-variant-$syntax") -Arguments $variantArguments
+        $invocation = Read-Invocation
+        foreach ($argument in $variantArguments) {
+            Assert-True ($invocation -contains $argument) 'Selected variant was not forwarded to Vally.'
+        }
+        Write-Host "SelectedVariant${syntax}Syntax passed."
+    }
+
+    $failureDiagnostics = [Collections.Generic.List[string]]::new()
+    foreach ($suite in @('review-public-api')) {
+        $env:SKILL_EVAL_FAKE_EXIT_MODE = 'before-output'
+        $message = ''
+        try {
+            & $runner Run -Suite $suite -Vally $fakeVally -VallyPrefix @() `
+                -OutputDirectory (Join-Path $testRoot "before-output-$suite")
+        } catch {
+            $message = $_.Exception.Message
+        } finally {
+            Remove-Item Env:SKILL_EVAL_FAKE_EXIT_MODE
+        }
+        $caseName = "PreExecutionFailure-$suite"
+        $passed = $message -like '*Vally exited with code 1*' -and
+            $message -like "*$suite*" -and $message -notlike '*found 0*'
+        if (-not $passed) {
+            $failureDiagnostics.Add("$caseName failed: $message")
+        }
+        Write-Host "$caseName $(if ($passed) { 'passed' } else { 'failed' })."
+    }
+    $env:SKILL_EVAL_FAKE_EXIT_CODE = '1'
+    try {
+        $command = "& '$runner' Run -Suite review-public-api -Vally '$fakeVally' -VallyPrefix @() " +
+            "-OutputDirectory '$(Join-Path $testRoot 'baseline-require-pass')' " +
+            "-Arguments @('--variant', 'baseline', '--require-pass'); exit `$LASTEXITCODE"
+        $messages = (& pwsh -NoProfile -Command $command 2>&1 | Out-String)
+        if ($LASTEXITCODE -ne 1 -or $messages -like '*Configured score thresholds passed*') {
+            $failureDiagnostics.Add("BaselineRequirePass failed: $messages")
+            Write-Host 'BaselineRequirePass failed.'
+        } else {
+            Write-Host 'BaselineRequirePass passed.'
+        }
+    } finally {
+        Remove-Item Env:SKILL_EVAL_FAKE_EXIT_CODE
+    }
+    Assert-True ($failureDiagnostics.Count -eq 0) ($failureDiagnostics -join "`n")
+
+    $allOptionsRoot = Join-Path $testRoot 'all-options-root'
+    $allOptionsEvalRoot = Join-Path $allOptionsRoot 'eng/skill-evals'
+    foreach ($suite in @('port-components-platform-api', 'review-public-api')) {
+        New-Item -ItemType Directory -Path (Join-Path $allOptionsEvalRoot $suite) -Force | Out-Null
+    }
+    Set-Content (Join-Path $allOptionsEvalRoot 'port-components-platform-api/eval.vally.yaml') 'name: port-components-platform-api'
+    Set-Content (Join-Path $allOptionsEvalRoot 'review-public-api/eval.vally.yaml') 'name: review-public-api'
+    $allOptionsFailures = [Collections.Generic.List[string]]::new()
+    foreach ($option in @(
+        @{ Name = 'variant'; Value = 'skilled' },
+        @{ Name = 'eval-filter'; Value = 'other/eval.vally.yaml' },
+        @{ Name = 'shard'; Value = '1/2' },
+        @{ Name = 'shard-strategy'; Value = 'by-stimulus' },
+        @{ Name = 'compare'; Value = $null },
+        @{ Name = 'dry-run'; Value = $null }
+    )) {
+        foreach ($syntax in @('Separate', 'Equals')) {
+            $optionArguments = if ($syntax -eq 'Equals') {
+                @("--$($option.Name)=$(if ($null -eq $option.Value) { 'true' } else { $option.Value })")
+            } elseif ($null -eq $option.Value) {
+                @("--$($option.Name)")
+            } else {
+                @("--$($option.Name)", $option.Value)
+            }
+            Remove-Item $record -ErrorAction SilentlyContinue
+            $message = ''
+            try {
+                & $runner Run -Root $allOptionsRoot -Vally $fakeVally -VallyPrefix @() `
+                    -OutputDirectory (Join-Path $testRoot "all-options-$($option.Name)-$syntax") `
+                    -Arguments $optionArguments
+            } catch {
+                $message = $_.Exception.Message
+            }
+            $caseName = "AllSuiteRejects$($option.Name)${syntax}Syntax"
+            if ($message -notlike "*--$($option.Name)*" -or
+                $message -notlike '*-Suite*' -or $message -notlike '*-Experiment*' -or
+                (Test-Path $record)) {
+                $allOptionsFailures.Add("$caseName did not reject the option before invoking Vally. Error: $message")
+                Write-Host "$caseName failed."
+            } else {
+                Write-Host "$caseName passed."
+            }
+        }
+    }
+    Assert-True ($allOptionsFailures.Count -eq 0) ($allOptionsFailures -join "`n")
+
+    Remove-Item $record -ErrorAction SilentlyContinue
+    & $runner Run -Root $allOptionsRoot -Vally $fakeVally -VallyPrefix @() `
+        -OutputDirectory (Join-Path $testRoot 'all-options-allowed') `
+        -Arguments @('--judge-model', 'test-model')
+    $allOptionsInvocations = @(Read-Invocations)
+    Assert-True ($allOptionsInvocations.Count -eq 2 -and
+        @($allOptionsInvocations | Where-Object { $_.Arguments[0] -ne 'experiment' }).Count -eq 0) (
+        'An allowed all-suite option did not reach both skill experiments.'
+    )
+    foreach ($invocation in $allOptionsInvocations) {
+        Assert-True ($invocation.Arguments -contains '--judge-model' -and
+            $invocation.Arguments -contains 'test-model') 'The allowed all-suite option was not forwarded.'
+    }
+    Write-Host 'AllSuiteAllowsJudgeModel passed.'
+
+    $experimentCheckFailures = [Collections.Generic.List[string]]::new()
+    foreach ($case in @(
+        @{ Name = 'UnselectedExperiment'; Selection = ''; Arguments = '@()' },
+        @{ Name = 'SeparateEvalFilter'; Selection = '-Suite review-public-api'; Arguments = "@('--eval-filter', 'other/eval.vally.yaml')" },
+        @{ Name = 'EqualsEvalFilter'; Selection = '-Suite review-public-api'; Arguments = "@('--eval-filter=other/eval.vally.yaml')" },
+        @{ Name = 'SeparateShard'; Selection = '-Suite review-public-api'; Arguments = "@('--shard', '1/2', '--run-id', 'test')" },
+        @{ Name = 'EqualsShard'; Selection = '-Suite review-public-api'; Arguments = "@('--shard=1/2', '--run-id=test')" },
+        @{ Name = 'DryRunExperiment'; Selection = '-Suite review-public-api'; Arguments = "@('--dry-run')" },
+        @{ Name = 'SelectedExperimentChecked'; Selection = '-Suite review-public-api'; Arguments = '@()'; Checked = $true },
+        @{ Name = 'SelectedEvalChecked'; Selection = "-Eval 'eng/skill-evals/review-public-api/eval.vally.yaml'"; Arguments = '@()'; Checked = $true }
+    )) {
+        foreach ($exitCode in @(0, 1)) {
+            $env:SKILL_EVAL_FAKE_EXPERIMENT_INVALID = 'true'
+            $env:SKILL_EVAL_FAKE_EXIT_CODE = "$exitCode"
+            try {
+                $caseOutput = Join-Path $testRoot "$($case.Name)-$exitCode"
+                $command = "& '$runner' Run -Experiment '$customExperiment' $($case.Selection) " +
+                    "-Vally '$fakeVally' -VallyPrefix @() -OutputDirectory '$caseOutput' " +
+                    "-Arguments $($case.Arguments); exit `$LASTEXITCODE"
+                $messages = (& pwsh -NoProfile -Command $command 2>&1 | Out-String)
+                $actualExitCode = $LASTEXITCODE
+            } finally {
+                Remove-Item Env:SKILL_EVAL_FAKE_EXPERIMENT_INVALID
+                Remove-Item Env:SKILL_EVAL_FAKE_EXIT_CODE
+            }
+            $checked = $case.ContainsKey('Checked')
+            $expectedExitCode = if ($checked) { 1 } else { $exitCode }
+            $hasCheckFailure = $messages -like "*plan has an invalid threshold*"
+            $hasWarning = $messages -like '*result-set checks were not applied*'
+            $expectsWarning = -not $checked -and $case.Name -ne 'DryRunExperiment'
+            if ($actualExitCode -ne $expectedExitCode -or $hasCheckFailure -ne $checked -or
+                $hasWarning -ne $expectsWarning) {
+                $experimentCheckFailures.Add(
+                    "$($case.Name)Exit$exitCode expected exit $expectedExitCode, checked=$checked, warning=$expectsWarning; " +
+                    "got exit $actualExitCode, checked=$hasCheckFailure, warning=$hasWarning. $messages"
+                )
+                Write-Host "$($case.Name)Exit$exitCode failed."
+            } else {
+                Write-Host "$($case.Name)Exit$exitCode passed."
+            }
+        }
+    }
+    Assert-True ($experimentCheckFailures.Count -eq 0) ($experimentCheckFailures -join "`n")
+
+    $validationRoot = Join-Path $testRoot 'validation-root'
+    $validationEvalRoot = Join-Path $validationRoot 'eng/skill-evals'
+    New-Item -ItemType Directory -Force -Path `
+        (Join-Path $validationEvalRoot 'review-public-api'), `
+        (Join-Path $validationRoot '.github/skills/review-public-api') | Out-Null
+    Set-Content (Join-Path $validationEvalRoot 'review-public-api/eval.vally.yaml') 'name: review-public-api'
+    Set-Content (Join-Path $validationRoot '.github/skills/review-public-api/SKILL.md') 'skill'
+    Set-Content (Join-Path $validationEvalRoot 'skills-vs-baseline.experiment.yaml') 'standard'
+    Set-Content (Join-Path $validationEvalRoot 'skills-smoke.experiment.yaml') 'smoke'
+    & git init -q $validationRoot
+    & git -C $validationRoot add eng/skill-evals/review-public-api/eval.vally.yaml
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Could not set up the validation fixture.'
+    }
+    Remove-Item $record
+    & $runner Validate -Root $validationRoot -Suite review-public-api -Vally $fakeVally -VallyPrefix @()
+    $genericValidation = @(Read-Invocations | Where-Object { $_.Arguments[0] -eq 'experiment' })
+    Assert-True ($genericValidation.Count -eq 2) (
+        'Selected suite validation did not resolve both skill experiments.'
     )
 
     & $runner Run `
@@ -162,6 +371,30 @@ if ($env:SKILL_EVAL_FAKE_FAILURE) {
     Assert-True ($specializedInvocation[0] -eq 'eval') 'Specialized run did not use Vally eval.'
     Assert-True ($specializedInvocation -contains '--eval-spec') 'Specialized run omitted --eval-spec.'
 
+    Remove-Item $record
+    & $runner Run -Vally $fakeVally -VallyPrefix @() -OutputDirectory (Join-Path $testRoot 'all-results')
+    $allRuns = @(Read-Invocations | Where-Object { $_.Arguments[0] -in @('experiment', 'eval') })
+    $suiteCount = @(Get-ChildItem (Join-Path $repoRoot 'eng/skill-evals') -Directory |
+        Where-Object { Test-Path (Join-Path $_.FullName 'eval.vally.yaml') }).Count
+    Assert-True ($allRuns.Count -eq $suiteCount) 'Default run omitted a standard suite.'
+
+    foreach ($invalidSuite in @('../outside', '..', 'missing-suite')) {
+        $rejected = $false
+        try {
+            & $runner Lint -Suite $invalidSuite -Vally $fakeVally -VallyPrefix @()
+        } catch {
+            $rejected = $_.Exception.Message -match 'Invalid suite name|Missing suite specification'
+        }
+        Assert-True $rejected "Invalid or missing suite '$invalidSuite' was not rejected."
+    }
+    $ambiguousSelectionRejected = $false
+    try {
+        & $runner Lint -Suite review-public-api -Eval $specialized -Vally $fakeVally -VallyPrefix @()
+    } catch {
+        $ambiguousSelectionRejected = $_.Exception.Message -like '*Specify either -Suite or -Eval*'
+    }
+    Assert-True $ambiguousSelectionRejected 'Conflicting suite and eval selectors were not rejected.'
+
     $env:SKILL_EVAL_FAKE_FAILURE = 'true'
     $failurePropagated = $false
     try {
@@ -175,10 +408,13 @@ if ($env:SKILL_EVAL_FAKE_FAILURE) {
 } finally {
     Remove-Item Env:SKILL_EVAL_RUNNER_RECORD -ErrorAction SilentlyContinue
     Remove-Item Env:SKILL_EVAL_FAKE_FAILURE -ErrorAction SilentlyContinue
+    Remove-Item Env:SKILL_EVAL_FAKE_EXIT_CODE -ErrorAction SilentlyContinue
+    Remove-Item Env:SKILL_EVAL_FAKE_EXIT_MODE -ErrorAction SilentlyContinue
     if ($hadPreviousVally) {
         $env:SKILL_EVAL_VALLY = $previousVally
     } else {
         Remove-Item Env:SKILL_EVAL_VALLY -ErrorAction SilentlyContinue
     }
     Remove-Item -Recurse -Force $testRoot
+    Remove-Item -Recurse -Force (Join-Path $repoRoot $relativeOutput) -ErrorAction SilentlyContinue
 }
