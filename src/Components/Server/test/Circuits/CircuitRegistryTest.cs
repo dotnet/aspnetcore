@@ -489,6 +489,79 @@ public class CircuitRegistryTest
         Assert.False(persistenceProvider.PersistCalled);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PauseCircuitAsync_DisposesScopeWhenInboundActivityWaitsForCircuitClose(bool waitBeforeDispatch)
+    {
+        var (registry, persistenceProvider) = CreateRegistryWithProvider();
+        await using var services = new ServiceCollection()
+            .AddLogging()
+            .AddScoped<ComponentStatePersistenceManager>()
+            .AddScoped<PauseFailureState>()
+            .AddScoped<CircuitHandler>(_ => new CloseDependentActivityHandler(waitBeforeDispatch))
+            .BuildServiceProvider();
+        var scope = services.CreateAsyncScope();
+        var state = scope.ServiceProvider.GetRequiredService<PauseFailureState>();
+        var handler = Assert.IsType<CloseDependentActivityHandler>(scope.ServiceProvider.GetRequiredService<CircuitHandler>());
+        var host = TestCircuitHost.Create(serviceScope: scope);
+        registry.Register(host);
+        var update = host.UpdateRootComponents(new() { Operations = [] }, null, false, CancellationToken.None);
+        try
+        {
+            await handler.ActivityWaiting.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(update.IsCompleted);
+
+            await registry.PauseCircuitAsync(host, host.Client.ConnectionId).WaitAsync(TimeSpan.FromSeconds(10));
+            await update.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.True(handler.Closed.Task.IsCompletedSuccessfully);
+            Assert.Equal(1, state.ScopeDisposalCount);
+            Assert.Null(host.Handle.CircuitHost);
+            Assert.False(host.Client.Connected);
+            Assert.Empty(registry.ConnectedCircuits);
+            Assert.Equal(0, registry.DisconnectedCircuits.Count);
+            Assert.False(persistenceProvider.PersistCalled);
+        }
+        finally
+        {
+            await host.DisposeAsync();
+            await update.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    private sealed class CloseDependentActivityHandler(bool waitBeforeDispatch) : CircuitHandler
+    {
+        public TaskCompletionSource ActivityWaiting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Closed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override Func<CircuitInboundActivityContext, Task> CreateInboundActivityHandler(Func<CircuitInboundActivityContext, Task> next)
+            => async context =>
+            {
+                if (waitBeforeDispatch)
+                {
+                    await WaitForCircuitCloseAsync();
+                }
+                await next(context);
+                if (!waitBeforeDispatch)
+                {
+                    await WaitForCircuitCloseAsync();
+                }
+            };
+
+        private Task WaitForCircuitCloseAsync()
+        {
+            ActivityWaiting.TrySetResult();
+            return Closed.Task;
+        }
+
+        public override Task OnCircuitClosedAsync(Circuit circuit, CancellationToken cancellationToken)
+        {
+            Closed.TrySetResult();
+            return Task.CompletedTask;
+        }
+    }
+
     [Fact]
     public Task PauseCircuitAsync_DisposesCircuitWhenQueuedActivationFails()
         => AssertQueuedInitializationFailureDisposesCircuit(failInLifecycle: false);

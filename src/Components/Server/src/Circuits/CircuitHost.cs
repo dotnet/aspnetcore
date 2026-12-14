@@ -37,6 +37,7 @@ internal partial class CircuitHost : IAsyncDisposable
     private Task _rootComponentParameterTask = Task.CompletedTask;
     private readonly TaskCompletionSource _rootComponentPauseRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _pausingRootComponents;
+    private int _pendingRootComponentActivities;
     private bool _rootComponentUpdateFailed;
     private bool _rootComponentInitializationFailureReported;
     private Task _rootComponentInitializationFailureTask = Task.CompletedTask;
@@ -819,7 +820,7 @@ internal partial class CircuitHost : IAsyncDisposable
                 try
                 {
                     await previousOperationsTask;
-                    if (_rootComponentUpdateFailed || _disposed)
+                    if (_rootComponentUpdateFailed || _disposed || _pausingRootComponents)
                     {
                         return;
                     }
@@ -1011,6 +1012,12 @@ internal partial class CircuitHost : IAsyncDisposable
         _pausingRootComponents = true;
         _rootComponentPauseRequested.TrySetResult();
 
+        // Inbound handlers may need circuit-close callbacks to finish. Do not retain the scope for a snapshot.
+        if (_pendingRootComponentActivities > 0)
+        {
+            throw new InvalidOperationException("Cannot pause a circuit while root component inbound activity is pending.");
+        }
+
         // Pausing ends the initial state lifetime without waiting for initialization that may require disposal.
         await _rootComponentStateTask;
         await Renderer.GetOrCreateWebRootComponentManager().WaitForPendingRenderStartsAsync();
@@ -1040,10 +1047,16 @@ internal partial class CircuitHost : IAsyncDisposable
 
         // The inbound activity pipeline needs to be awaited because it populates
         // the pending tasks used to wait for quiescence.
+        _pendingRootComponentActivities++;
         try
         {
             await HandleInboundActivityAsync(() =>
             {
+                if (_pausingRootComponents || _disposed)
+                {
+                    throw new RootComponentUpdateAbortedException();
+                }
+
                 for (var i = 0; i < operations.Length; i++)
                 {
                     var operation = operations[i];
@@ -1095,6 +1108,7 @@ internal partial class CircuitHost : IAsyncDisposable
         }
         finally
         {
+            _pendingRootComponentActivities--;
             operationsCompletionSource.SetResult();
         }
 
