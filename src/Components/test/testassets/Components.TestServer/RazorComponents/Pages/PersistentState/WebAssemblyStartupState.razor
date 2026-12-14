@@ -8,15 +8,19 @@
 
     @if (Destination)
     {
-        <h1 id="wasm-startup-destination">Destination</h1>
+        <h1 id="@(FinalDestination ? "wasm-startup-final-destination" : "wasm-startup-destination")">Destination</h1>
         @if (WithoutState)
         {
             <TestContentPackage.PersistentComponents.WebAssemblyStartupStateGate @rendermode="@(new InteractiveWebAssemblyRenderMode(prerender: false))" ReadInitialStateImmediately="true" />
         }
         else
         {
-            <TestContentPackage.PersistentComponents.WebAssemblyStartupStateCounter @rendermode="RenderMode.InteractiveWebAssembly" />
+            <TestContentPackage.PersistentComponents.WebAssemblyStartupStateCounter @key="@(FinalDestination ? "final" : "first")" @rendermode="RenderMode.InteractiveWebAssembly" PrerenderedCount="@(FinalDestination ? 20 : 10)" />
             <TestContentPackage.Counter @rendermode="@(new InteractiveWebAssemblyRenderMode(prerender: false))" IncrementAmount="1" IdSuffix="wasm-startup-browser-only" />
+            @if (!FinalDestination && !RemoveGate)
+            {
+                <a id="wasm-startup-navigate-again" href="persistent-state/wasm-startup?destination=true&amp;finalDestination=true">Go to final destination</a>
+            }
         }
     }
     else
@@ -29,6 +33,9 @@
 @code {
     [SupplyParameterFromQuery]
     public bool Destination { get; set; }
+
+    [SupplyParameterFromQuery]
+    public bool FinalDestination { get; set; }
 
     [SupplyParameterFromQuery]
     public bool RemoveGate { get; set; }

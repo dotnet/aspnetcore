@@ -633,6 +633,55 @@ public class RemoteRendererTest
         Assert.Equal(2, renderer._unacknowledgedRenderBatches.Count); // Initial render, dispose
     }
 
+    [Fact]
+    public async Task WebRootComponentManager_SkipsDeferredRenderAfterRemoval()
+    {
+        var serviceProvider = CreateServiceProvider();
+        var renderer = GetRemoteRenderer(serviceProvider);
+
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var manager = renderer.GetOrCreateWebRootComponentManager();
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            manager.SetCurrentUpdateTask(gate.Task);
+
+            var render = manager.AddRootComponentAsync(0, typeof(TestComponent), new("0", null), WebRootComponentParameters.Empty);
+            Assert.False(render.IsCompleted);
+            manager.RemoveRootComponent(0);
+            var batchCountAfterRemoval = renderer._unacknowledgedRenderBatches.Count;
+
+            gate.SetResult();
+            await render;
+            Assert.Equal(batchCountAfterRemoval, renderer._unacknowledgedRenderBatches.Count);
+        });
+    }
+
+    [Fact]
+    public async Task WebRootComponentManager_SkipsDeferredRenderAfterReplacement()
+    {
+        var serviceProvider = CreateServiceProvider();
+        var renderer = GetRemoteRenderer(serviceProvider);
+
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var manager = renderer.GetOrCreateWebRootComponentManager();
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            manager.SetCurrentUpdateTask(gate.Task);
+
+            var key = new ComponentMarkerKey("0", null);
+            var original = manager.AddRootComponentAsync(0, typeof(TestComponent), key, WebRootComponentParameters.Empty);
+            var replacement = manager.UpdateRootComponentAsync(0, typeof(TestComponent), key,
+                CreateWebRootComponentParameters(new Dictionary<string, object> { ["Name"] = "replacement" }));
+            Assert.False(original.IsCompleted);
+            Assert.False(replacement.IsCompleted);
+            var batchCountAfterReplacement = renderer._unacknowledgedRenderBatches.Count;
+
+            gate.SetResult();
+            await Task.WhenAll(original, replacement);
+            Assert.Equal(batchCountAfterReplacement + 1, renderer._unacknowledgedRenderBatches.Count);
+        });
+    }
+
     private IServiceProvider CreateServiceProvider()
     {
         var serviceCollection = new ServiceCollection();

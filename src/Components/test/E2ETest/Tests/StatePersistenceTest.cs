@@ -34,7 +34,7 @@ public class StatePersistenceTest : ServerTestBase<BasicTestAppServerSiteFixture
     [Fact]
     public void CanRestoreWebAssemblyStateAfterNavigatingDuringInitialRendering()
     {
-        Navigate("subdir/persistent-state/wasm-startup");
+        Navigate("subdir/persistent-state/wasm-startup?observeBatches=true");
         Browser.Click(By.Id("wasm-startup-confirm"));
         Browser.Exists(By.Id("wasm-startup-release"));
 
@@ -42,13 +42,17 @@ public class StatePersistenceTest : ServerTestBase<BasicTestAppServerSiteFixture
 
         Browser.Click(By.Id("wasm-startup-navigate"));
         Browser.Exists(By.Id("wasm-startup-destination"));
-        // The outgoing root's disposal confirms that WebAssembly has started processing the navigation batch.
         Browser.True(() => Browser.GetBrowserLogs(LogLevel.Info)
             .Any(entry => entry.Message.Contains("WebAssembly startup outgoing root disposed", StringComparison.Ordinal)));
+        WaitForWebAssemblyDestinationBatches(hasState: true, count: 1);
+
+        Browser.Click(By.Id("wasm-startup-navigate-again"));
+        Browser.Exists(By.Id("wasm-startup-final-destination"));
+        WaitForWebAssemblyDestinationBatches(hasState: true, count: 2);
         Browser.Click(By.Id("wasm-startup-release"));
 
         Browser.Equal("Restored initial state", () => Browser.FindElement(By.Id("wasm-startup-initial-state")).Text);
-        AssertWebAssemblyDestinationIsInteractive();
+        AssertWebAssemblyDestinationIsInteractive(expectedCountAfterClick: "21");
     }
 
     [Fact]
@@ -82,7 +86,7 @@ public class StatePersistenceTest : ServerTestBase<BasicTestAppServerSiteFixture
     [Fact]
     public void CanRestoreWebAssemblyStartupStateAfterNavigatingWithoutPersistedState()
     {
-        Navigate("subdir/persistent-state/wasm-startup?withoutState=true");
+        Navigate("subdir/persistent-state/wasm-startup?withoutState=true&observeBatches=true");
         Browser.Click(By.Id("wasm-startup-confirm"));
         Browser.Exists(By.Id("wasm-startup-release"));
         Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("render-mode-wasm-startup-outgoing")).Text);
@@ -91,17 +95,23 @@ public class StatePersistenceTest : ServerTestBase<BasicTestAppServerSiteFixture
         Browser.Exists(By.Id("wasm-startup-destination"));
         Browser.True(() => Browser.GetBrowserLogs(LogLevel.Info)
             .Any(entry => entry.Message.Contains("WebAssembly startup outgoing root disposed", StringComparison.Ordinal)));
+        WaitForWebAssemblyDestinationBatches(hasState: false, count: 1);
         Browser.Click(By.Id("wasm-startup-release"));
 
         Browser.Equal("No initial state", () => Browser.FindElement(By.Id("wasm-startup-destination-state")).Text);
         Browser.Equal("Restored initial state", () => Browser.FindElement(By.Id("wasm-startup-initial-state")).Text);
     }
 
-    private void AssertWebAssemblyDestinationIsInteractive()
+    private void WaitForWebAssemblyDestinationBatches(bool hasState, int count)
+        => Browser.True(() => (bool)((IJavaScriptExecutor)Browser).ExecuteScript(
+            "return window.wasmStartupDestinationBatches.filter(hasState => hasState === arguments[0]).length === arguments[1];",
+            hasState, count));
+
+    private void AssertWebAssemblyDestinationIsInteractive(string expectedCountAfterClick = "11")
     {
         Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("render-mode-wasm-startup-browser-only")).Text);
         Browser.Click(By.Id("wasm-startup-increment"));
-        Browser.Equal("11", () => Browser.FindElement(By.Id("wasm-startup-count")).Text);
+        Browser.Equal(expectedCountAfterClick, () => Browser.FindElement(By.Id("wasm-startup-count")).Text);
     }
 
     // Validates that we can use persisted state across server, webassembly, and auto modes, with and without
