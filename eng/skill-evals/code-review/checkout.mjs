@@ -89,10 +89,32 @@ function frozenDiff(directory, { mergeBase, head }, options, paths = []) {
         ...options, mergeBase, head, "--", ...paths);
 }
 
+function splitGlobs(applyTo) {
+    assert.ok(typeof applyTo === "string" && applyTo.trim().length > 0, "A canary applyTo glob is required");
+    const patterns = [];
+    let current = "";
+    let depth = 0;
+    for (const char of applyTo) {
+        if (char === "{") {
+            depth++;
+        } else if (char === "}" && depth > 0) {
+            depth--;
+        } else if (char === "," && depth === 0) {
+            patterns.push(current.trim());
+            current = "";
+            continue;
+        }
+        current += char;
+    }
+    patterns.push(current.trim());
+    assert.ok(patterns.every(Boolean), "A canary applyTo glob cannot contain empty patterns");
+    return patterns;
+}
+
 export function canaryScopeMatches(directory, item, applyTo) {
-    assert.ok(typeof applyTo === "string" && applyTo.length > 0, "A canary applyTo glob is required");
+    const patterns = splitGlobs(applyTo);
     return frozenDiff(directory, pinsOf(item), ["--name-only", "-z", "--no-renames"]).split("\0")
-        .filter(path => path && posix.matchesGlob(path, applyTo));
+        .filter(path => path && patterns.some(pattern => posix.matchesGlob(path, pattern)));
 }
 
 export function assertNegativeCanary(directory, item, applyTo) {
@@ -100,10 +122,14 @@ export function assertNegativeCanary(directory, item, applyTo) {
     assert.deepEqual(matches, [], `Negative canary ${item.id} changes files matching ${applyTo}`);
 }
 
-export function guidanceView(directory, item, guidanceDirectory, manifest) {
+export function guidancePaths(directory, item, manifest) {
     const changed = new Set(frozenDiff(directory, pinsOf(item), ["--name-only", "-z", "--no-renames"]).split("\0"));
-    return new Map(manifest.filter(({ path }) => !changed.has(path))
-        .map(({ path }) => [path, () => readFileSync(join(guidanceDirectory, path), "utf8")]));
+    return new Set(manifest.map(({ path }) => path).filter(path => !changed.has(path)));
+}
+
+export function guidanceView(directory, item, guidanceDirectory, manifest) {
+    return new Map([...guidancePaths(directory, item, manifest)]
+        .map(path => [path, () => readFileSync(join(guidanceDirectory, path), "utf8")]));
 }
 
 function treeEntry(directory, pin, path) {

@@ -10,16 +10,29 @@ const scopedInstruction = path => /^\.github\/instructions\/(?:[^/]+\/)*[^/]+\.i
 const nestedAgents = path => path.endsWith("/AGENTS.md");
 const reviewSkill = ".github/skills/code-review/SKILL.md";
 
+const docsDocumentation = path => path.startsWith("docs/") && path.endsWith(".md");
+const rootDocumentation = path => !path.includes("/") && path.endsWith(".md");
 const sourceDocumentation = path => path.startsWith("src/") && path.endsWith(".md");
+const linkedDocumentation = path => sourceDocumentation(path) || docsDocumentation(path) || rootDocumentation(path);
 
-function documentationReferences(path, content, includeDocs) {
+function localDocumentationTarget(from, raw) {
+    const cleaned = raw.startsWith("<") && raw.endsWith(">") ? raw.slice(1, -1) : raw;
+    const target = cleaned.split(/[?#]/)[0];
+    if (!target || /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("//") || target.includes("*")) {
+        return null;
+    }
+    const normalized = target.startsWith("/")
+        ? posix.normalize(target.slice(1))
+        : posix.normalize(posix.join(posix.dirname(from), target));
+    return normalized && normalized !== "." && normalized !== ".." && !normalized.startsWith("../") ? normalized : null;
+}
+
+function documentationReferences(path, content) {
     const targets = [
-        ...[...content.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)].map(([, target]) =>
-            posix.normalize(posix.join(posix.dirname(path), target.split(/[?#]/)[0]))),
-        ...[...content.matchAll(/`(docs\/[^`]+)`/g)].map(([, target]) => target.split(/[?#]/)[0]),
+        ...[...content.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)].map(([, target]) => localDocumentationTarget(path, target)),
+        ...[...content.matchAll(/`(docs\/[^`]+)`/g)].map(([, target]) => localDocumentationTarget(path, `/${target}`)),
     ];
-    return targets.filter(target => !target.includes("*") &&
-        (sourceDocumentation(target) || (includeDocs && target.startsWith("docs/"))));
+    return targets.filter(target => target && linkedDocumentation(target));
 }
 
 export function prepareGuidance(repo, directory) {
@@ -44,8 +57,8 @@ export function prepareGuidance(repo, directory) {
     for (const path of paths) {
         const isInstruction = rootInstructions.has(path) || scopedInstruction(path) || nestedAgents(path) || path === reviewSkill ||
             (path.startsWith(".agents/") && path.endsWith(".md"));
-        if (isInstruction || (path.startsWith("docs/") && path.endsWith(".md")) || sourceDocumentation(path)) {
-            for (const target of documentationReferences(path, read(path).toString("utf8"), isInstruction)) {
+        if (isInstruction || linkedDocumentation(path)) {
+            for (const target of documentationReferences(path, read(path).toString("utf8"))) {
                 paths.add(target);
             }
         }
@@ -105,7 +118,7 @@ export function assertInstructionSources(sources, manifest, directory) {
     assert.deepEqual([...expected], [], "Missing instruction sources");
 }
 
-export function estimateGuidanceTokens(events, manifestPaths, skill, count) {
+export function estimateGuidanceTokens(events, stagedPaths, skill, count) {
     const system = events.find(event => event.type === "system.message")?.data.content;
     if (typeof system !== "string") {
         return null;
@@ -113,7 +126,8 @@ export function estimateGuidanceTokens(events, manifestPaths, skill, count) {
     const automatic = [...system.matchAll(/<custom_instruction>([\s\S]*?)<\/custom_instruction>/g)]
         .reduce((sum, [, text]) => sum + count(text), 0);
     const reads = new Set(events.filter(({ type, data }) => type === "tool.execution_start" &&
-        data.toolName === "review_git" && data.arguments.operation === "read" && manifestPaths.has(data.arguments.path))
+        data.toolName === "review_git" && data.arguments.operation === "read" &&
+        data.arguments.revision === undefined && stagedPaths.has(data.arguments.path))
         .map(event => event.data.toolCallId));
     const explicit = events.filter(({ type, data }) => type === "tool.execution_complete" &&
         data.success && reads.has(data.toolCallId))

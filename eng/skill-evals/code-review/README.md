@@ -56,8 +56,8 @@ Before the CLI starts, hosted `/review` restores `.github` and the root
 The eval measures candidate guidance from the harness checkout's
 committed `HEAD`, without changing the historical review diff.
 Each reviewer session starts in a separate, Git-less directory with candidate
-`.github`, `.agents`, `AGENTS.md` files, docs referenced by review
-instructions, and linked Markdown guidance under `src/`. The manifest in
+`.github`, `.agents`, `AGENTS.md` files, and linked Markdown guidance under
+`docs/`, the repository root, and `src/`. The manifest in
 `plan.json` records each staged file's SHA-256
 and is part of the review profile hash. Uncommitted guidance is not measured.
 The session checks its instruction sources before sending any prompt. A
@@ -148,7 +148,7 @@ It cannot distinguish findings on the same hunk or account for findings
 without a usable hunk. This coarse estimate can overstate or understate
 finding-level churn.
 `guidanceTokens` estimates the review skill, automatic instruction text and
-index, and explicit reads of manifest paths separately using `o200k_base`.
+index, and explicit reads served from staged guidance separately using `o200k_base`.
 It counts input text once per recorded delivery, not billed tokens or
 repeated context across turns. Use it to compare the guidance budget.
 Blocked, incomplete, malformed, missing, failed, and unjudged trials are

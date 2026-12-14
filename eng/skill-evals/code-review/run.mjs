@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpat
 import { createRequire } from "node:module";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createObjectCache, prepareCheckout, rightSideRanges, sealObjectCache, verifyCheckout } from "./checkout.mjs";
+import { createObjectCache, guidancePaths, prepareCheckout, rightSideRanges, sealObjectCache, verifyCheckout } from "./checkout.mjs";
 import { auditReview, complete, reviewGroups, scoreTrials, trialsInPlan, validateCohort } from "./results.mjs";
 import { collectTrials } from "./collection.mjs";
 import { estimateGuidanceTokens, prepareGuidance, verifyGuidance } from "./guidance.mjs";
@@ -169,6 +169,13 @@ function collect(plan, profile) {
         const raw = join(results, "results.jsonl");
         return existsSync(raw) ? readFileSync(raw, "utf8").split(/\r?\n/) : [];
     });
+    const stagedPathsByCase = new Map();
+    const stagedPathsFor = id => {
+        if (!stagedPathsByCase.has(id)) {
+            stagedPathsByCase.set(id, guidancePaths(join(workspaces, id), byId.get(id), plan.manifest));
+        }
+        return stagedPathsByCase.get(id);
+    };
     const { trials, warnings } = collectTrials(plan.groups, lines, (row, group, index) => {
         const { stimulus: id, trajectory, workspacePath } = row;
         assert.equal(row.model, model, "Unexpected reviewer model");
@@ -177,7 +184,7 @@ function collect(plan, profile) {
         assert.equal(sha(skill), plan.skillSha256, "Staged skill differs from the prepared skill");
         const events = jsonLines(join(resultsByCase.get(id), group.name, id, model, String(index), "events.jsonl"));
         auditReview(events, cliVersion, reviewTools);
-        return count && { guidanceTokens: estimateGuidanceTokens(events, manifestPaths, readFileSync(skill, "utf8"), count) };
+        return count && { guidanceTokens: estimateGuidanceTokens(events, stagedPathsFor(id), readFileSync(skill, "utf8"), count) };
     }, checkAnchors);
     const data = { cliVersion, model, trials, warnings };
     const path = join(runDir, "trials.json");
