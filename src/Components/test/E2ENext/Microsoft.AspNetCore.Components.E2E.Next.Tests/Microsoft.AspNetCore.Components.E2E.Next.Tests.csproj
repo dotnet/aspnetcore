@@ -48,6 +48,12 @@
     <HelixTimeout>01:00:00</HelixTimeout>
   </PropertyGroup>
 
+  <!-- No test is quarantined (see the README), so the runs of quarantined tests skip the project. -->
+  <PropertyGroup Condition="'$(RunQuarantinedTests)' == 'true'">
+    <ExcludeFromBuild>true</ExcludeFromBuild>
+    <SkipTests>true</SkipTests>
+  </PropertyGroup>
+
   <ItemGroup>
     <HelixTestShard Include="Static" PreCommands='set "E2E_RENDER_MODE=Static"' />
     <HelixTestShard Include="Server-Global-Prerender" PreCommands='set "E2E_RENDER_MODE=Server";set "E2E_INTERACTIVITY=Global";set "E2E_PRERENDER=true"' />
