@@ -6,7 +6,7 @@
 /* eslint-disable no-prototype-builtins */
 import * as DotNet from '../JSInterop/Microsoft.JSInterop';
 import { showErrorNotification } from '../BootErrors';
-import { Platform, System_Array, Pointer, System_Object, HeapLock, PlatformApi } from './Platform';
+import { Platform, System_Array, Pointer, System_Object, PlatformApi } from './Platform';
 import { WebAssemblyBootResourceType, WebAssemblyStartOptions } from './WebAssemblyStartOptions';
 import { Blazor } from '../GlobalExports';
 import { fetchAndInvokeInitializers } from '../JSInitializers/JSInitializers.WebAssembly';
@@ -20,7 +20,7 @@ let runtime: RuntimeAPI = undefined as any;
 let dotnet: any = undefined;
 let jsInitializer: JSInitializer;
 
-let currentHeapLock: WasmHeapLock | null = null;
+let deferredRenderEvents: (() => void)[] | undefined;
 let textDecoderUtf16: TextDecoder = null as any;
 
 export function getInitializer() {
@@ -90,22 +90,29 @@ export const wasmPlatform: Platform = {
   readStructField: function readStructField<T extends Pointer>(baseAddress: Pointer, fieldOffset?: number): T {
     return ((baseAddress as any as number) + (fieldOffset || 0)) as any as T;
   },
-
-  beginHeapLock: function beginHeapLock() {
-    assertHeapIsNotLocked();
-    currentHeapLock = WasmHeapLock.create();
-    return currentHeapLock;
-  },
-
-  invokeWhenHeapUnlocked: function invokeWhenHeapUnlocked(callback) {
-    // This is somewhat like a sync context. If we're not locked, just pass through the call directly.
-    if (!currentHeapLock) {
-      callback();
-    } else {
-      currentHeapLock.enqueuePostReleaseAction(callback);
-    }
-  },
 };
+
+export function withSharedMemoryRender(render: () => void): void {
+  assertNotRenderingSharedMemoryBatch();
+  const events: (() => void)[] = [];
+  deferredRenderEvents = events;
+  try {
+    render();
+  } finally {
+    deferredRenderEvents = undefined;
+    for (const dispatchEvent of events) {
+      dispatchEvent();
+    }
+  }
+}
+
+export function invokeAfterSharedMemoryRender(callback: () => void): void {
+  if (deferredRenderEvents) {
+    deferredRenderEvents.push(callback);
+  } else {
+    callback();
+  }
+}
 
 async function importDotnetJs(startOptions: Partial<WebAssemblyStartOptions>): Promise<ModuleAPI> {
   const browserSupportsNativeWebAssembly = typeof WebAssembly !== 'undefined' && WebAssembly.validate;
@@ -240,7 +247,7 @@ function getArrayDataPointer<T>(array: System_Array<T>): number {
 function attachInteropInvoker(): void {
   dispatcher = DotNet.attachDispatcher({
     beginInvokeDotNetFromJS: (callId: number, assemblyName: string | null, methodIdentifier: string, dotNetObjectId: any | null, argsJson: string): void => {
-      assertHeapIsNotLocked();
+      assertNotRenderingSharedMemoryBatch();
       if (!dotNetObjectId && !assemblyName) {
         throw new Error('Either assemblyName or dotNetObjectId must have a non null value.');
       }
@@ -264,7 +271,7 @@ function attachInteropInvoker(): void {
       Blazor._internal.dotNetExports!.ReceiveByteArrayFromJS(id, data);
     },
     invokeDotNetFromJS: (assemblyName, methodIdentifier, dotNetObjectId, argsJson) => {
-      assertHeapIsNotLocked();
+      assertNotRenderingSharedMemoryBatch();
       return Blazor._internal.dotNetExports!.InvokeDotNet(
         assemblyName ? assemblyName : null,
         methodIdentifier,
@@ -275,44 +282,8 @@ function attachInteropInvoker(): void {
   });
 }
 
-function assertHeapIsNotLocked() {
-  if (currentHeapLock) {
-    throw new Error('Assertion failed - heap is currently locked');
-  }
-}
-
-class WasmHeapLock implements HeapLock {
-  // eslint-disable-next-line @typescript-eslint/ban-types
-  private postReleaseActions?: Function[];
-
-  // eslint-disable-next-line @typescript-eslint/ban-types
-  enqueuePostReleaseAction(callback: Function): void {
-    if (!this.postReleaseActions) {
-      this.postReleaseActions = [];
-    }
-
-    this.postReleaseActions.push(callback);
-  }
-
-  release() {
-    if (currentHeapLock !== this) {
-      throw new Error('Trying to release a lock which isn\'t current');
-    }
-
-    currentHeapLock = null;
-
-    while (this.postReleaseActions?.length) {
-      const nextQueuedAction = this.postReleaseActions.shift()!;
-
-      // It's possible that the action we invoke here might itself take a succession of heap locks,
-      // but since heap locks must be released synchronously, by the time we get back to this stack
-      // frame, we know the heap should no longer be locked.
-      nextQueuedAction();
-      assertHeapIsNotLocked();
-    }
-  }
-
-  static create(): WasmHeapLock {
-    return new WasmHeapLock();
+function assertNotRenderingSharedMemoryBatch(): void {
+  if (deferredRenderEvents) {
+    throw new Error('Cannot call .NET or start another shared-memory render while a shared-memory batch is being applied.');
   }
 }
