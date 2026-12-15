@@ -31,6 +31,111 @@ public class StatePersistenceTest : ServerTestBase<BasicTestAppServerSiteFixture
     public override Task InitializeAsync()
         => InitializeAsync(BrowserFixture.StreamingContext + _nextStreamingIdContext++);
 
+    [Fact]
+    public void CanRestoreWebAssemblyStateAfterNavigatingDuringInitialRendering()
+    {
+        Navigate("subdir/persistent-state/wasm-startup?observeBatches=true");
+        Browser.Click(By.Id("wasm-startup-confirm"));
+        Browser.Exists(By.Id("wasm-startup-release"));
+
+        Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("render-mode-wasm-startup-outgoing")).Text);
+
+        Browser.Click(By.Id("wasm-startup-navigate"));
+        Browser.Exists(By.Id("wasm-startup-destination"));
+        Browser.True(() => Browser.GetBrowserLogs(LogLevel.Info)
+            .Any(entry => entry.Message.Contains("WebAssembly startup outgoing root disposed", StringComparison.Ordinal)));
+        WaitForWebAssemblyDestinationBatches(hasState: true, count: 1);
+
+        Browser.Click(By.Id("wasm-startup-navigate-again"));
+        Browser.Exists(By.Id("wasm-startup-final-destination"));
+        WaitForWebAssemblyDestinationBatches(hasState: true, count: 2);
+        Browser.Click(By.Id("wasm-startup-release"));
+
+        Browser.Equal("Restored initial state", () => Browser.FindElement(By.Id("wasm-startup-initial-state")).Text);
+        AssertWebAssemblyDestinationIsInteractive(expectedCountAfterClick: "21");
+    }
+
+    [Fact]
+    public void CanRestoreWebAssemblyStateAfterNavigatingAfterInitialRendering()
+    {
+        Navigate("subdir/persistent-state/wasm-startup");
+        Browser.Click(By.Id("wasm-startup-confirm"));
+        Browser.Click(By.Id("wasm-startup-release"));
+        Browser.Equal("Restored initial state", () => Browser.FindElement(By.Id("wasm-startup-initial-state")).Text);
+
+        Browser.Click(By.Id("wasm-startup-navigate"));
+        Browser.Exists(By.Id("wasm-startup-destination"));
+        AssertWebAssemblyDestinationIsInteractive();
+    }
+
+    [Fact]
+    public void CanRestoreWebAssemblyStateAfterNavigatingAwayFromPendingInitialRender()
+    {
+        Navigate("subdir/persistent-state/wasm-startup?removeGate=true");
+        Browser.Click(By.Id("wasm-startup-confirm"));
+        Browser.Exists(By.Id("wasm-startup-release"));
+
+        Browser.Click(By.Id("wasm-startup-navigate"));
+        Browser.Exists(By.Id("wasm-startup-destination"));
+        Browser.True(() => Browser.GetBrowserLogs(LogLevel.Info)
+            .Any(entry => entry.Message.Contains("WebAssembly startup gate disposed while initialization was pending", StringComparison.Ordinal)));
+
+        AssertWebAssemblyDestinationIsInteractive();
+    }
+
+    [Fact]
+    public void CanRestoreWebAssemblyStartupStateAfterNavigatingWithoutPersistedState()
+    {
+        Navigate("subdir/persistent-state/wasm-startup?withoutState=true&observeBatches=true");
+        Browser.Click(By.Id("wasm-startup-confirm"));
+        Browser.Exists(By.Id("wasm-startup-release"));
+        Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("render-mode-wasm-startup-outgoing")).Text);
+
+        Browser.Click(By.Id("wasm-startup-navigate"));
+        Browser.Exists(By.Id("wasm-startup-destination"));
+        Browser.True(() => Browser.GetBrowserLogs(LogLevel.Info)
+            .Any(entry => entry.Message.Contains("WebAssembly startup outgoing root disposed", StringComparison.Ordinal)));
+        WaitForWebAssemblyDestinationBatches(hasState: false, count: 1);
+        Browser.Click(By.Id("wasm-startup-release"));
+
+        Browser.Equal("No initial state", () => Browser.FindElement(By.Id("wasm-startup-destination-state")).Text);
+        Browser.Equal("Restored initial state", () => Browser.FindElement(By.Id("wasm-startup-initial-state")).Text);
+    }
+
+    [Fact]
+    public void CanActivateWebAssemblyDestinationAfterRemovalOnlyBatchAndStartupStateIsRead()
+    {
+        Navigate("subdir/persistent-state/wasm-startup?keepStartupPending=true&observeBatches=true");
+        Browser.Click(By.Id("wasm-startup-confirm"));
+        Browser.Exists(By.CssSelector("#wasm-startup-retained #wasm-startup-release"));
+        Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("render-mode-wasm-startup-outgoing")).Text);
+
+        Browser.Click(By.Id("wasm-startup-navigate"));
+        Browser.Exists(By.Id("wasm-startup-navigate-to-destination"));
+        Browser.True(() => (bool)((IJavaScriptExecutor)Browser).ExecuteScript(
+            "return window.wasmStartupRemovalOnlyBatchAcknowledged === true;"));
+        Browser.Click(By.Id("wasm-startup-release"));
+        Browser.Equal("Restored initial state", () => Browser.FindElement(By.Id("wasm-startup-initial-state")).Text);
+        Browser.Exists(By.Id("wasm-startup-finish"));
+
+        Browser.Click(By.Id("wasm-startup-navigate-to-destination"));
+        WaitForWebAssemblyDestinationBatches(hasState: false, count: 1);
+        Browser.Equal("No initial state", () => Browser.FindElement(By.Id("wasm-startup-destination-state")).Text);
+        Browser.Click(By.Id("wasm-startup-finish"));
+    }
+
+    private void WaitForWebAssemblyDestinationBatches(bool hasState, int count)
+        => Browser.True(() => (bool)((IJavaScriptExecutor)Browser).ExecuteScript(
+            "return window.wasmStartupDestinationBatches.filter(hasState => hasState === arguments[0]).length === arguments[1];",
+            hasState, count));
+
+    private void AssertWebAssemblyDestinationIsInteractive(string expectedCountAfterClick = "11")
+    {
+        Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("render-mode-wasm-startup-browser-only")).Text);
+        Browser.Click(By.Id("wasm-startup-increment"));
+        Browser.Equal(expectedCountAfterClick, () => Browser.FindElement(By.Id("wasm-startup-count")).Text);
+    }
+
     // Validates that we can use persisted state across server, webassembly, and auto modes, with and without
     // streaming rendering.
     // For streaming rendering, we validate that the state is captured and restored after streaming completes.
