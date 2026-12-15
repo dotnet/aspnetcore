@@ -158,17 +158,24 @@ public partial class RoutingTest : ScenarioTest
         await AssertHighlightedLinksAsync("Other", "Other with base-relative URL (matches all)");
     }
 
-    // Blazor leaves modified clicks to the browser, which opens the link in a new tab.
+    // Blazor leaves modified clicks to the browser, which opens the link in a new tab. Playwright sometimes didn't report
+    // the new tab under load, though the browser had loaded it, so the test observes the tab's request on the server. Had
+    // Blazor navigated the page instead, the page would be ready only once that navigation had finished.
     [TestMethod]
     public async Task CanFollowLinkToOtherPageWithCtrlClick()
     {
         await NavigateToScenarioAsync("router-test/");
+        var url = Page.Url;
 
-        var newPage = await Context.RunAndWaitForPageAsync(
-            () => Link("Other").ClickAsync(new() { Modifiers = [KeyboardModifier.ControlOrMeta] }));
+        await ServerLog.RunAndWaitForEntryAsync(
+            () => Link("Other").ClickAsync(new() { Modifiers = [KeyboardModifier.ControlOrMeta] }),
+            entry => entry.Category == "Microsoft.AspNetCore.Hosting.Diagnostics" &&
+                entry.EventId.Id == 1 &&
+                entry.Properties.GetValueOrDefault("Path") == "/router-test/Other");
 
-        await newPage.WaitForURLAsync(new Regex("/router-test/Other$"));
-        Assert.AreEqual(2, Context.Pages.Count);
+        await Page.WaitForBlazorReadyAsync();
+        Assert.AreEqual(url, Page.Url);
+        await Expect(TestInfo).ToHaveTextAsync("This is the default page.");
     }
 
     [TestMethod]
