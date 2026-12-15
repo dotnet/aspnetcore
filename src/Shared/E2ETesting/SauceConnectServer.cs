@@ -14,7 +14,6 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.E2ETesting;
-using Microsoft.Extensions.Internal;
 using Xunit.Abstractions;
 using Xunit.Sdk;
 
@@ -213,7 +212,8 @@ Captured output lines:
             {
                 try
                 {
-                    process?.KillTree(TimeSpan.FromSeconds(10));
+                    process?.Kill(entireProcessTree: true);
+                    process?.WaitForExitStatus();
                     process?.Dispose();
                 }
                 catch

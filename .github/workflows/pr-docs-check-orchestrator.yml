@@ -1,0 +1,45 @@
+name: PR docs check orchestrator
+
+# Polls merged pull requests and dispatches pr-docs-check once per pull request.
+# Implementation lives in dotnet/arcade-skills; keep the pin in sync with pr-docs-check.md.
+
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+    inputs:
+      pr_numbers:
+        description: 'Comma-separated merged pull request numbers to dispatch regardless of prior outcomes'
+        required: false
+        type: string
+      dry_run:
+        description: 'Report what would be dispatched without dispatching'
+        required: false
+        type: boolean
+        default: false
+      lookback_hours:
+        description: 'How far back to look for merged pull requests; raise it to catch up after an outage'
+        required: false
+        type: number
+        default: 168
+
+permissions: {}
+
+concurrency:
+  group: pr-docs-check-orchestrator
+  cancel-in-progress: false
+
+jobs:
+  orchestrate:
+    if: ${{ github.repository == 'dotnet/aspnetcore' }}
+    permissions:
+      actions: write
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: dotnet/arcade-skills/.github/workflows/pr-docs-check-orchestrator.yml@07309cbb230776b0e820a1179bb184782290f371
+    with:
+      marker-id: aspnetcore-pr-docs-check
+      pr-numbers: ${{ inputs.pr_numbers || '' }}
+      dry-run: ${{ inputs.dry_run || false }}
+      lookback-hours: ${{ fromJSON(inputs.lookback_hours || '168') }}
