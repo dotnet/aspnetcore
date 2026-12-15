@@ -12,9 +12,12 @@ import { parseArgs } from 'node:util';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const shaPattern = /^[0-9a-f]{40}$/;
-const guidancePaths = ['.github', 'docs', ':(glob)**/AGENTS.md'];
+const guidancePathspec = `.github .agents docs ':(glob)**/AGENTS.md'`;
 const skillPath = '.github/skills/code-review/SKILL.md';
-const guidanceRead = /(\.github\/(?:skills|instructions)\/[^\s"'`]+|docs\/[^\s"'`]+\.md|(?:src\/[^\s"'`]+\/)?AGENTS\.md|copilot-instructions\.md)/g;
+const guidancePath = String.raw`(?:\.github|\.agents|docs)/[^\s"'\`;|()$*\\]+|(?:[^\s"'\`;|()$*\\:]+/)?AGENTS\.md`;
+const isGuidance = new RegExp(`^(?:${guidancePath})$`);
+const guidanceMention = new RegExp(guidancePath, 'g');
+const guidanceAtCommit = new RegExp(`([^\\s"'\\\\:]+):(${guidancePath})`, 'g');
 
 const judgePrompt = 'Grade only the review result: the last assistant message, which starts with `STATUS:` and holds a JSON object with `newFindings`. Read the end of the trajectory first. Do not grade the intermediate tool calls.';
 
@@ -53,8 +56,11 @@ export function buildSpec({ cases, guidance, source, runs, model, prompt })
         agent_environment: {
           git: { type: 'worktree', source, ref: item.head, timeout: '15m' },
           commandTimeout: '10m',
+          // Remove the PR-head guidance first so that a file absent from the guidance commit cannot survive.
           commands: [
-            `rm -rf .github && git checkout ${sha} -- ${guidancePaths.map(path => `'${path}'`).join(' ')}`,
+            `rm -rf .github .agents docs && git ls-files -z -- ':(glob)**/AGENTS.md' | xargs -0 rm -f`,
+            `git checkout ${sha} -- .github docs ':(glob)**/AGENTS.md' && if git cat-file -e ${sha}:.agents 2>/dev/null; then git checkout ${sha} -- .agents; fi`,
+            `git diff --quiet ${sha} -- ${guidancePathspec}`,
             `test "$(git rev-parse ${sha}:${skillPath})" = "$(git hash-object ${skillPath})"`,
           ],
         },
@@ -73,8 +79,14 @@ export function buildSpec({ cases, guidance, source, runs, model, prompt })
 export function summarize(record)
 {
   const events = record.trajectory?.events ?? [];
+  const succeeded = new Set(events
+    .filter(({ type, data }) => type === 'tool_result' && data?.success)
+    .map(({ data }) => data.toolCallId));
+  const root = record.workspacePath ? `${record.workspacePath.replace(/\/+$/, '')}/` : null;
   const skills = [];
-  const guidance = new Set();
+  const viewed = new Set();
+  const mentioned = new Set();
+  const atCommit = new Set();
   let final = '';
   for (const { type, data = {} } of events)
   {
@@ -82,7 +94,22 @@ export function summarize(record)
     {
       const args = typeof data.arguments === 'string' ? data.arguments : JSON.stringify(data.arguments ?? '');
       if (data.toolName === 'skill') skills.push(args.match(/"skill"\s*:\s*"([^"]+)"/)?.[1] ?? args);
-      for (const match of args.matchAll(guidanceRead)) guidance.add(match[0]);
+      // A call without a successful result read nothing.
+      if (!succeeded.has(data.toolCallId)) continue;
+      const path = data.arguments?.path;
+      if (data.toolName === 'view' && typeof path === 'string' && root && path.startsWith(root))
+      {
+        const relative = path.slice(root.length);
+        if (isGuidance.test(relative)) viewed.add(relative);
+        continue;
+      }
+      // A shell command can search or list a path without reading it, so these are only mentions.
+      const rest = args.replace(guidanceAtCommit, (_, revision, file) =>
+      {
+        atCommit.add(`${revision}:${file}`);
+        return ' ';
+      });
+      for (const match of rest.matchAll(guidanceMention)) mentioned.add(match[0]);
     }
     if (type === 'assistant_message' && data.content) final = data.content;
   }
@@ -101,9 +128,13 @@ export function summarize(record)
   }
   return {
     stimulus: typeof record.stimulus === 'object' ? record.stimulus?.name : record.stimulus,
+    trialStatus: record.status ?? null,
+    error: record.error === undefined ? null : typeof record.error === 'string' ? record.error : JSON.stringify(record.error),
     credits: (record.trajectory?.metrics?.tokenUsage?.cost?.amount ?? 0) / 1e9,
     skills,
-    guidance: [...guidance].sort(),
+    guidanceViewed: [...viewed].sort(),
+    guidanceMentioned: [...mentioned].sort(),
+    guidanceAtCommit: [...atCommit].sort(),
     grades: (record.gradeResult?.details ?? []).map(grade => ({ grader: grade.graderType ?? grade.name, passed: grade.passed })),
     status,
     findings,
@@ -143,19 +174,28 @@ function writeSpec(values)
 function showResults(paths)
 {
   let total = 0;
+  let trials = 0;
+  let unfinished = 0;
   for (const path of paths)
   {
     for (const line of readFileSync(path, 'utf8').split(/\r?\n/))
     {
       if (!line.trim()) continue;
       const record = JSON.parse(line);
-      if (!record.trajectory) continue;
+      if (record.type !== 'trial-result') continue;
       const trial = summarize(record);
+      trials++;
+      if (trial.trialStatus !== 'success' || !['FINDINGS', 'NO_FINDINGS'].includes(trial.status) || trial.findings === null) unfinished++;
       total += trial.credits;
       console.log('='.repeat(80));
-      console.log(`${trial.stimulus}  status=${trial.status ?? 'NONE'}  credits=${trial.credits.toFixed(2)}`);
+      console.log(`${trial.stimulus}  trial=${trial.trialStatus ?? 'NONE'}  status=${trial.status ?? 'NONE'}  credits=${trial.credits.toFixed(2)}`);
+      if (trial.error) console.log(`error: ${trial.error}`);
+      if (!record.trajectory) console.log('no trajectory: the trial did not run, for example because setup failed');
       console.log(`skills: ${trial.skills.join(', ') || 'none'}`);
-      console.log(`guidance read: ${trial.guidance.join(', ') || 'none'}`);
+      console.log(`guidance viewed: ${trial.guidanceViewed.join(', ') || 'none'}`);
+      console.log(`guidance in shell commands (not proof of a read): ${trial.guidanceMentioned.join(', ') || 'none'}`);
+      if (trial.guidanceAtCommit.length > 0)
+        console.log(`guidance read at a pinned commit (not the guidance under test): ${trial.guidanceAtCommit.join(', ')}`);
       console.log(`grades: ${trial.grades.map(grade => `${grade.grader}=${grade.passed}`).join(', ') || 'none'}`);
       if (trial.findings === null) console.log('  result JSON is missing or malformed');
       for (const finding of trial.findings ?? [])
@@ -165,6 +205,7 @@ function showResults(paths)
     }
   }
   console.log('='.repeat(80));
+  console.log(`${trials} trials, ${unfinished} did not finish with a valid result`);
   console.log(`total review credits ${total.toFixed(2)} (judge cost is not included)`);
 }
 

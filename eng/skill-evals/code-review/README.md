@@ -22,11 +22,13 @@ model-free self-test (`test_replay.mjs`) and the `eval.vally.yaml` smoke test.
 For each case and guidance commit, the spec makes one Vally stimulus:
 
 1. Vally creates a git worktree of the source repository at the PR head.
-2. A setup command removes `.github` and checks out `.github`, `docs`, and every
-   `AGENTS.md` from the guidance commit.
-3. A setup command checks that `.github/skills/code-review/SKILL.md` matches the
-   guidance commit. The trial fails if it does not match.
+2. Setup commands remove `.github`, `.agents`, `docs`, and every tracked `AGENTS.md`.
+   Then they check out the same paths from the guidance commit. A guidance file
+   that exists only at the PR head does not survive.
+3. Setup commands check that those paths match the guidance commit exactly, and
+   that `.github/skills/code-review/SKILL.md` matches. The trial fails if a check fails.
 4. The agent reviews `git diff <mergeBase> <head>` with the `code-review` skill.
+   The prompt tells it to read guidance from the working tree, not at the base tip.
 5. The `skill-invocation` grader requires the `code-review` skill. If the case
    has rubrics, an LLM judge grades only the final `STATUS:` message against them.
 
@@ -35,22 +37,34 @@ The model comes from the top-level `model:` in
 
 ## Run
 
-Use Linux, WSL, or macOS with Git and Node.js 22 or later. Start at the checkout root:
+Vally approves every tool request, including the shell. The agent runs with
+your token in its environment. A temporary worktree is not a sandbox. It shares
+Git state with the source clone and does not limit the shell.
+
+So run the replay only in a disposable VM or container. Use a token with no
+write access to any repository. Use a scratch clone as `--source`, not your
+working checkout.
+
+Use Linux or macOS with Git and Node.js 22 or later. Start at the checkout root:
 
 ```bash
 export VALLY_TOOLS="$PWD/eng/skill-evals/evaluation-tools"
 npm ci --prefix "$VALLY_TOOLS"
 export COPILOT_CLI_PATH="$VALLY_TOOLS/node_modules/@github/copilot-$(node -p 'process.platform')-$(node -p 'process.arch')/copilot"
 export COPILOT_SDK_DEFAULT_CONNECTION=stdio
-export COPILOT_GITHUB_TOKEN="$(gh auth token)"
+# Use a token that cannot write to any repository.
+export COPILOT_GITHUB_TOKEN="<read-only token>"
 run=$(mktemp -d "$HOME/code-review-replay.XXXXXXXX")
 # An empty CLI home keeps your personal skills and settings out of the trial.
 export COPILOT_HOME="$run/copilot-home"
 
-# The source repository must contain every pinned commit.
-git fetch origin main refs/pull/63144/head refs/pull/70562/head
+# A scratch source clone. It must contain every pinned commit and each guidance commit.
+git clone --filter=blob:none --no-checkout https://github.com/dotnet/aspnetcore.git "$run/source"
+git -C "$run/source" fetch origin refs/pull/63144/head refs/pull/70562/head
+# To test a local guidance commit, fetch it from your checkout:
+# git -C "$run/source" fetch "$PWD" <commit>
 
-node eng/skill-evals/code-review/replay.mjs spec --source "$PWD" \
+node eng/skill-evals/code-review/replay.mjs spec --source "$run/source" \
   --cases case-35,case-42 --guidance origin/main --runs 3 --out "$run/replay.yaml"
 "$VALLY_TOOLS/node_modules/.bin/vally" eval -e "$run/replay.yaml" --backend local \
   --workers 3 --max-retries 0 --workspace "$run/ws" --output-dir "$run/out"
@@ -64,15 +78,24 @@ because each trial costs about 50 to 75 credits.
 To compare guidance, pass two or more commits:
 
 ```bash
-node eng/skill-evals/code-review/replay.mjs spec --source "$PWD" \
+node eng/skill-evals/code-review/replay.mjs spec --source "$run/source" \
   --cases case-35 --guidance 4074d1a61dd1d0ba647eaddc450fddb7b8a726cd,origin/main --out "$run/replay.yaml"
 ```
 
-To test a guidance edit, commit it locally and pass the commit. You do not need to push it.
+To test a guidance edit, commit it locally and fetch the commit into the scratch
+clone. Then pass the commit. You do not need to push it.
 
-`show` prints, for each trial: the status, the skills invoked, the guidance
-files read, the grades, each finding, and the review credits. The judge cost is
-not in the Vally results.
+`show` prints every trial, including trials that failed during setup. For each
+trial it prints the Vally status, any error, the review status, the skills invoked,
+the grades, each finding, and the review credits. The judge cost is not in the
+Vally results. It lists guidance in three groups:
+
+- **viewed**: a successful `view` call on a guidance file in the working tree.
+- **in shell commands**: a guidance path in a successful shell or search call.
+  This is not proof of a read. The command can search for the path or list it.
+- **read at a pinned commit**: a `git show <rev>:<path>` of a guidance file.
+  That is not the guidance under test. The one exception is a PR head read
+  of a guidance file that the PR changes (cases 06 and 12).
 
 ## Differences from hosted `/review`
 
@@ -80,9 +103,15 @@ not in the Vally results.
 - `docs/` and nested `AGENTS.md` files come from the guidance commit. Hosted
   `/review` reads them from the PR head. The replay measures the guidance that
   would apply if the same PR were reviewed today.
+- If a PR changes a guidance file, the working tree has the guidance version.
+  `git status` and `git diff` without revisions show that overlay. The review
+  must use `git diff <mergeBase> <head>`. Cases 06 and 12 change
+  `docs/list-of-diagnostics.md`, so this applies to them.
 - Hosted `/review` lists only `code-review` in its workflow `skills:`. The replay does not
-  restrict skills, so the agent can invoke other repository skills.
-- The review cannot publish. The worktree is temporary, so edits have no effect.
+  restrict skills, so the agent can invoke other repository skills. A Vally spec
+  cannot restrict skills or tools.
+- The review has no publish step. It still has a shell, so see the isolation
+  requirements in "Run".
 
 ## Read the results
 

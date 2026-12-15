@@ -26,8 +26,11 @@ test('builds one pinned stimulus per case and guidance commit', () =>
   ]);
   const [first] = spec.stimuli;
   assert.equal(first.agent_environment.git.ref, sha('1'));
-  assert.match(first.agent_environment.commands[0], new RegExp(`^rm -rf \\.github && git checkout ${sha('a')} -- `));
-  assert.match(first.agent_environment.commands[1], new RegExp(`git rev-parse ${sha('a')}:\\.github/skills/code-review/SKILL\\.md`));
+  const commands = first.agent_environment.commands;
+  assert.match(commands[0], /^rm -rf \.github \.agents docs && git ls-files -z -- ':\(glob\)\*\*\/AGENTS\.md' \| xargs -0 rm -f$/);
+  assert.match(commands[1], new RegExp(`^git checkout ${sha('a')} -- \\.github docs `));
+  assert.equal(commands[2], `git diff --quiet ${sha('a')} -- .github .agents docs ':(glob)**/AGENTS.md'`);
+  assert.match(commands[3], new RegExp(`git rev-parse ${sha('a')}:\\.github/skills/code-review/SKILL\\.md`));
   assert.match(first.prompt, new RegExp(`git diff ${sha('3')} ${sha('1')}`));
   assert.doesNotMatch(first.prompt, /\{\{/);
   assert.deepEqual(first.rubric, ['catch it']);
@@ -62,13 +65,21 @@ test('refuses unknown and excluded cases', () =>
 
 test('summarizes a trial and keeps a malformed result distinct from a clean review', () =>
 {
+  const call = (id, toolName, args) => ({ type: 'tool_call', data: { toolCallId: id, toolName, arguments: args } });
+  const result = (id, success) => ({ type: 'tool_result', data: { toolCallId: id, success } });
   const record = {
-    stimulus: { name: 'bug-pr1' },
+    type: 'trial-result',
+    stimulus: 'bug-pr1',
+    status: 'success',
+    workspacePath: '/w',
     trajectory: {
       metrics: { tokenUsage: { cost: { amount: 2_500_000_000 } } },
       events: [
-        { type: 'tool_call', data: { toolName: 'skill', arguments: { skill: 'code-review' } } },
-        { type: 'tool_call', data: { toolName: 'view', arguments: { path: '/w/docs/BlazorComponentsGuidance.md' } } },
+        call('1', 'skill', { skill: 'code-review' }), result('1', true),
+        call('2', 'view', { path: '/w/docs/BlazorComponentsGuidance.md' }), result('2', true),
+        call('3', 'view', { path: '/w/src/Components/AGENTS.md' }), result('3', false),
+        call('4', 'bash', { command: 'b=abc; git show "$b:src/Components/AGENTS.md"; rg -n x .github/instructions/components.instructions.md' }), result('4', true),
+        call('5', 'bash', { command: 'cat docs/CrossCuttingGuidance.md' }), result('5', false),
         { type: 'assistant_message', data: { content: 'STATUS: FINDINGS\n{"path":"single-reviewer","newFindings":[{"path":"a.cs","line":3,"claim":"c"}],"unresolved":[]}' } },
       ],
     },
@@ -76,9 +87,12 @@ test('summarizes a trial and keeps a malformed result distinct from a clean revi
   };
   const trial = summarize(record);
   assert.equal(trial.stimulus, 'bug-pr1');
+  assert.equal(trial.trialStatus, 'success');
   assert.equal(trial.credits, 2.5);
   assert.deepEqual(trial.skills, ['code-review']);
-  assert.deepEqual(trial.guidance, ['docs/BlazorComponentsGuidance.md']);
+  assert.deepEqual(trial.guidanceViewed, ['docs/BlazorComponentsGuidance.md']);
+  assert.deepEqual(trial.guidanceMentioned, ['.github/instructions/components.instructions.md']);
+  assert.deepEqual(trial.guidanceAtCommit, ['$b:src/Components/AGENTS.md']);
   assert.equal(trial.status, 'FINDINGS');
   assert.equal(trial.findings.length, 1);
   assert.deepEqual(trial.grades, [{ grader: 'prompt', passed: true }]);
@@ -86,4 +100,13 @@ test('summarizes a trial and keeps a malformed result distinct from a clean revi
   const malformed = summarize({ trajectory: { events: [{ type: 'assistant_message', data: { content: 'STATUS: NO_FINDINGS\nnot json' } }] } });
   assert.equal(malformed.status, 'NO_FINDINGS');
   assert.equal(malformed.findings, null);
+});
+
+test('reports a trial that never ran instead of dropping it', () =>
+{
+  const trial = summarize({ type: 'trial-result', stimulus: 'bug-pr1', status: 'error', error: 'setup command failed', gradeResult: null, trajectory: null });
+  assert.equal(trial.trialStatus, 'error');
+  assert.equal(trial.error, 'setup command failed');
+  assert.equal(trial.status, null);
+  assert.equal(trial.findings, null);
 });

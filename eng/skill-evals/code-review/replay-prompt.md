@@ -13,7 +13,8 @@ Reading a file is not an invocation.
 
 Diff the frozen commits, not the working tree: `git diff {{mergeBase}} {{head}}`.
 Read target-base contracts with `git show {{baseTip}}:<path>`.
-The working tree has the guidance version of `.github/`, `docs/`, and `AGENTS.md` files.
+The working tree has the guidance version of `.github/`, `.agents/`, `docs/`, and `AGENTS.md` files.
+Read guidance from the working tree. Do not read guidance with `git show {{baseTip}}:<path>`.
 For changed files in those paths, read the PR version with `git show {{head}}:<path>`.
 For deleted files, read the old version at the frozen merge base.
 
