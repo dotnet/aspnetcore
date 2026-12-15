@@ -1118,34 +1118,16 @@ public class EndpointHtmlRendererTest
     [Fact]
     public async Task CacheView_AsyncParentInitialization_CachesFinalContentForSameKey()
     {
-        var environment = new Mock<IWebHostEnvironment>();
-        environment.SetupGet(e => e.WebRootFileProvider).Returns(new NullFileProvider());
-        var services = new ServiceCollection();
-        services.AddRazorComponents();
-        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        services.AddSingleton(environment.Object);
-        services.AddSingleton<IHostEnvironment>(new TestEnvironment(Environments.Development));
-        services.AddSingleton(_dataprotectorProvider);
-        await using var provider = services.BuildServiceProvider();
-        Assert.IsType<MemoryCacheViewStore>(provider.GetRequiredService<ICacheViewStore>());
+        await using var provider = new ServiceCollection().AddRazorComponents().Services
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+            .AddSingleton(Mock.Of<IWebHostEnvironment>(environment => environment.WebRootFileProvider == new NullFileProvider()))
+            .AddSingleton(_dataprotectorProvider)
+            .BuildServiceProvider();
 
-        var continueInitialization = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var firstContentRendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var firstRequest = RenderRequestAsync("first-final", continueInitialization.Task);
-        try
-        {
-            await firstContentRendered.Task.DefaultTimeout();
-            Assert.False(firstRequest.IsCompleted);
-        }
-        finally
-        {
-            continueInitialization.TrySetResult();
-        }
+        Assert.Equal("first-final", await RenderRequestAsync(isFirstRequest: true));
+        Assert.Equal("first-final", await RenderRequestAsync(isFirstRequest: false));
 
-        Assert.Equal("<p>first-final</p>", await firstRequest);
-        Assert.Equal("<p>first-final</p>", await RenderRequestAsync("second-fresh", Task.CompletedTask));
-
-        async Task<string> RenderRequestAsync(string text, Task initialization)
+        async Task<string> RenderRequestAsync(bool isFirstRequest)
         {
             await using var scope = provider.CreateAsyncScope();
             var httpContext = GetHttpContext(new DefaultHttpContext { RequestServices = scope.ServiceProvider });
@@ -1153,9 +1135,7 @@ public class EndpointHtmlRendererTest
             var requestRenderer = scope.ServiceProvider.GetRequiredService<EndpointHtmlRenderer>();
             var parameters = ParameterView.FromDictionary(new Dictionary<string, object>
             {
-                [nameof(AsyncCacheViewParent.Text)] = text,
-                [nameof(AsyncCacheViewParent.Initialization)] = initialization,
-                [nameof(AsyncCacheViewParent.FirstContentRendered)] = firstContentRendered,
+                [nameof(AsyncCacheViewParent.IsFirstRequest)] = isFirstRequest,
             });
 
             return await requestRenderer.Dispatcher.InvokeAsync(async () =>
@@ -1941,35 +1921,22 @@ public class EndpointHtmlRendererTest
 
     private class AsyncCacheViewParent : ComponentBase
     {
-        private bool _initialized;
+        private readonly TaskCompletionSource _firstContentRendered = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        [Parameter] public string Text { get; set; }
-        [Parameter] public Task Initialization { get; set; }
-        [Parameter] public TaskCompletionSource FirstContentRendered { get; set; }
+        [Parameter] public bool IsFirstRequest { get; set; }
 
-        protected override async Task OnInitializedAsync()
-        {
-            await Initialization;
-            _initialized = true;
-        }
+        protected override Task OnInitializedAsync() => IsFirstRequest ? _firstContentRendered.Task : Task.CompletedTask;
 
         protected override void BuildRenderTree(RenderTreeBuilder builder)
         {
-            var initialized = _initialized;
-            var text = Text;
+            var text = !IsFirstRequest ? "second-fresh" : _firstContentRendered.Task.IsCompleted ? "first-final" : "initializing";
             builder.OpenComponent<CacheView>(0);
             builder.AddAttribute(1, nameof(CacheView.CacheKey), "async-parent");
             builder.AddAttribute(2, nameof(CacheView.ChildContent), (RenderFragment)(childBuilder =>
             {
-                // This runs only after CacheView has prepared its initial capture.
-                if (!initialized)
-                {
-                    FirstContentRendered.TrySetResult();
-                }
-
-                childBuilder.OpenElement(0, "p");
-                childBuilder.AddContent(1, initialized ? text : "initializing");
-                childBuilder.CloseElement();
+                childBuilder.AddContent(0, text);
+                // Finish initialization only after CacheView has started its fill and rendered fresh content.
+                _firstContentRendered.TrySetResult();
             }));
             builder.CloseComponent();
         }

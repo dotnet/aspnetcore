@@ -102,7 +102,6 @@ internal sealed partial class CacheViewService : IDisposable
             }
 
             existing.State.Content = cacheView.ChildContent;
-            existing.State.VaryBy = GetVaryBy(cacheView);
             await ApplyDuplicateResolutionAsync(existing.State, key, existing.Task);
             return existing.State;
         }
@@ -272,7 +271,6 @@ internal sealed partial class CacheViewService : IDisposable
         }
         else
         {
-            state.IsCacheHit = false;
             Log.BoundaryReRenderingFresh(_logger, key);
         }
     }
@@ -306,7 +304,8 @@ internal sealed partial class CacheViewService : IDisposable
             var firstFinished = await Task.WhenAny(inflight, factoryStarted.Task);
             if (firstFinished == inflight)
             {
-                // This request does not own the fill, even if the payload cannot be restored.
+                // We are not the creator, so clear the capture reservation so TryBeginWrite does
+                // not capture this CacheView's output, even if the payload cannot be restored.
                 state.CaptureCompletion = null;
                 var cachedPayload = await inflight;
                 // Successfully restored content replaces the original ChildContent.

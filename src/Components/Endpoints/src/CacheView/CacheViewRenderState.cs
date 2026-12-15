@@ -13,7 +13,7 @@ internal sealed class CacheViewRenderState
 
     public string Key { get; }
 
-    public CacheVaryBy VaryBy { get; set; }
+    public CacheVaryBy VaryBy { get; }
 
     public RenderFragment? Content { get; set; }
 
