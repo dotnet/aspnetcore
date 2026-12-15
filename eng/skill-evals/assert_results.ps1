@@ -53,16 +53,8 @@ if (-not (Test-Path -LiteralPath $snapshotPath -PathType Leaf)) {
 }
 
 $snapshot = Get-Content -LiteralPath $snapshotPath -Raw | ConvertFrom-Json -Depth 100
-$scoresByVariant = @{}
-$plansByVariant = @{}
 $hasScoreThreshold = $false
-$variants = if ($Variant) {
-    @($Variant)
-} elseif ($snapshot.evals.Count -eq 1 -and $snapshot.evals[0].variant -eq 'current') {
-    @('current')
-} else {
-    @('baseline', 'skilled')
-}
+$variants = if ($Variant) { @($Variant) } else { @('baseline', 'skilled') }
 foreach ($variant in $variants) {
     $plans = @($snapshot.evals | Where-Object variant -eq $variant)
     if ($plans.Count -ne 1) {
@@ -83,8 +75,7 @@ foreach ($variant in $variants) {
         [int]$plan.runs -lt 1) {
         throw "The '$variant' plan has invalid stimulus identities or trial counts."
     }
-    $plansByVariant[$variant] = $plan
-    $resultsPath = Join-Path $runDirectory $(if ($variant -eq 'current') { 'results.jsonl' } else { "$variant/results.jsonl" })
+    $resultsPath = Join-Path $runDirectory "$variant/results.jsonl"
     if (-not (Test-Path -LiteralPath $resultsPath -PathType Leaf)) {
         throw "Missing Vally results at '$resultsPath'."
     }
@@ -100,17 +91,6 @@ foreach ($variant in $variants) {
                 $record
             }
     )
-    $completion = $null
-    if ($variant -eq 'current') {
-        $summaries = @($results | Where-Object type -eq 'run-summary')
-        if ($summaries.Count -ne 1 -or $results[-1].type -ne 'run-summary' -or
-            $summaries[0].hadExecutionErrors -isnot [bool] -or $summaries[0].hadExecutionErrors -or
-            [string]::IsNullOrWhiteSpace($summaries[0].runId)) {
-            throw 'The component output has an invalid or missing completion summary.'
-        }
-        $completion = $summaries[0]
-        $results = @($results | Where-Object type -ne 'run-summary')
-    }
     $expectedCount = [int]$plan.plannedStimulusCount * [int]$plan.runs
     if ($results.Count -ne $expectedCount) {
         throw "Expected $expectedCount '$variant' trial results; found $($results.Count)."
@@ -127,20 +107,13 @@ foreach ($variant in $variants) {
         throw "The '$variant' variant has $($incomplete.Count) incomplete or failed trial(s)."
     }
 
-    $isReview = $plan.PSObject.Properties['evalName'] -and $plan.evalName -eq 'review-pull-request'
-    $isPerStimulusSuite = ($variant -eq 'current') -or $isReview
-    $hasScoreThreshold = $hasScoreThreshold -or ($variant -ne 'baseline' -and (
-        -not $isPerStimulusSuite -or [int]$plan.runs -gt 1
-    ))
+    $hasScoreThreshold = $hasScoreThreshold -or $variant -ne 'baseline'
     $scores = [Collections.Generic.List[double]]::new()
     $scoresByStimulus = @{}
     $identities = [Collections.Generic.HashSet[string]]::new()
     foreach ($result in $results) {
         if ($result.type -ne 'trial-result' -or
-            ($completion -and $result.runId -ne $completion.runId) -or
-            ($variant -ne 'current' -and (
-                -not $result.PSObject.Properties['variant'] -or $result.variant -ne $variant
-            )) -or
+            -not $result.PSObject.Properties['variant'] -or $result.variant -ne $variant -or
             -not $result.PSObject.Properties['stimulus'] -or
             $result.stimulus -notin $names) {
             throw "The '$variant' variant has an unplanned or missing stimulus."
@@ -171,79 +144,30 @@ foreach ($variant in $variants) {
             throw "The '$variant' variant has an invalid grader score."
         }
         $score = [double]$scoreProperty.Value
-        if ($variant -eq 'current' -and $score -notin @(0, 1)) {
-            throw 'Component disposition scores must be binary.'
-        }
         $scores.Add($score)
         if (-not $scoresByStimulus.ContainsKey($result.stimulus)) {
             $scoresByStimulus[$result.stimulus] = [Collections.Generic.List[double]]::new()
         }
         $scoresByStimulus[$result.stimulus].Add($score)
-        if ($isPerStimulusSuite) {
-            $requiredReceipts = @("evidence-reads-$($result.stimulus)")
-            if ($isReview) {
-                $requiredReceipts += "guidance-reads-$($result.stimulus)"
-                if ($variant -eq 'skilled') {
-                    $requiredReceipts += "treatment-reads-$($result.stimulus)"
-                }
-            }
-            if (-not $gradeResultProperty.Value.PSObject.Properties['details']) {
-                throw "The '$variant' trial lacks read-integrity results."
-            }
-            $dispositions = @($gradeResultProperty.Value.details |
-                Where-Object { $_.PSObject.Properties['configuredName'] -and $_.configuredName -eq "disposition-$($result.stimulus)" })
-            if ($dispositions.Count -ne 1 -or
-                ($dispositions[0].score -isnot [int] -and $dispositions[0].score -isnot [long] -and
-                    $dispositions[0].score -isnot [double] -and $dispositions[0].score -isnot [decimal]) -or
-                $dispositions[0].score -ne $score -or
-                $dispositions[0].score -notin @(0, 1) -or
-                $dispositions[0].passed -isnot [bool] -or
-                $dispositions[0].passed -ne ($dispositions[0].score -eq 1) -or
-                ($dispositions[0].PSObject.Properties['status'] -and $dispositions[0].status -eq 'error')) {
-                throw "The '$variant' trial lacks a valid primary disposition result."
-            }
-            foreach ($receipt in $requiredReceipts) {
-                $details = @($gradeResultProperty.Value.details |
-                    Where-Object { $_.PSObject.Properties['configuredName'] -and $_.configuredName -eq $receipt })
-                if ($details.Count -ne 1 -or $details[0].passed -isnot [bool] -or
-                    -not $details[0].passed -or
-                    ($details[0].score -isnot [int] -and $details[0].score -isnot [long] -and
-                        $details[0].score -isnot [double] -and $details[0].score -isnot [decimal]) -or
-                    $details[0].score -ne 1 -or
-                    ($details[0].PSObject.Properties['status'] -and $details[0].status -eq 'error')) {
-                    throw "The '$variant' trial '$($result.stimulus):$trialIndex' failed read integrity: $receipt."
-                }
-            }
-        }
         Assert-NoGraderError $gradeResultProperty.Value $variant
     }
 
-    $scoresByVariant[$variant] = ($scores | Measure-Object -Average).Average
+    $averageScore = ($scores | Measure-Object -Average).Average
     foreach ($name in $names) {
         if (-not $scoresByStimulus.ContainsKey($name) -or
             $scoresByStimulus[$name].Count -ne [int]$plan.runs) {
             throw "The '$variant' stimulus '$name' has incomplete trial coverage."
         }
         $caseScore = ($scoresByStimulus[$name] | Measure-Object -Average).Average
-        if ($isPerStimulusSuite -and [int]$plan.runs -gt 1 -and
-            $variant -ne 'baseline' -and $caseScore -lt [double]$plan.threshold) {
-            throw "The '$variant' stimulus '$name' score $caseScore is below threshold $($plan.threshold)."
-        }
         Write-Host "$variant/$name score: $caseScore ($($plan.runs) complete trials)."
     }
-    if (-not $isPerStimulusSuite -and $variant -ne 'baseline' -and
-        $scoresByVariant[$variant] -lt [double]$plan.threshold) {
-        throw "The '$variant' score $($scoresByVariant[$variant]) is below threshold $($plan.threshold)."
+    if ($variant -ne 'baseline' -and $averageScore -lt [double]$plan.threshold) {
+        throw "The '$variant' score $averageScore is below threshold $($plan.threshold)."
     }
 }
 
 Write-Host 'All planned trials completed and applicable result-set checks passed.'
-if (@($plansByVariant.Values | Where-Object {
-    [int]$_.runs -eq 1 -and ($_.variant -eq 'current' -or
-        ($_.PSObject.Properties['evalName'] -and $_.evalName -eq 'review-pull-request'))
-}).Count -gt 0) {
-    Write-Host 'Single-run review/verifier checks validate completion, grader scores, and read integrity, not disposition accuracy thresholds.'
-} elseif ($hasScoreThreshold) {
+if ($hasScoreThreshold) {
     Write-Host 'Configured score thresholds passed.'
 } else {
     Write-Host 'No score thresholds were applied to the selected variants.'

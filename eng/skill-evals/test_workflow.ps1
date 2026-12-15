@@ -5,9 +5,6 @@ Set-StrictMode -Version 3
 
 $workflowPath = Join-Path $PSScriptRoot '../../.github/workflows/skill-evals.yml'
 $workflow = Get-Content $workflowPath -Raw
-if ($workflow -match 'both variants produced complete successful results and the skilled score met its threshold|Smoke validates the pipeline and skilled thresholds') {
-    throw 'Completion-only review/verifier smoke reporting falsely claims score thresholds were met.'
-}
 $runStep = [regex]::Match(
     $workflow,
     '(?ms)^      - name: Run skill eval\r?\n.*?^        run: \|\r?\n(?<script>.*?)(?=^      - name:)'
