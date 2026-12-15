@@ -15,6 +15,7 @@ import { markAsInteractiveRootComponentElement, setClearContentOnRootComponentRe
 import { LogicalElement } from '../Rendering/LogicalElements';
 import { JSEventRegistry } from './JSEventRegistry';
 import { SsrStartOptions } from '../Platform/SsrStartOptions';
+import { browserSupportsNativeWebAssembly } from '../Platform/Mono/MonoPlatform';
 
 type RootComponentOperationBatch = {
   batchId: number;
@@ -115,7 +116,7 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
     // the time to interactvity.
     if (descriptor.type === 'webassembly') {
       this.startLoadingWebAssemblyIfNotStarted();
-    } else if (descriptor.type === 'auto') {
+    } else if (descriptor.type === 'auto' && browserSupportsNativeWebAssembly()) {
       // If the WebAssembly runtime starts downloading because an Auto component was added to
       // the page, we limit the maximum number of parallel WebAssembly resource downloads to 1
       // so that the performance of any Blazor Server circuit is minimally impacted.
@@ -372,6 +373,10 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
   }
 
   private getAutoRenderMode(): 'webassembly' | 'server' | null {
+    if (!browserSupportsNativeWebAssembly()) {
+      return 'server';
+    }
+
     // If WebAssembly components exist or may exist soon, use WebAssembly.
     if (this.rendererHasExistingOrPendingComponents(WebRendererId.WebAssembly, 'webassembly')) {
       return 'webassembly';

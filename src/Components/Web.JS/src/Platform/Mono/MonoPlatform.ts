@@ -118,9 +118,12 @@ export const monoPlatform: Platform = {
   },
 };
 
+export function browserSupportsNativeWebAssembly(): boolean {
+  return typeof WebAssembly !== 'undefined' && !!WebAssembly.validate;
+}
+
 async function importDotnetJs(startOptions: Partial<WebAssemblyStartOptions>): Promise<ModuleAPI> {
-  const browserSupportsNativeWebAssembly = typeof WebAssembly !== 'undefined' && WebAssembly.validate;
-  if (!browserSupportsNativeWebAssembly) {
+  if (!browserSupportsNativeWebAssembly()) {
     throw new Error('This browser does not support WebAssembly.');
   }
 

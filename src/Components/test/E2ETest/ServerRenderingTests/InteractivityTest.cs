@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Components.E2ETest.Infrastructure.ServerFixtures;
 using Microsoft.AspNetCore.Components.E2ETests.ServerExecutionTests;
 using Microsoft.AspNetCore.E2ETesting;
 using OpenQA.Selenium;
+using OpenQA.Selenium.Chrome;
 using TestServer;
 using Xunit.Abstractions;
 
@@ -779,6 +780,48 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
 
         Browser.Equal("True", () => Browser.FindElement(By.Id("is-interactive-0")).Text);
         Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("render-mode-0")).Text);
+    }
+
+    [Fact]
+    public void AutoRenderMode_UsesBlazorServer_WhenWebAssemblyIsUnavailableDespiteCachedResources()
+    {
+        Navigate($"{ServerPathBase}/streaming-interactivity");
+        Browser.Click(By.Id(AddAutoPrerenderedId));
+
+        var js = (IJavaScriptExecutor)Browser;
+        const string hasResourceHash = "return localStorage.getItem('blazor-resource-hash') !== null;";
+        Browser.True(() => (bool)js.ExecuteScript(hasResourceHash));
+
+        Browser.Navigate().Refresh();
+        Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("render-mode-0")).Text);
+
+        var chromeDriver = (ChromeDriver)Browser;
+        var script = chromeDriver.ExecuteCdpCommand("Page.addScriptToEvaluateOnNewDocument", new Dictionary<string, object>
+        {
+            ["source"] = "window.WebAssembly = undefined;",
+        });
+        var scriptIdentifier = ((Dictionary<string, object>)script)["identifier"];
+
+        try
+        {
+            Browser.Manage().Logs.GetLog(LogType.Browser);
+            Browser.Navigate().Refresh();
+
+            Assert.True((bool)js.ExecuteScript(hasResourceHash));
+            Assert.True((bool)js.ExecuteScript("return typeof WebAssembly === 'undefined';"));
+            Browser.Equal("Server", () => Browser.FindElement(By.Id("render-mode-0")).Text);
+            Browser.Click(By.Id("increment-0"));
+            Browser.Equal("1", () => Browser.FindElement(By.Id("count-0")).Text);
+            Assert.DoesNotContain(Browser.Manage().Logs.GetLog(LogType.Browser),
+                entry => entry.Message.Contains("This browser does not support WebAssembly."));
+        }
+        finally
+        {
+            chromeDriver.ExecuteCdpCommand("Page.removeScriptToEvaluateOnNewDocument", new Dictionary<string, object>
+            {
+                ["identifier"] = scriptIdentifier,
+            });
+        }
     }
 
     [Fact]
