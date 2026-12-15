@@ -549,6 +549,41 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         Assert.Equal(0, nestedTrCountAfterScroll);
     }
 
+    [Fact]
+    public void FractionalRowHeights_WheelScrollWhileLoading_RendersExpectedRows()
+    {
+        Browser.MountTestComponent<VirtualizationComponent>();
+        Browser.Exists(By.Id("show-fractional-table")).Click();
+        var container = Browser.Exists(By.Id("fractional-rows-container"));
+        var js = (IJavaScriptExecutor)Browser;
+        Browser.Exists(By.CssSelector("#fractional-rows-container .item[data-index='0']"));
+        WaitForRenderToSettle(container, js);
+
+        // Measure rows with a fractional before spacer, then amplify any scale error with a deep scroll.
+        const double rowHeight = 53.015625;
+        var initialScrollTop = (int)Math.Ceiling(38 * rowHeight);
+        ScrollContainerWithWheelTo(js, container, initialScrollTop);
+        Browser.Equal((long)initialScrollTop, () => GetScrollTop(js, container));
+        WaitForRenderToSettle(container, js);
+
+        Browser.Exists(By.Id("pause-fractional-loads")).Click();
+        Browser.Equal("Paused", () => Browser.Exists(By.Id("fractional-load-status")).Text);
+
+        const int firstVisibleRow = 19_000;
+        var targetScrollTop = (int)Math.Ceiling((firstVisibleRow + 0.25) * rowHeight);
+        ScrollContainerWithWheelTo(js, container, targetScrollTop);
+        Browser.Equal((long)targetScrollTop, () => GetScrollTop(js, container));
+
+        Browser.True(() => GetElementCount(container, ".placeholder") > 0
+            && GetElementCount(container, ".item") == 0
+            && GetElementCount(container, "[data-blazor-virtualize-loading]") > 0);
+        Browser.Exists(By.Id("release-fractional-loads")).Click();
+        Browser.Equal(Enumerable.Range(firstVisibleRow, 7), () => container.FindElements(By.CssSelector(".item"))
+            .Where(row => row.Location.Y + row.Size.Height > container.Location.Y
+                && row.Location.Y < container.Location.Y + container.Size.Height)
+            .Select(row => int.Parse(row.GetDomAttribute("data-index"), CultureInfo.InvariantCulture)));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

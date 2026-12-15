@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System;
+using System.Collections.Generic;
 using Microsoft.AspNetCore.JsonPatch.Exceptions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -10,6 +12,46 @@ namespace Microsoft.AspNetCore.JsonPatch;
 
 public class JsonPatchDocumentTest
 {
+    [Fact]
+    public void ApplyTo_WithErrorCallback_StopsAfterFirstFailedOperation()
+    {
+        var patchDocument = new JsonPatchDocument<SimpleObject>();
+        patchDocument.Test(o => o.StringProperty, "not-equal");
+        patchDocument.Test(o => o.StringProperty, "not-equal");
+        patchDocument.Replace(o => o.StringProperty, "changed");
+        var target = new SimpleObject { StringProperty = "original" };
+        var errors = new List<JsonPatchError>();
+
+        patchDocument.ApplyTo(target, errors.Add);
+
+        Assert.Single(errors);
+        Assert.Equal("original", target.StringProperty);
+    }
+
+    [Fact]
+    public void ApplyTo_NonGeneric_WithErrorCallback_StopsAfterFirstFailedOperation()
+    {
+        var patchDocument = new JsonPatchDocument();
+        patchDocument.Test("/StringProperty", "not-equal");
+        patchDocument.Test("/StringProperty", "not-equal");
+        patchDocument.Replace("/StringProperty", "changed");
+        var target = new SimpleObject { StringProperty = "original" };
+        var errors = new List<JsonPatchError>();
+
+        patchDocument.ApplyTo(target, errors.Add);
+
+        Assert.Single(errors);
+        Assert.Equal("original", target.StringProperty);
+    }
+
+    [Fact]
+    public void ApplyTo_WithErrorCallback_RejectsNullTargetForEmptyDocument()
+    {
+        Action<JsonPatchError> logError = _ => { };
+        Assert.Throws<ArgumentNullException>("objectToApplyTo", () => new JsonPatchDocument().ApplyTo(null, logError));
+        Assert.Throws<ArgumentNullException>("objectToApplyTo", () => new JsonPatchDocument<SimpleObject>().ApplyTo(null, logError));
+    }
+
     [Fact]
     public void DoubleSlashAtBeginningShouldParseCorrectly()
     {
