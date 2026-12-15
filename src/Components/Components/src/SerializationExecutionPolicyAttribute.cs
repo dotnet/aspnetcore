@@ -11,8 +11,10 @@ namespace Microsoft.AspNetCore.Components;
 /// Requires prerendering to be enabled. If serialization executes the fragment, it also executes
 /// its nested fragments to capture their output. These delegates run outside component rendering,
 /// so they should not rely on rendering context or perform side effects. A fragment that
-/// references itself through nested component parameters cannot be serialized. Capture is
-/// limited to 64 levels, including the root fragment.
+/// references itself through nested component parameters cannot be serialized. To bound
+/// delegate execution, standalone capture is limited to 64 fragment levels, including the
+/// root. This is not a transport guarantee: the JSON depth limit counts containers, so
+/// serialization can reject shallower fragment trees.
 /// </remarks>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class SerializationExecutionPolicyAttribute : Attribute
