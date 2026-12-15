@@ -549,6 +549,41 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         Assert.Equal(0, nestedTrCountAfterScroll);
     }
 
+    [Fact]
+    public void FractionalRowHeights_WheelScrollWhileLoading_RendersExpectedRows()
+    {
+        Browser.MountTestComponent<VirtualizationComponent>();
+        Browser.Exists(By.Id("show-fractional-table")).Click();
+        var container = Browser.Exists(By.Id("fractional-rows-container"));
+        var js = (IJavaScriptExecutor)Browser;
+        Browser.Exists(By.CssSelector("#fractional-rows-container .item[data-index='0']"));
+        WaitForRenderToSettle(container, js);
+
+        // Measure rows with a fractional before spacer, then amplify any scale error with a deep scroll.
+        const double rowHeight = 53.015625;
+        var initialScrollTop = (int)Math.Ceiling(38 * rowHeight);
+        ScrollContainerWithWheelTo(js, container, initialScrollTop);
+        Browser.Equal((long)initialScrollTop, () => GetScrollTop(js, container));
+        WaitForRenderToSettle(container, js);
+
+        Browser.Exists(By.Id("pause-fractional-loads")).Click();
+        Browser.Equal("Paused", () => Browser.Exists(By.Id("fractional-load-status")).Text);
+
+        const int firstVisibleRow = 19_000;
+        var targetScrollTop = (int)Math.Ceiling((firstVisibleRow + 0.25) * rowHeight);
+        ScrollContainerWithWheelTo(js, container, targetScrollTop);
+        Browser.Equal((long)targetScrollTop, () => GetScrollTop(js, container));
+
+        Browser.True(() => GetElementCount(container, ".placeholder") > 0
+            && GetElementCount(container, ".item") == 0
+            && GetElementCount(container, "[data-blazor-virtualize-loading]") > 0);
+        Browser.Exists(By.Id("release-fractional-loads")).Click();
+        Browser.Equal(Enumerable.Range(firstVisibleRow, 7), () => container.FindElements(By.CssSelector(".item"))
+            .Where(row => row.Location.Y + row.Size.Height > container.Location.Y
+                && row.Location.Y < container.Location.Y + container.Size.Height)
+            .Select(row => int.Parse(row.GetDomAttribute("data-index"), CultureInfo.InvariantCulture)));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -5335,6 +5370,48 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         }, TimeSpan.FromSeconds(10),
             $"Window AnchorMode {anchorMode}: Home key should jump to the top");
     }
+
+    [Theory]
+    [InlineData("0", "End")]
+    [InlineData("1", "End")]
+    public void AnchorMode_WindowScroll_JumpKeyInInputDoesNotJump(string anchorMode, string key)
+    {
+        MountWindowScrollAnchorModeComponent(anchorMode);
+
+        var js = (IJavaScriptExecutor)Browser;
+
+        WindowScrollMidListAndWaitForRender(js);
+
+        var input = Browser.Exists(By.Id("scroll-target-text"));
+        input.Click();
+        var expectedPosition = key == "End" ? 6L : 0L;
+        js.ExecuteScript("arguments[0].setSelectionRange(arguments[1], arguments[1]);", input, 6L - expectedPosition);
+        var scrollYBefore = (long)js.ExecuteScript("return Math.round(window.scrollY)");
+        input.SendKeys(key == "End" ? Keys.End : Keys.Home);
+        Assert.Equal(expectedPosition, (long)js.ExecuteScript("return arguments[0].selectionStart;", input));
+        Assert.Equal(expectedPosition, (long)js.ExecuteScript("return arguments[0].selectionEnd;", input));
+
+        // Give an incorrectly started convergence time to move the viewport.
+        try
+        {
+            new WebDriverWait(Browser, TimeSpan.FromSeconds(2)).Until(_ =>
+            {
+                var scrollY = (long)js.ExecuteScript("return Math.round(window.scrollY)");
+                return Math.Abs(scrollY - scrollYBefore) > 2;
+            });
+
+            Assert.Fail($"Window AnchorMode {anchorMode}: {key} in a text input should not move the list");
+        }
+        catch (WebDriverTimeoutException)
+        {
+            // Expected: the list stays where it was.
+        }
+
+        var scrollYAfter = (long)js.ExecuteScript("return Math.round(window.scrollY)");
+        Assert.True(Math.Abs(scrollYAfter - scrollYBefore) <= 2,
+            $"Window AnchorMode {anchorMode}: {key} in a text input should not move the list (moved {scrollYAfter - scrollYBefore}px)");
+    }
+
     private static (string index, double relTop, long scrollTop) GetItemPositionInContainer(
         IJavaScriptExecutor js, IWebElement container, string itemSelector, string dataIndex = null)
     {
