@@ -150,29 +150,73 @@ async function createRuntimeInstance(options: Partial<WebAssemblyStartOptions>, 
     maxParallelDownloads: 1000000, // disable throttling parallel downloads
   };
 
-  const moduleConfig: DotnetModuleConfig = {
+  type ConfigLoadedCallback = (config: LoaderConfig) => void | Promise<void>;
+  const moduleConfig: DotnetModuleConfig & { onConfigLoaded?: ConfigLoadedCallback } = {
     ...((window['Module'] || {}) as any),
     config,
     out: print,
     err: printErr,
   };
 
-  if (options.applicationCulture) {
-    dotnet.withApplicationCulture(options.applicationCulture);
-  }
-
-  if (options.environment) {
-    dotnet.withApplicationEnvironment(options.environment);
-  }
-
   if (options.loadBootResource) {
     dotnet.withResourceLoader(options.loadBootResource);
+  }
+
+  const onModuleConfigLoaded = moduleConfig.onConfigLoaded;
+  if (onModuleConfigLoaded) {
+    // Keep the runtime's legacy callback reset, but invoke it after applying the startup options.
+    moduleConfig.onConfigLoaded = () => undefined;
   }
 
   const anyDotnet = (dotnet as any);
   anyDotnet.withModuleConfig(moduleConfig);
 
+  const configLoadedCallbacks: ConfigLoadedCallback[] = [];
+
+  async function captureConfigLoadedCallbacks(action: () => void | Promise<void>) {
+    const withConfigLoaded = dotnet.withConfigLoaded;
+    // The runtime has already snapshotted its callbacks when initializers run.
+    dotnet.withConfigLoaded = (callback?: ConfigLoadedCallback) => {
+      if (callback) {
+        configLoadedCallbacks.push(callback);
+      }
+      return dotnet;
+    };
+    try {
+      await action();
+    } finally {
+      dotnet.withConfigLoaded = withConfigLoaded;
+    }
+  }
+
   dotnet.withConfigLoaded(async (loadedConfig: LoaderConfig) => {
+    const defaultEnvironment = loadedConfig.applicationEnvironment;
+    const defaultApplicationCulture = loadedConfig.applicationCulture;
+
+    if (options.applicationCulture) {
+      dotnet.withApplicationCulture(options.applicationCulture);
+    }
+
+    if (options.environment) {
+      dotnet.withApplicationEnvironment(options.environment);
+    }
+
+    if (options.configureRuntime) {
+      const configureRuntime = options.configureRuntime;
+      let invoked = false;
+
+      // Initializers may decorate this callback after its initial invocation.
+      options.configureRuntime = builder => {
+        if (!invoked) {
+          invoked = true;
+          configureRuntime.call(options, builder);
+        }
+      };
+      await captureConfigLoadedCallbacks(() => options.configureRuntime!(dotnet));
+    }
+
+    await onModuleConfigLoaded?.(loadedConfig);
+
     if (!loadedConfig.environmentVariables) {
       loadedConfig.environmentVariables = {};
     }
@@ -186,13 +230,49 @@ async function createRuntimeInstance(options: Partial<WebAssemblyStartOptions>, 
 
     onConfigLoaded?.(loadedConfig);
 
+    // Capture the option values before invoking initializers. The JS initializer's
+    // beforeStart may replace any of these on options, and we want the new values
+    // to take effect for resource loading, runtime configuration, and
+    // environment/culture reads during startup. The initial values were already
+    // applied to the dotnet host builder above, so we only re-apply on change.
+    const initialLoadBootResource = options.loadBootResource;
+    const initialEnvironment = options.environment;
+    const initialApplicationCulture = options.applicationCulture;
+    const initialConfigureRuntime = options.configureRuntime;
+
     jsInitializer = await fetchAndInvokeInitializers(options, loadedConfig);
+
+    if (options.loadBootResource !== initialLoadBootResource) {
+      dotnet.withResourceLoader(options.loadBootResource);
+    }
+
+    if (options.environment !== initialEnvironment) {
+      const environment = options.environment ?? defaultEnvironment;
+      dotnet.withApplicationEnvironment(environment);
+      loadedConfig.applicationEnvironment = environment;
+    }
+
+    if (options.applicationCulture !== initialApplicationCulture) {
+      const applicationCulture = options.applicationCulture ?? defaultApplicationCulture;
+      dotnet.withApplicationCulture(applicationCulture);
+      loadedConfig.applicationCulture = applicationCulture;
+    }
+
+    if (options.configureRuntime && options.configureRuntime !== initialConfigureRuntime) {
+      await captureConfigLoadedCallbacks(() => options.configureRuntime!(dotnet));
+    }
   });
   dotnet.withDownloadResourceProgress(setProgress);
 
-  if (options.configureRuntime) {
-    options.configureRuntime(dotnet);
-  }
+  // Preserve the order of callbacks registered before startup and by initializers.
+  dotnet.withConfigLoaded(async (loadedConfig: LoaderConfig) => {
+    await captureConfigLoadedCallbacks(async () => {
+      for (const callback of [...configLoadedCallbacks]) {
+        await callback(loadedConfig);
+      }
+    });
+  });
+
   if (justDownload) {
     await dotnet.download(true);
   } else {
