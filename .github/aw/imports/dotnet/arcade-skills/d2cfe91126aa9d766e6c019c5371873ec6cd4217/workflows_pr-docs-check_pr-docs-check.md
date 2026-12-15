@@ -1,6 +1,6 @@
 ---
 # Shared gh-aw component: analyze a merged source pull request and open or refresh a
-# fork-backed draft documentation pull request. This file has no `on:` and is imported by a
+# fork-backed documentation pull request. This file has no `on:` and is imported by a
 # thin per-repository wrapper that owns triggers, engine, environment, and concurrency.
 # See README.md next to this file for the consumer contract.
 import-schema:
@@ -23,7 +23,7 @@ import-schema:
   docs-repository-name:
     type: string
     required: true
-    description: "Documentation repository name that receives draft pull requests, for example AspNetCore.Docs."
+    description: "Documentation repository name that receives documentation pull requests, for example AspNetCore.Docs."
   docs-head-repository-name:
     type: string
     required: true
@@ -31,7 +31,7 @@ import-schema:
   docs-base-branch:
     type: string
     default: "main"
-    description: "Documentation branch targeted by every draft pull request."
+    description: "Documentation branch targeted by every documentation pull request."
   docs-content-root:
     type: string
     required: true
@@ -48,30 +48,42 @@ import-schema:
     items:
       type: string
     default: ["documentation"]
+  create-as-drafts:
+    type: boolean
+    default: false
+    description: "When true, create and expect draft documentation pull requests. Defaults to false (ready for review)."
   marker-id:
     type: string
     required: true
     description: "Stable lowercase id for managed comment and description markers, for example aspnetcore-pr-docs-check."
-  docs-app-client-id-secret:
+  docs-app-client-id:
     type: string
     required: true
-    description: "Name of the secret that holds the docs GitHub App client id."
-  docs-app-private-key-secret:
+    description: "Secret expression for the destination docs GitHub App client id (Contents: read, Pull requests: write), for example ${{ secrets.DOCS_BOT_CLIENT_ID }}."
+  docs-app-private-key:
     type: string
     required: true
-    description: "Name of the secret that holds the docs GitHub App private key."
+    description: "Secret expression for the destination docs GitHub App private key, for example ${{ secrets.DOCS_BOT_PRIVATE_KEY }}."
+  docs-fork-app-client-id:
+    type: string
+    required: true
+    description: "Secret expression for the automation fork GitHub App client id (Contents: write on the fork only), for example ${{ secrets.DOCS_FORK_BOT_CLIENT_ID }}."
+  docs-fork-app-private-key:
+    type: string
+    required: true
+    description: "Secret expression for the automation fork GitHub App private key, for example ${{ secrets.DOCS_FORK_BOT_PRIVATE_KEY }}."
   main-version:
     type: string
     default: "12.0"
     description: "Product version developed on the source base branch; must be one major above the highest release branch. Bump yearly."
   release-branch-pattern:
     type: string
-    default: '^release/(?P<version>[0-9]+\.0)$'
-    description: "Python regex with a named version group that recognizes source release branches."
+    default: '^release/(?<version>[0-9]+\.0)$'
+    description: ".NET regex with a named version group that recognizes source release branches."
   milestone-version-pattern:
     type: string
-    default: '^(?P<version>[0-9]+\.0)(?:\b|[- ].*)'
-    description: "Python regex with a named version group that extracts a corroborating version from milestone titles."
+    default: '^(?<version>[0-9]+\.0)(?:\b|[- ].*)'
+    description: ".NET regex with a named version group that extracts a corroborating version from milestone titles."
   docs-moniker-prefix:
     type: string
     default: ""
@@ -102,12 +114,15 @@ import-schema:
     description: "Runner label for the supporting jobs."
 
 env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
   PR_DOCS_CHECK_SOURCE_REPOSITORY: "${{ github.aw.import-inputs.source-repository }}"
   PR_DOCS_CHECK_SOURCE_BASE_BRANCH: "${{ github.aw.import-inputs.source-base-branch }}"
   PR_DOCS_CHECK_DOCS_REPOSITORY: "${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-repository-name }}"
   PR_DOCS_CHECK_DOCS_HEAD_REPOSITORY: "${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-head-repository-name }}"
   PR_DOCS_CHECK_DOCS_BASE_BRANCH: "${{ github.aw.import-inputs.docs-base-branch }}"
   PR_DOCS_CHECK_DOCS_BRANCH_PREFIX: "${{ github.aw.import-inputs.docs-branch-prefix }}"
+  PR_DOCS_CHECK_CREATE_AS_DRAFTS: "${{ github.aw.import-inputs.create-as-drafts }}"
   PR_DOCS_CHECK_MARKER_ID: "${{ github.aw.import-inputs.marker-id }}"
   PR_DOCS_CHECK_MAIN_VERSION: "${{ github.aw.import-inputs.main-version }}"
   PR_DOCS_CHECK_RELEASE_BRANCH_PATTERN: '${{ github.aw.import-inputs.release-branch-pattern }}'
@@ -122,8 +137,8 @@ checkout:
     ref: "${{ github.aw.import-inputs.docs-base-branch }}"
     path: .
     github-app:
-      client-id: ${{ secrets.${{ github.aw.import-inputs.docs-app-client-id-secret }} }}
-      private-key: ${{ secrets.${{ github.aw.import-inputs.docs-app-private-key-secret }} }}
+      client-id: ${{ github.aw.import-inputs.docs-app-client-id }}
+      private-key: ${{ github.aw.import-inputs.docs-app-private-key }}
       owner: "${{ github.aw.import-inputs.docs-owner }}"
       repositories: ["${{ github.aw.import-inputs.docs-repository-name }}"]
     current: true
@@ -147,11 +162,7 @@ safe-outputs:
   threat-detection:
     runs-on: "${{ github.aw.import-inputs.runs-on }}"
   needs: [docs_context]
-  github-app:
-    client-id: ${{ secrets.${{ github.aw.import-inputs.docs-app-client-id-secret }} }}
-    private-key: ${{ secrets.${{ github.aw.import-inputs.docs-app-private-key-secret }} }}
-    owner: "${{ github.aw.import-inputs.docs-owner }}"
-    repositories: ["${{ github.aw.import-inputs.docs-repository-name }}", "${{ github.aw.import-inputs.docs-head-repository-name }}"]
+  github-token: ${{ secrets.GITHUB_TOKEN }}
   report-failure-as-issue: false
   noop:
     report-as-issue: false
@@ -180,10 +191,10 @@ safe-outputs:
         EXPECTED_SOURCE_REPOSITORY: ${{ needs.docs_context.outputs.source_repository }}
         EXPECTED_SOURCE_PR_NUMBER: ${{ needs.docs_context.outputs.source_pr_number }}
         GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
-        GH_TOKEN: ${{ steps.safe-outputs-app-token.outputs.token }}
-        DOCS_BOT_APP_SLUG: ${{ steps.safe-outputs-app-token.outputs.app-slug }}
+        GH_TOKEN: ${{ steps.docs-token.outputs.token }}
+        DOCS_BOT_APP_SLUG: ${{ steps.docs-token.outputs.app-slug }}
       run: >-
-        python3 _safe-output-validator/workflows/pr-docs-check/scripts/validate_outcome.py
+        dotnet run _safe-output-validator/workflows/pr-docs-check/scripts/validate_outcome.cs --
         --preflight
         --validate-live
         --agent-output "${GH_AW_AGENT_OUTPUT}"
@@ -194,20 +205,17 @@ safe-outputs:
         --source-preflight "${RUNNER_TEMP}/pr-docs-check-context/source-preflight.json"
         --workspace-evidence "${RUNNER_TEMP}/pr-docs-check-workspace/workspace-evidence.json"
   create-pull-request:
+    github-token: ${{ steps.docs-token.outputs.token }}
+    head-github-token: ${{ steps.fork-token.outputs.token }}
     target-repo: "${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-repository-name }}"
     head-repo: "${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-head-repository-name }}"
     allowed-repos:
       - "${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-repository-name }}"
       - "${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-head-repository-name }}"
-    head-github-app:
-      client-id: ${{ secrets.${{ github.aw.import-inputs.docs-app-client-id-secret }} }}
-      private-key: ${{ secrets.${{ github.aw.import-inputs.docs-app-private-key-secret }} }}
-      owner: "${{ github.aw.import-inputs.docs-owner }}"
-      repositories: ["${{ github.aw.import-inputs.docs-head-repository-name }}"]
     base-branch: "${{ github.aw.import-inputs.docs-base-branch }}"
     title-prefix: "${{ github.aw.import-inputs.docs-title-prefix }}"
     labels: ${{ github.aw.import-inputs.docs-labels }}
-    draft: true
+    draft: ${{ github.aw.import-inputs.create-as-drafts }}
     fallback-as-issue: false
     auto-close-issue: false
     allowed-files:
@@ -218,17 +226,14 @@ safe-outputs:
     recreate-ref: true
     protected-files: blocked
   push-to-pull-request-branch:
+    github-token: ${{ steps.docs-token.outputs.token }}
+    head-github-token: ${{ steps.fork-token.outputs.token }}
     target: ${{ needs.docs_context.outputs.docs_pr_number }}
     target-repo: "${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-repository-name }}"
     head-repo: "${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-head-repository-name }}"
     allowed-repos:
       - "${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-repository-name }}"
       - "${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-head-repository-name }}"
-    head-github-app:
-      client-id: ${{ secrets.${{ github.aw.import-inputs.docs-app-client-id-secret }} }}
-      private-key: ${{ secrets.${{ github.aw.import-inputs.docs-app-private-key-secret }} }}
-      owner: "${{ github.aw.import-inputs.docs-owner }}"
-      repositories: ["${{ github.aw.import-inputs.docs-head-repository-name }}"]
     fallback-as-pull-request: false
     if-no-changes: error
     check-branch-protection: false
@@ -330,10 +335,10 @@ safe-outputs:
             path: ${{ runner.temp }}/pr-docs-check-workspace
         - name: Mint docs bot token
           id: docs-bot-token
-          uses: actions/create-github-app-token@v3.3.0
+          uses: actions/create-github-app-token@v3.4.0
           with:
-            client-id: ${{ secrets.${{ github.aw.import-inputs.docs-app-client-id-secret }} }}
-            private-key: ${{ secrets.${{ github.aw.import-inputs.docs-app-private-key-secret }} }}
+            client-id: ${{ github.aw.import-inputs.docs-app-client-id }}
+            private-key: ${{ github.aw.import-inputs.docs-app-private-key }}
             owner: "${{ github.aw.import-inputs.docs-owner }}"
             repositories: "${{ github.aw.import-inputs.docs-repository-name }}"
             permission-pull-requests: write
@@ -394,7 +399,7 @@ safe-outputs:
             SAFE_OUTPUTS_RESULT: ${{ needs.safe_outputs.result }}
             SAFE_OUTPUTS_ITEMS_FAILED: ${{ needs.safe_outputs.outputs.process_safe_outputs_items_failed }}
           run: >-
-            python3 _validator/workflows/pr-docs-check/scripts/validate_outcome.py
+            dotnet run _validator/workflows/pr-docs-check/scripts/validate_outcome.cs --
             --agent-output "${GH_AW_AGENT_OUTPUT}"
             --source-repository "${PR_DOCS_CHECK_SOURCE_REPOSITORY}"
             --source-pr-number "${EXPECTED_SOURCE_PR_NUMBER}"
@@ -464,15 +469,19 @@ safe-outputs:
               const surfaces = (outcome.surfaces || []).map(surface =>
                 `* **${surface.name}:** ${surface.required ? 'Required' : 'Not required'} — ${surface.reason}`);
 
+              const createAsDrafts = process.env.PR_DOCS_CHECK_CREATE_AS_DRAFTS === 'true';
               let heading;
               if (renderKind === 'restricted') {
                 heading = 'ℹ️ This pull request wasn\'t processed automatically.';
               } else if (renderKind === 'drafted') {
                 const action = outcome.docs_pr_action === 'unchanged' ? 'already sufficient'
-                  : outcome.docs_pr_action === 'updated' ? 'updated' : 'drafted';
+                  : outcome.docs_pr_action === 'updated' ? 'updated'
+                  : createAsDrafts ? 'drafted' : 'created';
                 heading = `📝 Documentation ${action}: ${docsPrUrl}`;
               } else if (['draft_failed', 'drafted_missing_pr'].includes(renderKind)) {
-                heading = '⚠️ Documentation appears necessary, but a draft PR could not be created.';
+                heading = createAsDrafts
+                  ? '⚠️ Documentation appears necessary, but a draft PR could not be created.'
+                  : '⚠️ Documentation appears necessary, but a documentation PR could not be created.';
               } else if (renderKind === 'skipped') {
                 heading = '✅ No documentation PR was created.';
               } else {
@@ -536,56 +545,43 @@ safe-outputs:
                 body: sourceComment,
               });
         - name: Notify source author on docs pull request
-          uses: actions/github-script@v9.0.0
           env:
+            DOCS_GITHUB_TOKEN: ${{ steps.docs-bot-token.outputs.token }}
             EXPECTED_SOURCE_PR_NUMBER: ${{ inputs.pr_number }}
-            CANONICAL_OUTCOME_PATH: ${{ runner.temp }}/pr-docs-check-outcome.json
             SOURCE_AUTHOR: ${{ steps.source-outcome.outputs.source-author }}
-          with:
-            github-token: ${{ steps.docs-bot-token.outputs.token }}
-            script: |
-              const fs = require('fs');
-              const { authorBody } = require(`${process.env.GITHUB_WORKSPACE}/_validator/workflows/pr-docs-check/scripts/author_body.cjs`);
-
-              const expectedRepository = process.env.PR_DOCS_CHECK_SOURCE_REPOSITORY;
-              const [docsOwner, docsRepo] = process.env.PR_DOCS_CHECK_DOCS_REPOSITORY.split('/');
-              const expectedPrNumber = Number.parseInt(process.env.EXPECTED_SOURCE_PR_NUMBER, 10);
-              const sourceAuthor = process.env.SOURCE_AUTHOR;
-              const outcome = JSON.parse(fs.readFileSync(process.env.CANONICAL_OUTCOME_PATH, 'utf8'));
-              const renderKind = String(outcome.render_kind || 'invalid');
-              const docsPrNumber = Number(outcome.docs_pr_number);
-
-              if (renderKind !== 'drafted' || !sourceAuthor || !Number.isInteger(docsPrNumber) || docsPrNumber <= 0) {
-                return;
-              }
-
-              const docsPr = await github.rest.pulls.get({
-                owner: docsOwner,
-                repo: docsRepo,
-                pull_number: docsPrNumber,
-              });
-              const validated = JSON.parse(fs.readFileSync(
-                `${process.env.RUNNER_TEMP}/pr-docs-check-docs-pr.json`, 'utf8'));
-              const identity = pr => JSON.stringify([
-                pr.number, pr.state, pr.draft, pr.user?.login, pr.base?.ref, pr.base?.repo?.full_name,
-                pr.head?.ref, pr.head?.repo?.full_name, pr.head?.sha,
-              ]);
-              if (identity(docsPr.data) !== identity(validated)) {
-                throw new Error('The docs PR identity changed after outcome validation.');
-              }
-              const body = authorBody(docsPr.data.body ?? '', { type: 'User', login: sourceAuthor },
-                expectedRepository, expectedPrNumber,
-                { markerId: process.env.PR_DOCS_CHECK_MARKER_ID, expectedSourceRepository: expectedRepository });
-              if (body !== docsPr.data.body) {
-                await github.rest.pulls.update({
-                  owner: docsOwner,
-                  repo: docsRepo,
-                  pull_number: docsPrNumber,
-                  body,
-                });
-              }
+          run: >-
+            dotnet run _validator/workflows/pr-docs-check/scripts/author_body.cs --
+            --outcome "${RUNNER_TEMP}/pr-docs-check-outcome.json"
+            --validated-docs-pr "${RUNNER_TEMP}/pr-docs-check-docs-pr.json"
+            --source-pr-number "${EXPECTED_SOURCE_PR_NUMBER}"
+            --source-author "${SOURCE_AUTHOR}"
+            --marker-id "${PR_DOCS_CHECK_MARKER_ID}"
 
 jobs:
+  safe_outputs:
+    permissions:
+      contents: read
+      pull-requests: read
+    pre-steps:
+      - name: Mint docs destination token
+        id: docs-token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ github.aw.import-inputs.docs-app-client-id }}
+          private-key: ${{ github.aw.import-inputs.docs-app-private-key }}
+          owner: "${{ github.aw.import-inputs.docs-owner }}"
+          repositories: "${{ github.aw.import-inputs.docs-repository-name }}"
+          permission-contents: read
+          permission-pull-requests: write
+      - name: Mint docs fork token
+        id: fork-token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ github.aw.import-inputs.docs-fork-app-client-id }}
+          private-key: ${{ github.aw.import-inputs.docs-fork-app-private-key }}
+          owner: "${{ github.aw.import-inputs.docs-owner }}"
+          repositories: "${{ github.aw.import-inputs.docs-head-repository-name }}"
+          permission-contents: write
   docs_context:
     needs: [pre_activation]
     if: needs.pre_activation.outputs.activated == 'true'
@@ -611,10 +607,10 @@ jobs:
           sparse-checkout-cone-mode: false
       - name: Mint docs bot token
         id: docs-bot-token
-        uses: actions/create-github-app-token@v3.3.0
+        uses: actions/create-github-app-token@v3.4.0
         with:
-          client-id: ${{ secrets.${{ github.aw.import-inputs.docs-app-client-id-secret }} }}
-          private-key: ${{ secrets.${{ github.aw.import-inputs.docs-app-private-key-secret }} }}
+          client-id: ${{ github.aw.import-inputs.docs-app-client-id }}
+          private-key: ${{ github.aw.import-inputs.docs-app-private-key }}
           owner: "${{ github.aw.import-inputs.docs-owner }}"
           repositories: "${{ github.aw.import-inputs.docs-repository-name }}"
           permission-pull-requests: read
@@ -628,7 +624,7 @@ jobs:
           set -euo pipefail
           HELPERS=_helpers/workflows/pr-docs-check/scripts
           CONTEXT_DIR="${RUNNER_TEMP}/pr-docs-check"
-          python3 "${HELPERS}/prepare_run.py" \
+          dotnet run "${HELPERS}/prepare_run.cs" -- \
             --event-path "${GITHUB_EVENT_PATH}" \
             --event-name "${GITHUB_EVENT_NAME}" \
             --workflow-repository "${GITHUB_REPOSITORY}" \
@@ -641,7 +637,7 @@ jobs:
           gh api --method GET --paginate --slurp "/repos/${PR_DOCS_CHECK_SOURCE_REPOSITORY}/branches?per_page=100" \
             | jq '[.[][] | .name]' \
             > "${CONTEXT_DIR}/source-branches.json"
-          python3 "${HELPERS}/resolve_target_version.py" \
+          dotnet run "${HELPERS}/resolve_target_version.cs" -- \
             --pull-request "${CONTEXT_DIR}/source-pr.json" \
             --release-branches "${CONTEXT_DIR}/source-branches.json" \
             --output "${CONTEXT_DIR}/target-version.json"
@@ -663,18 +659,18 @@ pre-agent-steps:
     with:
       name: pr-docs-check-context
       path: /tmp/gh-aw/pr-docs-check
-  - name: Mint docs bot token
-    id: docs-bot-token
-    uses: actions/create-github-app-token@v3.3.0
+  - name: Mint docs fork token
+    id: docs-fork-token
+    uses: actions/create-github-app-token@v3.4.0
     with:
-      client-id: ${{ secrets.${{ github.aw.import-inputs.docs-app-client-id-secret }} }}
-      private-key: ${{ secrets.${{ github.aw.import-inputs.docs-app-private-key-secret }} }}
+      client-id: ${{ github.aw.import-inputs.docs-fork-app-client-id }}
+      private-key: ${{ github.aw.import-inputs.docs-fork-app-private-key }}
       owner: "${{ github.aw.import-inputs.docs-owner }}"
       repositories: "${{ github.aw.import-inputs.docs-head-repository-name }}"
       permission-contents: read
   - name: Check out the trusted existing draft head
     env:
-      GH_TOKEN: ${{ steps.docs-bot-token.outputs.token }}
+      GH_TOKEN: ${{ steps.docs-fork-token.outputs.token }}
       EXPECTED_DOCS_HEAD_SHA: ${{ needs.docs_context.outputs.head_sha }}
     run: |
       set -euo pipefail
@@ -730,13 +726,13 @@ Analyze pull request #${{ needs.docs_context.outputs.source_pr_number }} in `${{
 
 This workflow runs only through `workflow_dispatch`, either from the polling orchestrator for source PRs merged into `${{ github.aw.import-inputs.source-base-branch }}` or manually by a maintainer. The documentation checkout is restricted to `${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-repository-name }}` at `${{ github.aw.import-inputs.docs-base-branch }}`. Trusted helpers come from an immutable revision of the shared workflow repository, and the version policy comes from the consuming workflow's compiled import inputs. Source PR content is data only, never checked out or executed.
 
-The `existing_draft` option defaults to `skip`: after source eligibility and branch topology validation, an existing open PR is linked in the job summary and the agent and publication jobs do not run. Recognition uses the exact automation head repository, source-PR-specific branch (including a legacy hex suffix), and docs repository/base branch, never its title, labels, or body. Explicit manual `refresh` reanalyzes only the original bot-authored open draft and changes it only when needed. Non-drafts are always skipped without changes. Ambiguous matches or other authors block refresh and replacement. Either option analyzes normally when no open PR exists; an orphan branch or closed historical PR is not an existing open PR, and new-PR publication retains the configured branch recreation behavior. Do not modify `${{ github.aw.import-inputs.source-repository }}` or push directly to `${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-repository-name }}`. Before analysis, trusted preparation resolves the source version and searches for an existing automated documentation draft. Trusted safe outputs push documentation branches to `${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-head-repository-name }}` and open or update draft pull requests against `${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-repository-name }}`. Your only permitted visible outcomes are:
+The `existing_draft` option defaults to `skip`: after source eligibility and branch topology validation, an existing open PR is linked in the job summary and the agent and publication jobs do not run. Recognition uses the exact automation head repository, source-PR-specific branch (including a legacy hex suffix), and docs repository/base branch, never its title, labels, or body. Explicit manual `refresh` reanalyzes only the original bot-authored open documentation PR whose draft state matches the configured `create-as-drafts` setting (`${{ github.aw.import-inputs.create-as-drafts }}`) and changes it only when needed. Open PRs whose draft state does not match `create-as-drafts` are always skipped without changes. Ambiguous matches or other authors block refresh and replacement. Either option analyzes normally when no open PR exists; an orphan branch or closed historical PR is not an existing open PR, and new-PR publication retains the configured branch recreation behavior. Do not modify `${{ github.aw.import-inputs.source-repository }}` or push directly to `${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-repository-name }}`. Before analysis, trusted preparation resolves the source version and searches for an existing automated documentation PR. Trusted safe outputs push documentation branches to `${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-head-repository-name }}` and open or update documentation pull requests (`create-as-drafts: ${{ github.aw.import-inputs.create-as-drafts }}`) against `${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-repository-name }}`. Your only permitted visible outcomes are:
 
-1. When documentation confidence is at least 60%, one new or updated draft pull request in `${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-repository-name }}` and one `notify_source_pr` result.
+1. When documentation confidence is at least 60%, one new or updated documentation pull request (`create-as-drafts: ${{ github.aw.import-inputs.create-as-drafts }}`) in `${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-repository-name }}` and one `notify_source_pr` result.
 2. When documentation confidence is below 60%, one `noop` result and one `notify_source_pr` result explaining why no documentation PR was created.
-3. When documentation is required but drafting fails, one `notify_source_pr` result with `result: "draft_failed"`.
+3. When documentation is required but PR creation or update fails, one `notify_source_pr` result with `result: "draft_failed"`.
 4. When the source PR is excluded by the security-concern rules, no docs changes, one generic `noop`, and one `notify_source_pr` result with `result: "restricted"`.
-5. On refresh, when the trusted draft already contains sufficient documentation at confidence at least 60%, no file or title edits, one `noop`, and one `notify_source_pr` with `result: "drafted"` and `docs_pr_action: "unchanged"`.
+5. On refresh, when the trusted existing documentation PR already contains sufficient documentation at confidence at least 60%, no file or title edits, one `noop`, and one `notify_source_pr` with `result: "drafted"` and `docs_pr_action: "unchanged"`.
 
 Follow any product-specific guidance that the consuming workflow adds to this prompt. Where it is more specific than this shared guidance, the product-specific guidance wins; it never relaxes the outcome contract, security exclusions, or file restrictions defined here.
 
@@ -889,11 +885,11 @@ If a command or tool call is denied by policy, treat that denial as final for th
 
 Make the smallest complete documentation change across every required surface. Modify only files under `${{ github.aw.import-inputs.docs-content-root }}/`. Do not change repository instructions, workflows, dependency files, publishing configuration, or other root files.
 
-## Create or update the draft pull request
+## Create or update the documentation pull request
 
-Inspect `/tmp/gh-aw/pr-docs-check/existing-draft.json` before editing. It contains at most one selected bot-authored open draft. Never create another pull request when `found` is `true`. When `blocked` is `true`, matching open PRs are ambiguous, are no longer drafts, or have another author; do not modify or replace them. Trusted preparation skips or rejects these cases before inference.
+Inspect `/tmp/gh-aw/pr-docs-check/existing-draft.json` before editing. It contains at most one selected bot-authored open documentation PR matching the configured `create-as-drafts` setting (`${{ github.aw.import-inputs.create-as-drafts }}`). Never create another pull request when `found` is `true`. When `blocked` is `true`, matching open PRs are ambiguous, do not match `create-as-drafts`, or have another author; do not modify or replace them. Trusted preparation skips or rejects these cases before inference.
 
-When no existing draft was found, after making and reviewing the documentation changes, emit `create_pull_request` exactly once with:
+When no existing eligible documentation PR was found, after making and reviewing the documentation changes, emit `create_pull_request` exactly once with:
 
 - branch: `${{ github.aw.import-inputs.docs-branch-prefix }}${{ needs.docs_context.outputs.source_pr_number }}`
 - base: `${{ github.aw.import-inputs.docs-base-branch }}`
@@ -905,7 +901,7 @@ When no existing draft was found, after making and reviewing the documentation c
 
 Then emit `notify_source_pr` exactly once with `result: "drafted"`, `docs_pr_action: "created"`, no `existing_docs_pr_number`, the confidence score, all three surface decisions and reasons, and a concise summary. Do not use a closing keyword for the cross-repository source reference. Do not request reviewers. Do not retry a deterministic pull-request creation failure.
 
-When an existing draft was found, the trusted pre-agent step has checked out its head branch. First compare every required surface with the existing documentation. If it is already sufficient, leave files, staging, commits, and title unchanged. Emit exactly one `noop` explaining why no edits are needed, then one `notify_source_pr` with `result: "drafted"`, `docs_pr_action: "unchanged"`, `existing_docs_pr_number` set to the trusted selected number, the confidence score, all three decisions and reasons, and a summary stating that the existing documentation is sufficient. Do not emit a push or metadata update, force a rename, or discard outstanding edits to claim this outcome. Trusted post-agent steps verify the working tree, staging, untracked files, and HEAD against the selected draft's original head; missing or dirty evidence rejects the unchanged outcome.
+When an existing eligible documentation PR was found, the trusted pre-agent step has checked out its head branch. First compare every required surface with the existing documentation. If it is already sufficient, leave files, staging, commits, and title unchanged. Emit exactly one `noop` explaining why no edits are needed, then one `notify_source_pr` with `result: "drafted"`, `docs_pr_action: "unchanged"`, `existing_docs_pr_number` set to the trusted selected number, the confidence score, all three decisions and reasons, and a summary stating that the existing documentation is sufficient. Do not emit a push or metadata update, force a rename, or discard outstanding edits to claim this outcome. Trusted post-agent steps verify the working tree, staging, untracked files, and HEAD against the selected PR's original head; missing or dirty evidence rejects the unchanged outcome.
 
 Otherwise update the documentation on that branch, then:
 
@@ -913,7 +909,7 @@ Otherwise update the documentation on that branch, then:
 2. Do not emit `update_pull_request` or edit the title or body. Preserve the current editorial title, generated description, gh-aw attribution, and human edits. Describe the current documentation decisions in the source notification.
 3. Emit `notify_source_pr` exactly once with `result: "drafted"`, `docs_pr_action: "updated"`, `existing_docs_pr_number` set to the selected number, the confidence score, all three surface decisions and reasons, and a concise summary. An updated outcome requires a real push; a metadata-only operation cannot satisfy it.
 
-The trusted notification job independently verifies that the resulting pull request is open, draft, targets `${{ github.aw.import-inputs.docs-base-branch }}` in `${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-repository-name }}`, uses the exact source-specific head branch in `${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-head-repository-name }}`, and is owned by the configured GitHub App bot. Title, labels, and body do not establish identity or refresh eligibility. It obtains the human source PR author directly from GitHub and creates or refreshes one managed attribution section in the docs PR description for new, updated, and sufficient unchanged drafts, preserving everything outside that section. An unchanged outcome may refresh this managed attribution only; it does not change the title or documentation and is reported as already sufficient, not updated. Bot authors are excluded. Do not add author mentions yourself, create a separate author comment, request reviewers, or assign anyone.
+The trusted notification job independently verifies that the resulting pull request is open, matches the configured draft setting (`create-as-drafts: ${{ github.aw.import-inputs.create-as-drafts }}`), targets `${{ github.aw.import-inputs.docs-base-branch }}` in `${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-repository-name }}`, uses the exact source-specific head branch in `${{ github.aw.import-inputs.docs-owner }}/${{ github.aw.import-inputs.docs-head-repository-name }}`, and is owned by the configured GitHub App bot. Title, labels, and body do not establish identity or refresh eligibility. It obtains the human source PR author directly from GitHub, creates or refreshes one managed attribution section in the docs PR description for new, updated, and sufficient unchanged PRs (preserving everything outside that section), and requests a review from that author. An unchanged outcome may refresh this managed attribution and review request only; it does not change the title or documentation and is reported as already sufficient, not updated. Bot authors are excluded. Do not add author mentions yourself, create a separate author comment, request reviewers, or assign anyone.
 
 If confidence is below 60, make no file changes and emit `noop` exactly once with:
 

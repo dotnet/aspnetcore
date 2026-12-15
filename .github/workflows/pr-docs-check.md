@@ -59,7 +59,7 @@ imports:
     with:
       environment: copilot-pat-pool
   # The import @ref and helpers-ref must stay pinned to the same dotnet/arcade-skills commit.
-  - uses: dotnet/arcade-skills/workflows/pr-docs-check/pr-docs-check.md@07309cbb230776b0e820a1179bb184782290f371
+  - uses: dotnet/arcade-skills/workflows/pr-docs-check/pr-docs-check.md@d2cfe91126aa9d766e6c019c5371873ec6cd4217
     with:
       source-repository: dotnet/aspnetcore
       product-name: ASP.NET Core
@@ -68,16 +68,19 @@ imports:
       docs-head-repository-name: AspNetCore.Docs.Automation
       docs-content-root: aspnetcore
       docs-branch-prefix: docs/aspnetcore-pr-
+      create-as-drafts: true
       marker-id: aspnetcore-pr-docs-check
-      docs-app-client-id-secret: ASPNETCORE_DOCS_BOT_CLIENT_ID
-      docs-app-private-key-secret: ASPNETCORE_DOCS_BOT_PRIVATE_KEY
+      docs-app-client-id: ${{ secrets.ASPNETCORE_DOCS_BOT_CLIENT_ID }}
+      docs-app-private-key: ${{ secrets.ASPNETCORE_DOCS_BOT_PRIVATE_KEY }}
+      docs-fork-app-client-id: ${{ secrets.ASPNETCORE_DOCS_BOT_CLIENT_ID }}
+      docs-fork-app-private-key: ${{ secrets.ASPNETCORE_DOCS_BOT_PRIVATE_KEY }}
       # Bump once per yearly main-branch rollover.
       main-version: "12.0"
       docs-moniker-prefix: aspnetcore-
       migration-directory: aspnetcore/migration/{previous_compact}-to-{version_compact}
       breaking-changes-directory: aspnetcore/breaking-changes/{major}
       release-notes-directory: aspnetcore/release-notes/aspnetcore-{major}
-      helpers-ref: "07309cbb230776b0e820a1179bb184782290f371"
+      helpers-ref: "d2cfe91126aa9d766e6c019c5371873ec6cd4217"
       runs-on: ubuntu-26.04
 
 environment: copilot-pat-pool
