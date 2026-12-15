@@ -156,8 +156,8 @@ app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapAppOptionsEndpoints();
 
-app.MapGet(StreamingInteractivityPage.UpdateStatePath, (string state) => StreamingInteractivityPage.UpdateStreamingState(state));
-app.MapGet(StreamingInteractivityPage.EndResponsePath, StreamingInteractivityPage.EndStreamingResponse);
+app.MapGet(StreamingInteractivityPage.UpdateStatePath, (string stream, string state) => StreamingInteractivityPage.UpdateStreamingState(stream, state));
+app.MapGet(StreamingInteractivityPage.EndResponsePath, (string stream) => StreamingInteractivityPage.EndStreamingResponse(stream));
 
 // Redirection scenarios: endpoints outside Blazor that redirect, and the page that external redirections reach when
 // this app is the other origin.

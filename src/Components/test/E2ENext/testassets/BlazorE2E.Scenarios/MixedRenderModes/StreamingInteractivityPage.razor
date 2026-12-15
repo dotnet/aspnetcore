@@ -1,6 +1,7 @@
 @page "/mixed-render-modes/streaming-interactivity"
 @attribute [StreamRendering]
 @attribute [ExcludeFromInteractiveRouting]
+@using System.Collections.Concurrent
 @using System.Collections.Immutable
 @using System.Text.Json
 @using System.Threading.Channels
@@ -18,7 +19,7 @@
 
 @if (isStreaming)
 {
-    <a id="stop-streaming-link" href="@EndResponsePath" target="_blank">Stop streaming</a>
+    <a id="stop-streaming-link" href="@($"{EndResponsePath}?stream={streamId}")" target="_blank">Stop streaming</a>
 }
 else
 {
@@ -81,11 +82,13 @@ else
     public const string UpdateStatePath = PagePath + "/update-state";
     public const string EndResponsePath = PagePath + "/end-response";
 
-    // Tests in a run use this page one at a time, so a single streaming response at a time is enough.
-    private static Channel<PageState> streamingStates;
+    // The open streaming responses, by an ID that the page's links pass to the endpoints, so that tests that run at the
+    // same time against the same app each update their own response.
+    private static readonly ConcurrentDictionary<string, Channel<PageState>> streamingStates = new();
 
     private PageState state = new(ImmutableArray<CounterInfo>.Empty, NextCounterId: 0);
     private bool isStreaming;
+    private string streamId;
 
     [SupplyParameterFromQuery] public string InitialState { get; set; }
 
@@ -100,16 +103,16 @@ else
         => (IStreamingInteractivityBrowserOptions)Services.GetService(typeof(IStreamingInteractivityBrowserOptions));
 
     /// <summary>Sends the next state to the page's open streaming response.</summary>
-    public static string UpdateStreamingState(string stateJson)
+    public static string UpdateStreamingState(string stream, string stateJson)
     {
-        streamingStates.Writer.TryWrite(ReadStateFromJson(stateJson));
+        streamingStates[stream].Writer.TryWrite(ReadStateFromJson(stateJson));
         return "Updated state";
     }
 
     /// <summary>Completes the page's open streaming response.</summary>
-    public static string EndStreamingResponse()
+    public static string EndStreamingResponse(string stream)
     {
-        streamingStates.Writer.Complete();
+        streamingStates[stream].Writer.Complete();
         return "Response ended";
     }
 
@@ -123,12 +126,21 @@ else
         if (ShouldStream)
         {
             isStreaming = true;
-            streamingStates = Channel.CreateUnbounded<PageState>();
+            streamId = Guid.NewGuid().ToString("N");
+            var states = Channel.CreateUnbounded<PageState>();
+            streamingStates[streamId] = states;
 
-            await foreach (var nextState in streamingStates.Reader.ReadAllAsync())
+            try
             {
-                state = nextState;
-                StateHasChanged();
+                await foreach (var nextState in states.Reader.ReadAllAsync())
+                {
+                    state = nextState;
+                    StateHasChanged();
+                }
+            }
+            finally
+            {
+                streamingStates.TryRemove(streamId, out _);
             }
         }
 
@@ -139,7 +151,7 @@ else
     {
         if (isStreaming)
         {
-            var url = $"{UpdateStatePath}?state={Uri.EscapeDataString(JsonSerializer.Serialize(nextState))}";
+            var url = $"{UpdateStatePath}?stream={streamId}&state={Uri.EscapeDataString(JsonSerializer.Serialize(nextState))}";
             return @<a id="@id" href="@url" target="_blank">@text</a>;
         }
         else
