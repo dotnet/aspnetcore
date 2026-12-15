@@ -15,6 +15,25 @@ import { PromiseSource, registerUnhandledRejectionHandler, SyncPoint } from "./U
 registerUnhandledRejectionHandler();
 
 describe("LongPollingTransport", () => {
+    it.each([
+        [404, "Not Found"],
+        [500, "Internal Server Error"],
+        [204, "No Content"],
+    ])("rejects connect for an initial %i response without raising onClose", async (statusCode, statusText) => {
+        await VerifyLogger.run(async (logger) => {
+            const client = new TestHttpClient()
+                .on("GET", () => new HttpResponse(statusCode, statusText));
+            const transport = new LongPollingTransport(client, logger, { logMessageContent: false, withCredentials: true, headers: {} });
+            const onClose = jest.fn();
+            transport.onclose = onClose;
+
+            await expect(transport.connect("http://example.com", TransferFormat.Text))
+                .rejects.toMatchObject({ statusCode, message: `${statusText}: Status code '${statusCode}'` });
+            expect(onClose).not.toHaveBeenCalled();
+            expect(client.sentRequests).toHaveLength(1);
+        }, `(LongPolling transport) Unexpected response code: ${statusCode}.`);
+    });
+
     it("shuts down polling by aborting in-progress request", async () => {
         await VerifyLogger.run(async (logger) => {
             let firstPoll = true;
