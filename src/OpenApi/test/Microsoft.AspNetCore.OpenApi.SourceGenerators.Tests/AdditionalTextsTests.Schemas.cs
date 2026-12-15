@@ -121,6 +121,7 @@ public class TodoWithDescription
     public string Description { get; set; }
 }
 
+#nullable enable
 /// <example>{ "stringType": "First example" }</example>
 /// <example>{ "stringType": "Second example" }</example>
 public class TypeWithExamples
@@ -140,8 +141,17 @@ public class TypeWithExamples
     /// <example>2022-01-01</example>
     public DateOnly DateOnlyType { get; set; }
     /// <example>Hello, World!</example>
-    /// <example>Goodbye, World!</example>
+    /// <example>
+    /// Goodbye,
+    /// World!
+    /// </example>
+    /// <example>C:\new\tools</example>
+    /// <example>Say "hello".</example>
+    /// <example>"Quoted\nJSON"</example>
     public string StringType { get; set; }
+    /// <example>null</example>
+    /// <example>"null"</example>
+    public string? NullableStringType { get; set; }
     /// <example>2d8f1eac-b5c6-4e29-8c62-4d9d75ef3d3d</example>
     public Guid GuidType { get; set; }
     /// <example>12:30:45</example>
@@ -155,6 +165,7 @@ public class TypeWithExamples
     /// <example>https://example.com</example>
     public Uri UriType { get; set; }
 }
+#nullable restore
 
 public class Holder<T>
 {
@@ -248,11 +259,16 @@ public static class Endpoints
             var dateOnlyTypeExample = Assert.IsAssignableFrom<JsonNode>(typeWithExamples.Properties["dateOnlyType"].Examples![0]);
             Assert.Equal("2022-01-01", dateOnlyTypeExample.GetValue<string>());
 
-            var stringTypeExample = Assert.IsAssignableFrom<JsonNode>(typeWithExamples.Properties["stringType"].Examples![0]);
-            Assert.Equal("Hello, World!", stringTypeExample.GetValue<string>());
-            Assert.Equal(2, typeWithExamples.Properties["stringType"].Examples!.Count);
-            var secondStringTypeExample = Assert.IsAssignableFrom<JsonNode>(typeWithExamples.Properties["stringType"].Examples![1]);
-            Assert.Equal("Goodbye, World!", secondStringTypeExample.GetValue<string>());
+            Assert.Equal(JsonSchemaType.String, typeWithExamples.Properties["stringType"].Type);
+            Assert.Collection(typeWithExamples.Properties["stringType"].Examples!,
+                example => Assert.Equal("Hello, World!", Assert.IsAssignableFrom<JsonNode>(example).GetValue<string>()),
+                example => Assert.Equal($"Goodbye,{Environment.NewLine}World!", Assert.IsAssignableFrom<JsonNode>(example).GetValue<string>()),
+                example => Assert.Equal(@"C:\new\tools", Assert.IsAssignableFrom<JsonNode>(example).GetValue<string>()),
+                example => Assert.Equal("Say \"hello\".", Assert.IsAssignableFrom<JsonNode>(example).GetValue<string>()),
+                example => Assert.Equal("Quoted\nJSON", Assert.IsAssignableFrom<JsonNode>(example).GetValue<string>()));
+            Assert.Collection(typeWithExamples.Properties["nullableStringType"].Examples!,
+                example => Assert.True(JsonNullSentinel.IsJsonNullSentinel(example)),
+                example => Assert.Equal("null", Assert.IsAssignableFrom<JsonNode>(example).GetValue<string>()));
 
             var guidTypeExample = Assert.IsAssignableFrom<JsonNode>(typeWithExamples.Properties["guidType"].Examples![0]);
             Assert.Equal("2d8f1eac-b5c6-4e29-8c62-4d9d75ef3d3d", guidTypeExample.GetValue<string>());

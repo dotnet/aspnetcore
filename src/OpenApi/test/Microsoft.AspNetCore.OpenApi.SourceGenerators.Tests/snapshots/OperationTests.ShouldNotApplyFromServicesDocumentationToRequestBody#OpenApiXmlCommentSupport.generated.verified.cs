@@ -632,15 +632,7 @@ namespace Microsoft.AspNetCore.OpenApi.Generated
             }
             catch (global::System.Text.Json.JsonException)
             {
-                try
-                {
-                    // If parsing fails, try wrapping in quotes to make it a valid JSON string
-                    return global::System.Text.Json.Nodes.JsonNode.Parse($"\"{json.Replace("\"", "\\\"")}\"");
-                }
-                catch (global::System.Text.Json.JsonException)
-                {
-                    return null;
-                }
+                return global::System.Text.Json.Nodes.JsonValue.Create(json);
             }
         }
     }

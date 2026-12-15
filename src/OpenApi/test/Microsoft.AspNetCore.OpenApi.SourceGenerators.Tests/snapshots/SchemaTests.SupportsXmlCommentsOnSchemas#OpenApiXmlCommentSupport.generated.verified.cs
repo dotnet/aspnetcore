@@ -73,7 +73,9 @@ namespace Microsoft.AspNetCore.OpenApi.Generated
             cache.Add(@"P:TypeWithExamples.FloatType", new XmlComment(null, null, null, null, null, false, [@"3.14"], null, null));
             cache.Add(@"P:TypeWithExamples.DateTimeType", new XmlComment(null, null, null, null, null, false, [@"2022-01-01T00:00:00Z"], null, null));
             cache.Add(@"P:TypeWithExamples.DateOnlyType", new XmlComment(null, null, null, null, null, false, [@"2022-01-01"], null, null));
-            cache.Add(@"P:TypeWithExamples.StringType", new XmlComment(null, null, null, null, null, false, [@"Hello, World!", @"Goodbye, World!"], null, null));
+            cache.Add(@"P:TypeWithExamples.StringType", new XmlComment(null, null, null, null, null, false, [@"Hello, World!", @"Goodbye,
+World!", @"C:\new\tools", @"Say ""hello"".", @"""Quoted\nJSON"""], null, null));
+            cache.Add(@"P:TypeWithExamples.NullableStringType", new XmlComment(null, null, null, null, null, false, [@"null", @"""null"""], null, null));
             cache.Add(@"P:TypeWithExamples.GuidType", new XmlComment(null, null, null, null, null, false, [@"2d8f1eac-b5c6-4e29-8c62-4d9d75ef3d3d"], null, null));
             cache.Add(@"P:TypeWithExamples.TimeOnlyType", new XmlComment(null, null, null, null, null, false, [@"12:30:45"], null, null));
             cache.Add(@"P:TypeWithExamples.TimeSpanType", new XmlComment(null, null, null, null, null, false, [@"P3DT4H5M"], null, null));
@@ -661,15 +663,7 @@ namespace Microsoft.AspNetCore.OpenApi.Generated
             }
             catch (global::System.Text.Json.JsonException)
             {
-                try
-                {
-                    // If parsing fails, try wrapping in quotes to make it a valid JSON string
-                    return global::System.Text.Json.Nodes.JsonNode.Parse($"\"{json.Replace("\"", "\\\"")}\"");
-                }
-                catch (global::System.Text.Json.JsonException)
-                {
-                    return null;
-                }
+                return global::System.Text.Json.Nodes.JsonValue.Create(json);
             }
         }
     }
