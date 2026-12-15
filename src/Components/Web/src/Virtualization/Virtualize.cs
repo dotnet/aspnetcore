@@ -1045,6 +1045,8 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
             var itemCapacity = _visibleItemCapacity > 0 ? _visibleItemCapacity : OverscanCount * 2 + 1;
             var result = await _itemsProvider(request);
             var windowWasAdjusted = false;
+            var windowCorrectionRequestCount = 0;
+            const int maxWindowCorrectionRequests = 2;
 
             while (!cancellationToken.IsCancellationRequested && result.TotalItemCount > 0)
             {
@@ -1059,7 +1061,11 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
                     break;
                 }
 
-                var adjustedStartIndex = Math.Max(0, result.TotalItemCount - itemCapacity);
+                // Bound retries for providers whose count keeps changing; fetching from the start
+                // returns a useful window without repeatedly chasing a moving tail.
+                var adjustedStartIndex = windowCorrectionRequestCount < maxWindowCorrectionRequests
+                    ? Math.Max(0, result.TotalItemCount - itemCapacity)
+                    : 0;
                 if (adjustedStartIndex >= requestedStartIndex)
                 {
                     break;
@@ -1070,6 +1076,7 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
                 cancellationToken.ThrowIfCancellationRequested();
                 requestedStartIndex = adjustedStartIndex;
                 windowWasAdjusted = true;
+                windowCorrectionRequestCount++;
             }
 
             // Only apply the result if the task was not canceled.

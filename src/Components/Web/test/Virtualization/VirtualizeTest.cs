@@ -898,6 +898,44 @@ public class VirtualizeTest
     }
 
     [Fact]
+    public async Task Virtualize_ShrinkReclamping_UsesStartOfListAfterBoundedCorrections()
+    {
+        var totalCount = 200;
+        var shrink = false;
+        var shrinkRequestCount = 0;
+        var requestStartIndices = new List<int>();
+        var shrinkingCounts = new[] { 150, 100, 50, 40 };
+
+        ValueTask<ItemsProviderResult<int>> provider(ItemsProviderRequest request)
+        {
+            requestStartIndices.Add(request.StartIndex);
+            if (shrink)
+            {
+                totalCount = shrinkingCounts[Math.Min(shrinkRequestCount++, shrinkingCounts.Length - 1)];
+            }
+
+            return ValueTask.FromResult(new ItemsProviderResult<int>(
+                Enumerable.Range(request.StartIndex, Math.Min(request.Count, Math.Max(0, totalCount - request.StartIndex))),
+                totalCount));
+        }
+
+        var (virtualize, renderer) = await CreateRenderedVirtualize(50f, totalCount, provider);
+        var callbacks = (IVirtualizeJsCallbacks)virtualize;
+        await renderer.Dispatcher.InvokeAsync(() =>
+        {
+            callbacks.OnAfterSpacerVisible(0f, 0f, 500f, SpacerVisibilityReason.ViewportFill);
+            callbacks.OnBeforeSpacerVisible((170 + 15) * 50f, 40 * 50f, 500f, SpacerVisibilityReason.UserScroll);
+            Assert.Equal(160, virtualize._itemsBefore);
+            requestStartIndices.Clear();
+            shrink = true;
+            return virtualize.RefreshDataAsync();
+        });
+
+        Assert.Equal(new[] { 160, 110, 60, 0 }, requestStartIndices);
+        Assert.Equal(0, virtualize._itemsBefore);
+    }
+
+    [Fact]
     public async Task Virtualize_CanceledShrinkReclamping_DoesNotOverwriteNewerWindow()
     {
         var totalCount = 200;
