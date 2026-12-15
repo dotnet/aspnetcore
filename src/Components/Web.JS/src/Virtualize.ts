@@ -513,9 +513,12 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
     if (bottomTracking.following
         || (anchorModeIs.end && (bottomTracking.wasAtBottomLastRender || bottomTracking.reached))) {
       flushPendingStyleMutations();
+      const previousScrollTop = scrollElement.scrollTop;
       scrollElement.scrollTop = scrollElement.scrollHeight;
       pendingScrollCorrection = false;
-      scrollActivity.ignoreNextScroll();
+      if (scrollElement.scrollTop !== previousScrollTop) {
+        scrollActivity.ignoreNextScroll();
+      }
       // Start convergence only when there are more items to load (spacerAfter > 0).
       // When all items fit in DOM, the single scrollTop assignment above is sufficient.
       if (!convergence.bottom && !convergence.top && spacerAfter.offsetHeight > 0) {

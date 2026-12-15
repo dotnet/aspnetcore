@@ -4823,6 +4823,64 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
             driftTolerance: variableHeight ? 5 : 2);
     }
 
+    [Fact]
+    public void AnchorMode_End_NoOpRender_ShiftTabDoesNotRepin()
+    {
+        var js = (IJavaScriptExecutor)Browser;
+        Browser.WaitUntilTestSelectorReady();
+        // Wait for the real refresh to finish, not just for the DOM update on Blazor Server.
+        js.ExecuteScript("""
+            const virtualize = Blazor._internal.Virtualize;
+            const refresh = virtualize.refreshObservers;
+            virtualize.refreshObservers = (...args) => {
+                refresh(...args);
+                const viewport = document.getElementById('bottom-pin-viewport');
+                if (viewport) {
+                    viewport.dataset.refreshCount = Number(viewport.dataset.refreshCount || 0) + 1;
+                }
+            };
+            """);
+
+        Browser.MountTestComponent<VirtualizationBottomPin>();
+        var viewport = Browser.Exists(By.Id("bottom-pin-viewport"));
+        var lastItem = Browser.Exists(By.Id("bottom-pin-item-12"));
+        var earlierItem = Browser.Exists(By.Id("bottom-pin-item-5"));
+        js.ExecuteAsyncScript("""
+            const [viewport, lastItem, done] = arguments;
+            viewport.scrollTop = viewport.scrollHeight;
+            lastItem.focus({ preventScroll: true });
+            requestAnimationFrame(() => requestAnimationFrame(done));
+            """, viewport, lastItem);
+
+        Browser.True(() => IsScrolledToBottom(js, viewport));
+        Browser.Equal(0L, () => (long)js.ExecuteScript("return arguments[0].lastElementChild.offsetHeight", viewport));
+        var bottom = GetScrollTop(js, viewport);
+        var refreshCount = GetRefreshCount();
+
+        new Actions(Browser).SendKeys(Keys.Enter).Perform();
+        Browser.Contains("render 1", () => lastItem.Text);
+        Browser.True(() => GetRefreshCount() > refreshCount);
+        Assert.Equal(bottom, GetScrollTop(js, viewport));
+
+        js.ExecuteScript("""
+            const viewport = arguments[0];
+            viewport.addEventListener('scroll', () => viewport.dataset.scrolled = 'true', { once: true });
+            """, viewport);
+        new Actions(Browser).KeyDown(Keys.Shift).SendKeys(Keys.Tab).KeyUp(Keys.Shift).Perform();
+        Browser.Equal(earlierItem, () => Browser.SwitchTo().ActiveElement());
+        Browser.Equal("true", () => viewport.GetDomAttribute("data-scrolled"));
+        Browser.True(() => GetScrollTop(js, viewport) < bottom - 50);
+        var userScrollTop = GetScrollTop(js, viewport);
+        refreshCount = GetRefreshCount();
+
+        new Actions(Browser).SendKeys(Keys.Enter).Perform();
+        Browser.Contains("render 2", () => earlierItem.Text);
+        Browser.True(() => GetRefreshCount() > refreshCount);
+        Assert.Equal(userScrollTop, GetScrollTop(js, viewport));
+
+        int GetRefreshCount() => int.Parse(viewport.GetDomAttribute("data-refresh-count") ?? "0", CultureInfo.InvariantCulture);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
