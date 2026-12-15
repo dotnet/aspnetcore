@@ -1470,6 +1470,32 @@ try
             -ExpectedBody $legitimateTitleBody
     }
 
+    $hexAuthor = "b84330808"
+    $hexAuthorPath = Join-Path $tempRoot "hex-author.json"
+    $hexAuthorInput = Get-Content -Raw (Join-Path $fixtureRoot "normal-legacy.json") | ConvertFrom-Json -Depth 100
+    foreach ($candidate in $hexAuthorInput.items | Where-Object { $_.number -in @(103, 104) })
+    {
+        $candidate.author = $hexAuthor
+    }
+
+    $rescueCandidate = $hexAuthorInput.items | Where-Object { $_.number -eq 104 }
+    $originalTitle = $rescueCandidate.title
+    $rescueCandidate.title = "Investigate " + $hexAuthor.Insert(5, [string][char]0x00AD)
+    Write-JsonFile -Value $hexAuthorInput -Path $hexAuthorPath
+    $hexTitlePulse = Invoke-Sanitizer -SourcePath $hexAuthorPath
+    $hexTitleBody = Invoke-PinnedOutputSanitizer -Content (Invoke-Renderer -Pulse $hexTitlePulse)
+    Assert-True ($hexTitleBody.Contains("| Investigate $hexAuthor | $hexAuthor **Community** |")) "Ingestion normalization must leave the same hex token in both the title and author cells."
+    Assert-Throws {
+        Invoke-PublicationValidator -Pulse $hexTitlePulse -AgentOutput (New-ValidAgentOutput -Body $hexTitleBody) -ExpectedBody $hexTitleBody
+    } "A hex token in the title must be rejected even when it matches the author in the same row." "The issue body contains prohibited content"
+
+    $rescueCandidate.title = $originalTitle
+    Write-JsonFile -Value $hexAuthorInput -Path $hexAuthorPath
+    $hexAuthorPulse = Invoke-Sanitizer -SourcePath $hexAuthorPath
+    $hexAuthorBody = Invoke-PinnedOutputSanitizer -Content (Invoke-Renderer -Pulse $hexAuthorPulse)
+    Assert-True ($hexAuthorBody.Contains("| $hexAuthor **Community** |") -and $hexAuthorBody.Contains("; **Author:** $hexAuthor |")) "Both row formats must preserve the hex-like author verbatim."
+    Invoke-PublicationValidator -Pulse $hexAuthorPulse -AgentOutput (Invoke-PinnedCollector -Body $hexAuthorBody) -ExpectedBody $hexAuthorBody
+
     $safeCellPulses = [ordered]@{ "normal-legacy" = $normal }
     $unicodeIndex = 0
     foreach ($unicodeTitle in @(

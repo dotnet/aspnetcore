@@ -987,6 +987,8 @@ function Assert-PRAttentionPulseOutput
     $linkPattern = [regex]::new(
         "\[dotnet/aspnetcore#(?<label>[1-9][0-9]*)\]\(https://github\.com/dotnet/aspnetcore/pull/(?<target>[1-9][0-9]*)\)",
         [Text.RegularExpressions.RegexOptions]::CultureInvariant)
+    $authorCellPattern = [regex]::new('\G(?:; \*\*Author:\*\* | \| [^|\r\n]* \| )(?<login>[A-Za-z0-9][A-Za-z0-9-]{0,38})(?: \*\*Community\*\*)? \|')
+    $commitScanBody = [Text.StringBuilder]::new($body)
     $areas = @(Get-PulseAreas -Pulse $Pulse)
     $areaCursor = 0
     foreach ($area in $areas)
@@ -1006,14 +1008,14 @@ function Assert-PRAttentionPulseOutput
         $areaBody = $body.Substring($areaStart, ($areaEnd + "</details>".Length) - $areaStart)
         $areaCursor = $areaEnd + "</details>".Length
 
-        $expectedNumbers = if ([string]::Equals([string]$area.status, "complete", [StringComparison]::Ordinal))
+        $expectedCandidates = if ([string]::Equals([string]$area.status, "complete", [StringComparison]::Ordinal))
         {
             @(
                 foreach ($viewName in @("reviewNow", "verifyDiscussionBeforeReview", "needsRescue", "readyToMerge", "verifyDiscussionBeforeMerge"))
                 {
                     foreach ($candidate in @($area.views.$viewName))
                     {
-                        [string]$candidate.number
+                        $candidate
                     }
                 }
             )
@@ -1022,6 +1024,7 @@ function Assert-PRAttentionPulseOutput
         {
             @()
         }
+        $expectedNumbers = @($expectedCandidates | ForEach-Object { [string]$_.number })
 
         if (@($expectedNumbers | Select-Object -Unique).Count -ne @($expectedNumbers).Count)
         {
@@ -1050,6 +1053,17 @@ function Assert-PRAttentionPulseOutput
         {
             throw "The '$($area.id)' body did not preserve one exact upstream pull request link per displayed candidate in area order. Expected '$($expectedNumbers -join ',')'; actual '$($actualNumbers -join ',')'."
         }
+
+        # Skip only the exact candidate login after its verified PR link, and only for the commit scan.
+        for ($i = 0; $i -lt $actualLinks.Count; $i++)
+        {
+            $link = $actualLinks[$i]
+            $author = $authorCellPattern.Match($areaBody, $link.Index + $link.Length).Groups["login"]
+            if ($author.Success -and [string]::Equals($author.Value, $expectedCandidates[$i].author, [StringComparison]::Ordinal))
+            {
+                [void]$commitScanBody.Replace($author.Value, (" " * $author.Length), $areaStart + $author.Index, $author.Length)
+            }
+        }
     }
 
     if ([regex]::Matches($body, "(?m)^<details(?: open)?>$").Count -ne $areas.Count -or
@@ -1067,13 +1081,18 @@ function Assert-PRAttentionPulseOutput
         "\]\(",
         "(?i)<\s*a\b",
         "(?<![\w])@[A-Za-z0-9]",
-        "(?i)\bGH-[0-9]+\b",
-        "(?i)(?<![0-9A-Z])(?=[0-9A-F]{7,40}(?![0-9A-Z]))(?=[0-9A-F]{0,39}[A-F])(?=[0-9A-F]{0,39}[0-9])[0-9A-F]{7,40}(?![0-9A-Z])"))
+        "(?i)\bGH-[0-9]+\b"))
     {
         if ($withoutAllowedLinks -match $pattern)
         {
             throw "The issue body contains prohibited content matching '$pattern'."
         }
+    }
+
+    if ($linkPattern.Replace($commitScanBody.ToString(), "") -match
+        "(?i)(?<![0-9A-Z])(?=[0-9A-F]{7,40}(?![0-9A-Z]))(?=[0-9A-F]{0,39}[A-F])(?=[0-9A-F]{0,39}[0-9])[0-9A-F]{7,40}(?![0-9A-Z])")
+    {
+        throw "The issue body contains prohibited content: a commit-like reference."
     }
 
     if ($withoutAllowedLinks -match "(?<!#)#[0-9]+" -or

@@ -14,7 +14,9 @@ matching PR exists.
 
 Successful scheduled and manually dispatched publications replace the issue
 body, so manual edits are temporary. Failed publication attempts leave the last
-accepted report in place.
+accepted report in place. A validated GitHub login is preserved in its candidate
+author field even if it looks like a commit SHA; commit-like references remain
+prohibited elsewhere in the report outside the separately validated snapshot.
 
 The existing `pulse-publication-evidence` Actions artifact still contains
 exactly:
