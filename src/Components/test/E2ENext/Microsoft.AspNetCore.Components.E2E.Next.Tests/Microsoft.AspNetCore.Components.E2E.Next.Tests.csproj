@@ -14,8 +14,7 @@
     <TestRunnerAdditionalArguments>--timeout 15m --maximum-failed-tests 25 --minimum-expected-tests 1</TestRunnerAdditionalArguments>
     <IsPackable>false</IsPackable>
     <!-- NETSDK1023: explicit MSTest.TestAdapter reference keeps the adapter version pinned to MSTest.TestFramework. -->
-    <!-- MSTEST0001: the tests intentionally keep MSTest's sequential default. -->
-    <NoWarn>$(NoWarn);NETSDK1023;MSTEST0001</NoWarn>
+    <NoWarn>$(NoWarn);NETSDK1023</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
