@@ -88,6 +88,7 @@ safe-outputs:
     max: 1
     staged: ${{ needs.issue_context.outputs.lookup_succeeded != 'true' || needs.issue_context.outputs.issue_type != '' || github.event.inputs.dry_run == 'true' }}
   add-labels:
+    issue-intent: false
     allowed:
       - area-auth
       - area-blazor
@@ -752,7 +753,7 @@ Order of operations matters. Do these in this exact order:
    sub-type label** using the `add-labels` safe output. The `add-labels`
    allowed list includes the area labels and the sub-type labels
    (`by-design`, `question`, `external`, `docs`, `api-proposal`,
-   `test-failure`, `performance`). Also apply `regression` when the Step 4 evidence criteria are met; it does not replace the area or sub-type label. Submit all selected labels in one `add-labels` call.
+   `test-failure`, `performance`). Also apply `regression` when the Step 4 evidence criteria are met; it does not replace the area or sub-type label. Submit all selected labels in one `add-labels` call as direct applied labels (never set `suggest: true` or lower `confidence` below `HIGH` on any selected label).
    The allowed list does **not** include `Bug` or
    `Feature` — those are issue types, applied via `set-issue-type` in
    step 3 below. Pass `item_number` explicitly, using
