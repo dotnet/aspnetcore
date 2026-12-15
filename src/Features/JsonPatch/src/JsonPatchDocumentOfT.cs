@@ -705,6 +705,10 @@ namespace Microsoft.AspNetCore.JsonPatch
         /// </summary>
         /// <param name="objectToApplyTo">Object to apply the JsonPatchDocument to</param>
         /// <param name="logErrorAction">Action to log errors</param>
+        /// <remarks>
+        /// When an operation fails, the error is reported to <paramref name="logErrorAction"/> immediately and no further
+        /// operations are applied, as recommended by RFC 6902 section 5. Only the first error is reported.
+        /// </remarks>
         public void ApplyTo(TModel objectToApplyTo, Action<JsonPatchError> logErrorAction)
         {
             if (objectToApplyTo == null)
@@ -712,7 +716,15 @@ namespace Microsoft.AspNetCore.JsonPatch
                 throw new ArgumentNullException(nameof(objectToApplyTo));
             }
 
-            var adapter = new ObjectAdapter(ContractResolver, logErrorAction);
+            // Errors reported through the callback do not throw, so track them to stop after the first failed operation.
+            var hasError = false;
+            Action<JsonPatchError> trackingAction = error =>
+            {
+                hasError = true;
+                (logErrorAction ?? ErrorReporter.Default)(error);
+            };
+
+            var adapter = new ObjectAdapter(ContractResolver, trackingAction);
             foreach (var op in Operations)
             {
                 try
@@ -725,6 +737,11 @@ namespace Microsoft.AspNetCore.JsonPatch
                     errorReporter(new JsonPatchError(objectToApplyTo, op, jsonPatchException.Message));
 
                     // As per JSON Patch spec if an operation results in error, further operations should not be executed.
+                    break;
+                }
+
+                if (hasError)
+                {
                     break;
                 }
             }

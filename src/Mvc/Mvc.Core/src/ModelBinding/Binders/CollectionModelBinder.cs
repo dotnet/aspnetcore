@@ -436,7 +436,9 @@ namespace Microsoft.AspNetCore.Mvc.ModelBinding.Binders
                 var indexes = (string[])valueProviderResult;
                 if (indexes != null && indexes.Length > 0)
                 {
-                    indexNames = indexes;
+                    indexNames = indexes.Length == 1
+                        ? indexes
+                        : indexes.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                 }
             }
 

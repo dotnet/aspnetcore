@@ -258,9 +258,17 @@ namespace Microsoft.AspNetCore.Mvc.Formatters
 
                     var successful = true;
                     Exception exception = null;
+                    var abortDeserialization = false;
                     void ErrorHandler(object sender, Newtonsoft.Json.Serialization.ErrorEventArgs eventArgs)
                     {
                         successful = false;
+
+                        // Leave the error unhandled to stop deserialization once ModelState cannot retain more errors.
+                        if (context.ModelState.HasReachedMaxErrors)
+                        {
+                            abortDeserialization = true;
+                            return;
+                        }
 
                         // Handle path combinations such as "" + "Property", "Parent" + "Property", or "Parent" + "[12]".
                         var key = eventArgs.ErrorContext.Path;
@@ -288,19 +296,24 @@ namespace Microsoft.AspNetCore.Mvc.Formatters
 
                         exception = eventArgs.ErrorContext.Error;
 
-                        // Error must always be marked as handled
-                        // Failure to do so can cause the exception to be rethrown at every recursive level and
-                        // overflow the stack for x64 CLR processes
+                        // Mark the error handled so deserialization continues.
                         eventArgs.ErrorContext.Handled = true;
                     }
 
                     var type = context.ModelType;
                     var jsonSerializer = CreateJsonSerializer();
                     jsonSerializer.Error += ErrorHandler;
-                    object model;
+                    object model = null;
                     try
                     {
                         model = jsonSerializer.Deserialize(jsonReader, type);
+                    }
+                    // Catch exceptions that the formatter treats as deserialization failures rather than rethrowing.
+                    catch (Exception deserializationException)
+                        when (abortDeserialization &&
+                            (deserializationException is JsonException || deserializationException is OverflowException))
+                    {
+                        exception = deserializationException;
                     }
                     finally
                     {

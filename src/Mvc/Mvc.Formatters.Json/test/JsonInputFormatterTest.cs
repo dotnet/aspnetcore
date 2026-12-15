@@ -478,6 +478,36 @@ namespace Microsoft.AspNetCore.Mvc.Formatters
             Assert.IsType<TooManyModelErrorsException>(error.Exception);
         }
 
+        [Fact]
+        public async Task ReadAsync_ErrorLimit_StopsConversions()
+        {
+            var conversionErrors = new List<Exception>();
+            var settings = new JsonSerializerSettings
+            {
+                Error = (sender, args) =>
+                {
+                    var error = args.ErrorContext.Error;
+                    if (!conversionErrors.Any(item => ReferenceEquals(item, error)))
+                    {
+                        conversionErrors.Add(error);
+                    }
+                }
+            };
+            var formatter = CreateFormatter(settings);
+            var context = CreateInputFormatterContext(
+                typeof(List<int>),
+                GetHttpContext(Encoding.UTF8.GetBytes("[\"bad\",\"bad\",\"bad\",\"bad\",\"bad\"]")));
+            context.ModelState.MaxAllowedErrors = 3;
+
+            var result = await formatter.ReadAsync(context);
+
+            Assert.True(result.HasError);
+            Assert.Equal(context.ModelState.MaxAllowedErrors, context.ModelState.ErrorCount);
+            // The conversion error after ModelState reaches its limit stops deserialization.
+            Assert.Equal(context.ModelState.MaxAllowedErrors + 1, conversionErrors.Count);
+            Assert.IsType<TooManyModelErrorsException>(Assert.Single(context.ModelState[""].Errors).Exception);
+        }
+
         [Theory]
         [InlineData("null", true, true)]
         [InlineData("null", false, false)]
