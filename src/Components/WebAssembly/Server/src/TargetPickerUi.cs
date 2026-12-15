@@ -196,7 +196,7 @@ firefox --start-debugger-server 6000 -new-tab about:debugging");
                         if (!foundAboutDebugging)
                         {
                             context.Response.StatusCode = 404;
-                            await context.Response.WriteAsync("WARNING: Open about:debugging tab before pressing Debugging Hotkey");
+                            await context.Response.WriteAsync("WARNING: Open the about:debugging tab before requesting a Firefox debug session.");
                             return;
                         }
                         if (string.IsNullOrEmpty(consoleActorId))

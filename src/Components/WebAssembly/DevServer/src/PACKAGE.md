@@ -18,7 +18,7 @@ If you still need to reference the legacy package for compatibility reasons, mak
 
 ## Additional Documentation
 
-For additional documentation and examples, refer to the [official documentation](https://learn.microsoft.com/en-us/aspnet/core/blazor/debug#packages) on debugging Blazor WebAssembly applications.
+The DevServer no longer hosts the legacy browser debugging endpoint (`/_framework/debug`). See the [Blazor debugging documentation](https://learn.microsoft.com/en-us/aspnet/core/blazor/debug) for supported debugging workflows.
 
 ## Feedback &amp; Contributing
 
