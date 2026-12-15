@@ -272,10 +272,8 @@ public partial class NotFoundTest : PageTest<App>
     private async Task<IResponse> SubmitFormAsync()
     {
         var response = await Page.RunAndWaitForResponseAsync(
-            () => Page.Locator("#not-found-form button").ClickAsync(),
+            () => Page.RunAndWaitForBlazorNavigationAsync(() => Page.Locator("#not-found-form button").ClickAsync()),
             response => response.Request.Method == "POST");
-        await Page.WaitForLoadStateAsync();
-        await Page.WaitForBlazorReadyAsync();
         return response;
     }
 

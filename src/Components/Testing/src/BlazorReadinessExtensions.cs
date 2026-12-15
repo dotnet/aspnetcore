@@ -871,15 +871,18 @@ public static class BlazorReadinessExtensions
     /// </para>
     /// <para>
     /// The method waits for one navigation. If the page that the action navigates to navigates again by itself, for
-    /// example a page that submits its form when it loads, wait for the last page with Playwright's
-    /// <c>WaitForURLAsync</c>, and then until it's ready with <see cref="WaitForBlazorReadyAsync(IPage, TimeSpan?)"/>.
+    /// example a page that submits its form when it loads, wait for the last page's URL with Playwright's
+    /// <c>Expect(page).ToHaveURLAsync</c>, and then until it's ready with
+    /// <see cref="WaitForBlazorReadyAsync(IPage, TimeSpan?)"/>. Playwright's <c>WaitForURLAsync</c> waits for the page's
+    /// load event when the URL already matches, even with <c>WaitUntilState.Commit</c>, and Playwright doesn't always
+    /// report the load event of a page that a click loads.
     /// </para>
     /// </remarks>
     /// <example>
     /// <code>
     /// // The login page redirects to a page that submits itself, and then to the return URL.
     /// await page.GetByRole(AriaRole.Button, new() { Name = "Log in" }).ClickAsync();
-    /// await page.WaitForURLAsync("**/orders");
+    /// await Expect(page).ToHaveURLAsync(new Regex("/orders$"));
     /// await page.WaitForBlazorReadyAsync();
     /// </code>
     /// </example>

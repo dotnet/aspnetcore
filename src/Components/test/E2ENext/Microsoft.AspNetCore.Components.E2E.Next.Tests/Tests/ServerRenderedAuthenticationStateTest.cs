@@ -126,9 +126,9 @@ public partial class ServerRenderedAuthenticationStateTest : ScenarioTest
     // to be ready.
     private async Task ClickAndWaitForPageAsync(string linkText, string username)
     {
-        await Page.GetByRole(AriaRole.Link, new() { Name = linkText, Exact = true }).ClickAsync();
-        await Page.WaitForURLAsync(url => HttpUtility.ParseQueryString(new Uri(url).Query)["username"] == username);
-        await Page.WaitForBlazorReadyAsync();
+        await Page.RunAndWaitForBlazorNavigationAsync(
+            () => Page.GetByRole(AriaRole.Link, new() { Name = linkText, Exact = true }).ClickAsync());
+        Assert.AreEqual(username, HttpUtility.ParseQueryString(new Uri(Page.Url).Query)["username"]);
     }
 
     private async Task VerifyPlatformAsync(string platform)
