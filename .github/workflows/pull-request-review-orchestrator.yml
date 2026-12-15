@@ -1,0 +1,45 @@
+name: Automatic PR review orchestrator
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview selections without starting the worker
+        type: boolean
+        default: true
+      pr_number:
+        description: Optional PR number to scan instead of the full queue
+        type: string
+
+concurrency:
+  group: pull-request-review-orchestrator
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  scan:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          LIVE: ${{ vars.AUTO_REVIEW_DISPATCH_ENABLED == 'true' && (github.event_name == 'schedule' || inputs.dry_run == false) }}
+          CUTOFF: ${{ vars.AUTO_REVIEW_CREATED_AFTER }}
+          TRACKING_ISSUE: ${{ vars.AUTO_REVIEW_TRACKING_ISSUE }}
+          QUIET_MINUTES: ${{ vars.AUTO_REVIEW_QUIET_MINUTES }}
+          MANUAL_RESERVE: ${{ vars.AUTO_REVIEW_MANUAL_RESERVE }}
+          PR_OVERRIDE: ${{ inputs.pr_number }}
+        with:
+          script: |
+            await require('./.github/scripts/pull-request-review-orchestrator.cjs')({ github, context, core });
