@@ -301,7 +301,7 @@ internal sealed class CatalogEntry
 
     public string AutoVisit { get; set; }
 
-    public double EstimatedSecondsPerTest { get; set; } = 0.5;
+    public double EstimatedSecondsPerTest { get; set; } = 0.3;
 
     public bool RunsAllTests { get; set; }
 }

@@ -49,11 +49,10 @@
 
   <!--
     Traces of failed tests don't record DOM snapshots and the network on Helix: they record every response, which slows
-    down the WebAssembly tests. The processor count is for comparing the test times of the work items.
+    down the WebAssembly tests.
   -->
   <ItemGroup>
     <HelixPreCommand Condition="'$(IsWindowsHelixQueue)' == 'true'" Include="set %22PLAYWRIGHT_TRACE_SNAPSHOTS=off%22" />
-    <HelixPreCommand Condition="'$(IsWindowsHelixQueue)' == 'true'" Include="echo Processors: %25NUMBER_OF_PROCESSORS%25 %25PROCESSOR_IDENTIFIER%25" />
     <HelixPreCommand Condition="'$(IsWindowsHelixQueue)' != 'true'" Include="export PLAYWRIGHT_TRACE_SNAPSHOTS=off" />
   </ItemGroup>
 

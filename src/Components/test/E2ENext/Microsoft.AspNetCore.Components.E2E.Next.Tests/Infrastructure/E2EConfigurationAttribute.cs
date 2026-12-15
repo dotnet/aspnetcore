@@ -41,5 +41,5 @@ public sealed class E2EConfigurationAttribute(string name) : Attribute
     /// The approximate time that a test takes in this configuration, in seconds, which the generator uses to balance the
     /// configurations across CI shards.
     /// </summary>
-    public double EstimatedSecondsPerTest { get; set; } = 0.5;
+    public double EstimatedSecondsPerTest { get; set; } = 0.3;
 }
