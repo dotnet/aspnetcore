@@ -26,6 +26,10 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// // Resource is held — Blazor hasn't started
 /// await Expect(page.Locator("h1")).ToHaveTextAsync("Hello, world!");
 /// </code>
+/// <para>
+/// From the lock's creation until the page closes, even after the lock is released, Playwright intercepts the page's
+/// requests, so the page doesn't use the browser's HTTP cache.
+/// </para>
 /// </remarks>
 public sealed class ResourceLock : IAsyncDisposable
 {
@@ -52,6 +56,7 @@ public sealed class ResourceLock : IAsyncDisposable
     public static async Task<ResourceLock> CreateAsync(IPage page, Regex urlPattern)
     {
         var resourceLock = new ResourceLock(page, urlPattern);
+        await PageRequestInterception.KeepOnAsync(page).ConfigureAwait(false);
         await page.RouteAsync(urlPattern, async route =>
         {
             if (Interlocked.CompareExchange(ref resourceLock._captured, 1, 0) == 0)

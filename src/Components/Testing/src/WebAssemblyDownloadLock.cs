@@ -18,6 +18,10 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// Create the lock before the page load or interaction that starts the downloads. Resources that the browser has
 /// already cached aren't downloaded, so they aren't held.
 /// </para>
+/// <para>
+/// From the lock's creation until the page closes, even after the lock is released, Playwright intercepts the page's
+/// requests, so the page doesn't use the browser's HTTP cache.
+/// </para>
 /// <code>
 /// await using var downloads = await WebAssemblyDownloadLock.CreateAsync(page);
 /// await page.GotoAsync($"{server.Url}/counter");
@@ -51,6 +55,7 @@ public sealed class WebAssemblyDownloadLock : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(page);
 
         var downloadLock = new WebAssemblyDownloadLock(page);
+        await PageRequestInterception.KeepOnAsync(page).ConfigureAwait(false);
         await page.RouteAsync(WebAssemblyResources.DownloadPattern(), downloadLock._handler).ConfigureAwait(false);
         return downloadLock;
     }
