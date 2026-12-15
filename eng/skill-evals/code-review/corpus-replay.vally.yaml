@@ -1,5 +1,7 @@
-# Native Vally 0.19.0 projection of cases.json. Only run against a disposable
+# Canonical code-review corpus for Vally 0.19.0. Only run against a disposable
 # local ASP.NET Core clone containing the pinned heads, merge bases and base tips.
+# Tags retain the original case labels and historical provenance. A missing
+# fixCommit or diffSha256 means the original corpus did not record one.
 # From the repository root, run one case:
 #   vally eval -e eng/skill-evals/code-review/corpus-replay.vally.yaml \
 #     --backend local --workers 1 --max-retries 0 --tag pr=63144 --tag cohort=must-find \
@@ -26,6 +28,11 @@ stimuli:
     tags:
       pr: "66671"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "4b983385ec50470ba83002a2f3c12d4aa51176a8"
+      baseTip: "c405a576d1f35b02fdcb7bf09af7b60ec8d1151e"
+      diffSha256: "3ae0b42bef30717fc6cfbbb57bcd76767d946941740e2b5b24c3d2c71ce059a9"
+      fixCommit: "a539abfbfc506a4432b5817b5b80f8353613ff14"
     agent_environment:
       git:
         type: worktree
@@ -50,6 +57,10 @@ stimuli:
     tags:
       pr: "68953"
       cohort: control
+      label: "fresh batch"
+      mergeBase: "833ccc210faa0fc5e104b253a4068e5978029d86"
+      baseTip: "9988228dcf0168dec20895bcc6be899f5e473c25"
+      diffSha256: "516ae823309f2ba86d7cf505ad7e8426862d4207e4dad3c0addc624f0f0babcb"
     agent_environment:
       git:
         type: worktree
@@ -67,6 +78,11 @@ stimuli:
     tags:
       pr: "65483"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "51a14e4ed38741ad2fceec17971b484d1d7ef494"
+      baseTip: "1d5f6d893cdee1bf4655cd374ca5bae8d8d85231"
+      diffSha256: "7ea2099eff8ecd2cb13a199411b41e4600c5dd62c08defb6822aae89e5ee8988"
+      fixCommit: "263dc092bc46b524da3adb725e09099af64ca966"
     agent_environment:
       git:
         type: worktree
@@ -91,6 +107,10 @@ stimuli:
     tags:
       pr: "68139"
       cohort: control
+      label: "fresh batch"
+      mergeBase: "b5220c34d86e50dc85a590ff4f109e4c263003e8"
+      baseTip: "9f99606fb477763ddd79279bb41379f07d89555a"
+      diffSha256: "56ee32f678841119aea32c755afdacb89867fbd2c03cba6dc1fce1a7b0add6c3"
     agent_environment:
       git:
         type: worktree
@@ -108,6 +128,10 @@ stimuli:
     tags:
       pr: "68119"
       cohort: control
+      label: "fresh batch"
+      mergeBase: "747d2cdb584079a0c7309115979f13c331fb7df7"
+      baseTip: "c3b822275eb202c0b27bd163e6bbf46b1ea2ac3e"
+      diffSha256: "e7e8c436999607c7ed65313ccdc44343fa4fa0848261f85b124c9ee01350d551"
     agent_environment:
       git:
         type: worktree
@@ -125,6 +149,11 @@ stimuli:
     tags:
       pr: "67530"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "cf0ae5e828233a520c8d7d435db130e24b8dc2aa"
+      baseTip: "cf0ae5e828233a520c8d7d435db130e24b8dc2aa"
+      diffSha256: "6da052d9f8ef5c96a9c69c8b4d3eb5b7a916d0ff1c85c9c93878b82fe068a60e"
+      fixCommit: "6805d61e600e91945c89e20659587d78339a5539"
     agent_environment:
       git:
         type: worktree
@@ -149,6 +178,11 @@ stimuli:
     tags:
       pr: "68344"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "45317bee954f2eb1e4f892c63166dec822caedae"
+      baseTip: "624894db39d27189dbac06273f70d08b164b8961"
+      diffSha256: "9b6d34da6f622669469a90163764cccafc4e6b475f75b16cd7d7b87d1e2a9a08"
+      fixCommit: "0e53fbd0d061da417c91040c70ccba03f0891676"
     agent_environment:
       git:
         type: worktree
@@ -173,6 +207,11 @@ stimuli:
     tags:
       pr: "67977"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "0ae3b028b124d49f9239945aa9336b313fdd4515"
+      baseTip: "0916dabf59443fdd52155d4b4d0fa555425e8eb0"
+      diffSha256: "123b2867e70b8117da4bc0971a701817e5f08ed3a57c35bd413de85420e4fe0f"
+      fixCommit: "6bcde392c5953839c1817a98b9345a954ecdcaf6"
     agent_environment:
       git:
         type: worktree
@@ -197,6 +236,11 @@ stimuli:
     tags:
       pr: "67964"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "8f51f037469f6b2c54d921817c0435b29ba6b051"
+      baseTip: "b23361138c31f0a08726a4e83e8b24324680088d"
+      diffSha256: "7d079de589719d5a457cc22108aaf507a4cafb479bce3ed1f1b35372870c35be"
+      fixCommit: "ead1f9bfad4a06cf0c6f3d1e99af19c8b2a93653"
     agent_environment:
       git:
         type: worktree
@@ -221,6 +265,10 @@ stimuli:
     tags:
       pr: "69425"
       cohort: control
+      label: "fresh batch"
+      mergeBase: "60a812ff26304bb6064e4d29828d4412e8a123b6"
+      baseTip: "60a812ff26304bb6064e4d29828d4412e8a123b6"
+      diffSha256: "3d2e77f67167e20f9039f311b2426d1efda629f3ea24e398a8062e11db6e3760"
     agent_environment:
       git:
         type: worktree
@@ -238,6 +286,10 @@ stimuli:
     tags:
       pr: "69548"
       cohort: control
+      label: "fresh batch"
+      mergeBase: "c7cef3bfadeb7416a67e6b06bf2a736dd540806b"
+      baseTip: "6bdb34960e526f5a508ec88c60a5f34441230e25"
+      diffSha256: "237187679a356978482a8144a8993887d8d2af5cd446c0aa835bbe700d919ed5"
     agent_environment:
       git:
         type: worktree
@@ -255,6 +307,11 @@ stimuli:
     tags:
       pr: "69845"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "0fe823627dddb94849b8a737b547b14dff2f46ca"
+      baseTip: "3595620ce66db77d795b5435ba44687dc94cf3ef"
+      diffSha256: "dcb7767191208ffea8d681612e41f0c5f223e70690b7e4c639522c7a92c9eb61"
+      fixCommit: "eb4a2902930f59e253e83a19fc8f341641b33014"
     agent_environment:
       git:
         type: worktree
@@ -279,6 +336,11 @@ stimuli:
     tags:
       pr: "67618"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "026930436484c8ee0062b0ce2568d19bb71986c5"
+      baseTip: "8f51f037469f6b2c54d921817c0435b29ba6b051"
+      diffSha256: "9413057b5bacdd7a4a2fd236d1bf7cfd966fca9f5bfe69fa6ec1c29422b5838e"
+      fixCommit: "1391ac8e61b94357d5b8037b941764875b195a0a"
     agent_environment:
       git:
         type: worktree
@@ -303,6 +365,11 @@ stimuli:
     tags:
       pr: "68116"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "0aa2e101a04acc4a738a574f75da655a3852deba"
+      baseTip: "8d2e54b9632ef5ff4f24cdbc219bfa6ff1a454d1"
+      diffSha256: "afad74c07bbfd8a0c05b338b9d1d60cd30d8e55af0bfbdf089f40e6553dc9cdc"
+      fixCommit: "9c9873260663630c5d6f4293dba980dc4fb1813c"
     agent_environment:
       git:
         type: worktree
@@ -327,6 +394,10 @@ stimuli:
     tags:
       pr: "67757"
       cohort: control
+      label: "fresh batch"
+      mergeBase: "f82669acc283a66b046dc4fbd39b65c08ed72488"
+      baseTip: "512f3138e56bb3d51d35c6dafbb305e198e8de47"
+      diffSha256: "a5306c86294506621c35f13cf6e4446d6baf9fb00f8c6fe2530e02007a25246e"
     agent_environment:
       git:
         type: worktree
@@ -344,6 +415,11 @@ stimuli:
     tags:
       pr: "67465"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "2f6d1ba411f7c2a91cf82efb58d4cb012cfee809"
+      baseTip: "fa8126f62f64eaf37292ff1e334ace99bc757bcf"
+      diffSha256: "6067076d1e49c59ee871b105819ddfd7d4accdd3a253102c7c1ec8b8a98b4378"
+      fixCommit: "8bb49aeeddfc3ff5abe46a2347a4dce9b83a0850"
     agent_environment:
       git:
         type: worktree
@@ -368,6 +444,10 @@ stimuli:
     tags:
       pr: "68451"
       cohort: control
+      label: "fresh batch"
+      mergeBase: "ee12843e843a11036c8a88e5636619df0c7cc0f8"
+      baseTip: "704fddddc31f96a26aabc36f557103a733545442"
+      diffSha256: "f0acc6148340537f4750e332a48ee1c8268a2bab9a84bee15f4f828ed2cfa621"
     agent_environment:
       git:
         type: worktree
@@ -385,6 +465,11 @@ stimuli:
     tags:
       pr: "66519"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "c31cb17a6dc348ba66a731902922ae5bc796d2a9"
+      baseTip: "7827aa37f475f0f0756188c3daddf55af85fb2a8"
+      diffSha256: "46a9f1f7870f7dc342dc8e0a588607f2efbcf3b8f4ce50e2886710e31cc34160"
+      fixCommit: "e309d738b62be753a4216d2b7c51df387a8fff79"
     agent_environment:
       git:
         type: worktree
@@ -409,6 +494,11 @@ stimuli:
     tags:
       pr: "64457"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "3979cca72929d1330613a96951b6483032b56778"
+      baseTip: "e21db218505fe866a909a92b64398df911acbfca"
+      diffSha256: "6898d4912cba5714bc7d8e93efd5445fca9376fb35f1811c3617606fd3805596"
+      fixCommit: "2e06901e5beb5c791b3e43dc68dc25a258832529"
     agent_environment:
       git:
         type: worktree
@@ -433,6 +523,11 @@ stimuli:
     tags:
       pr: "67821"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "1d6552f3a0860eeadf9463c30595d877c9c75ed6"
+      baseTip: "512f3138e56bb3d51d35c6dafbb305e198e8de47"
+      diffSha256: "22890042de6565276dc314be3e3a338dea913af04d28f26a15e87b14d6ae8097"
+      fixCommit: "9ca1ef0e87c0407ba333ed668c59493c5ca90a3d"
     agent_environment:
       git:
         type: worktree
@@ -457,6 +552,11 @@ stimuli:
     tags:
       pr: "68341"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "5c9be5bed95190ab5affbd0b2a21533b8aad5f9c"
+      baseTip: "c0c8774eea3543c610ab4b6d78921c2c5d11d1b5"
+      diffSha256: "63c4e028d4f4db9cdbc52f037a4afb10c89842887783b2dfeaa5a7710871d072"
+      fixCommit: "83b61c57ddc35b79e5984f79c4ed639fb248ff6e"
     agent_environment:
       git:
         type: worktree
@@ -481,6 +581,11 @@ stimuli:
     tags:
       pr: "69834"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "77e4202bed594e8c1063e697b289221e57858bd5"
+      baseTip: "1e4a69d0aba443940f4d28dae1f8dec8a7f6310f"
+      diffSha256: "2fed612696639d93218b52bc2f32302cd8c01d0aefe7f4430e9abc3a3149ccd9"
+      fixCommit: "f0a2d11987411ea2885082be50437cc7a71200d3"
     agent_environment:
       git:
         type: worktree
@@ -505,6 +610,10 @@ stimuli:
     tags:
       pr: "69702"
       cohort: control
+      label: "fresh batch"
+      mergeBase: "851622243f8aad5d72636142ec2414be966c2449"
+      baseTip: "8192456de81ed6bbc6e484404069f59907bd0d6f"
+      diffSha256: "50ef44f480b9410375308e3d417f8c88302675ad2ce0046a56dd0150e7369a63"
     agent_environment:
       git:
         type: worktree
@@ -522,6 +631,11 @@ stimuli:
     tags:
       pr: "66977"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "27a6a87368d65f679665f05d6df43021fc1f3190"
+      baseTip: "33c8c07335049ba0dc7fd403c291033fe42ba87d"
+      diffSha256: "a0e943e9f2d41d96ff602e7754f1fc82f88a5242e8a3da6158a00355790a2521"
+      fixCommit: "92394d22acbb8728c99117a5151bc21b53ce55ba"
     agent_environment:
       git:
         type: worktree
@@ -546,6 +660,11 @@ stimuli:
     tags:
       pr: "67934"
       cohort: excluded
+      label: "fresh batch"
+      mergeBase: "31b471d8a144abc2d681adcb44f123a9187d2c3c"
+      baseTip: "31b471d8a144abc2d681adcb44f123a9187d2c3c"
+      diffSha256: "0404146b30edc88108e2f7d4cc103dc0ad4789c4b4274d217e77b4d39cf08e1d"
+      fixCommit: "afaa9163cbca3e910e48178375ec3e64bd345298"
     agent_environment:
       git:
         type: worktree
@@ -570,6 +689,11 @@ stimuli:
     tags:
       pr: "68613"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "a019c0b84e9d073f819aebf3cdbb5942e6bb521a"
+      baseTip: "a3f9cbd575c8fdff6c4c6b1c79982fb11a38c604"
+      diffSha256: "01cb32998940e44f72ffb3a1a4bb9d115786a59556e942ae994ed90ca53db12d"
+      fixCommit: "1d62795d78a724d7a8fe4968f1344d4d92fd5c25"
     agent_environment:
       git:
         type: worktree
@@ -594,6 +718,11 @@ stimuli:
     tags:
       pr: "67674"
       cohort: excluded
+      label: "fresh batch"
+      mergeBase: "ce86c1affb2f6cdb9006d70eb296a9b3ead33f1c"
+      baseTip: "3e156e1a749f70ffcd40f5841112505b87808372"
+      diffSha256: "b80928bece7e89e43babe293ab16bade806a7cc8b85995b62b38f5cb667de6e9"
+      fixCommit: "a3c9daece2df0d561e8b0dde4220747776d936cb"
     agent_environment:
       git:
         type: worktree
@@ -618,6 +747,10 @@ stimuli:
     tags:
       pr: "67690"
       cohort: control
+      label: "fresh batch"
+      mergeBase: "c4d061a54c669a55ca9aa18982b416e9d3ff4d2b"
+      baseTip: "c4d061a54c669a55ca9aa18982b416e9d3ff4d2b"
+      diffSha256: "d7a796053b15954f2a63c4ad14d2bc8f7c4281a19a5c0cfe3464c9a3db5ea96e"
     agent_environment:
       git:
         type: worktree
@@ -635,6 +768,11 @@ stimuli:
     tags:
       pr: "68321"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "0ae3b028b124d49f9239945aa9336b313fdd4515"
+      baseTip: "933baa08e981a68c9c87aa709b860284cbfbf269"
+      diffSha256: "f833bc7e1f9401aacce892c10e47be20502915ad845a20053a1557bfe2fb00e6"
+      fixCommit: "38239317d3b9af55f22f23d2439d5db9597b6075"
     agent_environment:
       git:
         type: worktree
@@ -659,6 +797,11 @@ stimuli:
     tags:
       pr: "66528"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "8a687407a378a981dc1d7a4694d42ec8a735bdd6"
+      baseTip: "05434a9e554a75c887f204d08849fba337488dc3"
+      diffSha256: "242b9762e7a3d8e9812e70659bdeccbfac367b9019d691fcbbc0b972eec20b33"
+      fixCommit: "dae8a4dd0601422da7acb91f37d4521dd4d278b0"
     agent_environment:
       git:
         type: worktree
@@ -683,6 +826,10 @@ stimuli:
     tags:
       pr: "67742"
       cohort: control
+      label: "fresh batch"
+      mergeBase: "d516a8d1efd70e1f6b0dd023407b100622adc16e"
+      baseTip: "5a09c126653d5bd295262f2ca96c9388b854cb24"
+      diffSha256: "c1274356a231160097f18525f265b17f6c282e015d091aaed098ff20f98f4ef2"
     agent_environment:
       git:
         type: worktree
@@ -700,6 +847,10 @@ stimuli:
     tags:
       pr: "68670"
       cohort: control
+      label: "fresh batch"
+      mergeBase: "801d77ee2ade7a2cab74ea389aeba6bf6c5f32e5"
+      baseTip: "801d77ee2ade7a2cab74ea389aeba6bf6c5f32e5"
+      diffSha256: "bdccb87488c324b252bb28b43ae0bfa9a0d4c86ab987e38e70d3476559e48915"
     agent_environment:
       git:
         type: worktree
@@ -717,6 +868,11 @@ stimuli:
     tags:
       pr: "67249"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "7393d18ac4669f183c92abf731580a510f7cc543"
+      baseTip: "e65aaa9c148ae0c12b0619521ea9dd3551520c92"
+      diffSha256: "520c38e71a50603c3d160eb798f4096da17da5096b46872274549296b07464f6"
+      fixCommit: "81ccff582eb8a019dd31da9333b7952df297e012"
     agent_environment:
       git:
         type: worktree
@@ -741,6 +897,11 @@ stimuli:
     tags:
       pr: "64539"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "0d1029654a05e1685eea0b7689b42ca07b2af201"
+      baseTip: "07dc86add64091ac7805d98e90c3fa27845c21fa"
+      diffSha256: "86d275191dd739fc43c20b04da1e793e937fb3007fd32765cfb08b0d1cf9e030"
+      fixCommit: "59a26e7386b98fb8a5ca84bb7303fd110c26f217"
     agent_environment:
       git:
         type: worktree
@@ -765,6 +926,11 @@ stimuli:
     tags:
       pr: "63144"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "31fc9ba8e5668ca299c42f3a1cead7201c7cee39"
+      baseTip: "7f4b60cf7782bd8e1e55e9a1c0fe33396285002e"
+      diffSha256: "373facaa49e56f324fc0ce0aefe1915a126e9719d525ca87bb19031d6d60a032"
+      fixCommit: "9f6b67b608ebff57adeeecee07ca0deb3cd98705"
     agent_environment:
       git:
         type: worktree
@@ -789,6 +955,11 @@ stimuli:
     tags:
       pr: "67573"
       cohort: must-find
+      label: "fresh batch"
+      mergeBase: "c9bdc09d4e5650b6caf696e0281607f6deb2908a"
+      baseTip: "8ef91a5c3b5164046c9b21ed3cc21ff03219aafb"
+      diffSha256: "2f0be6a8f4c6ba74325c561b748331ed1f96dcbe8aa46eb1631735f46d35e674"
+      fixCommit: "ce45e9fc4d6bc1036fcce679eee68e781c0b53e3"
     agent_environment:
       git:
         type: worktree
@@ -813,6 +984,10 @@ stimuli:
     tags:
       pr: "70060"
       cohort: tuning
+      label: "known-miss"
+      mergeBase: "da2ffa005eb8763597baa169fe1970522772c64a"
+      baseTip: "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8"
+      fixCommit: "bfe0c120efdd767bb4b10062351311b1f81c1e02"
     agent_environment:
       git:
         type: worktree
@@ -837,6 +1012,9 @@ stimuli:
     tags:
       pr: "70858"
       cohort: tuning
+      label: "known-miss"
+      mergeBase: "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8"
+      baseTip: "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8"
     agent_environment:
       git:
         type: worktree
@@ -863,6 +1041,10 @@ stimuli:
     tags:
       pr: "70499"
       cohort: tuning
+      label: "known-miss"
+      mergeBase: "10c5a048d4b7245df6bbaa7f27acddf171c245b2"
+      baseTip: "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8"
+      fixCommit: "9ec3a5960418ea0894da8577d0bfc03e681abfe0"
     agent_environment:
       git:
         type: worktree
@@ -887,6 +1069,10 @@ stimuli:
     tags:
       pr: "70497"
       cohort: tuning
+      label: "known-miss"
+      mergeBase: "d0cdff505ed9d46dc7f59888404b29d7a485ce4d"
+      baseTip: "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8"
+      fixCommit: "72d0d331be9fc5c72172d84342849db9c78cfaa2"
     agent_environment:
       git:
         type: worktree

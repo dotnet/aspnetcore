@@ -1,7 +1,7 @@
 # Code-review regression corpus
 
-[`corpus-replay.vally.yaml`](corpus-replay.vally.yaml) is a manual native Vally
-replay of [`cases.json`](cases.json). It reviews the pinned merge-base-to-head
+[`corpus-replay.vally.yaml`](corpus-replay.vally.yaml) is the canonical 40-case
+corpus and its native Vally replay. It reviews the pinned merge-base-to-head
 diff in a fresh checkout of each historical PR, using the files and guidance at
 that head. The reviewer does not receive the rubric in its prompt; the built-in
 prompt grader evaluates completed must-find and tuning reviews afterwards.
@@ -14,7 +14,7 @@ smoke test is unchanged. The corpus does not run in CI.
 
 ## Prepare and run
 
-Use Git, jq, Node.js 22.15 or later, and a dedicated, disposable environment
+Use Git, Node.js 22.15 or later, and a dedicated, disposable environment
 with no unrelated files or credentials. A Vally local worktree is not a
 sandbox; the Copilot SDK executor approves tool calls. Supply only a dedicated
 Copilot credential via `COPILOT_GITHUB_TOKEN` for model-bearing commands.
@@ -32,11 +32,21 @@ spec=eng/skill-evals/code-review/corpus-replay.vally.yaml
 REPLAY_REPO=$(mktemp -d)
 git init --quiet "$REPLAY_REPO"
 refs=()
+pins=$(node - "$spec" <<'JS'
+const fs = require('node:fs');
+const yaml = require('./eng/skill-evals/evaluation-tools/node_modules/yaml');
+const { stimuli } = yaml.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const pins = new Set(stimuli.flatMap(({ agent_environment, tags }) =>
+  [agent_environment.git.ref, tags.mergeBase, tags.baseTip]));
+if (!pins.size || [...pins].some(pin => !/^[0-9a-f]{40}$/.test(pin))) {
+  throw new Error('The corpus contains missing or invalid Git pins.');
+}
+console.log([...pins].sort().join('\n'));
+JS
+)
 while IFS= read -r sha; do
   refs+=("$sha:refs/replay/$sha")
-done < <(jq -r '.[] | .head, .mergeBase, .baseTip' \
-  eng/skill-evals/code-review/cases.json | sort -u)
-test "${#refs[@]}" -gt 0
+done <<< "$pins"
 git -C "$REPLAY_REPO" fetch --no-tags https://github.com/dotnet/aspnetcore.git "${refs[@]}"
 
 results=$(mktemp -d)
@@ -67,7 +77,7 @@ uses a model; lint does not.
 Always select a cohort. Vally 0.19 applies `--runs` per invocation. The four
 known misses (`case-37`, `case-38`, `case-40`, `case-41`) are for tuning only;
 use `--tag cohort=tuning` separately. Cases tagged `excluded` are retained for
-correspondence with `cases.json`, not for scoring.
+historical reference, not for scoring.
 
 ## Read the results
 
@@ -75,7 +85,7 @@ Keep the native `results.jsonl` and the per-trial `events.jsonl` transcripts.
 Check the grader's justification against the rubric and the actual final
 findings. A failed, incomplete, or unjudged run is not a confirmed miss.
 The 11 controls have no grader: read any findings against the pinned source
-and applicable `mustNotRaise` notes in `cases.json`. An ungraded control is
+and any `mustNotRaise` tags attached to the control. An ungraded control is
 not a scored pass. Use the same pins, model, guidance and grader settings
 for baseline comparisons.
 
@@ -94,10 +104,10 @@ controls, two reported source-supported findings and one reported no finding
 but noted that it could not complete its historical hosted-review procedure.
 Treat these results as a baseline for this replay configuration only.
 
-`cases.json` is the canonical corpus: keep pins, rubrics, exclusions, known
-misses, control notes, and verified fix commits there. Historical diff hashes
-record the old renderer's output and are not validation gates. Update the
-native projection when the canonical cases change.
+Each stimulus records the original label, cohort, PR number, pins, and any
+verified fix commit in the spec. Historical `diffSha256` values record the old
+renderer's output and are not validation gates. Update the pinned diff command
+and the provenance tags together when changing a case.
 
 ## Before/after guidance experiments
 
