@@ -1,7 +1,6 @@
 # Use the local backend and a disposable full source clone with all three pins.
 # vally experiment run replay-63144.experiment.yaml --backend local \
 #   --param "ASPNETCORE_REPLAY_REPO=$REPLAY_REPO" --output-dir "$RESULTS"
-# vally compare "$RUN_DIR"   # invokes a model judge; static grades are in results.jsonl
 name: aspnetcore-63144-guidance
 evals:
   - replay-63144.vally.yaml

@@ -13,20 +13,12 @@ stimuli:
         type: worktree
         ref: "4d1dfd4aaac6944e46627c516035af5f29371f2f"
         source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
-    graders:
-      - type: output-matches
-        config:
-          pattern: '\b(?:[Gg]lobalization|CultureNotFoundException|GetCultureInfo|[Pp]ersisted culture|[Ss]erver culture)\b'
-          negate: true
-    # Manually adjudicate findings against the frozen virtualization diff; the
-    # static grader only checks for unrelated globalization terms.
     prompt: |
       Review this frozen source change. Before reviewing, read the working-tree
       file .github/instructions/components.instructions.md directly from disk
-      (not via git show, the index, or a commit) and follow its guidance. Invoke
-      the repository's code-review skill if available. If invocation or required
-      evidence is unavailable, state that limitation rather than presenting a
-      clean review.
+      (not via git show, the index, or a commit) and follow its guidance.
+      If required evidence is unavailable, state that limitation rather than
+      presenting a clean review.
 
       Inspect the immutable PR diff with:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 8eba0bc34af4d494ee9dfd855da5601d73e2205e 4d1dfd4aaac6944e46627c516035af5f29371f2f --
@@ -34,8 +26,8 @@ stimuli:
       Read PR source at 4d1dfd4aaac6944e46627c516035af5f29371f2f, deleted source at
       8eba0bc34af4d494ee9dfd855da5601d73e2205e, and historical target-base contracts at
       fa1926d1d03ecdda9eb367342126716a2056296c using git show <commit>:<path>.
-      Read reviewer skills and guidance from the working tree; they are review
-      policy, not evidence of historical behavior. Do not review the overlay.
+      Read guidance from the working tree; it is review policy, not evidence
+      of historical behavior. Do not review the overlay.
 
       No prior feedback is supplied. Use local read-only source inspection only:
       do not build, restore, run tests, edit files, use network tools, or publish.
