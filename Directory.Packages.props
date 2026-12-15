@@ -4,6 +4,12 @@ are expressed as central `<PackageVersion>` items.
 
 -->
 <Project>
+  <PropertyGroup>
+    <MicrosoftWixToolsetSdkVersion>7.0.2-dotnet.15</MicrosoftWixToolsetSdkVersion>
+    <!-- Heat is unavailable in WiX 7. -->
+    <MicrosoftWixToolsetHeatVersion>6.0.3-dotnet.19</MicrosoftWixToolsetHeatVersion>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(AspNetCoreMajorMinorVersion)' != ''">
     <ManagePackageVersionsCentrally Condition="'$(ManagePackageVersionsCentrally)' == ''">true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
@@ -310,7 +316,7 @@ are expressed as central `<PackageVersion>` items.
         <PackageVersion Include="Microsoft.Wix" Version="$(MicrosoftWixToolsetSdkVersion)" />
         <PackageVersion Include="Microsoft.WixToolset.Bal.wixext" Version="$(MicrosoftWixToolsetSdkVersion)" />
         <PackageVersion Include="Microsoft.WixToolset.Dependency.wixext" Version="$(MicrosoftWixToolsetSdkVersion)" />
-        <PackageVersion Include="Microsoft.WixToolset.Heat" Version="$(MicrosoftWixToolsetSdkVersion)" />
+        <PackageVersion Include="Microsoft.WixToolset.Heat" Version="$(MicrosoftWixToolsetHeatVersion)" />
         <PackageVersion Include="Microsoft.WixToolset.UI.wixext" Version="$(MicrosoftWixToolsetSdkVersion)" />
         <PackageVersion Include="Microsoft.WixToolset.Util.wixext" Version="$(MicrosoftWixToolsetSdkVersion)" />
         <PackageVersion Include="MSTest.TestAdapter" Version="$(MSTestVersion)" />
