@@ -294,13 +294,35 @@ public partial class NotFoundTest : PageTest<App>
     }
 
     // After the response has started, an app that has no not-found content fails the request: the framework throws, and
-    // the browser loses the rest of the response. (The Selenium test asserted nothing in this case.)
+    // the browser loses the rest of the response. The page usually shows what arrived and the console logs the failure,
+    // but when the connection resets before any of the response arrives, the browser shows its error page and the console
+    // logs nothing. (The Selenium test asserted nothing in this case.)
     private async Task AssertRequestFailsWithoutNotFoundContentAsync(Func<Task> action)
     {
+        var requestFailed = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Page.RequestFailed += (_, request) =>
+        {
+            if (request.IsNavigationRequest)
+            {
+                requestFailed.TrySetResult(request.Failure);
+            }
+        };
+        BrowserConsole.AllowErrors("net::ERR_CONNECTION_RESET");
+
         await ServerLog.RunAndWaitForErrorAsync(
-            action,
+            async () =>
+            {
+                try
+                {
+                    await action();
+                }
+                catch (PlaywrightException ex) when (ex.Message.Contains("net::ERR_CONNECTION_RESET", StringComparison.Ordinal))
+                {
+                    // The navigation failed before the page committed.
+                }
+            },
             "The NotFoundPage route must be specified or re-execution middleware has to be set to render not found content.");
-        await BrowserConsole.WaitForErrorAsync("net::ERR_CONNECTION_RESET");
+        Assert.AreEqual("net::ERR_CONNECTION_RESET", await requestFailed.Task.WaitAsync(TimeSpan.FromSeconds(15)));
     }
 
     // The router's NotFoundPage takes precedence over re-execution.
