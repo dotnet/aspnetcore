@@ -36,6 +36,25 @@ public class WebAssemblyPrerenderedTest : ServerTestBase<TrimmingServerFixture<W
         Browser.Equal("Current count: 1", () => Browser.Title);
     }
 
+    [Fact]
+    public void CanStartDeferredRegisteredRootWithLazyParameter()
+    {
+        Navigate("/?lazy=true");
+        Browser.Equal("SSR", () => Browser.FindElement(By.Id("lazy-render-mode")).Text);
+        Browser.Equal("Lazy payload: restored nondefault value", () => Browser.FindElement(By.Id("lazy-payload")).Text);
+        Browser.Click(By.Id("start-blazor"));
+
+        Browser.Exists(By.Id("blocked-lazy-assembly"));
+        Browser.Equal("SSR", () => Browser.FindElement(By.Id("lazy-render-mode")).Text);
+        ((IJavaScriptExecutor)Browser).ExecuteScript("window.unblockLazyAssembly()");
+        WaitUntilLoaded();
+
+        Browser.Equal("WebAssembly", () => Browser.FindElement(By.Id("lazy-render-mode")).Text);
+        Browser.Equal("Lazy payload: restored nondefault value", () => Browser.FindElement(By.Id("lazy-payload")).Text);
+        Browser.Click(By.Id("increment-count"));
+        Browser.Equal("Current count: 1", () => Browser.Title);
+    }
+
     private void WaitUntilLoaded()
     {
         var jsExecutor = (IJavaScriptExecutor)Browser;

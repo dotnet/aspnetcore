@@ -7,7 +7,16 @@
     <button id="increment-count" @onclick="IncrementCounter">Increment count</button>
 </p>
 
+@if (Value is not null)
+{
+    <p id="lazy-payload">@Value</p>
+    <p id="lazy-render-mode">@(OperatingSystem.IsBrowser() ? "WebAssembly" : "SSR")</p>
+}
+
 @code {
+    [Parameter]
+    public object Value { get; set; } = default!;
+
     private int _counter = 0;
 
     private void IncrementCounter()

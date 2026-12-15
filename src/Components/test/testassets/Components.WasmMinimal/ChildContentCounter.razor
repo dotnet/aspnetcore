@@ -1,0 +1,13 @@
+@using Microsoft.AspNetCore.Components.Web
+
+<p id="parent-render-mode">@(OperatingSystem.IsBrowser() ? "WebAssembly" : "SSR")</p>
+<p id="parent-count">@count</p>
+<button id="parent-increment" @onclick="() => count++">Increment parent</button>
+@ChildContent
+
+@code {
+    private int count;
+
+    [Parameter]
+    public RenderFragment ChildContent { get; set; } = default!;
+}
