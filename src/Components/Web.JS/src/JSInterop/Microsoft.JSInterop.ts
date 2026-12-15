@@ -278,6 +278,9 @@ export enum JSCallResultType {
    * Represents the ability to dispatch calls from JavaScript to a .NET runtime.
    */
 export interface DotNetCallDispatcher {
+  // Allows a runtime to defer async calls before argument serialization, which can itself call into .NET.
+  scheduleAsyncInvocation?(callback: () => void): void;
+
   /**
      * Optional. If implemented, invoked by the runtime to perform a synchronous call to a .NET method.
      *
@@ -485,12 +488,20 @@ class CallDispatcher implements ICallDispatcher {
       this._pendingAsyncCalls[asyncCallId] = { resolve, reject };
     });
 
-    try {
-      const argsJson = stringifyArgs(this, args);
-      this._dotNetCallDispatcher.beginInvokeDotNetFromJS(asyncCallId, assemblyName, methodIdentifier, dotNetObjectId, argsJson);
-    } catch (ex) {
-      // Synchronous failure
-      this.completePendingCall(asyncCallId, false, ex);
+    const invoke = () => {
+      try {
+        const argsJson = stringifyArgs(this, args);
+        this._dotNetCallDispatcher.beginInvokeDotNetFromJS(asyncCallId, assemblyName, methodIdentifier, dotNetObjectId, argsJson);
+      } catch (ex) {
+        // Synchronous failure
+        this.completePendingCall(asyncCallId, false, ex);
+      }
+    };
+
+    if (this._dotNetCallDispatcher.scheduleAsyncInvocation) {
+      this._dotNetCallDispatcher.scheduleAsyncInvocation(invoke);
+    } else {
+      invoke();
     }
 
     return resultPromise;

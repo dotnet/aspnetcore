@@ -13,9 +13,8 @@
 </p>
 <p>
     Cases (1) and (2) result in developer-supplied JS code executing, which may try to perform .NET interop.
-    The intended behavior is that .NET interop calls should be blocked while a batch is being rendered.
-    Developers need to wrap such calls in <code>requestAnimationFrame</code> or <code>setTimeout(..., 0)</code>
-    or similar, so that it runs after the current batch has finished rendering.
+    Blazor defers asynchronous interop calls until the batch finishes rendering.
+    Synchronous interop calls are still blocked while the batch is being rendered.
 </p>
 <p>
     Case (3) more directly results in developer-supplied .NET code executing. The intended behavior in this case
@@ -33,7 +32,7 @@
 
 <button id="add-web-component" @onclick="@(() => numWebComponents++)">Add a web component</button>
 
-<pre id="web-component-error-log"></pre>
+<pre id="web-component-interop-result"></pre>
 
 <h2>DOM mutation triggering a .NET event handler (case 3 above)</h2>
 
