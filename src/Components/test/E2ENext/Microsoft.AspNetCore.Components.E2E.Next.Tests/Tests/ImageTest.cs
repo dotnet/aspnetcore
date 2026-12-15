@@ -139,6 +139,7 @@ public partial class ImageTest : ScenarioTest
         await Expect(Status).ToHaveTextAsync("PNG basic loaded");
 
         var image = Page.Locator("#png-basic");
+        await Expect(image).ToHaveAttributeAsync("src", BlobUrl);
         await image.EvaluateAsync("image => image.decode()");
         Assert.AreEqual(1, await image.EvaluateAsync<int>("image => image.naturalWidth"));
         Assert.AreEqual(1, await image.EvaluateAsync<int>("image => image.naturalHeight"));
