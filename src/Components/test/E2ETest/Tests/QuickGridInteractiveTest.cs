@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Components.E2ETest.Infrastructure.ServerFixtures;
 using Microsoft.AspNetCore.E2ETesting;
 using Microsoft.AspNetCore.InternalTesting;
 using OpenQA.Selenium;
+using OpenQA.Selenium.Chrome;
 using OpenQA.Selenium.Interactions;
 using TestServer;
 using Xunit.Abstractions;
@@ -258,6 +259,11 @@ public class QuickGridInteractiveTest : ServerTestBase<BasicTestAppServerSiteFix
         Browser.Click(By.Id("toggle-resize"));
         var handle = Browser.Exists(By.CssSelector("#resize-grid .col-width-draghandle"));
         var header = Browser.FindElement(By.CssSelector("#resize-grid > table > thead th"));
+        if (rightToLeft)
+        {
+            Assert.InRange(handle.Location.X - header.Location.X, -1, 1);
+        }
+
         var initialWidth = header.Size.Width;
         handle.SendKeys(Keys.Shift + (rightToLeft ? Keys.ArrowLeft : Keys.ArrowRight) + Keys.Null);
         Browser.True(() => header.Size.Width > initialWidth);
@@ -300,6 +306,46 @@ public class QuickGridInteractiveTest : ServerTestBase<BasicTestAppServerSiteFix
         Browser.True(() => nestedHeader.Size.Width > nestedWidth);
         Assert.Equal(parentWidth, parentHeader.Size.Width);
         Browser.Equal($"{nestedHeader.Size.Width}px", () => handle.GetAttribute("aria-valuetext"));
+    }
+
+    [Fact]
+    public void QuickGrid_OnlyTheInitiatingTouchCanResizeTheColumn()
+    {
+        NavigateToResizeGrid(initiallyEnabled: true);
+        var header = Browser.FindElement(By.CssSelector("#resize-grid > table > thead th"));
+        var handle = header.FindElement(By.CssSelector(".col-width-draghandle"));
+        var initialWidth = header.Size.Width;
+        var chrome = (ChromeDriver)Browser;
+        var x = handle.Location.X + handle.Size.Width / 2;
+        var y = handle.Location.Y + handle.Size.Height / 2;
+        var primary = new { x, y, id = 1 };
+
+        try
+        {
+            // End the secondary contact explicitly; WebDriver actions can release the primary contact instead.
+            DispatchTouch("touchStart", primary);
+            DispatchTouch("touchStart", primary, new { x = x - 40, y, id = 2 });
+            var movedSecondary = new { x = x - 20, y, id = 2 };
+            DispatchTouch("touchMove", primary, movedSecondary);
+            DispatchTouch("touchEnd", movedSecondary);
+
+            Assert.Equal(initialWidth, header.Size.Width);
+            DispatchTouch("touchMove", new { x = x + 30, y, id = 1 });
+            Browser.True(() => header.Size.Width > initialWidth);
+        }
+        finally
+        {
+            DispatchTouch("touchCancel");
+        }
+
+        void DispatchTouch(string type, params object[] touchPoints)
+        {
+            chrome.ExecuteCdpCommand("Input.dispatchTouchEvent", new Dictionary<string, object>
+            {
+                ["type"] = type,
+                ["touchPoints"] = touchPoints,
+            });
+        }
     }
 
     [Theory]

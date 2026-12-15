@@ -64,7 +64,7 @@ table.col-resize {
     position: absolute;
     top: 0;
     bottom: 0;
-    right: 0rem;
+    inset-inline-end: 0;
     width: 0.75rem;
     cursor: col-resize;
     transition: opacity 80ms linear;
@@ -124,11 +124,6 @@ html[dir=rtl] td.col-justify-start {
 html[dir=rtl] .col-justify-end .col-options {
     right: unset;
     left: 0;
-}
-
-html[dir=rtl] th div.col-width-draghandle {
-    left: 0;
-    right: auto;
 }
 
 /* Clickable rows when OnRowClick is set */

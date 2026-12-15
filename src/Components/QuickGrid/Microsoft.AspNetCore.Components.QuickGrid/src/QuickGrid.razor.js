@@ -12,6 +12,7 @@ export function init(tableElement) {
 
     const startColumnResize = event => {
         if (event.button !== undefined && event.button !== 0) return;
+        if (stopColumnResize) return;
 
         const handle = event.target.closest('.col-width-draghandle');
         if (!handle || handle.closest('table') !== tableElement) return;
@@ -23,8 +24,6 @@ export function init(tableElement) {
 
         const headerCell = handle.closest('th');
         if (!headerCell) return;
-
-        stopColumnResize?.();
 
         const startWidth = headerCell.offsetWidth;
         const startX = event.clientX;
@@ -43,7 +42,7 @@ export function init(tableElement) {
         let active = true;
 
         const pointerMoveHandler = (moveEvent) => {
-            if (!active) return;
+            if (!active || moveEvent.pointerId !== event.pointerId) return;
 
             const clientX = moveEvent.clientX;
 
@@ -58,7 +57,9 @@ export function init(tableElement) {
             });
         };
 
-        const stop = () => {
+        const stop = (endEvent) => {
+            if (endEvent && endEvent.pointerId !== event.pointerId) return;
+
             active = false;
             stopColumnResize = undefined;
 
