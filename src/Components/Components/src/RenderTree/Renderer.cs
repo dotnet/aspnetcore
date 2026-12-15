@@ -220,6 +220,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
         ComponentProperties.ClearCache();
         DefaultComponentActivator.ClearCache();
         DefaultComponentPropertyActivator.ClearCache();
+        LayoutView.ClearCache();
 
         await Dispatcher.InvokeAsync(() =>
         {
