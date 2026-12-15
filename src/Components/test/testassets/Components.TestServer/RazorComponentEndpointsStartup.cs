@@ -352,8 +352,10 @@ public class RazorComponentEndpointsStartup<TRootComponent>
     private static void MapEnhancedNavigationEndpoints(IEndpointRouteBuilder endpoints)
     {
         // A component result emits interactive root markers without the routable endpoint's state payload.
-        endpoints.MapGet("/persistent-state/wasm-startup-without-state", () =>
-            new RazorComponentResult<WebAssemblyStartupState>());
+        endpoints.MapGet("/persistent-state/wasm-startup-without-state", RazorComponentResult (bool? keepStartupPending) =>
+            keepStartupPending == true
+                ? new RazorComponentResult<WebAssemblyStartupStateDocument>()
+                : new RazorComponentResult<WebAssemblyStartupState>());
 
         // Used when testing that enhanced nav can show non-HTML responses (which it does by doing a full navigation)
         endpoints.Map("/nav/non-html-response", () => "Hello, this is plain text");

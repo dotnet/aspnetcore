@@ -47,9 +47,13 @@ function observeWebAssemblyStartupBatches() {
     const end = internal.endUpdateRootComponents;
     const pending = new Map();
     const acknowledged = window.wasmStartupDestinationBatches = [];
+    const removalOnly = new Set();
 
     internal.updateRootComponents = (operations, state) => {
         const batch = JSON.parse(operations);
+        if (!state && batch.operations.length > 0 && batch.operations.every(operation => operation.type === 'remove')) {
+            removalOnly.add(batch.batchId);
+        }
         if (batch.operations.some(operation => operation.type === 'add' &&
             (operation.marker.typeName.endsWith('.WebAssemblyStartupStateCounter') ||
              operation.marker.typeName.endsWith('.WebAssemblyStartupStateGate')))) {
@@ -59,6 +63,9 @@ function observeWebAssemblyStartupBatches() {
     };
     internal.endUpdateRootComponents = batchId => {
         end(batchId);
+        if (removalOnly.delete(batchId)) {
+            window.wasmStartupRemovalOnlyBatchAcknowledged = true;
+        }
         if (pending.has(batchId)) {
             acknowledged.push(pending.get(batchId));
             pending.delete(batchId);
