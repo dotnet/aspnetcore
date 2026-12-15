@@ -18,6 +18,7 @@
   <ItemGroup>
     <Reference Include="Microsoft.Data.SqlClient" />
     <Reference Include="Azure.Identity" />
+    <PackageReference Include="System.Text.Json" VersionOverride="$(SystemTextJsonPatchedVersion)" IsImplicitlyDefined="true" Condition="'$(TargetFramework)' == 'net462' OR '$(TargetFramework)' == 'netstandard2.0'" />
   </ItemGroup>
 
   <ItemGroup>
