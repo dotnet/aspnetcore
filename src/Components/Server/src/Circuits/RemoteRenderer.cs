@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Microsoft.AspNetCore.Components.Rendering;
@@ -27,6 +28,7 @@ internal partial class RemoteRenderer : WebRenderer
     private readonly ILogger _logger;
     private readonly ResourceAssetCollection _resourceCollection;
     internal readonly ConcurrentQueue<UnacknowledgedRenderBatch> _unacknowledgedRenderBatches = new ConcurrentQueue<UnacknowledgedRenderBatch>();
+    private readonly Lock _unacknowledgedRenderBatchesLock = new();
     private long _nextRenderId = 1;
     private bool _disposing;
 
@@ -133,11 +135,20 @@ internal partial class RemoteRenderer : WebRenderer
     /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
-        _disposing = true;
-        while (_unacknowledgedRenderBatches.TryDequeue(out var entry))
+        List<UnacknowledgedRenderBatch> batches = new();
+        lock (_unacknowledgedRenderBatchesLock)
+        {
+            _disposing = true;
+            while (_unacknowledgedRenderBatches.TryDequeue(out var entry))
+            {
+                batches.Add(entry);
+            }
+        }
+
+        foreach (var entry in batches)
         {
             entry.CompletionSource.TrySetCanceled();
-            entry.Data.Dispose();
+            _ = entry.RetireAsync(this);
         }
         base.Dispose(true);
     }
@@ -200,7 +211,10 @@ internal partial class RemoteRenderer : WebRenderer
         return Task.WhenAll(_unacknowledgedRenderBatches.Select(WriteBatchBytesAsync));
     }
 
-    private async Task WriteBatchBytesAsync(UnacknowledgedRenderBatch pending)
+    private Task WriteBatchBytesAsync(UnacknowledgedRenderBatch pending)
+        => pending.SendAsync(this);
+
+    private async Task WriteBatchBytesCoreAsync(UnacknowledgedRenderBatch pending, ArraySegment<byte> segment, CancellationToken cancellationToken)
     {
         // Send the render batch to the client
         // If the "send" operation fails (synchronously or asynchronously) or the client
@@ -218,9 +232,12 @@ internal partial class RemoteRenderer : WebRenderer
                 return;
             }
 
-            Log.BeginUpdateDisplayAsync(_logger, pending.BatchId, pending.Data.Count, _client.ConnectionId);
-            var segment = new ArraySegment<byte>(pending.Data.Buffer, 0, pending.Data.Count);
-            await _client.SendAsync("JS.RenderBatch", pending.BatchId, segment);
+            Log.BeginUpdateDisplayAsync(_logger, pending.BatchId, segment.Count, _client.ConnectionId);
+            await _client.SendAsync("JS.RenderBatch", pending.BatchId, segment, cancellationToken: cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Acknowledgement or disposal canceled the send.
         }
         catch (Exception e)
         {
@@ -235,12 +252,6 @@ internal partial class RemoteRenderer : WebRenderer
 
     public Task OnRenderCompletedAsync(long incomingBatchId, string? errorMessageOrNull)
     {
-        if (_disposing)
-        {
-            // Disposing so don't do work.
-            return Task.CompletedTask;
-        }
-
         // When clients send acks we know for sure they received and applied the batch.
         // We send batches right away, and hold them in memory until we receive an ACK.
         // If one or more client ACKs get lost (e.g., with long polling, client->server delivery is not guaranteed)
@@ -259,27 +270,56 @@ internal partial class RemoteRenderer : WebRenderer
         // client might have received and even believe it did send back an acknowledgement for. The client handles
         // those by re-acknowledging.
 
-        // Even though we're not on the renderer sync context here, it's safe to assume ordered execution of the following
-        // line (i.e., matching the order in which we received batch completion messages) based on the fact that SignalR
-        // synchronizes calls to hub methods. That is, it won't issue more than one call to this method from the same hub
-        // at the same time on different threads.
+        // Acknowledgements run outside the renderer's dispatcher, and acknowledgements for one circuit can run concurrently.
+        // Claim batches under the same lock as Dispose, so another acknowledgement or Dispose can't remove the peeked batch before we dequeue it.
+        // Complete and retire the claimed batches outside the lock, because completing a render can run application code.
+        UnacknowledgedRenderBatch? firstAcknowledgedBatch = null;
+        List<UnacknowledgedRenderBatch>? additionalAcknowledgedBatches = null;
+        var lastBatchId = 0L;
+        lock (_unacknowledgedRenderBatchesLock)
+        {
+            if (_disposing)
+            {
+                // Disposing so don't do work.
+                return Task.CompletedTask;
+            }
 
-        if (!_unacknowledgedRenderBatches.TryPeek(out var nextUnacknowledgedBatch) || incomingBatchId < nextUnacknowledgedBatch.BatchId)
+            if (_unacknowledgedRenderBatches.TryPeek(out var nextUnacknowledgedBatch) && incomingBatchId >= nextUnacknowledgedBatch.BatchId)
+            {
+                lastBatchId = nextUnacknowledgedBatch.BatchId;
+                // Order is important here so that we don't prematurely dequeue the last nextUnacknowledgedBatch
+                while (_unacknowledgedRenderBatches.TryPeek(out nextUnacknowledgedBatch) && nextUnacknowledgedBatch.BatchId <= incomingBatchId)
+                {
+                    lastBatchId = nextUnacknowledgedBatch.BatchId;
+                    // At this point the queue is definitely not full, we have at least emptied one slot, so we allow a further
+                    // full queue log entry the next time it fills up.
+                    _unacknowledgedRenderBatches.TryDequeue(out _);
+                    if (firstAcknowledgedBatch is null)
+                    {
+                        firstAcknowledgedBatch = nextUnacknowledgedBatch;
+                    }
+                    else
+                    {
+                        (additionalAcknowledgedBatches ??= new()).Add(nextUnacknowledgedBatch);
+                    }
+                }
+            }
+        }
+
+        if (firstAcknowledgedBatch is null)
         {
             Log.ReceivedDuplicateBatchAck(_logger, incomingBatchId);
             return Task.CompletedTask;
         }
         else
         {
-            var lastBatchId = nextUnacknowledgedBatch.BatchId;
-            // Order is important here so that we don't prematurely dequeue the last nextUnacknowledgedBatch
-            while (_unacknowledgedRenderBatches.TryPeek(out nextUnacknowledgedBatch) && nextUnacknowledgedBatch.BatchId <= incomingBatchId)
+            ProcessPendingBatch(errorMessageOrNull, firstAcknowledgedBatch);
+            if (additionalAcknowledgedBatches is not null)
             {
-                lastBatchId = nextUnacknowledgedBatch.BatchId;
-                // At this point the queue is definitely not full, we have at least emptied one slot, so we allow a further
-                // full queue log entry the next time it fills up.
-                _unacknowledgedRenderBatches.TryDequeue(out _);
-                ProcessPendingBatch(errorMessageOrNull, nextUnacknowledgedBatch);
+                foreach (var entry in additionalAcknowledgedBatches)
+                {
+                    ProcessPendingBatch(errorMessageOrNull, entry);
+                }
             }
 
             if (lastBatchId < incomingBatchId)
@@ -338,7 +378,7 @@ internal partial class RemoteRenderer : WebRenderer
             Log.CompletingBatchWithError(_logger, entry.BatchId, errorMessageOrNull, elapsedTime);
         }
 
-        entry.Data.Dispose();
+        _ = entry.RetireAsync(this);
         CompleteRender(entry.CompletionSource, errorMessageOrNull);
     }
 
@@ -354,20 +394,101 @@ internal partial class RemoteRenderer : WebRenderer
         }
     }
 
-    internal readonly struct UnacknowledgedRenderBatch
+    internal sealed class UnacknowledgedRenderBatch
     {
+        // The buffer is rented from a pool shared by all circuits, so it must not be read after it goes back to the pool.
+        // Only SendAsync and RetireAsync use it, and RetireAsync returns it only after every send of the batch has completed.
+        private readonly ArrayBuilder<byte> _data;
+        private readonly CancellationTokenSource _sendCancellationTokenSource = new();
+        private Task _sendTask = Task.CompletedTask;
+        // Set under the batch lock to prevent new sends. Sends that already started may still read the buffer.
+        private bool _isRetired;
+
         public UnacknowledgedRenderBatch(long batchId, ArrayBuilder<byte> data, TaskCompletionSource completionSource, ValueStopwatch valueStopwatch)
         {
             BatchId = batchId;
-            Data = data;
+            _data = data;
             CompletionSource = completionSource;
             ValueStopwatch = valueStopwatch;
         }
 
         public long BatchId { get; }
-        public ArrayBuilder<byte> Data { get; }
         public TaskCompletionSource CompletionSource { get; }
         public ValueStopwatch ValueStopwatch { get; }
+
+        public Task SendAsync(RemoteRenderer renderer)
+        {
+            // Check for retirement, start the send and track it under one lock,
+            // so retirement either prevents the send or waits for it.
+            lock (this)
+            {
+                if (_isRetired)
+                {
+                    return Task.CompletedTask;
+                }
+
+                var segment = new ArraySegment<byte>(_data.Buffer, 0, _data.Count);
+                var sendTask = renderer.WriteBatchBytesCoreAsync(
+                    this,
+                    segment,
+                    _sendCancellationTokenSource.Token);
+
+                // Reconnection can resend a batch while an earlier send is still pending.
+                // Each send returns its own task, but retirement must wait for all the sends that can read the buffer.
+                // WhenAll combines the previously tracked task with this send. It doesn't start another send.
+                _sendTask = _sendTask.IsCompletedSuccessfully ?
+                    sendTask :
+                    Task.WhenAll(_sendTask, sendTask);
+
+                return sendTask;
+            }
+        }
+
+        // Prevents new sends, cancels the pending ones and returns the buffer to the pool once every send has completed.
+        // Only the first call does anything. Callers don't observe the returned task, so exceptions are reported to the renderer.
+        public async Task RetireAsync(RemoteRenderer renderer)
+        {
+            // The lock is reentrant. Retiring from inside one of this batch's sends on the same thread
+            // would miss that send, because SendAsync tracks it only after the send method returns.
+            Debug.Assert(!Monitor.IsEntered(this), "A render batch must not be retired from inside one of its sends.");
+
+            Task sendTask;
+            lock (this)
+            {
+                if (_isRetired)
+                {
+                    return;
+                }
+
+                _isRetired = true;
+                sendTask = _sendTask;
+            }
+
+            try
+            {
+                // Cancel runs every registered callback before it throws, so the sends are canceled even if a callback fails.
+                _sendCancellationTokenSource.Cancel();
+            }
+            catch (Exception exception)
+            {
+                renderer.UnhandledException?.Invoke(renderer, exception);
+            }
+
+            try
+            {
+                // Cancellation doesn't interrupt a send that is already reading the buffer.
+                await sendTask;
+            }
+            catch (Exception exception)
+            {
+                renderer.UnhandledException?.Invoke(renderer, exception);
+            }
+            finally
+            {
+                _data.Dispose();
+                _sendCancellationTokenSource.Dispose();
+            }
+        }
     }
 
     private async Task CaptureAsyncExceptions(Task task)

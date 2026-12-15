@@ -642,7 +642,7 @@ public abstract class IdentitySpecificationTestBase<TUser, TRole, TKey> : UserMa
 
         var fetchedPasskeys = await manager.GetPasskeysAsync(user);
         Assert.Single(fetchedPasskeys);
-        AssertPasskeysEqual(passkey, fetchedPasskeys[0]);
+        AssertPasskeysEqual(passkey, fetchedPasskeys[0], skipUnsafeProperties: true);
     }
 
     /// <summary>
@@ -804,7 +804,7 @@ public abstract class IdentitySpecificationTestBase<TUser, TRole, TKey> : UserMa
         AssertPasskeysEqual(expected, stored);
     }
 
-    private static void AssertPasskeysEqual(UserPasskeyInfo expected, UserPasskeyInfo actual)
+    private static void AssertPasskeysEqual(UserPasskeyInfo expected, UserPasskeyInfo actual, bool skipUnsafeProperties = false)
     {
         Assert.NotNull(expected);
         Assert.NotNull(actual);
@@ -816,8 +816,13 @@ public abstract class IdentitySpecificationTestBase<TUser, TRole, TKey> : UserMa
         Assert.Equal(expected.PublicKey, actual.PublicKey);
         Assert.Equal(expected.CreatedAt, actual.CreatedAt);
         Assert.Equal(expected.IsBackupEligible, actual.IsBackupEligible);
-        Assert.Equal(expected.AttestationObject, actual.AttestationObject);
-        Assert.Equal(expected.ClientDataJson, actual.ClientDataJson);
+
+        if (!skipUnsafeProperties)
+        {
+            Assert.Equal(expected.AttestationObject, actual.AttestationObject);
+            Assert.Equal(expected.ClientDataJson, actual.ClientDataJson);
+        }
+
         Assert.Equal(expected.Transports, actual.Transports);
         Assert.Equal(expected.Aaguid, actual.Aaguid);
     }

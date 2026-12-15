@@ -4,6 +4,7 @@
 using System.Collections;
 using System.Collections.ObjectModel;
 using System.ComponentModel.DataAnnotations;
+using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -16,6 +17,79 @@ namespace Microsoft.AspNetCore.Mvc.IntegrationTests;
 // Note that CollectionModelBinder handles both ICollection{T} and IList{T}
 public class CollectionModelBinderIntegrationTest
 {
+    [Theory]
+    [InlineData("z", "y", "x")]
+    [InlineData("Z", "Y", "X")]
+    public async Task CollectionModelBinder_BindsNestedLists_FromForm_WithDuplicateExplicitIndices(
+        string duplicateOuterIndex,
+        string duplicateMiddleIndex,
+        string duplicateInnerIndex)
+    {
+        var metadataProvider = new TestModelMetadataProvider();
+        metadataProvider.ForType<int>().ValidationDetails(metadata =>
+        {
+            metadata.ValidatorMetadata.Add(new RangeAttribute(0, 10) { ErrorMessage = "Out of range." });
+        });
+
+        var parameter = new ParameterDescriptor
+        {
+            Name = "parameter",
+            ParameterType = typeof(List<List<List<int>>>),
+        };
+
+        var testContext = ModelBindingTestHelper.GetTestContext(request =>
+        {
+            var form = $"parameter.index=z&parameter.index={duplicateOuterIndex}&parameter.index=a" +
+                $"&parameter[z].index=y&parameter[z].index={duplicateMiddleIndex}&parameter[z].index=b" +
+                $"&parameter[z][y].index=x&parameter[z][y].index={duplicateInnerIndex}&parameter[z][y].index=c" +
+                "&parameter[a][0][0]=13&parameter[z][b][0]=12" +
+                "&parameter[z][y][c]=11&parameter[z][y][x]=10";
+            request.Body = new MemoryStream(Encoding.UTF8.GetBytes(form));
+            request.ContentType = "application/x-www-form-urlencoded";
+        }, metadataProvider: metadataProvider);
+        var parameterBinder = ModelBindingTestHelper.GetParameterBinder(testContext);
+        var modelState = testContext.ModelState;
+
+        var result = await parameterBinder.BindModelAsync(parameter, testContext);
+
+        Assert.True(result.IsModelSet);
+        var model = Assert.IsType<List<List<List<int>>>>(result.Model);
+        Assert.Collection(
+            model,
+            outer => Assert.Collection(
+                outer,
+                inner => Assert.Equal(new[] { 10, 11 }, inner),
+                inner => Assert.Equal(new[] { 12 }, inner)),
+            outer => Assert.Equal(new[] { 13 }, Assert.Single(outer)));
+
+        // Validation must replay the distinct indices in binding order, not the original duplicates.
+        Assert.Equal(4, modelState.Count);
+        Assert.Equal(3, modelState.ErrorCount);
+        Assert.False(modelState.IsValid);
+        foreach (var (key, value) in new[]
+        {
+            ("parameter[z][y][x]", "10"),
+            ("parameter[z][y][c]", "11"),
+            ("parameter[z][b][0]", "12"),
+            ("parameter[a][0][0]", "13"),
+        })
+        {
+            var entry = Assert.Single(modelState, kvp => kvp.Key == key).Value;
+            Assert.Equal(value, entry.AttemptedValue);
+            Assert.Equal(value, Assert.IsType<string>(entry.RawValue));
+            if (value == "10")
+            {
+                Assert.Equal(ModelValidationState.Valid, entry.ValidationState);
+                Assert.Empty(entry.Errors);
+            }
+            else
+            {
+                Assert.Equal(ModelValidationState.Invalid, entry.ValidationState);
+                Assert.Equal("Out of range.", Assert.Single(entry.Errors).ErrorMessage);
+            }
+        }
+    }
+
     [Fact]
     public async Task CollectionModelBinder_BindsListOfSimpleType_WithPrefix_Success()
     {

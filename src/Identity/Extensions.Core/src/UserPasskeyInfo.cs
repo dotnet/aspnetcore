@@ -100,16 +100,20 @@ public sealed class UserPasskeyInfo
     /// </summary>
     /// <remarks>
     /// See <see href="https://www.w3.org/TR/webauthn-3/#attestation-object"/>.
+    /// Note that the getter of this property will throw InvalidOperationException when this instance
+    /// is created via <see cref="IUserPasskeyStore{TUser}.GetPasskeysAsync(TUser, System.Threading.CancellationToken)"/>.
     /// </remarks>
-    public byte[] AttestationObject { get; }
+    public byte[] AttestationObject { get => field ?? throw new InvalidOperationException(); }
 
     /// <summary>
     /// Gets the collected client data JSON associated with this passkey.
     /// </summary>
     /// <remarks>
     /// See <see href="https://www.w3.org/TR/webauthn-3/#dictdef-collectedclientdata"/>.
+    /// Note that the getter of this property will throw InvalidOperationException when this instance
+    /// is created via <see cref="IUserPasskeyStore{TUser}.GetPasskeysAsync(TUser, System.Threading.CancellationToken)"/>.
     /// </remarks>
-    public byte[] ClientDataJson { get; }
+    public byte[] ClientDataJson { get => field ?? throw new InvalidOperationException(); }
 
     /// <summary>
     /// Gets or sets the AAGUID of the authenticator that created this passkey.
