@@ -24,6 +24,23 @@ public class CbcAuthenticatedEncryptorTests
 {
     [ConditionalFact]
     [ConditionalRunTestOnlyOnWindows]
+    public void Encrypt_Decrypt_RoundTripsEmptyPlaintext()
+    {
+        using var kdk = new Secret(new byte[512 / 8]);
+        using var encryptor = new CbcAuthenticatedEncryptor(kdk,
+            symmetricAlgorithmHandle: CachedAlgorithmHandles.AES_CBC,
+            symmetricAlgorithmKeySizeInBytes: 256 / 8,
+            hmacAlgorithmHandle: CachedAlgorithmHandles.HMAC_SHA256);
+        var plaintext = new ArraySegment<byte>(Array.Empty<byte>());
+        var aad = new ArraySegment<byte>(Encoding.UTF8.GetBytes("aad"));
+
+        var ciphertext = encryptor.Encrypt(plaintext, aad);
+
+        Assert.Empty(encryptor.Decrypt(new ArraySegment<byte>(ciphertext), aad));
+    }
+
+    [ConditionalFact]
+    [ConditionalRunTestOnlyOnWindows]
     public void Encrypt_Decrypt_RoundTrips()
     {
         // Arrange

@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   backport:
-    uses: dotnet/arcade/.github/workflows/backport-base.yml@ffc98fd0de10a312712802f9b6b43da9326781fc
+    uses: dotnet/arcade/.github/workflows/backport-base.yml@20f21119e5ddda67c3930311554a73f619732fc7
     with:
       pr_description_template: |
         Backport of #%source_pr_number% to %target_branch%
