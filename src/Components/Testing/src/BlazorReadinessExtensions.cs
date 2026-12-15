@@ -251,6 +251,7 @@ public static class BlazorReadinessExtensions
             const internal = blazor._internal;
             if (internal && typeof internal === 'object') {
               observeProperty(internal, 'isBlazorWeb', notify);
+              observeProperty(internal, 'isWebStartCompleted', notify);
 
               // Standalone WebAssembly attaches its root components to elements, and renders each in the next batch.
               observeCalls(internal, 'attachRootComponentToElement', (selector, componentId, rendererId) =>
@@ -434,6 +435,12 @@ public static class BlazorReadinessExtensions
 
             if (host === 'web' && blazor._internal?.isBlazorWeb !== true) {
               pending.push('Blazor hasn\'t started.');
+            }
+
+            // A Blazor Web App runs its JavaScript initializers' beforeWebStart callbacks after it starts. Older versions of
+            // the script don't report when they're done.
+            if (host === 'web' && blazor._internal?.isWebStartCompleted === false) {
+              pending.push('Blazor hasn\'t finished running the app\'s JavaScript initializers.');
             }
 
             for (const comment of getComments()) {

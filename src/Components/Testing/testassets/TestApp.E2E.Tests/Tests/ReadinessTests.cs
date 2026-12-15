@@ -91,6 +91,22 @@ public partial class ReadinessTests : BrowserTest
     }
 
     [TestMethod]
+    public async Task WaitForBlazorReadyAsync_WaitsForTheJavaScriptInitializers()
+    {
+        // The page has no interactive components, so only the app's JavaScript initializer, which the test holds, keeps it
+        // from being ready once Blazor has started.
+        await using var initializer = await ResourceLock.CreateAsync(_page, new Regex(@"\.lib\.module\.js$"));
+        await _page.GotoAsync($"{_server.Url}/static-info", new() { WaitUntil = WaitUntilState.Commit });
+        await initializer.WaitForRequestAsync();
+
+        var exception = await Assert.ThrowsExactlyAsync<TimeoutException>(() => _page.WaitForBlazorReadyAsync(NotReadyTimeout));
+        StringAssert.Contains(exception.Message, "Blazor hasn't finished running the app's JavaScript initializers.");
+
+        await initializer.ReleaseAsync();
+        await _page.WaitForBlazorReadyAsync();
+    }
+
+    [TestMethod]
     public async Task WaitForBlazorReadyAsync_WaitsForTheCircuitToReconnect()
     {
         await _page.GotoAsync($"{_server.Url}/server-counter");
