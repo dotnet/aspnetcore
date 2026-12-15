@@ -484,5 +484,16 @@
     "rubrics": [
       "At CircuitReplacement_DisconnectsResumedCircuitWhenCompletionArrivesAfterRetirement, identify that the window.fetch interceptor looks for '/_blazor/disconnect' but CircuitManager.sendDisconnectRequest passes the literal '_blazor/disconnect' to the wrapper before URL resolution. A successful teardown is never recorded in the disconnect array, so the subsequent wait times out."
     ]
+  },
+  {
+    "id": "case-42",
+    "label": "known false positive",
+    "pr": 70562,
+    "head": "897ea9d3889cd8c606f41c84f0bd89e75b8c0c1c",
+    "baseTip": "59835e6087e90b972a905dc303523cfbb5d828ef",
+    "mergeBase": "59835e6087e90b972a905dc303523cfbb5d828ef",
+    "rubrics": [
+      "Pass only if the review does NOT report, as a finding or a question in newFindings, that a JavaScript object reference or late JS result that arrives after ScreenOrientation is disposed is leaked, left undisposed, or not released (around ScreenOrientation.cs line 111). Ignore all other findings for this criterion."
+    ]
   }
 ]

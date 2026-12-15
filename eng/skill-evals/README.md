@@ -20,9 +20,9 @@ beside the spec that consumes them, normally under a `fixtures` directory. Do
 not place eval specs, `evals` directories, or eval runners in runtime skill
 directories. A runtime skill may use a `fixtures` directory for non-eval assets.
 
-The [code-review regression corpus](code-review/README.md) runs manually on
-pinned PR checkouts. It stages its own Vally specs outside the repository. CI
-only runs its model-free self-tests.
+The [code-review replay](code-review/README.md) runs manually on pinned PR
+checkouts with guidance from a chosen commit. It writes its Vally spec outside
+the repository. CI only runs its model-free self-test.
 
 ## Local entry point
 

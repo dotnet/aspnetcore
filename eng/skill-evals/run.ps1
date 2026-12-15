@@ -326,10 +326,10 @@ switch ($Action) {
         & (Join-Path $PSScriptRoot 'test_assert_results.ps1')
         & (Join-Path $PSScriptRoot 'test_stage_run.ps1')
         & (Join-Path $PSScriptRoot 'test_workflow.ps1')
-        if (Test-Path (Join-Path $PSScriptRoot 'code-review\test_results.mjs')) {
-            & node --test (Join-Path $PSScriptRoot 'code-review\test_results.mjs')
+        if (Test-Path (Join-Path $PSScriptRoot 'code-review\test_replay.mjs')) {
+            & node --test (Join-Path $PSScriptRoot 'code-review\test_replay.mjs')
             if ($LASTEXITCODE -ne 0) {
-                throw 'Code-review corpus self-test failed.'
+                throw 'Code-review replay self-test failed.'
             }
         }
         if (Test-Path (Join-Path $PSScriptRoot 'l3\test_l3.mjs')) {
