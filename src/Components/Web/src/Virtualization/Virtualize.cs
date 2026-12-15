@@ -1041,17 +1041,35 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
 
         try
         {
+            var requestedStartIndex = request.StartIndex;
+            var itemCapacity = _visibleItemCapacity > 0 ? _visibleItemCapacity : OverscanCount * 2 + 1;
             var result = await _itemsProvider(request);
+            var windowWasAdjusted = false;
 
-            // InitialItemIndex out-of-range or TotalItemCount shrank between fetches: re-clamp
-            if (!cancellationToken.IsCancellationRequested
-                && result.TotalItemCount > 0
-                && _itemsBefore >= result.TotalItemCount)
+            while (!cancellationToken.IsCancellationRequested && result.TotalItemCount > 0)
             {
-                _itemCount = result.TotalItemCount;
-                MoveWindowToContain(_itemsBefore);
-                request = new ItemsProviderRequest(_itemsBefore, _visibleItemCapacity, cancellationToken);
+                var startIndexIsOutOfRange = requestedStartIndex >= result.TotalItemCount;
+                var viewportItemCapacity = Math.Max(
+                    1,
+                    itemCapacity - (int)Math.Min(itemCapacity, (long)OverscanCount * 2));
+                var viewportWouldBeUnderfilled = result.TotalItemCount < _itemCount
+                    && requestedStartIndex > result.TotalItemCount - viewportItemCapacity;
+                if (!startIndexIsOutOfRange && !viewportWouldBeUnderfilled)
+                {
+                    break;
+                }
+
+                var adjustedStartIndex = Math.Max(0, result.TotalItemCount - itemCapacity);
+                if (adjustedStartIndex >= requestedStartIndex)
+                {
+                    break;
+                }
+
+                request = new ItemsProviderRequest(adjustedStartIndex, itemCapacity, cancellationToken);
                 result = await _itemsProvider(request);
+                cancellationToken.ThrowIfCancellationRequested();
+                requestedStartIndex = adjustedStartIndex;
+                windowWasAdjusted = true;
             }
 
             // Only apply the result if the task was not canceled.
@@ -1059,6 +1077,16 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
             {
                 return;
             }
+
+            if (windowWasAdjusted && _visibleItemCapacity <= 0)
+            {
+                _visibleItemCapacity = itemCapacity;
+            }
+            if (requestedStartIndex != _itemsBefore)
+            {
+                _skipNextDistributionRefresh = false;
+            }
+            _itemsBefore = requestedStartIndex;
 
             var previousItemCount = _itemCount;
             var countDelta = result.TotalItemCount - previousItemCount;

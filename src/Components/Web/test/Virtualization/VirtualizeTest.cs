@@ -851,6 +851,104 @@ public class VirtualizeTest
     }
 
     [Fact]
+    public async Task Virtualize_ShrinkReclamping_UsesLatestProviderCount()
+    {
+        var totalCount = 200;
+        var shrink = false;
+        var shrinkRequestCount = 0;
+        var requestStartIndices = new List<int>();
+
+        ValueTask<ItemsProviderResult<int>> provider(ItemsProviderRequest request)
+        {
+            requestStartIndices.Add(request.StartIndex);
+            if (!shrink)
+            {
+                return CreateResult(request, totalCount);
+            }
+
+            if (shrinkRequestCount++ == 0)
+            {
+                totalCount = 150;
+                return CreateResult(request, totalCount);
+            }
+
+            totalCount = 100;
+            return CreateResult(request, totalCount);
+        }
+
+        var (virtualize, renderer) = await CreateRenderedVirtualize(50f, totalCount, provider);
+        var callbacks = (IVirtualizeJsCallbacks)virtualize;
+        await renderer.Dispatcher.InvokeAsync(() =>
+        {
+            callbacks.OnAfterSpacerVisible(0f, 0f, 500f, SpacerVisibilityReason.ViewportFill);
+            callbacks.OnBeforeSpacerVisible((170 + 15) * 50f, 40 * 50f, 500f, SpacerVisibilityReason.UserScroll);
+            Assert.Equal(160, virtualize._itemsBefore);
+            shrink = true;
+            requestStartIndices.Clear();
+            return virtualize.RefreshDataAsync();
+        });
+
+        Assert.Equal(new[] { 160, 110, 60 }, requestStartIndices);
+        Assert.Equal(60, virtualize._itemsBefore);
+
+        static ValueTask<ItemsProviderResult<int>> CreateResult(ItemsProviderRequest request, int count)
+            => ValueTask.FromResult(new ItemsProviderResult<int>(
+                Enumerable.Range(request.StartIndex, Math.Min(request.Count, Math.Max(0, count - request.StartIndex))),
+                count));
+    }
+
+    [Fact]
+    public async Task Virtualize_CanceledShrinkReclamping_DoesNotOverwriteNewerWindow()
+    {
+        var totalCount = 200;
+        var shrink = false;
+        var correctiveRequestStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseCorrectiveRequest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async ValueTask<ItemsProviderResult<int>> provider(ItemsProviderRequest request)
+        {
+            if (shrink && request.StartIndex == 40)
+            {
+                correctiveRequestStarted.SetResult();
+                await releaseCorrectiveRequest.Task;
+            }
+
+            return new ItemsProviderResult<int>(
+                Enumerable.Range(request.StartIndex, Math.Min(request.Count, Math.Max(0, totalCount - request.StartIndex))),
+                totalCount);
+        }
+
+        var (virtualize, renderer) = await CreateRenderedVirtualize(50f, totalCount, provider);
+        var callbacks = (IVirtualizeJsCallbacks)virtualize;
+        Task canceledRefresh = null;
+        await renderer.Dispatcher.InvokeAsync(() =>
+        {
+            callbacks.OnAfterSpacerVisible(0f, 0f, 500f, SpacerVisibilityReason.ViewportFill);
+            callbacks.OnBeforeSpacerVisible((100 + 15) * 50f, 40 * 50f, 500f, SpacerVisibilityReason.UserScroll);
+            Assert.Equal(100, virtualize._itemsBefore);
+            totalCount = 80;
+            shrink = true;
+            canceledRefresh = virtualize.RefreshDataAsync();
+        });
+
+        await correctiveRequestStarted.Task;
+
+        Task newerRefresh = null;
+        await renderer.Dispatcher.InvokeAsync(() =>
+        {
+            virtualize._itemsBefore = 20;
+            shrink = false;
+            newerRefresh = virtualize.RefreshDataAsync();
+        });
+        await newerRefresh;
+
+        releaseCorrectiveRequest.SetResult();
+        await canceledRefresh;
+
+        Assert.Equal(20, virtualize._itemsBefore);
+    }
+
+    [Fact]
     public async Task MaxItemCount_ClampsVisibleItemCapacity()
     {
         var requests = new List<ItemsProviderRequest>();

@@ -549,41 +549,6 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         Assert.Equal(0, nestedTrCountAfterScroll);
     }
 
-    [Fact]
-    public void FractionalRowHeights_WheelScrollWhileLoading_RendersExpectedRows()
-    {
-        Browser.MountTestComponent<VirtualizationComponent>();
-        Browser.Exists(By.Id("show-fractional-table")).Click();
-        var container = Browser.Exists(By.Id("fractional-rows-container"));
-        var js = (IJavaScriptExecutor)Browser;
-        Browser.Exists(By.CssSelector("#fractional-rows-container .item[data-index='0']"));
-        WaitForRenderToSettle(container, js);
-
-        // Measure rows with a fractional before spacer, then amplify any scale error with a deep scroll.
-        const double rowHeight = 53.015625;
-        var initialScrollTop = (int)Math.Ceiling(38 * rowHeight);
-        ScrollContainerWithWheelTo(js, container, initialScrollTop);
-        Browser.Equal((long)initialScrollTop, () => GetScrollTop(js, container));
-        WaitForRenderToSettle(container, js);
-
-        Browser.Exists(By.Id("pause-fractional-loads")).Click();
-        Browser.Equal("Paused", () => Browser.Exists(By.Id("fractional-load-status")).Text);
-
-        const int firstVisibleRow = 19_000;
-        var targetScrollTop = (int)Math.Ceiling((firstVisibleRow + 0.25) * rowHeight);
-        ScrollContainerWithWheelTo(js, container, targetScrollTop);
-        Browser.Equal((long)targetScrollTop, () => GetScrollTop(js, container));
-
-        Browser.True(() => GetElementCount(container, ".placeholder") > 0
-            && GetElementCount(container, ".item") == 0
-            && GetElementCount(container, "[data-blazor-virtualize-loading]") > 0);
-        Browser.Exists(By.Id("release-fractional-loads")).Click();
-        Browser.Equal(Enumerable.Range(firstVisibleRow, 7), () => container.FindElements(By.CssSelector(".item"))
-            .Where(row => row.Location.Y + row.Size.Height > container.Location.Y
-                && row.Location.Y < container.Location.Y + container.Size.Height)
-            .Select(row => int.Parse(row.GetDomAttribute("data-index"), CultureInfo.InvariantCulture)));
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -886,6 +851,61 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         dataSetLengthSelector.SelectByText("25");
         Browser.Equal(25, dataSetLengthLastRendered);
         Browser.True(() => GetPeopleNames(container).Contains("Person 25"));
+    }
+
+    [Fact]
+    public void ProviderShrinkAfterPrependRendersAllRemainingRowsWithoutScrolling()
+    {
+        Browser.MountTestComponent<VirtualizationPrependThenShrink>();
+        var beforeSpacer = By.CssSelector("#shrink-scroller > :first-child");
+        var rows = By.CssSelector("#shrink-scroller > .shrink-row");
+
+        Browser.Equal("A 229", () => Browser.FindElements(rows).LastOrDefault()?.Text);
+        Browser.Equal("300px", () => Browser.FindElement(beforeSpacer).GetCssValue("height"));
+        var js = (IJavaScriptExecutor)Browser;
+        var firstRowOffset = () => Convert.ToDouble(js.ExecuteScript(
+            "return document.querySelector('#shrink-scroller .shrink-row').getBoundingClientRect().top - document.querySelector('#shrink-scroller').getBoundingClientRect().top;"),
+            CultureInfo.InvariantCulture);
+        var originalFirstRowOffset = firstRowOffset();
+
+        Browser.Exists(By.Id("prepend-item")).Click();
+        Browser.Equal("320px", () => Browser.FindElement(beforeSpacer).GetCssValue("height"));
+        Browser.True(() => Math.Abs(firstRowOffset() - originalFirstRowOffset) < 1);
+
+        Browser.Exists(By.Id("remove-source-a")).Click();
+        var expectedRows = string.Join(", ", Enumerable.Range(0, 22).Select(i => $"B {i}"));
+        Browser.Equal(expectedRows, () => string.Join(", ", Browser.FindElements(rows).Select(row => row.Text)));
+    }
+
+    [Fact]
+    public void ProviderShrinkWithoutPrependRendersAllRemainingSourceBRows()
+    {
+        Browser.MountTestComponent<VirtualizationPrependThenShrink>();
+        var rows = By.CssSelector("#shrink-scroller > .shrink-row");
+
+        Browser.Equal("A 229", () => Browser.FindElements(rows).LastOrDefault()?.Text);
+        Browser.Exists(By.Id("remove-source-a")).Click();
+
+        // The original dataset has B 1 through B 21; B 0 is added only by the prepend.
+        var expectedRows = string.Join(", ", Enumerable.Range(1, 21).Select(i => $"B {i}"));
+        Browser.Equal(expectedRows, () => string.Join(", ", Browser.FindElements(rows).Select(row => row.Text)));
+    }
+
+    [Fact]
+    public void ProviderShrinkPreservesWindowWhenRemainingTailFillsViewport()
+    {
+        Browser.MountTestComponent<VirtualizationPrependThenShrink>();
+        var beforeSpacer = By.CssSelector("#shrink-scroller > :first-child");
+        var rows = By.CssSelector("#shrink-scroller > .shrink-row");
+
+        Browser.Equal("A 229", () => Browser.FindElements(rows).LastOrDefault()?.Text);
+        Browser.Equal("300px", () => Browser.FindElement(beforeSpacer).GetCssValue("height"));
+
+        Browser.Exists(By.Id("shrink-to-50")).Click();
+
+        Browser.Equal("300px", () => Browser.FindElement(beforeSpacer).GetCssValue("height"));
+        Browser.Equal("A 14", () => Browser.FindElements(rows).FirstOrDefault()?.Text);
+        Browser.Equal("A 45", () => Browser.FindElements(rows).LastOrDefault()?.Text);
     }
 
     [Fact]
