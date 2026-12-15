@@ -6,8 +6,9 @@ using Microsoft.AspNetCore.Shared;
 namespace Microsoft.AspNetCore.Builder;
 
 /// <summary>
-/// Provides infrastructure for debugging Blazor WebAssembly applications.
+/// Legacy extension methods for Blazor WebAssembly debugging middleware.
 /// </summary>
+[Obsolete(Obsoletions.UseWebAssemblyDebuggingMessage, DiagnosticId = Obsoletions.UseWebAssemblyDebuggingDiagId, UrlFormat = Obsoletions.AspNetCoreDeprecate011Url)]
 public static class WebAssemblyNetDebugProxyAppBuilderExtensions
 {
     /// <summary>
