@@ -252,10 +252,44 @@ public sealed class StateHasChangedAnalyzer : DiagnosticAnalyzer
                 span = TextSpan.FromBounds(disposalPoint, disposalPoint);
                 return true;
 
+            case WhileStatementSyntax or DoStatementSyntax or ForStatementSyntax or CommonForEachStatementSyntax
+                when ContainsRepeatedSuspension(node):
+                // A loop that suspends on each iteration runs its calls between awaits from the second iteration on.
+                span = node.Span;
+                return true;
+
             default:
                 span = default;
                 return false;
         }
+    }
+
+    // Only parts evaluated on every iteration count; a for initializer or foreach collection runs once.
+    private static bool ContainsRepeatedSuspension(SyntaxNode loop)
+    {
+        var repeatedParts = loop switch
+        {
+            WhileStatementSyntax whileStatement => new SyntaxNode?[] { whileStatement.Condition, whileStatement.Statement },
+            DoStatementSyntax doStatement => new SyntaxNode?[] { doStatement.Statement, doStatement.Condition },
+            ForStatementSyntax forStatement => new SyntaxNode?[] { forStatement.Condition, forStatement.Statement }.Concat(forStatement.Incrementors).ToArray(),
+            CommonForEachStatementSyntax forEachStatement => new SyntaxNode?[] { forEachStatement.Statement },
+            _ => [],
+        };
+
+        foreach (var part in repeatedParts)
+        {
+            if (part is null)
+            {
+                continue;
+            }
+
+            if (part.DescendantNodesAndSelf(static node => !IsNestedFunctionLike(node)).Any(static node => TryGetSuspensionSpan(node, out _)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsAwaitKeyword(SyntaxToken token)
