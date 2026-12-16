@@ -138,7 +138,7 @@ internal abstract class MessageBody
             if (_context.MinRequestBodyDataRate != null)
             {
                 _timingEnabled = true;
-                _context.TimeoutControl.StartRequestBody(_context.MinRequestBodyDataRate);
+                _context.TimeoutControl.StartRequestBody(_context, _context.MinRequestBodyDataRate);
             }
         }
 
@@ -167,10 +167,10 @@ internal abstract class MessageBody
             {
                 if (_backpressure)
                 {
-                    _context.TimeoutControl.StopTimingRead();
+                    _context.TimeoutControl.StopTimingRead(_context);
                 }
 
-                _context.TimeoutControl.StopRequestBody();
+                _context.TimeoutControl.StopRequestBody(_context);
             }
         }
     }
@@ -217,7 +217,7 @@ internal abstract class MessageBody
             if (_timingEnabled)
             {
                 _backpressure = true;
-                _context.TimeoutControl.StartTimingRead();
+                _context.TimeoutControl.StartTimingRead(_context);
             }
         }
 
@@ -231,7 +231,7 @@ internal abstract class MessageBody
         if (_timingEnabled)
         {
             _backpressure = true;
-            _context.TimeoutControl.StartTimingRead();
+            _context.TimeoutControl.StartTimingRead(_context);
         }
 
         return await readAwaitable;
@@ -243,7 +243,7 @@ internal abstract class MessageBody
 
         if (numFirstSeenBytes > 0)
         {
-            _context.TimeoutControl.BytesRead(numFirstSeenBytes);
+            _context.TimeoutControl.BytesRead(_context, numFirstSeenBytes);
         }
     }
 
@@ -254,7 +254,7 @@ internal abstract class MessageBody
         if (_backpressure)
         {
             _backpressure = false;
-            _context.TimeoutControl.StopTimingRead();
+            _context.TimeoutControl.StopTimingRead(_context);
         }
     }
 
