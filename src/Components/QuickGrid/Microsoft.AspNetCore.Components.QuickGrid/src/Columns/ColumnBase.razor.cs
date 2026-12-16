@@ -1,7 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using Microsoft.AspNetCore.Components.Forms;
+using System.Globalization;
 using Microsoft.AspNetCore.Components.QuickGrid.Infrastructure;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Web.Virtualization;
@@ -69,6 +69,7 @@ public abstract partial class ColumnBase<TGridItem>
     /// Classes supplied here are combined with <see cref="ColumnOptionsButtonClass"/> and the default button class.
     /// Supplying a <c>class</c> attribute replaces the built-in active indicator class, even when
     /// <see cref="ColumnOptionsActive"/> is <see langword="true"/>. Supply an empty class to omit the indicator.
+    /// The <c>class</c> attribute name is matched case-insensitively.
     /// Other attributes, including a custom accessible label, do not affect the indicator class.
     /// This parameter has no effect when <see cref="HeaderTemplate"/> is used.
     /// </summary>
@@ -160,12 +161,25 @@ public abstract partial class ColumnBase<TGridItem>
                 result += " " + ColumnOptionsButtonClass.Trim();
             }
 
-            if (ColumnOptionsActive && (ColumnOptionsButtonAttributes is null || !ColumnOptionsButtonAttributes.ContainsKey("class")))
+            if (ColumnOptionsButtonAttributes is not null)
+            {
+                foreach (var attribute in ColumnOptionsButtonAttributes)
+                {
+                    if (string.Equals(attribute.Key, "class", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var classAttributeValue = Convert.ToString(attribute.Value, CultureInfo.InvariantCulture);
+
+                        return string.IsNullOrEmpty(classAttributeValue) ? result : $"{classAttributeValue} {result}";
+                    }
+                }
+            }
+
+            if (ColumnOptionsActive)
             {
                 result += " col-options-active";
             }
 
-            return AttributeUtilities.CombineClassNames(ColumnOptionsButtonAttributes, result);
+            return result;
         }
     }
 }

@@ -13,7 +13,9 @@ public class ColumnBaseTest
     [InlineData(null, true, null, "col-options-button col-options-active")]
     [InlineData("custom-class", true, "attribute-class", "attribute-class col-options-button custom-class")]
     [InlineData("custom-class", true, "", "col-options-button custom-class")]
-    public void ColumnOptionsButtonCssClass_PreservesExistingClasses(string? customClass, bool active, string? attributeClass, string expectedClass)
+    [InlineData("custom-class", true, "attribute-class", "attribute-class col-options-button custom-class", "Class")]
+    [InlineData("custom-class", true, "", "col-options-button custom-class", "CLASS")]
+    public void ColumnOptionsButtonCssClass_PreservesExistingClasses(string? customClass, bool active, string? attributeClass, string expectedClass, string attributeName = "class")
     {
         var column = new TemplateColumn<object>
         {
@@ -21,7 +23,7 @@ public class ColumnBaseTest
             ColumnOptionsActive = active,
             ColumnOptionsButtonAttributes = attributeClass is null
                 ? null
-                : new Dictionary<string, object> { ["class"] = attributeClass }
+                : new Dictionary<string, object> { [attributeName] = attributeClass }
         };
 
         Assert.Equal(expectedClass, column.ColumnOptionsButtonCssClass);
