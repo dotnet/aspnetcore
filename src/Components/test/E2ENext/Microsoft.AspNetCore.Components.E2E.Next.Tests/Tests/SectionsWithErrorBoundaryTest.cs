@@ -58,6 +58,8 @@ public partial class SectionsWithErrorBoundaryTest : ScenarioTest
         await Expect(Page.Locator(".blazor-error-boundary")).ToHaveCountAsync(1);
     }
 
+    // The error button belongs to the second section content until Blazor has rendered the disposal, so the test waits for
+    // it before clicking the button.
     [TestMethod]
     public async Task SecondSectionContentDisposed_ErrorBoundaryForSectionOutletIsDeterminedByFirstSectionContent()
     {
@@ -65,7 +67,7 @@ public partial class SectionsWithErrorBoundaryTest : ScenarioTest
         await Page.Locator("#render-second-section-content").ClickAsync();
         await Page.Locator("#render-section-outlet").ClickAsync();
 
-        await Page.Locator("#dispose-second-section-content").ClickAsync();
+        await Page.RunAndWaitForBlazorEventsAsync(() => Page.Locator("#dispose-second-section-content").ClickAsync());
         await Page.Locator("#error-button").ClickAsync();
 
         await Expect(Page.Locator(".blazor-error-boundary")).ToHaveCountAsync(1);
@@ -84,6 +86,7 @@ public partial class SectionsWithErrorBoundaryTest : ScenarioTest
         await Expect(Page.Locator("#error-content")).ToHaveTextAsync("Sorry!");
     }
 
+    // The error button belongs to the first section content until Blazor has rendered the outlet's new ID.
     [TestMethod]
     public async Task SectionOutletIdChanged_ErrorBoundaryForSectionOutletIsDeterminedByMatchingSectionContent()
     {
@@ -92,7 +95,7 @@ public partial class SectionsWithErrorBoundaryTest : ScenarioTest
         await Page.Locator("#change-second-section-content-id").ClickAsync();
         await Page.Locator("#render-second-section-content").ClickAsync();
 
-        await Page.Locator("#change-section-outlet-id").ClickAsync();
+        await Page.RunAndWaitForBlazorEventsAsync(() => Page.Locator("#change-section-outlet-id").ClickAsync());
         await Page.Locator("#error-button").ClickAsync();
 
         await Expect(Page.Locator("#error-content")).ToHaveTextAsync("Sorry!");
