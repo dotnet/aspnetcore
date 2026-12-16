@@ -135,6 +135,35 @@ namespace Microsoft.AspNetCore.WebUtilities
             Assert.Equal("Multipart headers count limit 1 exceeded.", exception.Message);
         }
 
+        [Theory]
+        [InlineData("Custom-header", "custom-HEADER")]
+        [InlineData("Custom-header", "Custom-header")]
+        public async Task MutipartReader_RepeatedHeaderCountExceeded_Throws(string first, string second)
+        {
+            var stream = MakeStream($"--{Boundary}\r\n{first}: one\r\n{second}: two\r\n\r\nbody\r\n--{Boundary}--\r\n");
+            var reader = new MultipartReader(Boundary, stream)
+            {
+                HeadersCountLimit = 1,
+            };
+
+            var exception = await Assert.ThrowsAsync<InvalidDataException>(() => reader.ReadNextSectionAsync());
+            Assert.Equal("Multipart headers count limit 1 exceeded.", exception.Message);
+        }
+
+        [Fact]
+        public async Task MutipartReader_RepeatedHeaderAtCountLimit_Success()
+        {
+            var stream = MakeStream($"--{Boundary}\r\nCustom-header: one\r\ncustom-HEADER: two\r\n\r\nbody\r\n--{Boundary}--\r\n");
+            var reader = new MultipartReader(Boundary, stream)
+            {
+                HeadersCountLimit = 2,
+            };
+
+            var section = await reader.ReadNextSectionAsync();
+            Assert.NotNull(section);
+            Assert.Equal(new[] { "one", "two" }, section.Headers["Custom-header"].ToArray());
+        }
+
         [Fact]
         public async Task MutipartReader_HeadersLengthExceeded_Throws()
         {

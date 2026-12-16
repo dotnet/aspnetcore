@@ -113,8 +113,8 @@ namespace Microsoft.AspNetCore.Mvc
         }
 
         /// <summary>
-        /// A limit for the number of headers to allow in each multipart section. Headers with the same name will
-        /// be combined. Form sections that exceed this limit will throw an <see cref="InvalidDataException"/>
+        /// A limit for the number of header lines to allow in each multipart section. Headers with the same name
+        /// count separately. Form sections that exceed this limit will throw an <see cref="InvalidDataException"/>
         /// when parsed.
         /// </summary>
         public int MultipartHeadersCountLimit
