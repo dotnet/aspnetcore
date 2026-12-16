@@ -324,10 +324,6 @@
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>42cc78f4856ffa5e03294ff8dd1702f6dbf4e3e8</Sha>
     </Dependency>
-    <Dependency Name="Microsoft.NETCore.BrowserDebugHost.Transport" Version="12.0.0-alpha.1.26610.110">
-      <Uri>https://github.com/dotnet/dotnet</Uri>
-      <Sha>42cc78f4856ffa5e03294ff8dd1702f6dbf4e3e8</Sha>
-    </Dependency>
     <Dependency Name="Microsoft.Web.Xdt" Version="12.0.0-alpha.1.26610.110">
       <Uri>https://github.com/dotnet/dotnet</Uri>
       <Sha>42cc78f4856ffa5e03294ff8dd1702f6dbf4e3e8</Sha>
