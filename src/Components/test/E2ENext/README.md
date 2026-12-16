@@ -229,7 +229,7 @@ The apps are then published into `e2e-apps` in the test output directory, and th
 
 CI builds the tests in Release and runs them on Helix, on Windows like the other Playwright tests. Each configuration of the [test matrix](#test-matrix) runs as its own Helix work item, named after the configuration, such as `Microsoft.AspNetCore.Components.E2E.Next.Tests--net12.0--WebAssembly-PerPage-Prerender`, with the configuration's environment variables and test filter (`eng/E2EMatrix.targets`).
 
-The `aspnetcore-components-e2e` pipeline also runs the tests on Linux, next to the Selenium tests (`.azure/pipelines/components-e2e-tests.yml`). The build splits the matrix into shards, one job each, and `eng/run-matrix-shard.sh` runs the configurations of the job's shard, one test run per configuration. A new configuration only needs its `[assembly: E2EConfiguration]`.
+The `aspnetcore-components-e2e` pipeline also runs the tests on Linux (`.azure/pipelines/components-e2e-tests.yml`). The build splits the matrix into shards, one job each, and `eng/run-matrix-shard.sh` runs the configurations of the job's shard, one test run per configuration. A new configuration only needs its `[assembly: E2EConfiguration]`.
 
 In CI, the traces of failed tests have screenshots, the test's actions, and the browser console, but not DOM snapshots and the network (`PLAYWRIGHT_TRACE_SNAPSHOTS=off`). With snapshots, the trace records the body of every response, which adds about 10–25% to each WebAssembly test. To get a full trace, run the test locally.
 
