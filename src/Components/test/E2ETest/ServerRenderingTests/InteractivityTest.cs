@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Net.Http;
+using System.Reflection;
 using System.Text.Json;
 using System.Xml.Linq;
 using Components.TestServer.RazorComponents;
@@ -563,7 +564,13 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
 
             var originalProject = Path.Combine(projectDirectory, "BlazorWebAppPerPage.csproj");
             var project = XDocument.Load(originalProject);
-            project.Root!.Element("PropertyGroup")!.Add(new XElement("RootNamespace", "BlazorWebAppPerPage"));
+            project.Root!.Element("PropertyGroup")!.Add(
+                new XElement("RootNamespace", "BlazorWebAppPerPage"),
+                new XElement("Optimize", "false"),
+                new XElement("EnableHotReloadInRuntimeConfigDevFile", "true"));
+            project.Descendants("ProjectReference")
+                .Where(reference => reference.Attribute("Include")!.Value.EndsWith("BlazorWebAppPerPage.Client.csproj", StringComparison.Ordinal))
+                .Remove();
             var projectPath = Path.Combine(projectDirectory, $"{projectName}.csproj");
             project.Save(projectPath);
             File.Delete(originalProject);
@@ -580,6 +587,21 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
                 app.MapStaticAssets();
                 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
                 app.Run();
+                """);
+            await File.WriteAllTextAsync(Path.Combine(projectDirectory, "Components", "_Imports.razor"), """
+                @using Microsoft.AspNetCore.Components
+                @using Microsoft.AspNetCore.Components.Routing
+                @using Microsoft.AspNetCore.Components.Web
+                @using static Microsoft.AspNetCore.Components.Web.RenderMode
+                @using BlazorWebAppPerPage.Components
+                @using BlazorWebAppPerPage.Components.Layout
+                """);
+            await File.WriteAllTextAsync(Path.Combine(projectDirectory, "Components", "Routes.razor"), """
+                <Router AppAssembly="typeof(Program).Assembly">
+                    <Found Context="routeData">
+                        <RouteView RouteData="routeData" />
+                    </Found>
+                </Router>
                 """);
             await File.WriteAllTextAsync(Path.Combine(projectDirectory, "Components", "App.razor"), """
                 <!DOCTYPE html>
@@ -618,13 +640,14 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
                 """);
 
             var dotnet = Path.Combine(repoRoot, ".dotnet", OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
+            var configuration = typeof(InteractivityTest).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration;
             using (var build = ProcessEx.Run(Output, repoRoot, dotnet,
-                $"build \"{projectPath}\" --disable-build-servers --property:BuildProjectReferences=false --property:UseIisNativeAssets=false --property:UseSharedCompilation=false"))
+                $"build \"{projectPath}\" --configuration \"{configuration}\" --disable-build-servers --property:BuildProjectReferences=false --property:UseIisNativeAssets=false --property:UseSharedCompilation=false"))
             {
                 build.WaitForExit(assertSuccess: true);
             }
             using var watcher = ProcessEx.Run(Output, repoRoot, dotnet,
-                $"watch --project \"{projectPath}\" --non-interactive --verbose run --no-launch-profile --no-build --no-restore --property:BuildProjectReferences=false --property:UseIisNativeAssets=false",
+                $"watch --project \"{projectPath}\" --non-interactive --verbose run --configuration \"{configuration}\" --no-launch-profile --no-build --no-restore --property:BuildProjectReferences=false --property:UseIisNativeAssets=false",
                 new Dictionary<string, string>
                 {
                     ["ASPNETCORE_ENVIRONMENT"] = "Development",
