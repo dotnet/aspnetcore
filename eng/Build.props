@@ -135,25 +135,42 @@
 
       <!-- BuildNode -->
       <ItemGroup>
-        <NodeJsProjects
-          Include="$(RepoRoot)eng\Npm.Workspace.nodeproj;
-                   $(RepoRoot)eng\Npm.Workspace.FunctionalTests.nodeproj;"
+        <!--
+          Npm.Workspace.nodeproj builds in the native step so that it runs concurrently with the native projects (they
+          don't depend on each other). The functional tests workspace builds in its own, later step so that the two npm
+          workspaces never build at the same time.
+          Npm.Workspace.nodeproj restores (npm ci) in parallel with the NuGet restore of the other projects. The functional
+          tests workspace has no restore of its own.
+        -->
+        <NodeJsProjects Include="$(RepoRoot)eng\Npm.Workspace.nodeproj"
                         AdditionalProperties="BuildInParallel=false"
-                        BuildInParallel="false"
+                        BuildStep="native"
+                        Exclude="@(ProjectToExclude)" />
+        <NodeJsProjects Include="$(RepoRoot)eng\Npm.Workspace.FunctionalTests.nodeproj"
+                        AdditionalProperties="BuildInParallel=false"
                         RestoreInParallel="false"
+                        BuildStep="node-tests"
                         Exclude="@(ProjectToExclude)" />
 
         <ExplicitRequiresDelay Include="$(RepoRoot)eng\Npm.Workspace.FunctionalTests.nodeproj" />
 
-        <ProjectToBuild Condition=" '$(BuildNodeJS)' == 'true'" Include="@(NodeJsProjects)" Exclude="@(ProjectToExclude)" BuildStep="node" />
+        <ProjectToBuild Condition=" '$(BuildNodeJS)' == 'true'" Include="@(NodeJsProjects)" Exclude="@(ProjectToExclude)" />
         <ProjectToExclude Condition=" '$(BuildNodeJS)' != 'true'" Include="@(NodeJsProjects)" />
       </ItemGroup>
 
       <!-- BuildJava -->
       <ItemGroup>
+        <!--
+          The Java projects keep the default BuildInParallel=true so that they build concurrently with the managed
+          projects instead of in a separate serial batch before them. Their gradle invocations still run one at a
+          time because Java.Common.targets builds (and packs) project references before invoking gradle.
+          With NoBuild, Pack and Test don't consistently go through that reference chain, so keep the original
+          serial batch.
+        -->
         <JavaProjects Include="$(RepoRoot)src\SignalR\**\*.javaproj"
-                      Exclude="@(ProjectToExclude)"
-                      BuildInParallel="false" />
+                      Exclude="@(ProjectToExclude)">
+          <BuildInParallel Condition="'$(NoBuild)' == 'true'">false</BuildInParallel>
+        </JavaProjects>
 
         <ProjectToBuild Condition=" '$(BuildJava)' == 'true'" Include="@(JavaProjects)" Exclude="@(ProjectToExclude)" BuildStep="managed" />
         <ProjectToExclude Condition=" '$(BuildJava)' != 'true'" Include="@(JavaProjects)" />
