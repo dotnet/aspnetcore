@@ -38,6 +38,7 @@ public class NewtonsoftJsonHubProtocol : IHubProtocol
 
     private const string ProtocolName = "json";
     private const int ProtocolVersion = 2;
+    private const int DefaultMaxDepth = 64;
 
     /// <summary>
     /// Gets the serializer used to serialize invocation arguments and return values.
@@ -147,6 +148,7 @@ public class NewtonsoftJsonHubProtocol : IHubProtocol
             using (var reader = JsonUtils.CreateJsonTextReader(textReader))
             {
                 reader.DateParseHandling = DateParseHandling.None;
+                reader.MaxDepth = DefaultMaxDepth;
 
                 JsonUtils.CheckRead(reader);
 
@@ -249,7 +251,7 @@ public class NewtonsoftJsonHubProtocol : IHubProtocol
                                             {
                                                 try
                                                 {
-                                                    result = PayloadSerializer.Deserialize(reader, returnType);
+                                                    result = DeserializeObject(reader, returnType);
                                                 }
                                                 catch (Exception ex)
                                                 {
@@ -281,7 +283,7 @@ public class NewtonsoftJsonHubProtocol : IHubProtocol
                                     try
                                     {
                                         var itemType = binder.GetStreamItemType(id);
-                                        item = PayloadSerializer.Deserialize(reader, itemType);
+                                        item = DeserializeObject(reader, itemType);
                                     }
                                     catch (Exception ex)
                                     {
@@ -867,7 +869,7 @@ public class NewtonsoftJsonHubProtocol : IHubProtocol
             {
                 if (paramIndex < paramCount)
                 {
-                    arguments[paramIndex] = PayloadSerializer.Deserialize(reader, paramTypes[paramIndex]);
+                    arguments[paramIndex] = DeserializeObject(reader, paramTypes[paramIndex]);
                 }
                 else
                 {
@@ -976,8 +978,28 @@ public class NewtonsoftJsonHubProtocol : IHubProtocol
             MemoryBufferWriter.Return(strm);
         }
     }
+
+    private object? DeserializeObject(JsonTextReader reader, Type type)
+    {
+        var previousMaxDepth = reader.MaxDepth;
+        try
+        {
+            return PayloadSerializer.Deserialize(reader, type);
+        }
+        finally
+        {
+            // Newtonsoft.Json's JsonSerializer.ResetReader resets reader.MaxDepth to null when
+            // PayloadSerializer.MaxDepth equals reader.MaxDepth (and skips ResetReader on exception).
+            reader.MaxDepth = previousMaxDepth;
+        }
+    }
+
     internal static JsonSerializerSettings CreateDefaultSerializerSettings()
     {
-        return new JsonSerializerSettings { ContractResolver = new CamelCasePropertyNamesContractResolver() };
+        return new JsonSerializerSettings
+        {
+            ContractResolver = new CamelCasePropertyNamesContractResolver(),
+            MaxDepth = DefaultMaxDepth,
+        };
     }
 }
