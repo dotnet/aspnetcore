@@ -199,4 +199,67 @@ public class NewtonsoftJsonHubProtocolTests : JsonHubProtocolTestsBase
         Assert.Equal("Error reading JSON.", ex.Message);
         Assert.IsType<JsonReaderException>(ex.InnerException);
     }
+
+    [Theory]
+    [InlineData(80)]
+    [InlineData(null)]
+    public void ArgumentRecoveryUsesMorePermissivePayloadMaxDepth(int? maxDepth)
+    {
+        var protocol = new NewtonsoftJsonHubProtocol(Options.Create(new NewtonsoftJsonHubProtocolOptions
+        {
+            PayloadSerializerSettings = new JsonSerializerSettings { MaxDepth = maxDepth },
+        }));
+
+        var deeplyNested = new string('[', 70) + "1" + new string(']', 70);
+        var input = Frame("{\"type\":1,\"target\":\"Target\",\"arguments\":[\"notanint\"," + deeplyNested + "]}");
+        var binder = new TestBinder(new[] { typeof(int), typeof(object) });
+        var data = new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes(input));
+
+        Assert.True(protocol.TryParseMessage(ref data, binder, out var message));
+        Assert.IsType<InvocationBindingFailureMessage>(message);
+    }
+
+    [Theory]
+    [InlineData(80)]
+    [InlineData(null)]
+    public void CompletionRecoveryUsesMorePermissivePayloadMaxDepth(int? maxDepth)
+    {
+        var protocol = new NewtonsoftJsonHubProtocol(Options.Create(new NewtonsoftJsonHubProtocolOptions
+        {
+            PayloadSerializerSettings = new JsonSerializerSettings { MaxDepth = maxDepth },
+        }));
+
+        var deeplyNested = new string('[', 70) + "1" + new string(']', 70);
+        var input = Frame("{\"type\":3,\"invocationId\":\"1\",\"result\":{\"IntProp\":\"notanint\",\"extra\":" + deeplyNested + ",\"type\":1}}");
+        var binder = new TestBinder(paramTypes: null, returnType: typeof(CustomObject));
+        var data = new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes(input));
+
+        Assert.True(protocol.TryParseMessage(ref data, binder, out var message));
+        var completion = Assert.IsType<CompletionMessage>(message);
+        Assert.StartsWith("Error trying to deserialize result to CustomObject.", completion.Error);
+    }
+
+    [Theory]
+    [InlineData(80, false)]
+    [InlineData(null, false)]
+    [InlineData(80, true)]
+    [InlineData(null, true)]
+    public void EnvelopeMaxDepthIsRestoredAfterPayloadRecovery(int? maxDepth, bool completion)
+    {
+        var protocol = new NewtonsoftJsonHubProtocol(Options.Create(new NewtonsoftJsonHubProtocolOptions
+        {
+            PayloadSerializerSettings = new JsonSerializerSettings { MaxDepth = maxDepth },
+        }));
+
+        var deeplyNested = new string('[', 70) + "1" + new string(']', 70);
+        var input = completion
+            ? "{\"type\":3,\"invocationId\":\"1\",\"result\":{\"IntProp\":\"notanint\",\"extra\":" + deeplyNested + "},"
+            : "{\"type\":1,\"target\":\"Target\",\"arguments\":[\"notanint\"," + deeplyNested + "],";
+        var data = new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes(Frame(input + "\"extra\":" + deeplyNested + "}")));
+        var binder = new TestBinder(new[] { typeof(int), typeof(object) }, typeof(CustomObject));
+
+        var ex = Assert.Throws<InvalidDataException>(() => protocol.TryParseMessage(ref data, binder, out _));
+        Assert.Equal("Error reading JSON.", ex.Message);
+        Assert.IsType<JsonReaderException>(ex.InnerException);
+    }
 }

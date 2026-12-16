@@ -249,6 +249,7 @@ public class NewtonsoftJsonHubProtocol : IHubProtocol
                                             }
                                             else
                                             {
+                                                var resultDepth = reader.Depth;
                                                 try
                                                 {
                                                     result = DeserializeObject(reader, returnType);
@@ -257,6 +258,7 @@ public class NewtonsoftJsonHubProtocol : IHubProtocol
                                                 {
                                                     error = $"Error trying to deserialize result to {returnType.Name}. {ex.Message}";
                                                     hasResult = false;
+                                                    ReadToEndOfValue(reader, resultDepth);
                                                 }
                                             }
                                         }
@@ -320,11 +322,7 @@ public class NewtonsoftJsonHubProtocol : IHubProtocol
 
                                             // Could be at any point in argument array JSON when an error is thrown
                                             // Read until the end of the argument JSON array
-                                            while (reader.Depth == initialDepth && reader.TokenType == JsonToken.StartArray ||
-                                                   reader.Depth > initialDepth)
-                                            {
-                                                JsonUtils.CheckRead(reader);
-                                            }
+                                            ReadToEndOfValue(reader, initialDepth);
                                         }
                                     }
                                     break;
@@ -990,6 +988,27 @@ public class NewtonsoftJsonHubProtocol : IHubProtocol
         {
             // Newtonsoft.Json's JsonSerializer.ResetReader resets reader.MaxDepth to null when
             // PayloadSerializer.MaxDepth equals reader.MaxDepth (and skips ResetReader on exception).
+            reader.MaxDepth = previousMaxDepth;
+        }
+    }
+
+    private void ReadToEndOfValue(JsonTextReader reader, int initialDepth)
+    {
+        var previousMaxDepth = reader.MaxDepth;
+        reader.MaxDepth = previousMaxDepth is int envelopeMaxDepth && PayloadSerializer.MaxDepth is int payloadMaxDepth
+            ? Math.Max(envelopeMaxDepth, payloadMaxDepth)
+            : null;
+        try
+        {
+            while (reader.Depth == initialDepth &&
+                   (reader.TokenType == JsonToken.StartArray || reader.TokenType == JsonToken.StartObject || reader.TokenType == JsonToken.StartConstructor) ||
+                   reader.Depth > initialDepth)
+            {
+                JsonUtils.CheckRead(reader);
+            }
+        }
+        finally
+        {
             reader.MaxDepth = previousMaxDepth;
         }
     }
