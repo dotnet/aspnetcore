@@ -1,0 +1,43 @@
+﻿@page "/persistent-state/page-with-form"
+@using TestContentPackage.PersistentComponents
+
+<h3>Page with a form component with persistent state</h3>
+
+<h3>
+    This page renders a component whose enhanced form sets a [PersistentState] property.
+    It accepts a render-mode query parameter which is used to determine the render mode for the component.
+</h3>
+
+<p id="render-mode">Render mode: @_renderMode?.GetType()?.Name</p>
+@if (_renderMode != null)
+{
+    <FormComponentWithPersistentState @rendermode="@_renderMode" />
+}
+
+@code {
+
+    private IComponentRenderMode _renderMode;
+
+    [SupplyParameterFromQuery(Name = "render-mode")] public string RenderMode { get; set; }
+
+    protected override void OnInitialized()
+    {
+        if (!string.IsNullOrEmpty(RenderMode))
+        {
+            switch (RenderMode)
+            {
+                case "server":
+                    _renderMode = new InteractiveServerRenderMode(true);
+                    break;
+                case "wasm":
+                    _renderMode = new InteractiveWebAssemblyRenderMode(true);
+                    break;
+                case "auto":
+                    _renderMode = new InteractiveAutoRenderMode(true);
+                    break;
+                default:
+                    throw new ArgumentException($"Invalid render mode: {RenderMode}");
+            }
+        }
+    }
+}
