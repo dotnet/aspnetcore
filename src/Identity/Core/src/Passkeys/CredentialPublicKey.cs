@@ -8,6 +8,22 @@ namespace Microsoft.AspNetCore.Identity;
 
 internal sealed class CredentialPublicKey
 {
+    // RFC 8230 Section 6.1 (imported by RFC 8812 Section 5.1; see also RFC 8812 Section 2):
+    //   "A key size of 2048 bits or larger MUST be used with these algorithms."
+    //   "Implementations SHOULD be able to encrypt and decrypt with modulus between 2048 and 16K bits in length."
+    //   "It is highly recommended that checks on the key length be done before starting a cryptographic operation."
+    private const int MinimumRsaModulusSizeInBits = 2048;
+    private const int MaximumRsaModulusSizeInBits = 16 * 1024;
+
+    // Limit the exponent to at most 256 bits.
+    // On Windows, CNG already rejects RSA public exponents larger than 64 bits.
+    //
+    // https://learn.microsoft.com/en-us/windows/win32/api/bcrypt/ns-bcrypt-bcrypt_rsakey_blob:
+    // As of Windows 10 version 1903, public exponents larger than (2^64 - 1) are no longer supported.
+    //
+    // On Linux, OpenSSL supports larger exponents, but we still limit to 256 bits to limit potential performance issues.
+    private const int MaximumRsaExponentSizeInBits = 256;
+
     private readonly COSEKeyType _type;
     private readonly COSEAlgorithmIdentifier _alg;
     private readonly ReadOnlyMemory<byte> _bytes;
@@ -144,16 +160,17 @@ internal sealed class CredentialPublicKey
         var rsaParams = new RSAParameters();
 
         reader.ReadCoseKeyLabel((int)COSEKeyParameter.N);
-        rsaParams.Modulus = ReadRsaInteger(reader);
+        rsaParams.Modulus = ReadRsaInteger(reader, MinimumRsaModulusSizeInBits, MaximumRsaModulusSizeInBits, "RSA modulus");
 
         if (!reader.TryReadCoseKeyLabel((int)COSEKeyParameter.E))
         {
             throw new CborContentException("The COSE key encodes a private key.");
         }
-        rsaParams.Exponent = ReadRsaInteger(reader);
+        rsaParams.Exponent = ReadRsaInteger(reader, minimumSizeInBits: 1, MaximumRsaExponentSizeInBits, "RSA public exponent");
 
         reader.ReadEndMap();
 
+        // RFC 8017 Section 3.1: the RSA public exponent e is an integer between 3 and n - 1.
         var modulus = rsaParams.Modulus;
         var exponent = rsaParams.Exponent;
 
@@ -167,9 +184,9 @@ internal sealed class CredentialPublicKey
 
         return RSA.Create(rsaParams);
 
-        static byte[] ReadRsaInteger(Ctap2CborReader reader)
+        static byte[] ReadRsaInteger(Ctap2CborReader reader, int minimumSizeInBits, int maximumSizeInBits, string parameterName)
         {
-            // RFC 8230 requires minimally encoded unsigned big-endian integers.
+            // RFC 8230 Section 4 requires minimally encoded unsigned big-endian integers.
             var value = reader.ReadDefiniteLengthByteString();
             if (value.Length == 0)
             {
@@ -178,6 +195,16 @@ internal sealed class CredentialPublicKey
             else if (value.Span[0] == 0)
             {
                 throw new CborContentException("RSA key parameters must not have leading zero bytes.");
+            }
+
+            var sizeInBits = ((long)value.Length * 8) - byte.LeadingZeroCount(value.Span[0]);
+            if (sizeInBits < minimumSizeInBits)
+            {
+                throw new CborContentException($"{parameterName} must be at least {minimumSizeInBits} bits.");
+            }
+            else if (sizeInBits > maximumSizeInBits)
+            {
+                throw new CborContentException($"{parameterName} cannot exceed {maximumSizeInBits} bits.");
             }
 
             return value.ToArray();
