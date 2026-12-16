@@ -140,6 +140,7 @@ try {
   git('update-ref', 'refs/pull/42/head', head);
   git('remote', 'add', 'origin', '.');
   git('checkout', '--quiet', '--detach', trusted);
+  fs.writeFileSync(path.join(checkoutFixture, '.github', 'instructions.md'), 'prepared by activation');
 
   const checkout = expected => spawnSync('bash', ['-s'], {
     cwd: checkoutFixture, encoding: 'utf8', input: checkoutScript.replace(/\r\n/g, '\n'),

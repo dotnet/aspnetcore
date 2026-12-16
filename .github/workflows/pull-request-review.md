@@ -510,6 +510,8 @@ pre-agent-steps:
         echo "::error::The dispatched pull request moved after its head was frozen."
         exit 1
       fi
+      # Activation prepares local skills before this step, leaving tracked config dirty.
+      git restore --worktree -- .github
       git -c core.hooksPath=/dev/null checkout --detach "$REVIEW_HEAD"
 
       # Use configuration from the workflow revision, not the reviewed commit.
