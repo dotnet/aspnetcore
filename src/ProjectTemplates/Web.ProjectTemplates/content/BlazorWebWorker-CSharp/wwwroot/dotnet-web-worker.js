@@ -6,22 +6,16 @@ async function initialize(dotnetJsUrl, assemblyName, useMainAssemblyFallback) {
     try {
         const { dotnet } = await import(dotnetJsUrl);
         const { getAssemblyExports, getConfig } = await dotnet.create();
-        workerExports = { ...await getAssemblyExports(assemblyName) };
+        const mainAssemblyName = useMainAssemblyFallback ? getConfig().mainAssemblyName : null;
 
-        if (useMainAssemblyFallback) {
-            const { mainAssemblyName } = getConfig();
-            if (mainAssemblyName && mainAssemblyName !== assemblyName) {
-                // CoreCLR can throw when binding an assembly with no generated JS exports.
-                // Defer binding so this cannot prevent worker-library calls from succeeding.
-                let mainAssemblyExports;
-                loadMainAssemblyExports = () => mainAssemblyExports ??= getAssemblyExports(mainAssemblyName).catch(err => {
-                    if (isMissingGeneratedInitializer(err)) {
-                        return {};
-                    }
+        if (mainAssemblyName && mainAssemblyName !== assemblyName) {
+            workerExports = { ...await getOptionalAssemblyExports(getAssemblyExports, assemblyName) };
 
-                    throw err;
-                });
-            }
+            // Defer app binding so it cannot prevent worker-library calls from succeeding.
+            let mainAssemblyExports;
+            loadMainAssemblyExports = () => mainAssemblyExports ??= getOptionalAssemblyExports(getAssemblyExports, mainAssemblyName);
+        } else {
+            workerExports = { ...await getAssemblyExports(assemblyName) };
         }
 
         self.postMessage({ type: "ready" });
@@ -62,6 +56,19 @@ self.addEventListener('message', async (e) => {
         self.postMessage({ type: "result", requestId, error: err?.message ?? String(err) });
     }
 });
+
+async function getOptionalAssemblyExports(getAssemblyExports, assemblyName) {
+    try {
+        return await getAssemblyExports(assemblyName);
+    } catch (err) {
+        // CoreCLR can throw when binding an assembly with no generated JS exports.
+        if (isMissingGeneratedInitializer(err)) {
+            return {};
+        }
+
+        throw err;
+    }
+}
 
 function isMissingGeneratedInitializer(err) {
     const message = err?.message;
