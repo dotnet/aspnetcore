@@ -390,6 +390,11 @@ public partial class HttpConnectionDispatcherTests : VerifiableLoggedTest
 
         await AssertFirstGetStatusAsync(
             HttpTransportType.LongPolling, negotiated, connecting, StatusCodes.Status403Forbidden);
+
+        var log = Assert.Single(TestSink.Writes, write => write.EventId.Name == "UserNameChangedRejected");
+        Assert.Equal(
+            "Rejecting the request because the user identity changed from 'alice (issuer: issuer-a)' to 'alice (issuer: issuer-b)' for an existing connection.",
+            log.Message);
     }
 
     [Fact]

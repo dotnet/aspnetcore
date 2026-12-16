@@ -1158,6 +1158,15 @@ internal sealed partial class HttpConnectionDispatcher
     {
         var originalIdentity = originalUser is null ? null : UserIdentitySnapshot.GetUserIdentityKey(originalUser);
         var newIdentity = UserIdentitySnapshot.GetUserIdentityKey(newUser);
+        if (originalIdentity is { } previous && newIdentity is { } current
+            && previous.Value == current.Value && previous.Issuer != current.Issuer)
+        {
+            Log.UserNameChangedRejected(_logger,
+                $"{previous.Value} (issuer: {previous.Issuer})",
+                $"{current.Value} (issuer: {current.Issuer})");
+            return;
+        }
+
         Log.UserNameChangedRejected(_logger,
             originalIdentity?.Value ?? (originalUser?.Identities.Any(identity => identity.IsAuthenticated) is true ? "(authenticated)" : null),
             newIdentity?.Value ?? (newUser.Identities.Any(identity => identity.IsAuthenticated) ? "(authenticated)" : null));
