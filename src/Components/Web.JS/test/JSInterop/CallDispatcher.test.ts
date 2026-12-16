@@ -2,9 +2,12 @@ import { expect } from "@jest/globals";
 import * as DotNet from "../../src/JSInterop/Microsoft.JSInterop";
 
 const jsObjectId = "__jsObjectId";
+let lastDotNetCallId: number;
 let lastAsyncResult: null | { callId: number, succeeded: boolean, resultOrError: any } = null;
 const dotNetCallDispatcher: DotNet.DotNetCallDispatcher = {
-    beginInvokeDotNetFromJS: function (callId: number, assemblyName: string | null, methodIdentifier: string, dotNetObjectId: number | null, argsJson: string): void { },
+    beginInvokeDotNetFromJS: function (callId: number): void {
+        lastDotNetCallId = callId;
+    },
     sendByteArray: function (id: number, data: Uint8Array): void { },
     endInvokeJSFromDotNet: function (callId: number, succeeded: boolean, resultOrError: any): void {
         lastAsyncResult = { callId, succeeded, resultOrError };
@@ -14,6 +17,19 @@ const dispatcher: DotNet.ICallDispatcher = DotNet.attachDispatcher(dotNetCallDis
 const getObjectReferenceId = (obj: any) => DotNet.createJSObjectReference(obj)[jsObjectId];
 
 describe("CallDispatcher", () => {
+    test("DotNetCall: Async invocation rejects when result revival fails", async () => {
+        const reference = DotNet.createJSObjectReference({});
+        const resultJson = JSON.stringify(reference);
+        const successfulCall = dispatcher.invokeDotNetStaticMethodAsync("Assembly", "Method");
+        dispatcher.endInvokeDotNetFromJS(String(lastDotNetCallId), true, resultJson);
+        await expect(successfulCall).resolves.toBeDefined();
+
+        DotNet.disposeJSObjectReference(reference);
+        const failingCall = dispatcher.invokeDotNetStaticMethodAsync("Assembly", "Method");
+        expect(() => dispatcher.endInvokeDotNetFromJS(String(lastDotNetCallId), true, resultJson)).not.toThrow();
+        await expect(failingCall).rejects.toThrow("It may have been disposed.");
+    });
+
     test("FunctionCall: Function with no arguments is invoked and returns value", () => {
         const testFunc = () => 1;
         const objectId = getObjectReferenceId({ testFunc });
@@ -134,6 +150,23 @@ describe("CallDispatcher", () => {
         );
 
         expect(result).toMatch("__jsObjectId");
+    });
+
+    test("FunctionCall: URLSearchParams record keys survive argument revivers", () => {
+        let receivedEntries: string[][] | undefined;
+        const entries = [["hasOwnProperty", "property"], ["__jsObjectId", "value"]];
+        window["testFunc"] = function (args: string[][]) {
+            receivedEntries = args;
+        };
+        dispatcher.invokeJSFromDotNet(
+            "testFunc",
+            JSON.stringify([entries]),
+            DotNet.JSCallResultType.JSVoidResult,
+            0,
+            DotNet.JSCallType.FunctionCall
+        );
+
+        expect(receivedEntries).toEqual(entries);
     });
 
     test("GetValue: Simple property value is retrieved", () => {

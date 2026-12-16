@@ -1,9 +1,9 @@
 # Blazor Components guidance
 
-This guidance covers ASP.NET Core Blazor and Razor Components work under `src/Components/**` and
-`src/JSInterop/**` — rendering, lifecycle, render modes, JS interop, navigation, forms, and
-interactive Server circuits. Consult the relevant sections alongside the requested task and
-applicable repository and area instructions.
+This guidance covers ASP.NET Core Blazor and Razor Components work under `src/Components/**` —
+rendering, lifecycle, render modes, JS interop, navigation, forms, and interactive Server circuits.
+Consult the relevant sections alongside the requested task and applicable repository and area
+instructions.
 
 The [Blazor Components architecture](../src/Components/ARCHITECTURE.md) is the canonical composition
 and ownership model for `src/Components`. This guide complements it with task-oriented change and
@@ -36,6 +36,7 @@ validation guidance rather than defining a separate architecture.
 - Check browser-dependent initialization with prerendering enabled and disabled, including JS interop, `ElementReference`, and DOM access.
 - For prerendered components, check restored parameters, state, and user-visible side effects across activation; cover both persisted-state reuse and initialization when no state is available.
 - Cover overlapping enhanced navigations with delayed streaming updates; verify the final DOM belongs to the latest navigation.
+- WebAssembly clients can run with narrower globalization data than the server, including invariant globalization, sharded ICU, or hybrid globalization modes. When restoring server-persisted globalization values during WebAssembly startup or hydration, fall back safely if the client lacks the required data instead of throwing and aborting activation.
 - Persisted component state should serialize only required data; protect Server-consumed state with ASP.NET Core data protection, exclude secrets from WebAssembly or Auto client-readable state, and persist metadata and state atomically under consistent size limits.
 - Track quiescence through existing renderer and `SetParametersAsync` task flows rather than new public wait hooks unless the extension point is broadly useful.
 
@@ -116,7 +117,8 @@ validation guidance rather than defining a separate architecture.
 
 ### Tests, diagnostics, and repo fit
 
-- Apply the [repository test requirements](../CONTRIBUTING.md#tests) and [faithful-validation requirements](../.github/copilot-instructions.md#running-tests) when validating changed behavior. Add focused unit, E2E, or browser tests across relevant render modes; include prerendering, interactivity, navigation, forms, serialization, cancellation, disposal, and error paths when affected. For Components E2E work, also follow [Components E2E guidance](../src/Components/AGENTS.md#creating-e2e-tests); generic JSInterop-only work does not inherit that workflow.
+- Apply the [repository test requirements](../CONTRIBUTING.md#tests), [faithful-validation requirements](../.github/copilot-instructions.md#running-tests), and the [Components permanent regression test boundary](../src/Components/AGENTS.md#permanent-regression-test-boundary) when validating changed behavior. Add focused unit, E2E, or browser tests across relevant render modes; include prerendering, interactivity, navigation, forms, serialization, cancellation, disposal, and error paths when affected. For Components E2E work, also follow [Components E2E guidance](../src/Components/AGENTS.md#creating-e2e-tests); generic `Microsoft.JSInterop`-only library work under `src/Components/JSInterop/` (outside `src/Components/Web.JS/` or Components UI/browser runtime paths) does not inherit that boundary or workflow. In `src/Components/Web.JS/`, the lower-boundary allowance for JavaScript or TypeScript unit tests (pure helpers, structural DOM or DOM-synchronization algorithms on ordinary nodes or templates/fragments that assert identity or document structure, manager callback or timer-state contracts, and validation-engine contracts) applies only when that deterministic module contract is the final observable and the harness faithfully supplies its inputs; when changed behavior is produced or observed through an end-to-end circuit, reconnection, navigation, or browser-interop flow and is covered only by `.test.ts` tests that mock transport or runtime collaborators, bypass construction or mutate internal state directly, or invoke registered callbacks manually across separate tests instead of exercising the real producer-to-UI flow in `src/Components/test/E2ETest`, report a test-boundary finding.
+- Keep test coverage proportional to the change: prefer one focused .NET unit test or `Web.JS` `.test.ts` test (or extending an existing test) when that layer faithfully owns the changed contract, reserve Selenium E2E tests for behaviors that genuinely require a real browser engine or cross-layer hosting integration, add a control assertion only when a modified branch leaves the opposite path uncovered, and do not add test-only optional parameters, fields, properties, or hooks to production types when the behavior can be exercised through existing entry points. During code review, do not ask contributors to add Selenium E2E tests when a focused unit or `.test.ts` test faithfully covers the owning contract, and flag disproportionate multi-test matrices or unnecessary E2E scaffolding for consolidation.
 - Blazor async tests should be deterministic: use `TaskCompletionSource`, cancellation registration, explicit browser promises, and direct completion hooks rather than delays or timing-sensitive polling.
 - Assert non-default observable values, browser console/network behavior, render output, route selection, validation messages, logs, and resource cleanup instead of mirroring helper implementation.
 - Keep diagnostics actionable but not noisy: use existing .NET or browser logging channels, include recovery guidance for deployment or startup races, and avoid masking unexpected errors with console-only logging.

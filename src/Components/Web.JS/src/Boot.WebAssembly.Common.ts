@@ -5,7 +5,7 @@
 /* eslint-disable @typescript-eslint/no-non-null-assertion */
 import { Blazor } from './GlobalExports';
 import * as Environment from './Environment';
-import { monoPlatform, dispatcher, getInitializer } from './Platform/Mono/MonoPlatform';
+import { wasmPlatform, dispatcher, getInitializer, invokeAfterSharedMemoryRender, withSharedMemoryRender } from './Platform/WasmPlatform';
 import { renderBatch, getRendererer, attachRootComponentToElement, attachRootComponentToLogicalElement } from './Rendering/Renderer';
 import { SharedMemoryRenderBatch } from './Rendering/RenderBatch/SharedMemoryRenderBatch';
 import { OutOfProcessRenderBatch } from './Rendering/RenderBatch/OutOfProcessRenderBatch';
@@ -16,7 +16,7 @@ import { WebAssemblyComponentDescriptor, WebAssemblyServerOptions, discoverWebAs
 import { receiveDotNetDataStream } from './StreamingInterop';
 import { WebAssemblyComponentAttacher } from './Platform/WebAssemblyComponentAttacher';
 import * as DotNet from './JSInterop/Microsoft.JSInterop';
-import { MonoConfig } from '@microsoft/dotnet-runtime';
+import { LoaderConfig } from '@microsoft/dotnet-runtime';
 import { RootComponentManager } from './Services/RootComponentManager';
 import { WebRendererId } from './Rendering/WebRendererId';
 
@@ -28,8 +28,8 @@ let firstUpdate = true;
 let waitForRootComponents = false;
 let startPromise: Promise<void> | undefined;
 
-let resolveBootConfigPromise: (value: MonoConfig) => void;
-const bootConfigPromise = new Promise<MonoConfig>(resolve => {
+let resolveBootConfigPromise: (value: LoaderConfig) => void;
+const bootConfigPromise = new Promise<LoaderConfig>(resolve => {
   resolveBootConfigPromise = resolve;
 });
 
@@ -95,7 +95,7 @@ async function startCore(components: RootComponentManager<WebAssemblyComponentDe
     // that are themselves triggered by the application of a renderbatch.
     const renderer = getRendererer(browserRendererId);
     if (renderer?.eventDelegator.getHandler(eventHandlerId)) {
-      monoPlatform.invokeWhenHeapUnlocked(continuation);
+      invokeAfterSharedMemoryRender(continuation);
     }
   });
 
@@ -105,26 +105,17 @@ async function startCore(components: RootComponentManager<WebAssemblyComponentDe
   Blazor._internal.receiveWebAssemblyDotNetDataStream = receiveWebAssemblyDotNetDataStream;
   Blazor._internal.receiveByteArray = receiveByteArray;
 
-  // Configure environment for execution under Mono WebAssembly with shared-memory rendering
-  const platform = Environment.setPlatform(monoPlatform);
+  // Configure environment for execution under WebAssembly with shared-memory rendering
+  const platform = Environment.setPlatform(wasmPlatform);
   Blazor.platform = platform;
   Blazor._internal.renderBatch = (browserRendererId: number, batchAddress: Pointer) => {
-    // We're going to read directly from the .NET memory heap, so indicate to the platform
-    // that we don't want anything to modify the memory contents during this time. Currently this
-    // is only guaranteed by the fact that .NET code doesn't run during this time, but in the
-    // future (when multithreading is implemented) we might need the .NET runtime to understand
-    // that GC compaction isn't allowed during this critical section.
-    const heapLock = monoPlatform.beginHeapLock();
-    try {
+    // Keep JS-to-.NET calls from reentering managed code while reading raw pointers on the single runtime thread.
+    withSharedMemoryRender(() => {
       renderBatch(browserRendererId, new SharedMemoryRenderBatch(batchAddress));
-    } finally {
-      heapLock.release();
-    }
+    });
   };
 
   Blazor._internal.renderBatchOutOfProcess = (browserRendererId: number, batchData: Uint8Array): void => {
-    // No heap lock needed — batchData is a self-contained byte[] copy,
-    // not a pointer into the .NET managed heap.
     // Uses UTF-16LE string table encoding to avoid UTF-8 transcoding on both sides.
     renderBatch(browserRendererId, new OutOfProcessRenderBatch(batchData, /* useUtf16StringTable */ true));
   };
@@ -201,7 +192,7 @@ export function hasStartedWebAssembly(): boolean {
   return startPromise !== undefined;
 }
 
-export function waitForBootConfigLoaded(): Promise<MonoConfig> {
+export function waitForBootConfigLoaded(): Promise<LoaderConfig> {
   return bootConfigPromise;
 }
 
@@ -211,6 +202,9 @@ export function loadWebAssemblyPlatformIfNotStarted(serverOptions: WebAssemblySe
     const finalOptions = options ?? {};
     if (!finalOptions.environment) {
       finalOptions.environment = serverOptions?.environmentName ?? undefined;
+    }
+    if (!finalOptions.applicationCulture) {
+      finalOptions.applicationCulture = serverOptions?.applicationCulture;
     }
     const existingConfig = options?.configureRuntime;
     finalOptions.configureRuntime = (config) => {
@@ -225,7 +219,7 @@ export function loadWebAssemblyPlatformIfNotStarted(serverOptions: WebAssemblySe
         config.withEnvironmentVariable('__BLAZOR_WEBASSEMBLY_WAIT_FOR_ROOT_COMPONENTS', 'true');
       }
     };
-    await monoPlatform.load(finalOptions, resolveBootConfigPromise, justDownload);
+    await wasmPlatform.load(finalOptions, resolveBootConfigPromise, justDownload);
     if (!justDownload) {
       loadedWebAssemblyPlatform = true;
     }

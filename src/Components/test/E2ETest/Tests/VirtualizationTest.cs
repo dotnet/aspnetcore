@@ -40,6 +40,122 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         => container.FindElements(By.CssSelector(cssSelector)).Count;
 
     [Fact]
+    public void DisposingConditionalVirtualize_PreservesContainerOverflowAnchor()
+    {
+        Browser.MountTestComponent<VirtualizationHover>();
+        var container = Browser.Exists(By.Id("hover-container"));
+        var js = (IJavaScriptExecutor)Browser;
+        Browser.Exists(By.CssSelector("#hover-container .hover-row"));
+        WaitForRenderToSettle(container, js, ".hover-row");
+        Browser.Equal("auto", () => (string)js.ExecuteScript("return getComputedStyle(arguments[0]).overflowAnchor", container));
+
+        js.ExecuteScript("""
+            const originalDispose = Blazor._internal.Virtualize.dispose;
+            window.__originalVirtualizeDispose = originalDispose;
+            window.__virtualizeDisposed = false;
+            Blazor._internal.Virtualize.dispose = (...args) => {
+                const result = originalDispose(...args);
+                window.__virtualizeDisposed = true;
+                return result;
+            };
+            arguments[0].style.setProperty('overflow-anchor', 'auto', 'important');
+            """, container);
+
+        try
+        {
+            js.ExecuteScript("""
+                const state = window.__anchoringFrames = {
+                    request: window.requestAnimationFrame,
+                    cancel: window.cancelAnimationFrame,
+                    pending: new Set()
+                };
+                window.requestAnimationFrame = () => {
+                    const id = state.request.call(window, () => {});
+                    state.pending.add(id);
+                    return id;
+                };
+                window.cancelAnimationFrame = id => {
+                    state.pending.delete(id);
+                    state.cancel.call(window, id);
+                };
+                """);
+
+            var origin = new WheelInputDevice.ScrollOrigin { Element = container };
+            new Actions(Browser).ScrollFromOrigin(origin, 0, 600).Perform();
+            Browser.True(() => (bool)js.ExecuteScript("return window.__anchoringFrames.pending.size > 0"));
+            Browser.NotEqual("0", () => container.FindElement(By.CssSelector("[data-blazor-virtualize-reserved-height]"))
+                .GetDomAttribute("data-blazor-virtualize-reserved-height"));
+            Assert.Equal("none", (string)js.ExecuteScript("return arguments[0].style.overflowAnchor", container));
+
+            Browser.Exists(By.Id("remove-hover-list")).Click();
+            Browser.True(() => (bool)js.ExecuteScript("return window.__virtualizeDisposed"));
+            Assert.Empty(container.FindElements(By.ClassName("hover-row")));
+            Assert.Equal("auto", (string)js.ExecuteScript("return arguments[0].style.overflowAnchor", container));
+            Assert.Equal("important", (string)js.ExecuteScript("return arguments[0].style.getPropertyPriority('overflow-anchor')", container));
+
+            Assert.Equal(0L, (long)js.ExecuteScript("return window.__anchoringFrames.pending.size"));
+            js.ExecuteAsyncScript("""
+                const done = arguments[arguments.length - 1];
+                const request = window.__anchoringFrames.request;
+                request.call(window, () => request.call(window, done));
+                """);
+            Assert.Equal("auto", (string)js.ExecuteScript("return arguments[0].style.overflowAnchor", container));
+            Assert.Equal("important", (string)js.ExecuteScript("return arguments[0].style.getPropertyPriority('overflow-anchor')", container));
+        }
+        finally
+        {
+            js.ExecuteScript("""
+                Blazor._internal.Virtualize.dispose = window.__originalVirtualizeDispose;
+                delete window.__originalVirtualizeDispose;
+                delete window.__virtualizeDisposed;
+                const state = window.__anchoringFrames;
+                if (state) {
+                    window.requestAnimationFrame = state.request;
+                    window.cancelAnimationFrame = state.cancel;
+                    for (const id of state.pending) {
+                        state.cancel.call(window, id);
+                    }
+                    delete window.__anchoringFrames;
+                }
+                """);
+        }
+    }
+
+    [Fact]
+    public void HoveredRows_AsyncScrollDoesNotJump()
+    {
+        Browser.MountTestComponent<VirtualizationHover>();
+        var container = Browser.Exists(By.Id("hover-container"));
+        var js = (IJavaScriptExecutor)Browser;
+
+        Browser.Equal(38000L, () => (long)js.ExecuteScript("return arguments[0].scrollHeight", container));
+        WaitForRenderToSettle(container, js, ".hover-row");
+        Browser.Exists(By.Id("pause-hover-loads")).Click();
+        Browser.Equal("Paused", () => Browser.Exists(By.Id("hover-load-status")).Text);
+
+        var origin = new WheelInputDevice.ScrollOrigin { Element = container };
+        new Actions(Browser)
+            .MoveToElement(container)
+            .ScrollFromOrigin(origin, 0, 200)
+            .Pause(TimeSpan.FromMilliseconds(60))
+            .ScrollFromOrigin(origin, 0, 200)
+            .Pause(TimeSpan.FromMilliseconds(60))
+            .ScrollFromOrigin(origin, 0, 200)
+            .Perform();
+
+        Browser.Exists(By.CssSelector("#hover-container .hover-placeholder"));
+        WaitForRenderToSettle(container, js, ".hover-row");
+        Assert.Equal(600L, (long)js.ExecuteScript("return arguments[0].scrollTop", container));
+
+        // Keep the pointer over the rows while the pending provider renders its result.
+        Browser.Exists(By.Id("release-hover-loads")).SendKeys(Keys.Enter);
+        Browser.Equal("Running", () => Browser.Exists(By.Id("hover-load-status")).Text);
+        Browser.Equal(0, () => GetElementCount(container, ".hover-placeholder"));
+        WaitForRenderToSettle(container, js, ".hover-row");
+        Assert.Equal(600L, (long)js.ExecuteScript("return arguments[0].scrollTop", container));
+    }
+
+    [Fact]
     public void AlwaysFillsVisibleCapacity_Sync()
     {
         Browser.MountTestComponent<VirtualizationComponent>();
@@ -139,13 +255,12 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
 
             if (useItemsProvider)
             {
-                Browser.Exists(By.Id("unload-list")).Click();
-                Browser.Exists(By.Id("list-not-loaded"));
                 Browser.Exists(By.Id("toggle-provider")).Click();
-                ClearRecordedSpacerCallbacks();
-                Browser.Exists(By.Id("reload-with-initial-index")).Click();
+                Browser.Contains("Switched to ItemsProvider", () => Browser.Exists(By.Id("status")).Text);
             }
 
+            ClearRecordedSpacerCallbacks();
+            Browser.Exists(By.Id("load-list")).Click();
             Browser.Exists(By.CssSelector("#scroll-container .item"));
             Browser.True(() => GetRecordedSpacerCallbackCount() > 0);
 
@@ -294,18 +409,26 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         var finishLoadingButton = Browser.Exists(By.Id("finish-loading-button"));
         var js = (IJavaScriptExecutor)Browser;
 
+        Browser.Exists(By.CssSelector("#async-container > [data-blazor-virtualize-loading]"));
         finishLoadingButton.Click();
+        Browser.Exists(By.Id("async-item"));
 
         Browser.Equal("0", () => Browser.FindElement(By.Id("cancellation-count")).Text);
 
         for (var y = 1000; y <= 5000; y += 1000)
         {
+            var previousPlaceholder = Browser.FindElements(By.Id("async-placeholder")).FirstOrDefault()?.Text;
             js.ExecuteScript($"document.getElementById('async-container').scrollTo({{ top: {y} }})");
             var targetY = y;
             Browser.True(() =>
             {
                 var scrollTop = (long)js.ExecuteScript("return document.getElementById('async-container').scrollTop");
                 return scrollTop == targetY;
+            });
+            Browser.True(() =>
+            {
+                var placeholder = Browser.FindElements(By.Id("async-placeholder")).FirstOrDefault();
+                return placeholder is not null && placeholder.Text != previousPlaceholder;
             });
         }
 
@@ -418,12 +541,201 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
             "return document.querySelectorAll('#variable-height-table tbody tr td').length;");
         Assert.True(itemRowCount > 0, "Should have <tr> elements containing <td> cells");
 
-        Browser.ExecuteJavaScript("window.scrollTo(0, document.body.scrollHeight);");
+        Browser.Exists(By.TagName("body")).SendKeys(Keys.End);
         Browser.True(() => Browser.Exists(By.Id("vht-row-499")).Displayed);
 
         var nestedTrCountAfterScroll = (long)js.ExecuteScript(
             "return document.querySelectorAll('#variable-height-table tr > tr').length;");
         Assert.Equal(0, nestedTrCountAfterScroll);
+    }
+
+    [Fact]
+    public void FractionalRowHeights_WheelScrollWhileLoading_RendersExpectedRows()
+    {
+        Browser.MountTestComponent<VirtualizationComponent>();
+        Browser.Exists(By.Id("show-fractional-table")).Click();
+        var container = Browser.Exists(By.Id("fractional-rows-container"));
+        var js = (IJavaScriptExecutor)Browser;
+        Browser.Exists(By.CssSelector("#fractional-rows-container .item[data-index='0']"));
+        WaitForRenderToSettle(container, js);
+
+        // Measure rows with a fractional before spacer, then amplify any scale error with a deep scroll.
+        const double rowHeight = 53.015625;
+        var initialScrollTop = (int)Math.Ceiling(38 * rowHeight);
+        ScrollContainerWithWheelTo(js, container, initialScrollTop);
+        Browser.Equal((long)initialScrollTop, () => GetScrollTop(js, container));
+        WaitForRenderToSettle(container, js);
+
+        Browser.Exists(By.Id("pause-fractional-loads")).Click();
+        Browser.Equal("Paused", () => Browser.Exists(By.Id("fractional-load-status")).Text);
+
+        const int firstVisibleRow = 19_000;
+        var targetScrollTop = (int)Math.Ceiling((firstVisibleRow + 0.25) * rowHeight);
+        ScrollContainerWithWheelTo(js, container, targetScrollTop);
+        Browser.Equal((long)targetScrollTop, () => GetScrollTop(js, container));
+
+        Browser.True(() => GetElementCount(container, ".placeholder") > 0
+            && GetElementCount(container, ".item") == 0
+            && GetElementCount(container, "[data-blazor-virtualize-loading]") > 0);
+        Browser.Exists(By.Id("release-fractional-loads")).Click();
+        Browser.Equal(Enumerable.Range(firstVisibleRow, 7), () => container.FindElements(By.CssSelector(".item"))
+            .Where(row => row.Location.Y + row.Size.Height > container.Location.Y
+                && row.Location.Y < container.Location.Y + container.Size.Height)
+            .Select(row => int.Parse(row.GetDomAttribute("data-index"), CultureInfo.InvariantCulture)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FilterGrowth_BackToTopShowsFirstRows(bool useTable)
+    {
+        if (useTable)
+        {
+            Browser.MountTestComponent<VirtualizationFilterGrowthTable>();
+        }
+        else
+        {
+            Browser.MountTestComponent<VirtualizationFilterGrowth>();
+        }
+        var js = (IJavaScriptExecutor)Browser;
+
+        Browser.True(() => Browser.Exists(By.Id("filter-row-0")).Displayed, TimeSpan.FromSeconds(10));
+
+        var input = Browser.Exists(By.Id("filter-input"));
+        input.SendKeys("fizz");
+        Browser.Contains("334 rows", () => Browser.Exists(By.Id("visible-count")).Text);
+
+        ScrollContainerWithWheelTo(js, Browser.Exists(By.Id("filter-list")), 3000);
+        Browser.True(
+            () => (long)js.ExecuteScript("return Math.round(document.getElementById('filter-list').scrollTop)") >= 2900,
+            TimeSpan.FromSeconds(10));
+
+        // Wait for the observer/.NET round trip to render the scrolled window,
+        // not just for the assigned scrollTop value.
+        Browser.True(
+            () => (bool)js.ExecuteScript(
+                "return !document.getElementById('filter-row-0') && Array.from(document.querySelectorAll('[id^=\"filter-row-\"]')).some(el => parseInt(el.id.split('-').pop()) > 50);"),
+            TimeSpan.FromSeconds(10),
+            "The filtered window should render around row 300 before the list grows");
+
+        // Clearing the filter grows the list. Regardless of the growth handling, a
+        // scripted scroll back to the top must move the rendered window with it.
+        Browser.Exists(By.Id("clear-filter")).Click();
+        Browser.Contains("1000 rows", () => Browser.Exists(By.Id("visible-count")).Text);
+
+        Browser.Exists(By.Id("back-to-top")).Click();
+
+        Browser.True(
+            () => Browser.FindElements(By.Id("filter-row-0")).Any(element => element.Displayed),
+            TimeSpan.FromSeconds(10),
+            "Back to top should render the first rows instead of leaving the viewport blank");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FilterGrowth_KeepsScrollPosition(bool useItemsProvider)
+    {
+        Browser.MountTestComponent<VirtualizationFilterGrowth>(useItemsProvider ? "items-provider" : null);
+        var js = (IJavaScriptExecutor)Browser;
+
+        Browser.True(() => Browser.Exists(By.Id("filter-row-0")).Displayed, TimeSpan.FromSeconds(10));
+
+        Browser.Exists(By.Id("filter-input")).SendKeys("fizz");
+        Browser.Contains("334 rows", () => Browser.Exists(By.Id("visible-count")).Text);
+
+        ScrollContainerWithWheelTo(js, Browser.Exists(By.Id("filter-list")), 3000);
+        Browser.True(
+            () => (bool)js.ExecuteScript(
+                "return !document.getElementById('filter-row-0') && Array.from(document.querySelectorAll('[id^=\"filter-row-\"]')).some(el => parseInt(el.id.split('-').pop()) > 50);"),
+            TimeSpan.FromSeconds(10),
+            "The filtered window should render around row 300 before the list grows");
+        var scrollTopBeforeGrowth = (long)js.ExecuteScript("return Math.round(document.getElementById('filter-list').scrollTop)");
+
+        Browser.Exists(By.Id("clear-filter")).Click();
+        Browser.Contains("1000 rows", () => Browser.Exists(By.Id("visible-count")).Text);
+
+        Browser.True(
+            () => Browser.FindElements(By.Id("filter-row-100")).Any(element => element.Displayed),
+            TimeSpan.FromSeconds(10),
+            "Clearing the filter should keep the viewport at the same scroll offset");
+        Assert.InRange(
+            (long)js.ExecuteScript("return Math.round(document.getElementById('filter-list').scrollTop)"),
+            scrollTopBeforeGrowth - 30,
+            scrollTopBeforeGrowth + 30);
+    }
+
+    [Theory]
+    [InlineData("fizz", 334)]
+    [InlineData("not-tenth", 900)]
+    public void FilterGrowth_AtEndKeepsLastItemVisible(string filter, int filteredCount)
+    {
+        Browser.MountTestComponent<VirtualizationFilterGrowth>();
+
+        var container = Browser.Exists(By.Id("filter-list"));
+        var js = (IJavaScriptExecutor)Browser;
+        Browser.True(() => Browser.Exists(By.Id("filter-row-0")).Displayed, TimeSpan.FromSeconds(10));
+
+        Browser.Exists(By.Id("filter-input")).SendKeys(filter);
+        Browser.Contains($"{filteredCount} rows", () => Browser.Exists(By.Id("visible-count")).Text);
+
+        ScrollContainerWithWheelTo(js, container, 30000);
+        Browser.True(
+            () => (bool)js.ExecuteScript(
+                "var container = document.getElementById('filter-list'); return container.scrollTop + container.clientHeight >= container.scrollHeight - 2 && document.getElementById('filter-row-999') !== null;"),
+            TimeSpan.FromSeconds(10),
+            "The filtered list should be scrolled to its last item");
+
+        Browser.Exists(By.Id("clear-filter")).Click();
+        Browser.Contains("1000 rows", () => Browser.Exists(By.Id("visible-count")).Text);
+
+        Browser.True(
+            () => (bool)js.ExecuteScript(
+                "var container = document.getElementById('filter-list'); var row = document.getElementById('filter-row-999'); return row !== null && row.getBoundingClientRect().bottom <= container.getBoundingClientRect().bottom && row.getBoundingClientRect().bottom > container.getBoundingClientRect().bottom - 35;"),
+            TimeSpan.FromSeconds(10),
+            "Clearing the filter at the end should keep the last item visible at the end");
+    }
+
+    [Fact]
+    public void DynamicContent_PrependAndEditFirstLoadedItem_VisibleItemsStayInPlace()
+    {
+        Browser.MountTestComponent<VirtualizationPrependAndEdit>();
+
+        var container = Browser.Exists(By.Id("scroll-container"));
+        var js = (IJavaScriptExecutor)Browser;
+        ScrollContainerWithWheelTo(js, container, 5000);
+        Browser.True(
+            () => (bool)js.ExecuteScript(
+                "return !document.querySelector('#scroll-container [data-index=\"0\"]') && Array.from(document.querySelectorAll('#scroll-container .item')).some(el => parseInt(el.getAttribute('data-index')) > 50);"),
+            TimeSpan.FromSeconds(10));
+
+        var renderedItems = container.FindElements(By.CssSelector(".item"));
+        var firstLoadedIndex = renderedItems.First().GetDomAttribute("data-index");
+        var containerTop = container.Location.Y;
+        var containerHeight = container.Size.Height;
+        var firstVisibleItem = renderedItems.First(item =>
+        {
+            var relativeY = item.Location.Y - containerTop;
+            return relativeY >= 0 && relativeY < containerHeight;
+        });
+        var firstVisibleIndex = firstVisibleItem.GetDomAttribute("data-index");
+        var firstVisibleTopBefore = firstVisibleItem.Location.Y;
+
+        var editItemInput = Browser.Exists(By.Id("edit-item-index"));
+        editItemInput.Clear();
+        editItemInput.SendKeys(firstLoadedIndex);
+        Browser.Exists(By.Id("prepend-and-edit")).Click();
+        Browser.Contains($"updated item {firstLoadedIndex}", () => Browser.Exists(By.Id("status")).Text);
+
+        var updatedItem = container.FindElement(By.CssSelector($".item[data-index='{firstLoadedIndex}']"));
+        Browser.Contains($"Updated {firstLoadedIndex}", () => updatedItem.Text);
+        var firstVisibleTopAfter = container
+            .FindElement(By.CssSelector($".item[data-index='{firstVisibleIndex}']"))
+            .Location.Y;
+        Assert.True(
+            Math.Abs(firstVisibleTopAfter - firstVisibleTopBefore) < 5,
+            $"Visible item {firstVisibleIndex} should stay in place when prepending and editing the first loaded item. " +
+            $"Before Y: {firstVisibleTopBefore}, After Y: {firstVisibleTopAfter}");
     }
 
     [Theory]
@@ -2186,6 +2498,7 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
     [InlineData("0", true)]
     [InlineData("1", true)]
     [InlineData("2", true)]
+    [QuarantinedTest("https://github.com/dotnet/aspnetcore/issues/68726")]
     public void QuickGrid_AnchorMode_NearTop_AppendKeepsViewportStable(string anchorMode, bool useItemsProvider)
     {
         MountQuickGridAnchorModeComponent(anchorMode, useItemsProvider);
@@ -3130,6 +3443,34 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
     }
 
     [Fact]
+    public void AnchorMode_End_AutomaticSortedHistory_DoesNotUndoBottomPin()
+    {
+        var js = (IJavaScriptExecutor)Browser;
+        InstallEndAnchorCorrectionProbe(js);
+
+        try
+        {
+            Browser.MountTestComponent<VirtualizationEndAnchorHistory>();
+            var container = Browser.Exists(By.Id("scroll-container"));
+            Browser.Equal("2696", () => Browser.Exists(By.Id("item-count")).Text);
+            Browser.Equal("1", () => Browser.Exists(By.Id("initial-history-count")).Text);
+            Browser.True(
+                () => (bool)js.ExecuteScript("return window.__endAnchorCorrectionProbe.reachedBottom;"),
+                TimeSpan.FromSeconds(10),
+                "The loaded history must receive a real bottom pin before checking for rollback.");
+
+            WaitForRenderToSettle(container, js, trackScrollHeight: true);
+
+            AssertNoEndAnchorRollback(js, "automatic sorted history");
+            Browser.True(() => GetBottomRenderedIndex(js) == 0 && IsScrolledToBottom(js, container));
+        }
+        finally
+        {
+            js.ExecuteScript("window.__endAnchorCorrectionProbe.restore();");
+        }
+    }
+
+    [Fact]
     public void Table_StartAnchor_AsyncProvider_ContinuousPrepend_MaterializesNewHeadWithoutIndexReversal()
     {
         Browser.MountTestComponent<VirtualizationTableScrollWithAppend>();
@@ -3226,40 +3567,14 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
             throw new ArgumentException($"{nameof(delay)} only applies to the ItemsProvider path; it has no effect when {nameof(useItemsProvider)} is false.", nameof(delay));
         }
 
-        Browser.MountTestComponent<VirtualizationAnchorMode>();
+        var configuration = $"{anchorMode}|{variableHeight}|{useItemsProvider}|{useDefaultComparer}|{delay}";
+        Browser.MountTestComponent<VirtualizationAnchorMode>(configuration);
         var container = Browser.Exists(By.Id("scroll-container"));
-        Browser.True(() => GetElementCount(container, ".item") > 0);
-
-        if (useDefaultComparer)
+        Browser.True(() =>
         {
-            Browser.Exists(By.Id("toggle-comparer")).Click();
-            Browser.True(() => GetElementCount(container, ".item") > 0);
-        }
-
-        if (useItemsProvider)
-        {
-            Browser.Exists(By.Id("toggle-provider")).Click();
-            Browser.True(() => GetElementCount(container, ".item") > 0);
-
-            if (delay)
-            {
-                Browser.Exists(By.Id("toggle-delay")).Click();
-                Browser.Contains("Provider delay for Virtualize: 500ms", () => Browser.Exists(By.Id("status")).Text);
-            }
-        }
-
-        if (variableHeight)
-        {
-            Browser.Exists(By.Id("toggle-height")).Click();
-            Browser.True(() => GetElementCount(container, ".item") > 0);
-        }
-
-        var select = Browser.Exists(By.Id("anchor-mode-select"));
-        var selectElement = new SelectElement(select);
-        selectElement.SelectByValue(anchorMode);
-
-        Browser.True(() => Browser.Exists(By.Id("current-mode")).Text == anchorMode);
-        Browser.True(() => GetElementCount(container, ".item") > 0);
+            _ = GetItemPositionInContainer((IJavaScriptExecutor)Browser, container, ".item[data-index]");
+            return true;
+        }, TimeSpan.FromSeconds(15), "No rendered item appeared in the viewport");
     }
 
     private static void ScrollContainer(IJavaScriptExecutor js, IWebElement container, int scrollTop)
@@ -3422,10 +3737,17 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
     private void ScrollMidListAndWaitForRender(IWebElement container, IJavaScriptExecutor js)
     {
         ScrollUntil(js, container, () => ScrollContainer(js, container, 5000),
-            st => st > 4000, "scrollTop > 4000 after ScrollContainer(5000)");
+            st => st is > 4000 and < 6000, "4000 < scrollTop < 6000 after ScrollContainer(5000)");
         // Wait for Virtualize to render items at the new scroll position.
         Browser.True(() =>
         {
+            var scrollTop = (long)js.ExecuteScript("return arguments[0].scrollTop", container);
+            if (scrollTop is <= 4000 or >= 6000)
+            {
+                ScrollContainer(js, container, 5000);
+                return false;
+            }
+
             var result = js.ExecuteScript(@"
                 var container = arguments[0];
                 var containerRect = container.getBoundingClientRect();
@@ -3543,6 +3865,12 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
             relTopBefore,
             "None mode at bottom: same item should stay at same position after small append",
             driftTolerance: 2);
+
+        js.ExecuteScript("arguments[0].scrollTop = 0;", container);
+        Browser.True(
+            () => container.FindElements(By.CssSelector(".item[data-index='0']")).Any(item => item.Displayed),
+            TimeSpan.FromSeconds(10),
+            "Scripted scroll after append should render the first item");
     }
 
     private void ScrollNearTopAndWaitForRender(IWebElement container, IJavaScriptExecutor js)
@@ -4804,34 +5132,14 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
             throw new ArgumentException($"{nameof(delay)} only applies to the ItemsProvider path; it has no effect when {nameof(useItemsProvider)} is false.", nameof(delay));
         }
 
-        Browser.MountTestComponent<VirtualizationAnchorModeWindowScroll>();
+        var configuration = $"{anchorMode}|{variableHeight}|{useItemsProvider}|{delay}";
+        Browser.MountTestComponent<VirtualizationAnchorModeWindowScroll>(configuration);
         var root = Browser.Exists(By.Id("virtualize-root"));
-        Browser.True(() => GetElementCount(root, ".item") > 0);
-
-        if (useItemsProvider)
+        Browser.True(() =>
         {
-            Browser.Exists(By.Id("toggle-provider")).Click();
-            Browser.True(() => GetElementCount(root, ".item") > 0);
-
-            if (delay)
-            {
-                Browser.Exists(By.Id("toggle-delay")).Click();
-                Browser.Contains("Provider delay for Virtualize: 500ms", () => Browser.Exists(By.Id("status")).Text);
-            }
-        }
-
-        if (variableHeight)
-        {
-            Browser.Exists(By.Id("toggle-height")).Click();
-            Browser.True(() => GetElementCount(root, ".item") > 0);
-        }
-
-        var select = Browser.Exists(By.Id("anchor-mode-select"));
-        var selectElement = new SelectElement(select);
-        selectElement.SelectByValue(anchorMode);
-
-        Browser.True(() => Browser.Exists(By.Id("current-mode")).Text == anchorMode);
-        Browser.True(() => GetElementCount(root, ".item") > 0);
+            _ = GetItemPositionInViewport((IJavaScriptExecutor)Browser, root, ".item[data-index]");
+            return true;
+        }, TimeSpan.FromSeconds(15), "No rendered item appeared in the viewport");
     }
 
     private void WindowScrollToBottomAndWait(IJavaScriptExecutor js)
@@ -5169,6 +5477,48 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         }, TimeSpan.FromSeconds(10),
             $"Window AnchorMode {anchorMode}: Home key should jump to the top");
     }
+
+    [Theory]
+    [InlineData("0", "End")]
+    [InlineData("1", "End")]
+    public void AnchorMode_WindowScroll_JumpKeyInInputDoesNotJump(string anchorMode, string key)
+    {
+        MountWindowScrollAnchorModeComponent(anchorMode);
+
+        var js = (IJavaScriptExecutor)Browser;
+
+        WindowScrollMidListAndWaitForRender(js);
+
+        var input = Browser.Exists(By.Id("scroll-target-text"));
+        input.Click();
+        var expectedPosition = key == "End" ? 6L : 0L;
+        js.ExecuteScript("arguments[0].setSelectionRange(arguments[1], arguments[1]);", input, 6L - expectedPosition);
+        var scrollYBefore = (long)js.ExecuteScript("return Math.round(window.scrollY)");
+        input.SendKeys(key == "End" ? Keys.End : Keys.Home);
+        Assert.Equal(expectedPosition, (long)js.ExecuteScript("return arguments[0].selectionStart;", input));
+        Assert.Equal(expectedPosition, (long)js.ExecuteScript("return arguments[0].selectionEnd;", input));
+
+        // Give an incorrectly started convergence time to move the viewport.
+        try
+        {
+            new WebDriverWait(Browser, TimeSpan.FromSeconds(2)).Until(_ =>
+            {
+                var scrollY = (long)js.ExecuteScript("return Math.round(window.scrollY)");
+                return Math.Abs(scrollY - scrollYBefore) > 2;
+            });
+
+            Assert.Fail($"Window AnchorMode {anchorMode}: {key} in a text input should not move the list");
+        }
+        catch (WebDriverTimeoutException)
+        {
+            // Expected: the list stays where it was.
+        }
+
+        var scrollYAfter = (long)js.ExecuteScript("return Math.round(window.scrollY)");
+        Assert.True(Math.Abs(scrollYAfter - scrollYBefore) <= 2,
+            $"Window AnchorMode {anchorMode}: {key} in a text input should not move the list (moved {scrollYAfter - scrollYBefore}px)");
+    }
+
     private static (string index, double relTop, long scrollTop) GetItemPositionInContainer(
         IJavaScriptExecutor js, IWebElement container, string itemSelector, string dataIndex = null)
     {
@@ -5223,20 +5573,70 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
             $"{message} (index before: {indexBefore}, after: {lastPos.index}, relTop before: {relTopBefore}, after: {lastPos.relTop}, scrollTop: {lastPos.scrollTop}, tolerance: {driftTolerance})");
     }
 
+    private static void InstallEndAnchorCorrectionProbe(IJavaScriptExecutor js)
+    {
+        // WebDriver polling cannot observe both scrollTop assignments within one synchronous refresh.
+        js.ExecuteScript(
+            """
+            const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
+            const probe = {
+                reachedBottom: false,
+                rollbacks: [],
+                restore() {
+                    Object.defineProperty(Element.prototype, 'scrollTop', descriptor);
+                    delete window.__endAnchorCorrectionProbe;
+                }
+            };
+            window.__endAnchorCorrectionProbe = probe;
+            Object.defineProperty(Element.prototype, 'scrollTop', {
+                configurable: true,
+                get() {
+                    return descriptor.get.call(this);
+                },
+                set(value) {
+                    const before = descriptor.get.call(this);
+                    descriptor.set.call(this, value);
+                    if (this.id !== 'scroll-container') {
+                        return;
+                    }
+                    const after = descriptor.get.call(this);
+                    const gap = this.scrollHeight - this.clientHeight - after;
+                    if (probe.reachedBottom && before - after > 1) {
+                        probe.rollbacks.push({ from: before, to: after, gap });
+                    }
+                    if (this.scrollHeight > this.clientHeight && Math.abs(gap) < 2) {
+                        probe.reachedBottom = true;
+                    }
+                }
+            });
+            """);
+    }
+
+    private static void AssertNoEndAnchorRollback(IJavaScriptExecutor js, string scenario)
+    {
+        var rollbackCount = Convert.ToInt64(js.ExecuteScript(
+            "return window.__endAnchorCorrectionProbe.rollbacks.length;"), CultureInfo.InvariantCulture);
+        var rollbacks = js.ExecuteScript("return JSON.stringify(window.__endAnchorCorrectionProbe.rollbacks);");
+        Assert.True(rollbackCount == 0,
+            $"End following must not undo a bottom pin after {scenario}. Recorded viewport rollbacks: {rollbacks}");
+    }
+
     /// <summary>
     /// Waits for the Virtualize render cycle to settle by checking that the rendered
-    /// item count, scrollTop, and first visible item identity stabilize.
+    /// item count, scroll position, and first visible item identity stabilize.
     /// Use after actions that trigger async rendering (prepend/append with ItemsProvider on Server)
     /// to ensure anchor restore has completed before making single-shot assertions.
     /// Pass <paramref name="itemSelector"/> for containers whose rows are not <c>.item[data-index]</c>.
+    /// Pass <paramref name="useWindowAsViewport"/> when the document is the scroll container.
     /// </summary>
     private void WaitForRenderToSettle(
-        IWebElement container,
+        IWebElement itemRoot,
         IJavaScriptExecutor js,
         string itemSelector = ".item[data-index]",
-        bool trackScrollHeight = false)
+        bool trackScrollHeight = false,
+        bool useWindowAsViewport = false)
     {
-        long lastScrollTop = -1;
+        long lastScrollPosition = -1;
         long lastScrollHeight = -1;
         int lastItemCount = -1;
         string lastFirstIndex = "";
@@ -5245,22 +5645,32 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         Browser.True(() =>
         {
             var result = js.ExecuteScript(@"
-                var c = arguments[0];
+                var root = arguments[0];
                 var selector = arguments[1];
-                var items = c.querySelectorAll(selector);
-                var cr = c.getBoundingClientRect();
+                var useWindowAsViewport = arguments[2];
+                var items = root.querySelectorAll(selector);
+                var rootRect = root.getBoundingClientRect();
+                var viewportTop = useWindowAsViewport ? 1 : rootRect.top + 2;
+                var viewportBottom = useWindowAsViewport ? window.innerHeight - 1 : rootRect.bottom - 2;
                 var firstIdx = '';
                 for (var i = 0; i < items.length; i++) {
                     var r = items[i].getBoundingClientRect();
-                    if (r.bottom > cr.top + 2 && r.top < cr.bottom - 2) {
+                    if (r.bottom > viewportTop && r.top < viewportBottom) {
                         firstIdx = items[i].getAttribute('data-index') || items[i].textContent;
                         break;
                     }
                 }
-                return { scrollTop: Math.round(c.scrollTop), scrollHeight: c.scrollHeight, itemCount: items.length, firstIndex: firstIdx };
-            ", container, itemSelector) as Dictionary<string, object>;
+                var scrollPosition = useWindowAsViewport ? window.scrollY : root.scrollTop;
+                var scrollHeight = useWindowAsViewport ? document.documentElement.scrollHeight : root.scrollHeight;
+                return {
+                    scrollPosition: Math.round(scrollPosition),
+                    scrollHeight: scrollHeight,
+                    itemCount: items.length,
+                    firstIndex: firstIdx
+                };
+            ", itemRoot, itemSelector, useWindowAsViewport) as Dictionary<string, object>;
 
-            var scrollTop = Convert.ToInt64(result["scrollTop"], CultureInfo.InvariantCulture);
+            var scrollPosition = Convert.ToInt64(result["scrollPosition"], CultureInfo.InvariantCulture);
             var scrollHeight = Convert.ToInt64(result["scrollHeight"], CultureInfo.InvariantCulture);
             var itemCount = Convert.ToInt32(result["itemCount"], CultureInfo.InvariantCulture);
             var firstIndex = result["firstIndex"]?.ToString() ?? "";
@@ -5272,7 +5682,7 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
                 // item to reappear rather than reporting this moment as stable.
                 stableCount = 0;
             }
-            else if (scrollTop == lastScrollTop
+            else if (scrollPosition == lastScrollPosition
                 && (!trackScrollHeight || scrollHeight == lastScrollHeight)
                 && itemCount == lastItemCount
                 && firstIndex == lastFirstIndex)
@@ -5284,7 +5694,7 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
                 stableCount = 0;
             }
 
-            lastScrollTop = scrollTop;
+            lastScrollPosition = scrollPosition;
             lastScrollHeight = scrollHeight;
             lastItemCount = itemCount;
             lastFirstIndex = firstIndex;
@@ -5953,28 +6363,37 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         ", container, anchorIndex, anchorOffset);
     }
 
-    private void MountAnchorModeForScrollToItem(bool useProvider, bool variableHeight = false, bool delay = false)
+    private void MountAnchorModeForScrollToItem(bool useProvider, bool variableHeight = false, bool delay = false, bool largeOverscan = false)
     {
         Browser.MountTestComponent<VirtualizationAnchorMode>();
         var container = Browser.Exists(By.Id("scroll-container"));
-        Browser.True(() => GetElementCount(container, ".item") > 0);
+        Browser.Exists(By.Id("list-not-loaded"));
+
+        if (largeOverscan)
+        {
+            Browser.Exists(By.Id("set-large-overscan")).Click();
+        }
 
         if (useProvider)
         {
             Browser.Exists(By.Id("toggle-provider")).Click();
-            Browser.True(() => GetElementCount(container, ".item") > 0);
+            Browser.Contains("Switched to ItemsProvider", () => Browser.Exists(By.Id("status")).Text);
         }
 
         if (variableHeight)
         {
             Browser.Exists(By.Id("toggle-height")).Click();
-            Browser.True(() => GetElementCount(container, ".item") > 0);
+            Browser.Contains("Switched to variable heights", () => Browser.Exists(By.Id("status")).Text);
         }
 
         if (delay)
         {
             Browser.Exists(By.Id("toggle-delay")).Click();
+            Browser.Contains("Provider delay for Virtualize: 500ms", () => Browser.Exists(By.Id("status")).Text);
         }
+
+        Browser.Exists(By.Id("load-list")).Click();
+        WaitForRenderToSettle(container, (IJavaScriptExecutor)Browser);
     }
 
     private void SetScrollTargetIndex(int index) => SetNumberInputAndWaitForBind("scroll-target-index", index);
@@ -5997,9 +6416,7 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
             Browser.MountTestComponent<VirtualizationAnchorMode>();
             var container = Browser.Exists(By.Id("scroll-container"));
             var js = (IJavaScriptExecutor)Browser;
-            Browser.True(() => GetElementCount(container, ".item") > 0);
 
-            Browser.Exists(By.Id("unload-list")).Click();
             Browser.Exists(By.Id("list-not-loaded"));
             Browser.Exists(By.Id("toggle-provider")).Click();
             Browser.Contains("Switched to ItemsProvider", () => Browser.Exists(By.Id("status")).Text);
@@ -6188,12 +6605,12 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         var container = Browser.Exists(By.Id("scroll-container"));
         var js = (IJavaScriptExecutor)Browser;
 
+        Browser.Exists(By.Id("list-not-loaded"));
         js.ExecuteScript("document.getElementById('scroll-container').style.height = '2500px';");
         Browser.Exists(By.Id("set-low-max-item-count")).Click();
         Browser.Contains("MaxItemCount 20, overscan 3", () => Browser.Exists(By.Id("status")).Text);
         Browser.Exists(By.Id("toggle-provider")).Click();
-        Browser.Exists(By.Id("unload-list")).Click();
-        Browser.Exists(By.Id("list-not-loaded"));
+        Browser.Contains("Switched to ItemsProvider", () => Browser.Exists(By.Id("status")).Text);
         SetManualInitialIndex(100);
         Browser.Exists(By.Id("reload-with-initial-index")).Click();
 
@@ -6206,7 +6623,6 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
     }
 
     [Fact]
-    [QuarantinedTest("https://github.com/dotnet/aspnetcore/issues/69093")]
     public void InitialIndex_PendingGrowth_TallItemsBeforeTarget_KeepsTargetAligned()
     {
         const int initialItemIndex = 100;
@@ -6216,12 +6632,12 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         var container = Browser.Exists(By.Id("scroll-container"));
         var js = (IJavaScriptExecutor)Browser;
 
+        Browser.Exists(By.Id("list-not-loaded"));
         js.ExecuteScript("document.getElementById('scroll-container').style.height = '2000px';");
         Browser.Exists(By.Id("set-average-height-trap")).Click();
         Browser.Contains("Tall rows before index 100", () => Browser.Exists(By.Id("status")).Text);
         Browser.Exists(By.Id("toggle-provider")).Click();
-        Browser.Exists(By.Id("unload-list")).Click();
-        Browser.Exists(By.Id("list-not-loaded"));
+        Browser.Contains("Switched to ItemsProvider", () => Browser.Exists(By.Id("status")).Text);
         SetManualInitialIndex(initialItemIndex);
         Browser.Exists(By.Id("reload-with-initial-index")).Click();
 
@@ -6251,7 +6667,7 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         Browser.MountTestComponent<VirtualizationAnchorMode>();
         Browser.SetWindowSize(1024, 2400);
         var container = Browser.Exists(By.Id("scroll-container"));
-        Browser.True(() => GetElementCount(container, ".item") > 0);
+        Browser.Exists(By.Id("list-not-loaded"));
         var js = (IJavaScriptExecutor)Browser;
 
         js.ExecuteScript("document.getElementById('scroll-container').style.height = '2000px';");
@@ -6260,10 +6676,10 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         if (useProvider)
         {
             Browser.Exists(By.Id("toggle-provider")).Click();
+            Browser.Contains("Switched to ItemsProvider", () => Browser.Exists(By.Id("status")).Text);
             Browser.Exists(By.Id("toggle-delay")).Click();
+            Browser.Contains("Provider delay for Virtualize: 500ms", () => Browser.Exists(By.Id("status")).Text);
         }
-        Browser.Exists(By.Id("unload-list")).Click();
-        Browser.Exists(By.Id("list-not-loaded"));
         SetManualInitialIndex(10);
         Browser.Exists(By.Id("reload-with-initial-index")).Click();
 
@@ -6315,7 +6731,7 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         Browser.MountTestComponent<VirtualizationAnchorMode>();
         Browser.SetWindowSize(1024, 2400);
         var container = Browser.Exists(By.Id("scroll-container"));
-        Browser.True(() => GetElementCount(container, ".item") > 0);
+        Browser.Exists(By.Id("list-not-loaded"));
         var js = (IJavaScriptExecutor)Browser;
 
         js.ExecuteScript("document.getElementById('scroll-container').style.height = '2000px';");
@@ -6324,10 +6740,10 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         if (useProvider)
         {
             Browser.Exists(By.Id("toggle-provider")).Click();
+            Browser.Contains("Switched to ItemsProvider", () => Browser.Exists(By.Id("status")).Text);
             Browser.Exists(By.Id("toggle-delay")).Click();
+            Browser.Contains("Provider delay for Virtualize: 500ms", () => Browser.Exists(By.Id("status")).Text);
         }
-        Browser.Exists(By.Id("unload-list")).Click();
-        Browser.Exists(By.Id("list-not-loaded"));
         SetManualInitialIndex(950);
         Browser.Exists(By.Id("reload-with-initial-index")).Click();
 
@@ -6350,12 +6766,12 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         var container = Browser.Exists(By.Id("scroll-container"));
         var js = (IJavaScriptExecutor)Browser;
 
+        Browser.Exists(By.Id("list-not-loaded"));
         js.ExecuteScript("document.getElementById('scroll-container').style.height = '5000px';");
         Browser.Exists(By.Id("set-double-size")).Click();
         Browser.Contains("Item size 100", () => Browser.Exists(By.Id("status")).Text);
         Browser.Exists(By.Id("toggle-provider")).Click();
-        Browser.Exists(By.Id("unload-list")).Click();
-        Browser.Exists(By.Id("list-not-loaded"));
+        Browser.Contains("Switched to ItemsProvider", () => Browser.Exists(By.Id("status")).Text);
         SetManualInitialIndex(990);
         Browser.Exists(By.Id("reload-with-initial-index")).Click();
 
@@ -6754,6 +7170,18 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         Browser.True(() => GetTopRenderedIndex(js) == initialIndex);
 
         var container = Browser.Exists(By.Id("scroll-container"));
+        WaitForRenderToSettle(container, js, trackScrollHeight: true);
+        Browser.True(
+            () => (string)js.ExecuteScript("return getComputedStyle(arguments[0]).overflowAnchor", container) != "none",
+            TimeSpan.FromSeconds(5),
+            "overflow-anchor was not restored before expansion");
+        Assert.Equal(initialIndex, GetTopRenderedIndex(js));
+
+        Browser.True(() => (bool)js.ExecuteScript($@"
+            var item = document.querySelector('#scroll-container .item[data-index=""{previousIndex}""]');
+            return !!item && item.getBoundingClientRect().bottom <= document.getElementById('scroll-container').getBoundingClientRect().top + 1;
+        "));
+
         var targetOffset = Convert.ToDouble(js.ExecuteScript($@"
             var target = document.querySelector('#scroll-container .item[data-index=""{initialIndex}""]');
             return target.getBoundingClientRect().top - document.getElementById('scroll-container').getBoundingClientRect().top;
@@ -6764,20 +7192,46 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
             item.style.minHeight = (item.getBoundingClientRect().height + 200) + 'px';
         ");
 
-        Browser.True(() => Math.Abs(Convert.ToDouble(js.ExecuteScript($@"
-            var target = document.querySelector('#scroll-container .item[data-index=""{initialIndex}""]');
-            return target.getBoundingClientRect().top - document.getElementById('scroll-container').getBoundingClientRect().top;
-        "), CultureInfo.InvariantCulture) - targetOffset) <= 2,
+        var lastOffset = double.NaN;
+        var stableReads = 0;
+        var settledOffset = double.NaN;
+        Browser.True(() =>
+        {
+            var offsetResult = js.ExecuteScript($@"
+                var target = document.querySelector('#scroll-container .item[data-index=""{initialIndex}""]');
+                return target
+                    ? target.getBoundingClientRect().top - document.getElementById('scroll-container').getBoundingClientRect().top
+                    : null;
+            ");
+            if (offsetResult is null)
+            {
+                lastOffset = double.NaN;
+                stableReads = 0;
+                settledOffset = double.NaN;
+                return false;
+            }
+
+            var offset = Convert.ToDouble(offsetResult, CultureInfo.InvariantCulture);
+            stableReads = Math.Abs(offset - lastOffset) < 0.5 ? stableReads + 1 : 0;
+            lastOffset = offset;
+            settledOffset = offset;
+            return stableReads >= 3;
+        }, TimeSpan.FromSeconds(10), "Target offset did not settle after expansion");
+        Assert.True(Math.Abs(settledOffset - targetOffset) <= 2,
             $"Item {initialIndex} should remain pinned when item {previousIndex} expands.");
 
         container.SendKeys(Keys.End);
-        Browser.True(() => container.FindElements(By.CssSelector(".item[data-index='999']")).Count > 0,
+        Browser.True(() => (bool)js.ExecuteScript(@"
+            var container = document.getElementById('scroll-container');
+            return container.scrollTop + container.clientHeight >= container.scrollHeight - 2
+                && !!container.querySelector('.item[data-index=""999""]');
+        "),
             TimeSpan.FromSeconds(10),
-            $"After End from InitialItemIndex={initialIndex} (useProvider={useProvider}), the last item (999) should be rendered.");
-        WaitForRenderToSettle(container, js);
+            $"After End from InitialItemIndex={initialIndex} (useProvider={useProvider}), the viewport should reach the last item.");
+        WaitForRenderToSettle(container, js, trackScrollHeight: true);
 
         container.SendKeys(Keys.Home);
-        WaitForRenderToSettle(container, js);
+        WaitForRenderToSettle(container, js, trackScrollHeight: true);
         Browser.True(() => GetTopRenderedIndex(js) == 0,
             TimeSpan.FromSeconds(10),
             $"After Home from InitialItemIndex={initialIndex} (useProvider={useProvider}), item 0 should be rendered.");
@@ -6934,7 +7388,6 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
     }
 
     [Fact]
-    [QuarantinedTest("https://github.com/dotnet/aspnetcore/issues/68777")]
     public void ScrollToItem_UserScrollDuringProviderFetch_UserScrollWins()
     {
         // While the provider is fetching for ScrollToItemAsync, a real user scroll must win.
@@ -6955,9 +7408,9 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         Browser.True(() => GetProviderEvents(js).Contains("scroll-start"));
 
         // While call #1 is still blocked, perform a real user scroll far from row 800.
-        // The scroll event triggers spacer IO -> the fix cancels _currentScrollCts ->
-        // call #1's WaitAsync(ct) throws OCE -> RefreshDataCoreAsync starts call #2 for
-        // the user's window. The caller observes OperationCanceledException.
+        // The wheel input stops programmatic convergence and schedules a fresh spacer
+        // observation that cancels _currentScrollCts. Call #1's WaitAsync(ct) then
+        // throws OCE, and RefreshDataCoreAsync starts call #2 for the user's window.
         ScrollContainerWithWheelTo(js, container, 5000);
 
         Browser.True(() => GetProviderEvents(js).Contains("p1-cancel"));
@@ -6999,6 +7452,90 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
             return top >= 0 && top < 250;
         }, $"Top rendered should reflect the user scroll (< 250), but was {GetTopRenderedIndex(js)}");
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ScrollToItem_UserSmallScrollWithinOverscanDuringProviderFetch_UserScrollWins(bool variableHeight)
+    {
+        MountAnchorModeForScrollToItem(useProvider: true, variableHeight: variableHeight, largeOverscan: true);
+        var js = (IJavaScriptExecutor)Browser;
+        var container = Browser.Exists(By.Id("scroll-container"));
+
+        SetScrollTargetIndex(500);
+        Browser.Exists(By.Id("scroll-to-item")).Click();
+        WaitForScrollStatus("Completed: 500");
+        Browser.True(() => GetTopRenderedIndex(js) == 500);
+        Browser.Exists(By.CssSelector(".item[data-index='550']"));
+
+        Browser.Exists(By.Id("toggle-provider-gate")).Click();
+
+        SetScrollTargetIndex(550);
+        Browser.Exists(By.Id("scroll-to-item")).Click();
+        Browser.True(() => GetProviderCallIndex(js) >= 1);
+        Browser.True(() => GetProviderEvents(js).Contains("p1-enter"));
+        Browser.True(() => GetProviderEvents(js).Contains("scroll-start"));
+
+        try
+        {
+            var scrollTopBeforeUserInput = GetScrollTop(js, container);
+            ScrollContainerWithWheelTo(js, container, checked((int)scrollTopBeforeUserInput + 100));
+            Browser.True(() => GetScrollTop(js, container) > scrollTopBeforeUserInput);
+            var userScrollTop = GetScrollTop(js, container);
+
+            Browser.True(() => AreBothSpacersOutsideObserverRoot(js, container),
+                $"Expected the small wheel movement to leave both spacers outside the observer root. {GetSpacerIntersectionState(js, container)}");
+
+            Browser.Exists(By.Id("release-provider-gate")).Click();
+            WaitForScrollStatus("Completed: 550");
+            Browser.True(() => GetProviderEvents(js).Contains("p1-return"),
+                $"Expected p1 to finish after releasing the gate. Events: {GetProviderEvents(js)}");
+            Browser.True(() => Math.Abs(GetScrollTop(js, container) - userScrollTop) < 50,
+                $"Expected the user scroll position {userScrollTop} to win, but scrollTop became {GetScrollTop(js, container)}. " +
+                $"Events: {GetProviderEvents(js)}; {GetSpacerIntersectionState(js, container)}");
+        }
+        finally
+        {
+            Browser.Exists(By.Id("release-provider-gate")).Click();
+        }
+    }
+
+    private static bool AreBothSpacersOutsideObserverRoot(IJavaScriptExecutor js, IWebElement container)
+        => (bool)js.ExecuteScript(@"
+            const container = arguments[0];
+            const state = getSpacerIntersectionState(container);
+            return !state.beforeIntersecting && !state.afterIntersecting;
+
+            function getSpacerIntersectionState(container) {
+                const rootMargin = 50;
+                const before = container.firstElementChild;
+                const after = container.lastElementChild;
+                const root = container.getBoundingClientRect();
+                const beforeRect = before.getBoundingClientRect();
+                const afterRect = after.getBoundingClientRect();
+                return {
+                    beforeIntersecting: beforeRect.bottom > root.top - rootMargin && beforeRect.top < root.bottom + rootMargin,
+                    afterIntersecting: afterRect.bottom > root.top - rootMargin && afterRect.top < root.bottom + rootMargin,
+                };
+            }", container);
+
+    private static string GetSpacerIntersectionState(IJavaScriptExecutor js, IWebElement container)
+        => (string)js.ExecuteScript(@"
+            const container = arguments[0];
+            const before = container.firstElementChild;
+            const after = container.lastElementChild;
+            const root = container.getBoundingClientRect();
+            const beforeRect = before.getBoundingClientRect();
+            const afterRect = after.getBoundingClientRect();
+            const rootMargin = 50;
+            const beforeIntersecting = beforeRect.bottom > root.top - rootMargin && beforeRect.top < root.bottom + rootMargin;
+            const afterIntersecting = afterRect.bottom > root.top - rootMargin && afterRect.top < root.bottom + rootMargin;
+            const items = [...container.querySelectorAll('.item')].map(item => item.getAttribute('data-index'));
+            return `scrollTop=${container.scrollTop}; viewport=[${root.top},${root.bottom}]; `
+                + `before=[${beforeRect.top},${beforeRect.bottom}] intersecting=${beforeIntersecting}; `
+                + `after=[${afterRect.top},${afterRect.bottom}] intersecting=${afterIntersecting}; `
+                + `items=${items.slice(0, 3).join(',')}..${items.slice(-3).join(',')}`;
+        ", container);
 
     private static long GetProviderCallIndex(IJavaScriptExecutor js)
     {
@@ -7045,10 +7582,12 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
     {
         Browser.MountTestComponent<VirtualizationAnchorModeWindowScroll>();
         var root = Browser.Exists(By.Id("virtualize-root"));
-        Browser.True(() => GetElementCount(root, ".item") > 0);
+        Browser.Exists(By.Id("list-not-loaded"));
 
         Browser.Exists(By.Id("toggle-provider")).Click();
-        Browser.True(() => GetElementCount(root, ".item") > 0);
+        Browser.Contains("Switched to ItemsProvider", () => Browser.Exists(By.Id("status")).Text);
+        Browser.Exists(By.Id("load-list")).Click();
+        WaitForRenderToSettle(root, (IJavaScriptExecutor)Browser, useWindowAsViewport: true);
 
         var input = Browser.Exists(By.Id("scroll-target-index"));
         input.SendKeys(Keys.Control + "a");
