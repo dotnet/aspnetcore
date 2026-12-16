@@ -1024,8 +1024,8 @@ public class MessageBodyTests : LoggedTest
             body.AdvanceTo(readResult.Buffer.End);
 
             // Due to the limits set on HttpProtocol.RequestBodyPipe, backpressure should be triggered on every write to that pipe.
-            mockTimeoutControl.Verify(timeoutControl => timeoutControl.StopTimingRead(), Times.Exactly(2));
-            mockTimeoutControl.Verify(timeoutControl => timeoutControl.StartTimingRead(), Times.Exactly(2));
+            mockTimeoutControl.Verify(timeoutControl => timeoutControl.StopTimingRead(input.Http1Connection), Times.Exactly(2));
+            mockTimeoutControl.Verify(timeoutControl => timeoutControl.StartTimingRead(input.Http1Connection), Times.Exactly(2));
         }
     }
 
@@ -1039,7 +1039,7 @@ public class MessageBodyTests : LoggedTest
             var minReadRate = input.Http1Connection.MinRequestBodyDataRate;
             var mockTimeoutControl = new Mock<ITimeoutControl>();
             mockTimeoutControl
-                .Setup(timeoutControl => timeoutControl.StartRequestBody(minReadRate))
+                .Setup(timeoutControl => timeoutControl.StartRequestBody(input.Http1Connection, minReadRate))
                 .Callback(() => startRequestBodyCalled = true);
 
             input.Http1ConnectionContext.TimeoutControl = mockTimeoutControl.Object;
@@ -1083,14 +1083,14 @@ public class MessageBodyTests : LoggedTest
 
             Assert.True((await body.ReadAsync()).IsCompleted);
 
-            mockTimeoutControl.Verify(timeoutControl => timeoutControl.StartRequestBody(minReadRate), Times.Never);
-            mockTimeoutControl.Verify(timeoutControl => timeoutControl.StopRequestBody(), Times.Never);
+            mockTimeoutControl.Verify(timeoutControl => timeoutControl.StartRequestBody(input.Http1Connection, minReadRate), Times.Never);
+            mockTimeoutControl.Verify(timeoutControl => timeoutControl.StopRequestBody(input.Http1Connection), Times.Never);
 
             // Due to the limits set on HttpProtocol.RequestBodyPipe, backpressure should be triggered on every
             // write to that pipe. Verify that read timing pause and resume are not called on upgrade
             // requests.
-            mockTimeoutControl.Verify(timeoutControl => timeoutControl.StopTimingRead(), Times.Never);
-            mockTimeoutControl.Verify(timeoutControl => timeoutControl.StartTimingRead(), Times.Never);
+            mockTimeoutControl.Verify(timeoutControl => timeoutControl.StopTimingRead(input.Http1Connection), Times.Never);
+            mockTimeoutControl.Verify(timeoutControl => timeoutControl.StartTimingRead(input.Http1Connection), Times.Never);
 
             await body.StopAsync();
         }

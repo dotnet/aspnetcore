@@ -81,8 +81,8 @@ post-steps:
       const events = fs.readFileSync(sessionPath, 'utf8').trim().split(/\r?\n/).map(line => JSON.parse(line));
       const publicationTools = new Set([
         'safeoutputs-create_pull_request_review_comment', 'safeoutputs-submit_pull_request_review',
-        'safeoutputs-noop', 'safeoutputs-add_comment', 'safeoutputs-report_incomplete', 'safeoutputs-missing_data',
-        'safeoutputs-missing_tool',
+        'safeoutputs-noop', 'safeoutputs-add_comment', 'safeoutputs-report_incomplete', 'safeoutputs-report_missing_data',
+        'safeoutputs-report_missing_tool',
       ]);
       const starts = events.filter(event => event.type === 'tool.execution_start');
       const violations = [];
@@ -112,7 +112,7 @@ post-steps:
       }
 
       if (!starts.some(event => publicationTools.has(event.data?.toolName) &&
-          event.data.toolName !== 'safeoutputs-missing_tool')) {
+          event.data.toolName !== 'safeoutputs-report_missing_tool')) {
         violations.push('No native safe-output publication call was recorded.');
       }
 
@@ -130,15 +130,17 @@ safe-outputs:
   staged: false
   activation-comments: false
   footer: false
+  messages:
+    footer: "React to each inline finding with 👍 if it was helpful or 👎 if it wasn't. If you give a 👎, please reply with what the review got wrong or missed so we can improve future reviews."
   report-incomplete:
     create-issue: false
   report-failed-jobs: false
   report-failure-as-issue: false
   noop:
     report-as-issue: false
-  missing-tool:
+  report-missing-tool:
     create-issue: false
-  missing-data:
+  report-missing-data:
     create-issue: false
   add-comment:
     max: 1
@@ -164,6 +166,7 @@ safe-outputs:
     target: triggering
     commit-id: ${{ needs.freeze_pr_head.outputs.head_sha }}
     allowed-events: [COMMENT]
+    footer: always
 
   steps:
       - name: Reject incomplete or partial publication sets
@@ -207,10 +210,10 @@ safe-outputs:
             const supported = new Set([
               'add_comment',
               'create_pull_request_review_comment',
-              'missing_data',
-              'missing_tool',
               'noop',
               'report_incomplete',
+              'report_missing_data',
+              'report_missing_tool',
               'submit_pull_request_review',
             ]);
             if (output.items.some(item => !supported.has(item.type))) {
@@ -222,13 +225,13 @@ safe-outputs:
             const reviews = count('submit_pull_request_review');
             const noop = count('noop');
             const statusComments = output.items.filter(item => item.type === 'add_comment');
-            const publicationItems = output.items.filter(item => item.type !== 'missing_tool');
+            const publicationItems = output.items.filter(item => item.type !== 'report_missing_tool');
             const stoppedItems = publicationItems.some(item =>
-              ['report_incomplete', 'missing_data'].includes(item.type))
+              ['report_incomplete', 'report_missing_data'].includes(item.type))
               ? publicationItems
               : output.items;
             const incompleteItems = stoppedItems.filter(item =>
-              ['report_incomplete', 'missing_data', 'missing_tool'].includes(item.type));
+              ['report_incomplete', 'report_missing_data', 'report_missing_tool'].includes(item.type));
             const incompleteReason = incompleteItems.length === 1 &&
               typeof incompleteItems[0].reason === 'string'
               ? incompleteItems[0].reason
@@ -597,7 +600,7 @@ with no candidate, finding, file/line, or other partial review detail. Invoke `a
 exactly once with this body, substituting the structured status and the same reason:
 `Review not published (<STATUS>): <reason>\n\nNo partial findings were published.`
 Then invoke `report_incomplete` exactly once with the same reason. Only if that tool is
-not exposed, invoke `missing_data` exactly once with the same reason instead.
+not exposed, invoke `report_missing_data` exactly once with the same reason instead.
 Neither tool creates an issue. Do not partially publish findings.
 
 The trusted `verify_live_head` gate must pass before the safe-output job begins, and a
