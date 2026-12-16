@@ -17,6 +17,7 @@ internal sealed partial class CacheViewService : IDisposable
     private static readonly JsonSerializerOptions _jsonOptions = ServerComponentSerializationSettings.JsonSerializationOptions;
     private static readonly ComponentParametersTypeCache _parametersTypeCache = new();
     private static readonly ConcurrentDictionary<Type, (CacheBehavior? Behavior, CacheVaryBy? Condition)> _liveComponentAttributeByType = new();
+    private readonly ConcurrentDictionary<string, Task<SerializedRenderFragment?>> _activeStoreResolutions = new(StringComparer.Ordinal);
     private readonly ICacheViewStore _store;
     private readonly ILogger<CacheView> _logger;
 
@@ -152,7 +153,7 @@ internal sealed partial class CacheViewService : IDisposable
         return false;
     }
 
-    public void EndCapture(CacheViewRenderState? state, bool completed)
+    public static void EndCapture(CacheViewRenderState? state, bool completed)
     {
         var writer = state?.ActiveWriter;
         if (state is null || writer is null)
@@ -161,7 +162,6 @@ internal sealed partial class CacheViewService : IDisposable
         }
 
         var completion = state.CaptureCompletion;
-        var pending = state.PendingStoreTask;
 
         try
         {
@@ -181,18 +181,12 @@ internal sealed partial class CacheViewService : IDisposable
         {
             state.ActiveWriter = null;
             state.CaptureCompletion = null;
-            state.PendingStoreTask = null;
-            if (pending is not null)
-            {
-                _ = ObserveCacheStorePersistAsync(state.Key, pending);
-            }
         }
     }
 
-    public void OnCacheViewDisposed(CacheViewRenderState state)
+    public static void OnCacheViewDisposed(CacheViewRenderState state)
     {
         var completion = state.CaptureCompletion;
-        var pending = state.PendingStoreTask;
 
         if (completion is not null && !completion.Task.IsCompleted)
         {
@@ -201,15 +195,6 @@ internal sealed partial class CacheViewService : IDisposable
 
         state.ActiveWriter = null;
         state.CaptureCompletion = null;
-        state.PendingStoreTask = null;
-
-        // Cancelling CaptureCompletion above faults the creator's store factory. Observe the resulting
-        // task so it does not surface as an unobserved task exception when the cacheView is disposed
-        // before EndCapture runs.
-        if (pending is not null)
-        {
-            _ = ObserveCacheStorePersistAsync(state.Key, pending);
-        }
     }
 
     public static CacheVaryBy GetVaryBy(CacheView cacheView)
@@ -277,19 +262,46 @@ internal sealed partial class CacheViewService : IDisposable
 
     private async Task ResolveOrBeginCreateAsync(CacheView cacheView, CacheViewRenderState state, TaskCompletionSource<SerializedRenderFragment?> resolution, CancellationToken cancellationToken)
     {
-        var captureCompletion = new TaskCompletionSource<SerializedRenderFragment>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var factoryStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        state.CaptureCompletion = captureCompletion;
-
-        var options = new CacheStoreOptions
-        {
-            ExpiresAfter = cacheView.ExpiresAfter,
-            ExpiresOn = cacheView.ExpiresOn,
-            ExpiresSliding = cacheView.ExpiresSliding,
-        };
+        var storeResolution = _activeStoreResolutions.GetOrAdd(state.Key, resolution.Task);
+        var ownsResolution = ReferenceEquals(storeResolution, resolution.Task);
+        var observingPersistence = false;
 
         try
         {
+            if (!ownsResolution)
+            {
+                // Share the lookup, not the fill. Once a miss is known, waiting for another renderer
+                // to write HTML could prevent either renderer from reaching quiescence.
+                SerializedRenderFragment? cachedPayload;
+                try
+                {
+                    cachedPayload = await storeResolution.WaitAsync(cancellationToken);
+                }
+                catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    Log.SharedLookupCanceled(_logger, state.Key, ex);
+                    cachedPayload = null;
+                }
+
+                if (cachedPayload is not null)
+                {
+                    ApplyCachedPayload(cacheView, state, cachedPayload);
+                }
+
+                resolution.TrySetResult(cachedPayload);
+                return;
+            }
+
+            var captureCompletion = new TaskCompletionSource<SerializedRenderFragment>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var factoryStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            state.CaptureCompletion = captureCompletion;
+            var options = new CacheStoreOptions
+            {
+                ExpiresAfter = cacheView.ExpiresAfter,
+                ExpiresOn = cacheView.ExpiresOn,
+                ExpiresSliding = cacheView.ExpiresSliding,
+            };
+
             var inflight = _store.GetOrCreateAsync(
                 state.Key,
                 async ct =>
@@ -307,20 +319,15 @@ internal sealed partial class CacheViewService : IDisposable
                 // Cache hit: we are not the creator, so clear the capture reservation so TryBeginWrite does
                 // not capture this cacheView's output.
                 state.CaptureCompletion = null;
-                state.IsCacheHit = true;
                 var cachedPayload = await inflight;
-                // Successfully restored content replaces the original ChildContent.
-                // Checks in the original fragment and components restored as cached markup do not run again.
-                // Live components rerender and rerun their checks, but receive cached parameter values.
-                // Include values that affect the output in the cache key, or run the checks outside the cached subtree.
-                state.Content = DeserializeCachedContent(cachedPayload) ?? cacheView.ChildContent;
+                ApplyCachedPayload(cacheView, state, cachedPayload);
                 resolution.TrySetResult(cachedPayload);
             }
             else
             {
-                // We are the creator: record the in-flight store task so a re-render of this same cacheView
-                // reuses the result instead of creating a second entry.
-                state.PendingStoreTask = inflight;
+                // Keep the reservation until the entry is persisted or the capture is abandoned.
+                observingPersistence = true;
+                _ = ObserveCacheStorePersistAsync(state.Key, inflight);
                 resolution.TrySetResult(null);
             }
         }
@@ -329,6 +336,23 @@ internal sealed partial class CacheViewService : IDisposable
             resolution.TrySetException(ex);
             throw;
         }
+        finally
+        {
+            if (ownsResolution && !observingPersistence)
+            {
+                _activeStoreResolutions.TryRemove(state.Key, out _);
+            }
+        }
+    }
+
+    private void ApplyCachedPayload(CacheView cacheView, CacheViewRenderState state, SerializedRenderFragment cachedPayload)
+    {
+        state.IsCacheHit = true;
+        // Successfully restored content replaces the original ChildContent.
+        // Checks in the original fragment and components restored as cached markup do not run again.
+        // Live components rerender and rerun their checks, but receive cached parameter values.
+        // Include values that affect the output in the cache key, or run the checks outside the cached subtree.
+        state.Content = DeserializeCachedContent(cachedPayload) ?? cacheView.ChildContent;
     }
 
     private RenderFragment? DeserializeCachedContent(SerializedRenderFragment? payload)
@@ -353,7 +377,7 @@ internal sealed partial class CacheViewService : IDisposable
     {
         try
         {
-            await pending;
+            await pending.ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -362,6 +386,10 @@ internal sealed partial class CacheViewService : IDisposable
         catch (Exception ex)
         {
             Log.PersistFailed(_logger, key, ex);
+        }
+        finally
+        {
+            _activeStoreResolutions.TryRemove(key, out _);
         }
     }
 
@@ -389,5 +417,8 @@ internal sealed partial class CacheViewService : IDisposable
 
         [LoggerMessage(3, LogLevel.Warning, "Failed to persist CacheView entry for key '{Key}'.", EventName = "PersistFailed")]
         public static partial void PersistFailed(ILogger logger, string key, Exception exception);
+
+        [LoggerMessage(5, LogLevel.Debug, "A concurrent CacheView lookup for key '{Key}' was canceled. Rendering its child content fresh.", EventName = "SharedLookupCanceled")]
+        public static partial void SharedLookupCanceled(ILogger logger, string key, Exception exception);
     }
 }

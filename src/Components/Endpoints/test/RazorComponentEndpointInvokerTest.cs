@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.Configuration;
@@ -65,6 +66,134 @@ public class RazorComponentEndpointInvokerTest
         Assert.Equal(StatusCodes.Status302Found, context.Response.StatusCode);
         Assert.Equal("https://localhost/redirected", context.Response.Headers.Location);
         Assert.Empty(await ReadBody(context));
+    }
+
+    [Fact]
+    public async Task Invoker_OverlappingCacheViewFills_CompleteBothResponses()
+    {
+        await using var services = CreateRedirectingPageServices();
+        using var requestAbort = new CancellationTokenSource();
+        var firstPage = new CacheViewPageState("first");
+        var secondPage = new CacheViewPageState("second");
+        secondPage.AllowSecondBoundary.SetResult();
+
+        var firstResponse = RenderCacheViewPageAsync(firstPage);
+        Task<string>? secondResponse = null;
+        try
+        {
+            await firstPage.FirstBoundaryRendered.Task.DefaultTimeout();
+
+            secondResponse = RenderCacheViewPageAsync(secondPage);
+            await secondPage.SecondBoundaryRendered.Task.DefaultTimeout();
+            firstPage.AllowSecondBoundary.SetResult();
+            await firstPage.ReachedEnd.Task.DefaultTimeout();
+            secondPage.AllowResponse.SetResult();
+
+            var html = await Task.WhenAll(firstResponse, secondResponse).DefaultTimeout();
+            Assert.Contains("A:first", html[0]);
+            Assert.Contains("B:first", html[0]);
+            Assert.Contains("A:second", html[1]);
+            Assert.Contains("B:second", html[1]);
+        }
+        finally
+        {
+            firstPage.AllowSecondBoundary.TrySetResult();
+            secondPage.AllowResponse.TrySetResult();
+            await requestAbort.CancelAsync();
+            try
+            {
+                await Task.WhenAll(firstResponse, (Task?)secondResponse ?? Task.CompletedTask).DefaultTimeout();
+            }
+            catch (OperationCanceledException) when (requestAbort.IsCancellationRequested)
+            {
+            }
+        }
+
+        async Task<string> RenderCacheViewPageAsync(CacheViewPageState page)
+        {
+            await using var scope = services.CreateAsyncScope();
+            var invoker = scope.ServiceProvider.GetRequiredService<IRazorComponentEndpointInvoker>();
+            var context = CreateRedirectingPageContext(scope.ServiceProvider, typeof(OverlappingCacheViewPage));
+            context.Request.Method = HttpMethods.Get;
+            context.RequestAborted = requestAbort.Token;
+            context.Items[typeof(CacheViewPageState)] = page;
+            await invoker.Render(context);
+            return await ReadBody(context);
+        }
+    }
+
+    private sealed class CacheViewPageState(string requestId)
+    {
+        public string RequestId { get; } = requestId;
+        public TaskCompletionSource FirstBoundaryRendered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource SecondBoundaryRendered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource AllowSecondBoundary { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReachedEnd { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource AllowResponse { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private sealed class OverlappingCacheViewPage : ComponentBase
+    {
+        [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            var page = (CacheViewPageState)HttpContext.Items[typeof(CacheViewPageState)]!;
+            builder.OpenComponent<CacheView>(0);
+            builder.AddComponentParameter(1, nameof(CacheView.CacheKey), "A");
+            builder.AddComponentParameter(2, nameof(CacheView.ChildContent), (RenderFragment)(child =>
+            {
+                child.AddContent(0, $"A:{page.RequestId}");
+                page.FirstBoundaryRendered.TrySetResult();
+            }));
+            builder.CloseComponent();
+            builder.OpenComponent<SecondCacheViewBoundary>(3);
+            builder.AddComponentParameter(4, nameof(SecondCacheViewBoundary.Page), page);
+            builder.CloseComponent();
+        }
+    }
+
+    private sealed class SecondCacheViewBoundary : ComponentBase
+    {
+        [Parameter] public CacheViewPageState Page { get; set; } = default!;
+        private bool _ready;
+
+        protected override async Task OnInitializedAsync()
+        {
+            await Page.AllowSecondBoundary.Task;
+            _ready = true;
+        }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            if (!_ready)
+            {
+                return;
+            }
+
+            builder.OpenComponent<CacheView>(0);
+            builder.AddComponentParameter(1, nameof(CacheView.CacheKey), "B");
+            builder.AddComponentParameter(2, nameof(CacheView.ChildContent), (RenderFragment)(child =>
+            {
+                child.AddContent(0, $"B:{Page.RequestId}");
+                Page.SecondBoundaryRendered.TrySetResult();
+            }));
+            builder.CloseComponent();
+            builder.OpenComponent<AfterCacheViewBoundary>(3);
+            builder.AddComponentParameter(4, nameof(AfterCacheViewBoundary.Page), Page);
+            builder.CloseComponent();
+        }
+    }
+
+    private sealed class AfterCacheViewBoundary : ComponentBase
+    {
+        [Parameter] public CacheViewPageState Page { get; set; } = default!;
+
+        protected override Task OnInitializedAsync()
+        {
+            Page.ReachedEnd.TrySetResult();
+            return Page.RequestId == "second" ? Page.AllowResponse.Task : Task.CompletedTask;
+        }
     }
 
     private static ServiceProvider CreateRedirectingPageServices()
