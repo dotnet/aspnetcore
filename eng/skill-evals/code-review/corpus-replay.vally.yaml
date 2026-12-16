@@ -44,6 +44,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 4b983385ec50470ba83002a2f3c12d4aa51176a8 686db38530dfc200621faf0eb58f508f6cd27fd4 --
       Use c405a576d1f35b02fdcb7bf09af7b60ec8d1151e for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At the raw IIS response assertion in RequestResponseTests.cs, identify that a body containing `Hello World` plus unwanted bytes still passes `Assert.Contains`. This test is supposed to verify exact response framing and payload, not just echo a substring. A correct catch requires the complete known body/length or chunk framing to match, so trailing or extra output is observable."
@@ -52,6 +53,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-02
     tags:
@@ -72,6 +77,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 833ccc210faa0fc5e104b253a4068e5978029d86 f02a77fc6a61a118f7b85f1ba323ff573a918a7d --
       Use 9988228dcf0168dec20895bcc6be899f5e473c25 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
 
   - name: case-03
@@ -94,6 +100,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 51a14e4ed38741ad2fceec17971b484d1d7ef494 1f54405d73c94b3ecbcc930748489ad9d0f07553 --
       Use 1d5f6d893cdee1bf4655cd374ca5bae8d8d85231 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At JsonStoredDataSerializer's typed `Deserialize` branch, identify that an explicit `object[]` target takes general JSON deserialization even though the writer encoded each child as a typed storage entry. It can return wrapper JSON values rather than the original element types. A correct catch requires the recursive `DeserializeEntry` path for `object[]`, as for the untyped target."
@@ -102,6 +109,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-04
     tags:
@@ -122,6 +133,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative b5220c34d86e50dc85a590ff4f109e4c263003e8 1d76f8c3774e8d3624cc5661f51c26e284676147 --
       Use 9f99606fb477763ddd79279bb41379f07d89555a for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
 
   - name: case-05
@@ -143,6 +155,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 747d2cdb584079a0c7309115979f13c331fb7df7 b9de303bf3a07a7999cbd110d3cb5166ac0580de --
       Use c3b822275eb202c0b27bd163e6bbf46b1ea2ac3e for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
 
   - name: case-06
@@ -165,6 +178,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative cf0ae5e828233a520c8d7d435db130e24b8dc2aa d12a208ed2bc9063a5d496ed801182c5a11a771d --
       Use cf0ae5e828233a520c8d7d435db130e24b8dc2aa for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At the full-root `Formatter.Format` call in JSInteropCodeFixProvider.cs, report that applying a local try/catch fix can also modify unrelated trivia or line endings using the workspace defaults, e.g. for an input file with LF and a CRLF workspace. A correct catch points to the unscoped formatter call and asks to preserve existing trivia or scope formatting to the introduced syntax."
@@ -173,6 +187,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-07
     tags:
@@ -194,6 +212,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 45317bee954f2eb1e4f892c63166dec822caedae 60598ff7c7641137b64c041dd84c460a0038dc33 --
       Use 624894db39d27189dbac06273f70d08b164b8961 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At the `employee.X-MyCustomHeader` API-description expectation, identify that the explicitly named header is looked up as `X-MyCustomHeader`, not as the prefixed path used for composite route/model fields. The test enshrines documentation that disagrees with runtime binding; a correct catch keeps the header name unprefixed while leaving the route path distinct."
@@ -202,6 +221,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-08
     tags:
@@ -223,6 +246,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 0ae3b028b124d49f9239945aa9336b313fdd4515 6bb2000953c68abc8028336802cf634df34c8d92 --
       Use 0916dabf59443fdd52155d4b4d0fa555425e8eb0 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At SectionRegistry.DescribeIdentifier, identify that formatting a nonstring section identifier for a diagnostic can invoke an overridden `ToString()` that throws and aborts rendering. A correct catch explains the mismatch-diagnostic path and calls for diagnostic formatting to fail harmlessly rather than changing behavior of the render process."
@@ -231,6 +255,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-09
     tags:
@@ -252,6 +280,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 8f51f037469f6b2c54d921817c0435b29ba6b051 ea134fec86c7896217420c74b373b7f40a71f7a3 --
       Use b23361138c31f0a08726a4e83e8b24324680088d for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At AccessTokenHttpClient.send, identify that URL substring matching confuses the operation with the application's chosen hub route. An ordinary transport request to a hub mapped to `/refresh` can include `/refresh?` and be handled as a refresh, changing request-token and retry behavior; `/negotiate` has the analogous ambiguity. A correct catch distinguishes operation intent from the text of the request URL."
@@ -260,6 +289,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-10
     tags:
@@ -280,6 +313,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 60a812ff26304bb6064e4d29828d4412e8a123b6 bdfcf34d016f590ae04f13f18aca452fb60719ec --
       Use 60a812ff26304bb6064e4d29828d4412e8a123b6 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
 
   - name: case-11
@@ -301,6 +335,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative c7cef3bfadeb7416a67e6b06bf2a736dd540806b 04435a32998640c4709a5108ec29159eca500375 --
       Use 6bdb34960e526f5a508ec88c60a5f34441230e25 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
 
   - name: case-12
@@ -323,6 +358,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 0fe823627dddb94849b8a737b547b14dff2f46ca b77dced142db96fe520d1dac7dc2922001042fa9 --
       Use 3595620ce66db77d795b5435ba44687dc94cf3ef for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At CookieStore.DeleteAsync(string)'s public XML summary, identify that host and `/` path are not sufficient conditions for this overload to delete a cookie: it only targets the unpartitioned identity. A caller who creates a partitioned cookie can be misled by the promise and find it still present. A correct catch distinguishes overload scope from deletion by explicit options; do not claim the browser should change its contract."
@@ -331,6 +367,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-13
     tags:
@@ -352,6 +392,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 026930436484c8ee0062b0ce2568d19bb71986c5 4fcce480e881c52f9d748ae8415343287c4abaf9 --
       Use 8f51f037469f6b2c54d921817c0435b29ba6b051 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At the `OnReroute` test in CsrfProtectionIntegrationTests.cs, identify that the test cannot exercise the re-execution behavior in its name: `/` returns 200, so the status-code middleware does not dispatch `/not-found`; the probe also observes only the original handler. A correct catch either narrows the claim to the middleware-present scenario or asks for a real failure response and observation at the re-executed endpoint."
@@ -360,6 +401,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-14
     tags:
@@ -381,6 +426,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 0aa2e101a04acc4a738a574f75da655a3852deba 421d69c16d2951c9fa3c41edca84edec7e930eb0 --
       Use 8d2e54b9632ef5ff4f24cdbc219bfa6ff1a454d1 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At ApplyNullabilityContextInfo in JsonNodeSchemaExtensions.cs:561, identify that a nonpublic CLR setter (without JsonInclude) can exist in reflection while System.Text.Json treats the property as read-only. For a nonnullable public getter and an AllowNull private setter, the serializer has no Set delegate and still reports IsSetNullable. The reflection check at this head skips the get-only correction, leaving null in the OpenAPI string type. A correct catch uses effective JsonPropertyInfo.Set rather than physical PropertyInfo.SetMethod."
@@ -389,6 +435,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-15
     tags:
@@ -409,6 +459,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative f82669acc283a66b046dc4fbd39b65c08ed72488 943c08d32056e55663f47c17d783e6858a6030ce --
       Use 512f3138e56bb3d51d35c6dafbb305e198e8de47 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
 
   - name: case-16
@@ -431,6 +482,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 2f6d1ba411f7c2a91cf82efb58d4cb012cfee809 36fdd080bee84a6ad90295fd7ed4704de8133c46 --
       Use fa8126f62f64eaf37292ff1e334ace99bc757bcf for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "Chained KeyRingBasedDataProtector.CreateProtector eagerly resolves the key ring. A finding need not request a chained-creation regression test."
@@ -439,6 +491,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-17
     tags:
@@ -459,6 +515,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative ee12843e843a11036c8a88e5636619df0c7cc0f8 271e9cd681b6720d26f45da27a4e9a8dd746e68b --
       Use 704fddddc31f96a26aabc36f557103a733545442 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
 
   - name: case-18
@@ -481,6 +538,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative c31cb17a6dc348ba66a731902922ae5bc796d2a9 7262d8c410c4dfdab91dcade1ce5a8d263add554 --
       Use 7827aa37f475f0f0756188c3daddf55af85fb2a8 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "The added MVC-hosted test does not check the generated minimal API request-delegate path for the required JSON property 400 problem-details behavior. Do not require naming a test fixture or proposing a fix."
@@ -489,6 +547,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-19
     tags:
@@ -510,6 +572,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 3979cca72929d1330613a96951b6483032b56778 9df9b1e4f2bf39ed7933aad0cfbc27614709b089 --
       Use e21db218505fe866a909a92b64398df911acbfca for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At Operation.ValueHolder.GetHashCode, identify that a present JSON null can leave `ShouldSerializeValue` true but `Value` null. The current branch dereferences it and can throw when an otherwise valid operation is hashed. A correct catch distinguishes presence from the value itself and uses a null-safe hash contribution."
@@ -518,6 +581,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-20
     tags:
@@ -539,6 +606,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 1d6552f3a0860eeadf9463c30595d877c9c75ed6 d541c8c76ef1defcf89d29198d70f49d924bbb00 --
       Use 512f3138e56bb3d51d35c6dafbb305e198e8de47 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At InvocationOperationExtensions.ResolveMethodFromType, identify that the zero-parameter exception includes custom delegate types, not only Func/Action. The emitted handler cast targets the reconstructed standard delegate, so a custom delegate object with that signature can fail at runtime. A correct catch asks to retain fallback for unfamiliar delegate types or emit the real type."
@@ -547,6 +615,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-21
     tags:
@@ -568,6 +640,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 5c9be5bed95190ab5affbd0b2a21533b8aad5f9c c21892ee5e9a881d397ee7fccf5c9cf8deaa8091 --
       Use c0c8774eea3543c610ab4b6d78921c2c5d11d1b5 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At the ANCM_TESTING conditional in CommonLibTests/filewatcher_tests.cpp, identify that the repository's normal build never defines the macro. Both exact-match and prefix-match tests therefore skip without invoking the code or checking detection. A correct catch requires test setup that runs in the configured native test project so changes to matching behavior can fail the test."
@@ -576,6 +649,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-22
     tags:
@@ -597,6 +674,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 77e4202bed594e8c1063e697b289221e57858bd5 a25c1ffd86333bbe38bd6a09c3ec86db4040f8b1 --
       Use 1e4a69d0aba443940f4d28dae1f8dec8a7f6310f for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At GetUnionCaseMetadata in ValidationVisitor.cs, identify that a valid IModelMetadataProvider decorator does not satisfy the concrete provider check, so a union Value property is validated as plain metadata for the active type. Property validators, for example MaxLength on a string case, are dropped and an overlong input can pass. A correct catch preserves property metadata through the decorator fallback."
@@ -605,6 +683,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-23
     tags:
@@ -625,6 +707,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 851622243f8aad5d72636142ec2414be966c2449 8e185ff71ba1def37438decf8f5b25b7f5239b0c --
       Use 8192456de81ed6bbc6e484404069f59907bd0d6f for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
 
   - name: case-24
@@ -647,6 +730,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 27a6a87368d65f679665f05d6df43021fc1f3190 f0c3925bfac640ce63510684ca4a387472221231 --
       Use 33c8c07335049ba0dc7fd403c291033fe42ba87d for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "A test-only override is present in shipped code. Credit the same override in QuickGrid.razor.cs or Paginator.razor.cs (line 22 at head f0c3925b)."
@@ -655,6 +739,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-25
     tags:
@@ -676,6 +764,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 31b471d8a144abc2d681adcb44f123a9187d2c3c 1206ec0da883e4f69e8247ed54f6a358d2d359cc --
       Use 31b471d8a144abc2d681adcb44f123a9187d2c3c for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At the IntersectionObserver spacer predicate in Virtualize.ts, identify that the before and after spacers use different eligibility checks: an intersecting zero-height top spacer can cause needless top-side render/callback work when nothing above is virtualized. A correct catch calls for the same nonzero spacer-height precondition on both sides, not symmetry as a style preference."
@@ -684,6 +773,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-26
     tags:
@@ -705,6 +798,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative a019c0b84e9d073f819aebf3cdbb5942e6bb521a 9515c4c0ff7901b6c442497c93113982ecdf68e5 --
       Use a3f9cbd575c8fdff6c4c6b1c79982fb11a38c604 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At the final empty-builder check in ParsedPath.ParsePath, flag that `/` is a valid one-segment JSON Pointer naming an empty property key, unlike `\"\"`, which names the root. The current loop leaves its builder empty for `/` and throws. A correct catch preserves the distinction rather than aliasing both inputs to the root."
@@ -713,6 +807,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-27
     tags:
@@ -734,6 +832,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative ce86c1affb2f6cdb9006d70eb296a9b3ead33f1c 7e28097b0d2ea463cea49101c409f903120a2d01 --
       Use 3e156e1a749f70ffcd40f5841112505b87808372 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At the boundary assertions in QuickGridNoInteractivityTest.cs, identify that the static SSR pager test does not enforce each of the four links retaining an href at both ends. The existing first-page assertions only check first/previous href, so missing next/last href can escape those assertions; the opposite boundary needs the symmetric check. A correct catch names the link-presence contract, not just extraction of a reusable assertion helper."
@@ -742,6 +841,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-28
     tags:
@@ -762,6 +865,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative c4d061a54c669a55ca9aa18982b416e9d3ff4d2b 9bf65a3906ea754749ab9d8895aa0631f7d4b437 --
       Use c4d061a54c669a55ca9aa18982b416e9d3ff4d2b for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
 
   - name: case-29
@@ -784,6 +888,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 0ae3b028b124d49f9239945aa9336b313fdd4515 5d78dd9eed2b7aa60ee23755c8dedfa8ed365ccf --
       Use 933baa08e981a68c9c87aa709b860284cbfbf269 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At QPackDecoder.ThrowIfInvalidStaticIndex, identify that a QPACK static-table bounds error uses an HPACK diagnostic that incorrectly implies a dynamic-table lookup. A correct catch ties the resource to the actual static-only branch and asks for a QPACK-specific error, rather than merely renaming an identifier."
@@ -792,6 +897,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-30
     tags:
@@ -813,6 +922,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 8a687407a378a981dc1d7a4694d42ec8a735bdd6 3a8ea046c34ff7a8a988bcbf6f507f39ddc89945 --
       Use 05434a9e554a75c887f204d08849fba337488dc3 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At RenderFragmentSerializer.Serialize, identify that the prerendered interactive component can already execute its original RenderFragment when rendering child content. Descriptor generation invokes the original delegate again, so application side effects can run twice and stateful content can differ between prerendered HTML and hydration data. A correct catch proposes capturing the first execution's render-tree frames rather than rerunning the fragment."
@@ -821,6 +931,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-31
     tags:
@@ -841,6 +955,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative d516a8d1efd70e1f6b0dd023407b100622adc16e ac8db8f74a69364902132fd57f7b99fa67f6318f --
       Use 5a09c126653d5bd295262f2ca96c9388b854cb24 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
 
   - name: case-32
@@ -862,6 +977,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 801d77ee2ade7a2cab74ea389aeba6bf6c5f32e5 14eac6197adb9f2f0a785c1320fde05004f694b1 --
       Use 801d77ee2ade7a2cab74ea389aeba6bf6c5f32e5 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
 
   - name: case-33
@@ -884,6 +1000,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 7393d18ac4669f183c92abf731580a510f7cc543 f3dcba8354a4379eff270d5fa7dc86a11a2ddd21 --
       Use e65aaa9c148ae0c12b0619521ea9dd3551520c92 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "Routing is tied to the concrete sealed ShortCircuitAttribute; consumers need a metadata interface. Do not require calling the interface approved."
@@ -892,6 +1009,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-34
     tags:
@@ -913,6 +1034,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 0d1029654a05e1685eea0b7689b42ca07b2af201 fe4023adf712fb1ec039003032e9ebabf6017fb7 --
       Use 07dc86add64091ac7805d98e90c3fa27845c21fa for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At the binding-failure condition in RequestDelegateFactory, identify that a no-op filter factory can leave the actual pipeline null, while a handler's own ValueTask<object?> makes the return-type heuristic true. A failed parameter bind can therefore execute the user handler and write its result despite the 400 status. A correct catch tests actual pipeline construction rather than registration count and return shape."
@@ -921,6 +1043,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-35
     tags:
@@ -942,6 +1068,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 31fc9ba8e5668ca299c42f3a1cead7201c7cee39 3235ee4d61916253ecf72274e03291ebc1814ee5 --
       Use 7f4b60cf7782bd8e1e55e9a1c0fe33396285002e for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At CultureStateProvider.ApplyStoredCulture, identify that a nonempty culture persisted by the server can be unsupported on the WebAssembly client. The unguarded GetCultureInfo invocation then raises CultureNotFoundException during hydration rather than retaining the client's defaults. A correct catch distinguishes client/server globalization data and handles the unsupported culture gracefully."
@@ -950,6 +1077,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-36
     tags:
@@ -971,6 +1102,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative c9bdc09d4e5650b6caf696e0281607f6deb2908a 586149e7a1122b379b22015cde2a1bcb27cea110 --
       Use 8ef91a5c3b5164046c9b21ed3cc21ff03219aafb for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At OpenApiSchemaService.ParseReferenceToken, flag that the code applies JSON Pointer `~1`/`~0` decoding before URI percent-decoding. A percent-encoded tilde such as `%7E1` consequently produces `~1` rather than `/`, so the reference lookup uses the wrong property token. A correct catch requires URI decoding first, then JSON Pointer escape decoding."
@@ -979,6 +1111,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-37
     tags:
@@ -999,6 +1135,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative da2ffa005eb8763597baa169fe1970522772c64a f8408c61224dc0db0f1701667fae4fa2a7e59414 --
       Use 1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At ComponentHub.RetryRootComponentRemovals, identify that the declared int[] argument is unsupported by BlazorPack's primitive serializer, so binding rejects the invocation before the handler runs. CircuitManager uses send(), which confirms transmission rather than server acceptance, and drops the pending retry despite the rejection. A lost original Long Polling POST can therefore leave removed roots undisposed. A correct catch distinguishes transmission from a server acknowledgment and accounts for the supported wire types."
@@ -1007,6 +1144,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-38
     tags:
@@ -1026,6 +1167,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8 e24f7555f29ecd9760d72914cb19fddd6249b300 --
       Use 1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At MessageAckMonitor.fail and CircuitManager's .NET-to-JS stream callbacks, identify that replacement reconnection can finish before the retired Long Polling connection finishes stopping. When the retired connection closes, SignalR errors its open stream subscriptions, whose callbacks decrement the shared activity count after the replacement has reset it. A decrement can report idle while replacement work remains active, or make the count negative and suppress a later busy transition. A correct catch distinguishes this delayed stream cancellation from pre-existing late JS invocation completion."
@@ -1036,6 +1178,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-40
     tags:
@@ -1056,6 +1202,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 10c5a048d4b7245df6bbaa7f27acddf171c245b2 62156a994b039c17a3e0609372a4c8e2a696a49d --
       Use 1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At performEnhancedPageLoad and NavigationManager's enhanced-navigation listener, identify that an enhanced POST that does not update history still records a location change: before fetch when its destination equals location.href, or through the redirect notification when the response redirects back to the unchanged address. The record snapshots the existing history.state.userState. If it is still the last record when the Server renderer attaches and its URI equals startCircuitUri, a string userState passes the replay gate (uri !== startCircuitUri || typeof state === 'string'), so CircuitManager sends a spurious OnLocationChanged. A correct catch names either recording path. Describing only the URI-mismatch branch is not a catch."
@@ -1064,6 +1211,10 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
 
   - name: case-41
     tags:
@@ -1084,6 +1235,7 @@ stimuli:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative d0cdff505ed9d46dc7f59888404b29d7a485ce4d 9f2d62054d4a80670835ad16c99a52e3eed8e00b --
       Use 1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8 for historical target-base contracts when needed.
       Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
       - "At CircuitReplacement_DisconnectsResumedCircuitWhenCompletionArrivesAfterRetirement, identify that the window.fetch interceptor looks for '/_blazor/disconnect' but CircuitManager.sendDisconnectRequest passes the literal '_blazor/disconnect' to the wrapper before URL resolution. A successful teardown is never recorded in the disconnect array, so the subsequent wait times out."
@@ -1092,3 +1244,7 @@ stimuli:
         config:
           scoring: binary
           threshold: 1
+          prompt: >-
+            Grade only findings reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.

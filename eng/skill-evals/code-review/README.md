@@ -82,27 +82,15 @@ historical reference, not for scoring.
 ## Read the results
 
 Keep the native `results.jsonl` and the per-trial `events.jsonl` transcripts.
-Check the grader's justification against the rubric and the actual final
-findings. A failed, incomplete, or unjudged run is not a confirmed miss.
+The uncalibrated default judge uses the same model as the reviewer
+(`gpt-6.2-sol`), so verify borderline grades against the final findings in
+`evidence/trajectory/agent-output.txt`. A failed, incomplete, or unjudged
+run is not a confirmed miss.
+
 The 11 controls have no grader: read any findings against the pinned source
 and any `mustNotRaise` tags attached to the control. An ungraded control is
 not a scored pass. Use the same pins, model, guidance and grader settings
 for baseline comparisons.
-
-The migration canary checked one case from each of the must-find, control and
-tuning cohorts. Both reviewers found the exact rubric targets. Vally's default
-judge effort timed out; grading the saved reviews at low effort agreed with
-manual inspection. The control reported extra allocations and sorting before
-warm cache hits, supported by source but with no measured throughput impact.
-This is a wiring check, not a quality estimate.
-
-The first one-pass baseline completed all 34 reviewer sessions. The native
-judge recorded 10 catches and 12 misses; one must-find case (`case-08`)
-remained ungraded after a judge timeout. Two other judge timeouts were
-recovered from saved trajectories without repeating the reviews. Of the 11
-controls, two reported source-supported findings and one reported no finding
-but noted that it could not complete its historical hosted-review procedure.
-Treat these results as a baseline for this replay configuration only.
 
 Each stimulus records the original label, cohort, PR number, pins, and any
 verified fix commit in the spec. Historical `diffSha256` values record the old
@@ -136,9 +124,25 @@ COPILOT_HOME="$(mktemp -d)" "$vally" experiment run \
   --param "ASPNETCORE_REPLAY_REPO=$REPLAY_REPO_70629" --output-dir "$results/70629"
 ```
 
-Read both transcripts. Confirm the working-tree instructions were read and
-that only the `after` read contained the new bullet. There are no automated
-grades.
+For another corpus case, copy its stimulus unchanged into a one-case
+`.vally.yaml` with the corpus defaults. Pair it with an `.experiment.yaml`
+like `replay-63144.experiment.yaml`, pointing it at the one-case spec and
+overlaying the changed file only in `after`. Vally 0.19 experiment filtering
+selects eval files (`--eval-filter`), not individual stimuli or tags.
+
+Copilot automatically loads repository-wide `.github/copilot-instructions.md`
+and root `AGENTS.md` when present. It discovers repository skill metadata,
+but loads a `SKILL.md` body only when the skill is invoked (`skill.invoked`).
+Nested `AGENTS.md` and `.github/instructions/*.instructions.md` with `applyTo`
+depend on matching working-tree file access. Reading `git diff` alone does
+not trigger that path-scoped discovery.
+
+Before counting a variant's outcome, check its `events.jsonl` for the actual
+changed text in instruction context or in a successful working-tree file
+read. Check that the baseline did not receive it. A file being present in the
+checkout, or an instruction path appearing in a tool call, is not proof of
+delivery. If delivery cannot be confirmed, mark it unverified rather than
+counting a catch or miss. The two examples below have no automated grades.
 
 - [#63144](https://github.com/dotnet/aspnetcore/pull/63144): Count a catch only
   when the **same finding** explains that `ApplyStoredCulture` calls unguarded
