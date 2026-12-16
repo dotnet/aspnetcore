@@ -20,7 +20,9 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// declared <c>partial</c>. The bundled source generator then emits the test-framework binding
 /// (for MSTest: <c>[TestClass]</c> unless the class has it, the <c>TestContext</c> property,
 /// and the <c>[TestInitialize]</c>/<c>[TestCleanup]</c> hooks) onto each non-abstract class with
-/// test methods, calling the lifecycle methods below in the correct base-first order.
+/// test methods, calling the lifecycle methods below in the correct base-first order. The generated
+/// <c>[TestClass]</c> reports a failure of the checks after a test, such as for unexpected errors, with
+/// their message alone, so test classes don't declare <c>[TestClass]</c> themselves.
 /// </para>
 /// <para>
 /// Derived classes override <see cref="InitializeCoreAsync"/> / <see cref="CleanupCoreAsync"/>

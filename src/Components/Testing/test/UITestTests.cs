@@ -173,6 +173,28 @@ public class UITestTests
     }
 
     [Fact]
+    public async Task GetFailureToReport_IsTheMessageOfTheChecksAfterTheTest()
+    {
+        var test = new TestUITest { UnexpectedErrorReport = "The browser logged 1 unexpected error:" };
+        await TestFrameworkBinding.InitializeAsync(test);
+        var cleanupFailure = await Assert.ThrowsAnyAsync<Exception>(() => TestFrameworkBinding.CleanupAsync(test));
+
+        // MSTest reports the exception of a cleanup method in an exception of its own.
+        var failure = TestFrameworkBinding.GetFailureToReport(new Exception("TestCleanup method TestUITest.__UITestCleanupAsync threw exception.", cleanupFailure));
+
+        Assert.Equal("The browser logged 1 unexpected error:", failure?.Message);
+        Assert.Null(failure!.StackTrace);
+    }
+
+    [Fact]
+    public void GetFailureToReport_KeepsOtherFailures()
+    {
+        Assert.Null(TestFrameworkBinding.GetFailureToReport(new Exception("Test method threw exception:", new UnexpectedErrorsException("A check that the test called."))));
+        Assert.Null(TestFrameworkBinding.GetFailureToReport(new Exception("TestCleanup method threw exception.", new InvalidOperationException("Cleanup failed."))));
+        Assert.Null(TestFrameworkBinding.GetFailureToReport(new InvalidOperationException("The test failed.")));
+    }
+
+    [Fact]
     public void Artifacts_AreInTheDirectoryOfTheTestCase()
     {
         var method = typeof(UITestTests).GetMethod(nameof(Artifacts_AreInTheDirectoryOfTheTestCase))!;
@@ -351,6 +373,8 @@ public class UITestTests
 
         public bool FailCleanup { get; init; }
 
+        public string UnexpectedErrorReport { get; init; }
+
         public MethodInfo TestMethod { get; init; } = typeof(TestUITest).GetMethod(nameof(PartlyTestMethod), [])!;
 
         public IReadOnlyList<object> TestArguments { get; init; } = [];
@@ -432,6 +456,16 @@ public class UITestTests
             {
                 throw new InvalidOperationException("Cleanup failed.");
             }
+        }
+
+        internal override async Task CollectUnexpectedErrorsAsync(List<string> reports)
+        {
+            if (UnexpectedErrorReport is not null)
+            {
+                reports.Add(UnexpectedErrorReport);
+            }
+
+            await base.CollectUnexpectedErrorsAsync(reports);
         }
     }
 

@@ -20,7 +20,7 @@ public class UITestGeneratorTests
 
         var (hintName, source) = Assert.Single(generated);
         Assert.Equal("Tests.CounterTests.UITest.g.cs", hintName);
-        Assert.Contains("[global::Microsoft.VisualStudio.TestTools.UnitTesting.TestClass]", source);
+        Assert.Contains("[global::Microsoft.AspNetCore.Components.Testing.Generated.UITestClass]", source);
         Assert.Contains("partial class CounterTests : global::Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding", source);
         Assert.Contains("public global::Microsoft.VisualStudio.TestTools.UnitTesting.TestContext TestContext { get; set; }", source);
     }
@@ -108,6 +108,21 @@ public class UITestGeneratorTests
         Assert.Single(generated);
     }
 
+    [Fact]
+    public void AddsTheGeneratedTestClassAttributeOnce_WhenAClassNeedsIt()
+    {
+        var withoutTestClass = Run("""
+            public partial class First : PageTest { [TestMethod] public void Test() { } }
+            public partial class Second : PageTest { [TestMethod] public void Test() { } }
+            """);
+        var withTestClass = Run("[TestClass] public partial class CounterTests : PageTest { [TestMethod] public void Test() { } }");
+
+        var (_, source) = Assert.Single(withoutTestClass.All, file => file.HintName == TestClassAttributeHintName);
+        Assert.Contains("internal sealed class UITestClassAttribute : global::Microsoft.VisualStudio.TestTools.UnitTesting.TestClassAttribute", source);
+        Assert.Contains("GetFailureToReport(failure)", source);
+        Assert.DoesNotContain(withTestClass.All, file => file.HintName == TestClassAttributeHintName);
+    }
+
     [Theory]
     [InlineData("public partial class Helper : PageTest { }")]
     [InlineData("public abstract partial class Base : PageTest { [TestMethod] public void Test() { } }")]
@@ -122,18 +137,21 @@ public class UITestGeneratorTests
         Assert.Empty(generated);
     }
 
+    private const string TestClassAttributeHintName = "UITestClassAttribute.g.cs";
+
     private static (string HintName, string Source)[] Generate(string declarations)
         => Run(declarations).Generated;
 
     // Generates the bindings, and checks that the test assembly compiles with them.
     private static (string HintName, string Source)[] GenerateAndCompile(string declarations)
     {
-        var (generated, compilation) = Run(declarations);
+        var (generated, _, compilation) = Run(declarations);
         Assert.Empty(compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
         return generated;
     }
 
-    private static ((string HintName, string Source)[] Generated, Compilation Compilation) Run(string declarations)
+    // The generated files of the classes, and all generated files, which include the generated [TestClass].
+    private static ((string HintName, string Source)[] Generated, (string HintName, string Source)[] All, Compilation Compilation) Run(string declarations)
     {
         var compilation = StartupHookGeneratorTests.CreateCompilationWithLibrary($$"""
             using Microsoft.AspNetCore.Components.Testing;
@@ -144,10 +162,10 @@ public class UITestGeneratorTests
 
         CSharpGeneratorDriver.Create(new UITestGenerator())
             .RunGeneratorsAndUpdateCompilation(compilation, out var output, out _, TestContext.Current.CancellationToken);
-        var generated = output.SyntaxTrees
+        var all = output.SyntaxTrees
             .Skip(compilation.SyntaxTrees.Length)
             .Select(tree => (Path.GetFileName(tree.FilePath), tree.GetText(TestContext.Current.CancellationToken).ToString()))
             .ToArray();
-        return (generated, output);
+        return (all.Where(file => file.Item1 != TestClassAttributeHintName).ToArray(), all, output);
     }
 }

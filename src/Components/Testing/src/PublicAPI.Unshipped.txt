@@ -343,6 +343,7 @@ static Microsoft.AspNetCore.Components.Testing.BrowserConsoleExtensions.GetBrows
 static Microsoft.AspNetCore.Components.Testing.FormFieldExtensions.ChangeValueAsync(this Microsoft.Playwright.ILocator! field, string! value) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBinding.CleanupAsync(Microsoft.AspNetCore.Components.Testing.UITest! test) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBinding.FindTestMethod(System.Type! testClass, string! methodName, System.Collections.Generic.IReadOnlyList<object?>! arguments, System.Type! testMethodAttribute) -> System.Reflection.MethodInfo!
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBinding.GetFailureToReport(System.Exception! testFailure) -> System.Exception?
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBinding.InitializeAsync(Microsoft.AspNetCore.Components.Testing.UITest! test) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestHarness.Initialize(System.Reflection.Assembly! testAssembly) -> void
 static Microsoft.AspNetCore.Components.Testing.PageVisibilityExtensions.SetVisibilityStateAsync(this Microsoft.Playwright.IPage! page, Microsoft.AspNetCore.Components.Testing.PageVisibilityState state) -> System.Threading.Tasks.Task!

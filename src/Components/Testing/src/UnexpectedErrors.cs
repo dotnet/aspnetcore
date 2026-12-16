@@ -18,11 +18,15 @@ internal static class UnexpectedErrors
         var message = string.Join(Environment.NewLine + Environment.NewLine, reports);
         if (testMethodPassed)
         {
-            throw new UnexpectedErrorsException(message);
+            throw new UnexpectedErrorsException(message, afterTest: true);
         }
 
         await output.WriteLineAsync(message).ConfigureAwait(false);
     }
 }
 
-internal sealed class UnexpectedErrorsException(string message) : Exception(message);
+internal sealed class UnexpectedErrorsException(string message, bool afterTest = false) : Exception(message)
+{
+    // Whether the checks after the test reported the errors, rather than a check that the test called.
+    public bool AfterTest { get; } = afterTest;
+}

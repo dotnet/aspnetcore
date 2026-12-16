@@ -39,7 +39,6 @@ public abstract class PageTest : ContextTest
 /// </remarks>
 /// <example>
 /// <code>
-/// [TestClass]
 /// public partial class CounterTests : PageTest&lt;App&gt;
 /// {
 ///     [TestMethod]

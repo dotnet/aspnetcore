@@ -36,6 +36,23 @@ public static class TestFrameworkBinding
     }
 
     /// <summary>
+    /// Gets the failure to report for a test whose result has <paramref name="testFailure"/>, when the test framework
+    /// wrapped the failure of the checks that the test infrastructure runs after the test, such as for errors that the
+    /// test didn't expect. The test's result then shows the checks' message alone.
+    /// </summary>
+    /// <param name="testFailure">The exception of the test's result.</param>
+    /// <returns>The failure to report instead, or <see langword="null"/> to report <paramref name="testFailure"/>.</returns>
+    public static Exception? GetFailureToReport(Exception testFailure)
+    {
+        ArgumentNullException.ThrowIfNull(testFailure);
+
+        // The new exception has no stack trace: the infrastructure's own isn't part of the test's failure.
+        return testFailure.InnerException is UnexpectedErrorsException { AfterTest: true } unexpectedErrors
+            ? new UnexpectedErrorsException(unexpectedErrors.Message, afterTest: true)
+            : null;
+    }
+
+    /// <summary>
     /// Finds the test method for a test framework that identifies it by name: the public instance method of
     /// <paramref name="testClass"/> named <paramref name="methodName"/> with an attribute of type
     /// <paramref name="testMethodAttribute"/>. The arguments choose between overloads.
