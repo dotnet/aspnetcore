@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Concurrent;
+using System.Net.Http;
 using System.Threading;
 using Microsoft.AspNetCore.Mvc.Testing;
 
@@ -48,22 +50,52 @@ public class WebApplicationFactoryThreadSafetyTests
     public async Task CreateClient_ConcurrentCalls_DoNotCorruptClientList()
     {
         const int perWorker = 20;
+        var expected = WorkerCount * perWorker;
 
         for (var iteration = 0; iteration < 5; iteration++)
         {
-            await using var factory = new WebApplicationFactory<BasicWebSite.Startup>();
+            var handlers = new ConcurrentBag<DisposeTrackingHandler>();
 
-            // Start the server once so the concurrent calls race only _clients.Add, not StartServer.
-            factory.CreateClient().Dispose();
-
-            await RunConcurrently(() =>
+            await using (var factory = new WebApplicationFactory<BasicWebSite.Startup>())
             {
-                for (var i = 0; i < perWorker; i++)
+                // Start the server once so the concurrent calls race only _clients.Add, not StartServer.
+                factory.CreateClient().Dispose();
+
+                await RunConcurrently(() =>
                 {
-                    factory.CreateClient().Dispose();
-                }
-            });
+                    for (var i = 0; i < perWorker; i++)
+                    {
+                        var handler = new DisposeTrackingHandler();
+                        handlers.Add(handler);
+                        factory.CreateDefaultClient(handler);
+                    }
+                });
+            }
+
+            // Only the factory disposes the clients, so an undisposed handler means its client was dropped from the list.
+            Assert.Equal(expected, handlers.Count);
+            Assert.All(handlers, handler => Assert.True(handler.IsDisposed));
         }
+    }
+
+    [Fact]
+    public async Task DisposeAsync_DisposesDerivedFactoriesRegisteredDuringClientCleanup()
+    {
+        var root = new WebApplicationFactory<BasicWebSite.Startup>();
+        var childHandler = new DisposeTrackingHandler();
+        var registered = false;
+
+        root.CreateDefaultClient(new DisposeTrackingHandler(() =>
+        {
+            // Registers and starts a child while the root is still disposing its clients.
+            root.WithWebHostBuilder(_ => { }).CreateDefaultClient(childHandler);
+            registered = true;
+        }));
+
+        await root.DisposeAsync();
+
+        Assert.True(registered);
+        Assert.True(childHandler.IsDisposed);
     }
 
     // Lines all workers up on a barrier so the Add calls collide as tightly as possible.
@@ -88,5 +120,21 @@ public class WebApplicationFactoryThreadSafetyTests
         }
 
         await Task.WhenAll(workers);
+    }
+
+    private sealed class DisposeTrackingHandler(Action onDispose = null) : DelegatingHandler
+    {
+        public bool IsDisposed { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && !IsDisposed)
+            {
+                IsDisposed = true;
+                onDispose?.Invoke();
+            }
+
+            base.Dispose(disposing);
+        }
     }
 }

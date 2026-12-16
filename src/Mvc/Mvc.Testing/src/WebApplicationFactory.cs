@@ -905,16 +905,21 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
 
         // Snapshot under the lock, then dispose outside it (don't hold the lock across async work).
         HttpClient[] clients;
-        WebApplicationFactory<TEntryPoint>[] derivedFactories;
         lock (_syncRoot)
         {
             clients = _clients.ToArray();
-            derivedFactories = _derivedFactories.ToArray();
         }
 
         foreach (var client in clients)
         {
             client.Dispose();
+        }
+
+        // Taken after client cleanup, so factories registered while clients were being disposed are included.
+        WebApplicationFactory<TEntryPoint>[] derivedFactories;
+        lock (_syncRoot)
+        {
+            derivedFactories = _derivedFactories.ToArray();
         }
 
         foreach (var factory in derivedFactories)
