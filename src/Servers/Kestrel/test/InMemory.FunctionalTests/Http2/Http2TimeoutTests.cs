@@ -512,13 +512,19 @@ public class Http2TimeoutTests : Http2TestBase
         _clientSettings.InitialWindowSize = 6;
 
         var timingWrites = 0;
+        var firstWriteBlocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondWriteBlocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _mockTimeoutControl.Setup(c => c.StartTimingWrite()).Callback(() =>
         {
             _timeoutControl.StartTimingWrite();
-            if (Interlocked.Increment(ref timingWrites) == 2)
+            switch (Interlocked.Increment(ref timingWrites))
             {
-                secondWriteBlocked.SetResult();
+                case 1:
+                    firstWriteBlocked.SetResult();
+                    break;
+                case 2:
+                    secondWriteBlocked.SetResult();
+                    break;
             }
         });
 
@@ -534,6 +540,7 @@ public class Http2TimeoutTests : Http2TestBase
             withLength: 6,
             withFlags: (byte)Http2DataFrameFlags.NONE,
             withStreamId: 1);
+        await firstWriteBlocked.Task.DefaultTimeout();
 
         await SendWindowUpdateAsync(1, 100);
         await ExpectAsync(Http2FrameType.DATA,
