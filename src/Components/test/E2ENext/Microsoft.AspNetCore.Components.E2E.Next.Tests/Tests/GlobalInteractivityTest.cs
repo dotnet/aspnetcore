@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Text.RegularExpressions;
+using BlazorE2E.Scenarios.GlobalInteractivity;
 using Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
@@ -124,11 +126,89 @@ public partial class GlobalInteractivityTest : ScenarioTest
         Assert.AreEqual(0, (await response.BodyAsync()).Length);
     }
 
+    // The WebAssembly app's navigation manager reads the page's location when .NET starts, but the app learns of location
+    // changes only once its renderer runs. The page holds the app in between (WebAssemblyStartupDelay), and without an
+    // interactive router yet, Blazor follows the link with an enhanced navigation, which keeps the document and the app.
+    [TestMethod]
+    [RequiresWebAssembly]
+    [RequiresGlobalInteractivity]
+    [RequiresPrerendering]
+    public async Task UsesCurrentLocationAfterWebAssemblyStartup()
+    {
+        await GoToHeldWebAssemblyStartupPageAsync();
+
+        await Page.Locator("#next-page").ClickAsync();
+        await Expect(Page.Locator("h1")).ToHaveTextAsync("Counter");
+        await Expect(Page).ToHaveURLAsync(new Regex("/globally-interactive/startup/Counter$"));
+        Assert.IsTrue(await Page.EvaluateAsync<bool>("() => window.webAssemblyStartup.waiting"), "The app was started again.");
+        var expectedUri = Page.Url;
+        await Page.EvaluateAsync("() => window.webAssemblyStartup.release()");
+
+        await AssertWebAssemblyStartupPageAsync("Counter", expectedUri);
+    }
+
+    // The enhanced navigation's request redirects, and the test holds it until .NET waits for the page's initial
+    // components, so the navigation finishes during that wait.
+    [TestMethod]
+    [RequiresWebAssembly]
+    [RequiresGlobalInteractivity]
+    [RequiresPrerendering]
+    public async Task UsesRedirectedLocationAfterWebAssemblyStartup()
+    {
+        await GoToHeldWebAssemblyStartupPageAsync();
+        await Page.EvaluateAsync("""
+            () => {
+              const getInitialUpdate = Blazor._internal.getInitialComponentsUpdate;
+              Blazor._internal.getInitialComponentsUpdate = () => {
+                window.webAssemblyStartup.waitingForInitialUpdate = true;
+                return getInitialUpdate();
+              };
+            }
+            """);
+        await using var redirect = await ResourceLock.CreateAsync(Page, new Regex($"/{WebAssemblyStartupPage.RedirectPath}$"));
+
+        await Page.Locator("#redirect-page").ClickAsync();
+        await redirect.WaitForRequestAsync();
+        await Expect(Page).ToHaveURLAsync(new Regex($"/{WebAssemblyStartupPage.RedirectPath}$"));
+        await Page.EvaluateAsync("() => window.webAssemblyStartup.release()");
+        await Page.WaitForFunctionAsync("() => window.webAssemblyStartup.waitingForInitialUpdate === true");
+        await redirect.ReleaseAsync();
+
+        await Expect(Page).ToHaveURLAsync(new Regex("/globally-interactive/startup/Counter$"));
+        await AssertWebAssemblyStartupPageAsync("Counter", Page.Url);
+    }
+
     private ILocator Link(string name) => Page.Locator("nav").GetByRole(AriaRole.Link, new() { Name = name, Exact = true });
 
     private async Task AssertPageAsync(string name, string executionMode)
     {
         await Expect(Page.Locator("h1")).ToHaveTextAsync($"Global interactivity page: {name}");
         await Expect(Page.Locator("#execution-mode")).ToHaveTextAsync(executionMode);
+    }
+
+    // Loads a page whose WebAssembly app waits for window.webAssemblyStartup.release(). The page isn't ready for
+    // interaction until then, so the test waits for the app to wait instead.
+    private async Task GoToHeldWebAssemblyStartupPageAsync()
+    {
+        await Page.AddInitScriptAsync("""
+            window.webAssemblyStartup = {
+              waiting: false,
+              wait: () => new Promise(resolve => {
+                window.webAssemblyStartup.release = resolve;
+                window.webAssemblyStartup.waiting = true;
+              }),
+            };
+            """);
+        await Page.GotoAsync($"globally-interactive/startup/Home?{WebAssemblyStartupDelay.QueryParameter}=true");
+        await Page.WaitForFunctionAsync("() => window.webAssemblyStartup.waiting === true");
+        await Expect(Page.Locator("h1")).ToHaveTextAsync("Home");
+    }
+
+    // The interactive render replaces the prerendered page, its heading and its location in one batch.
+    private async Task AssertWebAssemblyStartupPageAsync(string name, string uri)
+    {
+        await Expect(Page.Locator("#execution-mode")).ToHaveTextAsync(InteractiveMode);
+        await Expect(Page.Locator("h1")).ToHaveTextAsync(name);
+        await Expect(Page.Locator("#navigation-uri")).ToHaveTextAsync(uri);
     }
 }

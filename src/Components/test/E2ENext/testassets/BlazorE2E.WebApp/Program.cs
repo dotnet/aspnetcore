@@ -9,6 +9,7 @@ using BlazorE2E.Scenarios;
 using BlazorE2E.Scenarios.Auth;
 using BlazorE2E.Scenarios.AutoPause;
 using BlazorE2E.Scenarios.Circuits;
+using BlazorE2E.Scenarios.GlobalInteractivity;
 using BlazorE2E.Scenarios.Globalization;
 using BlazorE2E.Scenarios.MixedRenderModes;
 using BlazorE2E.Scenarios.Redirections;
@@ -176,6 +177,10 @@ app.MapGet("external-navigation-target", () => Results.Content(
 
 // A file download, which the browser handles without leaving the page.
 app.MapGet("download", () => Results.File("The quick brown fox jumped over the lazy dog."u8.ToArray(), "text/plain", "test.txt"));
+
+// GlobalInteractivityTest: an endpoint outside Blazor that an enhanced navigation during WebAssembly startup follows.
+app.MapGet(WebAssemblyStartupPage.RedirectPath, (HttpContext context)
+    => context.Response.Redirect($"{context.Request.PathBase}/globally-interactive/startup/Counter"));
 
 // AutoPauseDeferralTests: a download, an upload, and the waits of JavaScript outside the circuit.
 app.MapAutoPauseWorkEndpoints();
