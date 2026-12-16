@@ -1060,7 +1060,7 @@ namespace Microsoft.Extensions.Validation.Generated
                     var errorContext = new global::Microsoft.Extensions.Validation.ValidationError()
                     {
                         Name = string.Empty,
-                        Path = string.Empty,
+                        Path = errorPrefix,
                         ErrorMessage = validationResult.ErrorMessage,
                         Container = value,
                     };
