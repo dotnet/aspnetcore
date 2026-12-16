@@ -59,6 +59,7 @@ public class NewtonsoftJsonHubProtocol : IHubProtocol
     public NewtonsoftJsonHubProtocol(IOptions<NewtonsoftJsonHubProtocolOptions> options)
     {
         PayloadSerializer = JsonSerializer.Create(options.Value.PayloadSerializerSettings);
+        PayloadSerializer.MaxDepth = options.Value.PayloadSerializerSettings.MaxDepth;
     }
 
     /// <inheritdoc />

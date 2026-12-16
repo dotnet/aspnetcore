@@ -201,6 +201,28 @@ public class NewtonsoftJsonHubProtocolTests : JsonHubProtocolTestsBase
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UnsetMaxDepthIsEnforcedDuringPayloadRecovery(bool completion)
+    {
+        var protocol = new NewtonsoftJsonHubProtocol(Options.Create(new NewtonsoftJsonHubProtocolOptions
+        {
+            PayloadSerializerSettings = new JsonSerializerSettings(),
+        }));
+
+        var deeplyNested = new string('[', 70) + "1" + new string(']', 70);
+        var input = completion
+            ? "{\"type\":3,\"invocationId\":\"1\",\"result\":{\"IntProp\":\"notanint\",\"extra\":" + deeplyNested + "}}"
+            : "{\"type\":1,\"target\":\"Target\",\"arguments\":[\"notanint\"," + deeplyNested + "]}";
+        var data = new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes(Frame(input)));
+        var binder = new TestBinder(new[] { typeof(int), typeof(object) }, typeof(CustomObject));
+
+        var ex = Assert.Throws<InvalidDataException>(() => protocol.TryParseMessage(ref data, binder, out _));
+        Assert.Equal("Error reading JSON.", ex.Message);
+        Assert.IsType<JsonReaderException>(ex.InnerException);
+    }
+
+    [Theory]
     [InlineData(80)]
     [InlineData(null)]
     public void ArgumentRecoveryUsesMorePermissivePayloadMaxDepth(int? maxDepth)
