@@ -4,8 +4,6 @@ import terser from '@rollup/plugin-terser';
 import resolve from '@rollup/plugin-node-resolve';
 import commonjs from '@rollup/plugin-commonjs';
 import replace from '@rollup/plugin-replace';
-import filesize from 'rollup-plugin-filesize';
-import { env } from 'process';
 
 /**
  * @callback UpdateConfigFunction
@@ -64,9 +62,7 @@ export default function createBaseConfig({ inputOutputMap, dir, updateConfig }) 
           keep_classnames: false,
           keep_fnames: false,
           toplevel: true
-        }),
-        // Check the ContinuousIntegrationBuild environment variable to determine if we should show the file size.
-        env.ContinuousIntegrationBuild !== 'true' && environment !== 'development' && filesize({ showMinifiedSize: true, showGzippedSize: true, showBrotliSize: true })
+        })
       ],
       treeshake: 'smallest',
       logLevel: 'silent'

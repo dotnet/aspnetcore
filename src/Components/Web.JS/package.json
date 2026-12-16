@@ -6,7 +6,7 @@
   "main": "index.js",
   "sideEffects": [
     "GlobalExports.*",
-    "MonoPlatform.*"
+    "WasmPlatform.*"
   ],
   "scripts": {
     "clean": "rimraf ./dist/Debug ./dist/Release",
