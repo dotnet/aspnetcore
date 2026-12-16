@@ -70,7 +70,6 @@ This file should be imported by eng/Versions.props
     <MicrosoftNETRuntimeMonoAOTCompilerTaskPackageVersion>12.0.0-alpha.1.26563.108</MicrosoftNETRuntimeMonoAOTCompilerTaskPackageVersion>
     <MicrosoftNETRuntimeWebAssemblySdkPackageVersion>12.0.0-alpha.1.26610.110</MicrosoftNETRuntimeWebAssemblySdkPackageVersion>
     <MicrosoftNETCoreAppRefPackageVersion>12.0.0-alpha.1.26610.110</MicrosoftNETCoreAppRefPackageVersion>
-    <MicrosoftNETCoreBrowserDebugHostTransportPackageVersion>12.0.0-alpha.1.26610.110</MicrosoftNETCoreBrowserDebugHostTransportPackageVersion>
     <MicrosoftNETCorePlatformsPackageVersion>12.0.0-alpha.1.26610.110</MicrosoftNETCorePlatformsPackageVersion>
     <MicrosoftWebXdtPackageVersion>12.0.0-alpha.1.26610.110</MicrosoftWebXdtPackageVersion>
     <NuGetFrameworksPackageVersion>8.3.0-rc.61110</NuGetFrameworksPackageVersion>
@@ -189,7 +188,6 @@ This file should be imported by eng/Versions.props
     <MicrosoftNETRuntimeMonoAOTCompilerTaskVersion>$(MicrosoftNETRuntimeMonoAOTCompilerTaskPackageVersion)</MicrosoftNETRuntimeMonoAOTCompilerTaskVersion>
     <MicrosoftNETRuntimeWebAssemblySdkVersion>$(MicrosoftNETRuntimeWebAssemblySdkPackageVersion)</MicrosoftNETRuntimeWebAssemblySdkVersion>
     <MicrosoftNETCoreAppRefVersion>$(MicrosoftNETCoreAppRefPackageVersion)</MicrosoftNETCoreAppRefVersion>
-    <MicrosoftNETCoreBrowserDebugHostTransportVersion>$(MicrosoftNETCoreBrowserDebugHostTransportPackageVersion)</MicrosoftNETCoreBrowserDebugHostTransportVersion>
     <MicrosoftNETCorePlatformsVersion>$(MicrosoftNETCorePlatformsPackageVersion)</MicrosoftNETCorePlatformsVersion>
     <MicrosoftWebXdtVersion>$(MicrosoftWebXdtPackageVersion)</MicrosoftWebXdtVersion>
     <NuGetFrameworksVersion>$(NuGetFrameworksPackageVersion)</NuGetFrameworksVersion>

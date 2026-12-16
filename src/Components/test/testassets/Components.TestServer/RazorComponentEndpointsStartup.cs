@@ -474,6 +474,11 @@ public class RazorComponentEndpointsStartup<TRootComponent>
             response.Redirect($"{pathBase}/nav/streaming-redirect-destination?operation={Uri.EscapeDataString(operation)}");
         });
 
+        endpoints.MapGet("globally-interactive/startup-redirect", (HttpContext context) =>
+        {
+            context.Response.Redirect($"{context.Request.PathBase}/globally-interactive/startup/Counter");
+        });
+
         // Used when testing enhanced navigation to non-Blazor endpoints
         endpoints.Map("/nav/non-blazor-html-response", async (HttpResponse response) =>
         {

@@ -189,7 +189,6 @@ are expressed as central `<PackageVersion>` items.
         <PackageVersion Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="$(MicrosoftIdentityModelProtocolsOpenIdConnectVersion)" />
         <PackageVersion Include="Microsoft.IdentityModel.Protocols.WsFederation" Version="$(MicrosoftIdentityModelProtocolsWsFederationVersion)" />
         <PackageVersion Include="Microsoft.Internal.AspNetCore.H2Spec.All" Version="$(MicrosoftInternalAspNetCoreH2SpecAllVersion)" />
-        <PackageVersion Include="Microsoft.NETCore.BrowserDebugHost.Transport" Version="$(MicrosoftNETCoreBrowserDebugHostTransportVersion)" />
         <PackageVersion Include="Microsoft.Owin.Security.Cookies" Version="$(MicrosoftOwinSecurityCookiesVersion)" />
         <PackageVersion Include="Microsoft.Owin.Testing" Version="$(MicrosoftOwinTestingVersion)" />
         <PackageVersion Include="Microsoft.Web.Administration" Version="$(MicrosoftWebAdministrationVersion)" />
