@@ -17,6 +17,7 @@ internal sealed class ClientValidationData : IComponent, IDisposable
     private bool _disposed;
     private RenderedFieldRegistry? _registry;
     private Action? _onFieldRegistered;
+    private TaskCompletionSource<Task>? _initialRender;
 
     [Inject] private IServiceProvider Services { get; set; } = default!;
 
@@ -52,6 +53,8 @@ internal sealed class ClientValidationData : IComponent, IDisposable
         var registry = RenderedFieldRegistry.GetOrCreate(CurrentEditContext);
         var editContext = CurrentEditContext;
         _registry = registry;
+        var initialRender = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _initialRender = initialRender;
 
         RenderFragment rules = builder =>
         {
@@ -84,6 +87,8 @@ internal sealed class ClientValidationData : IComponent, IDisposable
 
                 builder.OpenComponent<DeferredRulesRenderer>(0);
                 builder.AddComponentParameter(1, nameof(DeferredRulesRenderer.ChildContent), rules);
+                builder.AddComponentParameter(2, nameof(DeferredRulesRenderer.RenderPending),
+                    (Action<Task>)(task => initialRender.TrySetResult(task)));
                 builder.CloseComponent();
             });
         }
@@ -92,12 +97,15 @@ internal sealed class ClientValidationData : IComponent, IDisposable
         registry.OnFieldRegistered += _onFieldRegistered;
         RenderRules();
 
-        return Task.CompletedTask;
+        // Initial rules must also be awaited under this component's streaming policy.
+        // Later updates remain pending work of the streamable child alone.
+        return initialRender.Task.Unwrap();
     }
 
     void IDisposable.Dispose()
     {
         _disposed = true;
+        _initialRender?.TrySetResult(Task.CompletedTask);
         _registry?.OnFieldRegistered -= _onFieldRegistered;
     }
 
@@ -108,6 +116,7 @@ internal sealed class ClientValidationData : IComponent, IDisposable
         private Task? _pendingRender;
 
         [Parameter] public RenderFragment ChildContent { get; set; } = default!;
+        [Parameter] public Action<Task> RenderPending { get; set; } = default!;
 
         public void Attach(RenderHandle renderHandle) => _handle = renderHandle;
 
@@ -116,7 +125,9 @@ internal sealed class ClientValidationData : IComponent, IDisposable
             parameters.SetParameterProperties(this);
 
             // Returning the deferred task lets SSR track it as pending component work.
-            return _pendingRender ??= RenderAfterBatchAsync();
+            var pendingRender = _pendingRender ??= RenderAfterBatchAsync();
+            RenderPending(pendingRender);
+            return pendingRender;
         }
 
         private async Task RenderAfterBatchAsync()

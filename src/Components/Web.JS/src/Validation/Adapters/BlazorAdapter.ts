@@ -234,6 +234,7 @@ function defineBlazorClientValidationDataElement(
         const descriptor = JSON.stringify(field);
         const existingState = engine.getElementState(input);
         if (this.registeredInputs.get(input) === descriptor && existingState?.form === form) {
+          engine.refreshElement(input);
           registeredInputs.set(input, descriptor);
           continue;
         }

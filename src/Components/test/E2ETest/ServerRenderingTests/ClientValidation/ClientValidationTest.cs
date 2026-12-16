@@ -347,6 +347,59 @@ public class ClientValidationTest : ClientValidationTestBase
         }
     }
 
+    [Fact]
+    public async Task SynchronousForm_EmitsInitialRulesWithoutStreamingResponse()
+    {
+        using var client = new HttpClient();
+        using var response = await client.GetAsync(new Uri(_serverFixture.RootUri,
+            "subdir/forms/client-validation/synchronous-form-validation"));
+        response.EnsureSuccessStatusCode();
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.Contains("<blazor-client-validation-data", html);
+        Assert.DoesNotContain("<blazor-ssr>", html);
+        Assert.DoesNotContain("identity", response.Content.Headers.ContentEncoding);
+    }
+
+    [Fact]
+    public async Task StreamingValueUpdate_RevalidatesReusedInput()
+    {
+        var runId = Guid.NewGuid().ToString("N");
+        using var client = new HttpClient();
+        try
+        {
+            NavigateToLifecycleValidationPage("value-update", runId, expectTrackedForm: true);
+            Browser.Equal("0", () => Browser.Exists(By.Id("parent-stage")).Text);
+            var original = Browser.Exists(By.Id("original"));
+            Browser.Exists(By.Id("submit-lifecycle")).Click();
+            Browser.Equal("valid:false;errors:1", () => LifecycleProbeValue("result"));
+            Browser.Equal("Original name is required.", () => CustomValidationMessage("original"));
+
+            await ReleaseValidationStageAsync(client, runId, 1);
+            Browser.Equal("1", () => Browser.Exists(By.Id("parent-stage")).Text);
+            Browser.Equal("Server supplied name", () => Browser.Exists(By.Id("original")).GetAttribute("value"));
+            Assert.Equal(original, Browser.Exists(By.Id("original")));
+            Browser.Exists(By.Id("late"));
+            Browser.True(() =>
+            {
+                using var document = JsonDocument.Parse(
+                    Browser.Exists(By.CssSelector("#lifecycle-form blazor-client-validation-data")).GetAttribute("data-rules"));
+                return document.RootElement.GetProperty("fields").GetArrayLength() == 2;
+            });
+            Browser.Equal("", () => CustomValidationMessage("original"));
+            Browser.Equal("", () => FieldMessage(original.GetAttribute("name")));
+            Assert.DoesNotContain("Original name is required.",
+                Browser.Exists(By.CssSelector("#lifecycle-form [data-valmsg-summary]")).Text);
+            Browser.Exists(By.Id("late")).SendKeys("Bob");
+            Browser.Exists(By.Id("submit-lifecycle")).Click();
+            Browser.Equal("valid:true;errors:0", () => LifecycleProbeValue("result"));
+            Browser.Equal("1", () => LifecycleProbeValue("submits"));
+        }
+        finally
+        {
+            await ReleaseValidationStagesAsync(client, runId);
+        }
+    }
+
     private void NavigateToLifecycleValidationPage(string scenario, string runId, bool expectTrackedForm = false)
     {
         // Keep the normal browser context for the existing tests. These responses deliberately

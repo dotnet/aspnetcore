@@ -49,7 +49,19 @@
         <DataAnnotationsValidator />
         <InputText id="original" @bind-Value="_model.RequiredName" />
         <ValidationMessage For="() => _model.RequiredName" />
-        <LifecycleValidationLateInput RunId="@RunId" Model="_model" Depth="@(Scenario == "deep-streaming" ? 4 : 0)" />
+        @if (Scenario == "value-update")
+        {
+            @if (_stage > 0)
+            {
+                <InputText id="late" @bind-Value="_model.LateName" />
+                <ValidationMessage For="() => _model.LateName" />
+            }
+            <ValidationSummary />
+        }
+        else
+        {
+            <LifecycleValidationLateInput RunId="@RunId" Model="_model" Depth="@(Scenario == "deep-streaming" ? 4 : 0)" />
+        }
     }
     <button id="submit-lifecycle" type="submit">Submit</button>
 </EditForm>
@@ -64,7 +76,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (Scenario is not ("opt-out" or "replacement" or "streaming" or "deep-streaming" or "removal" or "server-summary-removal" or "reused-summary-removal" or "native-removal" or "native-removal-opt-out"))
+        if (Scenario is not ("opt-out" or "replacement" or "streaming" or "deep-streaming" or "removal" or "server-summary-removal" or "reused-summary-removal" or "native-removal" or "native-removal-opt-out" or "value-update"))
         {
             throw new InvalidOperationException("Unknown lifecycle scenario.");
         }
@@ -78,6 +90,11 @@
         }
 
         await WaitForStageAsync(RunId, 1);
+        if (Scenario == "value-update")
+        {
+            _model.RequiredName = "Server supplied name";
+        }
+
         _stage = 1;
         StateHasChanged();
         await WaitForStageAsync(RunId, 2);

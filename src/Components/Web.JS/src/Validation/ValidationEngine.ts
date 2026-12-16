@@ -19,6 +19,7 @@ export interface ElementState {
   triggerEvents: string; // 'default' | 'submit' | space-separated event types
   listenerController: AbortController;
   currentError?: string;
+  lastValidatedValue?: string;
   hasBeenInvalid: boolean; // Enables eager recovery (input-level validation after first error)
 }
 
@@ -102,6 +103,13 @@ export class ValidationEngine {
 
   getElementState(element: ValidatableElement): ElementState | undefined {
     return this.trackedElements.get(element);
+  }
+
+  refreshElement(element: ValidatableElement): void {
+    const state = this.trackedElements.get(element);
+    if (state?.lastValidatedValue !== undefined && state.lastValidatedValue !== getElementValue(element)) {
+      this.validateElement(element);
+    }
   }
 
   /**
@@ -201,6 +209,7 @@ export class ValidationEngine {
 
   private validateElementInternal(element: ValidatableElement, state: ElementState): string {
     const value = getElementValue(element);
+    state.lastValidatedValue = value;
     const context: ValidationContext = { value, element, params: {} };
 
     for (const rule of state.rules) {
@@ -243,6 +252,7 @@ export class ValidationEngine {
 
   private markPristine(element: ValidatableElement, state: ElementState): void {
     state.currentError = undefined;
+    state.lastValidatedValue = undefined;
     state.hasBeenInvalid = false;
     setFieldValidity(element, '');
     this.errorDisplay.clearFieldToPristine(element);
