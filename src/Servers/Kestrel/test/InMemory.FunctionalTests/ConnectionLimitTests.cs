@@ -54,12 +54,16 @@ public class ConnectionLimitTests : LoggedTest
     [Fact]
     public async Task UpgradedConnectionsCountsAgainstDifferentLimit()
     {
+        var upgradeCompletedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
         await using (var server = CreateServerWithMaxConnections(async context =>
         {
             var feature = context.Features.Get<IHttpUpgradeFeature>();
             if (feature.IsUpgradableRequest)
             {
                 var stream = await feature.UpgradeAsync();
+                upgradeCompletedTcs.TrySetResult();
+
                 // keep it running until aborted
                 while (!context.RequestAborted.IsCancellationRequested)
                 {
@@ -75,7 +79,9 @@ public class ConnectionLimitTests : LoggedTest
 
                 await upgraded.SendEmptyGetWithUpgrade();
                 await upgraded.Receive("HTTP/1.1 101");
-                // once upgraded, normal connection limit is decreased to allow room for more "normal" connections
+
+                // Wait for UpgradeAsync() to return and release the normal connection slot
+                await upgradeCompletedTcs.Task.DefaultTimeout();
 
                 var connection = server.CreateConnection();
                 disposables.Push(connection);
