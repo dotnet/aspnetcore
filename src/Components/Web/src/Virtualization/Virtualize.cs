@@ -48,8 +48,6 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
 
     private IEnumerable<TItem>? _loadedItems;
 
-    private int? _loadedItemCount;
-
     private bool _checkLoadedItemsAfterRender;
 
     private TItem? _previousFirstLoadedItem;
@@ -639,13 +637,6 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
             builder.CloseRegion();
         }
 
-        // A rendered prefix does not establish the full count of a lazy provider result.
-        _loadedItemCount = _loadedItemsStartIndex == _itemsBefore
-            ? _loadedItems is not null && _loadedItems.TryGetNonEnumeratedCount(out var loadedItemCount)
-                ? loadedItemCount
-                : null
-            : 0;
-
         _lastRenderedPlaceholderCount = Math.Max(0, lastItemIndex - _itemsBefore - _lastRenderedItemCount);
 
         builder.OpenRegion(6);
@@ -998,17 +989,15 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
             // re-triggers with refined measurements. This one-shot flag skips the single
             // redundant provider call that follows. At end-of-list, don't skip: refined
             // capacity may reveal that more items are needed to fill the viewport.
-            // A resized viewport may also require more items than the loaded slice contains.
             var skipRefresh = _skipNextDistributionRefresh
                 && _loadedItems != null
                 && _loadedItemsStartIndex == _itemsBefore
-                && _itemsBefore + visibleItemCapacity < _itemCount
-                && (_loadedItemCount is null || _loadedItemCount >= visibleItemCapacity);
+                && _itemsBefore + visibleItemCapacity < _itemCount;
             _skipNextDistributionRefresh = false;
 
             if (skipRefresh)
             {
-                _checkLoadedItemsAfterRender = _loadedItemCount is null;
+                _checkLoadedItemsAfterRender = true;
                 StateHasChanged();
             }
             else
@@ -1169,7 +1158,6 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
 
             _itemCount = result.TotalItemCount;
             _loadedItems = result.Items;
-            _loadedItemCount = 0;
             _loadedItemsStartIndex = _itemsBefore;
 
             // For DefaultItemsProvider, capture the first and last loaded items so we can detect

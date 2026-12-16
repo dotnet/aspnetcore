@@ -40,6 +40,59 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         => container.FindElements(By.CssSelector(cssSelector)).Count;
 
     [Fact]
+    public void QuickGridLoadsAdditionalRowsAfterTextResize()
+    {
+        var chromeDriver = (ChromeDriver)Browser;
+        var js = (IJavaScriptExecutor)Browser;
+        var originalFontSize = js.ExecuteScript("return document.documentElement.style.fontSize;");
+
+        try
+        {
+            chromeDriver.ExecuteCdpCommand("Emulation.setDeviceMetricsOverride", new Dictionary<string, object>
+            {
+                ["width"] = 640,
+                ["height"] = 400,
+                ["deviceScaleFactor"] = 2,
+                ["mobile"] = false,
+            });
+            js.ExecuteScript("document.documentElement.style.fontSize = '16px';");
+            Browser.MountTestComponent<BasicTestApp.QuickGridTest.QuickGridTextResizeComponent>();
+            var grid = Browser.Exists(By.Id("text-resize-grid"));
+            const string dataRowSelector = "tbody tr[aria-rowindex]:not([data-blazor-virtualize-reserved-height])";
+            var dataRows = By.CssSelector(dataRowSelector);
+            var placeholders = By.CssSelector(".grid-cell-placeholder");
+
+            Browser.Equal("Person 001 (request 1)", () => grid.FindElements(dataRows)[0].FindElement(By.TagName("td")).Text);
+            Browser.Equal(0, () => grid.FindElements(placeholders).Count);
+            WaitForRenderToSettle(grid, js, dataRowSelector, trackScrollHeight: true);
+            Browser.Equal("1", () => Browser.Exists(By.Id("text-resize-request-count")).Text);
+
+            js.ExecuteScript("document.documentElement.style.fontSize = '32px';");
+
+            Browser.Equal("2", () => Browser.Exists(By.Id("text-resize-request-count")).Text);
+            Browser.True(() => grid.FindElements(placeholders).Count > 0);
+            Browser.True(() =>
+            {
+                var rows = grid.FindElements(By.CssSelector("tbody tr[aria-rowindex]"));
+                return rows.Select(row => row.GetDomAttribute("aria-rowindex"))
+                    .SequenceEqual(Enumerable.Range(2, rows.Count).Select(index => index.ToString(CultureInfo.InvariantCulture)));
+            });
+
+            Browser.Exists(By.Id("text-resize-finish-loading")).Click();
+
+            Browser.Equal("Person 001 (request 2)", () => grid.FindElements(dataRows)[0].FindElement(By.TagName("td")).Text);
+            Browser.Equal(0, () => grid.FindElements(placeholders).Count);
+            WaitForRenderToSettle(grid, js, dataRowSelector, trackScrollHeight: true);
+            Browser.Equal("2", () => Browser.Exists(By.Id("text-resize-request-count")).Text);
+        }
+        finally
+        {
+            js.ExecuteScript("document.documentElement.style.fontSize = arguments[0];", originalFontSize);
+            chromeDriver.ExecuteCdpCommand("Emulation.clearDeviceMetricsOverride", new Dictionary<string, object>());
+        }
+    }
+
+    [Fact]
     public void DisposingConditionalVirtualize_PreservesContainerOverflowAnchor()
     {
         Browser.MountTestComponent<VirtualizationHover>();
