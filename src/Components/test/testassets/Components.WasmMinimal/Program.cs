@@ -13,14 +13,18 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 using TestContentPackage;
 using TestContentPackage.Services;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 
-var enUs = new CultureInfo("en-US");
-CultureInfo.DefaultThreadCurrentCulture = enUs;
-CultureInfo.DefaultThreadCurrentUICulture = enUs;
+if (!string.Equals(Environment.GetEnvironmentVariable("BROWSER_CONFIGURATION_USE_APPLICATION_CULTURE"), "true", StringComparison.Ordinal))
+{
+    var enUs = new CultureInfo("en-US");
+    CultureInfo.DefaultThreadCurrentCulture = enUs;
+    CultureInfo.DefaultThreadCurrentUICulture = enUs;
+}
 builder.Services.AddSingleton<AsyncOperationService>();
 builder.Services.AddSingleton<InteractiveWebAssemblyService>();
 builder.Services.AddSingleton<InteractiveAutoService>();
@@ -52,7 +56,8 @@ builder.Services.AddAuthenticationStateDeserialization(options =>
 
 await using var host = builder.Build();
 var navigationManager = host.Services.GetRequiredService<NavigationManager>();
-var activityLinksTestId = HttpUtility.ParseQueryString(new Uri(navigationManager.Uri).Query)["activity-links-test-id"];
+var query = new Uri(navigationManager.Uri).Query;
+var activityLinksTestId = HttpUtility.ParseQueryString(query)["activity-links-test-id"];
 using var activityLinksClient = activityLinksTestId is { Length: > 0 }
     ? new HttpClient { BaseAddress = new Uri(builder.HostEnvironment.BaseAddress) }
     : null;
@@ -68,6 +73,11 @@ using var activityLinksListener = activityLinksClient is not null && activityLin
 if (activityLinksListener is not null)
 {
     ActivitySource.AddActivityListener(activityLinksListener);
+}
+
+if (query.Contains("delay-webassembly-startup", StringComparison.Ordinal))
+{
+    await host.Services.GetRequiredService<IJSRuntime>().InvokeVoidAsync("webAssemblyStartup.wait");
 }
 
 await host.RunAsync();

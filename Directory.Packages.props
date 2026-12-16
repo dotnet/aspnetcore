@@ -4,6 +4,12 @@ are expressed as central `<PackageVersion>` items.
 
 -->
 <Project>
+  <PropertyGroup>
+    <MicrosoftWixToolsetSdkVersion>7.0.2-dotnet.15</MicrosoftWixToolsetSdkVersion>
+    <!-- Heat is unavailable in WiX 7. -->
+    <MicrosoftWixToolsetHeatVersion>6.0.3-dotnet.19</MicrosoftWixToolsetHeatVersion>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(AspNetCoreMajorMinorVersion)' != ''">
     <ManagePackageVersionsCentrally Condition="'$(ManagePackageVersionsCentrally)' == ''">true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
@@ -183,7 +189,6 @@ are expressed as central `<PackageVersion>` items.
         <PackageVersion Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="$(MicrosoftIdentityModelProtocolsOpenIdConnectVersion)" />
         <PackageVersion Include="Microsoft.IdentityModel.Protocols.WsFederation" Version="$(MicrosoftIdentityModelProtocolsWsFederationVersion)" />
         <PackageVersion Include="Microsoft.Internal.AspNetCore.H2Spec.All" Version="$(MicrosoftInternalAspNetCoreH2SpecAllVersion)" />
-        <PackageVersion Include="Microsoft.NETCore.BrowserDebugHost.Transport" Version="$(MicrosoftNETCoreBrowserDebugHostTransportVersion)" />
         <PackageVersion Include="Microsoft.Owin.Security.Cookies" Version="$(MicrosoftOwinSecurityCookiesVersion)" />
         <PackageVersion Include="Microsoft.Owin.Testing" Version="$(MicrosoftOwinTestingVersion)" />
         <PackageVersion Include="Microsoft.Web.Administration" Version="$(MicrosoftWebAdministrationVersion)" />
@@ -197,7 +202,6 @@ are expressed as central `<PackageVersion>` items.
       <ItemGroup Label="MSBuild">
         <PackageVersion Include="Microsoft.Build" Version="$(MicrosoftBuildVersion)" />
         <PackageVersion Include="Microsoft.Build.Framework" Version="$(MicrosoftBuildFrameworkVersion)" />
-        <PackageVersion Include="Microsoft.Build.Locator" Version="$(MicrosoftBuildLocatorVersion)" />
         <PackageVersion Include="Microsoft.Build.Utilities.Core" Version="$(MicrosoftBuildUtilitiesCoreVersion)" />
       </ItemGroup>
 
@@ -231,7 +235,6 @@ are expressed as central `<PackageVersion>` items.
         <PackageVersion Include="Mono.TextTemplating" Version="$(MonoTextTemplatingVersion)" />
         <PackageVersion Include="Moq" Version="$(MoqVersion)" />
         <PackageVersion Include="Newtonsoft.Json.Bson" Version="$(NewtonsoftJsonBsonVersion)" />
-        <PackageVersion Include="NSwag.ApiDescription.Client" Version="$(NSwagApiDescriptionClientVersion)" />
         <PackageVersion Include="NuGet.Frameworks" Version="$(NuGetFrameworksVersion)" />
         <PackageVersion Include="NuGet.Versioning" Version="$(NuGetVersioningVersion)" />
         <PackageVersion Include="Photino.NET" Version="$(PhotinoNETVersion)" />
@@ -313,7 +316,7 @@ are expressed as central `<PackageVersion>` items.
         <PackageVersion Include="Microsoft.Wix" Version="$(MicrosoftWixToolsetSdkVersion)" />
         <PackageVersion Include="Microsoft.WixToolset.Bal.wixext" Version="$(MicrosoftWixToolsetSdkVersion)" />
         <PackageVersion Include="Microsoft.WixToolset.Dependency.wixext" Version="$(MicrosoftWixToolsetSdkVersion)" />
-        <PackageVersion Include="Microsoft.WixToolset.Heat" Version="$(MicrosoftWixToolsetSdkVersion)" />
+        <PackageVersion Include="Microsoft.WixToolset.Heat" Version="$(MicrosoftWixToolsetHeatVersion)" />
         <PackageVersion Include="Microsoft.WixToolset.UI.wixext" Version="$(MicrosoftWixToolsetSdkVersion)" />
         <PackageVersion Include="Microsoft.WixToolset.Util.wixext" Version="$(MicrosoftWixToolsetSdkVersion)" />
         <PackageVersion Include="MSTest.TestAdapter" Version="$(MSTestVersion)" />

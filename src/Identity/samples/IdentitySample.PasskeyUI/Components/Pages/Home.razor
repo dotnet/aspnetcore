@@ -41,6 +41,9 @@
 <p id="status-message">@statusMessage</p>
 
 @code {
+    private const int MaxPasskeyCount = 10;
+    private static readonly SemaphoreSlim _passkeyRegistrationLock = new(1, 1);
+
     private string? statusMessage;
 
     [CascadingParameter]
@@ -84,31 +87,46 @@
             return;
         }
 
-        // Create the user if they don't exist yet.
-        var userEntity = attestationResult.UserEntity;
-        var user = await UserManager.FindByIdAsync(userEntity.Id);
-        if (user is null)
+        // The store is in-memory, so serialize registration to enforce the per-user limit.
+        await _passkeyRegistrationLock.WaitAsync(HttpContext.RequestAborted);
+        try
         {
-            user = new PocoUser(userName: userEntity.Name)
+            // Create the user if they don't exist yet.
+            var userEntity = attestationResult.UserEntity;
+            var user = await UserManager.FindByIdAsync(userEntity.Id);
+            if (user is null)
             {
-                Id = userEntity.Id,
-            };
-            var createUserResult = await UserManager.CreateAsync(user);
-            if (!createUserResult.Succeeded)
+                user = new PocoUser(userName: userEntity.Name)
+                {
+                    Id = userEntity.Id,
+                };
+                var createUserResult = await UserManager.CreateAsync(user);
+                if (!createUserResult.Succeeded)
+                {
+                    statusMessage = "Error: Could not create a new user.";
+                    return;
+                }
+            }
+
+            if ((await UserManager.GetPasskeysAsync(user)).Count >= MaxPasskeyCount)
             {
-                statusMessage = "Error: Could not create a new user.";
+                statusMessage = "Error: You have reached the maximum number of allowed passkeys.";
                 return;
             }
-        }
 
-        var setPasskeyResult = await UserManager.AddOrUpdatePasskeyAsync(user, attestationResult.Passkey);
-        if (!setPasskeyResult.Succeeded)
+            var setPasskeyResult = await UserManager.AddOrUpdatePasskeyAsync(user, attestationResult.Passkey);
+            if (!setPasskeyResult.Succeeded)
+            {
+                statusMessage = "Error: Could not update the user with the new passkey.";
+                return;
+            }
+
+            statusMessage = "Registration successful! You can now authenticate with your passkey.";
+        }
+        finally
         {
-            statusMessage = "Error: Could not update the user with the new passkey.";
-            return;
+            _passkeyRegistrationLock.Release();
         }
-
-        statusMessage = "Registration successful! You can now authenticate with your passkey.";
     }
 
     private async Task AuthenticateAsync()
