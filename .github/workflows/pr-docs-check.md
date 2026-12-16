@@ -59,7 +59,7 @@ imports:
     with:
       environment: copilot-pat-pool
   # The import @ref and helpers-ref must stay pinned to the same dotnet/arcade-skills commit.
-  - uses: dotnet/arcade-skills/workflows/pr-docs-check/pr-docs-check.md@d2cfe91126aa9d766e6c019c5371873ec6cd4217
+  - uses: dotnet/arcade-skills/workflows/pr-docs-check/pr-docs-check.md@788171a952e00c2680e9b063637744b85ffdddca
     with:
       source-repository: dotnet/aspnetcore
       product-name: ASP.NET Core
@@ -80,7 +80,7 @@ imports:
       migration-directory: aspnetcore/migration/{previous_compact}-to-{version_compact}
       breaking-changes-directory: aspnetcore/breaking-changes/{major}
       release-notes-directory: aspnetcore/release-notes/aspnetcore-{major}
-      helpers-ref: "d2cfe91126aa9d766e6c019c5371873ec6cd4217"
+      helpers-ref: "788171a952e00c2680e9b063637744b85ffdddca"
       runs-on: ubuntu-26.04
 
 environment: copilot-pat-pool
