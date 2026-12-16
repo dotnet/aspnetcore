@@ -26,8 +26,9 @@ public sealed class AppInstance
     private Process? _process;
     private readonly string _proxyUrl;
     private readonly Action<string>? _onDisposed;
-    private readonly StringBuilder _stdoutBuffer = new();
-    private readonly StringBuilder _stderrBuffer = new();
+    private readonly AppOutput _stdout = new();
+    private readonly AppOutput _stderr = new();
+    private readonly object _wholeOutputLock = new();
 
     // Identifies the instance to the proxy, which routes the requests of the browser contexts with this value in their
     // e2e-test-backend cookie to it.
@@ -159,8 +160,8 @@ public sealed class AppInstance
 
         _process = Process.Start(startInfo)!;
 
-        _ = DrainStreamAsync(_process.StandardOutput, $"[{Name}:{Id}] ", _stdoutBuffer);
-        _ = DrainStreamAsync(_process.StandardError, $"[{Name}:{Id} ERR] ", _stderrBuffer);
+        _ = DrainStreamAsync(_process.StandardOutput, $"[{Name}:{Id}] ", _stdout);
+        _ = DrainStreamAsync(_process.StandardError, $"[{Name}:{Id} ERR] ", _stderr);
 
         // Wait for the app to signal readiness via the callback, with timeout as fallback.
         // Also monitor for early process exit to fail fast with diagnostics.
@@ -206,26 +207,48 @@ public sealed class AppInstance
     }
 
     /// <summary>
-    /// Writes the captured stdout and stderr buffers to two files
-    /// (<c>{Name}-{Id}.stdout.log</c>, <c>{Name}-{Id}.stderr.log</c>) under
-    /// <paramref name="directory"/>. The directory is created if it does not exist.
+    /// Writes the captured stdout and stderr to two files (<c>{Name}-{Id}.stdout.log</c>, <c>{Name}-{Id}.stderr.log</c>)
+    /// under <paramref name="directory"/>, with the time of each line. The directory is created if it does not exist.
     /// </summary>
+    /// <remarks>
+    /// With <paramref name="since"/>, the files have the output from then on, such as from the start of a test that
+    /// shares the instance. The <c>apps</c> directory of the artifact root then has the instance's whole output, which
+    /// the files point to.
+    /// </remarks>
     /// <param name="directory">Destination directory.</param>
-    /// <returns>The absolute paths of the stdout and stderr log files that were written.</returns>
-    internal IReadOnlyList<string> WriteCapturedOutputTo(string directory)
+    /// <param name="since">The time of the first output to write, or <see langword="null"/> for all of it.</param>
+    /// <returns>The absolute paths of the stdout and stderr log files that were written to <paramref name="directory"/>.</returns>
+    internal IReadOnlyList<string> WriteCapturedOutputTo(string directory, DateTimeOffset? since = null)
     {
         Directory.CreateDirectory(directory);
-        var stdoutPath = Path.Combine(directory, $"{Name}-{Id}.stdout.log");
-        var stderrPath = Path.Combine(directory, $"{Name}-{Id}.stderr.log");
-        lock (_stdoutBuffer)
+        return
+        [
+            WriteOutput(directory, $"{Name}-{Id}.stdout.log", _stdout, since),
+            WriteOutput(directory, $"{Name}-{Id}.stderr.log", _stderr, since),
+        ];
+    }
+
+    private string WriteOutput(string directory, string fileName, AppOutput output, DateTimeOffset? since)
+    {
+        var path = Path.Combine(directory, fileName);
+        var text = output.Format(since, out var earlierLines);
+        if (earlierLines > 0)
         {
-            File.WriteAllText(stdoutPath, _stdoutBuffer.ToString());
+            var appsDirectory = TestArtifactDirectory.GetPath("apps");
+            Directory.CreateDirectory(appsDirectory);
+            var wholePath = Path.Combine(appsDirectory, fileName);
+
+            // Tests that share the instance and fail at the same time write the same file.
+            lock (_wholeOutputLock)
+            {
+                File.WriteAllText(wholePath, output.Format(since: null, out _));
+            }
+
+            text = AppOutput.FormatEarlierLines(earlierLines, Path.GetRelativePath(directory, wholePath)) + text;
         }
-        lock (_stderrBuffer)
-        {
-            File.WriteAllText(stderrPath, _stderrBuffer.ToString());
-        }
-        return [stdoutPath, stderrPath];
+
+        File.WriteAllText(path, text);
+        return path;
     }
 
     internal IReadOnlyList<string> WriteStartupFailureArtifacts(string directory, Exception exception)
@@ -499,17 +522,17 @@ public sealed class AppInstance
         return port;
     }
 
-    static async Task DrainStreamAsync(StreamReader reader, string prefix, StringBuilder buffer)
+    static async Task DrainStreamAsync(StreamReader reader, string prefix, AppOutput output)
     {
         try
         {
             while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
             {
-                lock (buffer)
+                output.Add(DateTimeOffset.UtcNow, line);
+                if (AppOutput.Show)
                 {
-                    buffer.AppendLine(line);
+                    Console.WriteLine($"{prefix}{line}");
                 }
-                Console.WriteLine($"{prefix}{line}");
             }
         }
         catch
@@ -521,22 +544,20 @@ public sealed class AppInstance
     string GetCapturedOutput()
     {
         var sb = new StringBuilder();
-        lock (_stdoutBuffer)
+        var stdout = _stdout.GetText();
+        if (stdout.Length > 0)
         {
-            if (_stdoutBuffer.Length > 0)
-            {
-                sb.AppendLine("[STDOUT]");
-                sb.Append(_stdoutBuffer);
-            }
+            sb.AppendLine("[STDOUT]");
+            sb.Append(stdout);
         }
-        lock (_stderrBuffer)
+
+        var stderr = _stderr.GetText();
+        if (stderr.Length > 0)
         {
-            if (_stderrBuffer.Length > 0)
-            {
-                sb.AppendLine("[STDERR]");
-                sb.Append(_stderrBuffer);
-            }
+            sb.AppendLine("[STDERR]");
+            sb.Append(stderr);
         }
+
         return sb.Length > 0 ? sb.ToString() : "(no output captured)";
     }
 }

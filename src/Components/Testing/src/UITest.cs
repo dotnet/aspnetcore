@@ -21,8 +21,9 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// (for MSTest: <c>[TestClass]</c> unless the class has it, the <c>TestContext</c> property,
 /// and the <c>[TestInitialize]</c>/<c>[TestCleanup]</c> hooks) onto each non-abstract class with
 /// test methods, calling the lifecycle methods below in the correct base-first order. The generated
-/// <c>[TestClass]</c> reports a failure of the checks after a test, such as for unexpected errors, with
-/// their message alone, so test classes don't declare <c>[TestClass]</c> themselves.
+/// <c>[TestClass]</c> reports a failed check, such as a Playwright assertion or errors that the test didn't expect, with
+/// its message alone, and adds the unexpected errors to the message of a test that failed for another reason, so test
+/// classes don't declare <c>[TestClass]</c> themselves.
 /// </para>
 /// <para>
 /// Derived classes override <see cref="InitializeCoreAsync"/> / <see cref="CleanupCoreAsync"/>
@@ -41,10 +42,12 @@ public abstract class UITest : IAsyncDisposable
     private UITestCase? _testCase;
     private TestArtifacts? _artifacts;
     private int _initializeStarted;
+    private bool _initialized;
     private int _cleanupStarted;
     private DateTimeOffset _startedAt;
     private Exception? _cleanupException;
     private IReadOnlyList<string> _unexpectedErrors = [];
+    private string? _unexpectedErrorsSummary;
 
     /// <summary>
     /// Gets the test method that is running and its arguments, from the test framework, so base classes can set up a
@@ -95,6 +98,7 @@ public abstract class UITest : IAsyncDisposable
             }
 
             await InitializeCoreAsync().ConfigureAwait(false);
+            _initialized = true;
         }
     }
 
@@ -121,6 +125,13 @@ public abstract class UITest : IAsyncDisposable
             _cleanupException = exception;
             AddTimelineEvent("test", $"The cleanup failed the test: {exception.Message}");
             throw;
+        }
+        finally
+        {
+            if (this is ITestFrameworkBinding { TestException: { } failure })
+            {
+                TestFrameworkBinding.RecordFailure(failure, fromTestMethod: _initialized, _unexpectedErrorsSummary);
+            }
         }
     }
 
@@ -365,13 +376,20 @@ public abstract class UITest : IAsyncDisposable
     /// <remarks>
     /// The base implementation fails the test if the browser or an app that the test started logged an error that the
     /// test doesn't expect (see <see cref="AllowErrorsAttribute"/>). If the test already failed, it writes the errors to
-    /// the test's output instead.
+    /// the test's output instead, and the test's failure message ends with a summary of them.
     /// </remarks>
     protected internal virtual async Task CleanupCoreAsync()
     {
-        var reports = new List<string>();
+        var reports = new List<UnexpectedErrorsReport>();
         await CollectUnexpectedErrorsAsync(reports).ConfigureAwait(false);
-        _unexpectedErrors = reports;
+        _unexpectedErrors = reports.Select(report => report.Text).ToArray();
+        if (!TestMethodPassed && reports.Count > 0)
+        {
+            _unexpectedErrorsSummary =
+                string.Join(Environment.NewLine + Environment.NewLine, reports.Select(report => report.Summary)) +
+                Environment.NewLine + "The test's output has the errors in full.";
+        }
+
         await UnexpectedErrors.ReportAsync(reports, TestMethodPassed, Output).ConfigureAwait(false);
     }
 
@@ -395,7 +413,7 @@ public abstract class UITest : IAsyncDisposable
     }
 
     // Adds the errors that the test doesn't expect to the reports. Base classes add their own sources.
-    internal virtual async Task CollectUnexpectedErrorsAsync(List<string> reports)
+    internal virtual async Task CollectUnexpectedErrorsAsync(List<UnexpectedErrorsReport> reports)
     {
         (AppInstance Server, ServerLog Log)[] logs;
         lock (_disposablesLock)
@@ -417,19 +435,25 @@ public abstract class UITest : IAsyncDisposable
                     await server.CollectGarbageAsync().ConfigureAwait(false);
                 }
 
-                var errors = await log.GetUnexpectedErrorsAsync().ConfigureAwait(false);
-                if (errors.Count > 0)
+                var errors = (await log.GetUnexpectedErrorsAsync().ConfigureAwait(false)).Where(error => !IsReportedByTheFailure(error)).ToArray();
+                if (errors.Length > 0)
                 {
-                    reports.Add(ServerLog.FormatUnexpectedErrors(log.AppName, errors));
+                    reports.Add(ServerLog.CreateUnexpectedErrorsReport(log.AppName, errors));
                 }
             }
             catch (Exception exception) when (!TestMethodPassed)
             {
                 // The test already failed, maybe because the app stopped, so don't hide its failure.
-                reports.Add($"Couldn't read the server log of the app '{log.AppName}': {exception.Message}");
+                var message = $"Couldn't read the server log of the app '{log.AppName}': {exception.Message}";
+                reports.Add(new(message, message));
             }
         }
     }
+
+    // Whether the test's failure already reports the error, from a check that the test called, so that the checks after
+    // the test don't report it again.
+    internal bool IsReportedByTheFailure(object error)
+        => this is ITestFrameworkBinding { TestException: UnexpectedErrorsException failure } && failure.Errors.Contains(error);
 
     /// <inheritdoc/>
     async ValueTask IAsyncDisposable.DisposeAsync()
@@ -456,7 +480,7 @@ public abstract class UITest : IAsyncDisposable
                 {
                     var directory = ArtifactManager.TestDirectory;
                     var paths = diagnosticServers
-                        .SelectMany(server => server.WriteCapturedOutputTo(directory))
+                        .SelectMany(server => server.WriteCapturedOutputTo(directory, since: _startedAt))
                         .ToList();
                     paths.AddRange(await WriteServerLogsAsync(directory, serverEvents).ConfigureAwait(false));
                     ArtifactManager.AddArtifacts(paths);

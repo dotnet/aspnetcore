@@ -329,7 +329,7 @@ public sealed partial class BrowserConsole
         var errors = GetUnexpectedErrors(sinceClear: true);
         if (errors.Count > 0)
         {
-            throw new UnexpectedErrorsException(FormatUnexpectedErrors(errors));
+            throw new UnexpectedErrorsException(FormatUnexpectedErrors(errors), errors: errors);
         }
     }
 
@@ -344,6 +344,9 @@ public sealed partial class BrowserConsole
 
     // The same, without waiting for the pages, for when they can't respond.
     internal IReadOnlyList<BrowserConsoleMessage> GetReceivedUnexpectedErrors() => GetUnexpectedErrors(sinceClear: false);
+
+    internal static UnexpectedErrorsReport CreateUnexpectedErrorsReport(IReadOnlyList<BrowserConsoleMessage> errors)
+        => new(FormatUnexpectedErrors(errors), UnexpectedErrors.Summarize("The browser", errors.Select(error => error.ToString()).ToArray()));
 
     internal static string FormatUnexpectedErrors(IReadOnlyList<BrowserConsoleMessage> errors)
     {

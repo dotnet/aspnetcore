@@ -112,6 +112,9 @@ foreach ($entry in $configurations) {
         $env:E2E_ARTIFACTS_DIR = $null
     }
 
+    # MSTest keeps a copy of each result file of its own, besides the TRX's and test-artifacts.
+    Get-ChildItem $configurationResults -Directory -Filter 'MSTest-*' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+
     $counters = if (Test-Path $trx) { ([xml](Get-Content $trx -Raw)).TestRun.ResultSummary.Counters }
     $summary += [pscustomobject]@{
         Configuration = $entry.name

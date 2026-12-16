@@ -226,7 +226,7 @@ public class BrowserConsoleTests
     private static async Task ReportAsync(BrowserConsole console, bool testMethodPassed, TextWriter output)
     {
         var errors = await console.GetUnexpectedErrorsAsync();
-        await UnexpectedErrors.ReportAsync(errors.Count > 0 ? [BrowserConsole.FormatUnexpectedErrors(errors)] : [], testMethodPassed, output);
+        await UnexpectedErrors.ReportAsync(errors.Count > 0 ? [BrowserConsole.CreateUnexpectedErrorsReport(errors)] : [], testMethodPassed, output);
     }
 
     private sealed class FakeContext

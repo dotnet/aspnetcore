@@ -40,6 +40,8 @@ for name in "${configurations[@]}"; do
     --report-trx --report-trx-filename "$name.trx"
     --timeout 40m
     --minimum-expected-tests 1
+    # List only the failed tests: most of the skipped ones don't apply to the configuration.
+    --output Minimal
   )
   if [ -n "$filter" ]; then
     args+=(--filter "$filter")
@@ -57,6 +59,9 @@ for name in "${configurations[@]}"; do
   )
   configurationExitCode=$?
   echo "##[endgroup]"
+
+  # MSTest keeps a copy of each result file of its own, besides the TRX's (which the test run attaches) and test-artifacts.
+  rm -rf "$resultsDir"/MSTest-*
 
   if [ $configurationExitCode -ne 0 ]; then
     echo "##vso[task.logissue type=error]The tests failed in configuration $name (exit code $configurationExitCode)."

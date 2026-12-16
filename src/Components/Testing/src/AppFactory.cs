@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Yarp.ReverseProxy.Configuration;
 
 namespace Microsoft.AspNetCore.Components.Testing;
@@ -55,6 +56,10 @@ internal sealed class AppFactory : IAsyncDisposable
         ProxyUrl = $"http://localhost:{port}";
 
         var builder = WebApplication.CreateSlimBuilder();
+
+        // The proxy logs to the console of the test process, where the test framework attributes it to the test that
+        // started the proxy, so it logs only what goes wrong rather than each request.
+        builder.Logging.SetMinimumLevel(LogLevel.Warning);
         builder.Services.AddRoutingCore();
         builder.Services.AddReverseProxy().LoadFromMemory([], []);
 

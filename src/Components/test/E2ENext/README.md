@@ -204,7 +204,7 @@ $env:E2E_INTERACTIVITY = "PerPage"
 dotnet run --project src/Components/test/E2ENext/Microsoft.AspNetCore.Components.E2E.Next.Tests/Microsoft.AspNetCore.Components.E2E.Next.Tests.csproj --no-build -- --filter "FullyQualifiedName~PrerenderingTest"
 ```
 
-To watch the browser perform a test, set `$env:HEADED = "1"`, which shows the browser's window. `$env:PLAYWRIGHT_SLOWMO = "500"` also waits 500 ms before each browser operation, so the steps can be followed.
+To watch the browser perform a test, set `$env:HEADED = "1"`, which shows the browser's window. `$env:PLAYWRIGHT_SLOWMO = "500"` also waits 500 ms before each browser operation, so the steps can be followed. The apps' output isn't part of the tests' output; `$env:E2E_SHOW_APP_OUTPUT = "1"` adds it, where the test framework attributes it to the test that started the app.
 
 Each test process runs three tests at a time (`Infrastructure/TestParallelization.cs`). Tests with the same app options share the app, so a test's requests and circuits run next to other tests'. Mark a test that can't run next to others with `[DoNotParallelize]`.
 
@@ -229,14 +229,14 @@ The apps are then published into `e2e-apps` in the test output directory, and th
 
 CI builds the tests in Release and runs them on Helix, on Windows like the other Playwright tests. Each configuration of the [test matrix](#test-matrix) runs as its own Helix work item, named after the configuration, such as `Microsoft.AspNetCore.Components.E2E.Next.Tests--net12.0--WebAssembly-PerPage-Prerender`, with the configuration's environment variables and test filter (`eng/E2EMatrix.targets`).
 
-The `aspnetcore-components-e2e` pipeline also runs the tests on Linux (`.azure/pipelines/components-e2e-tests.yml`). The build splits the matrix into shards, one job each, and `eng/run-matrix-shard.sh` runs the configurations of the job's shard, one test run per configuration. A new configuration only needs its `[assembly: E2EConfiguration]`.
+The `aspnetcore-components-e2e` pipeline also runs the tests on Linux (`.azure/pipelines/components-e2e-tests.yml`). The build splits the matrix into shards, one job each, and `eng/run-matrix-shard.sh` runs the configurations of the job's shard, one test run per configuration. The job's log lists only the failed tests (`--output Minimal`), not the many that a configuration skips. A new configuration only needs its `[assembly: E2EConfiguration]`.
 
 In CI, the traces of failed tests have screenshots, the test's actions, and the browser console, but not DOM snapshots and the network (`PLAYWRIGHT_TRACE_SNAPSHOTS=off`). With snapshots, the trace records the body of every response, which adds about 10–25% to each WebAssembly test. To get a full trace, run the test locally.
 
 The artifacts of the failed tests of a configuration are in:
 
 - Helix: the files of the configuration's work item, under `test-artifacts/<Class>.<Method>/`. Helix doesn't upload empty files, such as an app's empty standard error, which `failure.json` still lists.
-- Linux: the `Components_E2ENext_Shard<N>_Test_Logs` artifact of the shard's job, under `<configuration>/test-artifacts/<Class>.<Method>/`. The configuration's TRX (`<configuration>/<configuration>.trx`) also links them, and copies them into its `_<machine>_<time>/In` directory.
+- Linux: the `Components_E2ENext_Shard<N>_Test_Logs` artifact of the shard's job, under `<configuration>/test-artifacts/<Class>.<Method>/`. The configuration's TRX (`<configuration>/<configuration>.trx`) also links them, and copies them into its `_<machine>_<time>/In` directory, from which the test run in Azure DevOps attaches them to the test's result.
 
 `details` in `failure.json` has the configuration and the `run-matrix.ps1` command that runs the test again in it.
 

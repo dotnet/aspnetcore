@@ -155,7 +155,7 @@ public abstract class BrowserTest : PlaywrightTest
     }
 
     // Adds the errors that the consoles of the test's browser contexts logged and the test doesn't expect.
-    internal override async Task CollectUnexpectedErrorsAsync(List<string> reports)
+    internal override async Task CollectUnexpectedErrorsAsync(List<UnexpectedErrorsReport> reports)
     {
         BrowserConsole[] consoles;
         lock (_consoles)
@@ -172,9 +172,10 @@ public abstract class BrowserTest : PlaywrightTest
                 : console.GetReceivedUnexpectedErrors());
         }
 
+        errors.RemoveAll(IsReportedByTheFailure);
         if (errors.Count > 0)
         {
-            reports.Add(BrowserConsole.FormatUnexpectedErrors(errors));
+            reports.Add(BrowserConsole.CreateUnexpectedErrorsReport(errors));
         }
 
         await base.CollectUnexpectedErrorsAsync(reports).ConfigureAwait(false);

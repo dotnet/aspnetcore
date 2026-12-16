@@ -4,6 +4,8 @@
 using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using Microsoft.Playwright;
 
 namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
@@ -14,6 +16,8 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class TestFrameworkBinding
 {
+    private static readonly ConditionalWeakTable<Exception, RecordedFailure> s_failures = new();
+
     /// <summary>
     /// Initializes <paramref name="test"/> before the test method runs. Later calls for the same test do nothing.
     /// </summary>
@@ -36,9 +40,10 @@ public static class TestFrameworkBinding
     }
 
     /// <summary>
-    /// Gets the failure to report for a test whose result has <paramref name="testFailure"/>, when the test framework
-    /// wrapped the failure of the checks that the test infrastructure runs after the test, such as for errors that the
-    /// test didn't expect. The test's result then shows the checks' message alone.
+    /// Gets the failure to report for a test whose result has <paramref name="testFailure"/>: the exception in which the
+    /// test framework wrapped what failed the test, with the framework's message about it. The test's result then shows
+    /// the message of a failed check alone, such as for an assertion of Playwright or for errors that the test didn't
+    /// expect, and ends with the errors that the test didn't expect when it failed for another reason.
     /// </summary>
     /// <param name="testFailure">The exception of the test's result.</param>
     /// <returns>The failure to report instead, or <see langword="null"/> to report <paramref name="testFailure"/>.</returns>
@@ -46,11 +51,48 @@ public static class TestFrameworkBinding
     {
         ArgumentNullException.ThrowIfNull(testFailure);
 
-        // The new exception has no stack trace: the infrastructure's own isn't part of the test's failure.
-        return testFailure.InnerException is UnexpectedErrorsException { AfterTest: true } unexpectedErrors
-            ? new UnexpectedErrorsException(unexpectedErrors.Message, afterTest: true)
-            : null;
+        if (testFailure.InnerException is not { } failure)
+        {
+            return null;
+        }
+
+        // The infrastructure's own stack isn't part of the failure of its checks after the test.
+        if (failure is UnexpectedErrorsException { AfterTest: true })
+        {
+            return new ReportedTestFailureException(failure.Message, stackTrace: null, failure);
+        }
+
+        if (!s_failures.TryGetValue(failure, out var recorded))
+        {
+            return null;
+        }
+
+        var reportsCheck = recorded.FromTestMethod && IsFailedCheck(failure);
+        if (!reportsCheck && recorded.UnexpectedErrors is null)
+        {
+            return null;
+        }
+
+        var message = reportsCheck ? failure.Message : testFailure.Message;
+        if (recorded.UnexpectedErrors is { } unexpectedErrors)
+        {
+            message = message.TrimEnd() + Environment.NewLine + Environment.NewLine + unexpectedErrors;
+        }
+
+        return new ReportedTestFailureException(message, testFailure.StackTrace, failure);
     }
+
+    // Records what the test infrastructure knows about the exception that failed a test, when the test cleans up, for
+    // GetFailureToReport: whether the test method threw it, rather than its initialization, and a summary of the errors
+    // that the test didn't expect.
+    internal static void RecordFailure(Exception failure, bool fromTestMethod, string? unexpectedErrors)
+        => s_failures.AddOrUpdate(failure, new(fromTestMethod, unexpectedErrors));
+
+    // A failed check, whose message says what failed, unlike an exception of the test's code, whose type matters.
+    private static bool IsFailedCheck(Exception failure)
+        => failure is PlaywrightException or UnexpectedErrorsException or TimeoutException;
+
+    private sealed record RecordedFailure(bool FromTestMethod, string? UnexpectedErrors);
 
     /// <summary>
     /// Finds the test method for a test framework that identifies it by name: the public instance method of
@@ -117,4 +159,11 @@ public static class TestFrameworkBinding
 
         return true;
     }
+}
+
+// The failure of a test as the test framework reports it: a message, and the stack of what failed the test, which is the
+// inner exception.
+internal sealed class ReportedTestFailureException(string message, string? stackTrace, Exception failure) : Exception(message, failure)
+{
+    public override string? StackTrace { get; } = stackTrace;
 }

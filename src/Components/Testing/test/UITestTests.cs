@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
+using Microsoft.Playwright;
 
 namespace Microsoft.AspNetCore.Components.Testing.Tests;
 
@@ -195,6 +196,65 @@ public class UITestTests
     }
 
     [Fact]
+    public async Task GetFailureToReport_IsTheMessageOfACheckThatFailedTheTestMethod()
+    {
+        var check = new PlaywrightException("Locator expected to be visible");
+        var test = new TestUITest { Outcome = TestOutcome.Failed, TestException = check };
+        await TestFrameworkBinding.InitializeAsync(test);
+        await TestFrameworkBinding.CleanupAsync(test);
+
+        var failure = TestFrameworkBinding.GetFailureToReport(new FrameworkFailure(
+            $"Test method TestUITest.Test threw exception:{Environment.NewLine}Microsoft.Playwright.PlaywrightException: Locator expected to be visible",
+            "   at TestUITest.Test()",
+            check));
+
+        Assert.Equal("Locator expected to be visible", failure?.Message);
+        Assert.Equal("   at TestUITest.Test()", failure!.StackTrace);
+    }
+
+    [Fact]
+    public async Task GetFailureToReport_KeepsTheFrameworksMessageForAFailedInitialization()
+    {
+        var check = new PlaywrightException("The browser didn't start.");
+        var test = new TestUITest { Outcome = TestOutcome.Failed, TestException = check, FailInitialization = true };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => TestFrameworkBinding.InitializeAsync(test));
+        await TestFrameworkBinding.CleanupAsync(test);
+
+        Assert.Null(TestFrameworkBinding.GetFailureToReport(new FrameworkFailure("Initialization method threw exception.", "   at TestUITest.Initialize()", check)));
+    }
+
+    [Fact]
+    public async Task GetFailureToReport_AddsTheUnexpectedErrorsToTheFailureOfTheTestMethod()
+    {
+        var error = new InvalidOperationException("The counter didn't increment.");
+        var test = new TestUITest
+        {
+            Outcome = TestOutcome.Failed,
+            TestException = error,
+            UnexpectedErrorReport = "The browser logged 1 unexpected error: [error] Boom, with its stack",
+            UnexpectedErrorSummary = "The browser also logged 1 unexpected error during the test:",
+        };
+        await TestFrameworkBinding.InitializeAsync(test);
+        await TestFrameworkBinding.CleanupAsync(test);
+
+        var failure = TestFrameworkBinding.GetFailureToReport(new FrameworkFailure(
+            "Test method TestUITest.Test threw exception: System.InvalidOperationException: The counter didn't increment.",
+            "   at TestUITest.Test()",
+            error));
+
+        Assert.Equal(
+            string.Join(
+                Environment.NewLine,
+                "Test method TestUITest.Test threw exception: System.InvalidOperationException: The counter didn't increment.",
+                "",
+                "The browser also logged 1 unexpected error during the test:",
+                "The test's output has the errors in full."),
+            failure?.Message);
+        Assert.Equal("   at TestUITest.Test()", failure!.StackTrace);
+        Assert.Contains("[error] Boom, with its stack", ((ITestFrameworkBinding)test).Output.ToString());
+    }
+
+    [Fact]
     public void Artifacts_AreInTheDirectoryOfTheTestCase()
     {
         var method = typeof(UITestTests).GetMethod(nameof(Artifacts_AreInTheDirectoryOfTheTestCase))!;
@@ -375,6 +435,8 @@ public class UITestTests
 
         public string UnexpectedErrorReport { get; init; }
 
+        public string UnexpectedErrorSummary { get; init; }
+
         public MethodInfo TestMethod { get; init; } = typeof(TestUITest).GetMethod(nameof(PartlyTestMethod), [])!;
 
         public IReadOnlyList<object> TestArguments { get; init; } = [];
@@ -458,15 +520,21 @@ public class UITestTests
             }
         }
 
-        internal override async Task CollectUnexpectedErrorsAsync(List<string> reports)
+        internal override async Task CollectUnexpectedErrorsAsync(List<UnexpectedErrorsReport> reports)
         {
             if (UnexpectedErrorReport is not null)
             {
-                reports.Add(UnexpectedErrorReport);
+                reports.Add(new(UnexpectedErrorReport, UnexpectedErrorSummary ?? UnexpectedErrorReport));
             }
 
             await base.CollectUnexpectedErrorsAsync(reports);
         }
+    }
+
+    // How MSTest reports what failed a test: in an exception of its own, with its message and the stack of what failed.
+    private sealed class FrameworkFailure(string message, string stackTrace, Exception failure) : Exception(message, failure)
+    {
+        public override string StackTrace => stackTrace;
     }
 
     private sealed class TestAsyncDisposable(Action dispose) : IAsyncDisposable

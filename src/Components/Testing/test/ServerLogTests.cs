@@ -180,13 +180,41 @@ public class ServerLogTests
     {
         var output = new StringWriter();
 
-        var exception = await Assert.ThrowsAnyAsync<Exception>(() => UnexpectedErrors.ReportAsync(["browser errors", "server errors"], testMethodPassed: true, output));
-        await UnexpectedErrors.ReportAsync(["server errors"], testMethodPassed: false, output);
+        var exception = await Assert.ThrowsAnyAsync<Exception>(() => UnexpectedErrors.ReportAsync([Report("browser errors"), Report("server errors")], testMethodPassed: true, output));
+        await UnexpectedErrors.ReportAsync([Report("server errors")], testMethodPassed: false, output);
         await UnexpectedErrors.ReportAsync([], testMethodPassed: true, output);
 
         Assert.Equal($"browser errors{Environment.NewLine}{Environment.NewLine}server errors", exception.Message);
         Assert.Equal($"server errors{Environment.NewLine}", output.ToString());
     }
+
+    [Fact]
+    public void UnexpectedErrors_AreSummarizedByTheirFirstLines()
+    {
+        string[] errors =
+        [
+            "[Error] Test.Category[0] The request failed.\n    System.InvalidOperationException: The session cannot be established.\n       at Test.Run()\n    --- End of stack trace from previous location ---",
+            "[error] " + new string('x', 400),
+            .. Enumerable.Range(1, 5).Select(i => $"[error] Error {i}"),
+        ];
+
+        var summary = UnexpectedErrors.Summarize("The app 'TestApp'", errors);
+
+        Assert.Equal(
+            [
+                "The app 'TestApp' also logged 7 unexpected errors during the test:",
+                "  [Error] Test.Category[0] The request failed.",
+                "    System.InvalidOperationException: The session cannot be established.",
+                "  [error] " + new string('x', 292) + "...",
+                "  [error] Error 1",
+                "  [error] Error 2",
+                "  [error] Error 3",
+                "  ... and 2 more",
+            ],
+            summary.Split(Environment.NewLine));
+    }
+
+    private static UnexpectedErrorsReport Report(string text) => new(text, text);
 
     // Stands in for the app: it answers reads like ServerLogRecorder, including waits that end when the app logs.
     private sealed class FakeSource : IServerLogSource

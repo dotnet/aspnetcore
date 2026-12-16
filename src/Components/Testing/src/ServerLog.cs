@@ -338,7 +338,7 @@ public sealed class ServerLog
         var errors = GetUnexpectedErrors(sinceClear: true);
         if (errors.Count > 0)
         {
-            throw new UnexpectedErrorsException(FormatUnexpectedErrors(_source.AppName, errors));
+            throw new UnexpectedErrorsException(FormatUnexpectedErrors(_source.AppName, errors), errors: errors);
         }
     }
 
@@ -352,6 +352,11 @@ public sealed class ServerLog
     }
 
     internal string AppName => _source.AppName;
+
+    internal static UnexpectedErrorsReport CreateUnexpectedErrorsReport(string appName, IReadOnlyList<ServerLogEntry> errors)
+        => new(
+            FormatUnexpectedErrors(appName, errors),
+            UnexpectedErrors.Summarize($"The app '{appName}'", errors.Select(error => error.ToString()).ToArray()));
 
     internal static string FormatUnexpectedErrors(string appName, IReadOnlyList<ServerLogEntry> errors)
     {
