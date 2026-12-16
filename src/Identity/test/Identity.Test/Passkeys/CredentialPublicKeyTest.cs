@@ -63,43 +63,37 @@ public class CredentialPublicKeyTest
     }
 
     [Fact]
-    public void Decode_Throws_ForES256K()
+    public void Decode_Throws_WhenEcAlgorithmIsUnsupported()
     {
-        // Arrange
-        // ES256K (secp256k1 / "P256K") is defined in the COSEAlgorithmIdentifier
-        // and COSEEllipticCurve enums but isn't in IsSupportedAlgorithm. A
-        // P256K crv is rejected up front with NotSupportedException, since
-        // it's a valid COSE curve this implementation simply doesn't support
-        // (distinct from a genuinely invalid kty+crv or alg+crv combination).
-        // The underlying key material below is generated on P-256 purely so
-        // the CBOR writer has valid X/Y coordinates, since P256K isn't a
-        // curve .NET's ECDsa can create.
         var bytes = EncodeEcPublicKeyCbor(AlgES256K, CrvP256K, keyMaterialCrv: CrvP256);
 
-        // Act & Assert
         var exception = Assert.Throws<PasskeyException>(() => CredentialPublicKey.Decode(bytes));
 
-        Assert.IsType<NotSupportedException>(exception.InnerException);
-        Assert.Contains("P256K", exception.InnerException!.Message, StringComparison.OrdinalIgnoreCase);
+        var innerException = Assert.IsType<CborContentException>(exception.InnerException);
+        Assert.Equal("Unsupported algorithm 'ES256K' for key type 'EC2'.", innerException.Message);
     }
 
     [Fact]
-    public void Decode_Throws_WhenCrvIsNotValidForKty()
+    public void Decode_Throws_WhenEcCurveIsUnsupported()
     {
-        // Arrange
-        // kty=OKP (1) paired with CrvP384: P384 is a recognized
-        // COSEEllipticCurve value, but IsValidKtyCrvCombination only accepts
-        // it for kty=EC2, not kty=OKP. This exercises the kty+crv check
-        // directly, independent of alg or the P256K-specific
-        // NotSupportedException path above.
+        var bytes = EncodeEcPublicKeyCbor(AlgES256, CrvP256K, keyMaterialCrv: CrvP256);
+
+        var exception = Assert.Throws<PasskeyException>(() => CredentialPublicKey.Decode(bytes));
+
+        var innerException = Assert.IsType<NotSupportedException>(exception.InnerException);
+        Assert.Contains("P256K", innerException.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Decode_Throws_WhenKeyTypeIsUnsupported()
+    {
         const int KeyTypeOkp = 1;
         var bytes = EncodeEcPublicKeyCbor(AlgES256, CrvP384, kty: KeyTypeOkp);
 
-        // Act & Assert
         var exception = Assert.Throws<PasskeyException>(() => CredentialPublicKey.Decode(bytes));
 
-        Assert.IsType<CborContentException>(exception.InnerException);
-        Assert.Contains("key type", exception.InnerException!.Message, StringComparison.OrdinalIgnoreCase);
+        var innerException = Assert.IsType<InvalidOperationException>(exception.InnerException);
+        Assert.Equal("Unsupported key type 'OKP'.", innerException.Message);
     }
 
     /// <summary>
@@ -117,7 +111,7 @@ public class CredentialPublicKeyTest
     /// </param>
     /// <param name="kty">
     /// The COSE key type label to write. Defaults to EC2 (2). Only needs to
-    /// differ when testing an intentionally mismatched kty+crv combination.
+    /// differ when testing an unsupported key type.
     /// </param>
     private static byte[] EncodeEcPublicKeyCbor(int algId, int crv, int? keyMaterialCrv = null, int kty = 2)
     {

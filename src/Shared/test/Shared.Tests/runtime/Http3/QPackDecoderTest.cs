@@ -111,6 +111,17 @@ namespace System.Net.Http.Unit.Tests.QPack
         }
 
         [Fact]
+        public void Reset_ClearsStaticIndexFromIncompleteHeader()
+        {
+            _decoder.Decode([0x00, 0x00, 0x50, 0x05, (byte)'a'], endHeaders: false, handler: _handler);
+            _decoder.Reset();
+            _decoder.Decode([0x00, 0x00, 0x25, (byte)'x', (byte)'-', (byte)'f', (byte)'o', (byte)'o', 0x03, (byte)'b', (byte)'a', (byte)'r'], endHeaders: true, handler: _handler);
+
+            Assert.Equal("bar", _handler.DecodedHeaders["x-foo"]);
+            Assert.Empty(_handler.DecodedStaticHeaders);
+        }
+
+        [Fact]
         public void DecodesIndexedHeaderField_StaticTableLiteralValue()
         {
             byte[] encoded = _literalHeaderFieldWithNameReferenceStatic

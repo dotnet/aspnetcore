@@ -633,8 +633,6 @@ public class UserOnlyStore<TUser, TContext, TKey, TUserClaim, TUserLogin, TUserT
             userPasskey = CreateUserPasskey(user, passkey);
             UserPasskeys.Add(userPasskey);
         }
-
-        await SaveChanges(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -650,9 +648,33 @@ public class UserOnlyStore<TUser, TContext, TKey, TUserClaim, TUserLogin, TUserT
         ArgumentNullException.ThrowIfNull(user);
 
         var userId = user.Id;
+        if (AppContextSwitches.InsecurePopulateFullPasskeyInfo)
+        {
+            return await UserPasskeys
+                .Where(p => p.UserId.Equals(userId))
+                .Select(p => p.ToUserPasskeyInfo())
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         var passkeys = await UserPasskeys
             .Where(p => p.UserId.Equals(userId))
-            .Select(p => p.ToUserPasskeyInfo())
+            // Keep this projection inline so EF reads only the listed fields.
+            .Select(p => new UserPasskeyInfo(
+                p.CredentialId,
+                p.Data.PublicKey,
+                p.Data.CreatedAt,
+                p.Data.SignCount,
+                p.Data.Transports,
+                p.Data.IsUserVerified,
+                p.Data.IsBackupEligible,
+                p.Data.IsBackedUp,
+                attestationObject: null!,
+                clientDataJson: null!)
+            {
+                Name = p.Data.Name,
+                Aaguid = p.Data.Aaguid,
+            })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
@@ -716,7 +738,6 @@ public class UserOnlyStore<TUser, TContext, TKey, TUserClaim, TUserLogin, TUserT
         if (passkey != null)
         {
             UserPasskeys.Remove(passkey);
-            await SaveChanges(cancellationToken).ConfigureAwait(false);
         }
     }
 
