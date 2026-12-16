@@ -321,7 +321,7 @@ public partial class EventTest : ScenarioTest
         // didn't enable detailed errors, so it expected "There was an exception invoking
         // 'SomeMethodThatDoesntNeedToExistForThisTest' on assembly 'SomeAssembly'" instead of the exception.
         var expectedMessage = TestRoot.Configuration.PageRendererName == "WebAssembly"
-            ? "Assertion failed - heap is currently locked"
+            ? "Cannot call .NET or start another shared-memory render while a shared-memory batch is being applied."
             : "There is no loaded assembly with the name 'SomeAssembly'";
         await Expect(errorLog).ToContainTextAsync(expectedMessage);
     }
