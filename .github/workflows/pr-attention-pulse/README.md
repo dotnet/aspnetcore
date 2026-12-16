@@ -233,12 +233,18 @@ JSON SHA-256: `<64 lower-case hex hash of exact file bytes>`.
 <details>
 <summary>Snapshot JSON (exact sanitized bytes)</summary>
 
-```json
+```text
 {"schemaVersion":"2.0.0", ...}
 ```
 
 </details>
 ````
+
+New snapshots serialize compact UTF-8 JSON with no trailing newline. The `text`
+fence prevents gh-aw from parsing and reserializing the JSON while formatting the
+issue body. The reader also accepts the `json` fence from older publications and
+verifies their original bytes, including any trailing newline. The evidence
+artifact stores the formatted issue body before gh-aw appends its provenance.
 
 When the combined JSON does not fit within the issue body size limit for that
 snapshot, the second `<details>` block instead reads:
@@ -336,7 +342,7 @@ function Get-PublishedPulseSnapshot
 
     $ErrorActionPreference = "Stop"
     $publicationSuffixPattern = '(?s)(?<suffix>\n\n<!-- gh-aw-workflow-id: pr-attention-pulse -->\n\n' +
-        '<!-- gh-aw-agentic-workflow: ASP\.NET Core Scoped PR Attention Pulse(?:, engine: [^,\r\n]+, model: [^,\r\n]+)?, id: (?<agenticRun>[1-9][0-9]*), workflow_id: pr-attention-pulse, run: https://github\.com/dotnet/aspnetcore/actions/runs/\k<agenticRun> -->\n' +
+        '<!-- gh-aw-agentic-workflow: ASP\.NET Core Scoped PR Attention Pulse(?:, engine: [^,\r\n]+, model: [^,\r\n]+)?, id: (?<agenticRun>[1-9][0-9]*), workflow_id: pr-attention-pulse, run: https://github\.com/dotnet/aspnetcore/actions/runs/\k<agenticRun> -->\n\n?' +
         '<!-- gh-aw-execution: (?<provenance>\{[^\r\n]+\}) -->)\n?\z'
     $publicationSuffix = [regex]::Match($PublishedBody, $publicationSuffixPattern)
     $canonicalBody = if ($publicationSuffix.Success)
@@ -390,7 +396,7 @@ function Get-PublishedPulseSnapshot
     # widens automatically whenever the JSON contains a run of backticks, so it can
     # never be closed early by the embedded content; match whatever fence was used.
     $embeddedPattern = '\A\n\n<details>\n<summary>Snapshot JSON \(exact sanitized bytes\)</summary>\n\n' +
-        '(?<fence>`{3,})json\n' +
+        '(?<fence>`{3,})(?:json|text)\n' +
         '(?<json>[\s\S]*?)\n\k<fence>\n\n</details>\n?\z'
     $embedded = [regex]::Match($tail, $embeddedPattern)
     $fallbackTail = "`n`n<details>`n<summary>Snapshot JSON</summary>`n`n" +

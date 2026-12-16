@@ -33,16 +33,17 @@ global.context = {
   serverUrl: "https://github.com", runId: testRunId, eventName: "workflow_dispatch", payload: {},
 };
 const { main } = require(path.join(actionsDir, "update_issue.cjs"));
-const { appendExecutionProvenance } = require(path.join(actionsDir, "execution_provenance.cjs"));
+const { appendReportExecutionProvenance } = require(path.join(actionsDir, "execution_provenance.cjs"));
 const { generateWorkflowIdMarker } = require(path.join(actionsDir, "generate_footer.cjs"));
+const { parseReportMarkdown } = require(path.join(actionsDir, "report_markdown.cjs"));
+const { renderReport } = require(path.join(actionsDir, "report_ast.cjs"));
+const { projectPulsePublication } = require("../pr-attention-pulse/Project-PulsePublication.cjs");
 function publishedBody(canonicalBody) {
-  return appendExecutionProvenance(
-    `${canonicalBody}\n\n${generateWorkflowIdMarker(jobWorkflowId)}`,
+  const footer = appendReportExecutionProvenance(
+    { type: "report", title: "Updated body", children: parseReportMarkdown(generateWorkflowIdMarker(jobWorkflowId), { allowMetadata: true }) },
     workflowName,
     `https://github.com/dotnet/aspnetcore/actions/runs/${testRunId}`);
-}
-if (publishedBodyOutputPath) {
-  fs.writeFileSync(publishedBodyOutputPath, publishedBody(body), "utf8");
+  return `${projectPulsePublication(canonicalBody, actionsDir)}\n\n${renderReport(footer).body.trim()}`;
 }
 const issue = {
   number: dashboardIssueNumber, title: "[pr-attention-pulse] ASP.NET Core PR Attention Pulse",
@@ -165,14 +166,19 @@ async function run() {
       assert.equal(result.success, true);
       assert.equal(writes.length, 1);
       assert.deepEqual(Object.keys(writes[0]).sort(), ["body", "issue_number", "owner", "repo"]);
-      assert.equal(writes[0].body, publishedBody(body), "The real pinned issue handler must preserve the canonical body and append trusted provenance.");
+      const expected = publishedBody(body);
+      assert.equal(writes[0].body.slice(0, projectPulsePublication(body, actionsDir).length), projectPulsePublication(body, actionsDir), "The issue handler must preserve the projected body.");
+      assert.equal(writes[0].body, expected);
       assert.ok(writes[0].body.length <= 65536, "The handler-emitted issue body must fit GitHub's issue body limit.");
+      if (publishedBodyOutputPath) {
+        fs.writeFileSync(publishedBodyOutputPath, writes[0].body, "utf8");
+      }
       const repeated = await handler({ type: "update_issue", issue_number: dashboardIssueNumber, operation: "replace", body });
       assert.equal(repeated.success, false);
       assert.equal(writes.length, 1, "The one-item limit must still prevent another mutation.");
       console.log(`PASS ${name}`);
     } catch (error) {
-      console.error(`FAIL ${name}: ${error.message.split("\n")[0]}`);
+      console.error(`FAIL ${name}: ${error.message.slice(0, 1700)}`);
       failures.push(error);
     }
   }
