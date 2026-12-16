@@ -208,12 +208,12 @@ To watch the browser perform a test, set `$env:HEADED = "1"`, which shows the br
 
 Each test process runs three tests at a time (`Infrastructure/TestParallelization.cs`). Tests with the same app options share the app, so a test's requests and circuits run next to other tests'. Mark a test that can't run next to others with `[DoNotParallelize]`.
 
-Failed tests keep their artifacts under `test-artifacts` in the test output directory, in a directory per test named after its class and method, such as `EventTest.Click_Works` (a data row adds a hash of its arguments). Start with:
+Failed tests keep their artifacts under `test-artifacts` in the test output directory (`run-matrix.ps1` keeps them per configuration, in `TestResults/matrix/<configuration>/test-artifacts`), in a directory per test named after its class and method, such as `EventTest.Click_Works` (a data row adds a hash of its arguments). Start with:
 
 - `failure.json`: how the test failed, the apps and the browser that it used, the run's configuration with the command that runs the test again, and the other files.
 - `timeline.txt`: the test's steps, its Playwright calls, the browser console, and what the app logged for the test, in order of time.
 
-The directory also has a `context-N` directory for each browser context, with its Playwright trace and console, and each app's output and server log. Running the test again replaces them. `$env:PLAYWRIGHT_TRACE = "on"` also keeps the traces of tests that pass, and `"off"` turns tracing off. `$env:PLAYWRIGHT_TRACE_SNAPSHOTS = "off"` traces without DOM snapshots and the network, as CI does (see [CI](#ci)). To step through a trace, open it with `pwsh artifacts\bin\Microsoft.AspNetCore.Components.E2E.Next.Tests\Debug\net12.0\playwright.ps1 show-trace <path to trace.zip>`.
+The directory also has a `context-N` directory for each browser context, with its Playwright trace and console, and each app's output and server log. [Failed test artifacts](../../Testing/docs/FailedTestArtifacts.md) describes the files and what to look for in them. Running the test again replaces them. `$env:PLAYWRIGHT_TRACE = "on"` also keeps the traces of tests that pass, and `"off"` turns tracing off. `$env:PLAYWRIGHT_TRACE_SNAPSHOTS = "off"` traces without DOM snapshots and the network, as CI does (see [CI](#ci)). To step through a trace, open it with `pwsh artifacts\bin\Microsoft.AspNetCore.Components.E2E.Next.Tests\Debug\net12.0\playwright.ps1 show-trace <path to trace.zip>`.
 
 ### Published apps
 
@@ -232,6 +232,13 @@ CI builds the tests in Release and runs them on Helix, on Windows like the other
 The `aspnetcore-components-e2e` pipeline also runs the tests on Linux (`.azure/pipelines/components-e2e-tests.yml`). The build splits the matrix into shards, one job each, and `eng/run-matrix-shard.sh` runs the configurations of the job's shard, one test run per configuration. A new configuration only needs its `[assembly: E2EConfiguration]`.
 
 In CI, the traces of failed tests have screenshots, the test's actions, and the browser console, but not DOM snapshots and the network (`PLAYWRIGHT_TRACE_SNAPSHOTS=off`). With snapshots, the trace records the body of every response, which adds about 10–25% to each WebAssembly test. To get a full trace, run the test locally.
+
+The artifacts of the failed tests of a configuration are in:
+
+- Helix: the files of the configuration's work item, under `test-artifacts/<Class>.<Method>/`. Helix doesn't upload empty files, such as an app's empty standard error, which `failure.json` still lists.
+- Linux: the `Components_E2ENext_Shard<N>_Test_Logs` artifact of the shard's job, under `<configuration>/test-artifacts/<Class>.<Method>/`. The configuration's TRX (`<configuration>/<configuration>.trx`) also links them, and copies them into its `_<machine>_<time>/In` directory.
+
+`details` in `failure.json` has the configuration and the `run-matrix.ps1` command that runs the test again in it.
 
 ## Known failures
 
