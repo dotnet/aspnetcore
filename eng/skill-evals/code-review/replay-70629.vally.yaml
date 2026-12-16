@@ -26,6 +26,7 @@ stimuli:
       Read PR source at 4d1dfd4aaac6944e46627c516035af5f29371f2f, deleted source at
       8eba0bc34af4d494ee9dfd855da5601d73e2205e, and historical target-base contracts at
       fa1926d1d03ecdda9eb367342126716a2056296c using git show <commit>:<path>.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
       Read guidance from the working tree; it is review policy, not evidence
       of historical behavior. Do not review the overlay.
 

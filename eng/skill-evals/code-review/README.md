@@ -22,6 +22,7 @@ Copilot credential via `COPILOT_GITHUB_TOKEN` for model-bearing commands.
 From the repository root, install the locked evaluation tools and fetch the
 exact commits into a standalone, fully hydrated local source. Do not use a
 shallow clone, a blob filter, or a more recent PR head if a pin is missing.
+The shared source repository contains later base tips for other cases.
 
 ```bash
 set -euo pipefail
@@ -83,14 +84,14 @@ historical reference, not for scoring.
 
 Keep the native `results.jsonl` and the per-trial `events.jsonl` transcripts.
 The uncalibrated default judge uses the same model as the reviewer
-(`gpt-6.2-sol`), so verify borderline grades against the final findings in
-`evidence/trajectory/agent-output.txt`. A failed, incomplete, or unjudged
-run is not a confirmed miss.
+(`gpt-6.2-sol`), so verify borderline grades against each trial's
+`trajectory.output` in `results.jsonl`. A failed, incomplete, or unjudged
+run is not a confirmed miss. Vally 0.19 counts errored or timed-out trials
+(`status: error`) as failures in the pass rate, so check `status` in `results.jsonl`.
 
-The 11 controls have no grader: read any findings against the pinned source
-and any `mustNotRaise` tags attached to the control. An ungraded control is
-not a scored pass. Use the same pins, model, guidance and grader settings
-for baseline comparisons.
+The 11 controls have no grader: read any findings against the pinned source.
+An ungraded control is not a scored pass. Use the same pins, model, guidance
+and grader settings for baseline comparisons.
 
 Each stimulus records the original label, cohort, PR number, pins, and any
 verified fix commit in the spec. Historical `diffSha256` values record the old
@@ -101,8 +102,10 @@ and the provenance tags together when changing a case.
 
 These are separate from the native corpus replay above. Each experiment
 reviews one pinned PR diff twice, using the same prompt and model. The `before`
-arm reads the historical Components instructions; `after` adds only the
-globalization bullet from [#71161](https://github.com/dotnet/aspnetcore/pull/71161).
+arm reads the historical Components instructions. The `after` arm adds the
+globalization bullet directly to `.github/instructions/components.instructions.md`,
+which the prompt reads; [#71161](https://github.com/dotnet/aspnetcore/pull/71161)
+added it to `docs/BlazorComponentsGuidance.md`.
 
 Use the locked Vally from the setup above. For each experiment, set
 `REPLAY_REPO_63144` or `REPLAY_REPO_70629` to an absolute path to a disposable
