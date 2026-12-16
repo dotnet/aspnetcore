@@ -124,6 +124,13 @@ try {
         New-Item -ItemType Directory "$root/.github/skills/widget/fixtures" | Out-Null
         Set-Content "$root/.github/skills/widget/fixtures/runtime.txt" 'runtime asset'
     } '' $false
+    Invoke-Case 'installed evaluation-tools node_modules is ignored' {
+        param($root)
+        $pkgFixtures = "$root/eng/skill-evals/evaluation-tools/node_modules/pkg/test/fixtures"
+        New-Item -ItemType Directory $pkgFixtures -Force | Out-Null
+        Set-Content "$pkgFixtures/sample.json" '{}'
+        Set-Content "$pkgFixtures/sample.vally.yaml" 'name: ignored'
+    } '' $false
     Invoke-Case 'untracked eval spec' {
         param($root)
         Set-Content "$root/eng/skill-evals/widget/specialized.vally.yaml" 'name: specialized'

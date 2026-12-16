@@ -29,19 +29,27 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3
 
+$defaultCopilotCliPath = $null
 if (-not $PSBoundParameters.ContainsKey('Vally')) {
     $installedVally = if ($IsWindows) {
         Join-Path $PSScriptRoot 'evaluation-tools/node_modules/.bin/vally.cmd'
     } else {
         Join-Path $PSScriptRoot 'evaluation-tools/node_modules/.bin/vally'
     }
+    $installedCopilot = Join-Path $PSScriptRoot 'evaluation-tools/node_modules/@github/copilot/npm-loader.js'
     if (-not [string]::IsNullOrWhiteSpace($env:SKILL_EVAL_VALLY)) {
         $Vally = $env:SKILL_EVAL_VALLY
         if (-not $PSBoundParameters.ContainsKey('VallyPrefix')) {
             $VallyPrefix = @()
         }
     } elseif (Test-Path $installedVally -PathType Leaf) {
+        if ($Action -eq 'Run' -and -not (Test-Path $installedCopilot -PathType Leaf)) {
+            throw 'Run requires the pinned evaluation tools. Run npm ci --prefix eng/skill-evals/evaluation-tools first.'
+        }
         $Vally = $installedVally
+        if ($Action -eq 'Run') {
+            $defaultCopilotCliPath = $installedCopilot
+        }
         if (-not $PSBoundParameters.ContainsKey('VallyPrefix')) {
             $VallyPrefix = @()
         }
@@ -97,13 +105,40 @@ function Resolve-Eval {
     return (Resolve-Path $candidate).Path
 }
 
+function Get-EvalTreeDirectories {
+    param([string]$Root)
+
+    $excludedNodeModules = [IO.Path]::GetFullPath((Join-Path $evalRoot 'evaluation-tools/node_modules'))
+    $stack = [Collections.Generic.Stack[IO.DirectoryInfo]]::new()
+    $stack.Push((Get-Item -LiteralPath $Root -Force))
+    while ($stack.Count -gt 0) {
+        $current = $stack.Pop()
+        $current
+        foreach ($child in Get-ChildItem -LiteralPath $current.FullName -Directory -ErrorAction SilentlyContinue) {
+            if ([IO.Path]::GetFullPath($child.FullName) -ne $excludedNodeModules) {
+                $stack.Push($child)
+            }
+        }
+    }
+}
+
+function Get-EvalTreeSpecs {
+    param([string]$Root)
+
+    return @(
+        Get-EvalTreeDirectories $Root |
+            ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -File -Filter '*.vally.yaml' } |
+            Sort-Object FullName
+    )
+}
+
 function Get-EvalSpecs {
     $resolvedEval = Resolve-Eval
     if ($resolvedEval) {
         return @($resolvedEval)
     }
     return @(
-        Get-ChildItem $evalRoot -Recurse -File -Filter '*.vally.yaml' |
+        Get-EvalTreeSpecs $evalRoot |
             ForEach-Object FullName
     )
 }
@@ -113,6 +148,40 @@ if ($Eval -and -not $Suite) {
     $relativeSelection = [IO.Path]::GetRelativePath($evalRoot, $resolvedSelection).Replace('\', '/')
     if ($relativeSelection -match '^[^/]+/eval\.vally\.yaml$') {
         $Suite = Split-Path (Split-Path $resolvedSelection -Parent) -Leaf
+    }
+}
+
+function Invoke-WithCopilotRuntime {
+    param([scriptblock]$ScriptBlock)
+
+    if (-not $defaultCopilotCliPath) {
+        & $ScriptBlock
+        return
+    }
+
+    $previousCliPath = [Environment]::GetEnvironmentVariable('COPILOT_CLI_PATH')
+    $hadPreviousCliPath = Test-Path Env:COPILOT_CLI_PATH
+    $previousConnection = [Environment]::GetEnvironmentVariable('COPILOT_SDK_DEFAULT_CONNECTION')
+    $hadPreviousConnection = Test-Path Env:COPILOT_SDK_DEFAULT_CONNECTION
+    try {
+        if ([string]::IsNullOrWhiteSpace($env:COPILOT_CLI_PATH)) {
+            $env:COPILOT_CLI_PATH = $defaultCopilotCliPath
+        }
+        if ([string]::IsNullOrWhiteSpace($env:COPILOT_SDK_DEFAULT_CONNECTION)) {
+            $env:COPILOT_SDK_DEFAULT_CONNECTION = 'stdio'
+        }
+        & $ScriptBlock
+    } finally {
+        if ($hadPreviousCliPath) {
+            $env:COPILOT_CLI_PATH = $previousCliPath
+        } else {
+            Remove-Item Env:COPILOT_CLI_PATH -ErrorAction SilentlyContinue
+        }
+        if ($hadPreviousConnection) {
+            $env:COPILOT_SDK_DEFAULT_CONNECTION = $previousConnection
+        } else {
+            Remove-Item Env:COPILOT_SDK_DEFAULT_CONNECTION -ErrorAction SilentlyContinue
+        }
     }
 }
 
@@ -143,10 +212,14 @@ function Invoke-Vally {
         $script:vallyInitialized = $true
     }
 
-    $global:LASTEXITCODE = 0
-    & $Vally @VallyPrefix @VallyArguments
-    $invocationSucceeded = $?
-    $invocationExitCode = $LASTEXITCODE
+    Invoke-WithCopilotRuntime {
+        $global:LASTEXITCODE = 0
+        & $Vally @VallyPrefix @VallyArguments
+        $script:lastVallySucceeded = $?
+        $script:lastVallyExitCode = $LASTEXITCODE
+    }
+    $invocationSucceeded = $script:lastVallySucceeded
+    $invocationExitCode = $script:lastVallyExitCode
     $script:vallyExitCode = $invocationExitCode
     if ($TolerateExitOne -and $invocationExitCode -eq 1) {
         return
@@ -268,15 +341,15 @@ function Get-LayoutErrors {
     }
 
     $tracked = Get-TrackedFiles
-    foreach ($spec in Get-ChildItem $layoutEvalRoot -Recurse -File -Filter '*.vally.yaml') {
+    foreach ($spec in Get-EvalTreeSpecs $layoutEvalRoot) {
         $relative = [IO.Path]::GetRelativePath($repoRoot, $spec.FullName).Replace('\', '/')
         if (-not $tracked.Contains($relative)) {
             $errors.Add("$relative is not tracked by git and will not exist in CI.")
         }
     }
 
-    foreach ($fixtures in Get-ChildItem $layoutEvalRoot -Recurse -Directory |
-        Where-Object Name -eq 'fixtures') {
+    foreach ($fixtures in Get-EvalTreeDirectories $layoutEvalRoot |
+        Where-Object { $_.FullName -ne $layoutEvalRoot -and $_.Name -eq 'fixtures' }) {
         $items = @(Get-ChildItem $fixtures.FullName -Recurse -Force)
         $fixtureFiles = @($items | Where-Object { -not $_.PSIsContainer })
         if ($fixtureFiles.Count -eq 0) {
@@ -352,14 +425,16 @@ switch ($Action) {
             if ($experimentOnlyOptions.Count -gt 0) {
                 throw "Options $($experimentOnlyOptions -join ', ') require -Suite or -Experiment."
             }
-            foreach ($directory in Get-ChildItem $evalRoot -Directory) {
-                if (Test-Path (Join-Path $directory.FullName 'eval.vally.yaml')) {
-                    $suiteOutput = Join-Path $output $directory.Name
-                    & $PSCommandPath Run -Root $repoRoot -Suite $directory.Name `
-                        -OutputDirectory $suiteOutput `
-                        -Vally $Vally -VallyPrefix $VallyPrefix @Arguments
-                    if (-not $? -or $LASTEXITCODE -ne 0) {
-                        throw "The '$($directory.Name)' suite run failed."
+            Invoke-WithCopilotRuntime {
+                foreach ($directory in Get-ChildItem $evalRoot -Directory) {
+                    if (Test-Path (Join-Path $directory.FullName 'eval.vally.yaml')) {
+                        $suiteOutput = Join-Path $output $directory.Name
+                        & $PSCommandPath Run -Root $repoRoot -Suite $directory.Name `
+                            -OutputDirectory $suiteOutput `
+                            -Vally $Vally -VallyPrefix $VallyPrefix @Arguments
+                        if (-not $? -or $LASTEXITCODE -ne 0) {
+                            throw "The '$($directory.Name)' suite run failed."
+                        }
                     }
                 }
             }

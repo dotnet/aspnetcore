@@ -63,6 +63,8 @@ if ($env:SKILL_EVAL_FAKE_FAILURE) {
 [ordered]@{
     WorkingDirectory = (Get-Location).Path
     Arguments = [string[]]$args
+    CopilotCliPath = $env:COPILOT_CLI_PATH
+    CopilotSdkConnection = $env:COPILOT_SDK_DEFAULT_CONNECTION
 } |
     ConvertTo-Json -Compress |
     Add-Content $env:SKILL_EVAL_RUNNER_RECORD
@@ -441,6 +443,96 @@ if ($env:SKILL_EVAL_FAKE_EXIT_CODE) {
         $failurePropagated = $_.Exception.Message -like '*fake Vally failure*'
     }
     Assert-True $failurePropagated 'Vally invocation failure was not propagated.'
+    Remove-Item Env:SKILL_EVAL_FAKE_FAILURE -ErrorAction SilentlyContinue
+
+    $pinnedRoot = Join-Path $testRoot 'pinned-toolchain'
+    $pinnedEvalRoot = Join-Path $pinnedRoot 'eng/skill-evals'
+    $pinnedRunner = Join-Path $pinnedEvalRoot 'run.ps1'
+    $pinnedBin = Join-Path $pinnedEvalRoot 'evaluation-tools/node_modules/.bin'
+    $pinnedCopilot = Join-Path $pinnedEvalRoot 'evaluation-tools/node_modules/@github/copilot/npm-loader.js'
+    New-Item -ItemType Directory -Force -Path `
+        $pinnedBin, `
+        (Split-Path $pinnedCopilot -Parent), `
+        (Join-Path $pinnedEvalRoot 'suite-a') | Out-Null
+    Copy-Item $runner $pinnedRunner
+    Copy-Item (Join-Path $PSScriptRoot 'assert_results.ps1') (Join-Path $pinnedEvalRoot 'assert_results.ps1')
+    Set-Content (Join-Path $pinnedEvalRoot 'skills-vs-baseline.experiment.yaml') 'standard'
+    Set-Content (Join-Path $pinnedEvalRoot 'skills-smoke.experiment.yaml') 'smoke'
+    Set-Content (Join-Path $pinnedEvalRoot 'suite-a/eval.vally.yaml') 'name: suite-a'
+    Set-Content $pinnedCopilot '// fake copilot loader'
+    if ($IsWindows) {
+        Set-Content (Join-Path $pinnedBin 'vally.cmd') "@pwsh -NoProfile -File `"$fakeVally`" %*"
+    } else {
+        $pinnedVally = Join-Path $pinnedBin 'vally'
+        Set-Content $pinnedVally "#!/usr/bin/env pwsh`n& '$fakeVally' @args`n"
+        chmod +x $pinnedVally
+    }
+
+    $savedCliPath = [Environment]::GetEnvironmentVariable('COPILOT_CLI_PATH')
+    $hadSavedCliPath = Test-Path Env:COPILOT_CLI_PATH
+    $savedConnection = [Environment]::GetEnvironmentVariable('COPILOT_SDK_DEFAULT_CONNECTION')
+    $hadSavedConnection = Test-Path Env:COPILOT_SDK_DEFAULT_CONNECTION
+    try {
+        Remove-Item Env:SKILL_EVAL_VALLY -ErrorAction SilentlyContinue
+        Remove-Item Env:COPILOT_CLI_PATH -ErrorAction SilentlyContinue
+        Remove-Item Env:COPILOT_SDK_DEFAULT_CONNECTION -ErrorAction SilentlyContinue
+
+        Remove-Item $record -ErrorAction SilentlyContinue
+        & $pinnedRunner Run -Root $pinnedRoot -Eval $specialized -OutputDirectory (Join-Path $testRoot 'pinned-single')
+        $pinnedSingle = @(Read-Invocations)[-1]
+        Assert-True ($pinnedSingle.CopilotCliPath -eq $pinnedCopilot) (
+            "Expected COPILOT_CLI_PATH '$pinnedCopilot'; got '$($pinnedSingle.CopilotCliPath)'."
+        )
+        Assert-True ($pinnedSingle.CopilotSdkConnection -eq 'stdio') (
+            "Expected COPILOT_SDK_DEFAULT_CONNECTION 'stdio'; got '$($pinnedSingle.CopilotSdkConnection)'."
+        )
+        Assert-True (-not (Test-Path Env:COPILOT_CLI_PATH)) 'Run leaked COPILOT_CLI_PATH into the caller.'
+        Assert-True (-not (Test-Path Env:COPILOT_SDK_DEFAULT_CONNECTION)) (
+            'Run leaked COPILOT_SDK_DEFAULT_CONNECTION into the caller.'
+        )
+
+        Remove-Item $record -ErrorAction SilentlyContinue
+        & $pinnedRunner Run -Root $pinnedRoot -OutputDirectory (Join-Path $testRoot 'pinned-all')
+        $pinnedAll = @(Read-Invocations)[-1]
+        Assert-True ($pinnedAll.CopilotCliPath -eq $pinnedCopilot) (
+            'All-suite Run did not forward pinned COPILOT_CLI_PATH.'
+        )
+        Assert-True ($pinnedAll.CopilotSdkConnection -eq 'stdio') (
+            'All-suite Run did not forward COPILOT_SDK_DEFAULT_CONNECTION.'
+        )
+
+        $env:COPILOT_CLI_PATH = '/custom/copilot'
+        Remove-Item $record -ErrorAction SilentlyContinue
+        & $pinnedRunner Run -Root $pinnedRoot -Eval $specialized -OutputDirectory (Join-Path $testRoot 'pinned-override')
+        $pinnedOverride = @(Read-Invocations)[-1]
+        Assert-True ($pinnedOverride.CopilotCliPath -eq '/custom/copilot') (
+            'Run overwrote an explicit COPILOT_CLI_PATH.'
+        )
+        Assert-True ($env:COPILOT_CLI_PATH -eq '/custom/copilot') (
+            'Run did not preserve caller COPILOT_CLI_PATH.'
+        )
+        Remove-Item Env:COPILOT_CLI_PATH -ErrorAction SilentlyContinue
+
+        Remove-Item $pinnedCopilot
+        $missingCopilotRejected = $false
+        try {
+            & $pinnedRunner Run -Root $pinnedRoot -Eval $specialized -OutputDirectory (Join-Path $testRoot 'pinned-missing')
+        } catch {
+            $missingCopilotRejected = $_.Exception.Message -like '*Run requires the pinned evaluation tools*'
+        }
+        Assert-True $missingCopilotRejected 'Run did not fail closed when pinned Copilot CLI was missing.'
+    } finally {
+        if ($hadSavedCliPath) {
+            $env:COPILOT_CLI_PATH = $savedCliPath
+        } else {
+            Remove-Item Env:COPILOT_CLI_PATH -ErrorAction SilentlyContinue
+        }
+        if ($hadSavedConnection) {
+            $env:COPILOT_SDK_DEFAULT_CONNECTION = $savedConnection
+        } else {
+            Remove-Item Env:COPILOT_SDK_DEFAULT_CONNECTION -ErrorAction SilentlyContinue
+        }
+    }
 
     Write-Host 'Skill-eval runner self-test passed.'
 } finally {
