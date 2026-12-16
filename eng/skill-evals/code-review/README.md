@@ -44,7 +44,7 @@ chat or save it in an eval file. Model-free validation needs no token.
 <summary>Agent &amp; CLI reference (Vally 0.22.0)</summary>
 
 [`corpus-replay.vally.yaml`](corpus-replay.vally.yaml) is the canonical
-historical corpus. It reviews the pinned merge-base-to-head diff in a fresh
+42-case historical corpus. It reviews the pinned merge-base-to-head diff in a fresh
 worktree at each PR head. The review prompt does not receive the rubric; the
 prompt grader judges the completed review. This is not hosted `/review` or the
 old guidance overlay. CI validates the spec without running the corpus;
@@ -105,10 +105,14 @@ use models; lint does not.
   --tag cohort=must-find,control --runs 1 --output-dir "$scratch/baseline"
 ```
 
+The one-pass baseline runs 24 `must-find` cases and 11 controls. Running
+`must-find` with `--runs 3` separately gives 72 trials while controls run once.
+
 Always select a cohort. Use `must-find` for verified, material findings with a
 rubric and `control` for clean cases whose reported findings you inspect
-manually. Run `tuning` separately for known misses; never include `excluded`
-cases in scoring. Keep the pinned diff command and provenance tags in sync.
+manually. Run `tuning` separately for the five known misses (`case-37`,
+`case-38`, `case-40`, `case-41`, `case-42`); never include `excluded` cases in
+scoring. Keep the pinned diff command and provenance tags in sync.
 Historical `diffSha256` values are not validation gates.
 
 ### Compare edited files or a skill
