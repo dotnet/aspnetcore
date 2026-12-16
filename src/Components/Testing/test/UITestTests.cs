@@ -268,6 +268,36 @@ public class UITestTests
     }
 
     [Fact]
+    public async Task Artifacts_OfATestThatOnlyItsCleanupFailedReportItAsFailed()
+    {
+        var test = new TestUITest
+        {
+            TestMethod = s_dataDrivenTest,
+            TestArguments = [true, Guid.NewGuid().ToString("N")],
+            Outcome = TestOutcome.Passed,
+            FailCleanup = true,
+        };
+        try
+        {
+            await TestFrameworkBinding.InitializeAsync(test);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => TestFrameworkBinding.CleanupAsync(test));
+
+            await ((IAsyncDisposable)test).DisposeAsync();
+
+            using var manifest = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(test.ArtifactDirectory, "failure.json")));
+            var root = manifest.RootElement;
+            Assert.Equal("Failed", root.GetProperty("outcome").GetString());
+            Assert.Equal("Passed", root.GetProperty("testMethodOutcome").GetString());
+            Assert.True(root.GetProperty("cleanupFailed").GetBoolean());
+            Assert.Equal("Cleanup failed.", root.GetProperty("cleanupError").GetProperty("message").GetString());
+        }
+        finally
+        {
+            DeleteDirectory(test.ArtifactDirectory);
+        }
+    }
+
+    [Fact]
     public async Task Artifacts_OfAPassedTestLeaveNoDirectory()
     {
         var test = new TestUITest { TestMethod = s_dataDrivenTest, TestArguments = [true, Guid.NewGuid().ToString("N")] };

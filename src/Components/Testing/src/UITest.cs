@@ -518,7 +518,7 @@ public abstract class UITest : IAsyncDisposable
             DisplayName = binding.TestDisplayName,
             Arguments = binding.TestArguments,
             Attempt = binding.TestAttempt,
-            Outcome = binding.Outcome,
+            TestMethodOutcome = binding.Outcome,
             CleanupFailed = CleanupFailed,
             StartedAt = _startedAt,
             EndedAt = endedAt,

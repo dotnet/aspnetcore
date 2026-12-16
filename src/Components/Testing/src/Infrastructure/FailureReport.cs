@@ -26,9 +26,14 @@ internal sealed class FailureReport
 
     public required int Attempt { get; init; }
 
-    public required TestOutcome Outcome { get; init; }
+    // The outcome of the test's initialization and method, as the test framework reports it.
+    public required TestOutcome TestMethodOutcome { get; init; }
 
     public required bool CleanupFailed { get; init; }
+
+    // The test's outcome, including its cleanup: a test that the cleanup checks failed, such as for unexpected errors,
+    // failed even when its method passed.
+    public TestOutcome Outcome => CleanupFailed ? TestOutcome.Failed : TestMethodOutcome;
 
     public required DateTimeOffset StartedAt { get; init; }
 
@@ -76,6 +81,7 @@ internal sealed class FailureReport
             writer.WriteEndObject();
 
             writer.WriteString("outcome", Outcome.ToString());
+            writer.WriteString("testMethodOutcome", TestMethodOutcome.ToString());
             writer.WriteBoolean("cleanupFailed", CleanupFailed);
             writer.WriteString("startedAt", TestTimeline.FormatTime(StartedAt));
             writer.WriteString("endedAt", TestTimeline.FormatTime(EndedAt));
