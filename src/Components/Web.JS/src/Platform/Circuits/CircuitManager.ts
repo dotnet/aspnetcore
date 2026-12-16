@@ -394,6 +394,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
     this._pausingState.reset();
     const pausingPromise = this._pausingState.currentProgress();
+    const connection = this._connection!;
 
     try {
       this._logger.log(LogLevel.Trace, 'Pausing the circuit...');
@@ -404,11 +405,16 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
       // Indicate to the server that we want to pause the circuit.
       // The server will initiate the pause on the circuit associated with the current connection.
-      const paused = await this._connection!.invoke<boolean>('PauseCircuit')!;
+      const paused = await connection.invoke<boolean>('PauseCircuit')!;
       this._pausingState.complete(paused);
     } catch (error) {
       this._logger.log(LogLevel.Error, `Failed to pause the circuit: ${error}`);
       this._pausingState.fail(error);
+      if (connection.state === HubConnectionState.Disconnected) {
+        // The server may have received the pause request even though its response was lost.
+        // Allow resume to retrieve the state the server persisted after the disconnect.
+        this._pausingState.transitionTo(true);
+      }
     }
 
     await this.disconnect();

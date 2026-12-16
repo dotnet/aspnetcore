@@ -50,6 +50,9 @@
             const circuitOptions = {
                 logLevel: 0
             };
+            if (params.has('abort-pause-response')) {
+                circuitOptions.configureSignalR = builder => builder.withUrl('_blazor?abort-pause-response');
+            }
             if (params.get('auto-pause') === 'true') {
                 window.autoPauseEvents = [];
             }

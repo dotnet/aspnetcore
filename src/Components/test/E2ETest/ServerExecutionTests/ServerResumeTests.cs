@@ -104,6 +104,48 @@ public class ServerResumeTests : ServerTestBase<BasicTestAppServerSiteFixture<Ra
     }
 
     [Fact]
+    public void CanResumeCircuitWhenPauseResponseIsLost()
+    {
+        var separator = TestUrl.Contains('?') ? '&' : '?';
+        Navigate($"{TestUrl}{separator}abort-pause-response");
+        Browser.Exists(By.Id("render-mode-interactive"));
+        Browser.Exists(By.Id("increment-persistent-counter-count")).Click();
+        Browser.Equal("1", () => Browser.Exists(By.Id("persistent-counter-count")).Text);
+        var previousRender = Browser.Exists(By.Id("persistent-counter-render")).Text;
+
+        var javascript = (IJavaScriptExecutor)Browser;
+        javascript.ExecuteScript("""
+            Blazor.pauseCircuit().then(
+                value => window.pauseResult = value,
+                error => window.pauseResult = String(error));
+            """);
+        Browser.True(() => (bool)javascript.ExecuteScript("return window.pauseResult !== undefined"));
+        var error = Assert.IsType<string>(javascript.ExecuteScript("return window.pauseResult"));
+        Assert.Matches("Invocation canceled due to the underlying connection being closed|WebSocket closed", error);
+
+        javascript.ExecuteScript("""
+            Blazor.reconnect().then(
+                value => window.reconnectResult = value,
+                error => window.reconnectResult = String(error));
+            """);
+        Browser.True(() => (bool)javascript.ExecuteScript("return window.reconnectResult !== undefined"));
+        Assert.Equal(false, javascript.ExecuteScript("return window.reconnectResult"));
+
+        javascript.ExecuteScript("""
+            Blazor.resumeCircuit().then(
+                value => window.resumeResult = value,
+                error => window.resumeResult = String(error));
+            """);
+        Browser.True(() => (bool)javascript.ExecuteScript("return window.resumeResult !== undefined"));
+        Assert.Equal(true, javascript.ExecuteScript("return window.resumeResult"));
+
+        Browser.True(() => Browser.Exists(By.Id("persistent-counter-render")).Text != previousRender);
+        Browser.Equal("1", () => Browser.Exists(By.Id("persistent-counter-count")).Text);
+        Browser.Exists(By.Id("increment-persistent-counter-count")).Click();
+        Browser.Equal("2", () => Browser.Exists(By.Id("persistent-counter-count")).Text);
+    }
+
+    [Fact]
     public void CanResumeUngracefullyPauseGracefullyPauseUngracefullyAgain()
     {
         Browser.Exists(By.Id("increment-persistent-counter-count")).Click();

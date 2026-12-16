@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Localization;
 using TestContentPackage;
 using TestContentPackage.Services;
@@ -92,6 +93,7 @@ public class RazorComponentEndpointsStartup<TRootComponent>
                 }
                 options.RootComponents.RegisterForJavaScript<TestContentPackage.PersistentComponents.ComponentWithPersistentState>("dynamic-js-root-counter");
             })
+            .AddHubOptions(options => options.AddFilter<AbortPauseResponseFilter>())
             .AddAuthenticationStateSerialization(options =>
             {
                 bool.TryParse(Configuration["SerializeAllClaims"], out var serializeAllClaims);
@@ -134,6 +136,24 @@ public class RazorComponentEndpointsStartup<TRootComponent>
         services.AddScoped<CircuitHandler>(sp => sp.GetRequiredService<PauseTrackingHandler>());
 
         services.AddSingleton<AutoPauseTestStreamGate>();
+    }
+
+    private sealed class AbortPauseResponseFilter : IHubFilter
+    {
+        public async ValueTask<object?> InvokeMethodAsync(
+            HubInvocationContext invocationContext,
+            Func<HubInvocationContext, ValueTask<object?>> next)
+        {
+            var result = await next(invocationContext);
+            if (invocationContext.HubMethodName == "PauseCircuit" && result is true &&
+                invocationContext.Context.GetHttpContext()?.Request.Query.ContainsKey("abort-pause-response") == true)
+            {
+                // Lose the reply after the server accepted the pause, as a frozen client can do.
+                invocationContext.Context.Abort();
+            }
+
+            return result;
+        }
     }
 
     // This method gets called by the runtime. Use this method to configure the HTTP request pipeline.
