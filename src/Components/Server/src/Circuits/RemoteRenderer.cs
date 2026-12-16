@@ -166,18 +166,17 @@ internal partial class RemoteRenderer : WebRenderer
         base.Dispose(true);
     }
 
-    internal Task WaitForRenderAcknowledgementsAsync()
+    internal async Task WaitForRenderAcknowledgementsAsync()
     {
         Dispatcher.AssertAccess();
-        if (_nextRenderId <= _lastAcknowledgedRenderId)
+        while (_nextRenderId > _lastAcknowledgedRenderId)
         {
-            return Task.CompletedTask;
+            var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _renderAcknowledgementWaiters.Enqueue((_nextRenderId, completion));
+
+            // Acknowledgements can release backpressure and produce further queued renders.
+            await completion.Task;
         }
-
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _renderAcknowledgementWaiters.Enqueue((_nextRenderId, completion));
-
-        return completion.Task;
     }
 
     /// <inheritdoc />

@@ -61,6 +61,42 @@ public class RemoteRendererTest
     }
 
     [Fact]
+    public async Task RenderAcknowledgementsWaitForBackpressuredRenders()
+    {
+        var renderer = GetRemoteRenderer(CreateServiceProvider());
+        var afterRenderCount = 0;
+        var component = new TestComponent
+        {
+            OnAfterRenderComplete = () => afterRenderCount++
+        };
+        Task acknowledgement = Task.CompletedTask;
+        await renderer.Dispatcher.InvokeAsync(() =>
+        {
+            renderer.AssignRootComponentId(component);
+            for (var i = 0; i < 11; i++)
+            {
+                component.TriggerRender();
+            }
+
+            acknowledgement = renderer.WaitForRenderAcknowledgementsAsync();
+        });
+
+        Assert.Equal(10, renderer._unacknowledgedRenderBatches.Count);
+        await renderer.OnRenderCompletedAsync(11, null);
+        await renderer.Dispatcher.InvokeAsync(() =>
+        {
+            Assert.Single(renderer._unacknowledgedRenderBatches);
+            Assert.False(acknowledgement.IsCompleted);
+            Assert.Equal(10, afterRenderCount);
+        });
+
+        await renderer.OnRenderCompletedAsync(12, null);
+        await acknowledgement;
+
+        Assert.Equal(11, afterRenderCount);
+    }
+
+    [Fact]
     public void WritesAreBufferedWhenTheClientIsOffline()
     {
         // Arrange
