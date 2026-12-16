@@ -510,16 +510,67 @@ function Get-LabelNames {
 }
 
 function Get-FilePaths {
-    param([object]$PullRequest)
+    param([object[]]$Files)
 
     return @(
-        foreach ($file in ConvertTo-Array (Get-PropertyValue -Object $PullRequest -Name "files")) {
+        foreach ($file in $Files) {
             $pathValue = Get-PropertyValue -Object $file -Name "path"
             if (-not [string]::IsNullOrWhiteSpace($pathValue)) {
                 $pathValue
             }
         }
     )
+}
+
+function Get-DiffSize {
+    param([object[]]$Files, [int]$ChangedFiles)
+
+    $size = @{
+        testFiles = $null
+        nonTestFiles = $null
+        testLinesChanged = $null
+        nonTestLinesChanged = $null
+    }
+    if ($Files.Count -ne $ChangedFiles) {
+        return $size
+    }
+
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $testFiles = 0
+    $testLines = 0L
+    $nonTestLines = 0L
+    $completeLines = $true
+    foreach ($file in $Files) {
+        $path = Get-PropertyValue -Object $file -Name "path"
+        if ([string]::IsNullOrWhiteSpace($path) -or -not $seen.Add($path)) {
+            return $size
+        }
+        $isTest = $path -match '(?:^|/)(?:tests?|testassets|[^/]+\.(?:tests?|functionaltests|e2etests))(?:/|$)|(?:^|/)[^/]*Tests?\.cs$'
+        if ($isTest) {
+            $testFiles++
+        }
+
+        $additions = Get-PropertyValue -Object $file -Name "additions"
+        $deletions = Get-PropertyValue -Object $file -Name "deletions"
+        if ($null -eq $additions -or $null -eq $deletions -or $additions -lt 0 -or $deletions -lt 0) {
+            $completeLines = $false
+        }
+        elseif ($isTest) {
+            $testLines += [long]$additions + [long]$deletions
+        }
+        else {
+            $nonTestLines += [long]$additions + [long]$deletions
+        }
+    }
+
+    $size.testFiles = $testFiles
+    $size.nonTestFiles = $ChangedFiles - $testFiles
+    if ($completeLines) {
+        $size.testLinesChanged = $testLines
+        $size.nonTestLinesChanged = $nonTestLines
+    }
+
+    return $size
 }
 
 function Get-AuthorInfo {
@@ -994,7 +1045,7 @@ function Get-DaysSince {
     return [Math]::Max(0, [Math]::Floor(($toUtc - $fromUtc).TotalDays))
 }
 
-function Get-FullFilePaths {
+function Get-FullChangedFiles {
     param(
         [string]$RepositoryName,
         [int]$Number
@@ -1012,7 +1063,11 @@ function Get-FullFilePaths {
             foreach ($file in ConvertTo-Array $page) {
                 $filename = Get-PropertyValue -Object $file -Name "filename"
                 if ($filename) {
-                    [string]$filename
+                    [pscustomobject]@{
+                        path = [string]$filename
+                        additions = Get-PropertyValue -Object $file -Name "additions"
+                        deletions = Get-PropertyValue -Object $file -Name "deletions"
+                    }
                 }
             }
         }
@@ -3393,6 +3448,20 @@ function Render-Markdown {
     $lines.Add("")
     $lines.Add((Render-MarkdownTable -Items $mergeVerification -EmptyText "No merge verification candidates are displayed."))
     $lines.Add("")
+    $lines.Add("## Quick Wins / Low-Hanging Fruit ($($Result.quickWins.items.Count))")
+    $lines.Add("")
+    if ($Result.quickWins.items.Count -eq 0) {
+        $lines.Add("No discussion-cleared candidates with complete diff sizes and at most $($Result.quickWins.maxChangedFiles) changed files.")
+    }
+    else {
+        $lines.Add("| Pull request | Next actor | Changed files | Test lines | Non-test lines |")
+        $lines.Add("|---|---|---:|---:|---:|")
+        foreach ($item in $Result.quickWins.items) {
+            $title = Escape-MarkdownCell -Value $item.title
+            $lines.Add("| [#$($item.number)]($($item.url)) $title | $($item.nextActor) | $($item.changedFiles) | $($item.testLinesChanged) | $($item.nonTestLinesChanged) |")
+        }
+    }
+    $lines.Add("")
     $lines.Add("## Recent community contributions (7-day window)")
     $lines.Add("")
     $inboxRecentCommunity = Get-PropertyValue -Object $inbox -Name "recentCommunity" -DefaultValue ([pscustomobject]@{ count = 0; preview = @(); inventory = @(); windowStart = $null; windowEnd = $null })
@@ -3576,7 +3645,7 @@ function Add-DigestExclusions {
             $item.digestExclusionReasons = @($item.digestExclusionReasons + "excluded-author")
         }
 
-        if ($item.bucket -ne "ReviewNow" -or [string]::IsNullOrWhiteSpace($item.baseBranch)) {
+        if ($item.bucket -notin @("ReviewNow", "ReadyToMerge") -or [string]::IsNullOrWhiteSpace($item.baseBranch)) {
             continue
         }
 
@@ -3607,6 +3676,14 @@ function Add-DigestExclusions {
             }
 
             $baseBranch = $ancestor.baseBranch
+        }
+
+        if ($item.bucket -eq "ReadyToMerge") {
+            # This stack gate is only for Quick Wins; preserve the existing merge digest.
+            if ($blockedAncestors.Count -gt 0) {
+                [int]$item.number
+            }
+            continue
         }
 
         $item.stackDepth = $stackDepth
@@ -3642,6 +3719,8 @@ function Invoke-PRAttentionQueue {
         [int]$MaxReadyToMerge = 3,
         [ValidateRange(0, 100)]
         [int]$MaxReviewNowPerAuthor = 2,
+        [ValidateRange(1, 100)]
+        [int]$QuickWinMaxChangedFiles = 5,
         [string]$InputPath,
         [datetime]$Now = [datetime]::UtcNow
     )
@@ -3869,11 +3948,13 @@ function Invoke-PRAttentionQueue {
 
     foreach ($pullRequest in $pullRequests) {
         $labels = @(Get-LabelNames -PullRequest $pullRequest)
-        $files = @(Get-FilePaths -PullRequest $pullRequest)
+        $fileDetails = @(ConvertTo-Array (Get-PropertyValue -Object $pullRequest -Name "files"))
+        $files = @(Get-FilePaths -Files $fileDetails)
         $changedFiles = [int](Get-PropertyValue -Object $pullRequest -Name "changedFiles" -DefaultValue $files.Count)
 
         if (-not $InputPath -and $changedFiles -gt $files.Count) {
-            $files = @(Get-FullFilePaths -RepositoryName $Repository -Number ([int]$pullRequest.number))
+            $fileDetails = @(Get-FullChangedFiles -RepositoryName $Repository -Number ([int]$pullRequest.number))
+            $files = @(Get-FilePaths -Files $fileDetails)
         }
         elseif ($InputPath -and $changedFiles -gt $files.Count) {
             $unresolvedPathCoverage++
@@ -3935,6 +4016,7 @@ function Invoke-PRAttentionQueue {
             Labels = $labels
             Files = $files
             ChangedFiles = $changedFiles
+            DiffSize = Get-DiffSize -Files $fileDetails -ChangedFiles $changedFiles
             LabelMatch = $labelMatch
             PathMatch = $pathMatch
             AuthorInfo = $authorInfo
@@ -4013,6 +4095,10 @@ function Invoke-PRAttentionQueue {
             additions = [int](Get-PropertyValue -Object $pullRequest -Name "additions" -DefaultValue 0)
             deletions = [int](Get-PropertyValue -Object $pullRequest -Name "deletions" -DefaultValue 0)
             changedFiles = $changedFiles
+            testFiles = $candidate.DiffSize.testFiles
+            nonTestFiles = $candidate.DiffSize.nonTestFiles
+            testLinesChanged = $candidate.DiffSize.testLinesChanged
+            nonTestLinesChanged = $candidate.DiffSize.nonTestLinesChanged
             bucket = $classification.Bucket
             nextActor = $classification.NextActor
             reasonCodes = $classification.ReasonCodes
@@ -4068,7 +4154,7 @@ function Invoke-PRAttentionQueue {
             "Conflicting pull requests among them can appear in a review bucket until the next run.")
     }
 
-    Add-DigestExclusions -Items @($matchedItems) -ExcludedAuthors $ExcludeDigestAuthor
+    $blockedMergeStacks = @(Add-DigestExclusions -Items @($matchedItems) -ExcludedAuthors $ExcludeDigestAuthor)
 
     $reviewNow = @(
         $matchedItems |
@@ -4233,6 +4319,20 @@ function Invoke-PRAttentionQueue {
                 @{ Expression = { $_.idleDays }; Descending = $true },
                 @{ Expression = { $_.ageDays }; Descending = $true },
                 @{ Expression = { $_.number }; Descending = $false }
+    )
+
+    $quickWins = @(
+        $matchedItems |
+            Where-Object {
+                $_.changedFiles -ge 1 -and $_.changedFiles -le $QuickWinMaxChangedFiles -and
+                $null -ne $_.nonTestLinesChanged -and $_.blockers.Count -eq 0 -and
+                $_.digestExclusionReasons.Count -eq 0 -and $_.number -notin $blockedMergeStacks -and
+                $_.discussionAssessment.state -eq "clear" -and
+                $_.discussionAssessment.complete -and
+                ($_.bucket -eq "ReviewNow" -or ($_.bucket -eq "ReadyToMerge" -and $_.mergeEligibility -eq "eligible"))
+            } |
+            Sort-Object changedFiles, nonTestLinesChanged, number |
+            Select-Object -First 5 -Property number, title, url, bucket, nextActor, changedFiles, testFiles, nonTestFiles, testLinesChanged, nonTestLinesChanged
     )
 
     $selectedReviewNow = @(
@@ -4414,6 +4514,10 @@ function Invoke-PRAttentionQueue {
         }
         warnings = @($warnings)
         items = $orderedItems
+        quickWins = [pscustomobject]@{
+            maxChangedFiles = $QuickWinMaxChangedFiles
+            items = $quickWins
+        }
         inbox = $inbox
         personal = $personal
         timing = [pscustomobject]@{
