@@ -133,6 +133,28 @@ public class OutputCachePolicyBuilderTests
         Assert.DoesNotContain("QueryB", (IEnumerable<string>)context.CacheVaryByRules.QueryKeys);
     }
 
+    [Theory]
+    [InlineData("QueryA|*", "*")]
+    [InlineData("*|QueryA", "QueryA")]
+    [InlineData("QueryA|QueryB", "QueryA,QueryB")]
+    [InlineData("QueryA|*|QueryB", "QueryB")]
+    [InlineData("QueryA,*", "*")]
+    [InlineData("*,QueryA", "*")]
+    public async Task BuildPolicy_CreatesVaryByQueryPolicyCombinesCalls(string calls, string expected)
+    {
+        var context = TestUtils.CreateUninitializedContext();
+
+        var builder = new OutputCachePolicyBuilder();
+        foreach (var queryKeys in calls.Split('|'))
+        {
+            builder.SetVaryByQuery(queryKeys.Split(','));
+        }
+        var policy = builder.Build();
+        await policy.CacheRequestAsync(context, cancellation: default);
+
+        Assert.Equal(expected.Split(','), context.CacheVaryByRules.QueryKeys.ToArray());
+    }
+
     [Fact]
     public async Task BuildPolicy_CreatesVaryByRoutePolicy()
     {
