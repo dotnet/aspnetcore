@@ -59,7 +59,7 @@ import-schema:
   docs-app-client-id:
     type: string
     required: true
-    description: "Secret expression for the destination docs GitHub App client id (Contents: read, Pull requests: write), for example ${{ secrets.DOCS_BOT_CLIENT_ID }}."
+    description: "Secret expression for the destination docs GitHub App client id (installed on both docs-repository-name and docs-head-repository-name with Contents: write and Pull requests: write while gh-aw omits maintainer_can_modify: false), for example ${{ secrets.DOCS_BOT_CLIENT_ID }}."
   docs-app-private-key:
     type: string
     required: true
@@ -204,6 +204,13 @@ safe-outputs:
         --expected-existing-draft "${RUNNER_TEMP}/pr-docs-check-context/existing-draft.json"
         --source-preflight "${RUNNER_TEMP}/pr-docs-check-context/source-preflight.json"
         --workspace-evidence "${RUNNER_TEMP}/pr-docs-check-workspace/workspace-evidence.json"
+    - name: Sync automation fork with upstream
+      env:
+        GH_TOKEN: ${{ steps.fork-token.outputs.token }}
+      run: |
+        if ! gh api -X POST "/repos/${PR_DOCS_CHECK_DOCS_HEAD_REPOSITORY}/merge-upstream" -f "branch=${PR_DOCS_CHECK_DOCS_BASE_BRANCH}"; then
+          echo "::warning::Unable to sync ${PR_DOCS_CHECK_DOCS_HEAD_REPOSITORY} (${PR_DOCS_CHECK_DOCS_BASE_BRANCH}) with upstream; continuing with existing fork state."
+        fi
   create-pull-request:
     github-token: ${{ steps.docs-token.outputs.token }}
     head-github-token: ${{ steps.fork-token.outputs.token }}
@@ -463,9 +470,47 @@ safe-outputs:
                 pull_number: expectedPrNumber,
               });
 
-              const author = sourcePr.data.user;
-              const sourceAuthor = author?.type === 'User' && !author?.login?.endsWith('[bot]') ? (author?.login || '') : '';
+              const isHuman = user => user?.type === 'User' && Boolean(user?.login) && !user.login.endsWith('[bot]');
+              const sourceAuthor = isHuman(sourcePr.data.user) ? sourcePr.data.user.login : '';
+              const sourceAuthorKey = sourceAuthor.toLowerCase();
+              const reviewerLogins = [];
+              try {
+                const reviews = await github.paginate(github.rest.pulls.listReviews, {
+                  owner,
+                  repo,
+                  pull_number: expectedPrNumber,
+                  per_page: 100,
+                });
+                const latestReviewByUser = new Map();
+                for (const review of reviews) {
+                  if (!isHuman(review.user)) {
+                    continue;
+                  }
+                  if (review.state !== 'APPROVED' && review.state !== 'CHANGES_REQUESTED' && review.state !== 'DISMISSED') {
+                    continue;
+                  }
+                  const key = review.user.login.toLowerCase();
+                  if (key === sourceAuthorKey) {
+                    continue;
+                  }
+                  latestReviewByUser.set(key, { login: review.user.login, state: review.state });
+                }
+                for (const { login, state } of latestReviewByUser.values()) {
+                  if (state === 'APPROVED') {
+                    reviewerLogins.push(login);
+                  }
+                }
+              } catch (error) {
+                core.warning(`Unable to list reviews for source PR #${expectedPrNumber}: ${error.message}`);
+              }
+              if (reviewerLogins.length === 0 && isHuman(sourcePr.data.merged_by)) {
+                const merger = sourcePr.data.merged_by.login;
+                if (merger.toLowerCase() !== sourceAuthorKey) {
+                  reviewerLogins.push(merger);
+                }
+              }
               core.setOutput('source-author', sourceAuthor);
+              core.setOutput('source-reviewers', reviewerLogins.join(','));
               const surfaces = (outcome.surfaces || []).map(surface =>
                 `* **${surface.name}:** ${surface.required ? 'Required' : 'Not required'} — ${surface.reason}`);
 
@@ -544,17 +589,19 @@ safe-outputs:
                 issue_number: expectedPrNumber,
                 body: sourceComment,
               });
-        - name: Notify source author on docs pull request
+        - name: Notify source author and reviewers on docs pull request
           env:
             DOCS_GITHUB_TOKEN: ${{ steps.docs-bot-token.outputs.token }}
             EXPECTED_SOURCE_PR_NUMBER: ${{ inputs.pr_number }}
             SOURCE_AUTHOR: ${{ steps.source-outcome.outputs.source-author }}
+            SOURCE_REVIEWERS: ${{ steps.source-outcome.outputs.source-reviewers }}
           run: >-
             dotnet run _validator/workflows/pr-docs-check/scripts/author_body.cs --
             --outcome "${RUNNER_TEMP}/pr-docs-check-outcome.json"
             --validated-docs-pr "${RUNNER_TEMP}/pr-docs-check-docs-pr.json"
             --source-pr-number "${EXPECTED_SOURCE_PR_NUMBER}"
             --source-author "${SOURCE_AUTHOR}"
+            --source-reviewers "${SOURCE_REVIEWERS}"
             --marker-id "${PR_DOCS_CHECK_MARKER_ID}"
 
 jobs:
@@ -563,6 +610,8 @@ jobs:
       contents: read
       pull-requests: read
     pre-steps:
+      # Workaround for gh-aw v1.4.8: pulls.create omits maintainer_can_modify: false, so GitHub
+      # requires the PR-creating token to have write access on the head fork to grant fork_collab.
       - name: Mint docs destination token
         id: docs-token
         uses: actions/create-github-app-token@v3.4.0
@@ -570,8 +619,8 @@ jobs:
           client-id: ${{ github.aw.import-inputs.docs-app-client-id }}
           private-key: ${{ github.aw.import-inputs.docs-app-private-key }}
           owner: "${{ github.aw.import-inputs.docs-owner }}"
-          repositories: "${{ github.aw.import-inputs.docs-repository-name }}"
-          permission-contents: read
+          repositories: "${{ github.aw.import-inputs.docs-repository-name }},${{ github.aw.import-inputs.docs-head-repository-name }}"
+          permission-contents: write
           permission-pull-requests: write
       - name: Mint docs fork token
         id: fork-token
