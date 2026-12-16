@@ -9,15 +9,13 @@ window.customElements.define('custom-web-component-performing-js-interop', class
             </div>
         `;
 
-        // Since this happens during batch rendering, it will be blocked.
-        // In the future we could allow async calls, but this is enough of an edge case
-        // that it doesn't need to be implemented currently. Developers who need to do this
-        // can wrap their interop call in requestAnimationFrame or setTimeout(..., 0).
         (async function () {
+            const result = document.getElementById('web-component-interop-result');
             try {
-                await DotNet.invokeMethodAsync('SomeAssembly', 'SomeMethodThatDoesntNeedToExistForThisTest');
+                const bytes = await DotNet.invokeMethodAsync('BasicTestApp', 'RoundTripByteArrayAsync', new Uint8Array([1, 5, 255]));
+                result.innerText += bytes.join(',') + '\n';
             } catch (ex) {
-                document.getElementById('web-component-error-log').innerText += ex.toString() + '\n';
+                result.innerText += ex.toString() + '\n';
             }
         })();
     }

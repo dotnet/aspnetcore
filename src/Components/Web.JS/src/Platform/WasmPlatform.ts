@@ -246,6 +246,14 @@ function getArrayDataPointer<T>(array: System_Array<T>): number {
 
 function attachInteropInvoker(): void {
   dispatcher = DotNet.attachDispatcher({
+    scheduleAsyncInvocation: callback => {
+      if (deferredRenderEvents) {
+        // Let the render batch and managed call queue unwind before transferring arguments and invoking .NET.
+        queueMicrotask(callback);
+      } else {
+        callback();
+      }
+    },
     beginInvokeDotNetFromJS: (callId: number, assemblyName: string | null, methodIdentifier: string, dotNetObjectId: any | null, argsJson: string): void => {
       assertNotRenderingSharedMemoryBatch();
       if (!dotNetObjectId && !assemblyName) {
