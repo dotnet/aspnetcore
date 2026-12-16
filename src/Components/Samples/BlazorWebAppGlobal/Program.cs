@@ -14,13 +14,7 @@ builder.Services.AddRazorComponents()
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
-if (app.Environment.IsDevelopment())
-{
-#pragma warning disable ASPDEPR011 // UseWebAssemblyDebugging is obsolete
-    app.UseWebAssemblyDebugging();
-#pragma warning restore ASPDEPR011
-}
-else
+if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
     // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.

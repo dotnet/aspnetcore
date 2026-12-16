@@ -381,7 +381,7 @@ public class RequestDecompressionMiddlewareTests
     }
 
     [Fact]
-    public async Task Request_InvalidDataForContentEncoding_ThrowsInvalidOperationException()
+    public async Task Request_InvalidDataForContentEncoding_ThrowsInvalidDataException()
     {
         // Arrange
         var uncompressedBytes = GetUncompressedContent();
@@ -442,8 +442,7 @@ public class RequestDecompressionMiddlewareTests
 
         AssertDecompressedWithLog(logMessages, contentEncoding.ToLowerInvariant());
 
-        Assert.NotNull(exception);
-        Assert.IsAssignableFrom<InvalidOperationException>(exception);
+        Assert.IsType<InvalidDataException>(exception);
     }
 
     [Fact]
