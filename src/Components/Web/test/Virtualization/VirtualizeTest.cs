@@ -936,6 +936,70 @@ public class VirtualizeTest
     }
 
     [Fact]
+    public async Task ScrollToItemAsync_ShrinkingProviderKeepsTargetInFallbackWindow()
+    {
+        var totalCount = 300;
+        var shrink = false;
+        var shrinkRequestCount = 0;
+        var requestStartIndices = new List<int>();
+        var shrinkingCounts = new[] { 199, 198, 197, 196 };
+        var jsRuntime = new Mock<IJSRuntime>();
+
+        ValueTask<ItemsProviderResult<int>> provider(ItemsProviderRequest request)
+        {
+            requestStartIndices.Add(request.StartIndex);
+            if (shrink)
+            {
+                totalCount = shrinkingCounts[Math.Min(shrinkRequestCount++, shrinkingCounts.Length - 1)];
+            }
+
+            return ValueTask.FromResult(new ItemsProviderResult<int>(
+                Enumerable.Range(request.StartIndex, Math.Min(request.Count, Math.Max(0, totalCount - request.StartIndex))),
+                totalCount));
+        }
+
+        Virtualize<int> virtualize = null;
+        var rootComponent = new VirtualizeTestHostcomponent
+        {
+            InnerContent = builder =>
+            {
+                builder.OpenComponent<Virtualize<int>>(0);
+                builder.AddComponentParameter(1, nameof(Virtualize<int>.ItemSize), 50f);
+                builder.AddComponentParameter(2, nameof(Virtualize<int>.ItemsProvider), provider);
+                builder.AddComponentParameter(3, nameof(Virtualize<int>.OverscanCount), 0);
+                builder.AddComponentParameter(4, nameof(Virtualize<int>.ChildContent), SimpleItemTemplate);
+                builder.AddComponentReferenceCapture(5, component => virtualize = (Virtualize<int>)component);
+                builder.CloseComponent();
+            }
+        };
+        var serviceProvider = new ServiceCollection()
+            .AddSingleton<IJSRuntime>(jsRuntime.Object)
+            .BuildServiceProvider();
+        var renderer = new TestRenderer(serviceProvider);
+        var componentId = renderer.AssignRootComponentId(rootComponent);
+        await renderer.RenderRootComponentAsync(componentId);
+
+        var callbacks = (IVirtualizeJsCallbacks)virtualize;
+        await renderer.Dispatcher.InvokeAsync(() =>
+            callbacks.OnAfterSpacerVisible(0f, 0f, 2000f, SpacerVisibilityReason.ViewportFill));
+
+        requestStartIndices.Clear();
+        shrink = true;
+        Task scrollTask = null;
+        await renderer.Dispatcher.InvokeAsync(() => scrollTask = virtualize.ScrollToItemAsync(160));
+        await scrollTask;
+
+        Assert.Equal(new[] { 160, 159, 158, 157 }, requestStartIndices);
+        Assert.Equal(157, virtualize._itemsBefore);
+        Assert.InRange(160 - virtualize._itemsBefore, 0, virtualize._lastRenderedItemCount - 1);
+        jsRuntime.Verify(runtime => runtime.InvokeAsync<ViewportFillDirection?>(
+            "Blazor._internal.Virtualize.alignToItem",
+            It.IsAny<CancellationToken>(),
+            It.Is<object[]>(args => (int)args[1] == 3)),
+            Times.Once);
+    }
+
+    [Fact]
     public async Task Virtualize_CanceledShrinkReclamping_DoesNotOverwriteNewerWindow()
     {
         var totalCount = 200;
@@ -970,6 +1034,7 @@ public class VirtualizeTest
         });
 
         await correctiveRequestStarted.Task;
+        await renderer.Dispatcher.InvokeAsync(() => Assert.Equal(100, virtualize._itemsBefore));
 
         Task newerRefresh = null;
         await renderer.Dispatcher.InvokeAsync(() =>

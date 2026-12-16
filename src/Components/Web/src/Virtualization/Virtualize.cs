@@ -62,6 +62,8 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
 
     private CancellationTokenSource? _currentScrollCts;
 
+    private int? _currentScrollTargetIndex;
+
     private TaskCompletionSource? _nextRenderTcs;
 
     private readonly InitialIndexState _initialIndex = new();
@@ -272,6 +274,7 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
 
         var ourCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _currentScrollCts = ourCts;
+        _currentScrollTargetIndex = itemIndex;
         var token = ourCts.Token;
         ViewportFillDirection? fillDirection = null;
 
@@ -302,6 +305,7 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
             if (ReferenceEquals(_currentScrollCts, ourCts))
             {
                 _currentScrollCts = null;
+                _currentScrollTargetIndex = null;
             }
             ourCts.Dispose();
         }
@@ -1068,12 +1072,15 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
                     break;
                 }
 
-                // Allow two tail corrections, then at most one fallback request from the start.
-                var adjustedStartIndex = windowCorrectionRequestCount < maxTailCorrectionRequests
+                // Allow two tail corrections, then at most one fallback request.
+                var isFallbackCorrection = windowCorrectionRequestCount >= maxTailCorrectionRequests;
+                var adjustedStartIndex = !isFallbackCorrection
                     ? startIndexIsOutOfRange
                         ? GetWindowStartContaining(requestedStartIndex, result.TotalItemCount, itemCapacity)
                         : Math.Max(0, result.TotalItemCount - itemCapacity)
-                    : 0;
+                    : _currentScrollTargetIndex is int targetIndex
+                        ? GetWindowStartContaining(targetIndex, result.TotalItemCount, itemCapacity)
+                        : 0;
                 if (adjustedStartIndex >= requestedStartIndex)
                 {
                     break;
@@ -1085,6 +1092,10 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
                 requestedStartIndex = adjustedStartIndex;
                 windowWasAdjusted = true;
                 windowCorrectionRequestCount++;
+                if (isFallbackCorrection)
+                {
+                    break;
+                }
             }
 
             // Only apply the result if the task was not canceled.
