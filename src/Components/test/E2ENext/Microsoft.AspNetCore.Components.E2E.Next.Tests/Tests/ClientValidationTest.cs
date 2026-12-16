@@ -228,6 +228,25 @@ public partial class ClientValidationTest : ScenarioTest
         await Expect(FieldMessage("Form.Email")).ToHaveTextAsync("Das Feld E-Mail-Adresse ist erforderlich (de)");
     }
 
+    // After a full-page POST, the server renders the summary with a model-level message that client validation can't
+    // produce. Client validation leaves the summary as the server rendered it when it registers the form.
+    [TestMethod]
+    public async Task ServerRenderedSummaryMessage_SurvivesFormRegistration()
+    {
+        // The submit isn't canceled: the valid form posts, so that the server validates the model.
+        await GoToClientValidationPageAsync("server-rendered-summary", interceptSubmit: false);
+        await Expect(Page.Locator("#post-state")).ToHaveTextAsync("get");
+
+        await Page.Locator("#email").FillAsync("taken@example.com");
+        await Page.RunAndWaitForBlazorNavigationAsync(() => Page.Locator("#submit").ClickAsync());
+
+        // Client validation registers the form when it adds novalidate, in the same task.
+        await Expect(Page.Locator("#post-state")).ToHaveTextAsync("posted");
+        await Expect(Page.Locator("form[novalidate]")).ToHaveCountAsync(1);
+        await Expect(Summary.Locator("> li.validation-message")).ToHaveTextAsync(["That email address is already registered."]);
+        await Expect(Summary).ToHaveCSSAsync("display", "block");
+    }
+
     private ILocator FieldMessage(string fieldName) => Page.Locator($"[data-valmsg-for='{fieldName}']");
 
     private async Task GoToClientValidationPageAsync(string page, bool expectTrackedForm = true, bool interceptSubmit = true)
