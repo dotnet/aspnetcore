@@ -209,5 +209,39 @@ public partial class InteropTest : ScenarioTest
         }
 
         Assert.AreEqual(0, failures.Count, string.Join(Environment.NewLine, failures));
+
+        if (TestRoot.Configuration.PageRendererName == "WebAssembly")
+        {
+            await AssertCanInvokeAfterResultReviverThrowsAsync();
+        }
+    }
+
+    // A reviver that throws while JavaScript reads the result of a call to .NET rejects that call, and the next call still
+    // works. WebAssembly returns the result of a method whose task has already completed in the same call.
+    private async Task AssertCanInvokeAfterResultReviverThrowsAsync()
+    {
+        const string AssemblyName = "BlazorE2E.Scenarios";
+        var rejection = await Page.EvaluateAsync<string>("""
+            assemblyName => {
+              const revivalError = new Error('Test result revival failed');
+              let armed = true;
+              DotNet.attachReviver((key, value) => {
+                if (armed && key === '' && Array.isArray(value) && value.length === 2 && value[0] === 0.1 && value[1] === 0.2) {
+                  armed = false;
+                  throw revivalError;
+                }
+                return value;
+              });
+              return DotNet.invokeMethodAsync(assemblyName, 'ReturnArrayAsync').then(
+                () => 'Invocation unexpectedly succeeded',
+                error => error === revivalError ? error.message : String(error));
+            }
+            """, AssemblyName).WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.AreEqual("Test result revival failed", rejection);
+
+        var result = await Page.EvaluateAsync<string>(
+            "assemblyName => DotNet.invokeMethodAsync(assemblyName, 'ReturnArrayAsync').then(result => JSON.stringify(result), error => String(error))",
+            AssemblyName).WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.AreEqual("[0.1,0.2]", result);
     }
 }
