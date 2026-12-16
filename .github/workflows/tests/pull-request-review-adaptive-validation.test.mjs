@@ -59,7 +59,7 @@ for (const job of ['verify_live_head', 'safe_outputs']) {
   assert.match(definition, /^    permissions:\r?\n(?:^ {6}[^\r\n]+\r?\n)*?^      contents: read\r?$/m);
 }
 
-const executeFreeze = async (workflow, eventName, payload, headRepo = 'dotnet/aspnetcore', permission = 'write') => {
+const executeFreeze = async (workflow, eventName, payload, headRepo = 'dotnet/aspnetcore') => {
   const script = workflow.match(
     /name: Freeze the triggering pull request head\r?\n[\s\S]*?script: \|\r?\n((?: {12}[^\r\n]*\r?\n|\r?\n)+)/)?.[1];
   assert.ok(script, 'The freeze script must be extractable');
@@ -81,11 +81,6 @@ const executeFreeze = async (workflow, eventName, payload, headRepo = 'dotnet/as
       } },
       git: { getRef: async () => ({ data: { object: { sha: base } } }) },
       repos: {
-        getCollaboratorPermissionLevel: async args => {
-          calls.push('permission');
-          assert.deepEqual(args, { ...repo, username: 'author' });
-          return { data: { permission } };
-        },
         compareCommits: async () => ({ data: {
           base_commit: { sha: base }, merge_base_commit: { sha: mergeBase },
         } }),
@@ -100,27 +95,20 @@ const executeFreeze = async (workflow, eventName, payload, headRepo = 'dotnet/as
 for (const workflow of [workflowSource, workflowLock]) {
   const dispatch = { inputs: { pr_number: '42' } };
   const frozen = await executeFreeze(workflow, 'workflow_dispatch', dispatch);
-  assert.deepEqual(frozen.calls, ['pull', 'permission']);
+  assert.deepEqual(frozen.calls, ['pull']);
   assert.deepEqual(frozen.failures, []);
   assert.deepEqual(frozen.outputs, {
     pr_number: '42', head_sha: 'a'.repeat(40), base_tip: 'b'.repeat(40), merge_base: 'c'.repeat(40), base_ref: 'main',
   });
   const slash = await executeFreeze(workflow, 'issue_comment',
-    { issue: { number: 42, pull_request: {} } }, 'contributor/aspnetcore', 'read');
+    { issue: { number: 42, pull_request: {} } }, 'contributor/aspnetcore');
   assert.deepEqual(slash, { calls: ['pull'], failures: [], outputs: frozen.outputs });
+  assert.deepEqual(await executeFreeze(workflow, 'workflow_dispatch', dispatch, 'contributor/aspnetcore'), slash);
   for (const inputs of [{}, { pr_number: '4.2' }, { pr_number: '42', aw_context: '{}' }]) {
     const invalid = await executeFreeze(workflow, 'workflow_dispatch', { inputs });
     assert.deepEqual(invalid.calls, []);
     assert.equal(invalid.failures.length, 1);
     assert.deepEqual(invalid.outputs, {});
-  }
-  for (const [headRepo, permission, diagnostic] of [
-    ['contributor/aspnetcore', 'write', /from this repository/],
-    ['dotnet/aspnetcore', 'triage', /requires a pull request author/],
-  ]) {
-    const denied = await executeFreeze(workflow, 'workflow_dispatch', dispatch, headRepo, permission);
-    assert.match(denied.failures.join('\n'), diagnostic);
-    assert.deepEqual(denied.outputs, {});
   }
 }
 
@@ -143,6 +131,7 @@ try {
   git('-c', 'commit.gpgsign=false', 'commit', '-qm', 'Trusted workflow revision');
   const trusted = git('rev-parse', 'HEAD');
   fs.writeFileSync(path.join(checkoutFixture, '.github', 'instructions.md'), 'reviewed');
+  fs.writeFileSync(path.join(checkoutFixture, '.github', 'injected.md'), 'PR-only config');
   fs.writeFileSync(path.join(checkoutFixture, 'AGENTS.md'), 'PR-only instructions');
   fs.writeFileSync(path.join(checkoutFixture, 'product.txt'), 'PR product change');
   git('add', '.');
@@ -164,6 +153,7 @@ try {
   assert.equal(checkedOut.status, 0, checkedOut.error?.message ?? checkedOut.stderr);
   assert.equal(git('rev-parse', 'HEAD'), head);
   assert.equal(fs.readFileSync(path.join(checkoutFixture, '.github', 'instructions.md'), 'utf8'), 'trusted');
+  assert.equal(fs.existsSync(path.join(checkoutFixture, '.github', 'injected.md')), false);
   assert.equal(fs.existsSync(path.join(checkoutFixture, 'AGENTS.md')), false);
   assert.equal(fs.readFileSync(path.join(checkoutFixture, 'product.txt'), 'utf8'), 'PR product change');
 } finally {

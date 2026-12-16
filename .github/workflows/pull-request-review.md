@@ -368,20 +368,6 @@ jobs:
               return;
             }
 
-            if (isDispatch) {
-              if (data.head.repo?.full_name.toLowerCase() !== repository.toLowerCase()) {
-                core.setFailed('A dispatched review requires a pull request from this repository. Use /review for fork pull requests.');
-                return;
-              }
-              const { data: author } = await github.rest.repos.getCollaboratorPermissionLevel({
-                ...context.repo, username: data.user.login,
-              });
-              if (!['write', 'maintain', 'admin'].includes(author.permission)) {
-                core.setFailed('A dispatched review requires a pull request author with write, maintain, or admin access.');
-                return;
-              }
-            }
-
             core.setOutput('pr_number', String(pullNumber));
             core.setOutput('head_sha', data.head.sha);
             const { data: branch } = await github.rest.git.getRef({
@@ -528,7 +514,8 @@ pre-agent-steps:
 
       # Use configuration from the workflow revision, not the reviewed commit.
       for config in .github .agents .copilot .claude .codex .gemini .mcp.json AGENTS.md CLAUDE.md GEMINI.md; do
-        if [ -n "$(git ls-tree "$GITHUB_SHA" -- "$config")" ] || [ -n "$(git ls-tree HEAD -- "$config")" ]; then
+        rm -rf -- "$config"
+        if [ -n "$(git ls-tree "$GITHUB_SHA" -- "$config")" ]; then
           git restore --source="$GITHUB_SHA" --worktree -- "$config"
         fi
       done
@@ -574,7 +561,7 @@ engine:
 # ASP.NET Core Pull Request Review
 
 Maintainers invoke `/review` in the PR conversation, not an inline review comment.
-An Actions relay can dispatch the workflow with the number of an eligible same-repository PR.
+An Actions relay can dispatch the workflow with the number of any open PR in this repository.
 
 You are the hosted caller of the `code-review` skill. Review
 `${{ github.repository }}#${{ needs.freeze_pr_head.outputs.pr_number }}` at the trusted frozen
