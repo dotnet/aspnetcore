@@ -41,14 +41,16 @@ internal static class AttributeAuthorizeDataCache
     private static (IAuthorizeData[]? AuthorizeData, object[]? Metadata) ComputeAuthorizationDataForType(Type type)
     {
         var allAttributes = type.GetCustomAttributes(inherit: true);
+        var (hasAuthorizationMetadata, allowsAnonymous) =
+            AuthorizationMetadataHelper.GetAuthorizationMetadataPresence(allAttributes);
+        if (allowsAnonymous || !hasAuthorizationMetadata)
+        {
+            return (null, null);
+        }
+
         List<IAuthorizeData>? authorizeDatas = null;
         for (var i = 0; i < allAttributes.Length; i++)
         {
-            if (allAttributes[i] is IAllowAnonymous)
-            {
-                return (null, null);
-            }
-
             if (allAttributes[i] is IAuthorizeData authorizeData)
             {
                 authorizeDatas ??= new();
