@@ -706,6 +706,14 @@ internal abstract partial class Http3Stream : HttpProtocol, IHttp3Stream, IHttpS
 
                     if (result.IsCompleted)
                     {
+                        if (isContinuedFrame || !readableBuffer.IsEmpty)
+                        {
+                            // RFC 9114, Section 7.1: "When a stream terminates cleanly, if the last frame on the stream was
+                            // truncated, this MUST be treated as a connection error of type H3_FRAME_ERROR."
+                            // https://www.rfc-editor.org/rfc/rfc9114#section-7.1
+                            throw new Http3ConnectionErrorException(CoreStrings.Http3ErrorTruncatedFrame, Http3ErrorCode.FrameError, ConnectionEndReason.InvalidFrameLength);
+                        }
+
                         await OnEndStreamReceived();
                         return;
                     }
