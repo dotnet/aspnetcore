@@ -208,7 +208,12 @@ To watch the browser perform a test, set `$env:HEADED = "1"`, which shows the br
 
 Each test process runs three tests at a time (`Infrastructure/TestParallelization.cs`). Tests with the same app options share the app, so a test's requests and circuits run next to other tests'. Mark a test that can't run next to others with `[DoNotParallelize]`.
 
-Failed tests keep a Playwright trace, the browser console, the app's output, and its server log under `test-artifacts` in the test output directory. `$env:PLAYWRIGHT_TRACE = "on"` also keeps the traces of tests that pass, and `"off"` turns tracing off. `$env:PLAYWRIGHT_TRACE_SNAPSHOTS = "off"` traces without DOM snapshots and the network, as CI does (see [CI](#ci)). To step through a trace, open it with `pwsh artifacts\bin\Microsoft.AspNetCore.Components.E2E.Next.Tests\Debug\net12.0\playwright.ps1 show-trace <path to trace.zip>`.
+Failed tests keep their artifacts under `test-artifacts` in the test output directory, in a directory per test named after its class and method, such as `EventTest.Click_Works` (a data row adds a hash of its arguments). Start with:
+
+- `failure.json`: how the test failed, the apps and the browser that it used, the run's configuration with the command that runs the test again, and the other files.
+- `timeline.txt`: the test's steps, its Playwright calls, the browser console, and what the app logged for the test, in order of time.
+
+The directory also has a `context-N` directory for each browser context, with its Playwright trace and console, and each app's output and server log. Running the test again replaces them. `$env:PLAYWRIGHT_TRACE = "on"` also keeps the traces of tests that pass, and `"off"` turns tracing off. `$env:PLAYWRIGHT_TRACE_SNAPSHOTS = "off"` traces without DOM snapshots and the network, as CI does (see [CI](#ci)). To step through a trace, open it with `pwsh artifacts\bin\Microsoft.AspNetCore.Components.E2E.Next.Tests\Debug\net12.0\playwright.ps1 show-trace <path to trace.zip>`.
 
 ### Published apps
 

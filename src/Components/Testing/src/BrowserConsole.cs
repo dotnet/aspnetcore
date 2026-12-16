@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.Playwright;
 
 namespace Microsoft.AspNetCore.Components.Testing;
@@ -377,13 +378,22 @@ public sealed partial class BrowserConsole
                     var message = _messages[i];
                     var page = message.Page is { } messagePage ? $" [{messagePage.Url}]" : string.Empty;
                     var unexpected = message.Level is BrowserConsoleLevel.Error && !IsAllowed(message) ? " (unexpected)" : string.Empty;
-                    builder.Append(CultureInfo.InvariantCulture, $"{message.ReceivedAt:HH:mm:ss.fff}{page}{unexpected} ")
+                    builder.Append(CultureInfo.InvariantCulture, $"{TestTimeline.FormatTime(message.ReceivedAt)}{page}{unexpected} ")
                         .AppendLine(message.ToString());
                 }
             }
         }
 
         return builder.ToString();
+    }
+
+    // Everything that the console logged, including what the test cleared, for the timeline of a failed test.
+    internal IReadOnlyList<BrowserConsoleMessage> GetAllMessages()
+    {
+        lock (_lock)
+        {
+            return _messages.ToArray();
+        }
     }
 
     private void AllowErrors(string description, Func<BrowserConsoleMessage, bool> predicate)

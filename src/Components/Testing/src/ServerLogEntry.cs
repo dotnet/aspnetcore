@@ -13,6 +13,7 @@ public sealed class ServerLogEntry
 {
     internal ServerLogEntry(
         long sequence,
+        DateTimeOffset timestamp,
         LogLevel level,
         string category,
         EventId eventId,
@@ -22,6 +23,7 @@ public sealed class ServerLogEntry
         IReadOnlyDictionary<string, string?> properties)
     {
         Sequence = sequence;
+        Timestamp = timestamp;
         Level = level;
         Category = category;
         EventId = eventId;
@@ -62,6 +64,9 @@ public sealed class ServerLogEntry
     public IReadOnlyDictionary<string, string?> Properties { get; }
 
     internal long Sequence { get; }
+
+    // When the app logged the entry, in UTC.
+    internal DateTimeOffset Timestamp { get; }
 
     internal bool Contains(string text)
         => Message.Contains(text, StringComparison.Ordinal) || (Exception?.Contains(text, StringComparison.Ordinal) ?? false);

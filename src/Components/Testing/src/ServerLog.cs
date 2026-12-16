@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Components.Testing;
@@ -384,11 +385,22 @@ public sealed class ServerLog
                 var entry = _entries[i];
                 var marker = Scope is ServerLogScope.App && entry.IsFromTest ? "(test) " : string.Empty;
                 var unexpected = IsError(entry) && entry.IsFromTest && !IsAllowed(entry) ? "(unexpected) " : string.Empty;
-                builder.Append(marker).Append(unexpected).AppendLine(entry.ToString());
+                builder.Append(TestTimeline.FormatTime(entry.Timestamp)).Append(' ')
+                    .Append(marker).Append(unexpected).AppendLine(entry.ToString());
             }
         }
 
         return builder.ToString();
+    }
+
+    // Everything that the log has read, including what the test cleared, for the timeline of a failed test.
+    internal async Task<IReadOnlyList<ServerLogEntry>> GetAllEntriesAsync()
+    {
+        await ReadAsync(TimeSpan.Zero).ConfigureAwait(false);
+        lock (_lock)
+        {
+            return _entries.ToArray();
+        }
     }
 
     private static bool IsError(ServerLogEntry entry) => entry.Level is LogLevel.Error or LogLevel.Critical;

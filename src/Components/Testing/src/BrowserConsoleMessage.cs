@@ -19,7 +19,7 @@ public sealed class BrowserConsoleMessage
         Text = text;
         Location = location;
         Page = page;
-        ReceivedAt = DateTimeOffset.Now;
+        ReceivedAt = DateTimeOffset.UtcNow;
     }
 
     /// <summary>Gets the message's level, as the browser's developer tools show it.</summary>

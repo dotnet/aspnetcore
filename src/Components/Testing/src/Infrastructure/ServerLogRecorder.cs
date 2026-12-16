@@ -64,7 +64,7 @@ internal sealed class ServerLogRecorder(string? dedicatedTestSession = null)
         TaskCompletionSource added;
         lock (_lock)
         {
-            _records.Add(new Record(++_lastSequence, level, category, eventId, message, exception, requestId, properties) { Session = session });
+            _records.Add(new Record(++_lastSequence, DateTimeOffset.UtcNow, level, category, eventId, message, exception, requestId, properties) { Session = session });
             if (_records.Count > Capacity)
             {
                 var removed = Capacity / 10;
@@ -203,6 +203,7 @@ internal sealed class ServerLogRecorder(string? dedicatedTestSession = null)
                 {
                     writer.WriteStartObject();
                     writer.WriteNumber("sequence", record.Sequence);
+                    writer.WriteString("timestamp", record.Timestamp);
                     writer.WriteString("level", record.Level.ToString());
                     writer.WriteString("category", record.Category);
                     writer.WriteNumber("eventId", record.EventId.Id);
@@ -231,6 +232,7 @@ internal sealed class ServerLogRecorder(string? dedicatedTestSession = null)
 
     internal sealed record Record(
         long Sequence,
+        DateTimeOffset Timestamp,
         LogLevel Level,
         string Category,
         EventId EventId,

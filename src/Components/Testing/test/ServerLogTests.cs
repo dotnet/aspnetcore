@@ -213,6 +213,7 @@ public class ServerLogTests
             {
                 var entry = new ServerLogEntry(
                     _entries.Count + 1,
+                    DateTimeOffset.UtcNow,
                     level,
                     "Test.Category",
                     new EventId(0, eventName),

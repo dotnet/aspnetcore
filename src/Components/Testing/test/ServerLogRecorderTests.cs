@@ -82,6 +82,21 @@ public class ServerLogRecorderTests
     }
 
     [Fact]
+    public async Task RecordsWhenTheAppLoggedTheEntry()
+    {
+        var app = new App();
+        app.Recorder.SetRequestSession("request-1", "test-a");
+
+        var before = DateTimeOffset.UtcNow;
+        app.LogInRequest("request-1", "/", LogLevel.Information, "Handled by test A");
+        var after = DateTimeOffset.UtcNow;
+
+        var entry = Assert.Single((await app.ReadAsync(after: 0, session: "test-a")).Entries);
+        Assert.InRange(entry.Timestamp, before, after);
+        Assert.Equal(TimeSpan.Zero, entry.Timestamp.Offset);
+    }
+
+    [Fact]
     public async Task ReadWaitsUntilTheAppLogsAnEntryForTheTest()
     {
         var app = new App();

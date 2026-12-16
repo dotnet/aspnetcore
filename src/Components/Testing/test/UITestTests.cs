@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Reflection;
+using System.Text.Json;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
@@ -171,6 +172,125 @@ public class UITestTests
         Assert.True(test.ShouldSaveArtifacts);
     }
 
+    [Fact]
+    public void Artifacts_AreInTheDirectoryOfTheTestCase()
+    {
+        var method = typeof(UITestTests).GetMethod(nameof(Artifacts_AreInTheDirectoryOfTheTestCase))!;
+
+        Assert.Equal(
+            "UITestTests.Artifacts_AreInTheDirectoryOfTheTestCase",
+            TestArtifacts.GetTestDirectoryName(typeof(UITestTests), method, method.Name, [], attempt: 1));
+        Assert.Equal(
+            "UITestTests.Artifacts_AreInTheDirectoryOfTheTestCase.attempt-2",
+            TestArtifacts.GetTestDirectoryName(typeof(UITestTests), method, method.Name, [], attempt: 2));
+    }
+
+    [Fact]
+    public void Artifacts_OfEachDataRowAreInADirectoryOfTheirOwn()
+    {
+        string GetName(params object[] arguments)
+            => TestArtifacts.GetTestDirectoryName(typeof(UITestTests), s_dataDrivenTest, nameof(TestUITest.DataDrivenTest), arguments, attempt: 1);
+
+        Assert.StartsWith("UITestTests.DataDrivenTest-", GetName(true, "row"));
+        Assert.Equal(GetName(true, "row"), GetName(true, "row"));
+        Assert.NotEqual(GetName(true, "row"), GetName(false, "row"));
+        Assert.NotEqual(GetName(new[] { 1, 2 }), GetName(new[] { 1, 3 }));
+    }
+
+    [Fact]
+    public async Task Artifacts_OfAnEarlierRunAreRemovedWhenTheTestStarts()
+    {
+        var arguments = new object[] { true, Guid.NewGuid().ToString("N") };
+        var earlierRun = new TestUITest { TestMethod = s_dataDrivenTest, TestArguments = arguments };
+        var retry = new TestUITest { TestMethod = s_dataDrivenTest, TestArguments = arguments, TestAttempt = 2 };
+        try
+        {
+            Directory.CreateDirectory(earlierRun.ArtifactDirectory);
+            File.WriteAllText(Path.Combine(earlierRun.ArtifactDirectory, "failure.json"), "{}");
+
+            await TestFrameworkBinding.InitializeAsync(retry);
+
+            // A retry keeps the artifacts of the earlier attempts.
+            Assert.True(File.Exists(Path.Combine(earlierRun.ArtifactDirectory, "failure.json")));
+
+            await TestFrameworkBinding.InitializeAsync(new TestUITest { TestMethod = s_dataDrivenTest, TestArguments = arguments });
+
+            Assert.False(Directory.Exists(earlierRun.ArtifactDirectory));
+        }
+        finally
+        {
+            DeleteDirectory(earlierRun.ArtifactDirectory);
+            DeleteDirectory(retry.ArtifactDirectory);
+        }
+    }
+
+    [Fact]
+    public async Task Artifacts_OfAFailedTestIncludeAManifestAndATimeline()
+    {
+        var test = new TestUITest
+        {
+            TestMethod = s_dataDrivenTest,
+            TestArguments = [true, Guid.NewGuid().ToString("N")],
+            TestDisplayName = "DataDrivenTest (True, row)",
+            Outcome = TestOutcome.Failed,
+            TestException = new InvalidOperationException("The counter didn't increment."),
+            FailureDetails = { ["configuration"] = "Server" },
+        };
+        try
+        {
+            await TestFrameworkBinding.InitializeAsync(test);
+            await TestFrameworkBinding.CleanupAsync(test);
+
+            await ((IAsyncDisposable)test).DisposeAsync();
+
+            var manifestPath = Path.Combine(test.ArtifactDirectory, "failure.json");
+            var timelinePath = Path.Combine(test.ArtifactDirectory, "timeline.txt");
+            using var manifest = JsonDocument.Parse(File.ReadAllBytes(manifestPath));
+            var root = manifest.RootElement;
+            Assert.Equal(typeof(TestUITest).FullName, root.GetProperty("test").GetProperty("class").GetString());
+            Assert.Equal(nameof(TestUITest.DataDrivenTest), root.GetProperty("test").GetProperty("method").GetString());
+            Assert.Equal("True", root.GetProperty("test").GetProperty("arguments")[0].GetString());
+            Assert.Equal("Failed", root.GetProperty("outcome").GetString());
+            Assert.Equal("The counter didn't increment.", root.GetProperty("error").GetProperty("message").GetString());
+            Assert.Equal("Server", root.GetProperty("details").GetProperty("configuration").GetString());
+            Assert.Equal(
+                ["failure.json", "timeline.txt"],
+                root.GetProperty("artifacts").EnumerateArray().Select(artifact => artifact.GetProperty("path").GetString()));
+            var timeline = File.ReadAllText(timelinePath);
+            Assert.Contains("test  Started DataDrivenTest (True, row)", timeline);
+            Assert.Contains("test  The test method ended: Failed. Cleaning up.", timeline);
+            Assert.Equal([manifestPath, timelinePath], test.ResultFiles);
+        }
+        finally
+        {
+            DeleteDirectory(test.ArtifactDirectory);
+        }
+    }
+
+    [Fact]
+    public async Task Artifacts_OfAPassedTestLeaveNoDirectory()
+    {
+        var test = new TestUITest { TestMethod = s_dataDrivenTest, TestArguments = [true, Guid.NewGuid().ToString("N")] };
+        await TestFrameworkBinding.InitializeAsync(test);
+
+        // Like the directory of a browser context whose trace the test discards.
+        Directory.CreateDirectory(Path.Combine(test.ArtifactDirectory, "context-1"));
+        await TestFrameworkBinding.CleanupAsync(test);
+        await ((IAsyncDisposable)test).DisposeAsync();
+
+        Assert.False(Directory.Exists(test.ArtifactDirectory));
+    }
+
+    private static readonly MethodInfo s_dataDrivenTest = typeof(TestUITest).GetMethod(nameof(TestUITest.DataDrivenTest))!;
+
+    private static void DeleteDirectory(string directory)
+    {
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [AttributeUsage(AttributeTargets.Method)]
     private class TestMarkerAttribute : Attribute;
 
@@ -187,6 +307,12 @@ public class UITestTests
 
         public bool ShouldSaveArtifacts => ArtifactManager.ShouldSaveArtifacts();
 
+        public string ArtifactDirectory => ArtifactManager.TestDirectory;
+
+        public Dictionary<string, string> FailureDetails { get; } = [];
+
+        public List<string> ResultFiles { get; } = [];
+
         public int InitializeCount { get; private set; }
 
         public int CleanupCount { get; private set; }
@@ -199,7 +325,13 @@ public class UITestTests
 
         public IReadOnlyList<object> TestArguments { get; init; } = [];
 
+        public string TestDisplayName { get; init; } = nameof(PartlyTestMethod);
+
+        public int TestAttempt { get; init; } = 1;
+
         public TestOutcome Outcome { get; init; } = TestOutcome.Passed;
+
+        public Exception TestException { get; init; }
 
         CancellationToken ITestFrameworkBinding.TestCancellation => CancellationToken.None;
 
@@ -242,8 +374,14 @@ public class UITestTests
         public T Register<T>(T disposable) where T : IAsyncDisposable
             => RegisterForDisposal(disposable);
 
-        public void AddResultFile(string path)
+        public void AddResultFile(string path) => ResultFiles.Add(path);
+
+        protected override void AddFailureDetails(IDictionary<string, string> details)
         {
+            foreach (var (name, value) in FailureDetails)
+            {
+                details[name] = value;
+            }
         }
 
         protected internal override async Task InitializeCoreAsync()

@@ -168,7 +168,7 @@ internal sealed class AppFactory : IAsyncDisposable
                 {
                     try
                     {
-                        var directory = artifactManager.CreateArtifactDirectory("server-output");
+                        var directory = artifactManager.TestDirectory;
                         var paths = instance.WriteStartupFailureArtifacts(directory, launchException);
                         artifactManager.AddArtifacts(paths);
                     }

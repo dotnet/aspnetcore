@@ -37,12 +37,15 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// </remarks>
 public abstract class BrowserTest : PlaywrightTest
 {
+    internal const string ConsoleFileName = "console.txt";
+
     private const string SlowMoVariable = "PLAYWRIGHT_SLOWMO";
 
     private static BrowserState? s_browserState;
     private static readonly SemaphoreSlim s_browserInitLock = new(1, 1);
 
     private readonly List<BrowserConsole> _consoles = new();
+    private readonly List<ContextArtifacts> _contextArtifacts = new();
 
     /// <summary>The shared <see cref="IBrowser"/>, which is initialized before each test.</summary>
     public IBrowser Browser =>
@@ -129,12 +132,17 @@ public abstract class BrowserTest : PlaywrightTest
     // Creates a traced browser context with the test's session, and tracks it until the test ends.
     private async Task<IBrowserContext> NewContextCoreAsync(BrowserNewContextOptions options, AppInstance? app = null)
     {
-        var directory = ArtifactManager.CreateArtifactDirectory("browser");
+        var directory = ArtifactManager.CreateArtifactDirectory("context");
         var tracedContext = await PlaywrightExtensions.NewTracedContextAsync(
             Browser, directory, ArtifactManager, options).ConfigureAwait(false);
         RegisterForDisposal(tracedContext);
+        var contextName = Path.GetFileName(directory);
+        AddTimelineEvent(
+            "test",
+            $"Created browser {contextName}{(options.BaseURL is { } baseUrl ? $" for {baseUrl}" : string.Empty)}.",
+            tracedContext.Tracing.StartedAfter);
         await tracedContext.Context.AddTestCookiesAsync(app, TestSessionId).ConfigureAwait(false);
-        RecordBrowserConsole(tracedContext.Context);
+        RecordBrowserConsole(tracedContext, directory);
         await BlazorReadinessExtensions.InstallAsync(tracedContext.Context).ConfigureAwait(false);
         return tracedContext.Context;
     }
@@ -172,11 +180,48 @@ public abstract class BrowserTest : PlaywrightTest
         await base.CollectUnexpectedErrorsAsync(reports).ConfigureAwait(false);
     }
 
-    // Records the console of a context that the test created, with the errors that the test's attributes expect, so
-    // that the test can't miss an error and the console is saved when the test fails.
-    private void RecordBrowserConsole(IBrowserContext context)
+    // Adds the browser, and the Playwright calls and the console messages of the test's browser contexts, to the report
+    // of a failed test.
+    internal override void AddToFailureReport(FailureReport report)
     {
-        var console = context.GetBrowserConsole();
+        report.Environment["browser"] = s_browserState is { } state ? $"{state.BrowserName} {state.Browser.Version}" : BrowserName;
+        ContextArtifacts[] contexts;
+        lock (_consoles)
+        {
+            contexts = _contextArtifacts.ToArray();
+        }
+
+        foreach (var context in contexts)
+        {
+            var name = Path.GetFileName(context.Directory);
+            var consoleSource = "console" + name["context".Length..];
+            foreach (var message in context.Console.GetAllMessages())
+            {
+                report.Timeline.Add(new(message.ReceivedAt, consoleSource, message.ToString()));
+            }
+
+            var trace = Path.Combine(context.Directory, TracingSession.TraceFileName);
+            if (File.Exists(trace))
+            {
+                try
+                {
+                    report.Timeline.AddRange(TestTimeline.ReadTrace(trace, name, context.Tracing.StartedAfter, context.Tracing.StartedBefore));
+                }
+                catch (Exception exception)
+                {
+                    report.Timeline.Add(new(report.EndedAt, name, $"Couldn't read the trace: {exception.Message}"));
+                }
+            }
+        }
+
+        base.AddToFailureReport(report);
+    }
+
+    // Records the console of a context that the test created, with the errors that the test's attributes expect, so
+    // that the test can't miss an error and the console is saved in the context's artifact directory when the test fails.
+    private void RecordBrowserConsole(TracedContext tracedContext, string directory)
+    {
+        var console = tracedContext.Context.GetBrowserConsole();
         foreach (var attribute in GetAllowErrorsAttributes())
         {
             if (attribute.Text is { } text)
@@ -192,9 +237,10 @@ public abstract class BrowserTest : PlaywrightTest
         lock (_consoles)
         {
             _consoles.Add(console);
+            _contextArtifacts.Add(new(directory, console, tracedContext.Tracing));
         }
 
-        RegisterForDisposal(new BrowserConsoleArtifact(console, ArtifactManager));
+        RegisterForDisposal(new BrowserConsoleArtifact(console, ArtifactManager, directory));
     }
 
     private static float? GetSlowMo()
@@ -213,9 +259,12 @@ public abstract class BrowserTest : PlaywrightTest
 
     private sealed record BrowserState(IBrowser Browser, string BrowserName);
 
-    // Saves everything that a context's console logged when the test fails. It runs at disposal, once the test's
-    // outcome is final, like the trace.
-    private sealed class BrowserConsoleArtifact(BrowserConsole console, ITestArtifactManager artifactManager) : IAsyncDisposable
+    // A browser context that the test created: its artifact directory, its console, and its trace.
+    private sealed record ContextArtifacts(string Directory, BrowserConsole Console, TracingSession Tracing);
+
+    // Saves everything that a context's console logged next to the context's trace when the test fails. It runs at
+    // disposal, once the test's outcome is final, like the trace.
+    private sealed class BrowserConsoleArtifact(BrowserConsole console, ITestArtifactManager artifactManager, string directory) : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
         {
@@ -224,9 +273,8 @@ public abstract class BrowserTest : PlaywrightTest
                 return;
             }
 
-            var directory = artifactManager.CreateArtifactDirectory("browser-console");
             Directory.CreateDirectory(directory);
-            var path = Path.Combine(directory, "browser-console.txt");
+            var path = Path.Combine(directory, ConsoleFileName);
             await File.WriteAllTextAsync(path, console.FormatAll()).ConfigureAwait(false);
             artifactManager.AddArtifacts([path]);
         }

@@ -35,10 +35,14 @@ public abstract class UITest : IAsyncDisposable
     private readonly List<AppInstance> _diagnosticServers = new();
     private readonly HashSet<AppInstance> _dedicatedServers = new();
     private readonly Dictionary<AppInstance, ServerLogs?> _serverLogs = new();
+    private readonly List<TimelineEvent> _timeline = new();
     private UITestCase? _testCase;
     private TestArtifacts? _artifacts;
     private int _initializeStarted;
     private int _cleanupStarted;
+    private DateTimeOffset _startedAt;
+    private Exception? _cleanupException;
+    private IReadOnlyList<string> _unexpectedErrors = [];
 
     /// <summary>
     /// Gets the test method that is running and its arguments, from the test framework, so base classes can set up a
@@ -69,13 +73,25 @@ public abstract class UITest : IAsyncDisposable
 
     internal TextWriter Output => this is ITestFrameworkBinding binding ? binding.Output : Console.Out;
 
-    internal ITestArtifactManager ArtifactManager => _artifacts ??= new(this);
+    internal ITestArtifactManager ArtifactManager => Artifacts;
+
+    private TestArtifacts Artifacts => _artifacts ??= new(this);
 
     // Initializes the test once, for the test framework binding.
     internal async Task RunInitializeAsync()
     {
         if (Interlocked.Exchange(ref _initializeStarted, 1) == 0)
         {
+            _startedAt = DateTimeOffset.UtcNow;
+            if (this is ITestFrameworkBinding binding)
+            {
+                AddTimelineEvent("test", $"Started {binding.TestDisplayName}");
+                if (binding.TestAttempt <= 1)
+                {
+                    Artifacts.RemoveEarlierArtifacts();
+                }
+            }
+
             await InitializeCoreAsync().ConfigureAwait(false);
         }
     }
@@ -88,14 +104,30 @@ public abstract class UITest : IAsyncDisposable
             return;
         }
 
+        if (this is ITestFrameworkBinding binding)
+        {
+            AddTimelineEvent("test", $"The test method ended: {binding.Outcome}. Cleaning up.");
+        }
+
         try
         {
             await CleanupCoreAsync().ConfigureAwait(false);
         }
-        catch
+        catch (Exception exception)
         {
             CleanupFailed = true;
+            _cleanupException = exception;
+            AddTimelineEvent("test", $"The cleanup failed the test: {exception.Message}");
             throw;
+        }
+    }
+
+    // Records a step of the test for the timeline of a failed test, by default at the current time.
+    internal void AddTimelineEvent(string source, string text, DateTimeOffset? time = null)
+    {
+        lock (_disposablesLock)
+        {
+            _timeline.Add(new(time ?? DateTimeOffset.UtcNow, source, text));
         }
     }
 
@@ -169,6 +201,8 @@ public abstract class UITest : IAsyncDisposable
             ?? throw new InvalidOperationException(
                 $"Could not determine assembly name for type '{typeof(TApp).FullName}'.");
 
+        AddTimelineEvent("test", $"Starting the app '{appName}', or getting the instance that already runs.");
+
         // The start is shared with other tests that start the same instance, so cancelling stops only this test's wait.
         var server = await factory.StartAppAsync(appName, options =>
         {
@@ -178,6 +212,8 @@ public abstract class UITest : IAsyncDisposable
                 options.DedicatedTestSession = TestSessionId;
             }
         }, ArtifactManager).WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        AddTimelineEvent("test", $"The app '{server.Name}' ({server.Id}{(server.IsDedicated ? ", dedicated to the test" : string.Empty)}) is ready at {server.Url}.");
 
         bool isNewDedicatedServer;
         lock (_disposablesLock)
@@ -333,7 +369,27 @@ public abstract class UITest : IAsyncDisposable
     {
         var reports = new List<string>();
         await CollectUnexpectedErrorsAsync(reports).ConfigureAwait(false);
+        _unexpectedErrors = reports;
         await UnexpectedErrors.ReportAsync(reports, TestMethodPassed, Output).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Adds details about the test run to the manifest of a failed test's artifacts (<c>failure.json</c>), such as the
+    /// configuration that the test ran in, or how to run the test again.
+    /// </summary>
+    /// <remarks>
+    /// The test infrastructure calls it after the test, when it keeps the test's artifacts. The manifest also lists
+    /// the test, its outcome and exception, the apps and the browser that it used, and the files in its artifact
+    /// directory.
+    /// </remarks>
+    /// <param name="details">The details, by name.</param>
+    protected virtual void AddFailureDetails(IDictionary<string, string> details)
+    {
+    }
+
+    // Adds what the test's base classes know to the report of a failed test, such as their timeline events.
+    internal virtual void AddToFailureReport(FailureReport report)
+    {
     }
 
     // Adds the errors that the test doesn't expect to the reports. Base classes add their own sources.
@@ -387,17 +443,20 @@ public abstract class UITest : IAsyncDisposable
         }
 
         List<Exception>? exceptions = null;
+        var endedAt = DateTimeOffset.UtcNow;
+        var saveArtifacts = ArtifactManager.ShouldSaveArtifacts();
+        var serverEvents = new List<TimelineEvent>();
         try
         {
-            if (ArtifactManager.ShouldSaveArtifacts() && diagnosticServers.Length > 0)
+            if (saveArtifacts && diagnosticServers.Length > 0)
             {
                 try
                 {
-                    var directory = ArtifactManager.CreateArtifactDirectory("server-output");
+                    var directory = ArtifactManager.TestDirectory;
                     var paths = diagnosticServers
                         .SelectMany(server => server.WriteCapturedOutputTo(directory))
                         .ToList();
-                    paths.AddRange(await WriteServerLogsAsync(directory).ConfigureAwait(false));
+                    paths.AddRange(await WriteServerLogsAsync(directory, serverEvents).ConfigureAwait(false));
                     ArtifactManager.AddArtifacts(paths);
                 }
                 catch (Exception exception)
@@ -419,6 +478,23 @@ public abstract class UITest : IAsyncDisposable
                     exceptions.Add(exception);
                 }
             }
+
+            try
+            {
+                if (saveArtifacts)
+                {
+                    await WriteFailureReportAsync(endedAt, diagnosticServers, serverEvents).ConfigureAwait(false);
+                }
+                else
+                {
+                    Artifacts.RemoveIfEmpty();
+                }
+            }
+            catch (Exception exception)
+            {
+                exceptions ??= new();
+                exceptions.Add(exception);
+            }
         }
         finally
         {
@@ -431,8 +507,59 @@ public abstract class UITest : IAsyncDisposable
         }
     }
 
-    // Saves what each app logged since the test started, with the test's own entries marked, for a failed test.
-    private async Task<List<string>> WriteServerLogsAsync(string directory)
+    // Writes the manifest and the timeline of a failed test, once the test has saved its other artifacts.
+    private async Task WriteFailureReportAsync(DateTimeOffset endedAt, AppInstance[] servers, List<TimelineEvent> serverEvents)
+    {
+        var binding = Binding;
+        var report = new FailureReport
+        {
+            TestClass = GetType().FullName ?? GetType().Name,
+            TestMethod = binding.TestMethod.Name,
+            DisplayName = binding.TestDisplayName,
+            Arguments = binding.TestArguments,
+            Attempt = binding.TestAttempt,
+            Outcome = binding.Outcome,
+            CleanupFailed = CleanupFailed,
+            StartedAt = _startedAt,
+            EndedAt = endedAt,
+            Error = binding.TestException,
+            CleanupError = _cleanupException,
+            UnexpectedErrors = _unexpectedErrors,
+        };
+
+        foreach (var server in servers.Distinct())
+        {
+            report.Apps.Add((server.Name, server.Id, server.Url, server.IsDedicated));
+        }
+
+        lock (_disposablesLock)
+        {
+            report.Timeline.AddRange(_timeline);
+        }
+
+        report.Timeline.AddRange(serverEvents);
+        AddToFailureReport(report);
+        try
+        {
+            AddFailureDetails(report.Details);
+        }
+        catch (Exception exception)
+        {
+            report.Details[nameof(AddFailureDetails)] = $"Failed: {exception}";
+        }
+
+        var directory = Artifacts.TestDirectory;
+        Directory.CreateDirectory(directory);
+        var timelinePath = Path.Combine(directory, TestTimeline.FileName);
+        await File.WriteAllTextAsync(timelinePath, report.FormatTimeline()).ConfigureAwait(false);
+        var manifestPath = Path.Combine(directory, FailureReport.FileName);
+        await File.WriteAllBytesAsync(manifestPath, report.ToJson(directory, [.. Artifacts.GetArtifacts(), timelinePath, manifestPath])).ConfigureAwait(false);
+        ArtifactManager.AddArtifacts([manifestPath, timelinePath]);
+    }
+
+    // Saves what each app logged since the test started, with the test's own entries marked, for a failed test, and adds
+    // the test's own entries to its timeline.
+    private async Task<List<string>> WriteServerLogsAsync(string directory, List<TimelineEvent> timeline)
     {
         KeyValuePair<AppInstance, ServerLogs>[] logs;
         lock (_disposablesLock)
@@ -450,6 +577,14 @@ public abstract class UITest : IAsyncDisposable
             try
             {
                 text = await log.App.FormatAllAsync().ConfigureAwait(false);
+                var source = logs.Count(other => other.Key.Name == server.Name) > 1 ? $"server:{server.Name}-{server.Id}" : $"server:{server.Name}";
+                foreach (var entry in await log.App.GetAllEntriesAsync().ConfigureAwait(false))
+                {
+                    if (entry.IsFromTest && TestTimeline.Lists(entry))
+                    {
+                        timeline.Add(new(entry.Timestamp, source, entry.ToString()));
+                    }
+                }
             }
             catch (Exception exception)
             {

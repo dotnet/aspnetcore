@@ -127,7 +127,9 @@ public class TracingSessionTests : IDisposable
 
         public bool ShouldSaveArtifacts() => ShouldSave;
 
-        public string CreateArtifactDirectory(string category) => throw new NotSupportedException();
+        public string TestDirectory => throw new NotSupportedException();
+
+        public string CreateArtifactDirectory(string name) => throw new NotSupportedException();
 
         public void AddArtifacts(IReadOnlyList<string> paths) => Added.Add(paths);
     }

@@ -515,6 +515,9 @@ public class StartupHookGeneratorTests
                 public abstract class TestContext
                 {
                     public virtual string TestName { get; }
+                    public virtual string TestDisplayName { get; set; }
+                    public virtual int TestRunCount { get; }
+                    public virtual System.Exception TestException { get; set; }
                     public virtual object[] TestData { get; set; }
                     public virtual UnitTestOutcome CurrentTestOutcome { get; }
                     public virtual System.Threading.CancellationToken CancellationToken { get; }

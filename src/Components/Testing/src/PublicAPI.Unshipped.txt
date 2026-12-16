@@ -210,7 +210,10 @@ Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.Add
 Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.Outcome.get -> Microsoft.AspNetCore.Components.Testing.Infrastructure.TestOutcome
 Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.Output.get -> System.IO.TextWriter!
 Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.TestArguments.get -> System.Collections.Generic.IReadOnlyList<object?>!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.TestAttempt.get -> int
 Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.TestCancellation.get -> System.Threading.CancellationToken
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.TestDisplayName.get -> string!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.TestException.get -> System.Exception?
 Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.TestMethod.get -> System.Reflection.MethodInfo!
 Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBinding
 Microsoft.AspNetCore.Components.Testing.Infrastructure.TestHarness
@@ -355,6 +358,7 @@ virtual Microsoft.AspNetCore.Components.Testing.ContextTest.ConfigureContextAsyn
 virtual Microsoft.AspNetCore.Components.Testing.ContextTest.ContextOptions() -> Microsoft.Playwright.BrowserNewContextOptions!
 virtual Microsoft.AspNetCore.Components.Testing.ContextTest<TApp>.ConfigureAppAsync(Microsoft.AspNetCore.Components.Testing.TestOptions! options) -> System.Threading.Tasks.Task!
 virtual Microsoft.AspNetCore.Components.Testing.ContextTest<TApp>.StartAppAsync(Microsoft.AspNetCore.Components.Testing.AppStartOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.AppInstance!>!
+virtual Microsoft.AspNetCore.Components.Testing.UITest.AddFailureDetails(System.Collections.Generic.IDictionary<string!, string!>! details) -> void
 virtual Microsoft.AspNetCore.Components.Testing.UITest.CleanupCoreAsync() -> System.Threading.Tasks.Task!
 virtual Microsoft.AspNetCore.Components.Testing.UITest.InitializeCoreAsync() -> System.Threading.Tasks.Task!
 Microsoft.AspNetCore.Components.Testing.ITestUserResolver

@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Linq;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
@@ -134,6 +135,55 @@ public abstract partial class ScenarioTest : PageTest<BlazorE2E.WebApp.AppRender
         => TestRoot.Configuration.RenderMode is TestRenderMode.Auto
             ? context.PrepareAutoRenderModeVisitAsync(App, TestRoot.Configuration.AutoVisit)
             : Task.CompletedTask;
+
+    /// <summary>
+    /// Adds the run's configuration of the test matrix to the manifest of a failed test, with the command that runs the
+    /// test again in it.
+    /// </summary>
+    protected override void AddFailureDetails(IDictionary<string, string> details)
+    {
+        var configuration = TestRoot.Configuration;
+        details["configuration"] = configuration.ToString();
+        foreach (var variable in (string[])[
+            TestConfiguration.HostingModelVariable,
+            TestConfiguration.RenderModeVariable,
+            TestConfiguration.InteractivityVariable,
+            TestConfiguration.PrerenderVariable,
+            TestConfiguration.AutoVisitVariable])
+        {
+            if (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } value)
+            {
+                details[variable] = value;
+            }
+        }
+
+        var filter = $"FullyQualifiedName={GetType().FullName}.{TestCase.Method.Name}";
+        if (FindMatrixConfiguration(configuration) is { } name)
+        {
+            var buildConfiguration = typeof(ScenarioTest).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration is "Release"
+                ? " -Configuration Release"
+                : string.Empty;
+            details["matrixConfiguration"] = name;
+            details["rerun"] = $"pwsh src/Components/test/E2ENext/eng/run-matrix.ps1 -Name {name}{buildConfiguration} -Filter \"{filter}\"";
+        }
+        else
+        {
+            details["rerun"] = $"dotnet exec <test output>/Microsoft.AspNetCore.Components.E2E.Next.Tests.dll --filter \"{filter}\", with the E2E_* variables above";
+        }
+    }
+
+    // The configuration of the test matrix (see TestMatrix.cs) that the run's environment variables select, if any.
+    private static string? FindMatrixConfiguration(TestConfiguration configuration)
+        => typeof(ScenarioTest).Assembly.GetCustomAttributes<E2EConfigurationAttribute>()
+            .FirstOrDefault(attribute =>
+                attribute.HostingModel == configuration.HostingModel &&
+                (configuration.HostingModel is not HostingModel.WebApp ||
+                    (attribute.RenderMode == configuration.RenderMode &&
+                        (configuration.RenderMode is TestRenderMode.Static ||
+                            (attribute.Interactivity == configuration.Interactivity &&
+                                attribute.Prerender == configuration.Prerender &&
+                                (configuration.RenderMode is not TestRenderMode.Auto || attribute.AutoVisit == configuration.AutoVisit))))))
+            ?.Name;
 
     // blazor.web.js (possibly fingerprinted) for a Blazor Web App, blazor.webassembly.js for a standalone app, and
     // blazor.webview.js for a WebView app.

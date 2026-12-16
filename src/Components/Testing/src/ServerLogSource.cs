@@ -82,6 +82,7 @@ internal sealed class HttpServerLogSource(AppInstance server) : IServerLogSource
 
             entries.Add(new ServerLogEntry(
                 entry.GetProperty("sequence").GetInt64(),
+                entry.GetProperty("timestamp").GetDateTimeOffset(),
                 Enum.Parse<LogLevel>(entry.GetProperty("level").GetString()!),
                 entry.GetProperty("category").GetString()!,
                 new EventId(entry.GetProperty("eventId").GetInt32(), entry.GetProperty("eventName").GetString()),

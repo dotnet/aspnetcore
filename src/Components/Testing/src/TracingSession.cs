@@ -30,6 +30,7 @@ internal sealed class TracingSession : IAsyncDisposable
 {
     internal const string TraceModeVariable = "PLAYWRIGHT_TRACE";
     internal const string TraceSnapshotsVariable = "PLAYWRIGHT_TRACE_SNAPSHOTS";
+    internal const string TraceFileName = "trace.zip";
 
     private readonly IBrowserContext _context;
     private readonly string _artifactDir;
@@ -42,14 +43,24 @@ internal sealed class TracingSession : IAsyncDisposable
         string artifactDir,
         bool recordVideo,
         ITestArtifactManager artifactManager,
-        TraceMode traceMode)
+        TraceMode traceMode,
+        DateTimeOffset startedAfter,
+        DateTimeOffset startedBefore)
     {
         _context = context;
         _artifactDir = artifactDir;
         _recordVideo = recordVideo;
         _artifactManager = artifactManager;
         _traceMode = traceMode;
+        StartedAfter = startedAfter;
+        StartedBefore = startedBefore;
     }
+
+    // When the trace started, on the test's clock: Playwright's clock, which the trace's times are on, can differ by the
+    // resolution of the system's clock (about 16 ms on Windows).
+    internal DateTimeOffset StartedAfter { get; }
+
+    internal DateTimeOffset StartedBefore { get; }
 
     // Reads the run's trace mode from PLAYWRIGHT_TRACE, whose values are those of Playwright Test's trace option.
     internal static TraceMode GetTraceMode() => ParseTraceMode(Environment.GetEnvironmentVariable(TraceModeVariable));
@@ -101,6 +112,7 @@ internal sealed class TracingSession : IAsyncDisposable
 
         Directory.CreateDirectory(artifactDir);
 
+        var startedAfter = DateTimeOffset.UtcNow;
         if (traceMode is not TraceMode.Off)
         {
             await context.Tracing.StartAsync(new()
@@ -111,7 +123,7 @@ internal sealed class TracingSession : IAsyncDisposable
             }).ConfigureAwait(false);
         }
 
-        return new TracingSession(context, artifactDir, recordVideo, artifactManager, traceMode);
+        return new TracingSession(context, artifactDir, recordVideo, artifactManager, traceMode, startedAfter, DateTimeOffset.UtcNow);
     }
 
     /// <inheritdoc/>
@@ -123,7 +135,7 @@ internal sealed class TracingSession : IAsyncDisposable
         // 1. Stop tracing — save to file or discard
         if (_traceMode is not TraceMode.Off)
         {
-            var tracePath = Path.Combine(_artifactDir, "trace.zip");
+            var tracePath = Path.Combine(_artifactDir, TraceFileName);
             if (_traceMode is TraceMode.On || shouldSave)
             {
                 await _context.Tracing.StopAsync(new() { Path = tracePath }).ConfigureAwait(false);

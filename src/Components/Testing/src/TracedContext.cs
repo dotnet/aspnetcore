@@ -13,6 +13,8 @@ internal sealed class TracedContext : IAsyncDisposable
 
     internal IBrowserContext Context { get; }
 
+    internal TracingSession Tracing => _tracing;
+
     internal TracedContext(IBrowserContext context, TracingSession tracing)
     {
         Context = context;
