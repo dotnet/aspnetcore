@@ -57,6 +57,39 @@ public class WebWorkerTemplateE2ETest(ProjectFactoryFixture projectFactory) : Bl
 
     [Theory]
     [InlineData(BrowserKind.Chromium)]
+    public async Task WebWorkerTemplate_DefaultWorkerCanInvokeAppExport(BrowserKind browserKind)
+    {
+        if (!BrowserManager.IsAvailable(browserKind))
+        {
+            EnsureBrowserAvailable(browserKind);
+            return;
+        }
+
+        var hostExportsPath = Path.Combine(_sharedHostProject.TemplateOutputDir, "TestAppMethods.cs");
+        File.Copy(Path.Combine(TestAssetsPath, "TestAppMethods.cs"), hostExportsPath);
+        try
+        {
+            await using var testRun = await SetupWorkerLibAndBuild(_sharedHostProject);
+            using var aspNetProcess = _sharedHostProject.StartBuiltProjectAsync();
+            await aspNetProcess.AssertStatusCode("/", HttpStatusCode.OK, "text/html");
+
+            await using var browser = await BrowserManager.GetBrowserInstance(browserKind, BrowserContextInfo);
+            var page = await browser.NewPageAsync();
+            await page.GotoAsync(aspNetProcess.ListeningUri.AbsoluteUri + "webworker-test", new() { WaitUntil = WaitUntilState.NetworkIdle });
+            await page.ClickAsync("#btn-init");
+            await WaitForWorkerInit(page);
+
+            await page.ClickAsync("#btn-app-add");
+            await WaitForElementText(page, "#app-add-result", "8", timeout: 30000);
+        }
+        finally
+        {
+            File.Delete(hostExportsPath);
+        }
+    }
+
+    [Theory]
+    [InlineData(BrowserKind.Chromium)]
     public async Task WebWorkerTemplate_HandlesErrors(BrowserKind browserKind)
     {
         await using var testRun = await SetupWorkerLibAndBuild(_sharedHostProject);
@@ -192,7 +225,11 @@ public class WebWorkerTemplateE2ETest(ProjectFactoryFixture projectFactory) : Bl
         var settings = @"
   <PropertyGroup>
     <BlazorWebAssemblyLoadAllGlobalizationData>true</BlazorWebAssemblyLoadAllGlobalizationData>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <ItemGroup>
+    <SupportedPlatform Include=""browser"" />
+  </ItemGroup>
 ";
         content = content.Replace("</Project>", settings + "</Project>");
         File.WriteAllText(csprojPath, content);
@@ -367,6 +404,13 @@ public class WebWorkerTemplateE2ETest(ProjectFactoryFixture projectFactory) : Bl
 
         await page.ClickAsync("#btn-error");
         await WaitForElementText(page, "#error-result", "Caught expected error", timeout: 30000);
+
+        await page.ClickAsync("#btn-missing");
+        await WaitForElementText(
+            page,
+            "#missing-result",
+            "Caught expected missing method",
+            timeout: 30000);
 
         await page.ClickAsync("#btn-dispose");
         await WaitForElementText(page, "#dispose-status", "Disposed");
