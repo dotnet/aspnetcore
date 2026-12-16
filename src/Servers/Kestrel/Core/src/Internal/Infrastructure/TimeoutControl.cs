@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
+using Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Http2.FlowControl;
 
 namespace Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Infrastructure;
@@ -32,21 +33,22 @@ internal sealed class TimeoutControl : ITimeoutControl, IConnectionTimeoutFeatur
     private int _concurrentAwaitingWrites;
     private long _writeTimingTimeoutTimestamp;
 
-    public TimeoutControl(ITimeoutHandler timeoutHandler, TimeProvider timeProvider)
+    public TimeoutControl(ITimeoutHandler timeoutHandler, TimeProvider timeProvider, IRequestBodyDataRateLimiter? requestBodyDataRateLimiter = null)
     {
         _timeoutHandler = timeoutHandler;
         _timeProvider = timeProvider;
         _heartbeatIntervalTicks = Heartbeat.Interval.ToTicks(_timeProvider);
+        RequestBodyDataRateLimiter = requestBodyDataRateLimiter;
     }
 
     public TimeoutReason TimerReason { get; private set; }
 
+    public IRequestBodyDataRateLimiter? RequestBodyDataRateLimiter { get; }
+
     internal IDebugger Debugger { get; set; } = DebuggerWrapper.Singleton;
 
-    internal void Initialize()
-    {
-        Interlocked.Exchange(ref _lastTimestamp, _timeProvider.GetTimestamp());
-    }
+    internal void Initialize() => Initialize(_timeProvider.GetTimestamp());
+    internal void Initialize(long timestamp) => Interlocked.Exchange(ref _lastTimestamp, timestamp);
 
     public void Tick(long timestamp)
     {
@@ -111,7 +113,8 @@ internal sealed class TimeoutControl : ITimeoutControl, IConnectionTimeoutFeatur
 
             // Assume overly long tick intervals are the result of server resource starvation.
             // Don't count extra time between ticks against the rate limit.
-            _readTimingElapsedTicks += Math.Min(timestamp - _lastTimestamp, _heartbeatIntervalTicks);
+            var elapsedTicks = Math.Min(timestamp - _lastTimestamp, _heartbeatIntervalTicks);
+            _readTimingElapsedTicks += elapsedTicks;
 
             Debug.Assert(_minReadRate != null);
 
@@ -122,6 +125,8 @@ internal sealed class TimeoutControl : ITimeoutControl, IConnectionTimeoutFeatur
 
                 timeout = rate < _minReadRate.BytesPerSecond && !Debugger.IsAttached;
             }
+
+            RequestBodyDataRateLimiter?.Tick(_timeProvider.GetElapsedTime(0, elapsedTicks));
 
             // PauseTimingReads() cannot just set _timingReads to false. It needs to go through at least one tick
             // before pausing, otherwise _readTimingElapsed might never be updated if PauseTimingReads() is always
@@ -198,7 +203,7 @@ internal sealed class TimeoutControl : ITimeoutControl, IConnectionTimeoutFeatur
         _connectionInputFlowControl = connectionInputFlowControl;
     }
 
-    public void StartRequestBody(MinDataRate minRate)
+    public void StartRequestBody(HttpProtocol context, MinDataRate minRate)
     {
         lock (_readTimingLock)
         {
@@ -214,10 +219,12 @@ internal sealed class TimeoutControl : ITimeoutControl, IConnectionTimeoutFeatur
                 _readTimingElapsedTicks = 0;
                 _readTimingBytesRead = 0;
             }
+
+            RequestBodyDataRateLimiter?.StartRequestBody(context, minRate);
         }
     }
 
-    public void StopRequestBody()
+    public void StopRequestBody(HttpProtocol context)
     {
         lock (_readTimingLock)
         {
@@ -227,10 +234,12 @@ internal sealed class TimeoutControl : ITimeoutControl, IConnectionTimeoutFeatur
             {
                 _readTimingEnabled = false;
             }
+
+            RequestBodyDataRateLimiter?.StopRequestBody(context);
         }
     }
 
-    public void StopTimingRead()
+    public void StopTimingRead(HttpProtocol context)
     {
         lock (_readTimingLock)
         {
@@ -240,10 +249,12 @@ internal sealed class TimeoutControl : ITimeoutControl, IConnectionTimeoutFeatur
             {
                 _readTimingPauseRequested = true;
             }
+
+            RequestBodyDataRateLimiter?.StopTimingRead(context);
         }
     }
 
-    public void StartTimingRead()
+    public void StartTimingRead(HttpProtocol context)
     {
         lock (_readTimingLock)
         {
@@ -253,16 +264,19 @@ internal sealed class TimeoutControl : ITimeoutControl, IConnectionTimeoutFeatur
 
             // In case pause and resume were both called between ticks
             _readTimingPauseRequested = false;
+
+            RequestBodyDataRateLimiter?.StartTimingRead(context);
         }
     }
 
-    public void BytesRead(long count)
+    public void BytesRead(HttpProtocol context, long count)
     {
         Debug.Assert(count >= 0, "BytesRead count must not be negative.");
 
         lock (_readTimingLock)
         {
             _readTimingBytesRead += count;
+            RequestBodyDataRateLimiter?.BytesRead(context, count);
         }
     }
 
