@@ -996,9 +996,10 @@ public class NewtonsoftJsonHubProtocol : IHubProtocol
     private void ReadToEndOfValue(JsonTextReader reader, int initialDepth)
     {
         var previousMaxDepth = reader.MaxDepth;
+        // A non-null limit lets JsonReader clear its depth-exceeded state when closing containers.
         reader.MaxDepth = previousMaxDepth is int envelopeMaxDepth && PayloadSerializer.MaxDepth is int payloadMaxDepth
             ? Math.Max(envelopeMaxDepth, payloadMaxDepth)
-            : null;
+            : int.MaxValue;
         try
         {
             while (reader.Depth == initialDepth &&

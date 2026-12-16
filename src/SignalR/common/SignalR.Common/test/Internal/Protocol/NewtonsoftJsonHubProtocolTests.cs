@@ -200,6 +200,29 @@ public class NewtonsoftJsonHubProtocolTests : JsonHubProtocolTestsBase
         Assert.IsType<JsonReaderException>(ex.InnerException);
     }
 
+    [Fact]
+    public void EnvelopeMaxDepthIsEnforcedAfterOverDepthExtraArgumentWithNullPayloadMaxDepth()
+    {
+        var protocol = new NewtonsoftJsonHubProtocol(Options.Create(new NewtonsoftJsonHubProtocolOptions
+        {
+            PayloadSerializerSettings = new JsonSerializerSettings { MaxDepth = null },
+        }));
+
+        var deeplyNested = new string('[', 70) + "1" + new string(']', 70);
+        var binder = new TestBinder(new[] { typeof(int) });
+        var validEnvelope = Frame("{\"type\":1,\"target\":\"Target\",\"arguments\":[1," + deeplyNested + "],\"extra\":1}");
+        var data = new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes(validEnvelope));
+        Assert.True(protocol.TryParseMessage(ref data, binder, out var message));
+        var failure = Assert.IsType<InvocationBindingFailureMessage>(message);
+        Assert.IsType<JsonReaderException>(failure.BindingFailure.SourceException.InnerException);
+
+        var invalidEnvelope = Frame("{\"type\":1,\"target\":\"Target\",\"arguments\":[1," + deeplyNested + "],\"extra\":" + deeplyNested + "}");
+        data = new ReadOnlySequence<byte>(Encoding.UTF8.GetBytes(invalidEnvelope));
+        var ex = Assert.Throws<InvalidDataException>(() => protocol.TryParseMessage(ref data, binder, out _));
+        Assert.Equal("Error reading JSON.", ex.Message);
+        Assert.IsType<JsonReaderException>(ex.InnerException);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
