@@ -12,6 +12,61 @@ namespace Microsoft.Extensions.Validation.Tests;
 
 public class ValidatableParameterInfoTests
 {
+    [Theory]
+    [InlineData("")]
+    [InlineData("request")]
+    public async Task Validate_MemberlessCollectionErrors_UseElementKeysAndPreserveContext(string prefix)
+    {
+        var itemType = new TestValidatableTypeInfo(typeof(MemberlessParameterItem), []);
+        var parameter = CreateTestParameterInfo(typeof(IEnumerable<MemberlessParameterItem>), "items", "Items", []);
+        var first = new MemberlessParameterItem("first error");
+        var second = new MemberlessParameterItem("first error");
+        MemberlessParameterItem?[] items = [first, null, second];
+        var context = CreateValidatableContext(new() { [typeof(MemberlessParameterItem)] = itemType });
+        context.CurrentValidationPath = prefix;
+        var paths = new[]
+        {
+            string.IsNullOrEmpty(prefix) ? "items[0]" : $"{prefix}.items[0]",
+            string.IsNullOrEmpty(prefix) ? "items[2]" : $"{prefix}.items[2]"
+        };
+        List<ValidationErrorContext> callbacks = [];
+        Dictionary<string, string[]>? publishedErrors = null;
+        string[]? firstErrors = null;
+        context.OnValidationError += error =>
+        {
+            Assert.Equal(paths[callbacks.Count], context.CurrentValidationPath);
+            publishedErrors ??= context.ValidationErrors!;
+            firstErrors ??= publishedErrors[paths[0]];
+            Assert.Same(publishedErrors, context.ValidationErrors);
+            Assert.Same(firstErrors, publishedErrors[paths[0]]);
+            Assert.Contains(Assert.Single(error.Errors), publishedErrors[error.Path]);
+            callbacks.Add(error);
+        };
+
+        await parameter.ValidateAsync(items, context, default);
+
+        Assert.Equal(prefix, context.CurrentValidationPath);
+        Assert.Same(publishedErrors, context.ValidationErrors);
+        Assert.Same(firstErrors, context.ValidationErrors![paths[0]]);
+        Assert.Equal(paths, context.ValidationErrors!.Keys);
+        Assert.All(context.ValidationErrors.Values, errors => Assert.Equal(new[] { "first error" }, errors));
+        Assert.Collection(callbacks,
+            error =>
+            {
+                Assert.Equal(string.Empty, error.Name);
+                Assert.Equal(paths[0], error.Path);
+                Assert.Equal(new[] { "first error" }, error.Errors);
+                Assert.Same(first, error.Container);
+            },
+            error =>
+            {
+                Assert.Equal(string.Empty, error.Name);
+                Assert.Equal(paths[1], error.Path);
+                Assert.Equal(new[] { "first error" }, error.Errors);
+                Assert.Same(second, error.Container);
+            });
+    }
+
     [Fact]
     public async Task Validate_RequiredParameter_AddsErrorWhenNull()
     {
@@ -401,6 +456,14 @@ public class ValidatableParameterInfoTests
     }
 
     // Test data classes and validation attributes
+
+    private sealed class MemberlessParameterItem(string message) : IValidatableObject
+    {
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
+            yield return new ValidationResult(message);
+        }
+    }
 
     private class Person
     {
