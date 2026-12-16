@@ -16,6 +16,13 @@ public sealed class ValidationStateChangedEventArgs : EventArgs
     /// <summary>
     /// Gets a value indicating whether the current validation state is valid.
     /// </summary>
+    /// <remarks>
+    /// For events raised by <see cref="EditContext"/>, this is a snapshot of the validation messages and
+    /// form-level validation fault at the time the event was raised. It can be <see langword="true"/> while
+    /// validation is pending and does not indicate that validation has completed.
+    /// Check <see cref="EditContext.IsValidationPending()"/> before treating it as a completed form validation
+    /// result, for example when enabling a submit button.
+    /// </remarks>
     public bool IsValid { get; }
 
     /// <summary>

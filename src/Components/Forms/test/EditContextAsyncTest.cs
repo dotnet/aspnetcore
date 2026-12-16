@@ -4,6 +4,8 @@
 // This file intentionally tests the obsolete synchronous EditContext.Validate() API.
 #pragma warning disable CS0618 // Type or member is obsolete
 
+using Microsoft.AspNetCore.Components.Test.Helpers;
+
 namespace Microsoft.AspNetCore.Components.Forms;
 
 public class EditContextAsyncTest
@@ -459,8 +461,10 @@ public class EditContextAsyncTest
         Assert.False(editContext.IsValidationFaulted());
     }
 
-    [Fact]
-    public async Task Validate_SuccessfulPass_ClearsPriorFormFault()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Validate_SuccessfulPass_ClearsPriorFormFault(bool notifyDuringValidation)
     {
         // A prior ValidateAsync pass left the form faulted; a subsequent clean synchronous Validate clears it.
         var editContext = new EditContext(new TestModel());
@@ -476,19 +480,32 @@ public class EditContextAsyncTest
         Assert.True(editContext.IsValidationFaulted());
 
         editContext.OnValidationRequested -= faulting;
-        bool? notifiedIsValid = null;
-        bool? isFormValidDuringNotification = null;
+        var notifiedStates = new List<bool>();
+        var propertyStates = new List<bool>();
+        var handlersCompleted = false;
         editContext.OnValidationStateChanged += (_, args) =>
         {
-            notifiedIsValid = args.IsValid;
-            isFormValidDuringNotification = editContext.IsFormValid;
+            notifiedStates.Add(args.IsValid);
+            propertyStates.Add(editContext.IsFormValid);
+            if (args.IsValid)
+            {
+                Assert.True(handlersCompleted);
+            }
         };
-        editContext.OnValidationRequested += (_, _) => editContext.NotifyValidationStateChanged();
+        editContext.OnValidationRequested += (_, _) =>
+        {
+            if (notifyDuringValidation)
+            {
+                editContext.NotifyValidationStateChanged();
+            }
+        };
+        editContext.OnValidationRequested += (_, _) => handlersCompleted = true;
 
         Assert.True(editContext.Validate());
         Assert.False(editContext.IsValidationFaulted());
-        Assert.True(notifiedIsValid);
-        Assert.True(isFormValidDuringNotification);
+        var expectedStates = notifyDuringValidation ? new[] { false, true } : new[] { true };
+        Assert.Equal(expectedStates, notifiedStates);
+        Assert.Equal(expectedStates, propertyStates);
         Assert.True(editContext.IsFormValid);
     }
 
@@ -502,6 +519,14 @@ public class EditContextAsyncTest
         Assert.False(await editContext.ValidateAsync());
         Assert.True(editContext.IsValidationFaulted());
         editContext.OnValidationRequested -= faulting;
+        using var dataAnnotations = editContext.EnableDataAnnotationsValidation(new TestServiceProvider());
+        var notifiedStates = new List<bool>();
+        var propertyStates = new List<bool>();
+        editContext.OnValidationStateChanged += (_, args) =>
+        {
+            notifiedStates.Add(args.IsValid);
+            propertyStates.Add(editContext.IsFormValid);
+        };
         var expectedException = new InvalidOperationException("handler failure");
         editContext.OnValidationRequested += (_, _) => throw expectedException;
 
@@ -511,6 +536,8 @@ public class EditContextAsyncTest
         Assert.True(editContext.IsValidationFaulted());
         Assert.False(editContext.IsFormValid);
         Assert.Empty(editContext.GetValidationMessages());
+        Assert.Equal(new[] { false }, notifiedStates);
+        Assert.Equal(new[] { false }, propertyStates);
     }
 
     [Fact]

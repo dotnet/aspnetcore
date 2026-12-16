@@ -97,6 +97,12 @@ public sealed class EditContext
     /// <summary>
     /// Gets a value indicating whether the <see cref="EditContext"/> is currently valid.
     /// </summary>
+    /// <remarks>
+    /// Reflects the current validation messages and form-level validation fault without performing validation.
+    /// This value can be <see langword="true"/> while validation is pending and does not indicate that
+    /// validation has completed. Check <see cref="IsValidationPending()"/> before treating it as a completed
+    /// form validation result, for example when enabling a submit button.
+    /// </remarks>
     public bool IsFormValid => ComputeIsValid();
 
     /// <summary>
@@ -254,18 +260,15 @@ public sealed class EditContext
     public bool Validate()
     {
         var wasFormValidationFaulted = _isFormValidationFaulted;
-        _isFormValidationFaulted = false;
 
-        try
-        {
-            // Sync pass: args.IsAsync is false, so AddAsyncValidator throws. A handler exception propagates.
-            OnValidationRequested?.Invoke(this, new ValidationRequestedEventArgs());
-        }
-        catch
+        // Sync pass: args.IsAsync is false, so AddAsyncValidator throws. A handler exception propagates.
+        OnValidationRequested?.Invoke(this, new ValidationRequestedEventArgs());
+
+        if (wasFormValidationFaulted)
         {
             // Only a completed validation pass clears the previous form-level fault.
-            _isFormValidationFaulted = wasFormValidationFaulted;
-            throw;
+            _isFormValidationFaulted = false;
+            NotifyValidationStateChanged();
         }
 
         return !GetValidationMessages().Any();
