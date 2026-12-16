@@ -10,6 +10,9 @@ namespace Microsoft.AspNetCore.Components.Forms;
 /// <summary>
 /// A dropdown selection component.
 /// </summary>
+/// <remarks>
+/// In statically rendered forms, a multiple-selection input with no selected options binds an empty array on submission.
+/// </remarks>
 public class InputSelect<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TValue> : InputBase<TValue>
 {
     private readonly bool _isMultipleSelect;
@@ -61,6 +64,27 @@ public class InputSelect<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTy
         builder.AddElementReferenceCapture(10, __selectReference => Element = __selectReference);
         builder.AddContent(11, ChildContent);
         builder.CloseElement();
+
+        if (_isMultipleSelect && AssignedRenderMode is null && !string.IsNullOrEmpty(NameAttributeValue))
+        {
+            // An unselected multi-select posts no values. The marker lets form mapping distinguish it from an absent field.
+            builder.OpenElement(12, "input");
+            builder.AddAttribute(13, "type", "hidden");
+            builder.AddAttribute(14, "name", $"{NameAttributeValue}.__InputSelect");
+            builder.AddAttribute(15, "value", "true");
+            if (AdditionalAttributes is not null)
+            {
+                foreach (var attribute in AdditionalAttributes)
+                {
+                    if (string.Equals(attribute.Key, "disabled", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(attribute.Key, "form", StringComparison.OrdinalIgnoreCase))
+                    {
+                        builder.AddAttribute(16, attribute.Key, attribute.Value);
+                    }
+                }
+            }
+            builder.CloseElement();
+        }
     }
 
     /// <inheritdoc />

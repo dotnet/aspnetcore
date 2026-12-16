@@ -225,7 +225,38 @@ public class InputSelectTest
         var componentId = await RenderAndGetInputSelectComponentIdAsync(rootComponent);
         var frames = _testRenderer.GetCurrentRenderTreeFrames(componentId);
         Assert.Contains(frames.Array, frame => frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == "multiple" && Equals(frame.AttributeValue, true));
-        Assert.DoesNotContain(frames.Array, frame => frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == "value");
+        Assert.DoesNotContain(frames.Array.Take(frames.Array[0].ElementSubtreeLength), frame => frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == "value");
+    }
+
+    [Fact]
+    public async Task RendersMultipleSelectPresenceMarkerWithFormAttributes()
+    {
+        var model = new TestModel();
+        var rootComponent = new TestInputHostComponent<string[], TestInputSelect<string[]>>
+        {
+            EditContext = new EditContext(model),
+            ValueExpression = () => model.StringArray,
+            AdditionalAttributes = new Dictionary<string, object>
+            {
+                { "name", "cities" },
+                { "disabled", true },
+                { "form", "other-form" }
+            }
+        };
+
+        var componentId = await RenderAndGetInputSelectComponentIdAsync(rootComponent);
+        var frames = _testRenderer.GetCurrentRenderTreeFrames(componentId);
+        var markerIndex = Array.FindIndex(frames.Array, frame => frame.FrameType == RenderTreeFrameType.Element && frame.ElementName == "input");
+        Assert.True(markerIndex >= 0);
+        var attributes = frames.Array.Skip(markerIndex + 1)
+            .TakeWhile(frame => frame.FrameType == RenderTreeFrameType.Attribute)
+            .ToDictionary(frame => frame.AttributeName, frame => frame.AttributeValue);
+
+        Assert.Equal("hidden", attributes["type"]);
+        Assert.Equal("cities.__InputSelect", attributes["name"]);
+        Assert.Equal("true", attributes["value"]);
+        Assert.Equal(true, attributes["disabled"]);
+        Assert.Equal("other-form", attributes["form"]);
     }
     [Fact]
     public async Task InputElementIsAssignedSuccessfully()

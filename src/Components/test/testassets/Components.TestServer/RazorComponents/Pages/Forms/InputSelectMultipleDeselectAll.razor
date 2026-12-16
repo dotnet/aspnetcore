@@ -3,7 +3,7 @@
 
 <h2>InputSelect multiple - deselect all (SSR)</h2>
 
-<EditForm Enhance Model="this" method="POST" OnValidSubmit="() => _submitted = true" FormName="deselect-all-form">
+<EditForm Enhance="Enhance" Model="this" method="POST" OnValidSubmit="() => _submitted = true" FormName="deselect-all-form">
     <InputSelect @bind-Value="SelectedCities" id="cities">
         <option value="SanFrancisco">San Francisco</option>
         <option value="Tokyo">Tokyo</option>
@@ -21,6 +21,8 @@
 
 @code {
     bool _submitted;
+
+    [SupplyParameterFromQuery] public bool Enhance { get; set; }
 
     [SupplyParameterFromForm] public City[]? SelectedCities { get; set; } = new[] { City.SanFrancisco, City.Tokyo };
 

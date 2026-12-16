@@ -13,15 +13,6 @@ using Xunit.Abstractions;
 
 namespace Microsoft.AspNetCore.Components.E2ETests.ServerRenderingTests.FormHandlingTests;
 
-// Regression coverage for the SSR-only deselect-all multi-InputSelect scenario.
-// The existing InputSelectMultiple_EditForm_DeselectingAll_DoesNotThrow test in
-// FormsTest.cs runs under Blazor Server (InteractiveServer) and Blazor WebAssembly,
-// where the empty selection is delivered as an empty array by the JS interop or
-// circuit. In pure static SSR, no JS interop is involved: the multi-InputSelect is
-// rendered as a <select multiple> inside an <EditForm>, and on POST the bound
-// [SupplyParameterFromForm] property is deserialized from the form data. When all
-// options are deselected, the form posts no value for the multi-select key, and the
-// bound array is null. Re-rendering the InputSelect must tolerate that null value.
 public class InputSelectMultipleDeselectAllTest : ServerTestBase<BasicTestAppServerSiteFixture<RazorComponentEndpointsNoInteractivityStartup<App>>>
 {
     public InputSelectMultipleDeselectAllTest(
@@ -35,10 +26,12 @@ public class InputSelectMultipleDeselectAllTest : ServerTestBase<BasicTestAppSer
     public override Task InitializeAsync()
         => InitializeAsync(BrowserFixture.StreamingContext);
 
-    [Fact]
-    public void InputSelectMultiple_EditForm_DeselectingAll_Ssr_DeserializesAsNull()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InputSelectMultiple_EditForm_DeselectingAll_Ssr_DeserializesAsEmptyArray(bool enhance)
     {
-        Navigate($"{ServerPathBase}/forms/input-select-multiple-deselect-all");
+        Navigate($"{ServerPathBase}/forms/input-select-multiple-deselect-all?enhance={enhance}");
 
         var citiesSelect = new SelectElement(Browser.FindElement(By.Id("cities")));
         Browser.True(() => citiesSelect.IsMultiple);
@@ -51,15 +44,16 @@ public class InputSelectMultipleDeselectAllTest : ServerTestBase<BasicTestAppSer
         citiesSelect.SelectByText("Tokyo");
         Browser.Equal(2, () => citiesSelect.AllSelectedOptions.Count);
 
-        // In SSR the resulting POST has no entry for the multi-select, so
-        // [SupplyParameterFromForm] must resolve SelectedCities to null.
-        citiesSelect.DeselectByText("San Francisco");
-        citiesSelect.DeselectByText("Tokyo");
+        Browser.FindElement(By.Id("send")).Click();
+        Browser.Equal("Submitted. Length: 2", () => Browser.FindElement(By.Id("result")).Text);
+
+        citiesSelect = new SelectElement(Browser.FindElement(By.Id("cities")));
+        citiesSelect.DeselectAll();
         Browser.Equal(0, () => citiesSelect.AllSelectedOptions.Count);
 
         Browser.FindElement(By.Id("send")).Click();
 
-        Browser.Equal("Submitted. Length: -1", () => Browser.FindElement(By.Id("result")).Text);
-        Browser.Equal("Submitted. IsNull: True", () => Browser.FindElement(By.Id("result-null")).Text);
+        Browser.Equal("Submitted. Length: 0", () => Browser.FindElement(By.Id("result")).Text);
+        Browser.Equal("Submitted. IsNull: False", () => Browser.FindElement(By.Id("result-null")).Text);
     }
 }
