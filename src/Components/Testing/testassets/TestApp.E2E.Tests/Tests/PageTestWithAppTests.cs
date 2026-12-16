@@ -9,7 +9,6 @@ using TestApp.Components;
 namespace TestApp.E2E.Tests.Tests;
 
 // Tests of the app that PageTest<TApp> starts for each test, with the options that the test declares.
-[TestClass]
 [AppConfiguration(ClassKey, "class")]
 public partial class PageTestWithAppTests : PageTest<App>
 {

@@ -15,7 +15,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // (ChangeValueAsync), where the Selenium tests typed text and a tab after the field's text, so the tests enter the whole
 // value that the field had then. Selects get their whole selection at once (SelectOptionAsync), where Selenium clicked
 // the options one by one.
-[TestClass]
 [RequiresInteractivity]
 public partial class FormsTest : ScenarioTest
 {

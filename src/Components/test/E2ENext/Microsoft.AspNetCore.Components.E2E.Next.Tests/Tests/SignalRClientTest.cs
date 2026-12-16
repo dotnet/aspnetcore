@@ -12,7 +12,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// The SignalR client on WebAssembly connects to a hub on another origin, with long polling and with WebSockets (the
 /// Selenium suite's SignalRClientTest).
 /// </summary>
-[TestClass]
 [RequiresWebAssembly]
 public partial class SignalRClientTest : ApiOriginScenarioTest
 {

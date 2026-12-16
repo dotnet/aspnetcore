@@ -11,7 +11,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // with Blazor Server or with WebAssembly: the page persists the state of the components and of a scoped service when it
 // prerenders them, and the interactive components restore it in their first render. The tests choose their own render
 // modes, so they run once.
-[TestClass]
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 [StartBlazorManually]

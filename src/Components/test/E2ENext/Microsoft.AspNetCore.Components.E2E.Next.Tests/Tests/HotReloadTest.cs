@@ -10,7 +10,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // A Hot Reload update renders the circuit's components again, even a component whose ShouldRender returns false. The app
 // applies an update the way the runtime's Hot Reload agent does (hot-reload/apply-update). Hot Reload is on in a Debug
 // build of the app; the switch turns it on in a Release build too.
-[TestClass]
 [RequiresCircuit]
 [AppContextSwitch("System.Reflection.Metadata.MetadataUpdater.IsSupported", true)]
 public partial class HotReloadTest : ScenarioTest

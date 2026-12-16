@@ -10,7 +10,6 @@ using TestApp.Components;
 namespace TestApp.E2E.Tests.Tests;
 
 // Validates the tracing infrastructure.
-[TestClass]
 public partial class TracingTests : BrowserTest
 {
     private AppInstance _server = null!;

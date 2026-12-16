@@ -11,7 +11,6 @@ namespace TestApp.E2E.Tests.Tests;
 
 // An app that uses WebApplication.CreateSlimBuilder, which doesn't run hosting startups. The test infrastructure joins the
 // app's host when the app builds it.
-[TestClass]
 public partial class SlimBuilderTests : BrowserTest
 {
     [TestMethod]

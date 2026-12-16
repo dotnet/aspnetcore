@@ -15,7 +15,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 //
 // During enhanced navigation, the page records each window.scrollTo call with the page that the document showed at the
 // time, to check that Blazor resets the scroll only after it has updated the document.
-[TestClass]
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class EnhancedNavigationScrollTest : ScenarioTest

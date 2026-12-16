@@ -11,7 +11,6 @@ namespace DojoClient.E2E.Tests.Tests;
 
 // The browser and DojoClient use the real AG-UI HTTP/SSE transport. Only the API model is
 // recorded so snapshots, JSON Patch deltas, and typed state mapping all cross the wire.
-[TestClass]
 public partial class AgenticGenerativeUIScenarioTests : DojoScenarioTest
 {
     private const string SimplePlanPrompt = "Please build a plan to go to mars in 5 steps.";
@@ -116,7 +115,6 @@ public partial class AgenticGenerativeUIScenarioTests : DojoScenarioTest
     }
 }
 
-[TestClass]
 public partial class AgenticGenerativeUISuggestionTests : DojoScenarioTest
 {
     private const string ComplexPlanPrompt = "Please build a plan to go to make pizza in 10 steps.";

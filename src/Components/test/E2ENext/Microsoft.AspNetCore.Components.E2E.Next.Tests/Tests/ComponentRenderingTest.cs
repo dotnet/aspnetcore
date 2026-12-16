@@ -13,7 +13,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // Migrated from ComponentRenderingTestBase and its subclasses ComponentRenderingTest (WebAssembly) and
 // ServerComponentRenderingTest (Server). The test configurations cover both renderers and the others.
-[TestClass]
 [RequiresInteractivity]
 public partial class ComponentRenderingTest : ScenarioTest
 {

@@ -13,7 +13,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// (<c>[CacheBehavior(CacheBehavior.Rerender)]</c>) on every request. The Selenium suite had a class for each store (memory,
 /// HybridCache); the store is a data row here. Each test varies the cache by its own query value.
 /// </summary>
-[TestClass]
 [RequiresStaticRendering]
 public partial class CacheViewTest : ScenarioTest
 {

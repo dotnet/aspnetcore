@@ -9,7 +9,6 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // Rendering of statically rendered pages, and of components with their own render modes on them.
-[TestClass]
 public partial class RenderingTest : ScenarioTest
 {
     private const string RenderErrorMessage = "redirection should have stopped renderer";

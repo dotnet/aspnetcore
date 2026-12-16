@@ -18,7 +18,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// clock past the hidden delay (200 ms) with fake timers, then check that auto-pause waits
 /// (<see cref="AssertPauseWaitsAsync"/>), or wait until the circuit pauses.
 /// </summary>
-[TestClass]
 [RequiresCircuit]
 [AppConfiguration("CircuitOptions:DisconnectedCircuitMaxRetained", "0")]
 // The steps wait for the end of a pause in the page through the console, and on the server through the server log (see

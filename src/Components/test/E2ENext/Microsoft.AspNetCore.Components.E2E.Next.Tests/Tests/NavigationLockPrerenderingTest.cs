@@ -13,7 +13,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // Server app that prerendered the component (LockedNavigationStartup) and started Blazor when the test clicked a button.
 // Here the tests check the prerendered page in the configurations that prerender, and the page shows when its lock
 // applies.
-[TestClass]
 [RequiresInteractivity]
 // Per-page routing coverage is deferred (MIGRATION-EXPLORATION-LOG.md, G7), like RoutingTest's.
 [ExcludesPerPageInteractivity]

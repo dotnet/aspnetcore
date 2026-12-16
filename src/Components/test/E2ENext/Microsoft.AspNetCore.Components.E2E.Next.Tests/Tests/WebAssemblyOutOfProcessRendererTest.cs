@@ -11,7 +11,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // The WebAssembly renderer's out-of-process mode, which sends serialized render batches to the browser, as the Server
 // renderer does, instead of sharing memory with it. The Blazor Web App turns it on through the environment of the
 // WebAssembly runtime (its browser options).
-[TestClass]
 [RequiresWebApp]
 [RequiresWebAssembly]
 [DependsOnConfiguration(ConfigurationDimensions.WebAssemblyHosting)]

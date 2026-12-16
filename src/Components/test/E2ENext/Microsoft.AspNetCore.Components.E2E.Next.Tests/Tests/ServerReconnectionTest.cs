@@ -12,7 +12,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// <summary>
 /// A circuit keeps working after its connection drops and Blazor reconnects, with Blazor's reconnection UI or the app's.
 /// </summary>
-[TestClass]
 [RequiresCircuit]
 public partial class ServerReconnectionTest : ScenarioTest
 {

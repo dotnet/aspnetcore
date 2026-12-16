@@ -11,7 +11,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // Legacy InteractivityTest's tests of interactive components on statically rendered pages: render modes on the
 // component's type and at the call site. Every component of this suite is in a Razor class library (the scenarios), so
 // the legacy "app assembly" and "Razor class library" variants test the same thing here.
-[TestClass]
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class InteractiveComponentsTest : ScenarioTest

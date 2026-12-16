@@ -10,7 +10,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // Verifies that the app options that tests declare reach the app process, and that tests with different options use
 // different apps, so options can't leak between tests.
-[TestClass]
 [AppConfiguration(ClassValueKey, "from class")]
 public partial class AppOptionsTest : ScenarioTest
 {

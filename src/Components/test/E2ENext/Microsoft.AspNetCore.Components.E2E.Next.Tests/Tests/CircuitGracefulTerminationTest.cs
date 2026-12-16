@@ -10,7 +10,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // A circuit ends gracefully when its page unloads: the browser sends a beacon that tells the server to end the circuit
 // right away, instead of keeping it for a reconnection. The server logs that at the debug level.
-[TestClass]
 [RequiresCircuit]
 [ServerLogLevel("Microsoft.AspNetCore.Components.Server", LogLevel.Debug)]
 public partial class CircuitGracefulTerminationTest : ScenarioTest

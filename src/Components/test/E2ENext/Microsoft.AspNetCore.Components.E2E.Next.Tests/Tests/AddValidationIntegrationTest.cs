@@ -11,7 +11,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // A form whose model nests objects and a collection, validated through Microsoft.Extensions.Validation (AddValidation).
 // The Selenium test ran it with Server interactivity; the scenario renders with the run's interactive render mode.
-[TestClass]
 [RequiresInteractivity]
 public partial class AddValidationIntegrationTest : ScenarioTest
 {

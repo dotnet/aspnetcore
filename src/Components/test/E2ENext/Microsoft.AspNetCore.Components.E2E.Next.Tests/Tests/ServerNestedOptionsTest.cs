@@ -12,7 +12,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// A circuit runs when Blazor.start gets nested circuit options. The Selenium test used a function for the retry
 /// interval, which start options from a test can't express; a number is also a nested option.
 /// </summary>
-[TestClass]
 [RequiresCircuit]
 public partial class ServerNestedOptionsTest : ScenarioTest
 {

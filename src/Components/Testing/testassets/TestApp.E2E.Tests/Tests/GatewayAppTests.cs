@@ -11,7 +11,6 @@ namespace TestApp.E2E.Tests.Tests;
 // A standalone WebAssembly app that the Blazor gateway runs, as apps made from the template are. The test project
 // references it with E2EAppMode=publish, so the test infrastructure starts the gateway from the app's published output.
 // In build mode, 'dotnet run' starts the gateway through the gateway package's targets.
-[TestClass]
 public partial class GatewayAppTests : PageTest<GatewayTestApp.App>
 {
     [TestMethod]

@@ -8,7 +8,6 @@ using TestApp.Components;
 
 namespace TestApp.E2E.Tests.Tests;
 
-[TestClass]
 public partial class BlazorStartTests : BrowserTest
 {
     private AppInstance _server = null!;

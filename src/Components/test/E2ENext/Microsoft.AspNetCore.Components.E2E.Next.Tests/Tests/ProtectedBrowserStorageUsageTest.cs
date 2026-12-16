@@ -11,7 +11,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // ProtectedLocalStorage and ProtectedSessionStorage, which need a circuit. The component (in the Web App) runs with the
 // Server render mode on a static page. A new tab is a new page of the same browser context: it shares local storage, and
 // starts with empty session storage.
-[TestClass]
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class ProtectedBrowserStorageUsageTest : ScenarioTest
@@ -57,7 +56,6 @@ public partial class ProtectedBrowserStorageUsageTest : ScenarioTest
 
 // Resolving ProtectedLocalStorage and ProtectedSessionStorage on a circuit. The Selenium test also expected
 // PlatformNotSupportedException with WebAssembly, but it ran only with server execution.
-[TestClass]
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class ProtectedBrowserStorageInjectionTest : ScenarioTest

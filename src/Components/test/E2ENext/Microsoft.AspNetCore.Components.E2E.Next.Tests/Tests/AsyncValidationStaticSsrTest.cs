@@ -11,7 +11,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // Async DataAnnotations validation of statically rendered forms: the server awaits the async validators while it
 // handles the post, and renders their messages in the response. One form validates through the static Validator, the
 // other through Microsoft.Extensions.Validation.
-[TestClass]
 [RequiresStaticRendering]
 public partial class AsyncValidationStaticSsrTest : ScenarioTest
 {

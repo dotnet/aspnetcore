@@ -11,7 +11,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // Interactive root components on a statically rendered page: they're disposed when they leave the page, and the circuit
 // ends when the page has no Server components left. The browser console shows both. The test fails at the end if the
 // console logged an error that the test doesn't expect.
-[TestClass]
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 [BlazorStartOption("circuit.logLevel", InformationLogLevel)]

@@ -12,7 +12,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // A globally interactive Blazor Web App with pages that opt out of interactive routing. The legacy app used global
 // WebAssembly; here every global interactivity configuration runs it.
-[TestClass]
 [DependsOnConfiguration(ConfigurationDimensions.Prerendering | ConfigurationDimensions.AutoRenderMode)]
 public partial class GlobalInteractivityTest : ScenarioTest
 {

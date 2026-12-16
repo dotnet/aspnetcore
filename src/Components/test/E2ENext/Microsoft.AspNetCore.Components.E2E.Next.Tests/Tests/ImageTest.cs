@@ -11,7 +11,6 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // The Image component streams image bytes from .NET into a blob URL.
-[TestClass]
 [RequiresInteractivity]
 public partial class ImageTest : ScenarioTest
 {

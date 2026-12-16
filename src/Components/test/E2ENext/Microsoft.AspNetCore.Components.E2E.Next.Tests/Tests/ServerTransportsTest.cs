@@ -14,7 +14,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// and that the client allows (the scenarios' "scenarios.signalRTransport" start option): it connects, falls back to long
 /// polling, or fails and shows the error UI (the Selenium suite's ServerTransportsTest). The circuit logs at the Debug level.
 /// </summary>
-[TestClass]
 [RequiresCircuit]
 [BlazorStartOption("circuit.logLevel", DebugLogLevel)]
 public partial class ServerTransportsTest : ScenarioTest

@@ -10,7 +10,6 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // QuickGrid in interactive components.
-[TestClass]
 [RequiresInteractivity]
 public partial class QuickGridInteractiveTest : ScenarioTest
 {

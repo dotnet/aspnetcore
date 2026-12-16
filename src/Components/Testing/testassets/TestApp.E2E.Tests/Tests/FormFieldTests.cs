@@ -8,7 +8,6 @@ using TestApp.Components;
 
 namespace TestApp.E2E.Tests.Tests;
 
-[TestClass]
 public partial class FormFieldTests : BrowserTest
 {
     private IPage _page = null!;

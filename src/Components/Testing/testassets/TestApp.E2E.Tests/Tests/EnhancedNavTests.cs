@@ -9,7 +9,6 @@ using TestApp.Components;
 namespace TestApp.E2E.Tests.Tests;
 
 // Detecting enhanced navigation (DOM patching), which the readiness waits report.
-[TestClass]
 public partial class EnhancedNavTests : BrowserTest
 {
     private AppInstance _server = null!;

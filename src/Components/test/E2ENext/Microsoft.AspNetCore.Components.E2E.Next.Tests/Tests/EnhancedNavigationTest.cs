@@ -14,7 +14,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // Enhanced navigation between statically rendered pages. Tests of static pages run with static rendering. Tests of pages
 // with Server and WebAssembly components of their own run with mixed render modes, where the pages are excluded from
 // interactive routing, so the router renders statically and Blazor navigates between them with enhanced navigation.
-[TestClass]
 public partial class EnhancedNavigationTest : ScenarioTest
 {
     private const string NotFoundResourceError = "the server responded with a status of 404";

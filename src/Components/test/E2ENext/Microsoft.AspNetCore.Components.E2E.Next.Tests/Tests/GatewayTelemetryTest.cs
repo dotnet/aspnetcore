@@ -14,7 +14,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // BlazorE2E.ApiServer is both the API and the collector. The Selenium tests of StandaloneAppTelemetryTest, whose fixture
 // added its own forwarder to the gateway. The tests don't depend on the run's configuration, so they run once, in the
 // standalone configuration.
-[TestClass]
 [RequiresStandaloneWebAssembly]
 public partial class GatewayTelemetryTest : PageTest<BlazorE2E.GatewayHost.Program>
 {

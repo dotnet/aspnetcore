@@ -15,7 +15,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // NotFoundPage, a router of the app's own, the app setting the not-found path, an OnNavigateAsync handler, and
 // AuthorizeRouteView. Each shape is an app instance. The Selenium suite's app chose them per request, by query string and
 // path prefix. The tests don't depend on the run's configuration, so they run once, with static rendering.
-[TestClass]
 [RequiresStaticRendering]
 [AllowErrors("the server responded with a status of 404")]
 public partial class NotFoundTest : PageTest<App>

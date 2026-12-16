@@ -10,7 +10,6 @@ namespace TestApp.E2E.Tests.Tests;
 
 // Tests of an app that calls another app that the test started, as a front end calls its backend API: the backend knows
 // the test of the calls, so the test can hold the backend's code and fails on its errors.
-[TestClass]
 public partial class OutgoingCallTests : PageTest<App>
 {
     private AppInstance _backend = null!;

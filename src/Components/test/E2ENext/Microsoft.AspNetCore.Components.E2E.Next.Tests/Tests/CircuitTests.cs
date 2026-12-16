@@ -11,7 +11,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// <summary>
 /// An unhandled exception in a component ends the circuit: Blazor shows the error UI, and the connection closes.
 /// </summary>
-[TestClass]
 [RequiresCircuit]
 // SignalR logs "Connection disconnected." at the Information level.
 [BlazorStartOption("circuit.logLevel", 2)]

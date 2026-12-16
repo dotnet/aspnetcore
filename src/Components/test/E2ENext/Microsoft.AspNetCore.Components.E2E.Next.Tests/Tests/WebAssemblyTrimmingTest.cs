@@ -9,7 +9,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // The trimmer removes the framework's code for features that a published app turns off. The pages check with
 // reflection what it kept. The standalone app turns metrics off (MetricsSupport=false); Hot Reload is off in Release.
-[TestClass]
 [RequiresStandaloneWebAssembly]
 [RequiresPublishedRelease]
 public partial class WebAssemblyTrimmingTest : ScenarioTest

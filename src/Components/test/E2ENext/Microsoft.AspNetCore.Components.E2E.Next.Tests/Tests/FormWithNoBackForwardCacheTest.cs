@@ -10,7 +10,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // A form with method=get, and the browser's history. Playwright's Chromium doesn't use the back/forward cache, so going
 // back loads or re-renders the page, like the Selenium suite's context that disabled it.
-[TestClass]
 [RequiresStaticRendering]
 public partial class FormWithNoBackForwardCacheTest : ScenarioTest
 {

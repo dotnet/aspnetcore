@@ -10,7 +10,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // From the Selenium suite: the WebAssembly benchmarks (Wasm.Performance.TestApp, which BlazorE2E.BenchmarkHost serves) run
 // without errors. The test runs each benchmark once; the numbers come from running the app by hand. It doesn't depend on
 // the run's configuration, so it runs once.
-[TestClass]
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class PerformanceTest : PageTest<BlazorE2E.BenchmarkHost.Program>

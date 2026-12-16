@@ -10,7 +10,6 @@ using TestApp.Components;
 namespace TestApp.E2E.Tests.Tests;
 
 // Framework events that the app logs at the debug level, on a circuit and in the request that ends it.
-[TestClass]
 public partial class ServerLogLevelsTests : BrowserTest
 {
     [TestMethod]

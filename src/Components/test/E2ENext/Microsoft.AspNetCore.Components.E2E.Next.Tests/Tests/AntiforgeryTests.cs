@@ -9,7 +9,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // Antiforgery tokens in forms that interactive components render, on statically rendered pages. The last two tests were
 // in the Selenium FormWithParentBindingContextTest, whose other tests run without interactivity.
-[TestClass]
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class AntiforgeryTests : ScenarioTest

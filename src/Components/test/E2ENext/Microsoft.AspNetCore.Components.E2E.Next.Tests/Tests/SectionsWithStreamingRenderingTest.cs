@@ -8,7 +8,6 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
-[TestClass]
 [RequiresStaticRendering]
 public partial class SectionsWithStreamingRenderingTest : ScenarioTest
 {

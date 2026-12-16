@@ -9,7 +9,6 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace DojoClient.E2E.Tests.Tests;
 
-[TestClass]
 public partial class AgenticChatRichTextScenarioTests : DojoScenarioTest
 {
     private const string PromptText = "Show a formatted Blazor overview";

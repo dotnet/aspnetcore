@@ -14,7 +14,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // Client-side validation of EditForms in static SSR. The pages (in the Web App) emit a <blazor-client-validation-data>
 // carrier per form, which blazor.web.js reads. Like the Selenium test, valid submits are canceled by a document-level
 // bubble listener, so the page stays (the validation library cancels invalid submits in the capture phase).
-[TestClass]
 [RequiresStaticRendering]
 public partial class ClientValidationTest : ScenarioTest
 {

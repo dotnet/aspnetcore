@@ -9,7 +9,6 @@ namespace TestApp.E2E.Tests.Tests;
 
 // The browser contexts reach the apps through the test proxy and identify the test with cookies, which don't change how
 // the browser treats requests to other origins.
-[TestClass]
 public partial class CrossOriginTests : PageTest<App>
 {
     // A page calls an API on another origin whose CORS policy allows only its own request headers, as a WebAssembly app

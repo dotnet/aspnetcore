@@ -10,7 +10,6 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // The Video component streams video bytes from .NET into a blob URL.
-[TestClass]
 [RequiresInteractivity]
 public partial class VideoTest : ScenarioTest
 {

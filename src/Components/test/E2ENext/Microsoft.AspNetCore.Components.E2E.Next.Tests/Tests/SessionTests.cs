@@ -12,7 +12,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// <summary>
 /// [SupplyParameterFromSession] in static server-side rendering.
 /// </summary>
-[TestClass]
 [RequiresStaticRendering]
 public partial class SupplyParameterFromSessionAttributeTest : ScenarioTest
 {
@@ -69,7 +68,6 @@ public partial class SupplyParameterFromSessionAttributeTest : ScenarioTest
 /// interactive render doesn't get them. The Selenium test checked an empty session; here the session and TempData have
 /// values, which prerendering shows, so the interactive render's "(empty)" isn't vacuous.
 /// </summary>
-[TestClass]
 [RequiresInteractivity]
 [RequiresServerSideRendering]
 [DependsOnConfiguration(ConfigurationDimensions.WebAssemblyHosting)]
@@ -114,7 +112,6 @@ public partial class SupplyParameterFromInteractiveTest : ScenarioTest
 /// the session after the response, so the values persist, except on the first request, when the session cookie can no
 /// longer be set. The pages wait on the streaming end lock instead of a delay.
 /// </summary>
-[TestClass]
 [RequiresStaticRendering]
 [SessionTempData(true)]
 public partial class StreamingSessionPersistenceTest : ScenarioTest

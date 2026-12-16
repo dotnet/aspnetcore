@@ -9,7 +9,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // The Server and WebAssembly variants of legacy InteractivityTest's state persistence tests. The Auto variants are in
 // AutoRenderModePersistentStateTest. Components with their own render modes on statically rendered pages.
-[TestClass]
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class PersistentStateTest : ScenarioTest

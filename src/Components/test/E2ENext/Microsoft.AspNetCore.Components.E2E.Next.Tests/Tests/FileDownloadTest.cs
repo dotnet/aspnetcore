@@ -10,7 +10,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // The FileDownload component streams bytes from .NET and saves them as a file. The Selenium test counted calls by
 // patching Blazor._internal.BinaryMedia.downloadAsync; here the browser's own download events show what was downloaded.
-[TestClass]
 [RequiresInteractivity]
 public partial class FileDownloadTest : ScenarioTest
 {

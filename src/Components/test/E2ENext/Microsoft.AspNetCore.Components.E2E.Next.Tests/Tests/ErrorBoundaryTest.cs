@@ -8,7 +8,6 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
-[TestClass]
 [RequiresInteractivity]
 // The scenarios throw InvalidTimeZoneException on purpose, and error boundaries log the exceptions that they catch.
 [AllowErrors(nameof(InvalidTimeZoneException))]

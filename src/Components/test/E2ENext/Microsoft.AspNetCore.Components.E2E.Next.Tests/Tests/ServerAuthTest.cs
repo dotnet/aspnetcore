@@ -12,7 +12,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // reconnects, and when its connection refreshes its authentication, on demand, automatically before the authentication
 // expires, or when a long polling request asks for it. The legacy tests changed the user with the test server's sign-in
 // page in another tab; these change the user of the browser context with the test infrastructure.
-[TestClass]
 [RequiresWebApp]
 [RequiresGlobalInteractivity]
 [RequiresCircuit]

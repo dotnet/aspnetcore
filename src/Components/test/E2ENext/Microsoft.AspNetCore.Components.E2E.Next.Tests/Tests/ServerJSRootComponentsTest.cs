@@ -10,7 +10,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // The Selenium suite's ServerJSRootComponentsTest also reran JSRootComponentsTest on the server, which the configuration
 // matrix does here. Only circuits limit the number of JavaScript root components (CircuitOptions.RootComponents).
-[TestClass]
 [RequiresCircuit]
 [AppConfiguration(ScenarioJSComponentConfigurationExtensions.RegisterOnServerConfigurationKey, "true")]
 [AppConfiguration("CircuitOptions:RootComponents:MaxJSRootComponents", "5")]

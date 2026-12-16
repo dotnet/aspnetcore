@@ -9,7 +9,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // A Razor page of BlazorE2E.ClassicHost that prerenders WebAssembly components with the component tag helper, among
 // them a HeadOutlet in the page's head. The test chooses its own render mode, so it runs once.
-[TestClass]
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 [StartBlazorManually]

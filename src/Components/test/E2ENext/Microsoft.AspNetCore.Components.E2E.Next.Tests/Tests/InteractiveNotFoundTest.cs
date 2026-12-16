@@ -10,7 +10,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // Legacy InteractivityTest's tests of request redirection and not-found re-execution in apps with interactivity. The Web
 // App re-executes every unhandled request to its not-found page; the legacy app did it under "/reexecution" with a
 // page of its own.
-[TestClass]
 [DependsOnConfiguration(ConfigurationDimensions.Prerendering)]
 public partial class InteractiveNotFoundTest : ScenarioTest
 {

@@ -10,7 +10,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // Inputs in an interactive render mode don't register for client validation (only static rendering provides it), so
 // an interactive page emits no carrier, neither when it's prerendered nor once it's interactive. From the Selenium
 // ClientValidationTest, whose other tests run only with static rendering.
-[TestClass]
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class ClientValidationInteractivityTest : ScenarioTest

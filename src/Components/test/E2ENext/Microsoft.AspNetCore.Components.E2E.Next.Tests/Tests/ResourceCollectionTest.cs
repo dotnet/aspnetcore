@@ -9,7 +9,6 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // Fingerprinted static assets of the Blazor Web App: the resource collection and the import map.
-[TestClass]
 public partial class ResourceCollectionTest : ScenarioTest
 {
     [TestMethod]

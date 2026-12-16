@@ -13,7 +13,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// EnvironmentView shows its content by the host environment. The library runs apps in Development; the WebView host
 /// has its own environment. The test checks the content for whichever environment the page reports.
 /// </summary>
-[TestClass]
 public partial class EnvironmentViewTest : ScenarioTest
 {
     private async Task<string> NavigateAndGetEnvironmentAsync()
@@ -84,7 +83,6 @@ public partial class EnvironmentViewTest : ScenarioTest
 /// The server sends browser configuration (<c>ConfigureBrowser</c>) to the WebAssembly runtime: environment variables,
 /// environment name, and application culture, also when an enhanced navigation adds the first WebAssembly component.
 /// </summary>
-[TestClass]
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class BrowserConfigurationTest : ScenarioTest
@@ -134,7 +132,6 @@ public partial class BrowserConfigurationTest : ScenarioTest
 /// logger that the tests ask for (<c>scenarios.customLogger</c>), whose minimum level comes from the app's configuration
 /// (<c>Logging:PrependMessage</c> in its appsettings.json).
 /// </summary>
-[TestClass]
 [RequiresWebAssembly]
 [BlazorStartOption("scenarios.customLogger", true)]
 // The buttons throw on purpose.
@@ -230,7 +227,6 @@ public partial class WebAssemblyLoggingTest : ScenarioTest
 /// Selenium tests checked blazor.webassembly.js's top-level and nested formats, which need the host page's Blazor.start
 /// call (blazor.webassembly.js calls the initializers after it reads configureRuntime).
 /// </summary>
-[TestClass]
 [RequiresWebAssembly]
 [DependsOnConfiguration(ConfigurationDimensions.All)]
 public partial class WebAssemblyConfigureRuntimeTest : ScenarioTest
@@ -269,7 +265,6 @@ public partial class WebAssemblyConfigureRuntimeTest : ScenarioTest
 /// WebAssemblyConfiguration_DoesNotRequireAppSettingsInVfs isn't here: it detected the runtime with an internal API that
 /// no longer exists, and with Mono, which loads the settings into its file system, its claim doesn't apply.
 /// </summary>
-[TestClass]
 [RequiresWebAssembly]
 [DependsOnConfiguration(ConfigurationDimensions.All)]
 public partial class WebAssemblyConfigurationTest : ScenarioTest

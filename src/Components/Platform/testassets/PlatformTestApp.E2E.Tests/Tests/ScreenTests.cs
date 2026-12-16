@@ -9,7 +9,6 @@ using PlatformTestApp.Components;
 
 namespace PlatformTestApp.E2E.Tests.Tests;
 
-[TestClass]
 public partial class ScreenTests : BrowserTest
 {
     private static readonly string[] ScreenPaths = ["/screen-server", "/screen-wasm"];

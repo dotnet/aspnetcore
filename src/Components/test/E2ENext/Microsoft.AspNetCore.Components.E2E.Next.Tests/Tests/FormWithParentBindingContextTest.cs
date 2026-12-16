@@ -13,7 +13,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // in the Web App (Components/Pages/Forms), because they use server-only services. The test methods were converted from
 // the Selenium test by a script; the legacy suppression of enhanced navigation is the
 // 'ssr.disableDomPreservation' start option, which also stops Blazor from enhancing form posts.
-[TestClass]
 [RequiresStaticRendering]
 public partial class FormWithParentBindingContextTest : ScenarioTest
 {

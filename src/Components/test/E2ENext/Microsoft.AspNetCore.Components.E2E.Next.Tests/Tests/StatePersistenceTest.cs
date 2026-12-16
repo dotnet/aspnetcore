@@ -17,7 +17,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // The Selenium test ended each streaming response by opening an end-streaming page; here each response waits for a
 // server lock (LockedStatePersistenceStreamingControl), and the test holds the Blazor script instead of starting Blazor
 // manually to see the prerendered page.
-[TestClass]
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class StatePersistenceTest : ScenarioTest

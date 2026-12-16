@@ -11,7 +11,6 @@ using NativeAotTestApp.Components;
 
 namespace NativeAotTestApp.E2E.Tests.Tests;
 
-[TestClass]
 public partial class NativeAotFeatureTests : BrowserTest
 {
     private readonly ConcurrentQueue<string> _browserErrors = new();

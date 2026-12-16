@@ -9,7 +9,6 @@ using PlatformTestApp.Components;
 
 namespace PlatformTestApp.E2E.Tests.Tests;
 
-[TestClass]
 public partial class MessageEventTests : BrowserTest
 {
     private static readonly string[] MessagePaths = ["/message-event-server", "/message-event-wasm"];

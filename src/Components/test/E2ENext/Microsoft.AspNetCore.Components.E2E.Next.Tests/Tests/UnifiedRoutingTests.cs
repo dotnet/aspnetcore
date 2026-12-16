@@ -10,7 +10,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // The server and the interactive router route the same URL to the same page with the same parameter values, so the tests
 // run where the server prerenders the page and the app then becomes interactive. Like RoutingTest, they don't run with
 // per-page interactivity for now.
-[TestClass]
 [RequiresInteractivity]
 [RequiresServerSideRendering]
 [ExcludesPerPageInteractivity]

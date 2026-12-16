@@ -14,7 +14,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // components, and (through AddAuthenticationStateSerialization) interactive WebAssembly components. The tests sign in with
 // the app's own fake sign-in, whose "Log in" and "Log out" links load the page again, because it lets them choose the
 // principal's claim types. The Web App serializes all claims, as the legacy ServerRenderedAuthenticationStateTest set.
-[TestClass]
 public partial class ServerRenderedAuthenticationStateTest : ScenarioTest
 {
     [TestMethod]

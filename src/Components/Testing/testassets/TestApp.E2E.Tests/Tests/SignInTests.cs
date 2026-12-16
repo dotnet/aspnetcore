@@ -11,7 +11,6 @@ namespace TestApp.E2E.Tests.Tests;
 // Tests sign browser contexts in as users of an app that uses ASP.NET Core Identity, with an in-memory user store whose
 // user is alice (ID 1, alice@contoso.com). The app's /auth/user endpoint shows the request's user as "name ID
 // authentication-type".
-[TestClass]
 public partial class SignInTests : PageTest<App>
 {
     // The app finds the user with its Identity, and builds the principal as its sign-in does.

@@ -11,7 +11,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // They pass the identity provider extra query parameters, which the trimmer mustn't remove; the published Release runs
 // check that. The MSAL page checks MSAL's initialization. The tests don't depend on the run's configuration, so they run
 // once.
-[TestClass]
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class RemoteAuthenticationTest : PageTest<BlazorE2E.RemoteAuthApp.Program>

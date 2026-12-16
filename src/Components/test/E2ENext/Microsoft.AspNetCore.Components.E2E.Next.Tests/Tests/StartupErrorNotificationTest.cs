@@ -10,7 +10,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // The WebAssembly hosts make the app's Main throw when the page asks for it (StartupErrors), so the app never starts and
 // the page never becomes ready. The hosts render the error UI statically, so it exists although Blazor renders nothing.
-[TestClass]
 [RequiresWebAssembly]
 [DependsOnConfiguration(ConfigurationDimensions.All)]
 public partial class StartupErrorNotificationTest : ScenarioTest

@@ -13,7 +13,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // interactive router, which applies the rules; the server applies them to requests for the pages (not tested here). The
 // legacy tests signed in with a sign-in page of the test server; these sign in with the test infrastructure. The
 // standalone app gets the user from its host, as the legacy suite's hosted WebAssembly app did.
-[TestClass]
 [RequiresTestSignIn]
 [RequiresGlobalInteractivity]
 [DependsOnConfiguration(ConfigurationDimensions.Prerendering)]

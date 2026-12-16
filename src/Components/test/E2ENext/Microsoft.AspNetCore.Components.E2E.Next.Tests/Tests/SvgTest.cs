@@ -9,7 +9,6 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
-[TestClass]
 [RequiresInteractivity]
 public partial class SvgTest : ScenarioTest
 {

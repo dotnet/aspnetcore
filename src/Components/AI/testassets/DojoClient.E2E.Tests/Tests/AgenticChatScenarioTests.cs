@@ -12,7 +12,6 @@ namespace DojoClient.E2E.Tests.Tests;
 // Covers the canonical AG-UI "Agentic Chat" scenario across both dojo applications: the
 // browser drives DojoClient, DojoClient posts to AGUIDojoApi over AG-UI, and the response is
 // streamed back as Server-Sent Events. Only the model inside the API is recorded.
-[TestClass]
 public partial class AgenticChatScenarioTests : DojoScenarioTest
 {
     private const string FirstPrompt = "Tell me about Blazor";

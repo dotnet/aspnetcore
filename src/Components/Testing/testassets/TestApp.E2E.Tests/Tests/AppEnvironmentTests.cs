@@ -8,7 +8,6 @@ using TestApp.Components;
 namespace TestApp.E2E.Tests.Tests;
 
 // Tests of apps that run in another hosting environment than Development.
-[TestClass]
 [AppEnvironment("Testing")]
 public partial class AppEnvironmentTests : PageTest<App>
 {

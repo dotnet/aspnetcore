@@ -13,7 +13,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // scenarios' router loads them in OnNavigateAsync when it navigates to their pages (LazyRouteAssemblies). The test
 // records the page's requests to see when the app downloads them. Each test has its own browser context, so the
 // resources that an earlier test cached don't hide a download.
-[TestClass]
 [RequiresStandaloneWebAssembly]
 [BlazorStartOption("scenarios.lazyLoading", true)]
 public partial class WebAssemblyLazyLoadTest : ScenarioTest

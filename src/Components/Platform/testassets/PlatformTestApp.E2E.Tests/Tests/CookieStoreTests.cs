@@ -9,7 +9,6 @@ using PlatformTestApp.Components;
 
 namespace PlatformTestApp.E2E.Tests.Tests;
 
-[TestClass]
 public partial class CookieStoreTests : BrowserTest
 {
     private static readonly string[] CookieStorePaths = ["/cookiestore-server", "/cookiestore-wasm"];

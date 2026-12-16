@@ -10,7 +10,6 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace DojoClient.E2E.Tests.Tests;
 
 // Only the API model is recorded. DojoClient still crosses HTTP/SSE through AGUIChatClient.
-[TestClass]
 public partial class PredictiveStateUpdatesScenarioTests : DojoScenarioTest
 {
     private const string InitialDocument =

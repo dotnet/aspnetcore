@@ -13,7 +13,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// on, by default or through the accept context callback, so the policy decides whether a page can embed the app (the
 /// Selenium suite's WebSocketCompressionTests).
 /// </summary>
-[TestClass]
 [RequiresCircuit]
 [DependsOnConfiguration(ConfigurationDimensions.Interactivity | ConfigurationDimensions.Prerendering)]
 public partial class WebSocketCompressionTest : ScenarioTest

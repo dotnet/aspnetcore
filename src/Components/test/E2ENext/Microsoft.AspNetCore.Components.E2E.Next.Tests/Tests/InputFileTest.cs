@@ -13,7 +13,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // InputFile reads files that the user selects. Playwright sets the selected files from memory, so the tests need no
 // temporary files.
-[TestClass]
 [RequiresInteractivity]
 public partial class InputFileTest : ScenarioTest
 {

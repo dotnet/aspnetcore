@@ -9,7 +9,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // Outside Development, the Web App renders its error page for an unhandled exception, like the Blazor Web App template.
 // The framework renders the error page without interactivity, so the Server component in its layout stays static.
-[TestClass]
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 [AppEnvironment("Production")]

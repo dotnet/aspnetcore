@@ -11,7 +11,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// HttpClient on WebAssembly calls an API on another origin with the browser's fetch, through CORS: methods, bodies,
 /// headers, JSON, bytes, and cookies with credentials (the Selenium suite's HttpClientTest and BinaryHttpClientTest).
 /// </summary>
-[TestClass]
 [RequiresWebAssembly]
 public partial class HttpClientTest : ApiOriginScenarioTest
 {

@@ -13,7 +13,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// had a Server class (the culture from a cookie that a culture picker set) and a WebAssembly class (the culture from the
 /// URL); here the test runs the scenarios in the culture with [ScenarioCulture].
 /// </summary>
-[TestClass]
 public partial class LocalizationTest : ScenarioTest
 {
     [TestMethod]

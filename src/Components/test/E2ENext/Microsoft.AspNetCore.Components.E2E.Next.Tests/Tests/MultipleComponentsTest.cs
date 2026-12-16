@@ -13,7 +13,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // the HTML helper, interactive with Blazor Server or with WebAssembly, prerendered or not. The Selenium tests of
 // MultipleComponentsTest (Blazor Server) and ClientRenderingMultpleComponentsTest (WebAssembly). The tests choose their
 // own render modes, so they run once.
-[TestClass]
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 [StartBlazorManually]

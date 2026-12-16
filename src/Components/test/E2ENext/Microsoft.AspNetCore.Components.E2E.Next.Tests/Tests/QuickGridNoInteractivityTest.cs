@@ -10,7 +10,6 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // QuickGrid on statically rendered pages.
-[TestClass]
 [RequiresStaticRendering]
 public partial class QuickGridNoInteractivityTest : ScenarioTest
 {

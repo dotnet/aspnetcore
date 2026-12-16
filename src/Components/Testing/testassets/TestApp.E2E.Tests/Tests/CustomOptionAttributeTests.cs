@@ -10,7 +10,6 @@ namespace TestApp.E2E.Tests.Tests;
 
 // Tests of an app with two service overrides, one that a custom option attribute declares and one that ConfigureAppAsync
 // adds.
-[TestClass]
 [FakeWeather]
 public partial class CustomOptionAttributeTests : PageTest<App>
 {

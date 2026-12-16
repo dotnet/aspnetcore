@@ -8,7 +8,6 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // A named form that the app's root component renders itself, outside any page, so it has no parent form mapping context.
-[TestClass]
 [RequiresStaticRendering]
 [AppConfiguration("Scenarios:RootComponent", "NamedForm")]
 public partial class NamedFormNoParentBindingContextTest : ScenarioTest

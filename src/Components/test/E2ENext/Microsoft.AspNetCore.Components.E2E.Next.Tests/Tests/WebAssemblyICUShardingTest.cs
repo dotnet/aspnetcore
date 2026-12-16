@@ -11,7 +11,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // WebAssembly loads the ICU data of the culture that the app starts with, from one of three sets (EFIGS, CJK, and the
 // other cultures), unless the app loads all of it (BlazorWebAssemblyLoadAllGlobalizationData), which the standalone app
 // doesn't. The page shows a date in the culture and a string from the culture's resources or its parent culture's.
-[TestClass]
 [RequiresStandaloneWebAssembly]
 public partial class WebAssemblyICUShardingTest : ScenarioTest
 {

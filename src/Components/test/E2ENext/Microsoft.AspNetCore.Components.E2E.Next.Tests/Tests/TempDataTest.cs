@@ -13,7 +13,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// a class for each provider (<c>TempDataCookieTest</c>, <c>TempDataSessionStorageTest</c>) with the same tests; the
 /// provider is a data row here.
 /// </summary>
-[TestClass]
 [RequiresStaticRendering]
 public partial class TempDataTest : ScenarioTest
 {

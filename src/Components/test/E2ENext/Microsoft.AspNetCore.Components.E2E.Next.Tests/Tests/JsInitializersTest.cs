@@ -7,7 +7,6 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
-[TestClass]
 [DependsOnConfiguration(ConfigurationDimensions.All)]
 public partial class JsInitializersTest : ScenarioTest
 {

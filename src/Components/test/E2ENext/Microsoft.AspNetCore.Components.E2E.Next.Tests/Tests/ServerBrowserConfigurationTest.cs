@@ -17,7 +17,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 /// options of <c>Blazor.start</c> and of JavaScript initializers (the Selenium suite's ServerBrowserConfigurationTest). A
 /// test tells a replaced element or document from a preserved one by a property that it sets on the JavaScript object.
 /// </summary>
-[TestClass]
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class ServerBrowserConfigurationTest : ScenarioTest

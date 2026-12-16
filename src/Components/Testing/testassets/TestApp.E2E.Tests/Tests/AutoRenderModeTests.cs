@@ -10,7 +10,6 @@ namespace TestApp.E2E.Tests.Tests;
 
 // Tests for the Interactive Auto render mode support. They also detect changes to the framework behavior that the
 // support depends on, such as how blazor.web.js remembers downloaded WebAssembly resources.
-[TestClass]
 public partial class AutoRenderModeTests : BrowserTest
 {
     private AppInstance _server = null!;

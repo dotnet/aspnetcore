@@ -11,7 +11,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // QuickGrid with its URL-based navigation and sorting turned off. The library sets the switch only in the app's .NET
 // process, so the tests run where the grid runs on the server.
-[TestClass]
 [RequiresCircuit]
 [AppContextSwitch("Microsoft.AspNetCore.Components.QuickGrid.EnableUrlBasedQuickGridNavigationAndSorting", false)]
 public partial class QuickGridInteractiveCompatTest : ScenarioTest

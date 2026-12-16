@@ -8,7 +8,6 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace AIApp.E2E.Tests.Tests;
 
-[TestClass]
 public partial class FunctionInvocationTests : BrowserTest
 {
     [TestMethod]

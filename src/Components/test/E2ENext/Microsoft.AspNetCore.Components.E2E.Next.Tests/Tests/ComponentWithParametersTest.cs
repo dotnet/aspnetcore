@@ -9,7 +9,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 
 // Parameters that a Razor page of BlazorE2E.ClassicHost passes to a Blazor Server component with the component tag
 // helper. The test chooses its own render mode, so it runs once.
-[TestClass]
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class ComponentWithParametersTest : PageTest<BlazorE2E.ClassicHost.Program>

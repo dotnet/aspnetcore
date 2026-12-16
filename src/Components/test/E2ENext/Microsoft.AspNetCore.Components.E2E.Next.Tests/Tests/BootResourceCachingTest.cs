@@ -11,7 +11,6 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // loads them itself (loadBootResource). On the next visit, the browser has them: it doesn't ask for them, or the host
 // answers 304 Not Modified. The host logs the boot resources that it sends with content (custom-boot-resources.html of
 // BlazorE2E.ClassicHost.Client). The test doesn't depend on the run's configuration, so it runs once.
-[TestClass]
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 public partial class BootResourceCachingTest : PageTest<BlazorE2E.ClassicHost.Program>
