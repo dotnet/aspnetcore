@@ -279,6 +279,7 @@ export enum JSCallResultType {
    */
 export interface DotNetCallDispatcher {
   // Allows a runtime to defer async calls before argument serialization, which can itself call into .NET.
+  // May throw only before accepting the callback; accepted callbacks must be invoked exactly once.
   scheduleAsyncInvocation?(callback: () => void): void;
 
   /**
@@ -498,10 +499,14 @@ class CallDispatcher implements ICallDispatcher {
       }
     };
 
-    if (this._dotNetCallDispatcher.scheduleAsyncInvocation) {
-      this._dotNetCallDispatcher.scheduleAsyncInvocation(invoke);
-    } else {
-      invoke();
+    try {
+      if (this._dotNetCallDispatcher.scheduleAsyncInvocation) {
+        this._dotNetCallDispatcher.scheduleAsyncInvocation(invoke);
+      } else {
+        invoke();
+      }
+    } catch (ex) {
+      this.completePendingCall(asyncCallId, false, ex);
     }
 
     return resultPromise;
