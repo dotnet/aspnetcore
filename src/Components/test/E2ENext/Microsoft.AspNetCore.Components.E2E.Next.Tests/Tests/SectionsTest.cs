@@ -21,9 +21,11 @@ public partial class SectionsTest : ScenarioTest
 
     // Invalid combinations of section outlets and contents throw while rendering. The exception is unhandled, so the
     // app logs it to the browser console. When the page runs on the server, the exception also ends the circuit, which
-    // logs it and the errors of the renders that were still queued.
+    // logs it and the errors of the renders that were still queued. Depending on timing, a call that the page makes
+    // while the circuit ends reaches the server afterwards, which answers "Circuit has been shut down due to error."
     [TestMethod]
     [AllowErrors("Unhandled exception in circuit")]
+    [AllowErrors("Circuit has been shut down due to error.")]
     [DataRow("section-outlet-same-id", "There is already a subscriber to the content with the given section ID 'System.Object'")]
     [DataRow("section-outlet-same-name", "There is already a subscriber to the content with the given section ID 'test1'")]
     [DataRow("section-outlet-equal-name-id", "There is already a subscriber to the content with the given section ID 'test2'")]
