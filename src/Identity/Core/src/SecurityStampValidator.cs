@@ -108,7 +108,6 @@ public class SecurityStampValidator<TUser> : ISecurityStampValidator where TUser
         }
 
         // REVIEW: note we lost login authentication method
-        context.Properties.Items.Remove(SecurityStampValidator.LastValidatedKey);
         context.ReplacePrincipal(newPrincipal);
         context.ShouldRenew = true;
 
@@ -176,6 +175,19 @@ public class SecurityStampValidator<TUser> : ISecurityStampValidator where TUser
                 }
             }
         }
+        else if (Options.ValidationInterval > TimeSpan.Zero
+            && Options.ValidationInterval != TimeSpan.MaxValue
+            && context.Options.SlidingExpiration
+            && (context.Properties.AllowRefresh ?? true)
+            && context.Properties.IssuedUtc is { } issuedUtc
+            && context.Properties.ExpiresUtc is { } expiresUtc
+            && expiresUtc.Subtract(currentUtc) < currentUtc.Subtract(issuedUtc)
+            && context.Properties.Items.TryAdd(
+                SecurityStampValidator.LastValidatedKey,
+                issuedUtc.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)))
+        {
+            context.ShouldRenew = true;
+        }
     }
 }
 
@@ -207,38 +219,6 @@ public static class SecurityStampValidator
         return properties.IssuedUtc;
     }
 
-    internal static Task CheckSlidingExpirationAsync(CookieSlidingExpirationContext context)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-
-        if (!context.ShouldRenew || context.Properties.IssuedUtc is not { } issuedUtc)
-        {
-            return Task.CompletedTask;
-        }
-
-        var validatorOptions = context.HttpContext.RequestServices?.GetService<IOptions<SecurityStampValidatorOptions>>()?.Value;
-        var validationInterval = validatorOptions?.ValidationInterval ?? TimeSpan.FromMinutes(30);
-        if (validationInterval <= TimeSpan.Zero || validationInterval == TimeSpan.MaxValue)
-        {
-            return Task.CompletedTask;
-        }
-
-        var timeProvider = validatorOptions?.TimeProvider is { } validatorTimeProvider && !ReferenceEquals(validatorTimeProvider, TimeProvider.System)
-            ? validatorTimeProvider
-            : (context.Options.TimeProvider ?? TimeProvider.System);
-        var currentUtc = timeProvider.GetUtcNow();
-
-        if (GetLastValidatedUtc(context.Properties) is { } baselineUtc
-            && currentUtc.Subtract(baselineUtc) <= validationInterval)
-        {
-            context.Properties.Items.TryAdd(
-                LastValidatedKey,
-                issuedUtc.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
-        }
-
-        return Task.CompletedTask;
-    }
-
     /// <summary>
     /// Validates a principal against a user's stored security stamp.
     /// </summary>
@@ -265,55 +245,5 @@ public static class SecurityStampValidator
 
         var validator = context.HttpContext.RequestServices.GetRequiredService<TValidator>();
         return validator.ValidateAsync(context);
-    }
-}
-
-internal sealed class PostConfigureSecurityStampCookieOptions : IPostConfigureOptions<CookieAuthenticationOptions>
-{
-    private static readonly Func<CookieValidatePrincipalContext, Task> DefaultOnValidatePrincipal = new CookieAuthenticationEvents().OnValidatePrincipal;
-    private static readonly Func<CookieSlidingExpirationContext, Task> DefaultOnCheckSlidingExpiration = new CookieAuthenticationEvents().OnCheckSlidingExpiration;
-
-    public void PostConfigure(string? name, CookieAuthenticationOptions options)
-    {
-        if (options.EventsType is not null || options.Events is null)
-        {
-            return;
-        }
-
-        if (options.Events.OnValidatePrincipal is null || options.Events.OnValidatePrincipal == DefaultOnValidatePrincipal)
-        {
-            return;
-        }
-
-        var isIdentityCookieScheme = string.Equals(name, IdentityConstants.ApplicationScheme, StringComparison.Ordinal)
-            || string.Equals(name, IdentityConstants.TwoFactorRememberMeScheme, StringComparison.Ordinal);
-        var usesSecurityStampValidator = options.Events.OnValidatePrincipal.Method.DeclaringType == typeof(SecurityStampValidator);
-        if (!isIdentityCookieScheme && !usesSecurityStampValidator)
-        {
-            return;
-        }
-
-        var existing = options.Events.OnCheckSlidingExpiration;
-        if (existing == SecurityStampValidator.CheckSlidingExpirationAsync || existing?.Target is ChainedSlidingExpiration)
-        {
-            return;
-        }
-
-        if (existing is null || existing == DefaultOnCheckSlidingExpiration)
-        {
-            options.Events.OnCheckSlidingExpiration = SecurityStampValidator.CheckSlidingExpirationAsync;
-            return;
-        }
-
-        options.Events.OnCheckSlidingExpiration = new ChainedSlidingExpiration(existing).InvokeAsync;
-    }
-
-    private sealed class ChainedSlidingExpiration(Func<CookieSlidingExpirationContext, Task> inner)
-    {
-        public async Task InvokeAsync(CookieSlidingExpirationContext context)
-        {
-            await inner(context);
-            await SecurityStampValidator.CheckSlidingExpirationAsync(context);
-        }
     }
 }

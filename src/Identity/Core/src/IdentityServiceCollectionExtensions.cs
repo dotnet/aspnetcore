@@ -61,8 +61,7 @@ public static class IdentityServiceCollectionExtensions
             o.LoginPath = new PathString("/Account/Login");
             o.Events = new CookieAuthenticationEvents
             {
-                OnValidatePrincipal = SecurityStampValidator.ValidatePrincipalAsync,
-                OnCheckSlidingExpiration = SecurityStampValidator.CheckSlidingExpirationAsync
+                OnValidatePrincipal = SecurityStampValidator.ValidatePrincipalAsync
             };
         })
         .AddCookie(IdentityConstants.ExternalScheme, o =>
@@ -75,8 +74,7 @@ public static class IdentityServiceCollectionExtensions
             o.Cookie.Name = IdentityConstants.TwoFactorRememberMeScheme;
             o.Events = new CookieAuthenticationEvents
             {
-                OnValidatePrincipal = SecurityStampValidator.ValidateAsync<ITwoFactorSecurityStampValidator>,
-                OnCheckSlidingExpiration = SecurityStampValidator.CheckSlidingExpirationAsync
+                OnValidatePrincipal = SecurityStampValidator.ValidateAsync<ITwoFactorSecurityStampValidator>
             };
         })
         .AddCookie(IdentityConstants.TwoFactorUserIdScheme, o =>
@@ -102,7 +100,6 @@ public static class IdentityServiceCollectionExtensions
         services.TryAddScoped<IdentityErrorDescriber>();
         services.TryAddScoped<ISecurityStampValidator, SecurityStampValidator<TUser>>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<SecurityStampValidatorOptions>, PostConfigureSecurityStampValidatorOptions>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<CookieAuthenticationOptions>, PostConfigureSecurityStampCookieOptions>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<IdentityPasskeyOptions>, PostConfigureIdentityPasskeyOptions>());
         services.TryAddScoped<ITwoFactorSecurityStampValidator, TwoFactorSecurityStampValidator<TUser>>();
         services.TryAddScoped<IUserClaimsPrincipalFactory<TUser>, UserClaimsPrincipalFactory<TUser, TRole>>();

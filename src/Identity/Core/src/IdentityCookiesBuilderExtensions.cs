@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 namespace Microsoft.AspNetCore.Identity;
@@ -52,11 +51,9 @@ public static class IdentityCookieAuthenticationBuilderExtensions
             o.LoginPath = new PathString("/Account/Login");
             o.Events = new CookieAuthenticationEvents
             {
-                OnValidatePrincipal = SecurityStampValidator.ValidatePrincipalAsync,
-                OnCheckSlidingExpiration = SecurityStampValidator.CheckSlidingExpirationAsync
+                OnValidatePrincipal = SecurityStampValidator.ValidatePrincipalAsync
             };
         });
-        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<CookieAuthenticationOptions>, PostConfigureSecurityStampCookieOptions>());
         return new OptionsBuilder<CookieAuthenticationOptions>(builder.Services, IdentityConstants.ApplicationScheme);
     }
 
@@ -87,11 +84,9 @@ public static class IdentityCookieAuthenticationBuilderExtensions
             o.Cookie.Name = IdentityConstants.TwoFactorRememberMeScheme;
             o.Events = new CookieAuthenticationEvents
             {
-                OnValidatePrincipal = SecurityStampValidator.ValidateAsync<ITwoFactorSecurityStampValidator>,
-                OnCheckSlidingExpiration = SecurityStampValidator.CheckSlidingExpirationAsync
+                OnValidatePrincipal = SecurityStampValidator.ValidateAsync<ITwoFactorSecurityStampValidator>
             };
         });
-        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<CookieAuthenticationOptions>, PostConfigureSecurityStampCookieOptions>());
         return new OptionsBuilder<CookieAuthenticationOptions>(builder.Services, IdentityConstants.TwoFactorRememberMeScheme);
     }
 

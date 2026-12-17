@@ -50,17 +50,5 @@ public class TwoFactorSecurityStampValidator<TUser> : SecurityStampValidator<TUs
     /// <param name="context">The <see cref="CookieValidatePrincipalContext"/>.</param>
     /// <returns>A task.</returns>
     protected override Task SecurityStampVerified(TUser user, CookieValidatePrincipalContext context)
-    {
-        if (context.Properties.Items.Remove(SecurityStampValidator.LastValidatedKey))
-        {
-            context.ShouldRenew = true;
-
-            if (!context.Options.SlidingExpiration)
-            {
-                context.Properties.IssuedUtc = TimeProvider.GetUtcNow();
-            }
-        }
-
-        return Task.CompletedTask;
-    }
+        => Task.CompletedTask;
 }

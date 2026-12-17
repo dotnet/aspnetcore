@@ -484,22 +484,33 @@ public class SecurityStampTest
     }
 
     [Fact]
-    public async Task CheckSlidingExpirationHandlesPreEpochTimestamp()
+    public async Task ValidateAsyncHandlesPreEpochTimestampOnSlidingRenewal()
     {
         var preEpochStart = new DateTimeOffset(1969, 12, 31, 23, 0, 0, TimeSpan.Zero);
         var timeProvider = new FakeTimeProvider(preEpochStart);
-        var services = new ServiceCollection();
-        services.Configure<SecurityStampValidatorOptions>(o =>
+        var httpContext = new Mock<HttpContext>();
+        var userManager = MockHelpers.MockUserManager<PocoUser>();
+        var identityOptions = new Mock<IOptions<IdentityOptions>>();
+        identityOptions.Setup(a => a.Value).Returns(new IdentityOptions());
+        var claimsManager = new Mock<IUserClaimsPrincipalFactory<PocoUser>>();
+        var options = new Mock<IOptions<SecurityStampValidatorOptions>>();
+        options.Setup(a => a.Value).Returns(new SecurityStampValidatorOptions
         {
-            o.ValidationInterval = TimeSpan.FromMinutes(30);
-            o.TimeProvider = timeProvider;
+            ValidationInterval = TimeSpan.FromMinutes(30),
+            TimeProvider = timeProvider
         });
-        var serviceProvider = services.BuildServiceProvider();
-        var httpContext = new DefaultHttpContext
-        {
-            RequestServices = serviceProvider
-        };
+        var contextAccessor = new Mock<IHttpContextAccessor>();
+        contextAccessor.Setup(a => a.HttpContext).Returns(httpContext.Object);
+        var signInManager = new Mock<SignInManager<PocoUser>>(
+            userManager.Object,
+            contextAccessor.Object,
+            claimsManager.Object,
+            identityOptions.Object,
+            null,
+            new Mock<IAuthenticationSchemeProvider>().Object,
+            new DefaultUserConfirmation<PocoUser>());
 
+        var validator = new SecurityStampValidator<PocoUser>(options.Object, signInManager.Object, new LoggerFactory());
         var properties = new AuthenticationProperties
         {
             IssuedUtc = preEpochStart,
@@ -515,46 +526,51 @@ public class SecurityStampTest
         };
 
         timeProvider.Advance(TimeSpan.FromMinutes(12));
-        var slidingContext = new CookieSlidingExpirationContext(
-            httpContext,
-            scheme,
-            cookieOptions,
-            ticket,
-            TimeSpan.FromMinutes(12),
-            TimeSpan.FromMinutes(8))
-        {
-            ShouldRenew = true
-        };
+        var validateContext = new CookieValidatePrincipalContext(httpContext.Object, scheme, cookieOptions, ticket);
 
-        await SecurityStampValidator.CheckSlidingExpirationAsync(slidingContext);
+        await validator.ValidateAsync(validateContext);
 
+        Assert.True(validateContext.ShouldRenew);
         Assert.True(properties.Items.TryGetValue(SecurityStampValidator.LastValidatedKey, out var raw));
         Assert.StartsWith("-", raw, StringComparison.Ordinal);
         Assert.Equal(preEpochStart, SecurityStampValidator.GetLastValidatedUtc(properties));
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task CheckSlidingExpirationSkipsMetadataWhenValidationIntervalIsDisabled(bool useMaxValue)
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task ValidateAsyncSkipsMetadataWhenValidationDisabledOrRefreshDisallowed(bool disableValidationInterval, bool allowRefresh)
     {
         var timeProvider = new FakeTimeProvider();
-        var services = new ServiceCollection();
-        services.Configure<SecurityStampValidatorOptions>(o =>
+        var httpContext = new Mock<HttpContext>();
+        var userManager = MockHelpers.MockUserManager<PocoUser>();
+        var identityOptions = new Mock<IOptions<IdentityOptions>>();
+        identityOptions.Setup(a => a.Value).Returns(new IdentityOptions());
+        var claimsManager = new Mock<IUserClaimsPrincipalFactory<PocoUser>>();
+        var options = new Mock<IOptions<SecurityStampValidatorOptions>>();
+        options.Setup(a => a.Value).Returns(new SecurityStampValidatorOptions
         {
-            o.ValidationInterval = useMaxValue ? TimeSpan.MaxValue : TimeSpan.Zero;
-            o.TimeProvider = timeProvider;
+            ValidationInterval = disableValidationInterval ? TimeSpan.MaxValue : TimeSpan.FromMinutes(30),
+            TimeProvider = timeProvider
         });
-        var httpContext = new DefaultHttpContext
-        {
-            RequestServices = services.BuildServiceProvider()
-        };
+        var contextAccessor = new Mock<IHttpContextAccessor>();
+        contextAccessor.Setup(a => a.HttpContext).Returns(httpContext.Object);
+        var signInManager = new Mock<SignInManager<PocoUser>>(
+            userManager.Object,
+            contextAccessor.Object,
+            claimsManager.Object,
+            identityOptions.Object,
+            null,
+            new Mock<IAuthenticationSchemeProvider>().Object,
+            new DefaultUserConfirmation<PocoUser>());
 
+        var validator = new SecurityStampValidator<PocoUser>(options.Object, signInManager.Object, new LoggerFactory());
         var start = timeProvider.GetUtcNow();
         var properties = new AuthenticationProperties
         {
             IssuedUtc = start,
-            ExpiresUtc = start.AddMinutes(20)
+            ExpiresUtc = start.AddMinutes(20),
+            AllowRefresh = allowRefresh
         };
         var ticket = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(IdentityConstants.ApplicationScheme)), properties, IdentityConstants.ApplicationScheme);
         var scheme = new AuthenticationSchemeBuilder(IdentityConstants.ApplicationScheme) { HandlerType = typeof(NoopHandler) }.Build();
@@ -566,96 +582,12 @@ public class SecurityStampTest
         };
 
         timeProvider.Advance(TimeSpan.FromMinutes(12));
-        var slidingContext = new CookieSlidingExpirationContext(
-            httpContext,
-            scheme,
-            cookieOptions,
-            ticket,
-            TimeSpan.FromMinutes(12),
-            TimeSpan.FromMinutes(8))
-        {
-            ShouldRenew = true
-        };
+        var validateContext = new CookieValidatePrincipalContext(httpContext.Object, scheme, cookieOptions, ticket);
 
-        await SecurityStampValidator.CheckSlidingExpirationAsync(slidingContext);
+        await validator.ValidateAsync(validateContext);
 
+        Assert.False(validateContext.ShouldRenew);
         Assert.False(properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
-    }
-
-    [Fact]
-    public async Task PostConfigureCookieOptionsHonorsRenewalVetoAndOptedOutPrincipalValidation()
-    {
-        var timeProvider = new FakeTimeProvider();
-        var services = new ServiceCollection();
-        services.AddSingleton<TimeProvider>(timeProvider);
-        services.AddIdentity<PocoUser, PocoRole>();
-        services.ConfigureApplicationCookie(o =>
-        {
-            o.ExpireTimeSpan = TimeSpan.FromMinutes(20);
-            o.SlidingExpiration = true;
-            o.Events.OnCheckSlidingExpiration = ctx =>
-            {
-                ctx.ShouldRenew = false;
-                return Task.CompletedTask;
-            };
-        });
-        var provider = services.BuildServiceProvider();
-        var appCookieOptions = provider.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
-
-        var start = timeProvider.GetUtcNow();
-        var properties = new AuthenticationProperties
-        {
-            IssuedUtc = start,
-            ExpiresUtc = start.AddMinutes(20)
-        };
-        var ticket = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(IdentityConstants.ApplicationScheme)), properties, IdentityConstants.ApplicationScheme);
-        var scheme = new AuthenticationSchemeBuilder(IdentityConstants.ApplicationScheme) { HandlerType = typeof(NoopHandler) }.Build();
-        var httpContext = new DefaultHttpContext
-        {
-            RequestServices = provider
-        };
-
-        timeProvider.Advance(TimeSpan.FromMinutes(12));
-        var slidingContext = new CookieSlidingExpirationContext(
-            httpContext,
-            scheme,
-            appCookieOptions,
-            ticket,
-            TimeSpan.FromMinutes(12),
-            TimeSpan.FromMinutes(8))
-        {
-            ShouldRenew = true
-        };
-
-        await appCookieOptions.Events.CheckSlidingExpiration(slidingContext);
-        Assert.False(slidingContext.ShouldRenew);
-        Assert.False(properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
-
-        var optedOutServices = new ServiceCollection();
-        optedOutServices.AddIdentity<PocoUser, PocoRole>();
-        optedOutServices.ConfigureApplicationCookie(o =>
-        {
-            o.Events = new CookieAuthenticationEvents();
-        });
-        var optedOutProvider = optedOutServices.BuildServiceProvider();
-        var optedOutOptions = optedOutProvider.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ApplicationScheme);
-        Assert.NotEqual(SecurityStampValidator.CheckSlidingExpirationAsync, optedOutOptions.Events.OnCheckSlidingExpiration);
-
-        var customSchemeServices = new ServiceCollection();
-        customSchemeServices.AddIdentityCore<PocoUser>().AddSignInManager();
-        customSchemeServices.AddAuthentication()
-            .AddCookie("CustomStampScheme", o =>
-            {
-                o.Events.OnValidatePrincipal = SecurityStampValidator.ValidatePrincipalAsync;
-            })
-            .AddCookie("UnrelatedScheme", o =>
-            {
-                o.Events.OnValidatePrincipal = _ => Task.CompletedTask;
-            });
-        var customSchemeProvider = customSchemeServices.BuildServiceProvider();
-        var optionsMonitor = customSchemeProvider.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>();
-        Assert.Equal(SecurityStampValidator.CheckSlidingExpirationAsync, optionsMonitor.Get("CustomStampScheme").Events.OnCheckSlidingExpiration);
-        Assert.NotEqual(SecurityStampValidator.CheckSlidingExpirationAsync, optionsMonitor.Get("UnrelatedScheme").Events.OnCheckSlidingExpiration);
     }
 
     [Fact]
