@@ -62,3 +62,20 @@ test('rejects manual startup when SignalR negotiation returns 401', () => jest.i
   })).rejects.toMatchObject({ errorType: 'FailedToNegotiateWithServerError' });
   expect(send).toHaveBeenCalledWith(expect.objectContaining({ method: 'POST', url: expect.stringContaining('_blazor/negotiate') }));
 }));
+
+test('reports automatic startup failure when no circuit can be established', () => jest.isolateModulesAsync(async () => {
+  const startup = Promise.withResolvers<boolean>();
+  const serverBoot = await import('../src/Boot.Server.Common');
+  jest.spyOn(serverBoot, 'startServer').mockReturnValue(startup.promise);
+  const script = document.createElement('script');
+  jest.spyOn(document, 'currentScript', 'get').mockReturnValue(script);
+  const reportError = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+  await import('../src/Boot.Server');
+  startup.resolve(false);
+  // Let the startup continuation and its rejection handler run before checking the log.
+  await startup.promise;
+  await Promise.resolve();
+
+  expect(reportError).toHaveBeenCalledWith(expect.objectContaining({ message: 'Failed to start the circuit.' }));
+}));
