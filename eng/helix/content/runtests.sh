@@ -25,7 +25,7 @@ export PLAYWRIGHT_BROWSERS_PATH="$DIR/ms-playwright"
 # Playwright runs its driver with the Node.js that its package ships for each platform, which the payload doesn't
 # always keep executable: the test's and HelixTestRunner's, which installs the browsers.
 for playwrightNode in "$DIR"/.playwright/node/*/node "$HELIX_CORRELATION_PAYLOAD"/HelixTestRunner/.playwright/node/*/node; do
-    if [ -f "$playwrightNode" ]; then
+    if [ -f "$playwrightNode" ] && [ ! -x "$playwrightNode" ]; then
         echo "chmod +x $playwrightNode"
         chmod +x "$playwrightNode"
     fi
