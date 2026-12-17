@@ -378,17 +378,16 @@ public class EventTest : ServerTestBase<ToggleExecutionModeServerFixture<Program
     }
 
     [Fact]
-    public void EventDuringBatchRendering_CannotTriggerJSInterop()
+    public void EventDuringBatchRendering_CanTriggerAsyncJSInterop()
     {
         Browser.MountTestComponent<EventDuringBatchRendering>();
-        var errorLog = Browser.Exists(By.Id("web-component-error-log"));
+        var result = Browser.Exists(By.Id("web-component-interop-result"));
 
         Browser.Exists(By.Id("add-web-component")).Click();
-        var expectedMessage = _serverFixture.ExecutionMode == ExecutionMode.Client
-            ? "Cannot call .NET or start another shared-memory render while a shared-memory batch is being applied."
-            : "There was an exception invoking 'SomeMethodThatDoesntNeedToExistForThisTest' on assembly 'SomeAssembly'";
 
-        Browser.Contains(expectedMessage, () => errorLog.Text);
+        Browser.True(() => result.Text.Length > 0);
+        Assert.Equal("1,5,255\n2,6,254", result.Text.Replace("\r\n", "\n"));
+        Browser.Equal("2", () => Browser.Exists(By.Id("web-component-interop-count-after-render")).Text);
     }
 
     [Fact]

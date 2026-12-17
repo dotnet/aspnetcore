@@ -94,6 +94,7 @@ export interface IBlazor {
       InvokeDotNet: (assemblyName: string | null, methodIdentifier: string, dotNetObjectId: number, argsJson: string) => string | null;
       EndInvokeJS: (argsJson: string) => void;
       BeginInvokeDotNet: (callId: string | null, assemblyNameOrDotNetObjectId: string, methodIdentifier: string, argsJson: string) => void;
+      ScheduleAsyncInvocation: (callback: () => void) => void;
       ReceiveByteArrayFromJS: (id: number, data: Uint8Array) => void;
       UpdateRootComponentsCore: (operationsJson: string, appState: string) => void;
     }
