@@ -218,7 +218,7 @@ internal sealed class SupplyParameterFromQueryValueProvider(NavigationManager na
         return false;
     }
 
-    internal void PublishQueryUpdates()
+    internal void PublishQueryUpdates(Action? processPendingRenders = null)
     {
         _publicationRequested = true;
         if (_isProcessingLocationChange)
@@ -253,6 +253,12 @@ internal sealed class SupplyParameterFromQueryValueProvider(NavigationManager na
                     continue;
                 }
 
+                if (processPendingRenders is not null)
+                {
+                    // Subscription slots can be reused after disposal. Notify parents before children.
+                    subscribersToNotify.Sort(static (left, right) => left.ComponentId.CompareTo(right.ComponentId));
+                }
+
                 // Parameter delivery can add or remove subscriptions, or initiate another navigation.
                 foreach (var subscriber in subscribersToNotify)
                 {
@@ -276,6 +282,8 @@ internal sealed class SupplyParameterFromQueryValueProvider(NavigationManager na
                         {
                             _activeNotification = null;
                         }
+
+                        processPendingRenders?.Invoke();
                     }
                 }
             }

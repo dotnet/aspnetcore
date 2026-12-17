@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.Components.Test.Helpers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -378,6 +379,91 @@ public class SupplyParameterFromQueryValueProviderTest
             _navigationRelease.TrySetResult();
             await _services.DisposeAsync();
         }
+    }
+
+    [Fact]
+    public async Task QueryOnlyNavigationReplacesTypedChildBeforeNotifyingIt()
+    {
+        await using var scenario = new GatedNavigationScenario();
+        await scenario.InitializeAsync(RenderRouteWithLayout);
+        await scenario.Renderer.Dispatcher.InvokeAsync(() => scenario.Navigation.NavigateTo("/query-driven?value=1"));
+        var page = GetRenderedComponent<QueryDrivenPage>(scenario.Renderer);
+
+        Assert.Equal(1, page.IntegerValue);
+        scenario.Renderer.ShouldHandleExceptions = true;
+        await scenario.Renderer.Dispatcher.InvokeAsync(() => scenario.Navigation.NavigateTo("/query-driven?value=all"));
+
+        Assert.Empty(scenario.Renderer.HandledExceptions);
+        Assert.Equal("all", page.TextValue);
+    }
+
+    [Fact]
+    public async Task QueuedLayoutRenderDoesNotMountDestinationWithOutgoingQuery()
+    {
+        await using var scenario = new GatedNavigationScenario();
+        await scenario.InitializeAsync(RenderRouteWithLayout);
+        var layout = GetRenderedComponent<RerenderingLayout>(scenario.Renderer);
+
+        await scenario.Renderer.Dispatcher.InvokeAsync(() =>
+        {
+            var trigger = new NavigationRenderTrigger();
+            scenario.Renderer.AssignRootComponentId(trigger);
+            trigger.Render(() =>
+            {
+                scenario.Navigation.NavigateTo("/queued-query-destination?value=42");
+                layout.Rerender();
+            });
+        });
+
+        Assert.Equal(42, GetRenderedComponent<DestinationQueryPage>(scenario.Renderer).FirstValue);
+    }
+
+    private static RenderFragment RenderRouteWithLayout(RouteData route) => builder =>
+    {
+        builder.OpenComponent<RouteView>(0);
+        builder.AddComponentParameter(1, nameof(RouteView.RouteData), route);
+        builder.AddComponentParameter(2, nameof(RouteView.DefaultLayout), typeof(RerenderingLayout));
+        builder.CloseComponent();
+    };
+
+    private static T GetRenderedComponent<T>(TestRenderer renderer) where T : IComponent
+        => renderer.Batches.SelectMany(batch => batch.ReferenceFrames)
+            .Where(frame => frame.FrameType == RenderTreeFrameType.Component)
+            .Select(frame => frame.Component).OfType<T>().Distinct().Single();
+
+    [Route("/query-driven")]
+    public sealed class QueryDrivenPage : ComponentBase
+    {
+        [SupplyParameterFromQuery]
+        public string Value { get; set; }
+
+        private TypedQueryChild _integerChild;
+        private QuerySubscriber _textChild;
+        public int IntegerValue => _integerChild.Value;
+        public string TextValue => _textChild?.Value;
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            if (Value == "all")
+            {
+                builder.OpenComponent<QuerySubscriber>(0);
+                builder.AddComponentReferenceCapture(1, instance => _textChild = (QuerySubscriber)instance);
+            }
+            else
+            {
+                builder.OpenComponent<TypedQueryChild>(2);
+                builder.AddComponentReferenceCapture(3, instance => _integerChild = (TypedQueryChild)instance);
+            }
+
+            builder.CloseComponent();
+        }
+    }
+
+    private sealed class RerenderingLayout : LayoutComponentBase
+    {
+        public void Rerender() => StateHasChanged();
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder) => builder.AddContent(0, Body);
     }
 
     private sealed class QuerySubscriber : ComponentBase

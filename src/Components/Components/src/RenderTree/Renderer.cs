@@ -879,7 +879,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
 
             Dictionary<Router, RouteQueryRender>? renderedRoutes = null;
             HashSet<SupplyParameterFromQueryValueProvider>? queryProviders = null;
-            do
+            void DrainRenderQueue()
             {
                 while (_batchBuilder.ComponentRenderQueueCount > 0)
                 {
@@ -891,7 +891,11 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
                         (renderedRoutes ??= new(ReferenceEqualityComparer.Instance))[routeQueryRender.Router] = routeQueryRender;
                     }
                 }
+            }
 
+            do
+            {
+                DrainRenderQueue();
                 if (_batchBuilder.TryDequeueDeferredRouteParameters(out var deferred))
                 {
                     if (GetOptionalComponentState(deferred.Component.ComponentId) is not null)
@@ -923,7 +927,8 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
                     {
                         foreach (var provider in queryProviders)
                         {
-                            provider.PublishQueryUpdates();
+                            // A query-driven parent can remove a child before it receives the new query.
+                            provider.PublishQueryUpdates(DrainRenderQueue);
                         }
 
                         queryProviders.Clear();
