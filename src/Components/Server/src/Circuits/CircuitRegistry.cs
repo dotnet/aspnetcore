@@ -211,12 +211,10 @@ internal partial class CircuitRegistry
             }
         }
 
-        // If the circuit wasn't found on this server, wait for any pending persistence to complete,
-        // then return null. This handles the cross-server pause scenario.
+        // If the circuit wasn't found on this server, return null promptly.
         if (circuitHost == null)
         {
             Log.FailedToFindCircuit(_logger, circuitId);
-            await WaitForPendingPauseAsync(circuitId, cancellationToken);
             return null;
         }
 
