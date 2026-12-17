@@ -292,7 +292,7 @@ public sealed class AppInstance
 
         if (options.Dedicated)
         {
-            sb.Append('|').Append(TestSessionContext.DedicatedTestSessionVariable).Append('=').Append(options.DedicatedTestSession);
+            sb.Append("|dedicated=").Append(options.DedicatedTestSession);
         }
 
         return sb.ToString();
@@ -412,12 +412,6 @@ public sealed class AppInstance
         if (options.AppContextSwitches.Count > 0)
         {
             environment[AppContextSwitchesVariable] = FormatAppContextSwitches(options.AppContextSwitches);
-        }
-
-        if (options.Dedicated)
-        {
-            environment[TestSessionContext.DedicatedTestSessionVariable] = options.DedicatedTestSession
-                ?? throw new InvalidOperationException("A dedicated app instance needs the session of its test.");
         }
 
         if (isCompiledHarness)

@@ -15,14 +15,14 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 ///   <item>Each browser context waits for Blazor with the readiness script (see <see cref="BlazorReadinessExtensions"/>), and starts Blazor with the test's <c>Blazor.start</c> options (see <see cref="BlazorStartOptionAttribute"/>).</item>
 ///   <item>Each browser context records its console (<see cref="BrowserConsole"/>), and each app that the test starts records what it logs for the test (<see cref="ServerLog"/>).</item>
 ///   <item>The test fails if the browser or an app logs an error that it doesn't expect (see <see cref="AllowErrorsAttribute"/>).</item>
-///   <item>A failed test keeps each context's console and each app's server log, and its timeline lists them.</item>
+///   <item>A failed test keeps each context's console (<c>console-N.txt</c>) and each app's server log, and its timeline lists them.</item>
 /// </list>
 /// </summary>
 /// <typeparam name="TApp">Any public type from the app's assembly, which the test project references as an app.</typeparam>
 public abstract class BlazorPageTest<TApp> : PageTest<TApp>
 {
     private readonly object _lock = new();
-    private readonly List<(IBrowserContext Context, BrowserConsole Console)> _consoles = new();
+    private readonly List<BrowserConsole> _consoles = new();
     private readonly Dictionary<AppInstance, ServerLogs?> _serverLogs = new();
     private IReadOnlyList<string> _unexpectedErrors = [];
 
@@ -72,12 +72,19 @@ public abstract class BlazorPageTest<TApp> : PageTest<TApp>
         return scope is ServerLogScope.App ? logs.App : logs.Test;
     }
 
-    /// <summary>Adds the suite's infrastructure to every app that the test starts (see <see cref="SuiteAppServices"/>).</summary>
+    /// <summary>
+    /// Adds the suite's infrastructure to every app that the test starts (see <see cref="SuiteAppServices"/>), and tells a
+    /// dedicated app its test, so that its server log attributes everything to the test.
+    /// </summary>
     /// <param name="options">The options that the app starts with.</param>
     protected override void ConfigureEveryApp(AppStartOptions options)
     {
         base.ConfigureEveryApp(options);
         options.ConfigureTestServices(SuiteAppServices.Add);
+        if (options.Dedicated)
+        {
+            options.EnvironmentVariables[SuiteAppServices.DedicatedTestSessionVariable] = TestSessionId;
+        }
     }
 
     /// <summary>Starts the test's view of what <paramref name="app"/> logs, from now on.</summary>
@@ -122,16 +129,9 @@ public abstract class BlazorPageTest<TApp> : PageTest<TApp>
         {
         }
 
-        bool isNew;
         lock (_lock)
         {
-            isNew = _serverLogs.TryAdd(app, logs);
-        }
-
-        if (isNew && logs is not null)
-        {
-            // Saves the log of a failed test before a dedicated app stops: it's registered after the app's lifetime.
-            RegisterForDisposal(new AsyncDisposable(() => SaveServerLogAsync(app, logs.App)));
+            _serverLogs.TryAdd(app, logs);
         }
     }
 
@@ -160,12 +160,8 @@ public abstract class BlazorPageTest<TApp> : PageTest<TApp>
 
         lock (_lock)
         {
-            _consoles.Add((context, console));
+            _consoles.Add(console);
         }
-
-        // Saves everything that the console logged next to the context's trace when the test fails. It runs at disposal,
-        // once the test's outcome is final, before the context closes.
-        RegisterForDisposal(new AsyncDisposable(() => SaveBrowserConsoleAsync(context, console)));
 
         await BlazorReadinessExtensions.InstallAsync(context);
         if (Options.GetBlazorStartOptions() is { IsEmpty: false } blazorStart)
@@ -197,6 +193,39 @@ public abstract class BlazorPageTest<TApp> : PageTest<TApp>
         await base.CleanupCoreAsync();
     }
 
+    /// <summary>
+    /// Keeps each context's console and each app's server log with the artifacts of a failed test, and lists them in its
+    /// timeline.
+    /// </summary>
+    /// <param name="artifacts">The artifacts of the failed test.</param>
+    /// <returns>A task that completes when the files are written.</returns>
+    protected override async Task SaveArtifactsAsync(FailedTestArtifacts artifacts)
+    {
+        await base.SaveArtifactsAsync(artifacts);
+
+        BrowserConsole[] consoles;
+        (AppInstance App, ServerLog Log)[] logs;
+        lock (_lock)
+        {
+            consoles = _consoles.ToArray();
+            logs = _serverLogs
+                .Where(entry => entry.Value is not null)
+                .Select(entry => (entry.Key, entry.Value!.App))
+                .ToArray();
+        }
+
+        for (var i = 0; i < consoles.Length; i++)
+        {
+            await SaveBrowserConsoleAsync(artifacts, $"console-{i + 1}", consoles[i]);
+        }
+
+        foreach (var (app, log) in logs)
+        {
+            var otherInstances = logs.Count(other => other.App.Name == app.Name) > 1;
+            await SaveServerLogAsync(artifacts, app, log, otherInstances);
+        }
+    }
+
     /// <summary>Adds the errors that the test didn't expect to the manifest of a failed test.</summary>
     /// <param name="details">The details, by name.</param>
     protected override void AddFailureDetails(IDictionary<string, string> details)
@@ -214,7 +243,7 @@ public abstract class BlazorPageTest<TApp> : PageTest<TApp>
         BrowserConsole[] consoles;
         lock (_lock)
         {
-            consoles = _consoles.Select(entry => entry.Console).ToArray();
+            consoles = _consoles.ToArray();
         }
 
         var errors = new List<BrowserConsoleMessage>();
@@ -226,7 +255,6 @@ public abstract class BlazorPageTest<TApp> : PageTest<TApp>
                 : console.GetReceivedUnexpectedErrors());
         }
 
-        errors.RemoveAll(IsReportedByTheFailure);
         if (errors.Count > 0)
         {
             reports.Add(BrowserConsole.CreateUnexpectedErrorsReport(errors));
@@ -256,8 +284,8 @@ public abstract class BlazorPageTest<TApp> : PageTest<TApp>
                     await app.CollectGarbageAsync();
                 }
 
-                var errors = (await log.GetUnexpectedErrorsAsync()).Where(error => !IsReportedByTheFailure(error)).ToArray();
-                if (errors.Length > 0)
+                var errors = await log.GetUnexpectedErrorsAsync();
+                if (errors.Count > 0)
                 {
                     reports.Add(ServerLog.CreateUnexpectedErrorsReport(log.AppName, errors));
                 }
@@ -271,11 +299,6 @@ public abstract class BlazorPageTest<TApp> : PageTest<TApp>
         }
     }
 
-    // Whether the test's failure already reports the error, from a check that the test called, so that the checks after
-    // the test don't report it again.
-    private bool IsReportedByTheFailure(object error)
-        => TestException is UnexpectedErrorsException failure && failure.Errors.Contains(error);
-
     private IEnumerable<AllowErrorsAttribute> GetAllowErrorsAttributes()
     {
         var testClass = GetType();
@@ -284,51 +307,32 @@ public abstract class BlazorPageTest<TApp> : PageTest<TApp>
             .Concat(TestCase.Method.GetCustomAttributes<AllowErrorsAttribute>(inherit: true));
     }
 
-    private async ValueTask SaveBrowserConsoleAsync(IBrowserContext context, BrowserConsole console)
+    // Saves everything that a context's console logged, and adds it to the timeline. The suite numbers the consoles in
+    // the order of the test's browser contexts.
+    private static async Task SaveBrowserConsoleAsync(FailedTestArtifacts artifacts, string name, BrowserConsole console)
     {
-        if (!KeepsArtifacts)
-        {
-            return;
-        }
-
-        var directory = GetArtifactDirectory(context);
-        var source = "console" + Path.GetFileName(directory)["context".Length..];
         foreach (var message in console.GetAllMessages())
         {
-            AddTimelineEvent(source, message.ToString(), message.ReceivedAt);
+            artifacts.AddTimelineEvent(name, message.ToString(), message.ReceivedAt);
         }
 
-        Directory.CreateDirectory(directory);
-        var path = Path.Combine(directory, "console.txt");
-        await File.WriteAllTextAsync(path, console.FormatAll());
-        AddArtifact(path, "browser-console");
+        await artifacts.WriteFileAsync($"{name}.txt", console.FormatAll(), "browser-console");
     }
 
     // Saves what the app logged since the test started, with the test's own entries marked, and adds the test's own
     // entries to its timeline.
-    private async ValueTask SaveServerLogAsync(AppInstance app, ServerLog log)
+    private static async Task SaveServerLogAsync(FailedTestArtifacts artifacts, AppInstance app, ServerLog log, bool otherInstances)
     {
-        if (!KeepsArtifacts)
-        {
-            return;
-        }
-
         string text;
         try
         {
             text = await log.FormatAllAsync();
-            bool otherInstances;
-            lock (_lock)
-            {
-                otherInstances = _serverLogs.Keys.Count(other => other.Name == app.Name) > 1;
-            }
-
             var source = otherInstances ? $"server:{app.Name}-{app.Id}" : $"server:{app.Name}";
             foreach (var entry in await log.GetAllEntriesAsync())
             {
                 if (entry.IsFromTest && TestTimeline.Lists(entry))
                 {
-                    AddTimelineEvent(source, entry.ToString(), entry.Timestamp);
+                    artifacts.AddTimelineEvent(source, entry.ToString(), entry.Timestamp);
                 }
             }
         }
@@ -337,16 +341,8 @@ public abstract class BlazorPageTest<TApp> : PageTest<TApp>
             text = $"Couldn't read the server log: {exception.Message}";
         }
 
-        Directory.CreateDirectory(ArtifactDirectory);
-        var path = Path.Combine(ArtifactDirectory, $"{app.Name}-{app.Id}.server-log.txt");
-        await File.WriteAllTextAsync(path, text);
-        AddArtifact(path, "server-log");
+        await artifacts.WriteFileAsync($"{app.Name}-{app.Id}.server-log.txt", text, "server-log");
     }
 
     private sealed record ServerLogs(ServerLog Test, ServerLog App);
-
-    private sealed class AsyncDisposable(Func<ValueTask> dispose) : IAsyncDisposable
-    {
-        public ValueTask DisposeAsync() => dispose();
-    }
 }

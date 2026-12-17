@@ -32,8 +32,8 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// <para>
 /// A test suite builds its own conveniences on the members for derived classes: it adds what every app needs in
 /// <see cref="ConfigureEveryApp(AppStartOptions)"/>, observes each app in <see cref="OnAppStartedAsync(AppInstance)"/>,
-/// checks the test's results in <see cref="CleanupCoreAsync"/>, and keeps its own artifacts of a failed test with
-/// <see cref="RegisterForDisposal{T}(T)"/>, <see cref="KeepsArtifacts"/>, and <see cref="AddArtifact(string, string?)"/>.
+/// checks the test's results in <see cref="CleanupCoreAsync"/>, and keeps what it recorded about a failed test in
+/// <see cref="SaveArtifactsAsync(FailedTestArtifacts)"/>.
 /// </para>
 /// </remarks>
 public abstract class UITest : IAsyncDisposable
@@ -82,11 +82,6 @@ public abstract class UITest : IAsyncDisposable
     protected internal bool TestMethodPassed
         => this is not ITestFrameworkBinding binding || binding.Outcome is TestOutcome.Passed or TestOutcome.NotCompleted;
 
-    /// <summary>
-    /// Gets the exception that failed the test method, or <see langword="null"/> if it hasn't failed.
-    /// </summary>
-    protected Exception? TestException => this is ITestFrameworkBinding binding ? binding.TestException : null;
-
     // Whether the cleanup checks failed the test, so that its artifacts are kept.
     internal bool CleanupFailed { get; private set; }
 
@@ -102,30 +97,12 @@ public abstract class UITest : IAsyncDisposable
 
     private TestArtifacts Artifacts => _artifacts ??= new(this);
 
-    /// <summary>
-    /// Gets whether the test keeps its artifacts: whether it failed, in its method or in its cleanup.
-    /// </summary>
-    /// <remarks>
-    /// The outcome is final when the test is disposed, so read it in a disposable that
-    /// <see cref="RegisterForDisposal{T}(T)"/> registers, and save the artifacts there.
-    /// </remarks>
-    protected bool KeepsArtifacts => ArtifactManager.ShouldSaveArtifacts();
+    // The directory of the test's artifacts. It's created when the test saves the first one.
+    internal string ArtifactDirectory => ArtifactManager.TestDirectory;
 
-    /// <summary>
-    /// Gets the directory of the test's artifacts. It's created when the test saves the first one.
-    /// </summary>
-    protected string ArtifactDirectory => ArtifactManager.TestDirectory;
-
-    /// <summary>
-    /// Adds a file to the artifacts of the test, which the test's result and its <c>failure.json</c> list.
-    /// </summary>
-    /// <param name="path">The file, usually in <see cref="ArtifactDirectory"/>.</param>
-    /// <param name="kind">What the file contains, such as <c>browser-console</c>, for the readers of <c>failure.json</c>.</param>
-    protected void AddArtifact(string path, string? kind = null)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(path);
-        Artifacts.AddArtifact(path, kind);
-    }
+    // Adds a file to the artifacts of the test, which the test's result and its failure.json list, with what it contains
+    // for the readers of failure.json.
+    internal void AddArtifact(string path, string? kind) => Artifacts.AddArtifact(path, kind);
 
     /// <summary>
     /// Adds <paramref name="text"/> to the failure message of a test that failed, for example to summarize what the
@@ -215,13 +192,9 @@ public abstract class UITest : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Records a step of the test for the timeline of a failed test (<c>timeline.txt</c>).
-    /// </summary>
-    /// <param name="source">Where the event comes from, such as <c>test</c> or <c>console-1</c>.</param>
-    /// <param name="text">What happened.</param>
-    /// <param name="time">When it happened, or <see langword="null"/> for now.</param>
-    protected internal void AddTimelineEvent(string source, string text, DateTimeOffset? time = null)
+    // Records a step of the test for the timeline of a failed test (timeline.txt), from a source such as "test" or
+    // "context-1", at the given time or now.
+    internal void AddTimelineEvent(string source, string text, DateTimeOffset? time = null)
     {
         lock (_disposablesLock)
         {
@@ -229,17 +202,9 @@ public abstract class UITest : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Disposes <paramref name="disposable"/> when the test ends, once its outcome is final.
-    /// </summary>
-    /// <remarks>
-    /// The test disposes what it registered in the reverse order, after it has saved the output of its apps and before
-    /// it writes <c>failure.json</c>, so a disposable can keep artifacts of a failed test (see <see cref="KeepsArtifacts"/>).
-    /// </remarks>
-    /// <typeparam name="T">The type of the disposable.</typeparam>
-    /// <param name="disposable">The disposable.</param>
-    /// <returns><paramref name="disposable"/>.</returns>
-    protected internal T RegisterForDisposal<T>(T disposable) where T : IAsyncDisposable
+    // Disposes the disposable when the test ends, once its outcome is final, in the reverse order of registration: after
+    // the test has saved its artifacts, before it writes failure.json.
+    internal T RegisterForDisposal<T>(T disposable) where T : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(disposable);
         lock (_disposablesLock)
@@ -422,6 +387,19 @@ public abstract class UITest : IAsyncDisposable
     {
     }
 
+    /// <summary>
+    /// Override to keep what the test suite recorded during a failed test, such as a log, with the test's artifacts.
+    /// </summary>
+    /// <remarks>
+    /// The test calls it once after the test, only when the test failed, in its method or in its cleanup. The test's
+    /// browser contexts are still open and the apps that are dedicated to the test still run, so it can read what they
+    /// recorded. Then the test writes its <c>failure.json</c> and <c>timeline.txt</c>, which list what it added. Call the
+    /// base implementation.
+    /// </remarks>
+    /// <param name="artifacts">The artifacts of the failed test.</param>
+    /// <returns>A task that completes when the suite has saved its artifacts.</returns>
+    protected virtual Task SaveArtifactsAsync(FailedTestArtifacts artifacts) => Task.CompletedTask;
+
     // Adds what the test's base classes know to the report of a failed test, such as their timeline events.
     internal virtual void AddToFailureReport(FailureReport report)
     {
@@ -454,6 +432,19 @@ public abstract class UITest : IAsyncDisposable
                         .SelectMany(server => server.WriteCapturedOutputTo(directory, since: _startedAt))
                         .ToList();
                     ArtifactManager.AddArtifacts(paths);
+                }
+                catch (Exception exception)
+                {
+                    exceptions ??= new();
+                    exceptions.Add(exception);
+                }
+            }
+
+            if (saveArtifacts)
+            {
+                try
+                {
+                    await SaveArtifactsAsync(new FailedTestArtifacts(this)).ConfigureAwait(false);
                 }
                 catch (Exception exception)
                 {

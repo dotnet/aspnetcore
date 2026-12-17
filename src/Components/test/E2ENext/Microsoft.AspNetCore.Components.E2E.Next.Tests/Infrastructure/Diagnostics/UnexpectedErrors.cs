@@ -77,14 +77,11 @@ internal sealed class UnexpectedErrorsReport(string text, string summary)
 
 // A failed check for errors that the test didn't expect. It's an assertion of the test framework, so the test's result
 // shows its message alone, also when the checks after the test throw it.
-internal sealed class UnexpectedErrorsException(string message, bool afterTest = false, IReadOnlyCollection<object>? errors = null)
+internal sealed class UnexpectedErrorsException(string message, bool afterTest = false)
     : AssertFailedException(message)
 {
     // Whether the checks after the test reported the errors, rather than a check that the test called.
     public bool AfterTest { get; } = afterTest;
-
-    // The errors that the exception reports, so that the checks after a test that it failed don't report them again.
-    public IReadOnlyCollection<object> Errors { get; } = errors ?? [];
 
     // The infrastructure's own stack isn't part of the failure of its checks after the test.
     public override string? StackTrace => AfterTest ? null : base.StackTrace;

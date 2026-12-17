@@ -54,6 +54,7 @@ public sealed partial class BrowserConsole
     private readonly List<int> _clearPositions = new();
     private readonly List<Waiter> _waiters = new();
     private readonly List<(string Description, Func<BrowserConsoleMessage, bool> Predicate)> _allowedErrors = new();
+    private readonly HashSet<BrowserConsoleMessage> _reportedErrors = new();
     private int _start;
 
     internal BrowserConsole(IBrowserContext context)
@@ -329,7 +330,8 @@ public sealed partial class BrowserConsole
         var errors = GetUnexpectedErrors(sinceClear: true);
         if (errors.Count > 0)
         {
-            throw new UnexpectedErrorsException(FormatUnexpectedErrors(errors), errors: errors);
+            MarkReported(errors);
+            throw new UnexpectedErrorsException(FormatUnexpectedErrors(errors));
         }
     }
 
@@ -494,8 +496,17 @@ public sealed partial class BrowserConsole
         {
             return _messages
                 .Skip(sinceClear ? _start : 0)
-                .Where(message => message.Level is BrowserConsoleLevel.Error && !IsAllowed(message))
+                .Where(message => message.Level is BrowserConsoleLevel.Error && !IsAllowed(message) && !_reportedErrors.Contains(message))
                 .ToList();
+        }
+    }
+
+    // A check that the test called has reported the errors, so the checks after the test don't report them again.
+    private void MarkReported(IEnumerable<BrowserConsoleMessage> errors)
+    {
+        lock (_lock)
+        {
+            _reportedErrors.UnionWith(errors);
         }
     }
 

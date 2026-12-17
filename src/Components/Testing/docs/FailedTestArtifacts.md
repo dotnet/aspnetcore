@@ -39,7 +39,7 @@ The test keeps the directory when its method failed, or when its cleanup failed 
 
 `<App>-<Id>` identifies an app instance, such as `BlazorE2E.WebApp-0b11ee38`. Tests with the same app options share an instance. The test's result links the files of its directory, not those of `apps`, which the tests that share the instance have in common.
 
-A test suite adds its own files with `UITest.AddArtifact`, for example a browser console in the directory of its context (`BrowserTest.GetArtifactDirectory`), or a server log. The E2ENext suite's files are described in its README.
+A test suite adds its own files, such as a browser console or a server log, in `UITest.SaveArtifactsAsync`, with `FailedTestArtifacts.WriteFileAsync`. The test calls it before it closes its browser contexts and stops its dedicated apps. The E2ENext suite's files are described in its README.
 
 ## failure.json
 
@@ -56,7 +56,7 @@ A test suite adds its own files with `UITest.AddArtifact`, for example a browser
 | `apps` | The app instances that the test used: `name`, `id`, `url`, and whether the instance was `dedicated` to the test. |
 | `environment` | Where the test ran, such as the `browser` and its version. |
 | `details` | What the test suite adds, such as the configuration that the test ran in, the command that runs it again, or the errors that its checks found (see `UITest.AddFailureDetails`). |
-| `artifacts` | The files in the directory: `path` (relative) and `kind` (`manifest`, `timeline`, `playwright-trace`, `video`, `app-stdout`, `app-stderr`, `app-startup-failure`, the kind that the test suite gave a file with `UITest.AddArtifact`, or `file`). |
+| `artifacts` | The files in the directory: `path` (relative) and `kind` (`manifest`, `timeline`, `playwright-trace`, `video`, `app-stdout`, `app-stderr`, `app-startup-failure`, the kind that the test suite gave a file with `FailedTestArtifacts.WriteFileAsync`, or `file`). |
 
 ## timeline.txt
 
@@ -75,7 +75,7 @@ After a short header, each line has the time in seconds since the test started, 
 |---|---|
 | `test` | The test infrastructure's steps: the test's start, the apps that it started and when they were ready, the browser contexts that it created, the end of the test method, and a failing cleanup. |
 | `context-N` | The Playwright calls in the Nth browser context, from its trace, with their durations. A failed call has a line when it started and one when it failed, with the last line of its call log. A call that was still running when the trace stopped is marked as not finished. |
-| Others | What the test suite adds with `UITest.AddTimelineEvent`, such as the messages of a browser console or what an app logged. |
+| Others | What the test suite adds with `FailedTestArtifacts.AddTimelineEvent`, such as the messages of a browser console or what an app logged. |
 
 Each line has the first line of its text; the other files have the whole text. Without a trace (`PLAYWRIGHT_TRACE=off`), the timeline has no Playwright calls.
 

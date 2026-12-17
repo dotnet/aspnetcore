@@ -18,13 +18,16 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 // which the app applies after Components.Testing's own infrastructure.
 internal static class SuiteAppServices
 {
+    // The test that an app instance is dedicated to (AppStartOptions.Dedicated), which BlazorPageTest passes to it.
+    public const string DedicatedTestSessionVariable = "E2E_DEDICATED_TEST_SESSION";
+
     public static void Add(IServiceCollection services)
     {
         // Only web hosts have requests to attribute and endpoints to serve.
         if (services.Any(descriptor => descriptor.ServiceType == typeof(IWebHostEnvironment)))
         {
             // An app instance that is dedicated to a test attributes everything it logs to that test.
-            services.AddSingleton(_ => new ServerLogRecorder(TestSessionContext.DedicatedTestSession));
+            services.AddSingleton(_ => new ServerLogRecorder(Environment.GetEnvironmentVariable(DedicatedTestSessionVariable)));
             services.TryAddEnumerable(ServiceDescriptor.Singleton<ILoggerProvider, ServerLogProvider>());
             services.AddHostedService<UnobservedTaskExceptionLogger>();
 

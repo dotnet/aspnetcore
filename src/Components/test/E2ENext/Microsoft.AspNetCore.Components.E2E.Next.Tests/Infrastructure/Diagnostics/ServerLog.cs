@@ -54,6 +54,7 @@ public sealed class ServerLog
     private readonly object _lock = new();
     private readonly List<ServerLogEntry> _entries = new();
     private readonly List<(string Description, Func<ServerLogEntry, bool> Predicate)> _allowedErrors = new();
+    private readonly HashSet<ServerLogEntry> _reportedErrors = new();
     private long _cursor;
     private int _start;
 
@@ -338,7 +339,8 @@ public sealed class ServerLog
         var errors = GetUnexpectedErrors(sinceClear: true);
         if (errors.Count > 0)
         {
-            throw new UnexpectedErrorsException(FormatUnexpectedErrors(_source.AppName, errors), errors: errors);
+            MarkReported(errors);
+            throw new UnexpectedErrorsException(FormatUnexpectedErrors(_source.AppName, errors));
         }
     }
 
@@ -426,8 +428,17 @@ public sealed class ServerLog
         {
             return _entries
                 .Skip(sinceClear ? _start : 0)
-                .Where(entry => IsError(entry) && entry.IsFromTest && !IsAllowed(entry))
+                .Where(entry => IsError(entry) && entry.IsFromTest && !IsAllowed(entry) && !_reportedErrors.Contains(entry))
                 .ToList();
+        }
+    }
+
+    // A check that the test called has reported the errors, so the checks after the test don't report them again.
+    private void MarkReported(IEnumerable<ServerLogEntry> errors)
+    {
+        lock (_lock)
+        {
+            _reportedErrors.UnionWith(errors);
         }
     }
 

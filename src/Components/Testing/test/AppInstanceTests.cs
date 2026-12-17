@@ -358,18 +358,10 @@ public class AppInstanceTests
     }
 
     [Fact]
-    public void DedicatedInstance_BelongsToItsTestsSession()
+    public void DedicatedInstance_IsTheTestsOwn()
     {
         static AppStartOptions Dedicated(string session) => new() { Dedicated = true, DedicatedTestSession = session };
 
-        var environment = AppInstance.BuildProcessEnvironment(
-            new E2EAppEntry(),
-            Dedicated("test-a"),
-            "http://localhost:5011",
-            "C:/tests/TestAssembly.dll",
-            "http://localhost:6011/_ready/token");
-
-        Assert.Equal("test-a", environment["E2E_DEDICATED_TEST_SESSION"]);
         Assert.NotEqual(AppInstance.ComputeKey("App", new AppStartOptions()), AppInstance.ComputeKey("App", Dedicated("test-a")));
         Assert.NotEqual(AppInstance.ComputeKey("App", Dedicated("test-a")), AppInstance.ComputeKey("App", Dedicated("test-b")));
     }

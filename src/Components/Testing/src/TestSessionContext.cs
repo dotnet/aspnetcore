@@ -41,9 +41,6 @@ public sealed class TestSessionContext
     internal const string SessionCookie = "e2e-test-session";
     internal const string SessionHeader = "X-Test-Session";
 
-    // The test that a dedicated app instance belongs to (AppStartOptions.Dedicated).
-    internal const string DedicatedTestSessionVariable = "E2E_DEDICATED_TEST_SESSION";
-
     // The test of the request that the middleware handles, which flows to the circuits that the request carries.
     private static readonly AsyncLocal<string?> s_currentSession = new();
 
@@ -59,18 +56,6 @@ public sealed class TestSessionContext
     /// Gets the identifier of the test, or <see langword="null"/> if no test sent the work.
     /// </summary>
     public string? Id { get; }
-
-    /// <summary>
-    /// Gets the identifier of the test that the app instance is dedicated to (see <see cref="AppStartOptions.Dedicated"/>),
-    /// or <see langword="null"/> if tests share the instance.
-    /// </summary>
-    /// <remarks>
-    /// Everything that a dedicated instance does is for its test, including work outside of the test's requests, such
-    /// as background work and finalizers, so the app can attribute that work to the test.
-    /// </remarks>
-    public static string? DedicatedTestSession { get; } = Environment.GetEnvironmentVariable(DedicatedTestSessionVariable) is { Length: > 0 } session
-        ? session
-        : null;
 
     internal static string? CurrentSession
     {

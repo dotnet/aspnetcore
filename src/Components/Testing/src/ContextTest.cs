@@ -24,13 +24,9 @@ namespace Microsoft.AspNetCore.Components.Testing;
 public abstract class ContextTest : BrowserTest
 {
     private IBrowserContext? _context;
-    private TestOptions? _options;
 
     /// <summary>The browser context for the current test.</summary>
     public IBrowserContext Context => _context ?? throw NotStarted(nameof(Context));
-
-    /// <summary>The options that the test declared (see <see cref="TestOptionAttribute"/>).</summary>
-    public TestOptions Options => _options ?? throw NotStarted(nameof(Options));
 
     /// <summary>
     /// Override to customize the <see cref="BrowserNewContextOptions"/> used to create <see cref="Context"/>, and the
@@ -82,18 +78,14 @@ public abstract class ContextTest : BrowserTest
             "override ConfigureContextAsync to prepare each browser context, or override InitializeCoreAsync and call " +
             "base.InitializeCoreAsync() first.");
 
-    // Resolves the test's options before the test creates its browser contexts, which can read them.
-    private protected TestOptions ResolveOptions(bool withApp)
-        => _options = withApp ? TestOptions.Resolve(GetType(), TestCase) : ResolveOptionsWithoutApp(GetType(), TestCase);
-
     private protected virtual async Task<IBrowserContext> CreateContextAsync()
     {
-        ResolveOptions(withApp: false);
+        ResolveOptionsWithoutApp(GetType(), TestCase);
         return await NewContextAsync(ContextOptions()).ConfigureAwait(false);
     }
 
-    // A test without an app can declare options for its browser contexts, but not for an app. The assembly's app options
-    // are for its tests with an app.
+    // A test without an app can declare options for its test suite, but not for an app. The assembly's app options are
+    // for its tests with an app.
     internal static TestOptions ResolveOptionsWithoutApp(Type testClass, UITestCase testCase)
     {
         var options = TestOptions.Resolve(testClass, testCase, withAssemblyAppOptions: false);
@@ -128,9 +120,13 @@ public abstract class ContextTest : BrowserTest
 public abstract class ContextTest<TApp> : ContextTest
 {
     private AppInstance? _app;
+    private TestOptions? _options;
 
     /// <summary>The test's app.</summary>
     public AppInstance App => _app ?? throw NotStarted(nameof(App));
+
+    /// <summary>The options that the test declared (see <see cref="TestOptionAttribute"/>).</summary>
+    public TestOptions Options => _options ?? throw NotStarted(nameof(Options));
 
     /// <summary>
     /// Gets the lock named <paramref name="name"/> that the test holds on the code of <see cref="App"/> (see
@@ -191,7 +187,8 @@ public abstract class ContextTest<TApp> : ContextTest
 
     private protected override async Task<IBrowserContext> CreateContextAsync()
     {
-        var options = ResolveOptions(withApp: true);
+        // The test's browser contexts can read the options, so they're resolved first.
+        var options = _options = TestOptions.Resolve(GetType(), TestCase);
         await ConfigureAppAsync(options).ConfigureAwait(false);
         _app = await StartAppAsync(options.App, TestCancellation).ConfigureAwait(false);
         return await NewAppContextAsync().ConfigureAwait(false);

@@ -66,8 +66,7 @@ public sealed class AppStartOptions
     /// <remarks>
     /// <para>
     /// Use a dedicated instance for a test that observes the app process as a whole, such as what the app does outside
-    /// of the test's requests, in background work or finalizers. The app knows the test that it's dedicated to (see
-    /// <see cref="TestSessionContext.DedicatedTestSession"/>), so it can attribute that work to the test.
+    /// of the test's requests, in background work or finalizers. Everything that the instance does is for the test.
     /// </para>
     /// <para>
     /// Each dedicated instance costs an app start, so shared instances are the default.

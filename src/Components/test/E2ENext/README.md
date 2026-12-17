@@ -151,7 +151,7 @@ Each test records the browser console from the start (`BlazorPageTest.BrowserCon
 - To wait for other messages, use `WaitForMessageAsync`. Waits return the first match since the console was last cleared, so for a step that the test repeats, run the step with `RunAndWaitForMessageAsync(() => button.ClickAsync(), "text")` (or `RunAndWaitForErrorAsync`), which only sees what the console logs from the start of the action. `ClearAsync` also limits later waits and checks to what the console logs afterwards; the end-of-test check still covers the whole test.
 - `AssertNoUnexpectedErrorsAsync` checks at a point in the test. It covers what the pages logged before the call, so wait until the operation under test has finished first.
 
-Reads and checks never miss a message that the page logged before them, and waits don't poll, so none of these depend on timing. A Server app's messages reach the console only when the circuit delivers them, though, so check for them with a wait rather than relying on the end-of-test check. Failed tests also keep everything the console logged in `context-N/console.txt`.
+Reads and checks never miss a message that the page logged before them, and waits don't poll, so none of these depend on timing. A Server app's messages reach the console only when the circuit delivers them, though, so check for them with a wait rather than relying on the end-of-test check. Failed tests also keep everything the console logged in `console-N.txt`, numbered in the order of the test's browser contexts.
 
 ## Server log
 
@@ -219,7 +219,7 @@ Failed tests keep their artifacts under `test-artifacts` in the test output dire
 - `failure.json`: how the test failed, the apps and the browser that it used, the run's configuration with the command that runs the test again, and the other files.
 - `timeline.txt`: the test's steps, its Playwright calls, the browser console, and what the app logged for the test, in order of time.
 
-The directory also has a `context-N` directory for each browser context, with its Playwright trace and console, and each app's output and server log. [Failed test artifacts](../../Testing/docs/FailedTestArtifacts.md) describes the files and what to look for in them. Running the test again replaces them. `$env:PLAYWRIGHT_TRACE = "on"` also keeps the traces of tests that pass, and `"off"` turns tracing off. `$env:PLAYWRIGHT_TRACE_SNAPSHOTS = "off"` traces without DOM snapshots and the network, as CI does (see [CI](#ci)). To step through a trace, open it with `pwsh artifacts\bin\Microsoft.AspNetCore.Components.E2E.Next.Tests\Debug\net12.0\playwright.ps1 show-trace <path to trace.zip>`.
+The directory also has a `context-N` directory for each browser context, with its Playwright trace, each context's console (`console-N.txt`), and each app's output and server log. [Failed test artifacts](../../Testing/docs/FailedTestArtifacts.md) describes the files and what to look for in them. Running the test again replaces them. `$env:PLAYWRIGHT_TRACE = "on"` also keeps the traces of tests that pass, and `"off"` turns tracing off. `$env:PLAYWRIGHT_TRACE_SNAPSHOTS = "off"` traces without DOM snapshots and the network, as CI does (see [CI](#ci)). To step through a trace, open it with `pwsh artifacts\bin\Microsoft.AspNetCore.Components.E2E.Next.Tests\Debug\net12.0\playwright.ps1 show-trace <path to trace.zip>`.
 
 ### Published apps
 

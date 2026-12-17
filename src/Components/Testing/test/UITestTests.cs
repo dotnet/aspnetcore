@@ -417,6 +417,98 @@ public class UITestTests
         Assert.False(Directory.Exists(test.ArtifactDirectory));
     }
 
+    [Fact]
+    public async Task SaveArtifactsAsync_OfAFailedTest_AddsFilesAndEventsBeforeTheTestDisposesItsResources()
+    {
+        var steps = new List<string>();
+        var test = new TestUITest
+        {
+            TestMethod = s_dataDrivenTest,
+            TestArguments = [true, Guid.NewGuid().ToString("N")],
+            Outcome = TestOutcome.Failed,
+            TestException = new InvalidOperationException("The counter didn't increment."),
+            SaveArtifacts = async artifacts =>
+            {
+                steps.Add("save");
+                artifacts.AddTimelineEvent("server:App", "Logged by the app", DateTimeOffset.UtcNow);
+                await artifacts.WriteFileAsync("logs/app.txt", "The app's log", "server-log");
+            },
+        };
+        try
+        {
+            await TestFrameworkBinding.InitializeAsync(test);
+            test.Register(new TestAsyncDisposable(() => steps.Add("dispose")));
+            await TestFrameworkBinding.CleanupAsync(test);
+
+            await ((IAsyncDisposable)test).DisposeAsync();
+
+            Assert.Equal(["save", "dispose"], steps);
+            var logPath = Path.Combine(test.ArtifactDirectory, "logs", "app.txt");
+            Assert.Equal("The app's log", File.ReadAllText(logPath));
+            Assert.Contains(logPath, test.ResultFiles);
+            using var manifest = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(test.ArtifactDirectory, "failure.json")));
+            var log = Assert.Single(manifest.RootElement.GetProperty("artifacts").EnumerateArray(), artifact => artifact.GetProperty("path").GetString() == "logs/app.txt");
+            Assert.Equal("server-log", log.GetProperty("kind").GetString());
+            Assert.Contains("server:App  Logged by the app", File.ReadAllText(Path.Combine(test.ArtifactDirectory, "timeline.txt")));
+        }
+        finally
+        {
+            DeleteDirectory(test.ArtifactDirectory);
+        }
+    }
+
+    [Fact]
+    public async Task SaveArtifactsAsync_OfAPassedTest_IsNotCalled()
+    {
+        var saved = false;
+        var test = new TestUITest
+        {
+            TestMethod = s_dataDrivenTest,
+            TestArguments = [true, Guid.NewGuid().ToString("N")],
+            SaveArtifacts = _ =>
+            {
+                saved = true;
+                return Task.CompletedTask;
+            },
+        };
+        await TestFrameworkBinding.InitializeAsync(test);
+        await TestFrameworkBinding.CleanupAsync(test);
+
+        await ((IAsyncDisposable)test).DisposeAsync();
+
+        Assert.False(saved);
+        Assert.False(Directory.Exists(test.ArtifactDirectory));
+    }
+
+    [Theory]
+    [InlineData("../outside.txt")]
+    [InlineData(".")]
+    public async Task WriteFileAsync_OutsideTheArtifactDirectory_FailsClearly(string name)
+    {
+        ArgumentException failure = null;
+        var test = new TestUITest
+        {
+            TestMethod = s_dataDrivenTest,
+            TestArguments = [true, Guid.NewGuid().ToString("N")],
+            Outcome = TestOutcome.Failed,
+            TestException = new InvalidOperationException("Failed."),
+            SaveArtifacts = async artifacts => failure = await Assert.ThrowsAsync<ArgumentException>(() => artifacts.WriteFileAsync(name, "text")),
+        };
+        try
+        {
+            await TestFrameworkBinding.InitializeAsync(test);
+            await TestFrameworkBinding.CleanupAsync(test);
+
+            await ((IAsyncDisposable)test).DisposeAsync();
+
+            Assert.StartsWith($"'{name}' isn't a file in the test's artifact directory.", failure.Message);
+        }
+        finally
+        {
+            DeleteDirectory(test.ArtifactDirectory);
+        }
+    }
+
     private static readonly MethodInfo s_dataDrivenTest = typeof(TestUITest).GetMethod(nameof(TestUITest.DataDrivenTest))!;
 
     private static void DeleteDirectory(string directory)
@@ -443,7 +535,7 @@ public class UITestTests
 
         public bool ShouldSaveArtifacts => ArtifactManager.ShouldSaveArtifacts();
 
-        public new string ArtifactDirectory => base.ArtifactDirectory;
+        public Func<FailedTestArtifacts, Task> SaveArtifacts { get; init; }
 
         public Dictionary<string, string> FailureDetails { get; } = [];
 
@@ -471,7 +563,7 @@ public class UITestTests
 
         public TestOutcome Outcome { get; init; } = TestOutcome.Passed;
 
-        public new Exception TestException { get; init; }
+        public Exception TestException { get; init; }
 
         CancellationToken ITestFrameworkBinding.TestCancellation => CancellationToken.None;
 
@@ -525,6 +617,9 @@ public class UITestTests
                 details[name] = value;
             }
         }
+
+        protected override Task SaveArtifactsAsync(FailedTestArtifacts artifacts)
+            => SaveArtifacts?.Invoke(artifacts) ?? Task.CompletedTask;
 
         protected internal override async Task InitializeCoreAsync()
         {

@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Globalization;
-using System.Linq;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.Playwright;
 using Microsoft.Playwright.TestAdapter;
@@ -43,7 +42,7 @@ public abstract class BrowserTest : PlaywrightTest
     private static BrowserState? s_browserState;
     private static readonly SemaphoreSlim s_browserInitLock = new(1, 1);
 
-    private readonly Dictionary<IBrowserContext, ContextArtifacts> _contextArtifacts = new();
+    private readonly List<ContextArtifacts> _contextArtifacts = new();
 
     /// <summary>The shared <see cref="IBrowser"/>, which is initialized before each test.</summary>
     public IBrowser Browser =>
@@ -141,7 +140,7 @@ public abstract class BrowserTest : PlaywrightTest
             tracedContext.Tracing.StartedAfter);
         lock (_contextArtifacts)
         {
-            _contextArtifacts.Add(tracedContext.Context, new(directory, tracedContext.Tracing));
+            _contextArtifacts.Add(new(directory, tracedContext.Tracing));
         }
 
         await tracedContext.Context.AddTestCookiesAsync(app, TestSessionId).ConfigureAwait(false);
@@ -163,23 +162,6 @@ public abstract class BrowserTest : PlaywrightTest
     /// <returns>A task that completes when the context is ready.</returns>
     protected virtual Task ConfigureContextAsync(IBrowserContext context) => Task.CompletedTask;
 
-    /// <summary>
-    /// Gets the directory of the artifacts of <paramref name="context"/>, such as its trace, under
-    /// <see cref="UITest.ArtifactDirectory"/>, where a test keeps what else it records for the context.
-    /// </summary>
-    /// <param name="context">A browser context that the test created.</param>
-    /// <returns>The directory. It's created when the test saves the first artifact.</returns>
-    protected string GetArtifactDirectory(IBrowserContext context)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        lock (_contextArtifacts)
-        {
-            return _contextArtifacts.TryGetValue(context, out var artifacts)
-                ? artifacts.Directory
-                : throw new InvalidOperationException("The test didn't create the browser context.");
-        }
-    }
-
     /// <summary>Ensures the shared browser is initialized before the test runs.</summary>
     protected internal override async Task InitializeCoreAsync()
     {
@@ -194,7 +176,7 @@ public abstract class BrowserTest : PlaywrightTest
         ContextArtifacts[] contexts;
         lock (_contextArtifacts)
         {
-            contexts = _contextArtifacts.Values.ToArray();
+            contexts = _contextArtifacts.ToArray();
         }
 
         foreach (var context in contexts)
