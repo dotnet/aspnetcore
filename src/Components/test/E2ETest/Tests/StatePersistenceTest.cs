@@ -391,13 +391,14 @@ public class StatePersistenceTest : StatePersistenceTestBase
     {
         // Blazor is started by hand with the circuit's negotiate request held, so the form is posted while
         // the page is still prerendered and the posted value is persisted with the response.
+        // The hold's signal follows the boot state read, so the post always lands after that read.
         Navigate("subdir/persistent-state/page-with-form?render-mode=server&suppress-autostart");
         Browser.Equal("Render mode: InteractiveServerRenderMode", () => Browser.FindElement(By.Id("render-mode")).Text);
         Browser.Equal("State value:not set", () => Browser.FindElement(By.Id("state-value")).Text);
 
         ((IJavaScriptExecutor)Browser).ExecuteScript("sessionStorage.setItem('block-negotiate', 'true')");
         Browser.Click(By.Id("call-blazor-start"));
-        Browser.Exists(By.Id("blazor-started"));
+        Browser.Exists(By.Id("blocked-negotiate"));
 
         Browser.Click(By.Id("set-state"));
         Browser.Equal("State value:posted", () => Browser.FindElement(By.Id("state-value")).Text);
