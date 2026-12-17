@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Components.E2ETest.Infrastructure;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure.ServerFixtures;
 using Microsoft.AspNetCore.E2ETesting;
 using OpenQA.Selenium;
-using OpenQA.Selenium.Chrome;
 using TestServer;
 using Xunit.Abstractions;
 
@@ -23,84 +22,109 @@ public class AutoPauseEnhancedNavigationTests : AutoPauseTestBase<App>
         serverFixture.AdditionalArguments.AddRange("--DisableReconnectionCache", "true");
     }
 
-    [Theory]
-    [InlineData(1500)]
-    [InlineData(4000)]
-    public void AutoPause_DoesNotPauseCircuitDuringEnhancedNavigationToStaticSsr(int latencyMilliseconds)
+    [Fact]
+    public void AutoPause_DoesNotPauseCircuitDuringEnhancedNavigationToStaticSsr()
     {
         const string staticPath = "/subdir/persistent-state/auto-pause-enhanced-navigation-landing";
-        Navigate("/subdir/persistent-state/server-pause?auto-pause=true&auto-pause-delay-ms=200");
-        var htmlElement = Browser.Exists(By.TagName("html"));
-
         var javascript = (IJavaScriptExecutor)Browser;
-        var chromeDriver = (ChromeDriver)Browser;
-        SetNetworkLatency(chromeDriver, latencyMilliseconds);
+        Navigate(staticPath);
+        // The default inactivity timeout is shorter than the AutoPause retry delay.
+        javascript.ExecuteScript("sessionStorage.setItem('keep-circuit-alive', 'true')");
 
         try
         {
+            Navigate("/subdir/persistent-state/server-pause?auto-pause=true&auto-pause-delay-ms=200");
+            var htmlElement = Browser.Exists(By.TagName("html"));
+            Browser.True(() => !string.IsNullOrEmpty(Browser.Exists(By.Id("circuit-id")).Text));
+            var circuitId = Browser.Exists(By.Id("circuit-id")).Text;
+            Browser.Exists(By.Id("increment-non-persisted-counter")).Click();
+            Browser.Equal("6", () => Browser.Exists(By.Id("non-persisted-counter")).Text);
+            Browser.True(() => (bool)javascript.ExecuteScript("return typeof Blazor.pauseCircuit === 'function'"));
+
             javascript.ExecuteScript("""
                 const path = arguments[0];
-                document.addEventListener('visibilitychange', () => {
-                    if (document.visibilityState === 'hidden') {
-                        window.hiddenAt = performance.now();
-                    }
-                });
+                const probe = window.autoPauseProbe = { attempts: [] };
                 const fetch = window.fetch;
-                window.fetch = (input, options) => {
-                    if (new URL(input, document.baseURI).pathname === path) {
-                        window.fetch = fetch;
-                        window.staticNavigationStarted = true;
-                        return fetch(input, options).then(response => {
-                            window.navigationResponseAt = performance.now();
-                            return response;
-                        });
+                window.fetch = async (input, options) => {
+                    const pathname = new URL(input, document.baseURI).pathname;
+                    if (pathname === path && !probe.releaseNavigation) {
+                        const gate = new Promise(resolve => probe.releaseNavigation = resolve);
+                        const response = await fetch(input, options);
+                        await gate;
+                        probe.responseReleased = true;
+                        return response;
                     }
-                    return fetch(input, options);
+                    if (pathname === '/subdir/_blazor/disconnect' && options?.method === 'POST') {
+                        probe.disposing = true;
+                        const response = await fetch(input, options);
+                        probe.disconnected = response.ok;
+                        return response;
+                    }
+                    return await fetch(input, options);
                 };
                 const pauseCircuit = Blazor.pauseCircuit;
                 Blazor.pauseCircuit = async signal => {
+                    const attempt = {
+                        responseReleased: probe.responseReleased === true,
+                        staticPage: document.getElementById('execution-mode')?.textContent.trim() === 'static',
+                        disposing: probe.disposing === true,
+                    };
+                    probe.attempts.push(attempt);
                     try {
-                        const paused = await pauseCircuit(signal);
-                        window.autoPauseResult = paused;
-                        return paused;
+                        return attempt.result = await pauseCircuit(signal);
                     } catch (error) {
-                        window.autoPauseResult = String(error);
+                        attempt.result = String(error);
                         throw error;
                     }
+                };
+                probe.restore = () => {
+                    probe.releaseNavigation?.();
+                    window.fetch = fetch;
+                    Blazor.pauseCircuit = pauseCircuit;
                 };
                 Blazor.navigateTo(path);
                 """, staticPath);
 
-            Browser.True(() => (bool)javascript.ExecuteScript("return window.staticNavigationStarted === true"));
+            Browser.True(() => (bool)javascript.ExecuteScript("return !!window.autoPauseProbe.releaseNavigation"));
             SetVisibility("hidden");
-            Browser.True(() => (bool)javascript.ExecuteScript("return window.autoPauseResult !== undefined"));
-            Assert.Equal(false, javascript.ExecuteScript("return window.autoPauseResult"));
-            Browser.True(() => (bool)javascript.ExecuteScript("return window.navigationResponseAt !== undefined"));
-            Assert.True((bool)javascript.ExecuteScript(
-                "return window.hiddenAt < window.navigationResponseAt"));
+            Browser.True(() => (bool)javascript.ExecuteScript("return window.autoPauseProbe.attempts[0]?.result !== undefined"));
+            Assert.Equal(false, javascript.ExecuteScript("return window.autoPauseProbe.attempts[0].result"));
+            Assert.Equal(false, javascript.ExecuteScript("return window.autoPauseProbe.attempts[0].responseReleased"));
+            javascript.ExecuteScript("window.autoPauseProbe.releaseNavigation()");
+
             Browser.Equal("static", () => Browser.Exists(By.Id("execution-mode")).Text);
+            Browser.True(() => (bool)javascript.ExecuteScript("""
+                return window.autoPauseProbe.attempts.some(attempt =>
+                    attempt.staticPage && !attempt.disposing && attempt.result !== undefined);
+                """));
+            Assert.Equal(false, javascript.ExecuteScript("""
+                return window.autoPauseProbe.attempts.find(attempt =>
+                    attempt.staticPage && !attempt.disposing && attempt.result !== undefined).result;
+                """));
+            Browser.True(() => (bool)javascript.ExecuteScript("return window.autoPauseProbe.disconnected !== undefined"), TimeSpan.FromSeconds(30));
+            Assert.Equal(true, javascript.ExecuteScript("return window.autoPauseProbe.disconnected"));
+            Assert.Equal("hidden", javascript.ExecuteScript("return document.visibilityState"));
+            SetVisibility("visible");
+
+            Browser.Exists(By.Id("navigate-to-auto-pause")).Click();
+            Browser.False(() => htmlElement.IsStale());
+            Browser.True(() =>
+            {
+                var newCircuitId = Browser.Exists(By.Id("circuit-id")).Text;
+                return !string.IsNullOrEmpty(newCircuitId) && newCircuitId != circuitId;
+            });
+            Browser.Exists(By.Id("increment-persistent-counter-count")).Click();
+            Browser.Equal("1", () => Browser.Exists(By.Id("persistent-counter-count")).Text);
         }
         finally
         {
-            SetNetworkLatency(chromeDriver, 0);
+            javascript.ExecuteScript("""
+                window.autoPauseProbe?.restore();
+                delete window.autoPauseProbe;
+                sessionStorage.removeItem('keep-circuit-alive');
+                """);
             SetVisibility("visible");
         }
-
-        Browser.Exists(By.Id("navigate-to-auto-pause")).Click();
-        Browser.False(() => htmlElement.IsStale());
-        Browser.Exists(By.Id("increment-persistent-counter-count")).Click();
-        Browser.Equal("1", () => Browser.Exists(By.Id("persistent-counter-count")).Text);
-    }
-
-    private static void SetNetworkLatency(ChromeDriver chromeDriver, int latencyMilliseconds)
-    {
-        chromeDriver.ExecuteCdpCommand("Network.emulateNetworkConditions", new Dictionary<string, object>
-        {
-            ["offline"] = false,
-            ["latency"] = latencyMilliseconds,
-            ["downloadThroughput"] = -1,
-            ["uploadThroughput"] = -1,
-        });
     }
 
     [Theory]
