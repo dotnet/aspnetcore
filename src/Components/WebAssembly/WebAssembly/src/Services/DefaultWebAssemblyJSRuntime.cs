@@ -30,6 +30,7 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
     [DynamicDependency(nameof(EndInvokeJS))]
     [DynamicDependency(nameof(BeginInvokeDotNet))]
     [DynamicDependency(nameof(ReceiveByteArrayFromJS))]
+    [DynamicDependency(nameof(ReceiveByteArrayFromJSAsync))]
     [DynamicDependency(nameof(UpdateRootComponentsCore))]
     [DynamicDependency(JsonSerialized, typeof(KeyValuePair<,>))]
     private DefaultWebAssemblyJSRuntime()
@@ -155,6 +156,16 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
     private static void ReceiveByteArrayFromJS(int id, byte[] data)
     {
         DotNetDispatcher.ReceiveByteArray(Instance, id, data);
+    }
+
+    [JSExport]
+    [SupportedOSPlatform("browser")]
+    private static void ReceiveByteArrayFromJSAsync(int id, byte[] data)
+    {
+        WebAssemblyCallQueue.Schedule((id, data), static state =>
+        {
+            DotNetDispatcher.ReceiveByteArray(Instance, state.id, state.data);
+        });
     }
 
     /// <inheritdoc />

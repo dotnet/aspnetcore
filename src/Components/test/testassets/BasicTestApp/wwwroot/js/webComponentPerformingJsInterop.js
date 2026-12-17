@@ -1,5 +1,9 @@
 // This web component is used from the EventDuringBatchRendering test case
 
+window.setWebComponentInteropReference = reference => {
+    window.webComponentInteropReference = reference;
+};
+
 window.customElements.define('custom-web-component-performing-js-interop', class extends HTMLElement {
     connectedCallback() {
         this.attachShadow({ mode: 'open' });
@@ -12,8 +16,11 @@ window.customElements.define('custom-web-component-performing-js-interop', class
         (async function () {
             const result = document.getElementById('web-component-interop-result');
             try {
-                const bytes = await DotNet.invokeMethodAsync('BasicTestApp', 'RoundTripByteArrayAsync', new Uint8Array([1, 5, 255]));
-                result.innerText += bytes.join(',') + '\n';
+                const results = await Promise.all([
+                    new Uint8Array([1, 5, 255]),
+                    new Uint8Array([2, 6, 254]),
+                ].map(bytes => window.webComponentInteropReference.invokeMethodAsync('RoundTripByteArrayAndRecordInvocation', bytes)));
+                result.innerText += results.map(bytes => bytes.join(',')).join('\n') + '\n';
             } catch (ex) {
                 result.innerText += ex.toString() + '\n';
             }

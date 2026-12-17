@@ -386,7 +386,11 @@ public class EventTest : ServerTestBase<ToggleExecutionModeServerFixture<Program
         Browser.Exists(By.Id("add-web-component")).Click();
 
         Browser.True(() => result.Text.Length > 0);
-        Assert.Equal("1,5,255", result.Text);
+        Assert.Equal("1,5,255\n2,6,254", result.Text.Replace("\r\n", "\n"));
+        if (_serverFixture.ExecutionMode == ExecutionMode.Client)
+        {
+            Browser.Equal("2", () => Browser.Exists(By.Id("web-component-interop-count-after-render")).Text);
+        }
     }
 
     [Fact]
