@@ -18,6 +18,11 @@ jobs:
         with:
           submodules: 'true'
 
+      - name: Install gh-aw extension
+        uses: github/gh-aw-actions/setup-cli@77d9990c6365a3aec005be071518ac236abafce5 # v1.4.8
+        with:
+          version: v1.4.8
+
       # Include PrepareForHelix to maximise what is downloaded here
       - name: Build solution
         env:
