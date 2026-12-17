@@ -476,6 +476,16 @@ public class SetCookieHeaderValueTest
         Assert.Equal(new[] { new SetCookieHeaderValue("valid", "value") }, result);
     }
 
+    [Fact]
+    public void SetCookieHeaderValue_ParseList_InvalidAttributeRecoversFollowingValue()
+    {
+        var input = "name=value; max-age=invalid, valid=value";
+
+        var result = SetCookieHeaderValue.ParseList(new[] { input });
+
+        Assert.Equal(new[] { new SetCookieHeaderValue("valid", "value") }, result);
+    }
+
     [Theory]
     [MemberData(nameof(ListWithInvalidSetCookieHeaderDataSet))]
     public void SetCookieHeaderValue_ParseStrictList_ThrowsForAnyInvalidValues(
@@ -504,9 +514,11 @@ public class SetCookieHeaderValueTest
     [InlineData("name=value; max-age=922337203686")] // One more than TimeSpan.MaxValue.TotalSeconds
     [InlineData("name=value; max-age=999999999999999999999")] // Much larger value
     [InlineData("name=value; max-age=-922337203686")] // Negative overflow
-    public void SetCookieHeaderValue_TryParse_MaxAgeOverflow_ReturnsFalse(string value)
+    [InlineData("name=value; max-age=")] // Empty value
+    [InlineData("name=value; max-age=-")] // Missing value after negative sign
+    public void SetCookieHeaderValue_TryParse_MaxAgeInvalid_ReturnsFalse(string value)
     {
-        // Should return false instead of throwing ArgumentOutOfRangeException
+        // Should return false instead of throwing an exception
         bool result = SetCookieHeaderValue.TryParse(value, out var parsedValue);
         Assert.False(result);
         Assert.Null(parsedValue);

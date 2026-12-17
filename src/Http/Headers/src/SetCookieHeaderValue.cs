@@ -518,7 +518,7 @@ public class SetCookieHeaderValue
             if (input[offset] != ';')
             {
                 // Expecting a ';' between parameters
-                return 0;
+                return offset - startIndex;
             }
             offset++;
 
@@ -540,7 +540,7 @@ public class SetCookieHeaderValue
                 // = (no spaces)
                 if (!ReadEqualsSign(input, ref offset))
                 {
-                    return 0;
+                    return offset - startIndex;
                 }
                 // We don't want to include comma, because date may contain it (eg. Sun, 06 Nov...)
                 var dateString = ReadToSemicolonOrEnd(input, ref offset, includeComma: false);
@@ -548,7 +548,7 @@ public class SetCookieHeaderValue
                 if (!HttpRuleParser.TryStringToDate(dateString, out expirationDate))
                 {
                     // Invalid expiration date, abort
-                    return 0;
+                    return offset - startIndex;
                 }
                 result.Expires = expirationDate;
             }
@@ -558,20 +558,25 @@ public class SetCookieHeaderValue
                 // = (no spaces)
                 if (!ReadEqualsSign(input, ref offset))
                 {
-                    return 0;
+                    return offset - startIndex;
                 }
 
                 var isNegative = false;
-                if (input[offset] == '-')
+                if (offset < input.Length && input[offset] == '-')
                 {
                     isNegative = true;
                     offset++;
                 }
 
+                if (offset >= input.Length)
+                {
+                    return offset - startIndex;
+                }
+
                 itemLength = HttpRuleParser.GetNumberLength(input, offset, allowDecimal: false);
                 if (itemLength == 0)
                 {
-                    return 0;
+                    return offset - startIndex;
                 }
 
                 var numberString = input.Subsegment(offset, itemLength);
@@ -579,7 +584,8 @@ public class SetCookieHeaderValue
                 if (!HeaderUtilities.TryParseNonNegativeInt64(numberString, out maxAge))
                 {
                     // Invalid expiration date, abort
-                    return 0;
+                    offset += itemLength;
+                    return offset - startIndex;
                 }
 
                 if (isNegative)
@@ -594,7 +600,8 @@ public class SetCookieHeaderValue
                 if (maxAge is > MaxTimeSpanSeconds or < MinTimeSpanSeconds)
                 {
                     // MaxAge value would overflow TimeSpan, abort
-                    return 0;
+                    offset += itemLength;
+                    return offset - startIndex;
                 }
 
                 result.MaxAge = TimeSpan.FromSeconds(maxAge);
@@ -607,7 +614,7 @@ public class SetCookieHeaderValue
                 // = (no spaces)
                 if (!ReadEqualsSign(input, ref offset))
                 {
-                    return 0;
+                    return offset - startIndex;
                 }
                 // We don't do any detailed validation on the domain.
                 result.Domain = ReadToSemicolonOrEnd(input, ref offset);
@@ -619,7 +626,7 @@ public class SetCookieHeaderValue
                 // = (no spaces)
                 if (!ReadEqualsSign(input, ref offset))
                 {
-                    return 0;
+                    return offset - startIndex;
                 }
                 // We don't do any detailed validation on the path.
                 result.Path = ReadToSemicolonOrEnd(input, ref offset);
@@ -690,29 +697,9 @@ public class SetCookieHeaderValue
 
     private static StringSegment ReadToSemicolonOrEnd(StringSegment input, ref int offset, bool includeComma = true)
     {
-        var end = input.IndexOf(';', offset);
-        if (end < 0)
-        {
-            // Also valid end of cookie
-            if (includeComma)
-            {
-                end = input.IndexOf(',', offset);
-            }
-        }
-        else if (includeComma)
-        {
-            var commaPosition = input.IndexOf(',', offset);
-            if (commaPosition >= 0 && commaPosition < end)
-            {
-                end = commaPosition;
-            }
-        }
-
-        if (end < 0)
-        {
-            // Remainder of the string
-            end = input.Length;
-        }
+        var remaining = input.AsSpan().Slice(offset);
+        var separatorIndex = includeComma ? remaining.IndexOfAny(';', ',') : remaining.IndexOf(';');
+        var end = separatorIndex < 0 ? input.Length : offset + separatorIndex;
 
         var itemLength = end - offset;
         var result = input.Subsegment(offset, itemLength);
