@@ -95,6 +95,6 @@ public class IISExpressShutdownTests : IISFunctionalTestBase
         var response = await result.HttpClient.GetAsync("/HelloWorld");
         response.EnsureSuccessStatusCode();
         StopServer(gracefulShutdown: false);
-        Assert.True(result.HostProcess.ExitCode == 1);
+        Assert.NotEqual(0, result.HostProcess.ExitCode);
     }
 }

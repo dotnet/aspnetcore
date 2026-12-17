@@ -73,7 +73,7 @@ function Get-FixtureSnapshotContext
         if (-not $fixturePath)
         {
             $fixturePath = Join-Path ([IO.Path]::GetTempPath()) "pulse-context-$([guid]::NewGuid().ToString('N')).json"
-            Write-JsonFile -Value $Pulse -Path $fixturePath
+            [IO.File]::WriteAllText($fixturePath, (Get-FixtureSnapshotJson -Pulse $Pulse), [Text.UTF8Encoding]::new($false))
         }
         Import-Module -Scope Local (Join-Path $supportRoot "PRAttentionPulseContract.psm1")
 
@@ -98,9 +98,7 @@ function Get-FixtureSnapshotJson
         return [IO.File]::ReadAllText($InputPath)
     }
 
-    # Match Write-JsonFile's exact text so it agrees with the hash Get-FixtureSnapshotContext computes.
-    $json = $Pulse | ConvertTo-Json -Depth 100 -EscapeHandling EscapeNonAscii
-    return $json.Replace("`r`n", "`n") + "`n"
+    return ($Pulse | ConvertTo-Json -Depth 100 -Compress -EscapeHandling EscapeNonAscii)
 }
 
 function Remove-FixtureSnapshotBlock
@@ -200,7 +198,7 @@ function Invoke-Renderer
     $contextPath = "$outputPath.context.json"
     try
     {
-        Write-JsonFile -Value $Pulse -Path $inputPath
+        [IO.File]::WriteAllText($inputPath, (Get-FixtureSnapshotJson -Pulse $Pulse), [Text.UTF8Encoding]::new($false))
         & $rendererPath -InputPath $inputPath -OutputPath $outputPath -SnapshotContextPath $contextPath @script:PulseSnapshotFixture
         return Get-Content -Raw $outputPath
     }
@@ -231,7 +229,7 @@ function Invoke-PublicationValidator
             $ExpectedBody = Invoke-PinnedOutputSanitizer -Content (Invoke-Renderer -Pulse $Pulse)
         }
 
-        Write-JsonFile -Value $Pulse -Path $pulsePath
+        [IO.File]::WriteAllText($pulsePath, (Get-FixtureSnapshotJson -Pulse $Pulse), [Text.UTF8Encoding]::new($false))
         Write-JsonFile -Value (Get-FixtureSnapshotContext -InputPath $pulsePath) -Path $contextPath
         [IO.File]::WriteAllText($bodyPath, $ExpectedBody, [Text.UTF8Encoding]::new($false))
         if ($PSBoundParameters.ContainsKey("AgentOutputJson"))
@@ -1619,16 +1617,16 @@ try
     foreach ($line in $awfConfigLines)
     {
         $normalizedLine = $line.Replace("\", "")
-        Assert-True ($normalizedLine.Contains("v0.28.57")) "Every inference stage must use the reviewed AWF v0.28.57 runtime."
+        Assert-True ($normalizedLine.Contains("v0.29.23")) "Every inference stage must use the gh-aw v1.4.8 AWF v0.29.23 runtime."
     }
     $mainConfigLine = $awfConfigLines[0].Replace("\", "")
     $detectorConfigLine = $awfConfigLines[1].Replace("\", "")
     Assert-True ($mainConfigLine.Contains('"allowedModels":["gpt-5.6-sol"]')) "The main inference stage must enforce the singleton model allowlist."
-    Assert-True (-not $detectorConfigLine.Contains('"allowedModels"')) "The detector must rely on its explicit COPILOT_MODEL pin rather than duplicate the main API proxy allowlist."
+    Assert-True ($detectorConfigLine.Contains('"allowedModels":["gpt-5.6-sol"]')) "Detection must enforce the singleton model allowlist."
     Assert-True ($mainConfigLine.Contains('"enableTokenSteering":false')) "Main-agent token steering must be explicitly disabled."
     Assert-True ($mainConfigLine.Contains('"modelFallback":{"enabled":false}')) "Main-agent model fallback must be explicitly disabled."
-    Assert-True (-not $detectorConfigLine.Contains("enableTokenSteering")) "Detector token steering must be absent, which is false in AWF."
-    Assert-True (-not $detectorConfigLine.Contains("maxAiCredits")) "Detector credit budgeting must be absent to keep token steering disabled."
+    Assert-True ($detectorConfigLine.Contains('"enableTokenSteering":false')) "Detector token steering must be explicitly disabled."
+    Assert-True ($detectorConfigLine.Contains('"maxAiCredits":${GH_AW_MAX_AI_CREDITS}')) "The detector must use the generated credit budget, which defaults to unlimited."
     Assert-True (-not $detectorConfigLine.Contains("modelFallback")) "Detector fallback is enforced behaviorally by the singleton post-rewrite model policy, not a literal field."
     Assert-True (-not $lock.Contains("GH_AW_EVALS_MODEL")) "No evaluation inference stage may be introduced."
     Assert-True (-not $lock.Contains("name: Preserve canonical Pulse body on publication")) "Publication must retain the workflow identity required by gh-aw execution provenance."
