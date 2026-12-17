@@ -15,14 +15,11 @@ const debug = _debug("signalr-functional-tests:run");
 const ARTIFACTS_DIR = path.resolve(__dirname, "..", "..", "..", "..", "..", "..", "artifacts");
 const LOGS_DIR = path.resolve(ARTIFACTS_DIR, "log");
 
-const HOSTSFILE_PATH = process.platform === "win32" ? `${process.env.SystemRoot}\\System32\\drivers\\etc\\hosts` : null;
-
 // Promisify things from fs we want to use.
 const fs = {
     createWriteStream: _fs.createWriteStream,
     exists: promisify(_fs.exists),
     mkdir: promisify(_fs.mkdir),
-    appendFile: promisify(_fs.appendFile),
     readFile: promisify(_fs.readFile),
 };
 
@@ -101,14 +98,9 @@ function waitForMatches(command: string, process: ChildProcess, regex: RegExp, m
 
 let configuration = process.env['npm_config_configuration'] || "Debug";
 let spec: string;
-let sauce = false;
 let allBrowsers = false;
 let noColor = false;
 let skipNode = false;
-let sauceUser = null;
-let sauceKey = null;
-let publicIp = false;
-let hostname = null;
 
 for (let i = 2; i < process.argv.length; i += 1) {
     switch (process.argv[i]) {
@@ -128,13 +120,8 @@ for (let i = 2; i < process.argv.length; i += 1) {
             i += 1;
             spec = process.argv[i];
             break;
-        case "--sauce":
-            sauce = true;
-            console.log("Running on SauceLabs.");
-            break;
         case "--skip-node":
             skipNode = true;
-            console.log("Running on SauceLabs.");
             break;
         case "-a":
         case "--all-browsers":
@@ -143,56 +130,15 @@ for (let i = 2; i < process.argv.length; i += 1) {
         case "--no-color":
             noColor = true;
             break;
-        case "--sauce-user":
-            i += 1;
-            sauceUser = process.argv[i];
-            break;
-        case "--sauce-key":
-            i += 1;
-            sauceKey = process.argv[i];
-            break;
-        case "--use-hostname":
-            i += 1;
-            hostname = process.argv[i];
-            break;
     }
 }
 
-if (sauceUser && !process.env.SAUCE_USERNAME) {
-    process.env.SAUCE_USERNAME = sauceUser;
-}
-
-if (sauceKey && !process.env.SAUCE_ACCESS_KEY) {
-    process.env.SAUCE_ACCESS_KEY = sauceKey;
-}
-
-const configFile = sauce ?
-    path.resolve(__dirname, "karma.sauce.conf.js") :
-    path.resolve(__dirname, "karma.local.conf.js");
+const configFile = path.resolve(__dirname, "karma.local.conf.js");
 debug(`Loading Karma config file: ${configFile}`);
 
 // Gross but it works
 process.env.ASPNETCORE_SIGNALR_TEST_ALL_BROWSERS = allBrowsers ? "true" : null;
 const config = (karma as any).config.parseConfig(configFile);
-
-if (sauce) {
-    let failed = false;
-
-    if (!process.env.SAUCE_USERNAME) {
-        failed = true;
-        console.error("Required environment variable 'SAUCE_USERNAME' is missing!");
-    }
-
-    if (!process.env.SAUCE_ACCESS_KEY) {
-        failed = true;
-        console.error("Required environment variable 'SAUCE_ACCESS_KEY' is missing!");
-        process.exit(1);
-    }
-
-    if (failed) {
-        process.exit(1);
-    }
-}
 
 function runKarma(karmaConfig) {
     return new Promise<number>((resolve, reject) => {
@@ -235,13 +181,7 @@ function runJest(httpsUrl: string, httpUrl: string) {
         const serverPath = path.resolve(ARTIFACTS_DIR, "bin", "SignalR.Client.FunctionalTestApp", configuration, "net10.0", "SignalR.Client.FunctionalTestApp.dll");
 
         debug(`Launching Functional Test Server: ${serverPath}`);
-        let desiredServerUrl = "https://127.0.0.1:0;http://127.0.0.1:0";
-
-        if (sauce) {
-            // SauceLabs can only proxy certain ports for Edge and Safari.
-            // https://wiki.saucelabs.com/display/DOCS/Sauce+Connect+Proxy+FAQS
-            desiredServerUrl = "http://127.0.0.1:9000;https://127.0.0.1:9001";
-        }
+        const desiredServerUrl = "https://127.0.0.1:0;http://127.0.0.1:0";
         const dotnet = spawn("dotnet", [serverPath], {
             env: {
                 ...process.env,
@@ -305,41 +245,10 @@ function runJest(httpsUrl: string, httpUrl: string) {
             conf.colors = false;
         }
 
-        if (hostname) {
-            if (process.platform !== "win32") {
-                throw new Error("Can't use '--use-hostname' on non-Windows platform.");
-            }
-
-            // Register a custom hostname in the hosts file (requires Admin, but AzDO agents run as Admin)
-            // Used to work around issues in Sauce Labs
-            debug(`Updating Hosts file (${HOSTSFILE_PATH}) to register host name '${hostname}'`);
-            await fs.appendFile(HOSTSFILE_PATH, `${EOL}127.0.0.1 ${hostname}${EOL}`);
-
-            conf.hostname = hostname;
-
-            // Rewrite the URL. Try with the host name and the IP address just to make sure
-            httpUrl = httpUrl.replace(/localhost/g, hostname);
-            httpsUrl = httpsUrl.replace(/localhost/g, hostname);
-            httpUrl = httpUrl.replace(/\d+\.\d+\.\d+\.\d+/g, hostname);
-            httpsUrl = httpsUrl.replace(/\d+\.\d+\.\d+\.\d+/g, hostname);
-        }
-
-        conf.client.args = [];
-
-        if (sauce) {
-            // Configure Sauce Connect logging
-            conf.sauceLabs.connectOptions.logfile = path.resolve(LOGS_DIR, "sauceConnect.log");
-
-            // Don't use https, Safari and Edge don't trust the cert.
-            httpsUrl = "";
-
-            conf.client.args = [...conf.client.args, '--sauce'];
-        }
-
         debug(`Using SignalR Servers: ${httpsUrl} (https) and ${httpUrl} (http)`);
 
         // Pass server URL to tests
-        conf.client.args = [...conf.client.args, "--server", `${httpsUrl};${httpUrl}`];
+        conf.client.args = ["--server", `${httpsUrl};${httpUrl}`];
         debug(`Passing client args: ${conf.client.args.join(" ")}`);
 
         const jestExit = await runJest(httpsUrl, httpUrl);
