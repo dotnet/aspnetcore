@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 
 // Records what the app logs, in the app process, so that tests can read it through GET /_test/log (see ServerLog). The
-// suite adds it to every app that a test starts (see SuiteAppServices).
+// suite adds it to every app that a test starts (see ServerLogAppServices).
 //
 // Each entry is attributed to the test whose request logged it. Browser contexts send their session in a cookie with every
 // request, including the WebSocket requests that carry circuits and the beacons that a page sends while it unloads.

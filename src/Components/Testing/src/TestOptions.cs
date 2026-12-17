@@ -27,7 +27,7 @@ public sealed class TestOptions
     /// Attributes that derive from <see cref="TestOptionAttribute"/> can set them, like the app options: a method's
     /// attribute replaces the value of a class's attribute with the same key, which replaces an assembly's. The test
     /// infrastructure doesn't read them; the test's base classes do, for example to configure each browser context in
-    /// <see cref="BrowserTest.ConfigureContextAsync(Microsoft.Playwright.IBrowserContext)"/>.
+    /// <see cref="BrowserTest.OnContextCreatedAsync(Microsoft.Playwright.IBrowserContext)"/>.
     /// </remarks>
     public IDictionary<string, object?> Properties { get; } = new SortedDictionary<string, object?>(StringComparer.Ordinal);
 

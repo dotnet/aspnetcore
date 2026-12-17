@@ -4,24 +4,37 @@
 namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
-/// The artifacts of a failed test, to which a test suite adds what it recorded during the test, such as a log (see
-/// <see cref="UITest.SaveArtifactsAsync(FailedTestArtifacts)"/>).
+/// The end of a test: whether it failed, and the artifacts of a failed test, to which a test suite adds what it recorded
+/// during the test, such as a log (see <see cref="UITest.OnTestCompletedAsync(TestCompletion)"/>).
 /// </summary>
 /// <remarks>
-/// The test writes its <c>failure.json</c> and <c>timeline.txt</c> afterwards, so they list the files and the events
-/// that the suite adds.
+/// Only a failed test keeps artifacts, so the members that add to them have no effect when the test passed. The test
+/// writes its <c>failure.json</c> and <c>timeline.txt</c> afterwards, so they include what the suite adds.
 /// </remarks>
-public sealed class FailedTestArtifacts
+public sealed class TestCompletion
 {
     private readonly UITest _test;
 
-    internal FailedTestArtifacts(UITest test)
+    internal TestCompletion(UITest test, bool failed)
     {
         _test = test;
+        Failed = failed;
     }
 
     /// <summary>
-    /// Writes a file to the test's artifact directory. The test's result and its <c>failure.json</c> list it.
+    /// Gets whether the test failed, in its method or in its cleanup, so that it keeps its artifacts.
+    /// </summary>
+    public bool Failed { get; }
+
+    /// <summary>
+    /// Gets the details that <c>failure.json</c> lists, by name, such as the configuration that the test ran in, or how
+    /// to run it again.
+    /// </summary>
+    public IDictionary<string, string> Details { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Writes a file to the test's artifact directory, which the test's result and its <c>failure.json</c> list. Has no
+    /// effect when the test passed.
     /// </summary>
     /// <param name="name">The path of the file in the test's artifact directory, such as <c>console-1.txt</c>.</param>
     /// <param name="content">The text of the file.</param>
@@ -40,13 +53,19 @@ public sealed class FailedTestArtifacts
             throw new ArgumentException($"'{name}' isn't a file in the test's artifact directory.", nameof(name));
         }
 
+        if (!Failed)
+        {
+            return;
+        }
+
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await File.WriteAllTextAsync(path, content).ConfigureAwait(false);
         _test.AddArtifact(path, kind);
     }
 
     /// <summary>
-    /// Adds an event to the test's timeline (<c>timeline.txt</c>), such as an entry of a log that the suite recorded.
+    /// Adds an event to the test's timeline (<c>timeline.txt</c>), such as an entry of a log that the suite recorded. Has
+    /// no effect when the test passed.
     /// </summary>
     /// <param name="source">Where the event comes from, such as <c>console-1</c>.</param>
     /// <param name="text">What happened. The timeline shows its first line.</param>
@@ -55,6 +74,9 @@ public sealed class FailedTestArtifacts
     {
         ArgumentException.ThrowIfNullOrEmpty(source);
         ArgumentNullException.ThrowIfNull(text);
-        _test.AddTimelineEvent(source, text, time);
+        if (Failed)
+        {
+            _test.AddTimelineEvent(source, text, time);
+        }
     }
 }

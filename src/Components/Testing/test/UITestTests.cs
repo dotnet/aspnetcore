@@ -184,7 +184,7 @@ public class UITestTests
         var failure = TestFrameworkBinding.GetFailureToReport(new Exception("TestCleanup method TestUITest.__UITestCleanupAsync threw exception.", cleanupFailure));
 
         Assert.Equal("The browser logged 1 unexpected error:", failure?.Message);
-        Assert.Equal(cleanupFailure.StackTrace, failure!.StackTrace);
+        Assert.Null(failure!.StackTrace);
     }
 
     [Fact]
@@ -200,7 +200,7 @@ public class UITestTests
     [Fact]
     public void GetFailureToReport_KeepsOtherFailures()
     {
-        Assert.Null(TestFrameworkBinding.GetFailureToReport(new Exception("Test method threw exception:", new AssertionFailure("A check that the test called."))));
+        Assert.Null(TestFrameworkBinding.GetFailureToReport(new Exception("Test method threw exception:", new InvalidOperationException("A check that the test called."))));
         Assert.Null(TestFrameworkBinding.GetFailureToReport(new Exception("TestCleanup method threw exception.", new InvalidOperationException("Cleanup failed."))));
         Assert.Null(TestFrameworkBinding.GetFailureToReport(new InvalidOperationException("The test failed.")));
     }
@@ -220,22 +220,6 @@ public class UITestTests
 
         Assert.Equal("Locator expected to be visible", failure?.Message);
         Assert.Equal("   at TestUITest.Test()", failure!.StackTrace);
-    }
-
-    [Fact]
-    public async Task GetFailureToReport_IsTheMessageOfAnAssertionOfTheTestFramework()
-    {
-        var assertion = new AssertionFailure("Expected 1, but was 2.");
-        var test = new TestUITest { Outcome = TestOutcome.Failed, TestException = assertion };
-        await TestFrameworkBinding.InitializeAsync(test);
-        await TestFrameworkBinding.CleanupAsync(test);
-
-        var failure = TestFrameworkBinding.GetFailureToReport(new FrameworkFailure(
-            "Test method TestUITest.Test threw exception: AssertionFailure: Expected 1, but was 2.",
-            "   at TestUITest.Test()",
-            assertion));
-
-        Assert.Equal("Expected 1, but was 2.", failure?.Message);
     }
 
     [Fact]
@@ -273,9 +257,39 @@ public class UITestTests
                 Environment.NewLine,
                 "Test method TestUITest.Test threw exception: System.InvalidOperationException: The counter didn't increment.",
                 "",
-                "The browser also logged 1 unexpected error during the test:"),
+                "The browser also logged 1 unexpected error during the test:",
+                "The test's output has them in full."),
             failure?.Message);
         Assert.Equal("   at TestUITest.Test()", failure!.StackTrace);
+        Assert.Contains("The browser logged 1 unexpected error: [error] Boom, with its stack", ((ITestFrameworkBinding)test).Output.ToString());
+    }
+
+    [Fact]
+    public async Task ReportFailure_FailsATestWhoseMethodPassed_AndTheManifestListsIt()
+    {
+        var test = new TestUITest
+        {
+            TestMethod = s_dataDrivenTest,
+            TestArguments = [true, Guid.NewGuid().ToString("N")],
+            UnexpectedErrorReport = "The app logged 1 unexpected error for the test:",
+        };
+        try
+        {
+            await TestFrameworkBinding.InitializeAsync(test);
+            await Assert.ThrowsAnyAsync<Exception>(() => TestFrameworkBinding.CleanupAsync(test));
+
+            await ((IAsyncDisposable)test).DisposeAsync();
+
+            using var manifest = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(test.ArtifactDirectory, "failure.json")));
+            var root = manifest.RootElement;
+            Assert.Equal("Failed", root.GetProperty("outcome").GetString());
+            Assert.True(root.GetProperty("cleanupFailed").GetBoolean());
+            Assert.Equal("The app logged 1 unexpected error for the test:", Assert.Single(root.GetProperty("reportedFailures").EnumerateArray()).GetString());
+        }
+        finally
+        {
+            DeleteDirectory(test.ArtifactDirectory);
+        }
     }
 
     [Fact]
@@ -418,7 +432,7 @@ public class UITestTests
     }
 
     [Fact]
-    public async Task SaveArtifactsAsync_OfAFailedTest_AddsFilesAndEventsBeforeTheTestDisposesItsResources()
+    public async Task OnTestCompletedAsync_OfAFailedTest_AddsFilesAndEventsBeforeTheTestDisposesItsResources()
     {
         var steps = new List<string>();
         var test = new TestUITest
@@ -427,11 +441,11 @@ public class UITestTests
             TestArguments = [true, Guid.NewGuid().ToString("N")],
             Outcome = TestOutcome.Failed,
             TestException = new InvalidOperationException("The counter didn't increment."),
-            SaveArtifacts = async artifacts =>
+            Complete = async completion =>
             {
                 steps.Add("save");
-                artifacts.AddTimelineEvent("server:App", "Logged by the app", DateTimeOffset.UtcNow);
-                await artifacts.WriteFileAsync("logs/app.txt", "The app's log", "server-log");
+                completion.AddTimelineEvent("server:App", "Logged by the app", DateTimeOffset.UtcNow);
+                await completion.WriteFileAsync("logs/app.txt", "The app's log", "server-log");
             },
         };
         try
@@ -458,17 +472,18 @@ public class UITestTests
     }
 
     [Fact]
-    public async Task SaveArtifactsAsync_OfAPassedTest_IsNotCalled()
+    public async Task OnTestCompletedAsync_OfAPassedTest_KeepsNothing()
     {
-        var saved = false;
+        bool? failed = null;
         var test = new TestUITest
         {
             TestMethod = s_dataDrivenTest,
             TestArguments = [true, Guid.NewGuid().ToString("N")],
-            SaveArtifacts = _ =>
+            Complete = async completion =>
             {
-                saved = true;
-                return Task.CompletedTask;
+                failed = completion.Failed;
+                completion.AddTimelineEvent("server:App", "Logged by the app", DateTimeOffset.UtcNow);
+                await completion.WriteFileAsync("app.txt", "The app's log");
             },
         };
         await TestFrameworkBinding.InitializeAsync(test);
@@ -476,7 +491,7 @@ public class UITestTests
 
         await ((IAsyncDisposable)test).DisposeAsync();
 
-        Assert.False(saved);
+        Assert.False(failed);
         Assert.False(Directory.Exists(test.ArtifactDirectory));
     }
 
@@ -492,7 +507,7 @@ public class UITestTests
             TestArguments = [true, Guid.NewGuid().ToString("N")],
             Outcome = TestOutcome.Failed,
             TestException = new InvalidOperationException("Failed."),
-            SaveArtifacts = async artifacts => failure = await Assert.ThrowsAsync<ArgumentException>(() => artifacts.WriteFileAsync(name, "text")),
+            Complete = async completion => failure = await Assert.ThrowsAsync<ArgumentException>(() => completion.WriteFileAsync(name, "text")),
         };
         try
         {
@@ -535,7 +550,7 @@ public class UITestTests
 
         public bool ShouldSaveArtifacts => ArtifactManager.ShouldSaveArtifacts();
 
-        public Func<FailedTestArtifacts, Task> SaveArtifacts { get; init; }
+        public Func<TestCompletion, Task> Complete { get; init; }
 
         public Dictionary<string, string> FailureDetails { get; } = [];
 
@@ -608,18 +623,15 @@ public class UITestTests
 
         public void AddResultFile(string path) => ResultFiles.Add(path);
 
-        public bool IsAssertionFailure(Exception exception) => exception is AssertionFailure;
-
-        protected override void AddFailureDetails(IDictionary<string, string> details)
+        protected override Task OnTestCompletedAsync(TestCompletion completion)
         {
             foreach (var (name, value) in FailureDetails)
             {
-                details[name] = value;
+                completion.Details[name] = value;
             }
-        }
 
-        protected override Task SaveArtifactsAsync(FailedTestArtifacts artifacts)
-            => SaveArtifacts?.Invoke(artifacts) ?? Task.CompletedTask;
+            return Complete?.Invoke(completion) ?? Task.CompletedTask;
+        }
 
         protected internal override async Task InitializeCoreAsync()
         {
@@ -644,18 +656,10 @@ public class UITestTests
 
             if (UnexpectedErrorReport is not null)
             {
-                if (TestMethodPassed)
-                {
-                    throw new AssertionFailure(UnexpectedErrorReport);
-                }
-
-                AddToFailureMessage(UnexpectedErrorSummary ?? UnexpectedErrorReport);
+                ReportFailure(UnexpectedErrorReport, UnexpectedErrorSummary);
             }
         }
     }
-
-    // A failed assertion of the test framework (see ITestFrameworkBinding.IsAssertionFailure).
-    private sealed class AssertionFailure(string message) : Exception(message);
 
     // How MSTest reports what failed a test: in an exception of its own, with its message and the stack of what failed.
     private sealed class FrameworkFailure(string message, string stackTrace, Exception failure) : Exception(message, failure)

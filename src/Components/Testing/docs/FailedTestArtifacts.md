@@ -4,9 +4,9 @@ When a test fails, Components.Testing keeps what it recorded about the test in o
 
 ## The failure message
 
-The message of a failed check is the test's failure message alone, without the test framework's prefix and the exception's type: a Playwright assertion (`Locator expected to be visible ...`), a wait that timed out (`TimeoutException`), or an assertion of the test framework, such as `Assert.AreEqual`. This holds for the checks that a test suite runs after the test, in its `CleanupCoreAsync`, too: their message is the test's failure message. The stack still points to the test's line. Other exceptions, such as a `NullReferenceException` in the test's code, keep the test framework's message, with their type.
+The message of a failed check is the test's failure message alone, without the test framework's prefix and the exception's type: a Playwright assertion (`Locator expected to be visible ...`), a wait that timed out (`TimeoutException`), or an assertion of the test framework, such as `Assert.AreEqual`. The stack still points to the test's line. Other exceptions, such as a `NullReferenceException` in the test's code, keep the test framework's message, with their type.
 
-A test suite can add text to the end of the failure message with `UITest.AddToFailureMessage`, for example the first lines of the errors that its checks found when the test had already failed, because they often explain the failure.
+A test suite's checks after the test report what they find with `UITest.ReportFailure`, such as errors that an app logged. A test whose method passed then fails with what they reported, alone. A test that already failed keeps its failure, which ends with their summaries, because they often explain it; the test's output has them in full.
 
 ## Where they are
 
@@ -39,7 +39,7 @@ The test keeps the directory when its method failed, or when its cleanup failed 
 
 `<App>-<Id>` identifies an app instance, such as `BlazorE2E.WebApp-0b11ee38`. Tests with the same app options share an instance. The test's result links the files of its directory, not those of `apps`, which the tests that share the instance have in common.
 
-A test suite adds its own files, such as a browser console or a server log, in `UITest.SaveArtifactsAsync`, with `FailedTestArtifacts.WriteFileAsync`. The test calls it before it closes its browser contexts and stops its dedicated apps. The E2ENext suite's files are described in its README.
+A test suite adds its own files, such as a browser console or a server log, in `UITest.OnTestCompletedAsync`, with `TestCompletion.WriteFileAsync`. The test calls it before it closes its browser contexts and stops its dedicated apps. The E2ENext suite's files are described in its README.
 
 ## failure.json
 
@@ -52,11 +52,12 @@ A test suite adds its own files, such as a browser console or a server log, in `
 | `cleanupFailed` | Whether the cleanup failed the test. |
 | `startedAt`, `endedAt`, `durationSeconds` | When the test ran, in UTC. |
 | `error` | The exception of the initialization or the test method: `type`, `message`, and `details` (the whole exception, with its stack). |
-| `cleanupError` | The exception of the cleanup, such as for a check of the test suite after the test. |
+| `cleanupError` | The exception of the cleanup, such as for the checks of the test suite after the test. |
+| `reportedFailures` | What the checks of the test suite after the test found (see `UITest.ReportFailure`), in full. |
 | `apps` | The app instances that the test used: `name`, `id`, `url`, and whether the instance was `dedicated` to the test. |
 | `environment` | Where the test ran, such as the `browser` and its version. |
-| `details` | What the test suite adds, such as the configuration that the test ran in, the command that runs it again, or the errors that its checks found (see `UITest.AddFailureDetails`). |
-| `artifacts` | The files in the directory: `path` (relative) and `kind` (`manifest`, `timeline`, `playwright-trace`, `video`, `app-stdout`, `app-stderr`, `app-startup-failure`, the kind that the test suite gave a file with `FailedTestArtifacts.WriteFileAsync`, or `file`). |
+| `details` | What the test suite adds, such as the configuration that the test ran in, or the command that runs it again (see `TestCompletion.Details`). |
+| `artifacts` | The files in the directory: `path` (relative) and `kind` (`manifest`, `timeline`, `playwright-trace`, `video`, `app-stdout`, `app-stderr`, `app-startup-failure`, the kind that the test suite gave a file with `TestCompletion.WriteFileAsync`, or `file`). |
 
 ## timeline.txt
 
@@ -75,7 +76,7 @@ After a short header, each line has the time in seconds since the test started, 
 |---|---|
 | `test` | The test infrastructure's steps: the test's start, the apps that it started and when they were ready, the browser contexts that it created, the end of the test method, and a failing cleanup. |
 | `context-N` | The Playwright calls in the Nth browser context, from its trace, with their durations. A failed call has a line when it started and one when it failed, with the last line of its call log. A call that was still running when the trace stopped is marked as not finished. |
-| Others | What the test suite adds with `FailedTestArtifacts.AddTimelineEvent`, such as the messages of a browser console or what an app logged. |
+| Others | What the test suite adds with `TestCompletion.AddTimelineEvent`, such as the messages of a browser console or what an app logged. |
 
 Each line has the first line of its text; the other files have the whole text. Without a trace (`PLAYWRIGHT_TRACE=off`), the timeline has no Playwright calls.
 
@@ -88,7 +89,7 @@ Each line has the first line of its text; the other files have the whole text. W
 
 ## What to look for where
 
-1. `failure.json`: whether the test method or the cleanup failed (`testMethodOutcome`, `cleanupFailed`), and the error's message. `details` may have the command that runs the test again, and what the test suite's checks found.
+1. `failure.json`: whether the test method or the cleanup failed (`testMethodOutcome`, `cleanupFailed`), and the error's message. `reportedFailures` has what the test suite's checks found, and `details` may have the command that runs the test again.
 2. `timeline.txt`: find the `FAILED` line, or the last Playwright call, and read upward for what happened before it, such as the browser's and the app's errors that the test suite adds.
 3. The files that the test suite adds, at the times from the timeline, for the whole entries, exceptions, and stacks.
 4. The trace, for what the page showed and what Playwright waited for.

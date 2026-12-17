@@ -97,7 +97,7 @@ public abstract class BrowserTest : PlaywrightTest
 
     /// <summary>
     /// Creates a new <see cref="IBrowserContext"/> on the shared browser. The test traces it, prepares it with
-    /// <see cref="ConfigureContextAsync(IBrowserContext)"/>, and closes it when the test ends.
+    /// <see cref="OnContextCreatedAsync(IBrowserContext)"/>, and closes it when the test ends.
     /// </summary>
     /// <param name="options">The context options, or <see langword="null"/> for the defaults.</param>
     /// <returns>The browser context.</returns>
@@ -144,14 +144,14 @@ public abstract class BrowserTest : PlaywrightTest
         }
 
         await tracedContext.Context.AddTestCookiesAsync(app, TestSessionId).ConfigureAwait(false);
-        await ConfigureContextAsync(tracedContext.Context).ConfigureAwait(false);
+        await OnContextCreatedAsync(tracedContext.Context).ConfigureAwait(false);
         return tracedContext.Context;
     }
 
     /// <summary>
-    /// Override to prepare each browser context that the test creates before any page loads, for example with scripts
-    /// that the context's pages run (<see cref="IBrowserContext.AddInitScriptAsync(string?, string?)"/>), or to record
-    /// what the context's pages do.
+    /// Called when the test has created a browser context, before any page loads. Override to prepare the context, for
+    /// example with scripts that its pages run (<see cref="IBrowserContext.AddInitScriptAsync(string?, string?)"/>), or to
+    /// record what its pages do.
     /// </summary>
     /// <remarks>
     /// The test calls it for every context that it creates with <see cref="NewContextAsync"/> or
@@ -160,7 +160,7 @@ public abstract class BrowserTest : PlaywrightTest
     /// </remarks>
     /// <param name="context">The new browser context.</param>
     /// <returns>A task that completes when the context is ready.</returns>
-    protected virtual Task ConfigureContextAsync(IBrowserContext context) => Task.CompletedTask;
+    protected virtual Task OnContextCreatedAsync(IBrowserContext context) => Task.CompletedTask;
 
     /// <summary>Ensures the shared browser is initialized before the test runs.</summary>
     protected internal override async Task InitializeCoreAsync()

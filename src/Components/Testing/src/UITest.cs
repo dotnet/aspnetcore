@@ -30,10 +30,11 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// context → page) is established before per-test setup runs.
 /// </para>
 /// <para>
-/// A test suite builds its own conveniences on the members for derived classes: it adds what every app needs in
-/// <see cref="ConfigureEveryApp(AppStartOptions)"/>, observes each app in <see cref="OnAppStartedAsync(AppInstance)"/>,
-/// checks the test's results in <see cref="CleanupCoreAsync"/>, and keeps what it recorded about a failed test in
-/// <see cref="SaveArtifactsAsync(FailedTestArtifacts)"/>.
+/// A test suite builds its own conveniences on the events of the test's lifecycle: an app is about to start
+/// (<see cref="OnAppStarting(AppStartOptions)"/>), the test got a running app (<see cref="OnAppStartedAsync(AppInstance)"/>),
+/// a browser context was created (<see cref="BrowserTest.OnContextCreatedAsync(IBrowserContext)"/>), the test method
+/// ended (<see cref="CleanupCoreAsync"/>, where its checks call <see cref="ReportFailure(string, string?)"/>), and the
+/// test ended (<see cref="OnTestCompletedAsync(TestCompletion)"/>).
 /// </para>
 /// </remarks>
 public abstract class UITest : IAsyncDisposable
@@ -43,7 +44,7 @@ public abstract class UITest : IAsyncDisposable
     private readonly List<AppInstance> _diagnosticServers = new();
     private readonly HashSet<AppInstance> _dedicatedServers = new();
     private readonly List<TimelineEvent> _timeline = new();
-    private readonly List<string> _failureMessageAdditions = new();
+    private readonly List<(string Message, string? Summary)> _reportedFailures = new();
     private UITestCase? _testCase;
     private TestArtifacts? _artifacts;
     private int _initializeStarted;
@@ -75,9 +76,8 @@ public abstract class UITest : IAsyncDisposable
     /// Gets whether the test method passed, as far as known: <see langword="true"/> until it fails.
     /// </summary>
     /// <remarks>
-    /// Checks in <see cref="CleanupCoreAsync"/> that would fail a passing test can report what they found in another way
-    /// when the test method has already failed, so they don't hide the original failure (see
-    /// <see cref="AddToFailureMessage(string)"/>).
+    /// Checks after the test can skip work that only matters for a test that passed, such as waiting for a page that
+    /// might not respond anymore. Their failures are reported either way (see <see cref="ReportFailure(string, string?)"/>).
     /// </remarks>
     protected internal bool TestMethodPassed
         => this is not ITestFrameworkBinding binding || binding.Outcome is TestOutcome.Passed or TestOutcome.NotCompleted;
@@ -88,10 +88,8 @@ public abstract class UITest : IAsyncDisposable
     internal CancellationToken TestCancellation
         => this is ITestFrameworkBinding binding ? binding.TestCancellation : CancellationToken.None;
 
-    /// <summary>
-    /// Gets the writer of the test's output, which the test framework attributes to the test.
-    /// </summary>
-    protected internal TextWriter Output => this is ITestFrameworkBinding binding ? binding.Output : Console.Out;
+    // The writer of the test's output, which the test framework attributes to the test.
+    internal TextWriter Output => this is ITestFrameworkBinding binding ? binding.Output : Console.Out;
 
     internal ITestArtifactManager ArtifactManager => Artifacts;
 
@@ -105,17 +103,30 @@ public abstract class UITest : IAsyncDisposable
     internal void AddArtifact(string path, string? kind) => Artifacts.AddArtifact(path, kind);
 
     /// <summary>
-    /// Adds <paramref name="text"/> to the failure message of a test that failed, for example to summarize what the
-    /// checks after the test found, which often explains the failure.
+    /// Reports a problem that a check of the test suite found, such as an error that an app logged for the test.
     /// </summary>
-    /// <remarks>Has no effect on a test that passes.</remarks>
-    /// <param name="text">The text, which the message ends with.</param>
-    protected void AddToFailureMessage(string text)
+    /// <remarks>
+    /// <para>
+    /// The test evaluates what was reported when <see cref="CleanupCoreAsync"/> has run, so call it there, or during the
+    /// test. A test whose method passed then fails with the reported messages, each in a paragraph of its own, without
+    /// the test framework's prefix. A test that already failed keeps its failure: its message ends with the summaries,
+    /// because they often explain the failure, and the test's output gets the whole messages.
+    /// </para>
+    /// <para>
+    /// <c>failure.json</c> lists the reported messages (<c>reportedFailures</c>).
+    /// </para>
+    /// </remarks>
+    /// <param name="message">What the check found, in full.</param>
+    /// <param name="summary">
+    /// A short version for the failure message of a test that already failed, or <see langword="null"/> for
+    /// <paramref name="message"/>.
+    /// </param>
+    protected void ReportFailure(string message, string? summary = null)
     {
-        ArgumentException.ThrowIfNullOrEmpty(text);
+        ArgumentException.ThrowIfNullOrEmpty(message);
         lock (_disposablesLock)
         {
-            _failureMessageAdditions.Add(text);
+            _reportedFailures.Add((message, summary));
         }
     }
 
@@ -155,6 +166,7 @@ public abstract class UITest : IAsyncDisposable
         try
         {
             await CleanupCoreAsync().ConfigureAwait(false);
+            await ApplyReportedFailuresAsync().ConfigureAwait(false);
         }
         catch (Exception exception)
         {
@@ -178,17 +190,49 @@ public abstract class UITest : IAsyncDisposable
     }
 
     // A failed check, whose message says what failed, unlike an exception of the test's code, whose type matters.
-    private bool IsFailedCheck(Exception exception)
-        => exception is PlaywrightException or TimeoutException ||
-            (this is ITestFrameworkBinding binding && binding.IsAssertionFailure(exception));
+    private static bool IsFailedCheck(Exception exception)
+        => exception is PlaywrightException or TimeoutException or ChecksFailedException;
+
+    // Fails a test whose method passed with what the checks reported, or writes it to the output of a test that failed,
+    // whose failure message ends with the summaries (see GetFailureMessageAdditions).
+    private async Task ApplyReportedFailuresAsync()
+    {
+        var messages = GetReportedFailures();
+        if (messages.Count == 0)
+        {
+            return;
+        }
+
+        var text = string.Join(Environment.NewLine + Environment.NewLine, messages);
+        if (TestMethodPassed)
+        {
+            throw new ChecksFailedException(text);
+        }
+
+        await Output.WriteLineAsync(text).ConfigureAwait(false);
+    }
+
+    internal IReadOnlyList<string> GetReportedFailures()
+    {
+        lock (_disposablesLock)
+        {
+            return _reportedFailures.Select(failure => failure.Message).ToArray();
+        }
+    }
 
     private string? GetFailureMessageAdditions()
     {
         lock (_disposablesLock)
         {
-            return _failureMessageAdditions.Count == 0
-                ? null
-                : string.Join(Environment.NewLine + Environment.NewLine, _failureMessageAdditions);
+            if (_reportedFailures.Count == 0)
+            {
+                return null;
+            }
+
+            var additions = string.Join(Environment.NewLine + Environment.NewLine, _reportedFailures.Select(failure => failure.Summary ?? failure.Message));
+            return _reportedFailures.Any(failure => failure.Summary is not null)
+                ? additions + Environment.NewLine + "The test's output has them in full."
+                : additions;
         }
     }
 
@@ -280,7 +324,7 @@ public abstract class UITest : IAsyncDisposable
         var server = await factory.StartAppAsync(appName, options =>
         {
             configure?.Invoke(options);
-            ConfigureEveryApp(options);
+            OnAppStarting(options);
             if (options.Dedicated)
             {
                 options.DedicatedTestSession = TestSessionId;
@@ -307,21 +351,22 @@ public abstract class UITest : IAsyncDisposable
     }
 
     /// <summary>
-    /// Override to add what every app that the test starts needs, such as the test suite's own services in the app
-    /// (see <see cref="AppStartOptions.ConfigureTestServices(Action{Microsoft.Extensions.DependencyInjection.IServiceCollection})"/>).
+    /// Called when the test is about to start an app, or to get the instance that already runs with the same options.
+    /// Override to add what every app needs, such as the test suite's own services in the app (see
+    /// <see cref="AppStartOptions.ConfigureTestServices(Action{Microsoft.Extensions.DependencyInjection.IServiceCollection})"/>).
     /// </summary>
     /// <remarks>
-    /// The test calls it for each app that it starts or gets the running instance of, after the options that the test
-    /// declared for the app. The options are part of what identifies the instance, so add the same options each time.
+    /// The test calls it for each app, after the options that the test declared for the app. The options are part of
+    /// what identifies the instance, so add the same options each time.
     /// </remarks>
     /// <param name="options">The options that the app starts with.</param>
-    protected virtual void ConfigureEveryApp(AppStartOptions options)
+    protected virtual void OnAppStarting(AppStartOptions options)
     {
     }
 
     /// <summary>
-    /// Override to observe each app that the test starts or gets the running instance of, for example to start reading
-    /// what the app does for the test.
+    /// Called when the test got a running app, which it started or which already ran. Override to observe the app, for
+    /// example to start reading what it does for the test.
     /// </summary>
     /// <remarks>
     /// The test calls it each time it gets an app, so it can get the same instance more than once.
@@ -364,41 +409,28 @@ public abstract class UITest : IAsyncDisposable
     protected internal virtual Task InitializeCoreAsync() => Task.CompletedTask;
 
     /// <summary>
-    /// Per-test cleanup. Override to check what the test did or to tear down, and call the base implementation.
+    /// Called when the test method has ended. Override to check what the test did, or to tear down, and call the base
+    /// implementation.
     /// </summary>
     /// <remarks>
-    /// An exception fails the test, also when its method passed. A failed check, such as an assertion of the test
-    /// framework, is reported with its message alone. The test framework calls it after the test method, before the
-    /// test is disposed.
+    /// Checks report what they find with <see cref="ReportFailure(string, string?)"/>, which the test evaluates when this
+    /// method has run. An exception fails the test, also when its method passed; a Playwright assertion or timeout is
+    /// reported with its message alone. The test framework calls it after the test method, before the test is disposed.
     /// </remarks>
     protected internal virtual Task CleanupCoreAsync() => Task.CompletedTask;
 
     /// <summary>
-    /// Adds details about the test run to the manifest of a failed test's artifacts (<c>failure.json</c>), such as the
-    /// configuration that the test ran in, or how to run the test again.
+    /// Called when the test has ended and its outcome is final. Override to act on the outcome, for example to keep what
+    /// the test suite recorded during a failed test with the test's artifacts. Call the base implementation.
     /// </summary>
     /// <remarks>
-    /// The test infrastructure calls it after the test, when it keeps the test's artifacts. The manifest also lists
-    /// the test, its outcome and exception, the apps and the browser that it used, and the files in its artifact
-    /// directory.
+    /// The test calls it once for every test, after its cleanup. The test's browser contexts are still open and the apps
+    /// that are dedicated to the test still run, so it can read what they recorded. Then the test closes them, and
+    /// writes the <c>failure.json</c> and <c>timeline.txt</c> of a failed test, which include what it added.
     /// </remarks>
-    /// <param name="details">The details, by name.</param>
-    protected virtual void AddFailureDetails(IDictionary<string, string> details)
-    {
-    }
-
-    /// <summary>
-    /// Override to keep what the test suite recorded during a failed test, such as a log, with the test's artifacts.
-    /// </summary>
-    /// <remarks>
-    /// The test calls it once after the test, only when the test failed, in its method or in its cleanup. The test's
-    /// browser contexts are still open and the apps that are dedicated to the test still run, so it can read what they
-    /// recorded. Then the test writes its <c>failure.json</c> and <c>timeline.txt</c>, which list what it added. Call the
-    /// base implementation.
-    /// </remarks>
-    /// <param name="artifacts">The artifacts of the failed test.</param>
-    /// <returns>A task that completes when the suite has saved its artifacts.</returns>
-    protected virtual Task SaveArtifactsAsync(FailedTestArtifacts artifacts) => Task.CompletedTask;
+    /// <param name="completion">The test's outcome, and its artifacts if it failed.</param>
+    /// <returns>A task that completes when the test suite is done with the test.</returns>
+    protected virtual Task OnTestCompletedAsync(TestCompletion completion) => Task.CompletedTask;
 
     // Adds what the test's base classes know to the report of a failed test, such as their timeline events.
     internal virtual void AddToFailureReport(FailureReport report)
@@ -440,17 +472,15 @@ public abstract class UITest : IAsyncDisposable
                 }
             }
 
-            if (saveArtifacts)
+            var completion = new TestCompletion(this, saveArtifacts);
+            try
             {
-                try
-                {
-                    await SaveArtifactsAsync(new FailedTestArtifacts(this)).ConfigureAwait(false);
-                }
-                catch (Exception exception)
-                {
-                    exceptions ??= new();
-                    exceptions.Add(exception);
-                }
+                await OnTestCompletedAsync(completion).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                exceptions ??= new();
+                exceptions.Add(exception);
             }
 
             for (var i = disposables.Length - 1; i >= 0; i--)
@@ -470,7 +500,7 @@ public abstract class UITest : IAsyncDisposable
             {
                 if (saveArtifacts)
                 {
-                    await WriteFailureReportAsync(endedAt, diagnosticServers).ConfigureAwait(false);
+                    await WriteFailureReportAsync(endedAt, diagnosticServers, completion.Details).ConfigureAwait(false);
                 }
                 else
                 {
@@ -495,7 +525,7 @@ public abstract class UITest : IAsyncDisposable
     }
 
     // Writes the manifest and the timeline of a failed test, once the test has saved its other artifacts.
-    private async Task WriteFailureReportAsync(DateTimeOffset endedAt, AppInstance[] servers)
+    private async Task WriteFailureReportAsync(DateTimeOffset endedAt, AppInstance[] servers, IDictionary<string, string> details)
     {
         var binding = Binding;
         var report = new FailureReport
@@ -512,6 +542,7 @@ public abstract class UITest : IAsyncDisposable
             Error = binding.TestException,
             CleanupError = _cleanupException,
             ArtifactKinds = Artifacts.GetArtifactKinds(),
+            ReportedFailures = GetReportedFailures(),
         };
 
         foreach (var server in servers.Distinct())
@@ -525,13 +556,9 @@ public abstract class UITest : IAsyncDisposable
         }
 
         AddToFailureReport(report);
-        try
+        foreach (var (name, value) in details)
         {
-            AddFailureDetails(report.Details);
-        }
-        catch (Exception exception)
-        {
-            report.Details[nameof(AddFailureDetails)] = $"Failed: {exception}";
+            report.Details[name] = value;
         }
 
         var directory = Artifacts.TestDirectory;

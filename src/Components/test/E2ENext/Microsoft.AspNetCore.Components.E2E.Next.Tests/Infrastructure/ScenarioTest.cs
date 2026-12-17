@@ -131,9 +131,9 @@ public abstract partial class ScenarioTest : BlazorPageTest<BlazorE2E.WebApp.App
     /// Simulates the run's <see cref="TestConfiguration.AutoVisit"/> in each browser context of the test, before any page
     /// loads.
     /// </summary>
-    protected override async Task ConfigureContextAsync(IBrowserContext context)
+    protected override async Task OnContextCreatedAsync(IBrowserContext context)
     {
-        await base.ConfigureContextAsync(context);
+        await base.OnContextCreatedAsync(context);
         if (TestRoot.Configuration.RenderMode is TestRenderMode.Auto)
         {
             await context.PrepareAutoRenderModeVisitAsync(App, TestRoot.Configuration.AutoVisit);
@@ -144,9 +144,12 @@ public abstract partial class ScenarioTest : BlazorPageTest<BlazorE2E.WebApp.App
     /// Adds the run's configuration of the test matrix to the manifest of a failed test, with the command that runs the
     /// test again in it.
     /// </summary>
-    protected override void AddFailureDetails(IDictionary<string, string> details)
+    /// <param name="completion">The test's outcome, and its artifacts if it failed.</param>
+    /// <returns>A task that completes when the features are done with the test.</returns>
+    protected override async Task OnTestCompletedAsync(TestCompletion completion)
     {
-        base.AddFailureDetails(details);
+        await base.OnTestCompletedAsync(completion);
+        var details = completion.Details;
         var configuration = TestRoot.Configuration;
         details["configuration"] = configuration.ToString();
         foreach (var variable in (string[])[

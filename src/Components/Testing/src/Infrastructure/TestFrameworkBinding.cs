@@ -41,8 +41,8 @@ public static class TestFrameworkBinding
     /// <summary>
     /// Gets the failure to report for a test whose result has <paramref name="testFailure"/>: the exception in which the
     /// test framework wrapped what failed the test, with the framework's message about it. The test's result then shows
-    /// the message of a failed check alone, such as of an assertion of Playwright or of the test framework, also when the
-    /// test's cleanup failed it, and ends with what the test's base classes added to the message of a failed test (see
+    /// the message of a failed check alone, such as of a Playwright assertion, also when the checks after the
+    /// test failed it, and ends with what the test's base classes added to the message of a failed test (see
     /// <see cref="UITest"/>).
     /// </summary>
     /// <param name="testFailure">The exception of the test's result.</param>
@@ -157,6 +157,13 @@ public static class TestFrameworkBinding
 internal sealed class ReportedTestFailureException(string message, string? stackTrace, Exception failure) : Exception(message, failure)
 {
     public override string? StackTrace { get; } = stackTrace;
+}
+
+// The failure of a test whose method passed, from what the checks after the test reported (see UITest.ReportFailure).
+// The infrastructure's own stack isn't part of it.
+internal sealed class ChecksFailedException(string message) : Exception(message)
+{
+    public override string? StackTrace => null;
 }
 
 // Where an exception that failed a test came from.

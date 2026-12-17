@@ -38,7 +38,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// </list>
 /// <para>
 /// A test suite adds its own infrastructure to the apps with service overrides, for example in
-/// <see cref="UITest.ConfigureEveryApp(AppStartOptions)"/>. They run after the infrastructure's, so their startup filters
+/// <see cref="UITest.OnAppStarting(AppStartOptions)"/>. They run after the infrastructure's, so their startup filters
 /// add middleware after the middleware that identifies the test, and can read it from <see cref="TestSessionContext"/>.
 /// </para>
 /// </remarks>

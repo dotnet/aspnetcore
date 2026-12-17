@@ -127,7 +127,7 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
 
         var isBound = classModel.IsBound(type);
         var initializeHint = InheritsFrom(type, types.ContextTest)
-            ? "Override ConfigureContextAsync to prepare each browser context, or override InitializeCoreAsync and call base.InitializeCoreAsync() first"
+            ? "Override OnContextCreatedAsync to prepare each browser context, or override InitializeCoreAsync and call base.InitializeCoreAsync() first"
             : "Override InitializeCoreAsync, and call base.InitializeCoreAsync() first";
         foreach (var method in type.GetMembers().OfType<IMethodSymbol>())
         {

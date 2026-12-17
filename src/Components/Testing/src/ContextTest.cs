@@ -75,7 +75,7 @@ public abstract class ContextTest : BrowserTest
     // For the members that exist once the test has started, which a [TestInitialize] method of a base class can't use.
     private protected static InvalidOperationException NotStarted(string member)
         => new($"{member} is available once the test has started. A [TestInitialize] method of a base class runs before that: " +
-            "override ConfigureContextAsync to prepare each browser context, or override InitializeCoreAsync and call " +
+            "override OnContextCreatedAsync to prepare each browser context, or override InitializeCoreAsync and call " +
             "base.InitializeCoreAsync() first.");
 
     private protected virtual async Task<IBrowserContext> CreateContextAsync()

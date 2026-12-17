@@ -34,7 +34,7 @@ public static class AppInstanceExtensions
         ArgumentNullException.ThrowIfNull(app);
 
         using var response = await s_client
-            .PostAsync($"{app.DirectUrl}{SuiteStartupFilter.GarbageCollectionPath}", content: null, cancellationToken);
+            .PostAsync($"{app.DirectUrl}{ServerLogStartupFilter.GarbageCollectionPath}", content: null, cancellationToken);
 
         if (response.StatusCode is not HttpStatusCode.NoContent)
         {

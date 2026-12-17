@@ -14,7 +14,7 @@ internal sealed class FailureReport
     internal const string FileName = "failure.json";
 
     // Increases when a change of the manifest's format could break its readers.
-    internal const int SchemaVersion = 2;
+    internal const int SchemaVersion = 3;
 
     public required string TestClass { get; init; }
 
@@ -43,6 +43,9 @@ internal sealed class FailureReport
 
     public Exception? CleanupError { get; init; }
 
+    // What the checks of the test suite reported (see UITest.ReportFailure), in full.
+    public IReadOnlyList<string> ReportedFailures { get; init; } = [];
+
     // The kinds that the test gave its artifacts (see UITest.AddArtifact), by path.
     public IReadOnlyDictionary<string, string> ArtifactKinds { get; init; } = new Dictionary<string, string>();
 
@@ -51,7 +54,7 @@ internal sealed class FailureReport
     // Where the test ran, such as the browser and its version.
     public SortedDictionary<string, string> Environment { get; } = new(StringComparer.Ordinal);
 
-    // What the test suite adds (see UITest.AddFailureDetails).
+    // What the test suite adds (see TestCompletion.Details).
     public SortedDictionary<string, string> Details { get; } = new(StringComparer.Ordinal);
 
     public List<TimelineEvent> Timeline { get; } = new();
@@ -89,6 +92,13 @@ internal sealed class FailureReport
             writer.WriteNumber("durationSeconds", Math.Round((EndedAt - StartedAt).TotalSeconds, 3));
             WriteException(writer, "error", Error);
             WriteException(writer, "cleanupError", CleanupError);
+            writer.WriteStartArray("reportedFailures");
+            foreach (var failure in ReportedFailures)
+            {
+                writer.WriteStringValue(failure);
+            }
+
+            writer.WriteEndArray();
 
             writer.WriteStartArray("apps");
             foreach (var (name, id, url, dedicated) in Apps)

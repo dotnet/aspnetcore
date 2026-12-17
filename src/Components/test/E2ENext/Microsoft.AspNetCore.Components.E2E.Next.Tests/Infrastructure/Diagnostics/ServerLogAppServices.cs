@@ -12,13 +12,13 @@ using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 
-// The suite's infrastructure in the apps that the tests start: the server log that tests read (see ServerLog), with the
-// unobserved task exceptions; the garbage collection that a test runs in a dedicated app before it checks the log; and
-// test sign-in (see TestSignInExtensions). BlazorPageTest adds it to every app that a test starts as a service override,
-// which the app applies after Components.Testing's own infrastructure.
-internal static class SuiteAppServices
+// The server log's part in the apps that the tests start (see ServerLog): the recorder, with the unobserved task
+// exceptions, and the garbage collection that a test runs in a dedicated app before it checks the log. ServerLogFeature
+// adds it to every app that a test starts as a service override, which the app applies after Components.Testing's own
+// infrastructure.
+internal static class ServerLogAppServices
 {
-    // The test that an app instance is dedicated to (AppStartOptions.Dedicated), which BlazorPageTest passes to it.
+    // The test that an app instance is dedicated to (AppStartOptions.Dedicated), which ServerLogFeature passes to it.
     public const string DedicatedTestSessionVariable = "E2E_DEDICATED_TEST_SESSION";
 
     public static void Add(IServiceCollection services)
@@ -32,22 +32,16 @@ internal static class SuiteAppServices
             services.AddHostedService<UnobservedTaskExceptionLogger>();
 
             // After Components.Testing's startup filter, whose middleware identifies the test of each request.
-            services.AddTransient<IStartupFilter, SuiteStartupFilter>();
-        }
-
-        // Tests can sign browser contexts in as users of apps that use authentication.
-        if (TestSignIn.IsUsedBy(services))
-        {
-            TestSignIn.AddTo(services);
+            services.AddTransient<IStartupFilter, ServerLogStartupFilter>();
         }
     }
 }
 
-// The suite's middleware in the apps:
+// The server log's middleware in the apps:
 //   1. The test of each request, which Components.Testing identified, for the server log (ServerLogRecorder)
 //   2. GET /_test/log: the entries that ServerLogRecorder recorded
 //   3. POST /_test/gc: collects garbage and runs the finalizers (see AppInstanceExtensions.CollectGarbageAsync)
-internal sealed class SuiteStartupFilter : IStartupFilter
+internal sealed class ServerLogStartupFilter : IStartupFilter
 {
     public const string GarbageCollectionPath = "/_test/gc";
 

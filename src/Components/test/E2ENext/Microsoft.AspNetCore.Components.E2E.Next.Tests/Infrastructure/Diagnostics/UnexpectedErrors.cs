@@ -8,30 +8,14 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 
-// Reports the errors that a test didn't expect, from the browser console and the server log, at the end of the test.
-// They fail a test that passed. When the test method has already failed, they're written to the test's output, and
-// summarized in the test's failure message, because they often explain the failure.
+// Formats the errors that a test didn't expect, from the browser console and the server log. The checks after the test
+// report them with UITest.ReportFailure: they fail a test that passed, and are summarized in the failure message of a
+// test that has already failed, because they often explain the failure.
 internal static class UnexpectedErrors
 {
     private const int MaxErrorsInSummary = 5;
     private const int MaxLinesPerError = 2;
     private const int MaxLineLength = 300;
-
-    public static async Task ReportAsync(IReadOnlyList<UnexpectedErrorsReport> reports, bool testMethodPassed, TextWriter output)
-    {
-        if (reports.Count == 0)
-        {
-            return;
-        }
-
-        var message = string.Join(Environment.NewLine + Environment.NewLine, reports.Select(report => report.Text));
-        if (testMethodPassed)
-        {
-            throw new UnexpectedErrorsException(message, afterTest: true);
-        }
-
-        await output.WriteLineAsync(message).ConfigureAwait(false);
-    }
 
     // The errors that a source, such as "The browser", logged, for the failure message of a test that has failed for
     // another reason: the first lines of each error, without their stacks.
@@ -75,14 +59,6 @@ internal sealed class UnexpectedErrorsReport(string text, string summary)
     public string Summary { get; } = summary;
 }
 
-// A failed check for errors that the test didn't expect. It's an assertion of the test framework, so the test's result
-// shows its message alone, also when the checks after the test throw it.
-internal sealed class UnexpectedErrorsException(string message, bool afterTest = false)
-    : AssertFailedException(message)
-{
-    // Whether the checks after the test reported the errors, rather than a check that the test called.
-    public bool AfterTest { get; } = afterTest;
-
-    // The infrastructure's own stack isn't part of the failure of its checks after the test.
-    public override string? StackTrace => AfterTest ? null : base.StackTrace;
-}
+// A failed check for errors that the test didn't expect, from a check that the test called. It's an assertion of the test
+// framework, so the test's result shows its message alone.
+internal sealed class UnexpectedErrorsException(string message) : AssertFailedException(message);

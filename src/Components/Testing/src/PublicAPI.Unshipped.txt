@@ -91,13 +91,13 @@
 Microsoft.AspNetCore.Components.Testing.AppInstance.Id.get -> string!
 Microsoft.AspNetCore.Components.Testing.AppInstance.IsDedicated.get -> bool
 Microsoft.AspNetCore.Components.Testing.AppInstance.RouteContextAsync(Microsoft.Playwright.IBrowserContext! context) -> System.Threading.Tasks.Task!
-Microsoft.AspNetCore.Components.Testing.FailedTestArtifacts
-Microsoft.AspNetCore.Components.Testing.FailedTestArtifacts.AddTimelineEvent(string! source, string! text, System.DateTimeOffset time) -> void
-Microsoft.AspNetCore.Components.Testing.FailedTestArtifacts.WriteFileAsync(string! name, string! content, string? kind = null) -> System.Threading.Tasks.Task!
-Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.IsAssertionFailure(System.Exception! exception) -> bool
+Microsoft.AspNetCore.Components.Testing.TestCompletion
+Microsoft.AspNetCore.Components.Testing.TestCompletion.AddTimelineEvent(string! source, string! text, System.DateTimeOffset time) -> void
+Microsoft.AspNetCore.Components.Testing.TestCompletion.Details.get -> System.Collections.Generic.IDictionary<string!, string!>!
+Microsoft.AspNetCore.Components.Testing.TestCompletion.Failed.get -> bool
+Microsoft.AspNetCore.Components.Testing.TestCompletion.WriteFileAsync(string! name, string! content, string? kind = null) -> System.Threading.Tasks.Task!
 Microsoft.AspNetCore.Components.Testing.TestOptions.Properties.get -> System.Collections.Generic.IDictionary<string!, object?>!
-Microsoft.AspNetCore.Components.Testing.UITest.AddToFailureMessage(string! text) -> void
-Microsoft.AspNetCore.Components.Testing.UITest.Output.get -> System.IO.TextWriter!
+Microsoft.AspNetCore.Components.Testing.UITest.ReportFailure(string! message, string? summary = null) -> void
 Microsoft.AspNetCore.Components.Testing.UITest.TestMethodPassed.get -> bool
 Microsoft.AspNetCore.Components.Testing.UITest.TestSessionId.get -> string!
 abstract Microsoft.AspNetCore.Components.Testing.TestOptionAttribute.Apply(Microsoft.AspNetCore.Components.Testing.TestOptions! options, Microsoft.AspNetCore.Components.Testing.UITestCase! testCase) -> void
@@ -223,13 +223,12 @@ static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.P
 static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.ILocator! locator) -> Microsoft.Playwright.ILocatorAssertions!
 static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.IPage! page, string! message) -> Microsoft.Playwright.IPageAssertions!
 static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.IPage! page) -> Microsoft.Playwright.IPageAssertions!
-virtual Microsoft.AspNetCore.Components.Testing.BrowserTest.ConfigureContextAsync(Microsoft.Playwright.IBrowserContext! context) -> System.Threading.Tasks.Task!
+virtual Microsoft.AspNetCore.Components.Testing.BrowserTest.OnContextCreatedAsync(Microsoft.Playwright.IBrowserContext! context) -> System.Threading.Tasks.Task!
 virtual Microsoft.AspNetCore.Components.Testing.ContextTest.ContextOptions() -> Microsoft.Playwright.BrowserNewContextOptions!
 virtual Microsoft.AspNetCore.Components.Testing.ContextTest<TApp>.ConfigureAppAsync(Microsoft.AspNetCore.Components.Testing.TestOptions! options) -> System.Threading.Tasks.Task!
 virtual Microsoft.AspNetCore.Components.Testing.ContextTest<TApp>.StartAppAsync(Microsoft.AspNetCore.Components.Testing.AppStartOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.AppInstance!>!
-virtual Microsoft.AspNetCore.Components.Testing.UITest.AddFailureDetails(System.Collections.Generic.IDictionary<string!, string!>! details) -> void
 virtual Microsoft.AspNetCore.Components.Testing.UITest.CleanupCoreAsync() -> System.Threading.Tasks.Task!
-virtual Microsoft.AspNetCore.Components.Testing.UITest.ConfigureEveryApp(Microsoft.AspNetCore.Components.Testing.AppStartOptions! options) -> void
 virtual Microsoft.AspNetCore.Components.Testing.UITest.InitializeCoreAsync() -> System.Threading.Tasks.Task!
 virtual Microsoft.AspNetCore.Components.Testing.UITest.OnAppStartedAsync(Microsoft.AspNetCore.Components.Testing.AppInstance! app) -> System.Threading.Tasks.Task!
-virtual Microsoft.AspNetCore.Components.Testing.UITest.SaveArtifactsAsync(Microsoft.AspNetCore.Components.Testing.FailedTestArtifacts! artifacts) -> System.Threading.Tasks.Task!
+virtual Microsoft.AspNetCore.Components.Testing.UITest.OnAppStarting(Microsoft.AspNetCore.Components.Testing.AppStartOptions! options) -> void
+virtual Microsoft.AspNetCore.Components.Testing.UITest.OnTestCompletedAsync(Microsoft.AspNetCore.Components.Testing.TestCompletion! completion) -> System.Threading.Tasks.Task!

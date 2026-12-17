@@ -522,7 +522,6 @@ public class StartupHookGeneratorTests
                 }
                 public class TestInitializeAttribute : System.Attribute { }
                 public class TestCleanupAttribute : System.Attribute { }
-                public abstract class UnitTestAssertException : System.Exception { }
                 public enum UnitTestOutcome { Failed, Inconclusive, Passed, InProgress, Error, Timeout, Aborted, Unknown, NotRunnable, NotFound, Ignored }
                 public enum TestDataSourceUnfoldingStrategy { Auto, Unfold, Fold }
                 public interface ITestMethod { }

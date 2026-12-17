@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Linq;
+using System.Reflection;
 using Microsoft.AspNetCore.Components.Testing;
 
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
@@ -27,7 +29,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 /// [assembly: AllowErrors("Failed to load resource: the server responded with a status of 404")]
 ///
 /// [AllowErrors("InvalidTimeZoneException")] // The scenarios throw these on purpose.
-/// public partial class ErrorBoundaryTest : PageTest { ... }
+/// public partial class ErrorBoundaryTest : ScenarioTest { ... }
 /// </code>
 /// </example>
 [AttributeUsage(AttributeTargets.Assembly | AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true, Inherited = true)]
@@ -48,4 +50,10 @@ public sealed class AllowErrorsAttribute : Attribute
 
     /// <summary>Gets the text to find in the errors, or <see langword="null"/> to expect any error.</summary>
     public string? Text { get; }
+
+    // The attributes of a test: of its assembly, its class, and its method.
+    internal static IEnumerable<AllowErrorsAttribute> GetAll(Type testClass, MethodInfo testMethod)
+        => testClass.Assembly.GetCustomAttributes<AllowErrorsAttribute>()
+            .Concat(testClass.GetCustomAttributes<AllowErrorsAttribute>(inherit: true))
+            .Concat(testMethod.GetCustomAttributes<AllowErrorsAttribute>(inherit: true));
 }
