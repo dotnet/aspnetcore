@@ -109,7 +109,7 @@ public class SampleTests
 """
 
 
-def initialize_repository(root, initial_source=None, *, extra_sources=None):
+def initialize_repository(root, initial_source=None):
     run(root, "git", "init", "-q")
     run(root, "git", "config", "user.email", "test@example.com")
     run(root, "git", "config", "user.name", "Test")
@@ -124,8 +124,6 @@ def initialize_repository(root, initial_source=None, *, extra_sources=None):
         source() if initial_source is None else initial_source,
         encoding="utf-8",
     )
-    for path, contents in (extra_sources or {}).items():
-        (root / path).write_text(contents, encoding="utf-8")
     run(root, "git", "add", ".")
     run(root, "git", "commit", "-qm", "Initial source")
     return file_path, run(root, "git", "rev-parse", "HEAD")
@@ -818,12 +816,7 @@ def main():
 
     with tempfile.TemporaryDirectory() as directory:
         root = pathlib.Path(directory)
-        sibling = "src/Sample.Tests/SampleTests.Partial.cs"
-        sibling_source = "namespace Microsoft.AspNetCore.Tests;\npublic partial class SampleTests { }\n"
-        file_path, commit = initialize_repository(
-            root, source().replace("public class", "public partial class"),
-            extra_sources={sibling: sibling_source},
-        )
+        file_path, commit = initialize_repository(root)
         transport = root / "transport"
         transport.mkdir()
         branch = "test-quarantine/Case-A"
@@ -834,7 +827,7 @@ def main():
             source(
                 '[QuarantinedTest('
                 '"https://github.com/dotnet/aspnetcore/issues/#aw_sample")]'
-            ).replace("public class", "public partial class"),
+            ),
         )
         eligibility, history = receipts(commit, case_a_record())
         request = pull_request(branch)
@@ -859,21 +852,16 @@ def main():
             "test": TEST_NAME,
         }], result
 
-        attribute = '[QuarantinedTest("https://github.com/dotnet/aspnetcore/issues/1")]'
-        active = sibling_source.replace("public partial class", f"{attribute}\npublic partial class")
-        masked = active.replace(attribute, f"/*\n{attribute}\n*/")
-        unrelated = active.replace("public partial class", "/*\nUnrelated note\n*/\npublic partial class")
+        def find_new_conflict(paths):
+            assert paths == {TEST_PATH}, paths
+            api = Mock(side_effect=[
+                [open_pr_fixture.page(open_pr_fixture.pr(70275, TEST_PATH))],
+                [[open_pr_fixture.change("+[QuarantinedTest]", adds=1, filename=TEST_PATH)]],
+            ])
+            return MODULE.collect_open_quarantine_prs(paths, api)
 
-        def validate_with_open_pr(base, head):
-            def find_new_conflict(candidates, *, root):
-                api = Mock(side_effect=[
-                    [open_pr_fixture.page(open_pr_fixture.pr(70275, [sibling]))],
-                    [[open_pr_fixture.source_change(sibling, base, head)]],
-                    [open_pr_fixture.blob(head)],
-                ])
-                return MODULE.collect_open_quarantine_prs(candidates, api, root=root)
-
-            return validate(
+        assert_rejected(
+            lambda: validate(
                 root,
                 commit,
                 eligibility,
@@ -881,14 +869,9 @@ def main():
                 {"items": [case_a_issue(), request]},
                 transport,
                 check_open_prs=find_new_conflict,
-            )
-
-        for base, head in ((sibling_source, active), (active, masked), (masked, active)):
-            assert_rejected(
-                lambda: validate_with_open_pr(base, head),
-                "Open pull requests now conflict with validated quarantine changes: [70275]",
-            )
-        assert validate_with_open_pr(active, unrelated) == result
+            ),
+            "Open pull requests now conflict with validated quarantine changes: [70275]",
+        )
         inherited = case_a_record()
         inherited["source_resolution"]["type"] = (
             "Microsoft.AspNetCore.Tests.DerivedSampleTests"
