@@ -838,6 +838,7 @@ def main():
                 "items": [
                     case_a_issue(),
                     request,
+                    {"type": "add_comment", "item_number": "aw_sample", "body": f"Test: {TEST_NAME}\n\nInvestigation."},
                 ],
             },
             transport,
@@ -973,15 +974,29 @@ def main():
                 ],
             ),
         )
+        test_name = next(iter(eligibility["tests"]))
+        comment = {"type": "add_comment", "item_number": 1, "body": f"Test: {test_name}\n\nInvestigation."}
         result = validate(
             root,
             commit,
             eligibility,
             history,
-            {"items": [pull_request(branch)]},
+            {"items": [pull_request(branch), comment]},
             transport,
         )
         assert result[0]["operation"] == "case-b", result
+        for mismatch in ({"item_number": 2}, {"body": f"Test: {TEST_NAME}.Other\n\nInvestigation."}):
+            assert_rejected(
+                lambda: validate(
+                    root,
+                    commit,
+                    eligibility,
+                    history,
+                    {"items": [pull_request(branch), {**comment, **mismatch}]},
+                    transport,
+                ),
+                "Investigation comment must match a validated quarantine addition and its issue",
+            )
 
     with tempfile.TemporaryDirectory() as directory:
         root = pathlib.Path(directory)
@@ -1021,6 +1036,20 @@ def main():
             transport,
         )
         assert result[0]["operation"] == "unquarantine", result
+        assert_rejected(
+            lambda: validate(
+                root,
+                commit,
+                eligibility,
+                history,
+                {"items": [
+                    pull_request(branch),
+                    {"type": "add_comment", "item_number": 1, "body": f"Test: {TEST_NAME}\n\nInvestigation."},
+                ]},
+                transport,
+            ),
+            "Investigation comment must match a validated quarantine addition and its issue",
+        )
         evidence = json.loads((root / "evidence" / "unquarantine.json").read_text())
         for changed, message in (
             ({**evidence, "targets": []}, "Part 2 eligibility"),

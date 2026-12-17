@@ -2723,7 +2723,7 @@ For re-quarantines, **reuse the original quarantine issue** instead of creating 
 
 **Each re-quarantine must be its own dedicated PR** (see the grouping rules above): it must contain **only** Case B re-quarantine attribute additions for this one issue — never a Case A new quarantine, an unquarantine, or a re-quarantine for a different issue. This is because the `re-quarantine` label applied in step 2 below permanently bars every test touched by the PR from automated unquarantining.
 
-1. **Post an investigation comment** on the **existing** issue using `add_comment` with `item_number` set to the existing numeric issue number (e.g., `item_number: 66035`). Explain that the test was unquarantined but is failing again, include the recent failure details, and note which unquarantine PR removed the attribute. Also include the **failure frequency** sentence and a link to the **most recent failing build** (`https://dev.azure.com/dnceng-public/public/_build/results?buildId={BUILD_ID}`), both computed above — do not omit these even though this is a re-quarantine of an existing issue.
+1. **Post an investigation comment** on the **existing** issue using `add_comment` with `item_number` set to the existing numeric issue number (e.g., `item_number: 66035`). Start the body with `Test: ` followed by the exact fully qualified test name from the eligibility receipt on the first line. Explain that the test was unquarantined but is failing again, include the recent failure details, and note which unquarantine PR removed the attribute. Also include the **failure frequency** sentence and a link to the **most recent failing build** (`https://dev.azure.com/dnceng-public/public/_build/results?buildId={BUILD_ID}`), both computed above — do not omit these even though this is a re-quarantine of an existing issue.
 
 2. **Create a PR** that:
    - Adds the narrowest supported quarantine target described above, using the **existing issue's numeric URL** directly — not a temporary ID. Do not broaden an individual Case B failure to a class- or assembly-level quarantine.
@@ -2756,7 +2756,7 @@ For re-quarantines, **reuse the original quarantine issue** instead of creating 
    `test-failure` issue but omits the KBE payload and label. Never fabricate or
    broaden a matcher to avoid the incomplete outcome.
 
-2. **Post an investigation comment** on the issue using `add_comment` with `item_number` set to the same `temporary_id` (e.g., `item_number: "aw_http2ign"`). **Important:** pass the temporary ID as a plain string — do not wrap it in extra quotes or other formatting. Examine all available failure logs for the test. Be concise but thorough:
+2. **Post an investigation comment** on the issue using `add_comment` with `item_number` set to the same `temporary_id` (e.g., `item_number: "aw_http2ign"`). **Important:** pass the temporary ID as a plain string — do not wrap it in extra quotes or other formatting. Start the body with `Test: ` followed by the exact fully qualified test name from the eligibility receipt on the first line. Examine all available failure logs for the test. Be concise but thorough:
    - If you can identify a root cause, explain it and suggest a fix if one is obvious.
    - If you cannot determine the root cause, say so.
    - You may reference Microsoft official docs or issues in other repos within the `dotnet` GitHub org if relevant, but do not include any other external links.

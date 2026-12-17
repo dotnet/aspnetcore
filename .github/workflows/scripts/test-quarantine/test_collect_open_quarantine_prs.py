@@ -66,6 +66,26 @@ class CollectOpenQuarantinePrsTests(unittest.TestCase):
                       adds=1, deletes=1)
         self.assertEqual(self.collect_change(file, source), {})
 
+    def test_blank_line_deleted_immediately_before_unchanged_attribute(self):
+        source = '[QuarantinedTest("issue")]\nvoid Test() { }\n'
+        file = change(HTTP2_TEST, '@@ -1,2 +1 @@\n-\n [QuarantinedTest("issue")]', deletes=1)
+        self.assertEqual(self.collect_change(file, source), {})
+
+    def test_deleted_multiline_argument_is_a_conflict(self):
+        source = '[QuarantinedTest(\n    "issue"\n)]\n'
+        file = change(HTTP2_TEST, '@@ -3 +2,0 @@\n-    , Linux', deletes=1)
+        self.assertEqual(self.collect_change(file, source), {HTTP2_TEST: [70275]})
+
+    def test_unchanged_constructor_is_not_a_quarantine_attribute(self):
+        source = (
+            'var attribute = new\n'
+            '    global::Microsoft.AspNetCore.InternalTesting.QuarantinedTestAttribute("issue");\n'
+            'Assert.NotNull(attribute);\n'
+        )
+        file = change(HTTP2_TEST, '@@ -3 +3 @@\n-Assert.Null(attribute);\n+Assert.NotNull(attribute);',
+                      adds=1, deletes=1)
+        self.assertEqual(self.collect_change(file, source), {})
+
     def test_patch_that_does_not_match_the_head_blob_is_a_conflict(self):
         file = change(HTTP2_TEST, "@@ -1 +1 @@\n-old\n+new", adds=1, deletes=1)
         self.assertEqual(self.collect_change(file, "different\n"), {HTTP2_TEST: [70275]})
@@ -94,14 +114,16 @@ class CollectOpenQuarantinePrsTests(unittest.TestCase):
              page(pr(71000, [HTTP2_TEST]), pr(71001, [OTHER_TEST]), pr(71002, ["docs/README.md"]))],
             [[change(HTTP2_TEST, "@@ -1 +1 @@\n-old\n+new", adds=1, deletes=1)]],
             [blob("new\n")],
-            [[change(HTTP2_TEST, "@@ -1,0 +1 @@\n+    [QuarantinedTest(\"issue\")]", adds=1)]],
-            [[change(OTHER_TEST, "@@ -1 +1,0 @@\n-    [QuarantinedTestData(\"issue\", 42)]", deletes=1)]],
+            [[change(HTTP2_TEST, "@@ -0,0 +1 @@\n+    [QuarantinedTest(\"issue\")]", adds=1)]],
+            [blob('    [QuarantinedTest("issue")]\n')],
+            [[change(OTHER_TEST, "@@ -1 +0,0 @@\n-    [QuarantinedTestData(\"issue\", 42)]", deletes=1)]],
+            [blob("")],
         ])
         self.assertEqual(
             collect_open_quarantine_prs({HTTP2_TEST, OTHER_TEST}, api),
             {HTTP2_TEST: [71000], OTHER_TEST: [71001]},
         )
-        self.assertEqual(api.call_count, 5)
+        self.assertEqual(api.call_count, 7)
 
     def test_incomplete_patches_and_renamed_candidate_are_conflicts(self):
         api = Mock(side_effect=[

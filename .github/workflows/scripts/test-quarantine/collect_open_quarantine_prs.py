@@ -31,7 +31,11 @@ query($endCursor: String) {
 
 QUARANTINE_ATTRIBUTE = re.compile(r"\bQuarantinedTest(?:Data)?(?:Attribute)?\b")
 CONDITIONAL_DIRECTIVE = re.compile(r"^[+-]\s*#\s*(?:if|elif|else|endif|define|undef)\b")
-HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+CONSTRUCTOR = re.compile(
+    r"(?<!@)\bnew\s+(?:global\s*::\s*)?(?:\w+\s*\.\s*)*"
+    r"(?P<name>QuarantinedTest(?:Data)?(?:Attribute)?)\s*\("
+)
 
 
 def candidate_paths(case_receipt, unquarantine_receipt):
@@ -52,44 +56,75 @@ def gh_api(*args):
     ))
 
 
-def changed_head_lines(patch_lines, source):
-    source_lines = source.split("\n")
-    changed = set()
-    line_number = None
+def reconstruct_base(patch_lines, head):
+    head_lines = head.split("\n")
+    base_lines = []
+    deleted = set()
+    added = set()
+    head_index = 0
+    old_remaining = new_remaining = 0
     for line in patch_lines:
         if hunk := HUNK.match(line):
-            line_number = int(hunk[1]) + (hunk[2] == "0")
+            if old_remaining or new_remaining:
+                return None
+            old_remaining = int(hunk[2] or 1)
+            new_remaining = int(hunk[4] or 1)
+            old_start = int(hunk[1]) - (old_remaining > 0)
+            new_start = int(hunk[3]) - (new_remaining > 0)
+            if not head_index <= new_start <= len(head_lines):
+                return None
+            base_lines.extend(head_lines[head_index:new_start])
+            if len(base_lines) != old_start:
+                return None
+            head_index = new_start
         elif line == r"\ No newline at end of file":
             continue
-        elif line_number is None or not line or line[0] not in " +-":
+        elif not line or line[0] not in " +-":
             return None
         else:
-            if line[0] in "+-":
-                changed.add(line_number)
-            if line[0] in " +":
-                if not 0 < line_number <= len(source_lines) or line[1:] != source_lines[line_number - 1]:
+            if line[0] in " -":
+                if old_remaining <= 0:
                     return None
-                line_number += 1
-    return changed
+                base_lines.append(line[1:])
+                old_remaining -= 1
+                if line[0] == "-":
+                    deleted.add(len(base_lines))
+            if line[0] in " +":
+                if new_remaining <= 0 or head_index >= len(head_lines) or line[1:] != head_lines[head_index]:
+                    return None
+                head_index += 1
+                new_remaining -= 1
+                if line[0] == "+":
+                    added.add(head_index)
+    if old_remaining or new_remaining or not (deleted or added):
+        return None
+    base_lines.extend(head_lines[head_index:])
+    return "\n".join(base_lines), deleted, added
 
 
 def overlaps_quarantine_attribute(source, changed):
+    if not changed or not QUARANTINE_ATTRIBUTE.search(source):
+        return False
     clean = sanitize_csharp(source)
     if len(QUARANTINE_ATTRIBUTE.findall(clean)) != len(QUARANTINE_ATTRIBUTE.findall(source)):
         return True
+    ignored = {match.start("name") for match in CONSTRUCTOR.finditer(clean)}
+    names = {match.start() for match in QUARANTINE_ATTRIBUTE.finditer(clean)} - ignored
+    if not names:
+        return False
     depth = 0
     start = 0
     has_attribute = False
     spans = []
+    offset = 0
     for line_number, line in enumerate(clean.split("\n"), 1):
-        names = {match.start() for match in QUARANTINE_ATTRIBUTE.finditer(line)}
         for column, character in enumerate(line):
             if character == "[":
                 depth += 1
                 if depth == 1:
                     start = line_number
                     has_attribute = False
-            elif column in names:
+            elif offset + column in names:
                 if not depth:
                     return True
                 has_attribute = True
@@ -99,6 +134,7 @@ def overlaps_quarantine_attribute(source, changed):
                 depth -= 1
                 if depth == 0 and has_attribute:
                     spans.append((start, line_number))
+        offset += len(line) + 1
     return depth != 0 or not spans or any(
         start <= line <= end for start, end in spans for line in changed
     )
@@ -115,8 +151,6 @@ def may_change_quarantine(file, api):
     if (
         sum(line.startswith("+") for line in lines) != file["additions"]
         or sum(line.startswith("-") for line in lines) != file["deletions"]
-        or any(line.startswith(("+", "-")) and QUARANTINE_ATTRIBUTE.search(line)
-               for line in lines)
     ):
         return True
 
@@ -130,16 +164,20 @@ def may_change_quarantine(file, api):
         source = base64.b64decode("".join(blob["content"].split()), validate=True).decode("utf-8-sig")
     except (binascii.Error, UnicodeDecodeError):
         return True
-    changed = changed_head_lines(lines, source.replace("\r\n", "\n"))
-    if not changed:
+    head = source.replace("\r\n", "\n")
+    sides = reconstruct_base(lines, head)
+    if sides is None:
         return True
-    if not QUARANTINE_ATTRIBUTE.search(source):
-        return False
+    base, deleted, added = sides
     # A conditional can change which declaration owns an attribute as well as
     # whether the attribute is compiled. Defer rather than evaluate symbols here.
     return (
-        any(CONDITIONAL_DIRECTIVE.match(line) for line in lines)
-        or overlaps_quarantine_attribute(source, changed)
+        overlaps_quarantine_attribute(base, deleted)
+        or overlaps_quarantine_attribute(head, added)
+        or (
+            (QUARANTINE_ATTRIBUTE.search(base) is not None or QUARANTINE_ATTRIBUTE.search(head) is not None)
+            and any(CONDITIONAL_DIRECTIVE.match(line) for line in lines)
+        )
     )
 
 

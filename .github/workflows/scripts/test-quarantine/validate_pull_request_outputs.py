@@ -654,12 +654,15 @@ def validate_outputs(
     unquarantine_targets = history_target_map(unquarantine)
     pull_requests = items(payload, "create_pull_request")
     issue_items = items(payload, "create_quarantine_issue")
+    investigation_comments = items(payload, "add_comment")
     if not pull_requests:
         if issue_items:
             raise ValidationError(
                 "create_quarantine_issue cannot run without a validated "
                 "Case A pull request"
             )
+        if investigation_comments:
+            raise ValidationError("Investigation comments require a validated quarantine pull request")
         return []
     history_targets = history_target_map(history)
 
@@ -711,6 +714,7 @@ def validate_outputs(
     claimed_targets = set()
     claimed_issue_ids = set()
     claimed_paths = set()
+    quarantine_comment_targets = set()
     with tempfile.TemporaryDirectory() as directory:
         worktree = pathlib.Path(directory, "worktree")
         run(
@@ -891,6 +895,10 @@ def validate_outputs(
                         )
                     if case == "case-a":
                         claimed_issue_ids.add(reference[1:])
+                        item_number = reference[1:]
+                    else:
+                        item_number = str(int(reference))
+                    quarantine_comment_targets.add((item_number, f"Test: {test_name}"))
                     summaries.append({
                         "branch": item["branch"],
                         "operation": case,
@@ -968,6 +976,20 @@ def validate_outputs(
             "Every create_quarantine_issue item must be bound to exactly one "
             "validated Case A pull request"
         )
+    for comment in investigation_comments:
+        item_number = comment.get("item_number")
+        body = comment.get("body")
+        if (
+            type(item_number) not in (int, str)
+            or not isinstance(body, str)
+            or comment.get("repo") not in (None, repository)
+            or comment.get("target") not in (None, "issue")
+            or any(comment.get(key) is not None for key in ("comment_id", "commentId", "comment-id", "reply_to_id"))
+            or (str(item_number), body.partition("\n")[0].removesuffix("\r")) not in quarantine_comment_targets
+        ):
+            raise ValidationError(
+                "Investigation comment must match a validated quarantine addition and its issue"
+            )
     if check_open_prs is not None:
         conflicts = check_open_prs(claimed_paths)
         if conflicts:

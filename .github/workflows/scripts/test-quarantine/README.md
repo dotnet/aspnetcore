@@ -109,6 +109,8 @@ issue. These correspond to Case A and Case B in
    The same validator refreshes open PR conflicts for the validated patch
    paths inside the serialized `safe_outputs` job, so a PR opened during
    agent execution can stop the batch before anything is published.
+   Investigation comments must match both the test name on their `Test:`
+   line and the issue reference of a validated quarantine addition.
 
 Agent-provided log excerpts and URLs are for human display only. They are not
 accepted as validation evidence.
