@@ -867,6 +867,65 @@ public class StateHasChangedAnalyzerTest : DiagnosticVerifier
         VerifyCSharpDiagnostic(test);
     }
 
+    private static string WrapInEventHandler(string body) => @"
+    namespace ConsoleApplication1
+    {
+        using Microsoft.AspNetCore.Components;
+        using System.Threading.Tasks;
+        class TestComponent : ComponentBase
+        {
+            public EventCallback OnRefresh => EventCallbackFactory.Create(this, Refresh);
+
+            private async Task Refresh()
+            {
+" + body + @"
+            }
+        }
+    }" + ComponentDeclarations;
+
+    [Theory]
+    [InlineData("while (true) { await Task.Delay(1); StateHasChanged(); }")]
+    [InlineData("while (true) { StateHasChanged(); await Task.Delay(1); }")]
+    [InlineData("for (var i = 0; i < 3; i++) { await Task.Delay(1); StateHasChanged(); }")]
+    [InlineData("foreach (var i in new[] { 1, 2 }) { StateHasChanged(); await Task.Delay(1); }")]
+    public void StateHasChangedInLoopThatAwaitsInEventHandler_DoesNotReportDiagnostic(string body)
+    {
+        var test = WrapInEventHandler(body);
+
+        VerifyCSharpDiagnostic(test);
+    }
+
+    [Fact]
+    public void StateHasChangedInInitializerOfLoopThatAwaitsInEventHandler_ReportsDiagnostic()
+    {
+        var body = "var busy = true; for (StateHasChanged(); busy; ) { await Task.Delay(1); }";
+        var test = WrapInEventHandler(body);
+
+        VerifyCSharpDiagnostic(
+            test,
+            new DiagnosticResult
+            {
+                Id = DiagnosticDescriptors.UnnecessaryStateHasChangedCall.Id,
+                Message = "StateHasChanged is unnecessary in method 'Refresh' and can be removed.",
+                Severity = DiagnosticSeverity.Warning,
+                Locations = new[] { new DiagnosticResultLocation("Test0.cs", 12, body.IndexOf("StateHasChanged();", StringComparison.Ordinal) + 1) }
+            });
+    }
+
+    [Fact]
+    public void StateHasChangedInDeeplyNestedLoopsThatAwait_DoesNotReportDiagnostic()
+    {
+        var body = "await Task.Delay(1); StateHasChanged();";
+        for (var depth = 0; depth < 40; depth++)
+        {
+            body = "while (true) { " + body + " }";
+        }
+
+        var test = WrapInOnInitializedAsync(body);
+
+        VerifyCSharpDiagnostic(test);
+    }
+
     private static string WrapInOnInitializedAsync(string body) => @"
     namespace ConsoleApplication1
     {
@@ -930,6 +989,7 @@ public class StateHasChangedAnalyzerTest : DiagnosticVerifier
     [InlineData("foreach (var i in await Task.FromResult(new[] { 1 })) { StateHasChanged(); }")]
     [InlineData("while (true) { System.Func<Task> f = async () => await Task.Delay(1); StateHasChanged(); break; }")]
     [InlineData("while (true) { async Task Local() => await Task.Delay(1); StateHasChanged(); break; }")]
+    [InlineData("var busy = true; for (StateHasChanged(); busy; ) { await Task.Delay(1); }")]
     public void StateHasChangedOutsideAsynchronousLoopRegion_ReportsDiagnostic(string body)
     {
         var test = WrapInOnInitializedAsync(body);

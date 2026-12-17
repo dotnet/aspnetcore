@@ -253,9 +253,9 @@ public sealed class StateHasChangedAnalyzer : DiagnosticAnalyzer
                 return true;
 
             case WhileStatementSyntax or DoStatementSyntax or ForStatementSyntax or CommonForEachStatementSyntax
-                when ContainsRepeatedSuspension(node):
+                when TryGetRepeatedSuspensionStart(node, out var repeatedStart):
                 // A loop that suspends on each iteration runs its calls between awaits from the second iteration on.
-                span = node.Span;
+                span = TextSpan.FromBounds(repeatedStart, node.Span.End);
                 return true;
 
             default:
@@ -265,7 +265,8 @@ public sealed class StateHasChangedAnalyzer : DiagnosticAnalyzer
     }
 
     // Only parts evaluated on every iteration count; a for initializer or foreach collection runs once.
-    private static bool ContainsRepeatedSuspension(SyntaxNode loop)
+    // The span starts at the first repeated part, so one-time initializer calls stay outside the region.
+    private static bool TryGetRepeatedSuspensionStart(SyntaxNode loop, out int repeatedStart)
     {
         var repeatedParts = loop switch
         {
@@ -276,6 +277,8 @@ public sealed class StateHasChangedAnalyzer : DiagnosticAnalyzer
             _ => [],
         };
 
+        var suspends = false;
+        repeatedStart = int.MaxValue;
         foreach (var part in repeatedParts)
         {
             if (part is null)
@@ -283,13 +286,28 @@ public sealed class StateHasChangedAnalyzer : DiagnosticAnalyzer
                 continue;
             }
 
-            if (part.DescendantNodesAndSelf(static node => !IsNestedFunctionLike(node)).Any(static node => TryGetSuspensionSpan(node, out _)))
+            if (part.SpanStart < repeatedStart)
             {
-                return true;
+                repeatedStart = part.SpanStart;
             }
+
+            // Checks each node once without recursing into nested loops, which are covered by their own descendants.
+            suspends |= part.DescendantNodesAndSelf(static node => !IsNestedFunctionLike(node)).Any(static node => IsSuspensionNode(node));
         }
 
-        return false;
+        return suspends;
+    }
+
+    private static bool IsSuspensionNode(SyntaxNode node)
+    {
+        return node switch
+        {
+            AwaitExpressionSyntax => true,
+            CommonForEachStatementSyntax forEachStatement => IsAwaitKeyword(forEachStatement.AwaitKeyword),
+            UsingStatementSyntax usingStatement => IsAwaitKeyword(usingStatement.AwaitKeyword),
+            LocalDeclarationStatementSyntax declaration => IsAwaitKeyword(declaration.AwaitKeyword),
+            _ => false,
+        };
     }
 
     private static bool IsAwaitKeyword(SyntaxToken token)
