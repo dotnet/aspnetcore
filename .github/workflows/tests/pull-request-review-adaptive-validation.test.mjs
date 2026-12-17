@@ -20,6 +20,11 @@ assert.doesNotMatch(workflowSource, /memory:\s*8g/);
 assert.match(workflowSource, /  roles: \[admin, maintainer, write\]/);
 assert.match(workflowSource, /slash_command:\s+name: review\s+events: \[pull_request_comment\]/);
 assert.match(workflowLock, /GH_AW_ALLOWED_BOTS: "github-actions\[bot\]"/);
+const commentAdmission = `(contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) || github.actor == 'github-actions[bot]')`;
+const preActivationIf = workflowLock.match(/^  pre_activation:\s*\r?\n    name: pre_activation\r?\n    if: (".*")/m)?.[1];
+assert.ok(preActivationIf, 'The compiled pre-activation condition must be defined');
+assert.ok(JSON.parse(preActivationIf).includes(`(github.event_name != 'issue_comment' || ${commentAdmission.slice(1)}`),
+  'Review concurrency must mirror the compiled pre-activation author-association and bot check');
 for (const workflow of [workflowSource, workflowLock]) {
   const concurrency = workflow.match(/^concurrency:\r?\n((?:^ {2,}.*\r?\n)+)/m)?.[1];
   assert.ok(concurrency, 'Workflow-level concurrency must be defined');
@@ -34,10 +39,10 @@ for (const workflow of [workflowSource, workflowLock]) {
   ].join(' || ');
   const expected = [
     "(github.event_name == 'workflow_dispatch' && inputs.pr_number && format('pr-{0}', inputs.pr_number))",
-    `(github.event_name == 'issue_comment' && github.event.issue.pull_request && (${command}) && format('pr-{0}', github.event.issue.number))`,
+    `(github.event_name == 'issue_comment' && github.event.issue.pull_request && ${commentAdmission} && (${command}) && format('pr-{0}', github.event.issue.number))`,
     "format('run-{0}', github.run_id)",
   ].join(' || ');
-  assert.ok(group.includes(expected), `Dispatch and /review must share a PR group; other comments must use a run group:\n${group}`);
+  assert.ok(group.includes(expected), `Dispatch and admitted /review comments must share a PR group; other comments must use a run group:\n${group}`);
 }
 assert.doesNotMatch(workflowSource, /user-rate-limit/);
 assert.match(workflowSource, /network:\r?\n  allowed:\r?\n    - defaults\r?\n    - github\r?\n    - node/);

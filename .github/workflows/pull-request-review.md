@@ -35,10 +35,13 @@ permissions:
 
 concurrency:
   # Only reviews share a PR group; even a skipped comment run can replace a pending run.
+  # Keep comment admission in sync with gh-aw's generated pre_activation condition.
   group: >-
     pull-request-review-${{ github.repository }}-${{
       (github.event_name == 'workflow_dispatch' && inputs.pr_number && format('pr-{0}', inputs.pr_number)) ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+        (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) ||
+          github.actor == 'github-actions[bot]') &&
         (github.event.comment.body == '/review' ||
           startsWith(github.event.comment.body, '/review ') ||
           startsWith(github.event.comment.body, fromJSON('"/review\n"')) ||
