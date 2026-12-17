@@ -214,6 +214,10 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
     });
   }
 
+  public canPauseCircuit(): boolean {
+    return !isPageLoading() && this.rendererHasExistingOrPendingComponents(WebRendererId.Server, 'server', 'auto');
+  }
+
   private circuitMayHaveNoRootComponents() {
     const isCircuitInUse = this.rendererHasExistingOrPendingComponents(WebRendererId.Server, 'server', 'auto');
     if (isCircuitInUse) {
