@@ -4867,10 +4867,10 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
             viewport.addEventListener('scroll', () => viewport.dataset.scrolled = 'true', { once: true });
             """, viewport);
         new Actions(Browser).KeyDown(Keys.Shift).SendKeys(Keys.Tab).KeyUp(Keys.Shift).Perform();
+        WaitForRenderToSettle(viewport, js, "#bottom-pin-item-5", trackScrollHeight: true);
         Browser.Equal(earlierItem, () => Browser.SwitchTo().ActiveElement());
         Browser.Equal("true", () => viewport.GetDomAttribute("data-scrolled"));
         Browser.True(() => GetScrollTop(js, viewport) < bottom - 50);
-        WaitForRenderToSettle(viewport, js, "#bottom-pin-item-5", trackScrollHeight: true);
         var userScrollTop = GetScrollTop(js, viewport);
         refreshCount = GetRefreshCount();
 
