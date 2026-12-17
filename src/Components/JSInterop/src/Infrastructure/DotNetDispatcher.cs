@@ -133,8 +133,17 @@ public static class DotNetDispatcher
         }
         else
         {
-            var syncResultJson = JsonSerializer.Serialize(syncResult, jsRuntime.JsonSerializerOptions);
-            var dispatchResult = new DotNetInvocationResult(syncResultJson);
+            DotNetInvocationResult dispatchResult;
+            try
+            {
+                var syncResultJson = JsonSerializer.Serialize(syncResult, jsRuntime.JsonSerializerOptions);
+                dispatchResult = new DotNetInvocationResult(syncResultJson);
+            }
+            catch (Exception ex)
+            {
+                dispatchResult = new DotNetInvocationResult(ex, "InvocationFailure");
+            }
+
             jsRuntime.EndInvokeDotNet(invocationInfo, dispatchResult);
         }
     }

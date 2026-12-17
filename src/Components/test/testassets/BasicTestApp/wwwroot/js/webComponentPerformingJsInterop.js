@@ -13,6 +13,14 @@ window.customElements.define('custom-web-component-performing-js-interop', class
             </div>
         `;
 
+        if (Blazor.platform) {
+            try {
+                DotNet.invokeMethod('BasicTestApp', 'SomeMethodThatDoesntNeedToExistForThisTest');
+            } catch (ex) {
+                document.getElementById('web-component-sync-interop-error').innerText = ex.toString();
+            }
+        }
+
         (async function () {
             const result = document.getElementById('web-component-interop-result');
             try {

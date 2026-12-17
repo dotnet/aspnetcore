@@ -824,9 +824,10 @@ public class DotNetDispatcherTest
     }
 
     [Theory]
+    [InlineData(nameof(CompletedClass.UnserializableMethod))]
     [InlineData(nameof(CompletedClass.CompletedUnserializableTaskMethod))]
     [InlineData(nameof(CompletedClass.PendingUnserializableTaskMethod))]
-    public async Task BeginInvoke_ReportsTaskResultSerializationFailure(string methodIdentifier)
+    public async Task BeginInvoke_ReportsResultSerializationFailure(string methodIdentifier)
     {
         var jsRuntime = new TestJSRuntime();
         CompletedClass.PendingResultSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1169,6 +1170,9 @@ public class DotNetDispatcherTest
         public static ValueTask<string> CompletedValueTaskMethod() => ValueTask.FromResult("done");
 
         public static TaskCompletionSource PendingResultSignal { get; set; } = new();
+
+        [JSInvokable]
+        public static UnserializableResult UnserializableMethod() => new UnserializableResult();
 
         [JSInvokable]
         public static Task<UnserializableResult> CompletedUnserializableTaskMethod() => Task.FromResult(new UnserializableResult());

@@ -389,6 +389,9 @@ public class EventTest : ServerTestBase<ToggleExecutionModeServerFixture<Program
         Assert.Equal("1,5,255\n2,6,254", result.Text.Replace("\r\n", "\n"));
         if (_serverFixture.ExecutionMode == ExecutionMode.Client)
         {
+            Browser.Contains(
+                "Cannot call .NET or start another shared-memory render while a shared-memory batch is being applied.",
+                () => Browser.Exists(By.Id("web-component-sync-interop-error")).Text);
             Browser.Equal("2", () => Browser.Exists(By.Id("web-component-interop-count-after-render")).Text);
         }
     }
