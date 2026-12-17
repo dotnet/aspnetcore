@@ -5,11 +5,14 @@
     "Test matrix" section.
 
     E2EAllConfigurations=true runs every test in every configuration that its conditions allow. Otherwise a test runs
-    only in the configurations that it depends on (see DependsOnConfigurationAttribute).
+    only in the configurations that it depends on (see DependsOnConfigurationAttribute). Helix runs every configuration
+    unless the run sets E2EAllConfigurations, as the pull requests of aspnetcore-components-e2e do.
     E2EMatrixShardCount distributes the configurations across that many CI shards (e2e-matrix/shard-N.txt).
   -->
   <PropertyGroup>
+    <_E2EHelixAllConfigurations Condition="'$(E2EAllConfigurations)' == ''">true</_E2EHelixAllConfigurations>
     <E2EAllConfigurations Condition="'$(E2EAllConfigurations)' == ''">false</E2EAllConfigurations>
+    <_E2EHelixAllConfigurations Condition="'$(_E2EHelixAllConfigurations)' == ''">$(E2EAllConfigurations)</_E2EHelixAllConfigurations>
     <E2EMatrixShardCount Condition="'$(E2EMatrixShardCount)' == ''">1</E2EMatrixShardCount>
     <_E2EMatrixTasksAssembly>$(ArtifactsBinDir)BlazorE2E.Matrix.Tasks\$(Configuration)\netstandard2.0\BlazorE2E.Matrix.Tasks.dll</_E2EMatrixTasksAssembly>
   </PropertyGroup>
@@ -36,13 +39,13 @@
   </Target>
 
   <!--
-    One Helix work item per configuration of the matrix, with all configurations. Only the runs without IsHelixPRCheck
-    (helix-matrix, RunHelix.ps1) send the tests to Helix: pull requests run them on Linux (see the test project).
+    One Helix work item per configuration of the matrix. The runs without IsHelixPRCheck send the tests to Helix:
+    helix-matrix and RunHelix.ps1 with every configuration, and aspnetcore-components-e2e on Linux (see the test project).
   -->
   <Target Name="_AddE2EMatrixHelixShards"
           BeforeTargets="_CreateHelixWorkItem"
           Condition="$(BuildHelixPayload) and '$(ExcludeFromBuild)' != 'true' and '$(_ImportComponentsTestingTargets)' == 'true'">
-    <GenerateE2EMatrix AssemblyPath="$(TargetPath)" AllConfigurations="true">
+    <GenerateE2EMatrix AssemblyPath="$(TargetPath)" AllConfigurations="$(_E2EHelixAllConfigurations)">
       <Output TaskParameter="Configurations" ItemName="_E2EHelixConfiguration" />
     </GenerateE2EMatrix>
 

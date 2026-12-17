@@ -229,17 +229,17 @@ The apps are then published into `e2e-apps` in the test output directory, and th
 
 CI builds the tests in Release and runs them on one OS per pull request: Blazor is high in the stack, so failures that depend on the OS are rare.
 
-- Pull requests: the `aspnetcore-components-e2e` pipeline runs them on Linux (`.azure/pipelines/components-e2e-tests.yml`), when the pull request changes Components or the code that the tests depend on (the pipeline's path filter). The build splits the matrix into shards, one job each, and `eng/run-matrix-shard.sh` runs the configurations of the job's shard, one test run per configuration. The job's log lists only the failed tests (`--output Minimal`), not the many that a configuration skips. Branch builds of the pipeline run every configuration.
-- Windows: the scheduled `helix-matrix` pipeline runs every configuration on Helix, like the other Playwright tests, on one Windows queue (`Windows.Amd64.VS2026`). Each configuration runs as its own Helix work item, named after the configuration, such as `Microsoft.AspNetCore.Components.E2E.Next.Tests--net12.0--WebAssembly-PerPage-Prerender`, with the configuration's environment variables and test filter (`eng/E2EMatrix.targets`). The Helix runs of `aspnetcore-ci` skip the tests.
+- Pull requests: the `aspnetcore-components-e2e` pipeline runs them on Linux (`.azure/pipelines/components-e2e-tests.yml`), when the pull request changes Components or the code that the tests depend on (the pipeline's path filter). One job builds the tests and sends each configuration as its own Helix work item to a Linux queue whose image has the libraries that the browsers need, and the monitor job publishes the results (`jobs/components-e2e-next-helix-job.yml`). Branch builds of the pipeline run every configuration. With the pipeline's `testMachines` parameter set to `agents`, build agents run the tests instead: the build splits the matrix into shards, one job each, and `eng/run-matrix-shard.sh` runs the configurations of the job's shard, one test run per configuration, with a log that lists only the failed tests (`--output Minimal`).
+- Windows: the scheduled `helix-matrix` pipeline runs every configuration on Helix, like the other Playwright tests, on one Windows queue (`Windows.Amd64.VS2026`). The Helix runs of `aspnetcore-ci` skip the tests.
 
-A new configuration only needs its `[assembly: E2EConfiguration]`.
+A Helix work item is named after its configuration, such as `Microsoft.AspNetCore.Components.E2E.Next.Tests--net12.0--WebAssembly-PerPage-Prerender`, and runs with the configuration's environment variables and test filter (`eng/E2EMatrix.targets`). A new configuration only needs its `[assembly: E2EConfiguration]`.
 
 In CI, the traces of failed tests have screenshots, the test's actions, and the browser console, but not DOM snapshots and the network (`PLAYWRIGHT_TRACE_SNAPSHOTS=off`). With snapshots, the trace records the body of every response, which adds about 10–25% to each WebAssembly test. To get a full trace, run the test locally.
 
 The artifacts of the failed tests of a configuration are in:
 
-- Helix: the files of the configuration's work item, under `test-artifacts/<Class>.<Method>/`. Helix doesn't upload empty files, such as an app's empty standard error, which `failure.json` still lists.
-- Linux: the `Components_E2ENext_Shard<N>_Test_Logs` artifact of the shard's job, under `<configuration>/test-artifacts/<Class>.<Method>/`. The configuration's TRX (`<configuration>/<configuration>.trx`) also links them, and copies them into its `_<machine>_<time>/In` directory, from which the test run in Azure DevOps attaches them to the test's result.
+- Helix: the files of the configuration's work item, under `test-artifacts/<Class>.<Method>/`, which the Build Insights check links for each failed test. Helix doesn't upload empty files, such as an app's empty standard error, which `failure.json` still lists.
+- Build agents: the `Components_E2ENext_Shard<N>_Test_Logs` artifact of the shard's job, under `<configuration>/test-artifacts/<Class>.<Method>/`. The configuration's TRX (`<configuration>/<configuration>.trx`) also links them, and copies them into its `_<machine>_<time>/In` directory, from which the test run in Azure DevOps attaches them to the test's result.
 
 `details` in `failure.json` has the configuration and the `run-matrix.ps1` command that runs the test again in it.
 
