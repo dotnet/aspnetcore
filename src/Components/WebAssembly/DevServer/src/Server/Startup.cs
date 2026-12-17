@@ -32,10 +32,6 @@ internal sealed class Startup
 
         logger.LogWarning("Microsoft.AspNetCore.Components.WebAssembly.DevServer is deprecated and will be removed in a future release. Use Microsoft.AspNetCore.Components.Gateway instead.");
 
-#pragma warning disable ASPDEPR011 // The dev-server still uses the legacy middleware-based debugging endpoint for its internal testing and compatibility scenarios.
-        app.UseWebAssemblyDebugging();
-#pragma warning restore ASPDEPR011
-
         var webHostEnvironment = app.ApplicationServices.GetRequiredService<IWebHostEnvironment>();
         var applyCopHeaders = configuration.GetValue<bool>("ApplyCopHeaders");
 

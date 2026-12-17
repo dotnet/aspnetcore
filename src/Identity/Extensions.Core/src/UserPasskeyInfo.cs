@@ -10,6 +10,9 @@ namespace Microsoft.AspNetCore.Identity;
 /// </summary>
 public sealed class UserPasskeyInfo
 {
+    private readonly byte[] _attestationObject;
+    private readonly byte[] _clientDataJson;
+
     /// <summary>
     /// Initializes a new instance of <see cref="UserPasskeyInfo"/>.
     /// </summary>
@@ -43,8 +46,8 @@ public sealed class UserPasskeyInfo
         IsUserVerified = isUserVerified;
         IsBackupEligible = isBackupEligible;
         IsBackedUp = isBackedUp;
-        AttestationObject = attestationObject;
-        ClientDataJson = clientDataJson;
+        _attestationObject = attestationObject;
+        _clientDataJson = clientDataJson;
     }
 
     /// <summary>
@@ -100,16 +103,22 @@ public sealed class UserPasskeyInfo
     /// </summary>
     /// <remarks>
     /// See <see href="https://www.w3.org/TR/webauthn-3/#attestation-object"/>.
+    /// The Entity Framework Core store omits this property by default when listing passkeys
+    /// with <see cref="IUserPasskeyStore{TUser}.GetPasskeysAsync(TUser, System.Threading.CancellationToken)"/>.
     /// </remarks>
-    public byte[] AttestationObject { get; }
+    /// <exception cref="InvalidOperationException">The store did not populate this property.</exception>
+    public byte[] AttestationObject => _attestationObject ?? throw new InvalidOperationException();
 
     /// <summary>
     /// Gets the collected client data JSON associated with this passkey.
     /// </summary>
     /// <remarks>
     /// See <see href="https://www.w3.org/TR/webauthn-3/#dictdef-collectedclientdata"/>.
+    /// The Entity Framework Core store omits this property by default when listing passkeys
+    /// with <see cref="IUserPasskeyStore{TUser}.GetPasskeysAsync(TUser, System.Threading.CancellationToken)"/>.
     /// </remarks>
-    public byte[] ClientDataJson { get; }
+    /// <exception cref="InvalidOperationException">The store did not populate this property.</exception>
+    public byte[] ClientDataJson => _clientDataJson ?? throw new InvalidOperationException();
 
     /// <summary>
     /// Gets or sets the AAGUID of the authenticator that created this passkey.
