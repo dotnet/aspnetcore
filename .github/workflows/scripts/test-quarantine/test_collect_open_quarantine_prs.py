@@ -1,8 +1,10 @@
 import base64
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import Mock
 
-from collect_open_quarantine_prs import candidate_paths, collect_open_quarantine_prs
+from collect_open_quarantine_prs import candidate_scopes, collect_open_quarantine_prs
 
 
 HTTP2_TEST = "src/Servers/Kestrel/test/InMemory.FunctionalTests/Http2/Http2KeepAliveTests.cs"
@@ -48,7 +50,7 @@ def blob(source):
 class CollectOpenQuarantinePrsTests(unittest.TestCase):
     def collect_change(self, file, source):
         api = Mock(side_effect=[[page(pr(70275, [HTTP2_TEST]))], [[file]], [blob(source)]])
-        return collect_open_quarantine_prs({HTTP2_TEST}, api)
+        return collect_open_quarantine_prs({HTTP2_TEST: set()}, api)
 
     def test_multiline_argument_change_outside_attribute_name_context(self):
         source = '[QuarantinedTestData(\n    "issue",\n    Linux,\n    42)]\n'
@@ -104,9 +106,50 @@ class CollectOpenQuarantinePrsTests(unittest.TestCase):
         }}
         unquarantine_receipt = {"targets": [{"path": "src/Example/test/ThirdTests.cs"}]}
         self.assertEqual(
-            candidate_paths(case_receipt, unquarantine_receipt),
+            set(candidate_scopes(Path.cwd(), case_receipt, unquarantine_receipt)),
             {HTTP2_TEST, OTHER_TEST, "src/Example/test/ThirdTests.cs"},
         )
+
+    def test_project_scope_conflicts_map_back_to_the_candidate_file(self):
+        project = "src/Example/test"
+        sibling = f"{project}/OtherTests.Partial.cs"
+        assembly = f"{project}/AssemblyInfo.cs"
+        outside = "src/Other/test/OtherTests.cs"
+        cases = {"tests": {"candidate": {
+            "status": "eligible", "originating_case": "case-a",
+            "source_resolution": {
+                "path": OTHER_TEST, "type": "Example.OtherTests",
+                "project_root": project, "assembly_project_root": project,
+            },
+        }}}
+        class_attribute = '[QuarantinedTest("issue")]'
+        assembly_attribute = '[assembly: QuarantinedTest("issue")]'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / project).mkdir(parents=True)
+            (root / project / "Tests.csproj").write_text('<Project Sdk="Microsoft.NET.Sdk" />')
+            scopes = candidate_scopes(root, cases, {"targets": []})
+            for path, addition, line, source, expected in (
+                (sibling, class_attribute, 2,
+                 f"namespace Example;\n{class_attribute}\npublic partial class OtherTests {{ }}\n", True),
+                (sibling, class_attribute, 2,
+                 f"namespace Different;\n{class_attribute}\npublic partial class OtherTests {{ }}\n", False),
+                (sibling, class_attribute, 4,
+                 f"namespace Example;\npublic partial class OtherTests\n{{\n{class_attribute}\nvoid Unrelated() {{ }}\n}}\n", False),
+                (sibling, f"// {class_attribute}", 2,
+                 f"namespace Example;\n// {class_attribute}\npublic partial class OtherTests {{ }}\n", False),
+                (assembly, assembly_attribute, 1, f"{assembly_attribute}\n", True),
+                (outside, class_attribute, 2, "", False),
+            ):
+                with self.subTest(path=path, source=source):
+                    file = change(path, f"@@ -{line - 1},0 +{line} @@\n+{addition}", adds=1)
+                    api = Mock(side_effect=[[page(pr(42, [path]))], [[file]], [blob(source)]])
+                    self.assertEqual(
+                        collect_open_quarantine_prs(scopes, api, root=root),
+                        {OTHER_TEST: [42]} if expected else {},
+                    )
+                    if path == outside:
+                        self.assertEqual(api.call_count, 1)
 
     def test_ordinary_edit_does_not_block_but_quarantine_edits_do(self):
         api = Mock(side_effect=[
@@ -120,7 +163,7 @@ class CollectOpenQuarantinePrsTests(unittest.TestCase):
             [blob("")],
         ])
         self.assertEqual(
-            collect_open_quarantine_prs({HTTP2_TEST, OTHER_TEST}, api),
+            collect_open_quarantine_prs({HTTP2_TEST: set(), OTHER_TEST: set()}, api),
             {HTTP2_TEST: [71000], OTHER_TEST: [71001]},
         )
         self.assertEqual(api.call_count, 7)
@@ -137,21 +180,21 @@ class CollectOpenQuarantinePrsTests(unittest.TestCase):
             [[change(OTHER_TEST, None, adds=1)]],
         ])
         self.assertEqual(
-            collect_open_quarantine_prs({HTTP2_TEST, OTHER_TEST}, api),
+            collect_open_quarantine_prs({HTTP2_TEST: set(), OTHER_TEST: set()}, api),
             {HTTP2_TEST: [12], OTHER_TEST: [13, 14]},
         )
 
     def test_incomplete_listings_fail_closed(self):
         with self.assertRaisesRegex(ValueError, "Incomplete open pull request listing"):
-            collect_open_quarantine_prs({HTTP2_TEST}, Mock(return_value=[page(more=True)]))
+            collect_open_quarantine_prs({HTTP2_TEST: set()}, Mock(return_value=[page(more=True)]))
         api = Mock(side_effect=[[page(pr(12, [HTTP2_TEST], more=True))],
                                 [[change(HTTP2_TEST, "+one", adds=1)]]])
         with self.assertRaisesRegex(ValueError, "Incomplete or changed file listing for PR #12"):
-            collect_open_quarantine_prs({HTTP2_TEST}, api)
+            collect_open_quarantine_prs({HTTP2_TEST: set()}, api)
 
     def test_no_candidates_need_no_api_requests(self):
         api = Mock()
-        self.assertEqual(collect_open_quarantine_prs(set(), api), {})
+        self.assertEqual(collect_open_quarantine_prs({}, api), {})
         api.assert_not_called()
 
 

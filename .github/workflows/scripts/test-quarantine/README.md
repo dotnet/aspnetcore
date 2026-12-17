@@ -80,8 +80,10 @@ issue. These correspond to Case A and Case B in
    all open PRs, without relying on titles or authors. It passes only
    conflicting candidate paths and PR numbers to the agent. Quarantine
    attribute edits (including multiline arguments and conditional directives),
-   renames, removals, and missing or truncated patches defer candidates in the
-   same file; an incomplete API listing fails collection.
+   renames, removals, and missing or truncated patches can defer candidates.
+   Class and assembly changes in other files in the consuming project map back
+   to affected candidate paths; unrelated member quarantines do not.
+   An incomplete API listing fails collection.
    The agent must also choose new-quarantine and re-quarantine candidates only
    from the corresponding deterministic eligible-test lists.
 6. `create_quarantine_issue` verifies the receipt's Part 1 SHA-256,
@@ -106,8 +108,8 @@ issue. These correspond to Case A and Case B in
    Freshness includes linked targets and literal shared-source scopes from both
    the receipt snapshot and current main, not just consuming project directories.
    Project-file changes that introduce another consumer also invalidate evidence.
-   The same validator refreshes open PR conflicts for the validated patch
-   paths inside the serialized `safe_outputs` job, so a PR opened during
+   The same validator refreshes open PR conflicts for the validated targets
+   and their scopes inside the serialized `safe_outputs` job, so a PR opened during
    agent execution can stop the batch before anything is published.
    Investigation comments must match both the test name on their `Test:`
    line and the issue reference of a validated quarantine addition.

@@ -8,6 +8,9 @@ import pathlib
 import re
 import subprocess
 import tempfile
+from unittest.mock import Mock
+
+import test_collect_open_quarantine_prs as open_pr_fixture
 
 
 SCRIPT = pathlib.Path(__file__).with_name("validate_pull_request_outputs.py")
@@ -106,7 +109,7 @@ public class SampleTests
 """
 
 
-def initialize_repository(root, initial_source=None):
+def initialize_repository(root, initial_source=None, *, extra_sources=None):
     run(root, "git", "init", "-q")
     run(root, "git", "config", "user.email", "test@example.com")
     run(root, "git", "config", "user.name", "Test")
@@ -121,6 +124,8 @@ def initialize_repository(root, initial_source=None):
         source() if initial_source is None else initial_source,
         encoding="utf-8",
     )
+    for path, contents in (extra_sources or {}).items():
+        (root / path).write_text(contents, encoding="utf-8")
     run(root, "git", "add", ".")
     run(root, "git", "commit", "-qm", "Initial source")
     return file_path, run(root, "git", "rev-parse", "HEAD")
@@ -813,7 +818,12 @@ def main():
 
     with tempfile.TemporaryDirectory() as directory:
         root = pathlib.Path(directory)
-        file_path, commit = initialize_repository(root)
+        sibling = "src/Sample.Tests/SampleTests.Partial.cs"
+        sibling_source = "namespace Microsoft.AspNetCore.Tests;\npublic partial class SampleTests { }\n"
+        file_path, commit = initialize_repository(
+            root, source().replace("public class", "public partial class"),
+            extra_sources={sibling: sibling_source},
+        )
         transport = root / "transport"
         transport.mkdir()
         branch = "test-quarantine/Case-A"
@@ -824,7 +834,7 @@ def main():
             source(
                 '[QuarantinedTest('
                 '"https://github.com/dotnet/aspnetcore/issues/#aw_sample")]'
-            ),
+            ).replace("public class", "public partial class"),
         )
         eligibility, history = receipts(commit, case_a_record())
         request = pull_request(branch)
@@ -849,9 +859,15 @@ def main():
             "test": TEST_NAME,
         }], result
 
-        def find_new_conflict(paths):
-            assert paths == {TEST_PATH}, paths
-            return {TEST_PATH: [70275]}
+        def find_new_conflict(candidates, *, root):
+            attribute = '[QuarantinedTest("https://github.com/dotnet/aspnetcore/issues/1")]'
+            file = open_pr_fixture.change(sibling, f"@@ -1,0 +2 @@\n+{attribute}", adds=1)
+            api = Mock(side_effect=[
+                [open_pr_fixture.page(open_pr_fixture.pr(70275, [sibling]))],
+                [[file]],
+                [open_pr_fixture.blob(sibling_source.replace("public partial class", f"{attribute}\npublic partial class"))],
+            ])
+            return MODULE.collect_open_quarantine_prs(candidates, api, root=root)
 
         assert_rejected(
             lambda: validate(

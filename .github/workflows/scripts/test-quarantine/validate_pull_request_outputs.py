@@ -11,7 +11,7 @@ import re
 import subprocess
 import tempfile
 
-from collect_open_quarantine_prs import collect_open_quarantine_prs
+from collect_open_quarantine_prs import add_candidate_scope, collect_open_quarantine_prs
 
 
 SCRIPT_DIRECTORY = pathlib.Path(__file__).parent
@@ -713,7 +713,7 @@ def validate_outputs(
     summaries = []
     claimed_targets = set()
     claimed_issue_ids = set()
-    claimed_paths = set()
+    claimed_scopes = {}
     quarantine_comment_targets = set()
     with tempfile.TemporaryDirectory() as directory:
         worktree = pathlib.Path(directory, "worktree")
@@ -852,8 +852,6 @@ def validate_outputs(
                         f"Patch changes files outside its quarantine targets: "
                         f"{sorted(paths - target_paths)}"
                     )
-                claimed_paths.update(paths)
-
                 if added:
                     if len(added) != 1:
                         raise ValidationError(
@@ -865,6 +863,10 @@ def validate_outputs(
                         issue_items,
                     )
                     added_target = next(iter(added.values()))
+                    add_candidate_scope(
+                        claimed_scopes, repo_root, added_target,
+                        source=eligibility["tests"][test_name]["source_resolution"],
+                    )
                     reference = added_target["reference"]
                     expected_changes = [
                         (
@@ -941,6 +943,8 @@ def validate_outputs(
                             "match its derived targets"
                         )
                     validate_removals(removed, history_targets, unquarantine_targets)
+                    for target in removed.values():
+                        add_candidate_scope(claimed_scopes, repo_root, target)
                     summaries.append({
                         "branch": item["branch"],
                         "operation": "unquarantine",
@@ -991,7 +995,7 @@ def validate_outputs(
                 "Investigation comment must match a validated quarantine addition and its issue"
             )
     if check_open_prs is not None:
-        conflicts = check_open_prs(claimed_paths)
+        conflicts = check_open_prs(claimed_scopes, root=repo_root)
         if conflicts:
             numbers = sorted({number for prs in conflicts.values() for number in prs})
             raise ValidationError(

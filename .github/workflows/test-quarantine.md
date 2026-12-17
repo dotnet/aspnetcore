@@ -2212,13 +2212,14 @@ network or HTTP error.
 Before creating any PRs or issues, check each candidate's resolved source path
 against the pre-activation open-PR conflict manifest below. It maps candidate
 paths to open dotnet/aspnetcore PR numbers that change quarantine attributes
-in those files or whose changes could not be ruled out (for example, because a
-patch was truncated). The collection covers all open PRs regardless of title
+in those files or at a relevant class or assembly scope in the consuming
+project, or whose changes could not be ruled out (for example, because a patch
+was truncated). The collection covers all open PRs regardless of title
 or author and passes only paths from the eligibility receipts and numeric PR
 IDs. Skip candidates whose file is listed, including before creating a
 quarantine issue or posting a re-quarantine comment. This is intentionally a
 file-level check: the manifest does not prove which test in that file a PR changes.
-The serialized safe-output job checks the validated patch paths again before
+The serialized safe-output job checks the same scopes for the validated targets before
 publishing any outputs, in case another PR opened while the agent was running.
 
 Open quarantine PR conflicts (JSON; `{}` means none):
