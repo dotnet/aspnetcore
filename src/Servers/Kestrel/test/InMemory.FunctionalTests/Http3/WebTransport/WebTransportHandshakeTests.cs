@@ -96,7 +96,7 @@ public class WebTransportHandshakeTests : Http3TestBase
 
         await Http3Api.InitializeConnectionAsync(async context =>
         {
-            #pragma warning disable CA2252 // WebTransport is a preview feature
+#pragma warning disable CA2252 // WebTransport is a preview feature
             var webTransportFeature = context.Features.GetRequiredFeature<IHttpWebTransportFeature>();
             _ = await webTransportFeature.AcceptAsync(CancellationToken.None).DefaultTimeout();
 #pragma warning restore CA2252
@@ -144,7 +144,7 @@ public class WebTransportHandshakeTests : Http3TestBase
 
         await Http3Api.InitializeConnectionAsync(async context =>
         {
-            #pragma warning disable CA2252 // WebTransport is a preview feature
+#pragma warning disable CA2252 // WebTransport is a preview feature
             var webTransportFeature = context.Features.GetRequiredFeature<IHttpWebTransportFeature>();
             _ = await webTransportFeature.AcceptAsync(CancellationToken.None).DefaultTimeout();
 #pragma warning restore CA2252
