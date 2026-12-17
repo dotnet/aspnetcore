@@ -71,6 +71,9 @@ internal partial class CircuitRegistry
 
     internal MemoryCache DisconnectedCircuits { get; }
 
+    // Client-initiated pauses that have not finished persisting the circuit state.
+    internal ConcurrentDictionary<CircuitId, PendingPause> PendingPauses { get; } = new();
+
     /// <summary>
     /// Registers an active <see cref="CircuitHost"/> with the register.
     /// </summary>
@@ -307,9 +310,9 @@ internal partial class CircuitRegistry
         return Task.CompletedTask;
     }
 
-    private async Task PauseAndDisposeCircuitHost(CircuitHost circuitHost, bool saveStateToClient)
+    private async Task PauseAndDisposeCircuitHost(CircuitHost circuitHost, bool saveStateToClient, CancellationToken clientStateTransferCancellation = default)
     {
-        await _circuitPersistenceManager.PauseCircuitAsync(circuitHost, saveStateToClient);
+        await _circuitPersistenceManager.PauseCircuitAsync(circuitHost, saveStateToClient, clientStateTransferCancellation: clientStateTransferCancellation);
         circuitHost.UnhandledException -= CircuitHost_UnhandledException;
         circuitHost.Client.SetDisconnected();
         await circuitHost.DisposeAsync();
@@ -361,7 +364,43 @@ internal partial class CircuitRegistry
         var removeResult = ConnectedCircuits.TryRemove(circuitId, out _);
         Debug.Assert(removeResult, "This operation operates inside of a lock. We expect the previously inspected value to be still here.");
 
-        return PauseAndDisposeCircuitHost(circuitHost, saveStateToClient: true);
+        var pendingPause = new PendingPause();
+        PendingPauses[circuitId] = pendingPause;
+        return TrackPendingPause(circuitId, pendingPause, circuitHost);
+    }
+
+    private async Task TrackPendingPause(CircuitId circuitId, PendingPause pendingPause, CircuitHost circuitHost)
+    {
+        try
+        {
+            await PauseAndDisposeCircuitHost(circuitHost, saveStateToClient: true, pendingPause.ClientStateTransferCancellation.Token);
+        }
+        finally
+        {
+            PendingPauses.TryRemove(KeyValuePair.Create(circuitId, pendingPause));
+            pendingPause.Completion.TrySetResult();
+        }
+    }
+
+    // A client resuming without state has lost the state the server pushes while pausing. Stop waiting for
+    // that client and let the pause fall back to server-side persistence, so the state can be restored.
+    internal async Task WaitForPendingPauseAsync(CircuitId circuitId, CancellationToken cancellationToken)
+    {
+        if (!PendingPauses.TryGetValue(circuitId, out var pendingPause))
+        {
+            return;
+        }
+
+        Log.WaitingForPendingPause(_logger, circuitId);
+        pendingPause.ClientStateTransferCancellation.Cancel();
+        await pendingPause.Completion.Task.WaitAsync(cancellationToken);
+    }
+
+    internal sealed class PendingPause
+    {
+        public CancellationTokenSource ClientStateTransferCancellation { get; } = new();
+
+        public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     private void DisposeTokenSource(DisconnectedCircuitEntry entry)
@@ -493,5 +532,8 @@ internal partial class CircuitRegistry
 
         [LoggerMessage(118, LogLevel.Debug, "Failed to pause circuit with id {CircuitId} from connection {ConnectionId}.", EventName = "CircuitPauseFailed")]
         public static partial void CircuitPauseFailed(ILogger logger, CircuitId circuitId, string connectionId);
+
+        [LoggerMessage(119, LogLevel.Debug, "Waiting for the pending pause of circuit with id {CircuitId} to persist its state.", EventName = "WaitingForPendingPause")]
+        public static partial void WaitingForPendingPause(ILogger logger, CircuitId circuitId);
     }
 }

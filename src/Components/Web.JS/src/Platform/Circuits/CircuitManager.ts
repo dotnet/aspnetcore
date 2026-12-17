@@ -52,6 +52,10 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _pausingState = new CircuitState<boolean>('pausing', false, false);
 
+  // Set when the connection closed before the server confirmed a pause request,
+  // so it is unknown whether the server received the request.
+  private _pauseUnconfirmed = false;
+
   private _resumingState = new CircuitState<boolean>('resuming', false, false);
 
   private _disconnectingState = new CircuitState<void>('disconnecting');
@@ -307,10 +311,18 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     }
 
     if (!await this._connection!.invoke<boolean>('ConnectCircuit', this._circuitId)) {
+      // The original circuit is gone, so an unconfirmed pause can only be recovered by resuming.
+      this._pauseUnconfirmed = false;
       if (isRendererAttached(WebRendererId.Server)) {
         this._interopMethodsForReconnection = detachWebRendererInterop(WebRendererId.Server);
       }
       return false;
+    }
+
+    if (this._pauseUnconfirmed) {
+      // The server never paused the circuit.
+      this._pauseUnconfirmed = false;
+      this._pausingState.transitionTo(false);
     }
 
     this._options.reconnectionHandler!.onConnectionUp();
@@ -411,8 +423,9 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this._logger.log(LogLevel.Error, `Failed to pause the circuit: ${error}`);
       this._pausingState.fail(error);
       if (connection.state === HubConnectionState.Disconnected) {
-        // The server may have received the pause request even though its response was lost.
-        // Allow resume to retrieve the state the server persisted after the disconnect.
+        // The server may or may not have received the pause request. Allow resume to
+        // reconnect to the original circuit or retrieve the state persisted by the server.
+        this._pauseUnconfirmed = true;
         this._pausingState.transitionTo(true);
       }
     }
@@ -443,6 +456,14 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       // If the circuit is not paused, we cannot resume it.
       this._logger.log(LogLevel.Trace, 'Circuit is not paused.');
       return false;
+    }
+
+    if (this._pauseUnconfirmed) {
+      // If the server never received the pause request, it still retains the original circuit.
+      this._logger.log(LogLevel.Trace, 'Pause was not confirmed. Attempting to reconnect to the original circuit...');
+      if (await this.reconnect()) {
+        return true;
+      }
     }
 
     if (this._connection!.state !== HubConnectionState.Connected) {

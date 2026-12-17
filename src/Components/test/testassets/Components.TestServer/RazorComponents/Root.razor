@@ -45,13 +45,91 @@
             };
         }
 
+        // Simulates the browser freezing the page as soon as it sends the PauseCircuit request. While frozen, the
+        // page neither receives nor sends messages. timeOut() simulates the client-side server timeout that fires
+        // once the page resumes: the client drops the connection, but the server is not notified unless
+        // closeConnection is true.
+        function configureSimulatedFreeze(circuitOptions, losePauseRequest) {
+            const decode = data => typeof data === 'string' ? data : new TextDecoder().decode(data);
+
+            class FreezableWebSocket extends WebSocket {
+                #frozen = false;
+                #onclose;
+                droppedPersistedState = false;
+
+                constructor(url, protocols) {
+                    protocols === undefined ? super(url) : super(url, protocols);
+                    window.simulatedFreezeSocket = this;
+                }
+
+                get onmessage() {
+                    return super.onmessage;
+                }
+
+                set onmessage(handler) {
+                    super.onmessage = event => {
+                        if (!this.#frozen) {
+                            handler(event);
+                        } else if (decode(event.data).includes('JS.SavePersistedState')) {
+                            // Lets the test observe that the server accepted the pause and is waiting for the frozen page.
+                            this.droppedPersistedState = true;
+                        }
+                    };
+                }
+
+                get onclose() {
+                    return super.onclose;
+                }
+
+                set onclose(handler) {
+                    this.#onclose = handler;
+                    super.onclose = event => {
+                        if (!this.#frozen) {
+                            handler(event);
+                        }
+                    };
+                }
+
+                send(data) {
+                    if (this.#frozen) {
+                        return;
+                    }
+
+                    const text = decode(data);
+                    if (text.includes('PauseCircuit')) {
+                        this.#frozen = true;
+                        if (losePauseRequest) {
+                            return;
+                        }
+                    }
+
+                    super.send(data);
+                }
+
+                close(code, reason) {
+                    if (!this.#frozen) {
+                        super.close(code, reason);
+                    }
+                }
+
+                timeOut(closeConnection) {
+                    this.#onclose(new CloseEvent('close', { code: 1006 }));
+                    if (closeConnection) {
+                        super.close();
+                    }
+                }
+            }
+
+            circuitOptions.configureSignalR = builder => builder.withUrl('_blazor', { WebSocket: FreezableWebSocket });
+        }
+
         function callBlazorStart() {
             const params = new URLSearchParams(location.search);
             const circuitOptions = {
                 logLevel: 0
             };
-            if (params.has('abort-pause-response')) {
-                circuitOptions.configureSignalR = builder => builder.withUrl('_blazor?abort-pause-response');
+            if (params.has('simulate-freeze')) {
+                configureSimulatedFreeze(circuitOptions, params.get('simulate-freeze') === 'lose-pause-request');
             }
             if (params.get('auto-pause') === 'true') {
                 window.autoPauseEvents = [];
