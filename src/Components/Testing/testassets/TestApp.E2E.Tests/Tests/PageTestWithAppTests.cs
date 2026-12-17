@@ -26,8 +26,10 @@ public partial class PageTestWithAppTests : PageTest<App>
     [TestMethod]
     public async Task Page_NavigatesWithinTheApp()
     {
-        await Page.GotoAndWaitForBlazorReadyAsync("/server-counter");
-        await Page.GetByRole(AriaRole.Button, new() { Name = "Click me" }).ClickAsync();
+        await Page.GotoAsync("/server-counter");
+        var button = Page.GetByRole(AriaRole.Button, new() { Name = "Click me" });
+        await button.WaitForInteractiveAsync();
+        await button.ClickAsync();
 
         await Expect(Page.Locator("p[role='status']")).ToHaveTextAsync("Current count: 1");
     }
@@ -57,37 +59,16 @@ public partial class PageTestWithAppTests : PageTest<App>
     }
 
     [TestMethod]
-    public async Task ServerLog_ContainsWhatTheAppLoggedForTheTest()
-    {
-        await Page.GotoAsync("/logging/Information?message=from-page-test");
-
-        var entry = await ServerLog.WaitForEntryAsync("Logged on request: from-page-test");
-        Assert.IsTrue(entry.IsFromTest);
-    }
-
-    [TestMethod]
     public async Task NewAppContextAsync_CreatesAnotherContextForTheApp()
     {
         var otherContext = await NewAppContextAsync();
         var otherPage = await otherContext.NewPageAsync();
 
-        await otherPage.GotoAndWaitForBlazorReadyAsync("/server-counter");
-        await otherPage.GetByRole(AriaRole.Button, new() { Name = "Click me" }).ClickAsync();
+        await otherPage.GotoAsync("/server-counter");
+        var button = otherPage.GetByRole(AriaRole.Button, new() { Name = "Click me" });
+        await button.WaitForInteractiveAsync();
+        await button.ClickAsync();
 
         await Expect(otherPage.Locator("p[role='status']")).ToHaveTextAsync("Current count: 1");
-    }
-
-    // Enhanced navigation keeps the layout's elements, unless the 'ssr.disableDomPreservation' start option turns it off.
-    [TestMethod]
-    [BlazorStartOption("ssr.disableDomPreservation", true)]
-    public async Task BlazorStartOption_AppliesToThePages()
-    {
-        await Page.GotoAndWaitForBlazorReadyAsync("/");
-        await Page.EvaluateAsync("() => document.querySelector('nav').__originalNav = true");
-
-        await Page.GetByRole(AriaRole.Link, new() { Name = "Static Info" }).ClickAsync();
-        await Expect(Page.Locator("h1")).ToHaveTextAsync("Static Info");
-
-        Assert.IsFalse(await Page.EvaluateAsync<bool>("() => document.querySelector('nav').__originalNav === true"));
     }
 }

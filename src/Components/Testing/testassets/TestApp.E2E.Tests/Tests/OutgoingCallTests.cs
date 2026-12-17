@@ -9,7 +9,7 @@ using TestApp.Components;
 namespace TestApp.E2E.Tests.Tests;
 
 // Tests of an app that calls another app that the test started, as a front end calls its backend API: the backend knows
-// the test of the calls, so the test can hold the backend's code and fails on its errors.
+// the test of the calls, so the test can hold the backend's code. The backend reports the test session of the calls.
 public partial class OutgoingCallTests : PageTest<App>
 {
     private AppInstance _backend = null!;
@@ -24,11 +24,9 @@ public partial class OutgoingCallTests : PageTest<App>
     [TestMethod]
     public async Task CallsFromARequest_CarryTheTest()
     {
-        await Page.GotoAsync("/call-backend?message=from-request");
+        await Page.GotoAsync("/call-backend");
 
-        var entry = await GetServerLog(_backend, ServerLogScope.App).WaitForEntryAsync("Logged on request: from-request");
-
-        Assert.IsTrue(entry.IsFromTest);
+        await Expect(Page.Locator("body")).ToHaveTextAsync(TestSessionId);
     }
 
     // The app calls the backend by a service discovery name, which a handler of the client resolves to the backend's
@@ -36,22 +34,20 @@ public partial class OutgoingCallTests : PageTest<App>
     [TestMethod]
     public async Task CallsToAServiceDiscoveryName_CarryTheTest()
     {
-        await Page.GotoAsync("/call-backend-by-name?message=by-name");
+        await Page.GotoAsync("/call-backend-by-name");
 
-        var entry = await GetServerLog(_backend, ServerLogScope.App).WaitForEntryAsync("Logged on request: by-name");
-
-        Assert.IsTrue(entry.IsFromTest);
+        await Expect(Page.Locator("body")).ToHaveTextAsync(TestSessionId);
     }
 
     [TestMethod]
     public async Task CallsFromACircuit_CarryTheTest()
     {
-        await Page.GotoAndWaitForBlazorReadyAsync("/backend-call");
+        await Page.GotoAsync("/backend-call");
+        var button = Page.GetByRole(AriaRole.Button, new() { Name = "Call the backend" });
+        await button.WaitForInteractiveAsync();
 
-        await Page.GetByRole(AriaRole.Button, new() { Name = "Call the backend" }).ClickAsync();
-        await Expect(Page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Logged");
+        await button.ClickAsync();
 
-        var entry = await GetServerLog(_backend, ServerLogScope.App).WaitForEntryAsync("Logged on request: from-circuit");
-        Assert.IsTrue(entry.IsFromTest);
+        await Expect(Page.GetByRole(AriaRole.Status)).ToHaveTextAsync(TestSessionId);
     }
 }

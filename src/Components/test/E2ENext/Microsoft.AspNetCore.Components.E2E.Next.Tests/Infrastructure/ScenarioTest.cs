@@ -21,7 +21,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 /// with the library's <see cref="TestOptionAttribute"/> attributes, or compute it in
 /// <see cref="ContextTest{TApp}.ConfigureAppAsync(TestOptions)"/>.
 /// </remarks>
-public abstract partial class ScenarioTest : PageTest<BlazorE2E.WebApp.AppRenderMode>
+public abstract partial class ScenarioTest : BlazorPageTest<BlazorE2E.WebApp.AppRenderMode>
 {
     // The run's configuration of the Blazor Web App. Tests can't set these keys themselves.
     private const string RunConfigurationPrefix = "E2EApp:";
@@ -131,10 +131,14 @@ public abstract partial class ScenarioTest : PageTest<BlazorE2E.WebApp.AppRender
     /// Simulates the run's <see cref="TestConfiguration.AutoVisit"/> in each browser context of the test, before any page
     /// loads.
     /// </summary>
-    protected override Task ConfigureContextAsync(IBrowserContext context)
-        => TestRoot.Configuration.RenderMode is TestRenderMode.Auto
-            ? context.PrepareAutoRenderModeVisitAsync(App, TestRoot.Configuration.AutoVisit)
-            : Task.CompletedTask;
+    protected override async Task ConfigureContextAsync(IBrowserContext context)
+    {
+        await base.ConfigureContextAsync(context);
+        if (TestRoot.Configuration.RenderMode is TestRenderMode.Auto)
+        {
+            await context.PrepareAutoRenderModeVisitAsync(App, TestRoot.Configuration.AutoVisit);
+        }
+    }
 
     /// <summary>
     /// Adds the run's configuration of the test matrix to the manifest of a failed test, with the command that runs the
@@ -142,6 +146,7 @@ public abstract partial class ScenarioTest : PageTest<BlazorE2E.WebApp.AppRender
     /// </summary>
     protected override void AddFailureDetails(IDictionary<string, string> details)
     {
+        base.AddFailureDetails(details);
         var configuration = TestRoot.Configuration;
         details["configuration"] = configuration.ToString();
         foreach (var variable in (string[])[

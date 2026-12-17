@@ -17,7 +17,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // path prefix. The tests don't depend on the run's configuration, so they run once, with static rendering.
 [RequiresStaticRendering]
 [AllowErrors("the server responded with a status of 404")]
-public partial class NotFoundTest : PageTest<App>
+public partial class NotFoundTest : BlazorPageTest<App>
 {
     private const string ReExecution = "NotFound:ReExecution";
     private const string CustomPage = "NotFound:CustomPage";

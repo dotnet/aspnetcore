@@ -19,7 +19,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// <para>
 /// The app's calls through <c>IHttpClientFactory</c> clients to other apps on this machine, such as a backend API that
 /// the test also started, carry the test too. So the test can hold the backend's code with
-/// <see cref="UITest.GetServerLock(AppInstance, string)"/>, and fails if the backend logs an error for it.
+/// <see cref="UITest.GetServerLock(AppInstance, string)"/>.
 /// </para>
 /// </remarks>
 /// <example>
@@ -36,6 +36,14 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// </example>
 public sealed class TestSessionContext
 {
+    // The cookie by which browser contexts identify their test, and the header by which an app's requests to other apps
+    // identify it (see TestSessionForwardingFilter).
+    internal const string SessionCookie = "e2e-test-session";
+    internal const string SessionHeader = "X-Test-Session";
+
+    // The test that a dedicated app instance belongs to (AppStartOptions.Dedicated).
+    internal const string DedicatedTestSessionVariable = "E2E_DEDICATED_TEST_SESSION";
+
     // The test of the request that the middleware handles, which flows to the circuits that the request carries.
     private static readonly AsyncLocal<string?> s_currentSession = new();
 
@@ -51,6 +59,18 @@ public sealed class TestSessionContext
     /// Gets the identifier of the test, or <see langword="null"/> if no test sent the work.
     /// </summary>
     public string? Id { get; }
+
+    /// <summary>
+    /// Gets the identifier of the test that the app instance is dedicated to (see <see cref="AppStartOptions.Dedicated"/>),
+    /// or <see langword="null"/> if tests share the instance.
+    /// </summary>
+    /// <remarks>
+    /// Everything that a dedicated instance does is for its test, including work outside of the test's requests, such
+    /// as background work and finalizers, so the app can attribute that work to the test.
+    /// </remarks>
+    public static string? DedicatedTestSession { get; } = Environment.GetEnvironmentVariable(DedicatedTestSessionVariable) is { Length: > 0 } session
+        ? session
+        : null;
 
     internal static string? CurrentSession
     {

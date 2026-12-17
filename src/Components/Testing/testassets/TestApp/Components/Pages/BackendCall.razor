@@ -13,9 +13,9 @@
 @code {
     private string status = "Not called";
 
-    // Makes the backend log a message, from the circuit.
+    // Shows the test session that the backend sees, from the circuit.
     private async Task CallBackendAsync()
     {
-        status = await HttpClients.CreateClient("backend").GetStringAsync("logging/Information?message=from-circuit");
+        status = await HttpClients.CreateClient("backend").GetStringAsync("_test/session");
     }
 }

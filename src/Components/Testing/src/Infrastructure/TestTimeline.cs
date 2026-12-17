@@ -6,37 +6,19 @@ using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
-using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
 // Something that happened during a test, for the timeline of a failed test. The source says who recorded it.
 internal readonly record struct TimelineEvent(DateTimeOffset Time, string Source, string Text);
 
-// The timeline of a failed test (timeline.txt): what the test infrastructure, the browser contexts' Playwright calls
-// and consoles, and the apps' logs for the test recorded, in order of time.
+// The timeline of a failed test (timeline.txt): what the test infrastructure, the browser contexts' Playwright calls,
+// and the test's base classes (see UITest.AddTimelineEvent) recorded, in order of time.
 internal static class TestTimeline
 {
     internal const string FileName = "timeline.txt";
 
     private const int MaxTextLength = 300;
-
-    // The categories whose information only repeats what the request lines of the server log say: which endpoint and
-    // which static file served a request.
-    private static readonly string[] s_requestDetailCategories =
-    [
-        "Microsoft.AspNetCore.Routing.EndpointMiddleware",
-        "Microsoft.AspNetCore.StaticAssets.",
-        "Microsoft.AspNetCore.StaticFiles.",
-    ];
-
-    // Whether the timeline lists an entry of the server log. It leaves out the details of requests below warnings, which
-    // the server log keeps.
-    internal static bool Lists(ServerLogEntry entry)
-        => entry.Level >= LogLevel.Warning ||
-            !s_requestDetailCategories.Any(category => category.EndsWith('.')
-                ? entry.Category.StartsWith(category, StringComparison.Ordinal)
-                : entry.Category == category);
 
     // Formats a time as UTC with milliseconds, like 2026-01-02T03:04:05.678Z, which sorts as text.
     internal static string FormatTime(DateTimeOffset time)
@@ -55,8 +37,7 @@ internal static class TestTimeline
         var builder = new StringBuilder();
         builder.AppendLine(CultureInfo.InvariantCulture, $"Timeline of {testName}, in seconds since the test started at {FormatTime(start)}.");
         builder.AppendLine("Sources: test = the test infrastructure, context-N = the Playwright calls in the test's Nth browser context (from its trace),");
-        builder.AppendLine("console-N = that context's console, server:<app> = what the app logged for the test, without the details of its requests");
-        builder.AppendLine("(see the app's server log). See failure.json for the artifacts.");
+        builder.AppendLine("and the sources that the test's base classes add. See failure.json for the artifacts.");
         builder.AppendLine();
         foreach (var timelineEvent in ordered)
         {

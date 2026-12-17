@@ -12,7 +12,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // the run's configuration, so it runs once.
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
-public partial class PerformanceTest : PageTest<BlazorE2E.BenchmarkHost.Program>
+public partial class PerformanceTest : BlazorPageTest<BlazorE2E.BenchmarkHost.Program>
 {
     [TestMethod]
     public async Task HasTitle()

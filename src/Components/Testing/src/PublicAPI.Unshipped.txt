@@ -88,11 +88,25 @@
 *REMOVED*virtual Microsoft.AspNetCore.Components.Testing.Playwright.ContextTest.GetContextOptions() -> Microsoft.Playwright.BrowserNewContextOptions!
 *REMOVED*virtual Microsoft.AspNetCore.Components.Testing.Playwright.UITest.CleanupCoreAsync() -> System.Threading.Tasks.Task!
 *REMOVED*virtual Microsoft.AspNetCore.Components.Testing.Playwright.UITest.InitializeCoreAsync() -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.AppInstance.Id.get -> string!
+Microsoft.AspNetCore.Components.Testing.AppInstance.IsDedicated.get -> bool
+Microsoft.AspNetCore.Components.Testing.AppInstance.IsDedicated.init -> void
+Microsoft.AspNetCore.Components.Testing.AppInstance.RouteContextAsync(Microsoft.Playwright.IBrowserContext! context) -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.BrowserTest.GetArtifactDirectory(Microsoft.Playwright.IBrowserContext! context) -> string!
+Microsoft.AspNetCore.Components.Testing.ContextTest.Options.get -> Microsoft.AspNetCore.Components.Testing.TestOptions!
+Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding.IsAssertionFailure(System.Exception! exception) -> bool
+Microsoft.AspNetCore.Components.Testing.TestOptions.Properties.get -> System.Collections.Generic.IDictionary<string!, object?>!
+Microsoft.AspNetCore.Components.Testing.UITest.AddArtifact(string! path, string? kind = null) -> void
+Microsoft.AspNetCore.Components.Testing.UITest.AddTimelineEvent(string! source, string! text, System.DateTimeOffset? time = null) -> void
+Microsoft.AspNetCore.Components.Testing.UITest.AddToFailureMessage(string! text) -> void
+Microsoft.AspNetCore.Components.Testing.UITest.ArtifactDirectory.get -> string!
+Microsoft.AspNetCore.Components.Testing.UITest.KeepsArtifacts.get -> bool
+Microsoft.AspNetCore.Components.Testing.UITest.Output.get -> System.IO.TextWriter!
+Microsoft.AspNetCore.Components.Testing.UITest.RegisterForDisposal<T>(T disposable) -> T
+Microsoft.AspNetCore.Components.Testing.UITest.TestException.get -> System.Exception?
+Microsoft.AspNetCore.Components.Testing.UITest.TestMethodPassed.get -> bool
+Microsoft.AspNetCore.Components.Testing.UITest.TestSessionId.get -> string!
 abstract Microsoft.AspNetCore.Components.Testing.TestOptionAttribute.Apply(Microsoft.AspNetCore.Components.Testing.TestOptions! options, Microsoft.AspNetCore.Components.Testing.UITestCase! testCase) -> void
-Microsoft.AspNetCore.Components.Testing.AllowErrorsAttribute
-Microsoft.AspNetCore.Components.Testing.AllowErrorsAttribute.AllowErrorsAttribute() -> void
-Microsoft.AspNetCore.Components.Testing.AllowErrorsAttribute.AllowErrorsAttribute(string! text) -> void
-Microsoft.AspNetCore.Components.Testing.AllowErrorsAttribute.Text.get -> string?
 Microsoft.AspNetCore.Components.Testing.AppConfigurationAttribute
 Microsoft.AspNetCore.Components.Testing.AppConfigurationAttribute.AppConfigurationAttribute(string! key, string! value) -> void
 Microsoft.AspNetCore.Components.Testing.AppConfigurationAttribute.AppConfigurationAttribute(string! key) -> void
@@ -105,7 +119,6 @@ Microsoft.AspNetCore.Components.Testing.AppEnvironmentAttribute
 Microsoft.AspNetCore.Components.Testing.AppEnvironmentAttribute.AppEnvironmentAttribute(string! environmentName) -> void
 Microsoft.AspNetCore.Components.Testing.AppEnvironmentAttribute.EnvironmentName.get -> string!
 Microsoft.AspNetCore.Components.Testing.AppInstance
-Microsoft.AspNetCore.Components.Testing.AppInstance.CollectGarbageAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Microsoft.AspNetCore.Components.Testing.AppInstance.DirectUrl.get -> string!
 Microsoft.AspNetCore.Components.Testing.AppInstance.Name.get -> string!
 Microsoft.AspNetCore.Components.Testing.AppInstance.PublicUrl.get -> string?
@@ -121,76 +134,15 @@ Microsoft.AspNetCore.Components.Testing.AppStartOptions.Dedicated.set -> void
 Microsoft.AspNetCore.Components.Testing.AppStartOptions.EnvironmentName.get -> string?
 Microsoft.AspNetCore.Components.Testing.AppStartOptions.EnvironmentName.set -> void
 Microsoft.AspNetCore.Components.Testing.AppStartOptions.EnvironmentVariables.get -> System.Collections.Generic.IDictionary<string!, string!>!
-Microsoft.AspNetCore.Components.Testing.AppStartOptions.ServerLogLevels.get -> System.Collections.Generic.IDictionary<string!, Microsoft.Extensions.Logging.LogLevel>!
 Microsoft.AspNetCore.Components.Testing.AppStartOptions.StartupTimeout.get -> System.TimeSpan
 Microsoft.AspNetCore.Components.Testing.AppStartOptions.StartupTimeout.set -> void
-Microsoft.AspNetCore.Components.Testing.AutoRenderModeExtensions
-Microsoft.AspNetCore.Components.Testing.AutoRenderModeVisit
-Microsoft.AspNetCore.Components.Testing.AutoRenderModeVisit.FirstVisit = 0 -> Microsoft.AspNetCore.Components.Testing.AutoRenderModeVisit
-Microsoft.AspNetCore.Components.Testing.AutoRenderModeVisit.ReturningVisit = 1 -> Microsoft.AspNetCore.Components.Testing.AutoRenderModeVisit
-Microsoft.AspNetCore.Components.Testing.AutoRenderModeVisit.ReturningVisitAfterAppUpdate = 2 -> Microsoft.AspNetCore.Components.Testing.AutoRenderModeVisit
-Microsoft.AspNetCore.Components.Testing.BlazorCircuitExtensions
-Microsoft.AspNetCore.Components.Testing.BlazorNavigation
-Microsoft.AspNetCore.Components.Testing.BlazorNavigation.Kind.get -> Microsoft.AspNetCore.Components.Testing.BlazorNavigationKind
-Microsoft.AspNetCore.Components.Testing.BlazorNavigation.Url.get -> string!
-Microsoft.AspNetCore.Components.Testing.BlazorNavigationKind
-Microsoft.AspNetCore.Components.Testing.BlazorNavigationKind.Enhanced = 0 -> Microsoft.AspNetCore.Components.Testing.BlazorNavigationKind
-Microsoft.AspNetCore.Components.Testing.BlazorNavigationKind.FullPageLoad = 1 -> Microsoft.AspNetCore.Components.Testing.BlazorNavigationKind
-Microsoft.AspNetCore.Components.Testing.BlazorNavigationKind.SameDocument = 2 -> Microsoft.AspNetCore.Components.Testing.BlazorNavigationKind
-Microsoft.AspNetCore.Components.Testing.BlazorReadinessExtensions
-Microsoft.AspNetCore.Components.Testing.BlazorStartExtensions
-Microsoft.AspNetCore.Components.Testing.BlazorStartOptionAttribute
-Microsoft.AspNetCore.Components.Testing.BlazorStartOptionAttribute.BlazorStartOptionAttribute(string! path, bool value) -> void
-Microsoft.AspNetCore.Components.Testing.BlazorStartOptionAttribute.BlazorStartOptionAttribute(string! path, int value) -> void
-Microsoft.AspNetCore.Components.Testing.BlazorStartOptionAttribute.BlazorStartOptionAttribute(string! path, string! value) -> void
-Microsoft.AspNetCore.Components.Testing.BlazorStartOptionAttribute.BlazorStartOptionAttribute(string! path) -> void
-Microsoft.AspNetCore.Components.Testing.BlazorStartOptionAttribute.Path.get -> string!
-Microsoft.AspNetCore.Components.Testing.BlazorStartOptions
-Microsoft.AspNetCore.Components.Testing.BlazorStartOptions.BlazorStartOptions() -> void
-Microsoft.AspNetCore.Components.Testing.BlazorStartOptions.StartManually.get -> bool?
-Microsoft.AspNetCore.Components.Testing.BlazorStartOptions.StartManually.set -> void
-Microsoft.AspNetCore.Components.Testing.BlazorStartOptions.Values.get -> System.Collections.Generic.IDictionary<string!, System.Text.Json.Nodes.JsonNode?>!
-Microsoft.AspNetCore.Components.Testing.BrowserConsole
-Microsoft.AspNetCore.Components.Testing.BrowserConsole.AllowErrors(string! text) -> void
-Microsoft.AspNetCore.Components.Testing.BrowserConsole.AllowErrors(System.Func<Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage!, bool>! predicate) -> void
-Microsoft.AspNetCore.Components.Testing.BrowserConsole.AllowErrors(System.Text.RegularExpressions.Regex! text) -> void
-Microsoft.AspNetCore.Components.Testing.BrowserConsole.AssertNoUnexpectedErrorsAsync() -> System.Threading.Tasks.Task!
-Microsoft.AspNetCore.Components.Testing.BrowserConsole.ClearAsync() -> System.Threading.Tasks.Task!
-Microsoft.AspNetCore.Components.Testing.BrowserConsole.GetMessagesAsync() -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage!>!>!
-Microsoft.AspNetCore.Components.Testing.BrowserConsole.RunAndWaitForErrorAsync(System.Func<System.Threading.Tasks.Task!>! action, string! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage!>!
-Microsoft.AspNetCore.Components.Testing.BrowserConsole.RunAndWaitForErrorAsync(System.Func<System.Threading.Tasks.Task!>! action, System.Text.RegularExpressions.Regex! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage!>!
-Microsoft.AspNetCore.Components.Testing.BrowserConsole.RunAndWaitForMessageAsync(System.Func<System.Threading.Tasks.Task!>! action, string! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage!>!
-Microsoft.AspNetCore.Components.Testing.BrowserConsole.RunAndWaitForMessageAsync(System.Func<System.Threading.Tasks.Task!>! action, System.Func<Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage!, bool>! predicate, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage!>!
-Microsoft.AspNetCore.Components.Testing.BrowserConsole.RunAndWaitForMessageAsync(System.Func<System.Threading.Tasks.Task!>! action, System.Text.RegularExpressions.Regex! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage!>!
-Microsoft.AspNetCore.Components.Testing.BrowserConsole.WaitForErrorAsync(string! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage!>!
-Microsoft.AspNetCore.Components.Testing.BrowserConsole.WaitForErrorAsync(System.Text.RegularExpressions.Regex! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage!>!
-Microsoft.AspNetCore.Components.Testing.BrowserConsole.WaitForMessageAsync(string! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage!>!
-Microsoft.AspNetCore.Components.Testing.BrowserConsole.WaitForMessageAsync(System.Func<Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage!, bool>! predicate, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage!>!
-Microsoft.AspNetCore.Components.Testing.BrowserConsole.WaitForMessageAsync(System.Text.RegularExpressions.Regex! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage!>!
-Microsoft.AspNetCore.Components.Testing.BrowserConsoleExtensions
-Microsoft.AspNetCore.Components.Testing.BrowserConsoleLevel
-Microsoft.AspNetCore.Components.Testing.BrowserConsoleLevel.Error = 3 -> Microsoft.AspNetCore.Components.Testing.BrowserConsoleLevel
-Microsoft.AspNetCore.Components.Testing.BrowserConsoleLevel.Info = 1 -> Microsoft.AspNetCore.Components.Testing.BrowserConsoleLevel
-Microsoft.AspNetCore.Components.Testing.BrowserConsoleLevel.Verbose = 0 -> Microsoft.AspNetCore.Components.Testing.BrowserConsoleLevel
-Microsoft.AspNetCore.Components.Testing.BrowserConsoleLevel.Warning = 2 -> Microsoft.AspNetCore.Components.Testing.BrowserConsoleLevel
-Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage
-Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage.IsUncaughtException.get -> bool
-Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage.Level.get -> Microsoft.AspNetCore.Components.Testing.BrowserConsoleLevel
-Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage.Location.get -> string?
-Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage.Page.get -> Microsoft.Playwright.IPage?
-Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage.Text.get -> string!
-Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage.Type.get -> string!
 Microsoft.AspNetCore.Components.Testing.BrowserTest
 Microsoft.AspNetCore.Components.Testing.BrowserTest.Browser.get -> Microsoft.Playwright.IBrowser!
 Microsoft.AspNetCore.Components.Testing.BrowserTest.BrowserName.get -> string!
 Microsoft.AspNetCore.Components.Testing.BrowserTest.BrowserTest() -> void
 Microsoft.AspNetCore.Components.Testing.BrowserTest.NewAppContextAsync(Microsoft.AspNetCore.Components.Testing.AppInstance! app, Microsoft.Playwright.BrowserNewContextOptions? options = null) -> System.Threading.Tasks.Task<Microsoft.Playwright.IBrowserContext!>!
 Microsoft.AspNetCore.Components.Testing.BrowserTest.NewContextAsync(Microsoft.Playwright.BrowserNewContextOptions? options = null) -> System.Threading.Tasks.Task<Microsoft.Playwright.IBrowserContext!>!
-Microsoft.AspNetCore.Components.Testing.CircuitDisconnection
-Microsoft.AspNetCore.Components.Testing.CircuitDisconnection.DisposeAsync() -> System.Threading.Tasks.ValueTask
-Microsoft.AspNetCore.Components.Testing.CircuitDisconnection.ReconnectAsync(System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
 Microsoft.AspNetCore.Components.Testing.ContextTest
-Microsoft.AspNetCore.Components.Testing.ContextTest.BrowserConsole.get -> Microsoft.AspNetCore.Components.Testing.BrowserConsole!
 Microsoft.AspNetCore.Components.Testing.ContextTest.Context.get -> Microsoft.Playwright.IBrowserContext!
 Microsoft.AspNetCore.Components.Testing.ContextTest.ContextTest() -> void
 Microsoft.AspNetCore.Components.Testing.ContextTest<TApp>
@@ -198,11 +150,8 @@ Microsoft.AspNetCore.Components.Testing.ContextTest<TApp>.App.get -> Microsoft.A
 Microsoft.AspNetCore.Components.Testing.ContextTest<TApp>.ContextTest() -> void
 Microsoft.AspNetCore.Components.Testing.ContextTest<TApp>.GetServerLock(string! name) -> Microsoft.AspNetCore.Components.Testing.ServerLock!
 Microsoft.AspNetCore.Components.Testing.ContextTest<TApp>.NewAppContextAsync(Microsoft.Playwright.BrowserNewContextOptions? options = null) -> System.Threading.Tasks.Task<Microsoft.Playwright.IBrowserContext!>!
-Microsoft.AspNetCore.Components.Testing.ContextTest<TApp>.Options.get -> Microsoft.AspNetCore.Components.Testing.TestOptions!
-Microsoft.AspNetCore.Components.Testing.ContextTest<TApp>.ServerLog.get -> Microsoft.AspNetCore.Components.Testing.ServerLog!
 Microsoft.AspNetCore.Components.Testing.DedicatedAppAttribute
 Microsoft.AspNetCore.Components.Testing.DedicatedAppAttribute.DedicatedAppAttribute() -> void
-Microsoft.AspNetCore.Components.Testing.FormFieldExtensions
 Microsoft.AspNetCore.Components.Testing.Infrastructure.IServiceOverrideResolver
 Microsoft.AspNetCore.Components.Testing.Infrastructure.IServiceOverrideResolver.TryResolve(string! assemblyQualifiedTypeName, string! methodName) -> System.Action<Microsoft.Extensions.DependencyInjection.IServiceCollection!>?
 Microsoft.AspNetCore.Components.Testing.Infrastructure.ITestFrameworkBinding
@@ -228,57 +177,14 @@ Microsoft.AspNetCore.Components.Testing.PageTest.PageTest() -> void
 Microsoft.AspNetCore.Components.Testing.PageTest<TApp>
 Microsoft.AspNetCore.Components.Testing.PageTest<TApp>.Page.get -> Microsoft.Playwright.IPage!
 Microsoft.AspNetCore.Components.Testing.PageTest<TApp>.PageTest() -> void
-Microsoft.AspNetCore.Components.Testing.PageVisibilityExtensions
-Microsoft.AspNetCore.Components.Testing.PageVisibilityState
-Microsoft.AspNetCore.Components.Testing.PageVisibilityState.Hidden = 1 -> Microsoft.AspNetCore.Components.Testing.PageVisibilityState
-Microsoft.AspNetCore.Components.Testing.PageVisibilityState.Visible = 0 -> Microsoft.AspNetCore.Components.Testing.PageVisibilityState
 Microsoft.AspNetCore.Components.Testing.PlaywrightTest
 Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Playwright.get -> Microsoft.Playwright.IPlaywright!
 Microsoft.AspNetCore.Components.Testing.PlaywrightTest.PlaywrightTest() -> void
-Microsoft.AspNetCore.Components.Testing.ResourceLock
-Microsoft.AspNetCore.Components.Testing.ResourceLock.DisposeAsync() -> System.Threading.Tasks.ValueTask
-Microsoft.AspNetCore.Components.Testing.ResourceLock.ReleaseAsync() -> System.Threading.Tasks.Task!
-Microsoft.AspNetCore.Components.Testing.ResourceLock.WaitForRequestAsync(System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
 Microsoft.AspNetCore.Components.Testing.ServerLock
 Microsoft.AspNetCore.Components.Testing.ServerLock.DisposeAsync() -> System.Threading.Tasks.ValueTask
 Microsoft.AspNetCore.Components.Testing.ServerLock.Name.get -> string!
 Microsoft.AspNetCore.Components.Testing.ServerLock.ReleaseAsync() -> System.Threading.Tasks.Task!
 Microsoft.AspNetCore.Components.Testing.ServerLock.WaitUntilReachedAsync(System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
-Microsoft.AspNetCore.Components.Testing.ServerLog
-Microsoft.AspNetCore.Components.Testing.ServerLog.AllowErrors(string! text) -> void
-Microsoft.AspNetCore.Components.Testing.ServerLog.AllowErrors(System.Func<Microsoft.AspNetCore.Components.Testing.ServerLogEntry!, bool>! predicate) -> void
-Microsoft.AspNetCore.Components.Testing.ServerLog.AllowErrors(System.Text.RegularExpressions.Regex! text) -> void
-Microsoft.AspNetCore.Components.Testing.ServerLog.AssertNoUnexpectedErrorsAsync() -> System.Threading.Tasks.Task!
-Microsoft.AspNetCore.Components.Testing.ServerLog.ClearAsync() -> System.Threading.Tasks.Task!
-Microsoft.AspNetCore.Components.Testing.ServerLog.GetEntriesAsync() -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Microsoft.AspNetCore.Components.Testing.ServerLogEntry!>!>!
-Microsoft.AspNetCore.Components.Testing.ServerLog.RunAndWaitForEntryAsync(System.Func<System.Threading.Tasks.Task!>! action, string! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.ServerLogEntry!>!
-Microsoft.AspNetCore.Components.Testing.ServerLog.RunAndWaitForEntryAsync(System.Func<System.Threading.Tasks.Task!>! action, System.Func<Microsoft.AspNetCore.Components.Testing.ServerLogEntry!, bool>! predicate, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.ServerLogEntry!>!
-Microsoft.AspNetCore.Components.Testing.ServerLog.RunAndWaitForEntryAsync(System.Func<System.Threading.Tasks.Task!>! action, System.Text.RegularExpressions.Regex! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.ServerLogEntry!>!
-Microsoft.AspNetCore.Components.Testing.ServerLog.RunAndWaitForErrorAsync(System.Func<System.Threading.Tasks.Task!>! action, string! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.ServerLogEntry!>!
-Microsoft.AspNetCore.Components.Testing.ServerLog.RunAndWaitForErrorAsync(System.Func<System.Threading.Tasks.Task!>! action, System.Text.RegularExpressions.Regex! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.ServerLogEntry!>!
-Microsoft.AspNetCore.Components.Testing.ServerLog.RunAndWaitForEventAsync(System.Func<System.Threading.Tasks.Task!>! action, string! eventName, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.ServerLogEntry!>!
-Microsoft.AspNetCore.Components.Testing.ServerLog.Scope.get -> Microsoft.AspNetCore.Components.Testing.ServerLogScope
-Microsoft.AspNetCore.Components.Testing.ServerLog.WaitForEntryAsync(string! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.ServerLogEntry!>!
-Microsoft.AspNetCore.Components.Testing.ServerLog.WaitForEntryAsync(System.Func<Microsoft.AspNetCore.Components.Testing.ServerLogEntry!, bool>! predicate, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.ServerLogEntry!>!
-Microsoft.AspNetCore.Components.Testing.ServerLog.WaitForEntryAsync(System.Text.RegularExpressions.Regex! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.ServerLogEntry!>!
-Microsoft.AspNetCore.Components.Testing.ServerLog.WaitForErrorAsync(string! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.ServerLogEntry!>!
-Microsoft.AspNetCore.Components.Testing.ServerLog.WaitForErrorAsync(System.Text.RegularExpressions.Regex! text, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.ServerLogEntry!>!
-Microsoft.AspNetCore.Components.Testing.ServerLog.WaitForEventAsync(string! eventName, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.ServerLogEntry!>!
-Microsoft.AspNetCore.Components.Testing.ServerLogEntry
-Microsoft.AspNetCore.Components.Testing.ServerLogEntry.Category.get -> string!
-Microsoft.AspNetCore.Components.Testing.ServerLogEntry.EventId.get -> Microsoft.Extensions.Logging.EventId
-Microsoft.AspNetCore.Components.Testing.ServerLogEntry.Exception.get -> string?
-Microsoft.AspNetCore.Components.Testing.ServerLogEntry.IsFromTest.get -> bool
-Microsoft.AspNetCore.Components.Testing.ServerLogEntry.Level.get -> Microsoft.Extensions.Logging.LogLevel
-Microsoft.AspNetCore.Components.Testing.ServerLogEntry.Message.get -> string!
-Microsoft.AspNetCore.Components.Testing.ServerLogEntry.Properties.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string?>!
-Microsoft.AspNetCore.Components.Testing.ServerLogLevelAttribute
-Microsoft.AspNetCore.Components.Testing.ServerLogLevelAttribute.Category.get -> string!
-Microsoft.AspNetCore.Components.Testing.ServerLogLevelAttribute.Level.get -> Microsoft.Extensions.Logging.LogLevel
-Microsoft.AspNetCore.Components.Testing.ServerLogLevelAttribute.ServerLogLevelAttribute(string! category, Microsoft.Extensions.Logging.LogLevel level) -> void
-Microsoft.AspNetCore.Components.Testing.ServerLogScope
-Microsoft.AspNetCore.Components.Testing.ServerLogScope.App = 1 -> Microsoft.AspNetCore.Components.Testing.ServerLogScope
-Microsoft.AspNetCore.Components.Testing.ServerLogScope.Test = 0 -> Microsoft.AspNetCore.Components.Testing.ServerLogScope
 Microsoft.AspNetCore.Components.Testing.TestOptionAttribute
 Microsoft.AspNetCore.Components.Testing.TestOptionAttribute.FromParameter.get -> string?
 Microsoft.AspNetCore.Components.Testing.TestOptionAttribute.FromParameter.set -> void
@@ -286,14 +192,12 @@ Microsoft.AspNetCore.Components.Testing.TestOptionAttribute.GetValue(object? val
 Microsoft.AspNetCore.Components.Testing.TestOptionAttribute.TestOptionAttribute() -> void
 Microsoft.AspNetCore.Components.Testing.TestOptions
 Microsoft.AspNetCore.Components.Testing.TestOptions.App.get -> Microsoft.AspNetCore.Components.Testing.AppStartOptions!
-Microsoft.AspNetCore.Components.Testing.TestOptions.BlazorStart.get -> Microsoft.AspNetCore.Components.Testing.BlazorStartOptions!
 Microsoft.AspNetCore.Components.Testing.TestOptions.TestOptions() -> void
 Microsoft.AspNetCore.Components.Testing.TestSessionContext
 Microsoft.AspNetCore.Components.Testing.TestSessionContext.Id.get -> string?
 Microsoft.AspNetCore.Components.Testing.TestSessionContext.WaitForLockAsync(string! name, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Microsoft.AspNetCore.Components.Testing.UITest
 Microsoft.AspNetCore.Components.Testing.UITest.GetServerLock(Microsoft.AspNetCore.Components.Testing.AppInstance! app, string! name) -> Microsoft.AspNetCore.Components.Testing.ServerLock!
-Microsoft.AspNetCore.Components.Testing.UITest.GetServerLog(Microsoft.AspNetCore.Components.Testing.AppInstance! app, Microsoft.AspNetCore.Components.Testing.ServerLogScope scope = Microsoft.AspNetCore.Components.Testing.ServerLogScope.Test) -> Microsoft.AspNetCore.Components.Testing.ServerLog!
 Microsoft.AspNetCore.Components.Testing.UITest.StartAppAsync<TApp>(Microsoft.AspNetCore.Components.Testing.AppStartOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.AppInstance!>!
 Microsoft.AspNetCore.Components.Testing.UITest.StartAppAsync<TApp>(System.Action<Microsoft.AspNetCore.Components.Testing.AppStartOptions!>! configure, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.AppInstance!>!
 Microsoft.AspNetCore.Components.Testing.UITest.TestCase.get -> Microsoft.AspNetCore.Components.Testing.UITestCase!
@@ -302,74 +206,35 @@ Microsoft.AspNetCore.Components.Testing.UITestCase
 Microsoft.AspNetCore.Components.Testing.UITestCase.Arguments.get -> System.Collections.Generic.IReadOnlyList<object?>!
 Microsoft.AspNetCore.Components.Testing.UITestCase.GetArgument<T>(string! parameterName) -> T
 Microsoft.AspNetCore.Components.Testing.UITestCase.Method.get -> System.Reflection.MethodInfo!
-Microsoft.AspNetCore.Components.Testing.WebAssemblyDownloadLock
-Microsoft.AspNetCore.Components.Testing.WebAssemblyDownloadLock.DisposeAsync() -> System.Threading.Tasks.ValueTask
-Microsoft.AspNetCore.Components.Testing.WebAssemblyDownloadLock.ReleaseAsync() -> System.Threading.Tasks.Task!
-Microsoft.AspNetCore.Components.Testing.WebAssemblyDownloadLock.WaitForRequestAsync(System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
 override Microsoft.AspNetCore.Components.Testing.AppConfigurationAttribute.Apply(Microsoft.AspNetCore.Components.Testing.TestOptions! options, Microsoft.AspNetCore.Components.Testing.UITestCase! testCase) -> void
 override Microsoft.AspNetCore.Components.Testing.AppContextSwitchAttribute.Apply(Microsoft.AspNetCore.Components.Testing.TestOptions! options, Microsoft.AspNetCore.Components.Testing.UITestCase! testCase) -> void
 override Microsoft.AspNetCore.Components.Testing.AppEnvironmentAttribute.Apply(Microsoft.AspNetCore.Components.Testing.TestOptions! options, Microsoft.AspNetCore.Components.Testing.UITestCase! testCase) -> void
 override Microsoft.AspNetCore.Components.Testing.AppStartOptions.ToString() -> string!
-override Microsoft.AspNetCore.Components.Testing.BlazorNavigation.ToString() -> string!
-override Microsoft.AspNetCore.Components.Testing.BlazorStartOptionAttribute.Apply(Microsoft.AspNetCore.Components.Testing.TestOptions! options, Microsoft.AspNetCore.Components.Testing.UITestCase! testCase) -> void
-override Microsoft.AspNetCore.Components.Testing.BlazorStartOptions.ToString() -> string!
-override Microsoft.AspNetCore.Components.Testing.BrowserConsoleMessage.ToString() -> string!
 override Microsoft.AspNetCore.Components.Testing.BrowserTest.InitializeCoreAsync() -> System.Threading.Tasks.Task!
 override Microsoft.AspNetCore.Components.Testing.ContextTest.InitializeCoreAsync() -> System.Threading.Tasks.Task!
 override Microsoft.AspNetCore.Components.Testing.DedicatedAppAttribute.Apply(Microsoft.AspNetCore.Components.Testing.TestOptions! options, Microsoft.AspNetCore.Components.Testing.UITestCase! testCase) -> void
 override Microsoft.AspNetCore.Components.Testing.PageTest.InitializeCoreAsync() -> System.Threading.Tasks.Task!
 override Microsoft.AspNetCore.Components.Testing.PageTest<TApp>.InitializeCoreAsync() -> System.Threading.Tasks.Task!
 override Microsoft.AspNetCore.Components.Testing.PlaywrightTest.InitializeCoreAsync() -> System.Threading.Tasks.Task!
-override Microsoft.AspNetCore.Components.Testing.ServerLogEntry.ToString() -> string!
-override Microsoft.AspNetCore.Components.Testing.ServerLogLevelAttribute.Apply(Microsoft.AspNetCore.Components.Testing.TestOptions! options, Microsoft.AspNetCore.Components.Testing.UITestCase! testCase) -> void
 override Microsoft.AspNetCore.Components.Testing.TestOptions.ToString() -> string!
-static Microsoft.AspNetCore.Components.Testing.AutoRenderModeExtensions.PrepareAutoRenderModeVisitAsync(this Microsoft.Playwright.IBrowserContext! context, Microsoft.AspNetCore.Components.Testing.AppInstance! app, Microsoft.AspNetCore.Components.Testing.AutoRenderModeVisit visit, string! warmUpRelativeUrl = "/") -> System.Threading.Tasks.Task!
-static Microsoft.AspNetCore.Components.Testing.AutoRenderModeExtensions.WaitForAutoRenderModeResourcesCachedAsync(this Microsoft.Playwright.IPage! page) -> System.Threading.Tasks.Task!
-static Microsoft.AspNetCore.Components.Testing.BlazorCircuitExtensions.DisconnectCircuitAsync(this Microsoft.Playwright.IPage! page, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.CircuitDisconnection!>!
-static Microsoft.AspNetCore.Components.Testing.BlazorCircuitExtensions.GetReconnectionUI(this Microsoft.Playwright.IPage! page, string! dialogId = "components-reconnect-modal") -> Microsoft.Playwright.ILocator!
-static Microsoft.AspNetCore.Components.Testing.BlazorCircuitExtensions.PauseCircuitAsync(this Microsoft.Playwright.IPage! page, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<bool>!
-static Microsoft.AspNetCore.Components.Testing.BlazorCircuitExtensions.ResumeCircuitAsync(this Microsoft.Playwright.IPage! page, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<bool>!
-static Microsoft.AspNetCore.Components.Testing.BlazorCircuitExtensions.RunAndWaitForCircuitResumeAsync(this Microsoft.Playwright.IPage! page, System.Func<System.Threading.Tasks.Task!>! action, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
-static Microsoft.AspNetCore.Components.Testing.BlazorReadinessExtensions.GotoAndWaitForBlazorReadyAsync(this Microsoft.Playwright.IPage! page, string! url, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.Playwright.IResponse?>!
-static Microsoft.AspNetCore.Components.Testing.BlazorReadinessExtensions.RunAndWaitForBlazorEventsAsync(this Microsoft.Playwright.IPage! page, System.Func<System.Threading.Tasks.Task!>! action, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string!>!>!
-static Microsoft.AspNetCore.Components.Testing.BlazorReadinessExtensions.RunAndWaitForBlazorNavigationAsync(this Microsoft.Playwright.IPage! page, System.Func<System.Threading.Tasks.Task!>! action, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.BlazorNavigation!>!
-static Microsoft.AspNetCore.Components.Testing.BlazorReadinessExtensions.WaitForBlazorReadyAsync(this Microsoft.Playwright.IPage! page, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
-static Microsoft.AspNetCore.Components.Testing.BlazorReadinessExtensions.WaitForBlazorStartedAsync(this Microsoft.Playwright.IPage! page, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
-static Microsoft.AspNetCore.Components.Testing.BlazorReadinessExtensions.WaitForInteractiveAsync(this Microsoft.Playwright.ILocator! locator, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
-static Microsoft.AspNetCore.Components.Testing.BlazorReadinessExtensions.WaitForInteractiveRouterAsync(this Microsoft.Playwright.IPage! page, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
-static Microsoft.AspNetCore.Components.Testing.BlazorStartExtensions.ConfigureBlazorStartAsync(this Microsoft.Playwright.IBrowserContext! context, Microsoft.AspNetCore.Components.Testing.BlazorStartOptions! options) -> System.Threading.Tasks.Task!
-static Microsoft.AspNetCore.Components.Testing.BlazorStartExtensions.StartBlazorAsync(this Microsoft.Playwright.IPage! page) -> System.Threading.Tasks.Task!
-static Microsoft.AspNetCore.Components.Testing.BrowserConsoleExtensions.GetBrowserConsole(this Microsoft.Playwright.IBrowserContext! context) -> Microsoft.AspNetCore.Components.Testing.BrowserConsole!
-static Microsoft.AspNetCore.Components.Testing.FormFieldExtensions.ChangeValueAsync(this Microsoft.Playwright.ILocator! field, string! value) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBinding.CleanupAsync(Microsoft.AspNetCore.Components.Testing.UITest! test) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBinding.FindTestMethod(System.Type! testClass, string! methodName, System.Collections.Generic.IReadOnlyList<object?>! arguments, System.Type! testMethodAttribute) -> System.Reflection.MethodInfo!
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBinding.GetFailureToReport(System.Exception! testFailure) -> System.Exception?
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBinding.InitializeAsync(Microsoft.AspNetCore.Components.Testing.UITest! test) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestHarness.Initialize(System.Reflection.Assembly! testAssembly) -> void
-static Microsoft.AspNetCore.Components.Testing.PageVisibilityExtensions.SetVisibilityStateAsync(this Microsoft.Playwright.IPage! page, Microsoft.AspNetCore.Components.Testing.PageVisibilityState state) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.IAPIResponse! response, string! message) -> Microsoft.Playwright.IAPIResponseAssertions!
 static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.IAPIResponse! response) -> Microsoft.Playwright.IAPIResponseAssertions!
 static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.ILocator! locator, string! message) -> Microsoft.Playwright.ILocatorAssertions!
 static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.ILocator! locator) -> Microsoft.Playwright.ILocatorAssertions!
 static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.IPage! page, string! message) -> Microsoft.Playwright.IPageAssertions!
 static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.IPage! page) -> Microsoft.Playwright.IPageAssertions!
-static Microsoft.AspNetCore.Components.Testing.ResourceLock.CreateAsync(Microsoft.Playwright.IPage! page, System.Text.RegularExpressions.Regex! urlPattern) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.ResourceLock!>!
-static Microsoft.AspNetCore.Components.Testing.WebAssemblyDownloadLock.CreateAsync(Microsoft.Playwright.IPage! page) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.WebAssemblyDownloadLock!>!
-virtual Microsoft.AspNetCore.Components.Testing.ContextTest.ConfigureContextAsync(Microsoft.Playwright.IBrowserContext! context) -> System.Threading.Tasks.Task!
+static Microsoft.AspNetCore.Components.Testing.TestSessionContext.DedicatedTestSession.get -> string?
+virtual Microsoft.AspNetCore.Components.Testing.BrowserTest.ConfigureContextAsync(Microsoft.Playwright.IBrowserContext! context) -> System.Threading.Tasks.Task!
 virtual Microsoft.AspNetCore.Components.Testing.ContextTest.ContextOptions() -> Microsoft.Playwright.BrowserNewContextOptions!
 virtual Microsoft.AspNetCore.Components.Testing.ContextTest<TApp>.ConfigureAppAsync(Microsoft.AspNetCore.Components.Testing.TestOptions! options) -> System.Threading.Tasks.Task!
 virtual Microsoft.AspNetCore.Components.Testing.ContextTest<TApp>.StartAppAsync(Microsoft.AspNetCore.Components.Testing.AppStartOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.AppInstance!>!
 virtual Microsoft.AspNetCore.Components.Testing.UITest.AddFailureDetails(System.Collections.Generic.IDictionary<string!, string!>! details) -> void
 virtual Microsoft.AspNetCore.Components.Testing.UITest.CleanupCoreAsync() -> System.Threading.Tasks.Task!
+virtual Microsoft.AspNetCore.Components.Testing.UITest.ConfigureEveryApp(Microsoft.AspNetCore.Components.Testing.AppStartOptions! options) -> void
 virtual Microsoft.AspNetCore.Components.Testing.UITest.InitializeCoreAsync() -> System.Threading.Tasks.Task!
-Microsoft.AspNetCore.Components.Testing.ITestUserResolver
-Microsoft.AspNetCore.Components.Testing.ITestUserResolver.ResolveUserAsync(string! user, Microsoft.AspNetCore.Http.HttpContext! httpContext) -> System.Threading.Tasks.Task<System.Security.Claims.ClaimsPrincipal?>!
-Microsoft.AspNetCore.Components.Testing.TestSignInExtensions
-static Microsoft.AspNetCore.Components.Testing.TestSignInExtensions.SignInAsync(this Microsoft.Playwright.IBrowserContext! context, Microsoft.AspNetCore.Components.Testing.TestUser! user) -> System.Threading.Tasks.Task!
-static Microsoft.AspNetCore.Components.Testing.TestSignInExtensions.SignInAsync(this Microsoft.Playwright.IBrowserContext! context, string! user) -> System.Threading.Tasks.Task!
-static Microsoft.AspNetCore.Components.Testing.TestSignInExtensions.SignOutAsync(this Microsoft.Playwright.IBrowserContext! context) -> System.Threading.Tasks.Task!
-Microsoft.AspNetCore.Components.Testing.TestUser
-Microsoft.AspNetCore.Components.Testing.TestUser.Claims.get -> System.Collections.Generic.IList<System.Security.Claims.Claim!>!
-Microsoft.AspNetCore.Components.Testing.TestUser.Name.get -> string!
-Microsoft.AspNetCore.Components.Testing.TestUser.Roles.get -> System.Collections.Generic.IList<string!>!
-Microsoft.AspNetCore.Components.Testing.TestUser.TestUser(string! name) -> void
+virtual Microsoft.AspNetCore.Components.Testing.UITest.OnAppStartedAsync(Microsoft.AspNetCore.Components.Testing.AppInstance! app) -> System.Threading.Tasks.Task!

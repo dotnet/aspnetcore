@@ -14,6 +14,6 @@ public sealed class StartBlazorManuallyAttribute : TestOptionAttribute
     public override void Apply(TestOptions options, UITestCase testCase)
     {
         ArgumentNullException.ThrowIfNull(options);
-        options.BlazorStart.StartManually = true;
+        options.StartBlazorManually();
     }
 }

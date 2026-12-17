@@ -35,6 +35,7 @@ internal sealed class TestArtifacts(UITest test) : ITestArtifactManager
     private readonly object _lock = new();
     private readonly Dictionary<string, int> _directoryCounts = new(StringComparer.Ordinal);
     private readonly List<string> _artifacts = new();
+    private readonly Dictionary<string, string> _kinds = new(StringComparer.Ordinal);
     private string? _testDirectory;
 
     public string TestDirectory => _testDirectory ??= TestArtifactDirectory.GetPath(GetTestDirectoryName(
@@ -68,12 +69,35 @@ internal sealed class TestArtifacts(UITest test) : ITestArtifactManager
         }
     }
 
+    // Adds a file of the test, with what it contains for the readers of failure.json, if the test says.
+    public void AddArtifact(string path, string? kind)
+    {
+        if (kind is not null)
+        {
+            lock (_lock)
+            {
+                _kinds[path] = kind;
+            }
+        }
+
+        AddArtifacts([path]);
+    }
+
     // The files that the test has kept so far.
     public IReadOnlyList<string> GetArtifacts()
     {
         lock (_lock)
         {
             return _artifacts.ToArray();
+        }
+    }
+
+    // The kinds that the test gave its files, by path.
+    public IReadOnlyDictionary<string, string> GetArtifactKinds()
+    {
+        lock (_lock)
+        {
+            return new Dictionary<string, string>(_kinds, StringComparer.Ordinal);
         }
     }
 

@@ -14,7 +14,7 @@ internal sealed class FailureReport
     internal const string FileName = "failure.json";
 
     // Increases when a change of the manifest's format could break its readers.
-    internal const int SchemaVersion = 1;
+    internal const int SchemaVersion = 2;
 
     public required string TestClass { get; init; }
 
@@ -31,8 +31,8 @@ internal sealed class FailureReport
 
     public required bool CleanupFailed { get; init; }
 
-    // The test's outcome, including its cleanup: a test that the cleanup checks failed, such as for unexpected errors,
-    // failed even when its method passed.
+    // The test's outcome, including its cleanup: a test that the cleanup checks failed, such as the checks of the test
+    // suite after the test, failed even when its method passed.
     public TestOutcome Outcome => CleanupFailed ? TestOutcome.Failed : TestMethodOutcome;
 
     public required DateTimeOffset StartedAt { get; init; }
@@ -43,7 +43,8 @@ internal sealed class FailureReport
 
     public Exception? CleanupError { get; init; }
 
-    public IReadOnlyList<string> UnexpectedErrors { get; init; } = [];
+    // The kinds that the test gave its artifacts (see UITest.AddArtifact), by path.
+    public IReadOnlyDictionary<string, string> ArtifactKinds { get; init; } = new Dictionary<string, string>();
 
     public List<(string Name, string Id, string Url, bool Dedicated)> Apps { get; } = new();
 
@@ -89,14 +90,6 @@ internal sealed class FailureReport
             WriteException(writer, "error", Error);
             WriteException(writer, "cleanupError", CleanupError);
 
-            writer.WriteStartArray("unexpectedErrors");
-            foreach (var report in UnexpectedErrors)
-            {
-                writer.WriteStringValue(report);
-            }
-
-            writer.WriteEndArray();
-
             writer.WriteStartArray("apps");
             foreach (var (name, id, url, dedicated) in Apps)
             {
@@ -117,7 +110,7 @@ internal sealed class FailureReport
             {
                 writer.WriteStartObject();
                 writer.WriteString("path", Path.GetRelativePath(directory, path).Replace('\\', '/'));
-                writer.WriteString("kind", GetArtifactKind(path));
+                writer.WriteString("kind", ArtifactKinds.TryGetValue(path, out var kind) ? kind : GetArtifactKind(path));
                 writer.WriteEndObject();
             }
 
@@ -128,6 +121,7 @@ internal sealed class FailureReport
         return buffer.WrittenSpan.ToArray();
     }
 
+    // The kind of an artifact that the test infrastructure saves, by its file name.
     internal static string GetArtifactKind(string path)
     {
         var name = Path.GetFileName(path);
@@ -136,12 +130,10 @@ internal sealed class FailureReport
             FileName => "manifest",
             TestTimeline.FileName => "timeline",
             TracingSession.TraceFileName => "playwright-trace",
-            BrowserTest.ConsoleFileName => "browser-console",
             _ when name.EndsWith(".webm", StringComparison.Ordinal) => "video",
             _ when name.EndsWith(".stdout.log", StringComparison.Ordinal) => "app-stdout",
             _ when name.EndsWith(".stderr.log", StringComparison.Ordinal) => "app-stderr",
             _ when name.EndsWith(".startup.log", StringComparison.Ordinal) => "app-startup-failure",
-            _ when name.EndsWith(".server-log.txt", StringComparison.Ordinal) => "server-log",
             _ => "file",
         };
     }

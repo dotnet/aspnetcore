@@ -47,6 +47,14 @@ public interface ITestFrameworkBinding
     /// <summary>Attaches a file, such as a trace of a failed test, to the test's result.</summary>
     /// <param name="path">The file's absolute path.</param>
     void AddResultFile(string path);
+
+    /// <summary>
+    /// Gets whether <paramref name="exception"/> is a failed assertion of the test framework, whose message says what
+    /// failed, so the test's result reports the message alone.
+    /// </summary>
+    /// <param name="exception">The exception that failed the test or its cleanup.</param>
+    /// <returns><see langword="true"/> if the exception is a failed assertion.</returns>
+    bool IsAssertionFailure(Exception exception);
 }
 
 /// <summary>The outcome of a test method, as far as the test framework knows it.</summary>

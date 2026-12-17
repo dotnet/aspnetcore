@@ -14,7 +14,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 [StartBlazorManually]
-public partial class SaveStateTest : PageTest<BlazorE2E.ClassicHost.Program>
+public partial class SaveStateTest : BlazorPageTest<BlazorE2E.ClassicHost.Program>
 {
     [TestMethod]
     [DataRow("server")]

@@ -5,7 +5,6 @@ using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using Microsoft.Playwright;
 
 namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
@@ -42,8 +41,9 @@ public static class TestFrameworkBinding
     /// <summary>
     /// Gets the failure to report for a test whose result has <paramref name="testFailure"/>: the exception in which the
     /// test framework wrapped what failed the test, with the framework's message about it. The test's result then shows
-    /// the message of a failed check alone, such as for an assertion of Playwright or for errors that the test didn't
-    /// expect, and ends with the errors that the test didn't expect when it failed for another reason.
+    /// the message of a failed check alone, such as of an assertion of Playwright or of the test framework, also when the
+    /// test's cleanup failed it, and ends with what the test's base classes added to the message of a failed test (see
+    /// <see cref="UITest"/>).
     /// </summary>
     /// <param name="testFailure">The exception of the test's result.</param>
     /// <returns>The failure to report instead, or <see langword="null"/> to report <paramref name="testFailure"/>.</returns>
@@ -51,48 +51,39 @@ public static class TestFrameworkBinding
     {
         ArgumentNullException.ThrowIfNull(testFailure);
 
-        if (testFailure.InnerException is not { } failure)
+        if (testFailure.InnerException is not { } failure || !s_failures.TryGetValue(failure, out var recorded))
         {
             return null;
         }
 
-        // The infrastructure's own stack isn't part of the failure of its checks after the test.
-        if (failure is UnexpectedErrorsException { AfterTest: true })
+        // The test framework wraps a failure of the cleanup in its message about the cleanup method, which isn't part of
+        // a failed check.
+        if (recorded.Source is FailureSource.Cleanup)
         {
-            return new ReportedTestFailureException(failure.Message, stackTrace: null, failure);
+            return recorded.IsCheck ? new ReportedTestFailureException(failure.Message, failure.StackTrace, failure) : null;
         }
 
-        if (!s_failures.TryGetValue(failure, out var recorded))
-        {
-            return null;
-        }
-
-        var reportsCheck = recorded.FromTestMethod && IsFailedCheck(failure);
-        if (!reportsCheck && recorded.UnexpectedErrors is null)
+        var reportsCheck = recorded.Source is FailureSource.TestMethod && recorded.IsCheck;
+        if (!reportsCheck && recorded.MessageAdditions is null)
         {
             return null;
         }
 
         var message = reportsCheck ? failure.Message : testFailure.Message;
-        if (recorded.UnexpectedErrors is { } unexpectedErrors)
+        if (recorded.MessageAdditions is { } additions)
         {
-            message = message.TrimEnd() + Environment.NewLine + Environment.NewLine + unexpectedErrors;
+            message = message.TrimEnd() + Environment.NewLine + Environment.NewLine + additions;
         }
 
         return new ReportedTestFailureException(message, testFailure.StackTrace, failure);
     }
 
-    // Records what the test infrastructure knows about the exception that failed a test, when the test cleans up, for
-    // GetFailureToReport: whether the test method threw it, rather than its initialization, and a summary of the errors
-    // that the test didn't expect.
-    internal static void RecordFailure(Exception failure, bool fromTestMethod, string? unexpectedErrors)
-        => s_failures.AddOrUpdate(failure, new(fromTestMethod, unexpectedErrors));
+    // Records what the test infrastructure knows about an exception that failed a test, for GetFailureToReport: where it
+    // came from, whether it's a failed check, and what the test's base classes add to the failure message.
+    internal static void RecordFailure(Exception failure, FailureSource source, bool isCheck, string? failureMessageAdditions)
+        => s_failures.AddOrUpdate(failure, new(source, isCheck, failureMessageAdditions));
 
-    // A failed check, whose message says what failed, unlike an exception of the test's code, whose type matters.
-    private static bool IsFailedCheck(Exception failure)
-        => failure is PlaywrightException or UnexpectedErrorsException or TimeoutException;
-
-    private sealed record RecordedFailure(bool FromTestMethod, string? UnexpectedErrors);
+    private sealed record RecordedFailure(FailureSource Source, bool IsCheck, string? MessageAdditions);
 
     /// <summary>
     /// Finds the test method for a test framework that identifies it by name: the public instance method of
@@ -166,4 +157,12 @@ public static class TestFrameworkBinding
 internal sealed class ReportedTestFailureException(string message, string? stackTrace, Exception failure) : Exception(message, failure)
 {
     public override string? StackTrace { get; } = stackTrace;
+}
+
+// Where an exception that failed a test came from.
+internal enum FailureSource
+{
+    Initialization,
+    TestMethod,
+    Cleanup,
 }

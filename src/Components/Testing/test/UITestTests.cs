@@ -184,13 +184,23 @@ public class UITestTests
         var failure = TestFrameworkBinding.GetFailureToReport(new Exception("TestCleanup method TestUITest.__UITestCleanupAsync threw exception.", cleanupFailure));
 
         Assert.Equal("The browser logged 1 unexpected error:", failure?.Message);
-        Assert.Null(failure!.StackTrace);
+        Assert.Equal(cleanupFailure.StackTrace, failure!.StackTrace);
+    }
+
+    [Fact]
+    public async Task GetFailureToReport_KeepsTheFrameworksMessageForAnotherFailureOfTheCleanup()
+    {
+        var test = new TestUITest { FailCleanup = true };
+        await TestFrameworkBinding.InitializeAsync(test);
+        var cleanupFailure = await Assert.ThrowsAsync<InvalidOperationException>(() => TestFrameworkBinding.CleanupAsync(test));
+
+        Assert.Null(TestFrameworkBinding.GetFailureToReport(new Exception("TestCleanup method threw exception.", cleanupFailure)));
     }
 
     [Fact]
     public void GetFailureToReport_KeepsOtherFailures()
     {
-        Assert.Null(TestFrameworkBinding.GetFailureToReport(new Exception("Test method threw exception:", new UnexpectedErrorsException("A check that the test called."))));
+        Assert.Null(TestFrameworkBinding.GetFailureToReport(new Exception("Test method threw exception:", new AssertionFailure("A check that the test called."))));
         Assert.Null(TestFrameworkBinding.GetFailureToReport(new Exception("TestCleanup method threw exception.", new InvalidOperationException("Cleanup failed."))));
         Assert.Null(TestFrameworkBinding.GetFailureToReport(new InvalidOperationException("The test failed.")));
     }
@@ -213,6 +223,22 @@ public class UITestTests
     }
 
     [Fact]
+    public async Task GetFailureToReport_IsTheMessageOfAnAssertionOfTheTestFramework()
+    {
+        var assertion = new AssertionFailure("Expected 1, but was 2.");
+        var test = new TestUITest { Outcome = TestOutcome.Failed, TestException = assertion };
+        await TestFrameworkBinding.InitializeAsync(test);
+        await TestFrameworkBinding.CleanupAsync(test);
+
+        var failure = TestFrameworkBinding.GetFailureToReport(new FrameworkFailure(
+            "Test method TestUITest.Test threw exception: AssertionFailure: Expected 1, but was 2.",
+            "   at TestUITest.Test()",
+            assertion));
+
+        Assert.Equal("Expected 1, but was 2.", failure?.Message);
+    }
+
+    [Fact]
     public async Task GetFailureToReport_KeepsTheFrameworksMessageForAFailedInitialization()
     {
         var check = new PlaywrightException("The browser didn't start.");
@@ -224,7 +250,7 @@ public class UITestTests
     }
 
     [Fact]
-    public async Task GetFailureToReport_AddsTheUnexpectedErrorsToTheFailureOfTheTestMethod()
+    public async Task GetFailureToReport_AddsWhatTheBaseClassesAddToTheFailureOfTheTestMethod()
     {
         var error = new InvalidOperationException("The counter didn't increment.");
         var test = new TestUITest
@@ -247,11 +273,9 @@ public class UITestTests
                 Environment.NewLine,
                 "Test method TestUITest.Test threw exception: System.InvalidOperationException: The counter didn't increment.",
                 "",
-                "The browser also logged 1 unexpected error during the test:",
-                "The test's output has the errors in full."),
+                "The browser also logged 1 unexpected error during the test:"),
             failure?.Message);
         Assert.Equal("   at TestUITest.Test()", failure!.StackTrace);
-        Assert.Contains("[error] Boom, with its stack", ((ITestFrameworkBinding)test).Output.ToString());
     }
 
     [Fact]
@@ -419,7 +443,7 @@ public class UITestTests
 
         public bool ShouldSaveArtifacts => ArtifactManager.ShouldSaveArtifacts();
 
-        public string ArtifactDirectory => ArtifactManager.TestDirectory;
+        public new string ArtifactDirectory => base.ArtifactDirectory;
 
         public Dictionary<string, string> FailureDetails { get; } = [];
 
@@ -447,7 +471,7 @@ public class UITestTests
 
         public TestOutcome Outcome { get; init; } = TestOutcome.Passed;
 
-        public Exception TestException { get; init; }
+        public new Exception TestException { get; init; }
 
         CancellationToken ITestFrameworkBinding.TestCancellation => CancellationToken.None;
 
@@ -492,6 +516,8 @@ public class UITestTests
 
         public void AddResultFile(string path) => ResultFiles.Add(path);
 
+        public bool IsAssertionFailure(Exception exception) => exception is AssertionFailure;
+
         protected override void AddFailureDetails(IDictionary<string, string> details)
         {
             foreach (var (name, value) in FailureDetails)
@@ -510,6 +536,8 @@ public class UITestTests
             }
         }
 
+        // Checks what the test did, as the base classes of a test suite do: what it finds fails a test that passed, and
+        // ends the failure message of a test that failed.
         protected internal override async Task CleanupCoreAsync()
         {
             CleanupCount++;
@@ -518,18 +546,21 @@ public class UITestTests
             {
                 throw new InvalidOperationException("Cleanup failed.");
             }
-        }
 
-        internal override async Task CollectUnexpectedErrorsAsync(List<UnexpectedErrorsReport> reports)
-        {
             if (UnexpectedErrorReport is not null)
             {
-                reports.Add(new(UnexpectedErrorReport, UnexpectedErrorSummary ?? UnexpectedErrorReport));
-            }
+                if (TestMethodPassed)
+                {
+                    throw new AssertionFailure(UnexpectedErrorReport);
+                }
 
-            await base.CollectUnexpectedErrorsAsync(reports);
+                AddToFailureMessage(UnexpectedErrorSummary ?? UnexpectedErrorReport);
+            }
         }
     }
+
+    // A failed assertion of the test framework (see ITestFrameworkBinding.IsAssertionFailure).
+    private sealed class AssertionFailure(string message) : Exception(message);
 
     // How MSTest reports what failed a test: in an exception of its own, with its message and the stack of what failed.
     private sealed class FrameworkFailure(string message, string stackTrace, Exception failure) : Exception(message, failure)

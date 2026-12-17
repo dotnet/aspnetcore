@@ -50,10 +50,10 @@ public sealed class ScenarioCultureAttribute : TestOptionAttribute
         switch (TestRoot.Configuration.HostingModel)
         {
             case HostingModel.WebApp:
-                options.BlazorStart.Values["webAssembly.applicationCulture"] = JsonValue.Create(culture);
+                options.SetBlazorStartOption("webAssembly.applicationCulture", JsonValue.Create(culture));
                 break;
             case HostingModel.StandaloneWebAssembly:
-                options.BlazorStart.Values["applicationCulture"] = JsonValue.Create(culture);
+                options.SetBlazorStartOption("applicationCulture", JsonValue.Create(culture));
                 break;
         }
 
@@ -70,7 +70,7 @@ public sealed class ScenarioCultureAttribute : TestOptionAttribute
             options.App.Configuration[ScenarioUICulture.ConfigurationKey] = uiCulture;
             if (TestRoot.Configuration.HostingModel is HostingModel.WebApp or HostingModel.StandaloneWebAssembly)
             {
-                options.BlazorStart.Values["scenarios.uiCulture"] = JsonValue.Create(uiCulture);
+                options.SetBlazorStartOption("scenarios.uiCulture", JsonValue.Create(uiCulture));
             }
         }
     }

@@ -281,6 +281,8 @@ internal sealed class UITestGenerator : IIncrementalGenerator
             "",
             $"void {Infrastructure}ITestFrameworkBinding.AddResultFile(string path) => __UITestGetContext().AddResultFile(path);",
             "",
+            $"bool {Infrastructure}ITestFrameworkBinding.IsAssertionFailure(global::System.Exception exception) => exception is {MSTest}UnitTestAssertException;",
+            "",
             $"[{MSTest}TestInitialize]",
             $"public global::System.Threading.Tasks.Task __UITestInitializeAsync() => {Infrastructure}TestFrameworkBinding.InitializeAsync(this);",
             "",

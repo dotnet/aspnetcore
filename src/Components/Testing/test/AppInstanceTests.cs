@@ -3,7 +3,6 @@
 
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Components.Testing.Tests;
 
@@ -356,43 +355,6 @@ public class AppInstanceTests
                 "http://localhost:6008/_ready/token"));
 
         Assert.Contains("AppContextSwitches cannot be used with a compiled E2E harness", exception.Message);
-    }
-
-    [Fact]
-    public void BuildProcessEnvironment_WithServerLogLevels_ConfiguresTheServerLogProviderOnly()
-    {
-        var options = new AppStartOptions();
-        options.ServerLogLevels["Microsoft.AspNetCore.Components.Server"] = LogLevel.Debug;
-        options.ServerLogLevels["Default"] = LogLevel.Warning;
-
-        var environment = AppInstance.BuildProcessEnvironment(
-            new E2EAppEntry(),
-            options,
-            "http://localhost:5009",
-            "C:/tests/TestAssembly.dll",
-            "http://localhost:6009/_ready/token");
-
-        Assert.Equal("Debug", environment["Logging__ComponentsTesting__LogLevel__Microsoft.AspNetCore.Components.Server"]);
-        Assert.Equal("Warning", environment["Logging__ComponentsTesting__LogLevel__Default"]);
-        Assert.NotEqual(AppInstance.ComputeKey("App", new AppStartOptions()), AppInstance.ComputeKey("App", options));
-    }
-
-    [Fact]
-    public void BuildProcessEnvironment_CompiledHarnessWithServerLogLevels_FailsClearly()
-    {
-        var entry = new E2EAppEntry { HarnessMode = E2EAppEntry.CompiledHarnessMode };
-        var options = new AppStartOptions();
-        options.ServerLogLevels["Default"] = LogLevel.Debug;
-
-        var exception = Assert.Throws<InvalidOperationException>(() =>
-            AppInstance.BuildProcessEnvironment(
-                entry,
-                options,
-                "http://localhost:5010",
-                "C:/tests/TestAssembly.dll",
-                "http://localhost:6010/_ready/token"));
-
-        Assert.Contains("ServerLogLevels cannot be used with a compiled E2E harness", exception.Message);
     }
 
     [Fact]
