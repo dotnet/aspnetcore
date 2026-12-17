@@ -63,8 +63,16 @@ public sealed class TestSessionContext
     /// releases it (see <see cref="ServerLock"/>), so the code after the wait runs when the test says so.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// The code after the wait always runs after the code that reached the lock yields, through the current
+    /// synchronization context, also when the test has released the lock already. So it runs at the same point whether
+    /// the test released the lock before or after the code reached it, however fast the machine is: in a Blazor
+    /// component, after the render batch that is in progress.
+    /// </para>
+    /// <para>
     /// Returns a completed task if no test sent the work. Each test has its own locks, so tests that share the app
     /// don't release each other's code.
+    /// </para>
     /// </remarks>
     /// <param name="name">The name of the lock, which the test uses to release it.</param>
     /// <param name="cancellationToken">Stops waiting.</param>
@@ -74,7 +82,16 @@ public sealed class TestSessionContext
 
         return Id is null
             ? Task.CompletedTask
-            : _locks.WaitOn(GetLockKey(Id, name)).WaitAsync(cancellationToken);
+            : WaitAsync(_locks.WaitOn(GetLockKey(Id, name)), cancellationToken);
+
+        // The app's code reaches the lock before it awaits the task, so a test that releases the lock as soon as the code
+        // reaches it can complete the task first. Without the yield, the code would then continue synchronously, inside
+        // the work that reached the lock, but only when the machine is slow enough for the test to win that race.
+        static async Task WaitAsync(Task released, CancellationToken cancellationToken)
+        {
+            await Task.Yield();
+            await released.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     internal static string GetLockKey(string session, string name) => $"{session}:{name}";
