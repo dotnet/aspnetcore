@@ -3,13 +3,15 @@
 
 param(
     [ValidateNotNullOrEmpty()][string]$PulseInputPath,
-    [ValidateNotNullOrEmpty()][string]$PublishedBodyPath
+    [ValidateNotNullOrEmpty()][string]$PublishedBodyPath,
+    [ValidateNotNullOrEmpty()][string]$EvidenceBodyPath
 )
 
 $ErrorActionPreference = "Stop"
-if ($PSBoundParameters.ContainsKey("PulseInputPath") -ne $PSBoundParameters.ContainsKey("PublishedBodyPath"))
+if ($PSBoundParameters.ContainsKey("PulseInputPath") -ne $PSBoundParameters.ContainsKey("PublishedBodyPath") -or
+    $PSBoundParameters.ContainsKey("PulseInputPath") -ne $PSBoundParameters.ContainsKey("EvidenceBodyPath"))
 {
-    throw "Supply both -PulseInputPath and -PublishedBodyPath, or neither."
+    throw "Supply -PulseInputPath, -PublishedBodyPath and -EvidenceBodyPath together."
 }
 $includeProducerPublication = $PSBoundParameters.ContainsKey("PulseInputPath")
 . (Join-Path $PSScriptRoot "Test-PRAttentionPulse.ps1") -FunctionsOnly
@@ -276,7 +278,8 @@ function New-RetrievalBody
         [byte[]]$JsonBytes,
         [string]$RunId = "34643961191",
         [string]$Attempt = "1",
-        [string]$GeneratedAt = "2026-09-23T19:30:00.0000000Z"
+        [string]$GeneratedAt = "2026-09-23T19:30:00.0000000Z",
+        [switch]$Embedded
     )
 
     # These are consumer fixtures, not output from the producer or renderer.
@@ -301,7 +304,7 @@ Captured area B.
 
 Snapshot generated: `{0}`. [Producing workflow run](https://github.com/dotnet/aspnetcore/actions/runs/{1}/attempts/{2}).
 Artifact: `pulse-publication-evidence`; files: `pulse-input.json`, `pulse-body.md`.
-Capped report results, not the full queue. Authenticated ZIP artifact; retained for seven days.
+Capped report results, not the full queue. Authenticated ZIP artifact retained for seven days as secondary audit evidence.
 
 <details>
 <summary>Snapshot identity</summary>
@@ -311,7 +314,43 @@ JSON SHA-256: `{3}`.
 
 </details>
 '@
-    return ($template.Replace("`r`n", "`n") -f $GeneratedAt, $RunId, $Attempt, (Get-RetrievalHash $JsonBytes)) + "`n"
+    $header = $template.Replace("`r`n", "`n") -f $GeneratedAt, $RunId, $Attempt, (Get-RetrievalHash $JsonBytes)
+    if ($Embedded)
+    {
+        $json = $utf8.GetString($JsonBytes)
+        $longestRun = 0
+        foreach ($match in [regex]::Matches($json, '`+'))
+        {
+            if ($match.Length -gt $longestRun)
+            {
+                $longestRun = $match.Length
+            }
+        }
+        $fence = "``" * [Math]::Max(3, $longestRun + 1)
+        $tail = @(
+            ""
+            "<details>"
+            "<summary>Snapshot JSON (exact sanitized bytes)</summary>"
+            ""
+            "${fence}json"
+            $json
+            $fence
+            ""
+            "</details>"
+        ) -join "`n"
+        return $header + "`n" + $tail + "`n"
+    }
+    $fallbackTail = @'
+
+<details>
+<summary>Snapshot JSON</summary>
+
+The exact JSON does not fit within the issue body size limit for this snapshot and is not embedded here.
+Retrieve the identical bytes from the `pulse-publication-evidence` artifact and verify them against the checksum above.
+
+</details>
+'@
+    return $header + "`n" + ($fallbackTail.Replace("`r`n", "`n")) + "`n"
 }
 
 function Write-RetrievalZip
@@ -400,7 +439,8 @@ function New-RetrievalFixture
         [byte[]]$JsonBytes,
         [string]$PublishedBody,
         [string]$RunId = "34643961191",
-        [string]$RunAttempt = "1"
+        [string]$RunAttempt = "1",
+        [switch]$Embedded
     )
 
     $script:retrievalFixtureCount++
@@ -412,7 +452,7 @@ function New-RetrievalFixture
     }
     if (-not $PSBoundParameters.ContainsKey("PublishedBody"))
     {
-        $PublishedBody = New-RetrievalBody $JsonBytes -RunId $RunId -Attempt $RunAttempt
+        $PublishedBody = New-RetrievalBody $JsonBytes -RunId $RunId -Attempt $RunAttempt -Embedded:$Embedded
     }
     $fixture = [pscustomobject]@{
         Directory = $directory
@@ -810,13 +850,12 @@ try
         }
     }
 
-    foreach ($suffixCase in @("trailing text", "duplicate heading", "uppercase hash", "zero attempt"))
+    foreach ($suffixCase in @("duplicate heading", "uppercase hash", "zero attempt"))
     {
         Invoke-RetrievalCase "published suffix rejects $suffixCase" {
             $fixture = New-RetrievalFixture
             switch ($suffixCase)
             {
-                "trailing text" { $fixture.PublishedBody += "Unexpected suffix`n" }
                 "duplicate heading" { $fixture.PublishedBody = "## Snapshot`n`n" + $fixture.PublishedBody }
                 "uppercase hash"
                 {
@@ -831,6 +870,63 @@ try
             }
             Assert-Throws { Invoke-RetrievalFixture $fixture } "Malformed suffix must fail explicitly." "Invalid published snapshot identity"
         }
+    }
+    Invoke-RetrievalCase "published suffix rejects trailing text after the JSON section" {
+        $fixture = New-RetrievalFixture
+        $fixture.PublishedBody += "Unexpected suffix`n"
+        Assert-Throws { Invoke-RetrievalFixture $fixture } "Trailing text past the JSON section must fail explicitly." "Invalid published snapshot JSON section"
+    }
+
+    Invoke-RetrievalCase "embedded snapshot is verified directly with zero API calls" {
+        $fixture = New-RetrievalFixture -Embedded
+        $actual = Invoke-RetrievalFixture $fixture
+        Assert-RetrievalPreserved $fixture $actual
+        Assert-True ($fixture.Calls.Count -eq 0) "An embedded snapshot must never require an authenticated API call."
+    }
+
+    Invoke-RetrievalCase "embedded snapshot with backticks in the JSON widens the fence and still verifies" {
+        $pulse = New-RetrievalPulse
+        $pulse.areas[0].source | Add-Member -NotePropertyName note -NotePropertyValue 'contains ```` four backticks and ``` three' -Force
+        $jsonBytes = $utf8.GetBytes(($pulse | ConvertTo-Json -Depth 100 -Compress) + "`n")
+        $fixture = New-RetrievalFixture -Pulse $pulse -JsonBytes $jsonBytes -Embedded
+        Assert-True ($fixture.PublishedBody -match '(?<fence>`{5,})json') "The fence must widen beyond the longest backtick run plus one."
+        $actual = Invoke-RetrievalFixture $fixture
+        Assert-RetrievalPreserved $fixture $actual
+        Assert-True ($fixture.Calls.Count -eq 0) "A widened-fence embedded snapshot must still avoid API calls."
+    }
+
+    Invoke-RetrievalCase "embedded snapshot rejects checksum mismatch before any API call" {
+        $fixture = New-RetrievalFixture -Embedded
+        $hash = Get-RetrievalHash $fixture.JsonBytes
+        $tamperedHash = ($hash.Substring(0, 63) + $(if ($hash[63] -ceq '0') { '1' } else { '0' }))
+        $fixture.PublishedBody = $fixture.PublishedBody.Replace("JSON SHA-256: ``$hash``.", "JSON SHA-256: ``$tamperedHash``.")
+        Assert-Throws { Invoke-RetrievalFixture $fixture } "A checksum mismatch on the embedded JSON must be rejected." "Embedded snapshot JSON does not match its published checksum"
+        Assert-True ($fixture.Calls.Count -eq 0) "Checksum verification of embedded JSON must not require any API call."
+    }
+
+    Invoke-RetrievalCase "embedded snapshot rejects tampered JSON bytes inside the fence" {
+        $fixture = New-RetrievalFixture -Embedded
+        $fixture.PublishedBody = $fixture.PublishedBody.Replace('"schemaVersion":"2.0.0"', '"schemaVersion": "2.0.0"')
+        Assert-Throws { Invoke-RetrievalFixture $fixture } "Whitespace-altered embedded JSON must fail the exact-byte checksum." "Embedded snapshot JSON does not match its published checksum"
+    }
+
+    Invoke-RetrievalCase "embedded snapshot rejects a fence that does not close with the same width" {
+        $fixture = New-RetrievalFixture -Embedded
+        Assert-True ($fixture.PublishedBody -cmatch '(?m)^```json\n') "The default fixture must use the minimum three-backtick fence."
+        $threeBackticks = [string]::new([char]0x60, 3)
+        $fourBackticks = [string]::new([char]0x60, 4)
+        $fixture.PublishedBody = $fixture.PublishedBody -replace "(?m)^$threeBackticks\n\n</details>$", "$fourBackticks`n`n</details>"
+        Assert-Throws { Invoke-RetrievalFixture $fixture } "A mismatched closing fence width must not be treated as embedded or fallback." "Invalid published snapshot JSON section"
+    }
+
+    Invoke-RetrievalCase "embedded snapshot rejects content escaping the details section via a bogus closing tag" {
+        $pulse = New-RetrievalPulse
+        $pulse.areas[0].source | Add-Member -NotePropertyName note -NotePropertyValue "</details><script>evil</script>" -Force
+        $jsonBytes = $utf8.GetBytes(($pulse | ConvertTo-Json -Depth 100 -Compress) + "`n")
+        $fixture = New-RetrievalFixture -Pulse $pulse -JsonBytes $jsonBytes -Embedded
+        $actual = Invoke-RetrievalFixture $fixture
+        Assert-RetrievalPreserved $fixture $actual
+        Assert-True ($actual.areas[0].source.note -ceq "</details><script>evil</script>") "Untrusted-looking text inside the JSON must round-trip as data, not break the section out early."
     }
 
     foreach ($whitespace in @("pretty JSON", "trailing newline"))
@@ -994,8 +1090,9 @@ try
     {
         Invoke-RetrievalCase "producer publication exact files reach the documented consumer" {
             $inputBytes = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $PulseInputPath).Path)
-            $bodyBytes = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $PublishedBodyPath).Path)
-            $publishedBody = $utf8.GetString($bodyBytes)
+            $publishedBody = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $PublishedBodyPath).Path, $utf8)
+            $bodyBytes = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $EvidenceBodyPath).Path)
+            $evidenceBody = $utf8.GetString($bodyBytes)
 
             # Read only the supplied tuple to configure mock routes; do not reconstruct the rendered body.
             $tuples = [regex]::Matches($publishedBody, '(?m)^Repository: `(?<repository>[^`]+)`; run ID: `(?<run>[1-9][0-9]*)`; attempt: `(?<attempt>[1-9][0-9]*)`\.$')
@@ -1008,6 +1105,7 @@ try
             Assert-True ((Get-RetrievalHash $inputBytes) -ceq $hashes[0].Groups["hash"].Value) "The real rendered checksum must bind the exact supplied JSON bytes."
 
             $fixture = New-RetrievalFixture -JsonBytes $inputBytes -PublishedBody $publishedBody -RunId $runId -RunAttempt $runAttempt
+            $null = Add-RetrievalArtifact $fixture -RunId $runId -Body $evidenceBody
             $zipPath = $fixture.Downloads["repos/dotnet/aspnetcore/actions/artifacts/9001/zip"]
             $archive = [IO.Compression.ZipFile]::OpenRead($zipPath)
             try
@@ -1025,7 +1123,7 @@ try
                         Assert-True ([Convert]::ToBase64String($content.ToArray()) -ceq [Convert]::ToBase64String($expected.Bytes)) "The candidate ZIP must retain the supplied $($expected.Name) bytes exactly."
                         if ($expected.Name -ceq "pulse-body.md")
                         {
-                            Assert-True ([string]::Equals($utf8.GetString($content.ToArray()), $publishedBody, [StringComparison]::Ordinal)) "The archived real body must remain ordinally identical."
+                            Assert-True ($publishedBody.StartsWith("$evidenceBody`n`n<!-- gh-aw-workflow-id: pr-attention-pulse -->", [StringComparison]::Ordinal)) "The archived real body must exactly match the published body before provenance."
                         }
                     }
                     finally
@@ -1047,11 +1145,20 @@ try
             {
                 Assert-True ($area.source.schemaVersion -ceq "1.0.0") "Each complete area's real source schema must survive retrieval."
             }
-            $expectedCalls = @(
-                "GET repos/$repository/actions/runs/$runId/attempts/$runAttempt"
-                "GET repos/$repository/actions/runs/$runId/artifacts?per_page=100&page=1"
-                "GET repos/$repository/actions/artifacts/9001/zip"
-            )
+            $isEmbedded = $publishedBody.Contains("<summary>Snapshot JSON (exact sanitized bytes)</summary>")
+            $expectedCalls = if ($isEmbedded)
+            {
+                # An embedded snapshot is verified directly against its checksum; no API calls are required.
+                @()
+            }
+            else
+            {
+                @(
+                    "GET repos/$repository/actions/runs/$runId/attempts/$runAttempt"
+                    "GET repos/$repository/actions/runs/$runId/artifacts?per_page=100&page=1"
+                    "GET repos/$repository/actions/artifacts/9001/zip"
+                )
+            }
             Assert-True (($fixture.Calls -join "`n") -ceq ($expectedCalls -join "`n")) "The documented consumer must retrieve only the supplied repository/run/attempt and exact candidate ID."
             Assert-True ([string]$fixture.Artifact.workflow_run.id -ceq $runId -and [string]$fixture.Run.run_attempt -ceq $runAttempt) "The candidate metadata must retain the supplied run tuple."
         }
@@ -1063,7 +1170,7 @@ finally
     $leaf = Split-Path -Leaf $resolved
     $parent = Split-Path -Parent $resolved
     Assert-True ([string]::Equals($parent, $knownParent, [StringComparison]::OrdinalIgnoreCase) -and $leaf -cmatch '^\.snapshot-retrieval-[0-9a-f]{32}$') "Cleanup must remain within the known retrieval fixture directory."
-    Assert-True (-not ((Get-Item -LiteralPath $resolved).Attributes -band [IO.FileAttributes]::ReparsePoint)) "Do not recursively remove a redirected fixture directory."
+    Assert-True (-not ((Get-Item -LiteralPath $resolved -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) "Do not recursively remove a redirected fixture directory."
     Remove-Item -LiteralPath $resolved -Recurse -Force
 }
 

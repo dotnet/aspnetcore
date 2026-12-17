@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -163,16 +164,27 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
                 configuration(builder);
             });
 
+        InitializeDerivedFactory(factory);
+
+        return factory;
+    }
+
+    private void InitializeDerivedFactory(WebApplicationFactory<TEntryPoint> factory)
+    {
         if (_useKestrel)
         {
             factory._useKestrel = true;
             factory._kestrelPort = _kestrelPort;
             factory._configureKestrelOptions = _configureKestrelOptions;
+
+            if (_webHostAddress is not null
+                && object.ReferenceEquals(ClientOptions.BaseAddress, _webHostAddress))
+            {
+                factory.ClientOptions.BaseAddress = WebApplicationFactoryClientOptions.DefaultBaseAddres;
+            }
         }
 
         _derivedFactories.Add(factory);
-
-        return factory;
     }
 
     /// <summary>
@@ -223,24 +235,24 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
 
         var host = builder.Build();
 
-        TryConfigureServerPort(() => GetServerAddressFeature(host));
+        if (_kestrelPort is int port)
+        {
+            // Captured startup service errors bypass startup filters on the legacy host.
+            TryConfigureServerPort(GetServerAddressFeature(host), port);
+        }
 
         host.Start();
         return host;
     }
 #pragma warning restore ASPDEPR008 // IWebHost is obsolete
 
-    private void TryConfigureServerPort(Func<IServerAddressesFeature?> serverAddressFeatureAccessor)
+    private static void TryConfigureServerPort(IServerAddressesFeature? serverAddressFeature, int port)
     {
-        if (_useKestrel && _kestrelPort.HasValue)
+        if (serverAddressFeature is not null)
         {
-            var saf = serverAddressFeatureAccessor();
-            if (saf is not null)
-            {
-                saf.Addresses.Clear();
-                saf.Addresses.Add($"http://127.0.0.1:{_kestrelPort}");
-                saf.PreferHostingUrls = true;
-            }
+            serverAddressFeature.Addresses.Clear();
+            serverAddressFeature.Addresses.Add($"http://127.0.0.1:{port}");
+            serverAddressFeature.PreferHostingUrls = true;
         }
     }
 
@@ -253,6 +265,26 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
         else
         {
             builder.UseKestrel();
+        }
+
+        if (_kestrelPort is int port)
+        {
+            builder.ConfigureServices(services =>
+            {
+                services.AddSingleton<IStartupFilter>(serviceProvider => new ServerPortStartupFilter(serviceProvider.GetRequiredService<IServer>(), port));
+            });
+        }
+    }
+
+    private sealed class ServerPortStartupFilter(IServer server, int port) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next)
+        {
+            // Configure addresses during the app's startup, before Kestrel binds, including
+            // when a minimal app starts on its own thread.
+            TryConfigureServerPort(server.Features.Get<IServerAddressesFeature>(), port);
+
+            return next;
         }
     }
 
@@ -386,7 +418,10 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
         {
             // Store the web host address as it's going to be used every time a client is created to communicate to the server
             _webHostAddress = new Uri(serverAddressFeature.Addresses.Last());
-            ClientOptions.BaseAddress = _webHostAddress;
+            if (object.ReferenceEquals(ClientOptions.BaseAddress, WebApplicationFactoryClientOptions.DefaultBaseAddres))
+            {
+                ClientOptions.BaseAddress = _webHostAddress;
+            }
         }
     }
 
@@ -664,10 +699,6 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
     protected virtual IHost CreateHost(IHostBuilder builder)
     {
         var host = builder.Build();
-        var factory = builder?.Properties is not null && builder.Properties.TryGetValue(typeof(WebApplicationFactory<TEntryPoint>), out var value) && value is WebApplicationFactory<TEntryPoint> activeFactory
-            ? activeFactory
-            : this;
-        factory.TryConfigureServerPort(() => GetServerAddressFeature(host));
         host.Start();
         return host;
     }
@@ -798,7 +829,7 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
 
         if (_useKestrel)
         {
-            var hostAddress = GetActiveHostAddress();
+            var hostAddress = client.BaseAddress ?? GetActiveHostAddress();
             if (hostAddress is null)
             {
                 throw new InvalidOperationException(Resources.ServerNotInitialized);
@@ -914,6 +945,12 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
             _host?.Dispose();
         }
 
+        if (_webHost != null)
+        {
+            await _webHost.StopAsync().ConfigureAwait(false);
+            _webHost.Dispose();
+        }
+
         _disposedAsync = true;
 
         Dispose(disposing: true);
@@ -970,12 +1007,12 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
 
         protected override void ConfigureClient(HttpClient client)
         {
-            _configureClient(client);
-
             if (_useKestrel && _webHostAddress is not null)
             {
-                client.BaseAddress = _webHostAddress;
+                client.BaseAddress ??= _webHostAddress;
             }
+
+            _configureClient(client);
         }
 
         internal override WebApplicationFactory<TEntryPoint> WithWebHostBuilderCore(Action<IWebHostBuilder> configuration)
@@ -995,14 +1032,7 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
                     configuration(builder);
                 });
 
-            if (_useKestrel)
-            {
-                factory._useKestrel = true;
-                factory._kestrelPort = _kestrelPort;
-                factory._configureKestrelOptions = _configureKestrelOptions;
-            }
-
-            _derivedFactories.Add(factory);
+            InitializeDerivedFactory(factory);
 
             return factory;
         }

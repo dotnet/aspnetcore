@@ -9,6 +9,7 @@ param(
     [Parameter(Mandatory)][string]$ExpectedBodyPath,
 
     [Parameter(Mandatory)][string]$SanitizerModulePath,
+    [switch]$PreparePublicationEvidence,
 
     [string]$SnapshotContextPath,
     [string]$ExpectedRepository,
@@ -24,6 +25,7 @@ param(
 $ErrorActionPreference = "Stop"
 $renderedBodyPath = "$ExpectedBodyPath.rendered"
 $normalizedBodyPath = "$ExpectedBodyPath.normalized"
+$publishedBodyPath = "$ExpectedBodyPath.published"
 try
 {
     Import-Module -Scope Local -Force (Join-Path $PSScriptRoot "PRAttentionPulseContract.psm1")
@@ -36,7 +38,7 @@ try
         -ExpectedRunId $ExpectedRunId -ExpectedRunAttempt $ExpectedRunAttempt
     $pulse = $snapshotInput.Pulse
     $expectedBody = Get-Content -LiteralPath $ExpectedBodyPath -Raw
-    $renderedBody = ConvertTo-PRAttentionPulseBody -Pulse $pulse -SnapshotContext $snapshot
+    $renderedBody = ConvertTo-PRAttentionPulseBody -Pulse $pulse -SnapshotContext $snapshot -Json $snapshotInput.Json
     [IO.File]::WriteAllText($renderedBodyPath, $renderedBody, [Text.UTF8Encoding]::new($false))
 
     $nodeScript = @'
@@ -48,8 +50,18 @@ const output = sanitizeContent(input, {
   allowedAliases: [],
 });
 fs.writeFileSync(process.argv[4], output, "utf8");
+if (process.argv[5]) {
+  const path = require("node:path");
+  const { projectPulsePublication } = require(process.argv[6]);
+  fs.writeFileSync(process.argv[5], projectPulsePublication(output, path.dirname(process.argv[2])), "utf8");
+}
 '@
-    $nodeScript | node - $SanitizerModulePath $renderedBodyPath $normalizedBodyPath
+    $arguments = @("-", $SanitizerModulePath, $renderedBodyPath, $normalizedBodyPath)
+    if ($PreparePublicationEvidence)
+    {
+        $arguments += @($publishedBodyPath, (Join-Path $PSScriptRoot "Project-PulsePublication.cjs"))
+    }
+    $nodeScript | node @arguments
     if ($LASTEXITCODE -ne 0)
     {
         throw "The pinned gh-aw output sanitizer failed."
@@ -65,8 +77,13 @@ fs.writeFileSync(process.argv[4], output, "utf8");
         -AgentOutput $agentOutput `
         -Pulse $pulse `
         -SnapshotContext $snapshot `
+        -Json $snapshotInput.Json `
         -ExpectedBody $expectedBody `
         -ExpectedIssueNumber $ExpectedIssueNumber
+    if ($PreparePublicationEvidence)
+    {
+        Move-Item -LiteralPath $publishedBodyPath -Destination $ExpectedBodyPath -Force
+    }
 }
 catch
 {
@@ -90,5 +107,5 @@ catch
 }
 finally
 {
-    Remove-Item -LiteralPath $renderedBodyPath, $normalizedBodyPath -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $renderedBodyPath, $normalizedBodyPath, $publishedBodyPath -Force -ErrorAction SilentlyContinue
 }

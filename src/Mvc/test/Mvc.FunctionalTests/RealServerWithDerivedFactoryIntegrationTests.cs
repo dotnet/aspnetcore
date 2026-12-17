@@ -4,8 +4,11 @@
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -140,5 +143,77 @@ public class RealServerWithDerivedFactoryIntegrationTests
         using var client = factory.CreateClient();
         using var response = await client.GetAsync("/");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task UseKestrel_ParentStarted_DerivedFactoryUsesOwnPortAndPreservesExplicitAddress()
+    {
+        await using var parent = new WebApplicationFactory<SimpleWebSite.Startup>();
+        parent.UseKestrel(0);
+        parent.StartServer();
+
+        await using var derived = parent.WithWebHostBuilder(builder =>
+            builder.Configure(app => app.Run(context => context.Response.WriteAsync("child-response"))));
+
+        using var derivedClient = derived.CreateClient();
+        var body = await derivedClient.GetStringAsync("/");
+        Assert.Equal("child-response", body);
+        Assert.NotEqual(GetServerPort(parent), GetServerPort(derived));
+
+        // Explicit client base address on parent is preserved on derived factories
+        var explicitAddress = new Uri($"http://127.0.0.1:{FindFreePort()}/custom/");
+        await using var explicitParent = new WebApplicationFactory<SimpleWebSite.Startup>();
+        explicitParent.ClientOptions.BaseAddress = explicitAddress;
+        explicitParent.UseKestrel(0);
+        explicitParent.StartServer();
+
+        await using var explicitDerived = explicitParent.WithWebHostBuilder(_ => { });
+        Assert.Equal(explicitAddress, explicitDerived.ClientOptions.BaseAddress);
+    }
+
+    private sealed class SubpathConfigureClientFactory : WebApplicationFactory<SimpleWebSite.Startup>
+    {
+        protected override void ConfigureClient(HttpClient client)
+        {
+            base.ConfigureClient(client);
+            client.BaseAddress = new Uri(client.BaseAddress!, "/subpath/");
+        }
+    }
+
+    [Fact]
+    public async Task CreateDefaultClient_OnDerivedFactory_ResolvesChildAddressBeforeConfigureClientOverride()
+    {
+        await using var parent = new SubpathConfigureClientFactory();
+        parent.UseKestrel(0);
+        parent.StartServer();
+
+        await using var derived = parent.WithWebHostBuilder(_ => { });
+        using var client = derived.CreateDefaultClient();
+
+        var childPort = GetServerPort(derived);
+        Assert.NotEqual(GetServerPort(parent), childPort);
+        Assert.Equal(new Uri($"http://127.0.0.1:{childPort}/subpath/"), client.BaseAddress);
+    }
+
+    [Fact]
+    public async Task DisposeAsync_OnDerivedFactoryWithWebHostBuilderApp_ShutsDownChildListener()
+    {
+        await using var parent = new WebApplicationFactory<BasicWebSite.Program>();
+        parent.UseKestrel(0);
+        parent.StartServer();
+
+        var derived = parent.WithWebHostBuilder(_ => { });
+        var childPort = GetServerPort(derived);
+
+        using (var client = derived.CreateClient())
+        {
+            var response = await client.GetAsync("/");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+
+        await derived.DisposeAsync();
+
+        using var probeClient = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{childPort}") };
+        await Assert.ThrowsAsync<HttpRequestException>(() => probeClient.GetAsync("/"));
     }
 }

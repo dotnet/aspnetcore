@@ -229,18 +229,20 @@ internal partial class EndpointHtmlRenderer
 
     private static void HandleNotFoundAfterResponseStarted(TextWriter writer, HttpContext httpContext, string notFoundUrl)
     {
+        var protectedDestinationUrl = HtmlEncoder.Default.Encode(OpaqueRedirection.CreateProtectedRedirectionUrl(httpContext, notFoundUrl));
         writer.Write("<blazor-ssr><template type=\"not-found\"");
-        WriteResponseTemplate(writer, httpContext, notFoundUrl, useEnhancedNav: true);
+        WriteResponseTemplate(writer, httpContext, protectedDestinationUrl, useEnhancedNav: true);
     }
 
     private static void HandleNavigationAfterResponseStarted(TextWriter writer, HttpContext httpContext, string destinationUrl)
     {
+        var protectedDestinationUrl = HtmlEncoder.Default.Encode(OpaqueRedirection.CreateProtectedRedirectionUrl(httpContext, destinationUrl));
         writer.Write("<blazor-ssr><template type=\"redirection\"");
         bool useEnhancedNav = IsProgressivelyEnhancedNavigation(httpContext.Request);
-        WriteResponseTemplate(writer, httpContext, destinationUrl, useEnhancedNav);
+        WriteResponseTemplate(writer, httpContext, protectedDestinationUrl, useEnhancedNav);
     }
 
-    private static void WriteResponseTemplate(TextWriter writer, HttpContext httpContext, string destinationUrl, bool useEnhancedNav)
+    private static void WriteResponseTemplate(TextWriter writer, HttpContext httpContext, string protectedDestinationUrl, bool useEnhancedNav)
     {
         if (HttpMethods.IsPost(httpContext.Request.Method))
         {
@@ -253,7 +255,7 @@ internal partial class EndpointHtmlRenderer
         }
 
         writer.Write(">");
-        writer.Write(HtmlEncoder.Default.Encode(OpaqueRedirection.CreateProtectedRedirectionUrl(httpContext, destinationUrl)));
+        writer.Write(protectedDestinationUrl);
         writer.Write("</template><blazor-ssr-end></blazor-ssr-end></blazor-ssr>");
     }
 
@@ -315,8 +317,7 @@ internal partial class EndpointHtmlRenderer
             if (!captureWriter.IsValidationOnly)
             {
                 // An interactive live cached component is wrapped in an SSRRenderModeBoundary that owns the inner
-                // component type and render mode; a plain live cached component is the component
-                // itself with no render mode.
+                // component type; a plain live cached component is the component itself.
                 var liveCachedComponentBoundary = componentState.Component as SSRRenderModeBoundary;
                 var liveCachedComponentType = liveCachedComponentBoundary?.ComponentType ?? componentState.Component.GetType();
 
@@ -324,7 +325,7 @@ internal partial class EndpointHtmlRenderer
                     ?? throw new InvalidOperationException(
                         $"CacheView could not locate the live cached component '{liveCachedComponentType.FullName}' in its parent's render tree.");
 
-                captureWriter.CreateLiveCachedComponent(liveCachedComponentType, liveCachedComponentBoundary?.RenderMode, liveCachedComponentCapture, GetRenderFragmentSerializationLogger());
+                captureWriter.CreateLiveCachedComponent(liveCachedComponentType, liveCachedComponentCapture, GetRenderFragmentSerializationLogger());
             }
         }
 
@@ -434,6 +435,15 @@ internal partial class EndpointHtmlRenderer
     private static readonly string? s_aspnetcoreBrowserTools =
         Environment.GetEnvironmentVariable("__ASPNETCORE_BROWSER_TOOLS") is { Length: > 0 } v2 ? v2 : null;
 
+    internal void EmitBrowserConfigurationForInitialContent(TextWriter output)
+    {
+        if (!_browserConfigurationEmitted)
+        {
+            // A later streaming batch can configure the browser before emitting the first interactive component.
+            WriteBrowserConfiguration(output);
+        }
+    }
+
     private void EmitBrowserConfigurationOnce(TextWriter output)
     {
         if (_browserConfigurationEmitted)
@@ -442,7 +452,11 @@ internal partial class EndpointHtmlRenderer
         }
 
         _browserConfigurationEmitted = true;
+        WriteBrowserConfiguration(output);
+    }
 
+    private void WriteBrowserConfiguration(TextWriter output)
+    {
         var config = BrowserOptions.GetBrowserOptions(_httpContext);
 
         // Apply framework defaults: environment name and tooling env vars

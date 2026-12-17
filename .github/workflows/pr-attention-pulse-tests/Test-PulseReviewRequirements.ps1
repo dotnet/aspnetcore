@@ -73,7 +73,7 @@ Invoke-Control "DetectorUsesSelectedPatPool" {
     Assert-True ($agentCredential.Count -eq 1 -and $detectorCredential.Count -eq 1) "Each inference job must bind exactly one provider credential."
     $selectedPat = $agentCredential[0].Groups[1].Value.Trim()
     Assert-True ($selectedPat.Contains("needs.pat_pool.outputs.pat_number") -and $selectedPat.Contains("secrets.COPILOT_PAT_")) "The main agent must retain the existing PAT-pool selector."
-    Assert-True ($detectorCredential[0].Groups[1].Value.Trim() -ceq $selectedPat) "The inline detector must use the main agent's selected PAT-pool expression, not the standalone COPILOT_GITHUB_TOKEN secret."
+    Assert-True ($detectorCredential[0].Groups[1].Value.Trim() -ceq $selectedPat) "The detector must use the main agent's selected PAT-pool expression, not the standalone COPILOT_GITHUB_TOKEN secret."
 }
 
 Invoke-Control "DetectorPoolDependencyAndEnvironment" {
@@ -86,12 +86,17 @@ Invoke-Control "DetectorPoolDependencyAndEnvironment" {
     }
 }
 
-Invoke-Control "InlineDetectorFailsClosed" {
+Invoke-Control "BundledDetectorFailsClosed" {
     $detector = Get-CompiledJob "detection"
-    Assert-True ($workflow -match "(?m)^  gh-aw-detection: false\r?$") "The inline-detector workaround must remain enabled."
-    Assert-True ($detector.Contains("copilot_harness.cjs") -and $detector.Contains("parse_threat_detection_results.cjs")) "The generated detector must execute and parse inline detection."
+    Assert-True ($workflow -notmatch "(?m)^  gh-aw-detection: false\r?$") "The inline-detector workaround must be removed."
+    Assert-True ($detector -cmatch '(?m)^        uses: github/gh-aw-actions/setup@77d9990c6365a3aec005be071518ac236abafce5 # v1\.4\.8\r?$') "The bundled detector must come from the pinned gh-aw setup action."
+    Assert-True ($detector.Contains("steps.detection_awf_install.outcome == 'success'")) "Detection must require successful installation."
+    Assert-True ($detector.Contains('stage_threat_detection_runtime.cjs" copilot --stream-transcript || exit 1')) "Detection must stage the bundled Copilot runtime and fail if staging fails."
+    Assert-True ($detector.Contains('validate_threat_detection_results.cjs" /tmp/gh-aw/threat-detection')) "Detection must validate the bundled detector's verdict."
+    Assert-True ($detector.Contains('DETECTION_VALIDATION_OUTCOME: ${{ steps.validate_detection_results.outcome }}')) "The conclusion must receive the verdict validation outcome."
+    Assert-True ($detector.Contains('conclude_threat_detection.sh" /tmp/gh-aw/threat-detection/detection_result.json')) "The generated detector must conclude using the validated result file."
     $continueOnError = [regex]::Matches($detector, '(?m)^          GH_AW_DETECTION_CONTINUE_ON_ERROR: "([^"]+)"\r?$')
-    Assert-True ($continueOnError.Count -eq 2) "Both detection setup and result parsing must declare failure handling."
+    Assert-True ($continueOnError.Count -eq 2) "Detection execution and conclusion must declare failure handling."
     foreach ($match in $continueOnError)
     {
         Assert-True ($match.Groups[1].Value -ceq "false") "Detection errors must not be accepted."
@@ -101,15 +106,16 @@ Invoke-Control "InlineDetectorFailsClosed" {
 
 Invoke-Control "DetectorModelPolicy" {
     $detector = Get-CompiledJob "detection"
-    Assert-True ($detector -match "(?m)^          COPILOT_MODEL: gpt-5\.6-sol\r?$") "Inline detection must retain the pinned model."
-    $config = [regex]::Match($detector, "printf '%s\\n' '(?<config>\{.+\})' >")
-    Assert-True $config.Success "The generated inline detector AWF configuration could not be read."
-    $apiProxy = ($config.Groups["config"].Value | ConvertFrom-Json -Depth 50).apiProxy
-    Assert-True (@($apiProxy.allowedModels).Count -eq 1 -and ($apiProxy.allowedModels -join ",") -ceq "gpt-5.6-sol") "The inline detector must enforce the singleton gpt-5.6-sol model policy."
-    foreach ($name in @("enableTokenSteering", "maxAiCredits", "modelFallback"))
-    {
-        Assert-True ($null -eq $apiProxy.PSObject.Properties[$name]) "Inline detection must retain the existing absence of '$name'; steering stays disabled and the singleton policy prevents model fallback."
-    }
+    Assert-True ($detector -match "(?m)^          COPILOT_MODEL: gpt-5\.6-sol\r?$") "Detection must retain the pinned model."
+    $config = [regex]::Match($detector, '(?m)printf ''%s\\n'' "(?<config>\{.+\})" > "\$\{RUNNER_TEMP\}/gh-aw/awf-config\.json"')
+    Assert-True $config.Success "The generated detector AWF configuration could not be read."
+    $json = $config.Groups["config"].Value.Replace('\"', '"').Replace('\$', '$')
+    Assert-True ($json.Contains('"maxAiCredits":${GH_AW_MAX_AI_CREDITS}') -and
+        $detector.Contains('GH_AW_MAX_AI_CREDITS="-1"')) "The detector budget must remain unlimited by default."
+    $apiProxy = ($json.Replace('${GH_AW_MAX_AI_CREDITS}', '-1') | ConvertFrom-Json -Depth 50).apiProxy
+    Assert-True ($apiProxy.enableTokenSteering -ceq $false) "Detector token steering must stay disabled."
+    Assert-True ($apiProxy.allowedModels.Count -eq 1 -and $apiProxy.allowedModels[0] -ceq "gpt-5.6-sol") "Detection must enforce the same singleton model allowlist as the agent."
+    Assert-True ($null -eq $apiProxy.PSObject.Properties["modelFallback"]) "The singleton detector allowlist must prevent model fallback."
 }
 
 Invoke-Control "ProviderCredentialExclusions" {
@@ -165,7 +171,7 @@ Invoke-Control "EffectiveModelVisibleBoundary" {
             ForEach-Object { $_.Groups["command"].Value }
     )
     $expectedShellTools = @("cat", "date", "echo", "grep", "head", "ls", "printf", "pwd", "safeoutputs:*", "sort", "tail", "uniq", "wc", "yq")
-    Assert-True ([string]::Equals(($actualShellTools -join ","), ($expectedShellTools -join ","), [StringComparison]::Ordinal)) "The effective v0.88.7 shell surface changed; actual: $($actualShellTools -join ',')."
+    Assert-True ([string]::Equals(($actualShellTools -join ","), ($expectedShellTools -join ","), [StringComparison]::Ordinal)) "The effective compiled shell surface changed; actual: $($actualShellTools -join ',')."
     Assert-True (-not $toolComment.Contains("shell(jq)")) "The model must not receive jq."
     Assert-True ($agentStep.Contains("--add-dir /tmp/gh-aw/") -and $agentStep.Contains('--add-dir "${GITHUB_WORKSPACE}"')) "The regression control must account for both broad model-visible mounts."
     foreach ($path in @("/tmp/gh-aw/base", "/tmp/gh-aw/.github/agents", "/tmp/gh-aw/.github/skills"))
@@ -184,21 +190,34 @@ Invoke-Control "EffectiveModelVisibleBoundary" {
 
 Invoke-Control "SnapshotTrustedActionsBinding" {
     $agent = Get-CompiledJob "agent"
+    $safeOutputs = Get-CompiledJob "safe_outputs"
     foreach ($binding in @(
         @{ Name = "REPOSITORY"; Context = "repository"; Parameter = "Repository" },
         @{ Name = "SERVER_URL"; Context = "server_url"; Parameter = "ServerUrl" },
-        @{ Name = "RUN_ID"; Context = "run_id"; Parameter = "RunId" },
-        @{ Name = "RUN_ATTEMPT"; Context = "run_attempt"; Parameter = "RunAttempt" }))
+        @{ Name = "RUN_ID"; Context = "run_id"; Parameter = "RunId" }))
     {
         $environment = "PULSE_SNAPSHOT_$($binding.Name)"
         $assignment = $environment + ': ${{ github.' + $binding.Context + ' }}'
-        Assert-True ([regex]::Matches($agent, [regex]::Escape($assignment)).Count -eq 2) "Both preparation and validation must bind '$environment' from trusted Actions context."
+        Assert-True ([regex]::Matches($agent, [regex]::Escape($assignment)).Count -eq 1 -and
+            [regex]::Matches($safeOutputs, [regex]::Escape($assignment)).Count -eq 1) "Preparation and safe-output validation must each bind '$environment' from trusted Actions context."
         Assert-True ($agent.Contains("-$($binding.Parameter) `$env:$environment") -and
-            $agent.Contains("-Expected$($binding.Parameter) `$env:$environment")) "The renderer and private validator must both consume '$environment'."
+            $safeOutputs.Contains("-Expected$($binding.Parameter) `$env:$environment")) "The renderer and safe-output validator must consume their trusted '$environment' binding."
         Assert-True (-not $agentStep.Contains($environment)) "Snapshot preparation context must not be supplied to inference."
     }
+    $agentAttempt = 'PULSE_SNAPSHOT_RUN_ATTEMPT: ${{ github.run_attempt }}'
+    $safeOutputsAttempt = 'PULSE_SNAPSHOT_RUN_ATTEMPT: ${{ needs.snapshot_binding.outputs.pulse_snapshot_run_attempt }}'
+    $snapshotBinding = Get-CompiledJob "snapshot_binding"
+    Assert-True ([regex]::Matches($agent, [regex]::Escape($agentAttempt)).Count -eq 1) "Snapshot preparation must bind the producer attempt from trusted Actions context."
+    Assert-True ($snapshotBinding -cmatch '(?m)^    needs:\r?\n      - agent\r?\n      - detection\r?$' -and
+        $snapshotBinding -cmatch '(?m)^      pulse_snapshot_run_attempt: (?<quote>"?)\$\{\{ steps\.read_binding\.outputs\.run_attempt \}\}\k<quote>\r?$' -and
+        $snapshotBinding.Contains('"run_attempt=$attempt" | Out-File -FilePath $env:GITHUB_OUTPUT')) "A trusted intermediate job must preserve the frozen producer attempt as a job output."
+    Assert-True ([regex]::Matches($safeOutputs, [regex]::Escape($safeOutputsAttempt)).Count -eq 1 -and
+        -not $safeOutputs.Contains($agentAttempt)) "A failed-job publication retry must validate the frozen snapshot against the successful producer attempt, not the publication attempt."
+    Assert-True ($agent.Contains("-RunAttempt `$env:PULSE_SNAPSHOT_RUN_ATTEMPT") -and
+        $safeOutputs.Contains("-ExpectedRunAttempt `$env:PULSE_SNAPSHOT_RUN_ATTEMPT")) "The renderer and safe-output validator must consume the producer attempt binding."
+    Assert-True (-not $agentStep.Contains("PULSE_SNAPSHOT_RUN_ATTEMPT")) "Snapshot preparation context must not be supplied to inference."
     Assert-True ($agent.Contains('-SnapshotContextPath .pr-attention-pulse/pulse-snapshot-context.json') -and
-        $agent.Contains('pr-attention-pulse-validator/pulse-snapshot-context.json')) "Frozen identity must be staged once and then read from the private canonical directory."
+        $safeOutputs.Contains('pr-attention-pulse-validator/pulse-snapshot-context.json')) "Frozen identity must be staged once and then read from the validator artifact in the safe-output job."
     $renderer = Get-Content -LiteralPath (Join-Path $supportRoot "Render-PRAttentionPulse.ps1") -Raw
     Assert-True ([regex]::Matches($renderer, '\[datetime\]::UtcNow').Count -eq 1) "Snapshot generation must sample the UTC clock only once."
     $validator = Get-Content -LiteralPath (Join-Path $supportRoot "Validate-PRAttentionPulseOutput.ps1") -Raw
@@ -219,22 +238,28 @@ Invoke-Control "SnapshotPrivateContextBoundary" {
         Assert-True ([regex]::Matches($boundary, [regex]::Escape(".pr-attention-pulse/$file")).Count -eq 2) "The boundary must still list and verify '$file'."
     }
     Assert-True ([regex]::Matches($lock, 'Remove-Item \.pr-attention-pulse/pulse-snapshot-context\.json -Force').Count -eq 2) "Both pre-inference staging and final cleanup must remove the workspace context."
-    Assert-True ($lock.Contains('Remove-Item "${{ runner.temp }}/pr-attention-pulse-validator" -Recurse -Force')) "The existing private-directory cleanup must also remove frozen identity."
+    Assert-True ($lock.Contains('EXPR_RUNNER_TEMP: ${{ runner.temp }}') -and
+        $lock.Contains('Remove-Item "$env:EXPR_RUNNER_TEMP/pr-attention-pulse-validator" -Recurse -Force')) "The private-directory cleanup must remove frozen identity through the compiler-generated environment binding."
 }
 
 Invoke-Control "SnapshotNonOverwritingEvidenceAndGates" {
     $upload = [regex]::Match($lock, "(?ms)^      - name: Upload validated Pulse publication evidence\r?\n.*?(?=^      - |\z)").Value
-    Assert-True ($upload.Contains("uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a")) "Evidence must retain the pinned uploader."
+    Assert-True ($upload.Contains("uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9")) "Evidence must retain the pinned uploader."
     Assert-True ($upload -match "(?m)^\s+name: pulse-publication-evidence\r?$" -and
-        $upload -match "(?m)^\s+retention-days: 7\r?$" -and
+        $upload.Contains("retention-days: `${{ vars.GH_AW_DEFAULT_ARTIFACT_RETENTION_DAYS || '7' }}") -and
         $upload -match "(?m)^\s+if-no-files-found: error\r?$") "The artifact name, retention and required-files policy must remain unchanged."
     Assert-True (-not ($upload -match "(?m)^\s*(?:overwrite|continue-on-error|if):")) "Upload must not overwrite evidence or run/succeed past an earlier failure."
     Assert-True ([regex]::Matches($upload, 'pr-attention-pulse-validator/pulse-(?:input\.json|body\.md)').Count -eq 2 -and
         -not $upload.Contains("pulse-snapshot-context.json")) "Only the exact private JSON/body pair may be exported."
     Assert-True ($lock.IndexOf("name: Validate the sole publication payload", [StringComparison]::Ordinal) -lt
         $lock.IndexOf("name: Upload validated Pulse publication evidence", [StringComparison]::Ordinal)) "Private validation must precede upload."
-    Assert-True ((Get-CompiledJob "safe_outputs").Contains("needs.agent.result == 'success'") -and
-        (Get-CompiledJob "safe_outputs").Contains("needs.detection.result == 'success'") -and
+    $safeOutputs = Get-CompiledJob "safe_outputs"
+    $validatorDownload = $safeOutputs.IndexOf("name: Download trusted Pulse publication validator", [StringComparison]::Ordinal)
+    $validator = $safeOutputs.IndexOf("name: Validate the sole publication payload", [StringComparison]::Ordinal)
+    $handler = $safeOutputs.IndexOf("name: Process Safe Outputs", [StringComparison]::Ordinal)
+    Assert-True ($validatorDownload -ge 0 -and $validator -gt $validatorDownload -and $handler -gt $validator) "The safe-output job must download and validate the trusted payload before processing it."
+    Assert-True ($safeOutputs.Contains("needs.agent.result == 'success'") -and
+        $safeOutputs.Contains("needs.detection.result == 'success'") -and
         (Get-CompiledJob "detection").Contains("needs.agent.result == 'success'")) "Publication and detection must require agent success, including evidence upload."
 }
 
@@ -297,7 +322,7 @@ Invoke-Control "DeterministicClickableReferences" {
     Import-Module -Scope Local -Force $contractPath
     $pulse = Get-Content -LiteralPath $publishedFixturePath -Raw | ConvertFrom-Json -Depth 100
     $pulse | Add-Member -NotePropertyName scope -NotePropertyValue "repository-wide"
-    $body = ConvertTo-PRAttentionPulseBody -Pulse $pulse -SnapshotContext (Get-FixtureSnapshotContext -Pulse $pulse)
+    $body = ConvertTo-PRAttentionPulseBody -Pulse $pulse -Json (Get-FixtureSnapshotJson -Pulse $pulse) -SnapshotContext (Get-FixtureSnapshotContext -Pulse $pulse)
     $pulse = Resolve-PulseMergeArea -Area $pulse
     $expectedNumbers = @(
         foreach ($viewName in @("reviewNow", "verifyDiscussionBeforeReview", "needsRescue", "readyToMerge", "verifyDiscussionBeforeMerge"))

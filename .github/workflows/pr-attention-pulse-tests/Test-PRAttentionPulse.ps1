@@ -58,7 +58,7 @@ function Write-JsonFile
         [Parameter(Mandatory)][string]$Path
     )
 
-    $json = $Value | ConvertTo-Json -Depth 100
+    $json = $Value | ConvertTo-Json -Depth 100 -EscapeHandling EscapeNonAscii
     # Byte-hashed fixture JSON must be identical across hosts.
     [IO.File]::WriteAllText($Path, $json.Replace("`r`n", "`n") + "`n", [Text.UTF8Encoding]::new($false))
 }
@@ -73,7 +73,7 @@ function Get-FixtureSnapshotContext
         if (-not $fixturePath)
         {
             $fixturePath = Join-Path ([IO.Path]::GetTempPath()) "pulse-context-$([guid]::NewGuid().ToString('N')).json"
-            Write-JsonFile -Value $Pulse -Path $fixturePath
+            [IO.File]::WriteAllText($fixturePath, (Get-FixtureSnapshotJson -Pulse $Pulse), [Text.UTF8Encoding]::new($false))
         }
         Import-Module -Scope Local (Join-Path $supportRoot "PRAttentionPulseContract.psm1")
 
@@ -89,12 +89,28 @@ function Get-FixtureSnapshotContext
     }
 }
 
+function Get-FixtureSnapshotJson
+{
+    param([object]$Pulse, [string]$InputPath)
+
+    if ($InputPath)
+    {
+        return [IO.File]::ReadAllText($InputPath)
+    }
+
+    return ($Pulse | ConvertTo-Json -Depth 100 -Compress -EscapeHandling EscapeNonAscii)
+}
+
 function Remove-FixtureSnapshotBlock
 {
     param([object]$Pulse, [string]$Body)
 
     Import-Module -Scope Local -Force (Join-Path $supportRoot "PRAttentionPulseContract.psm1")
-    $suffix = "`n`n" + (ConvertTo-PulseSnapshotBlock -SnapshotContext (Get-FixtureSnapshotContext -Pulse $Pulse))
+    $separator = "`n`n"
+    $snapshotStart = $Body.LastIndexOf("${separator}## Snapshot`n", [StringComparison]::Ordinal)
+    Assert-True ($snapshotStart -ge 0) "The fixture body must contain a snapshot section."
+    $suffix = $separator + (ConvertTo-PulseSnapshotBlock -SnapshotContext (Get-FixtureSnapshotContext -Pulse $Pulse) `
+        -Json (Get-FixtureSnapshotJson -Pulse $Pulse) -MaxSnapshotLength (64000 - $snapshotStart - $separator.Length))
     Assert-True ($Body.EndsWith($suffix, [StringComparison]::Ordinal)) "The fixture body must end with its exact frozen snapshot."
     Assert-True ([regex]::Matches($Body, "(?m)^## Snapshot$").Count -eq 1) "Only one snapshot section is permitted."
 
@@ -134,6 +150,9 @@ function Invoke-Sanitizer
             -MaxOutputBytes $MaxOutputBytes
 
         Assert-True (-not (Test-Path $inputPath)) "The raw input must always be deleted."
+        $outputBytes = [IO.File]::ReadAllBytes($outputPath)
+        Assert-True ($outputBytes.Length -gt 0 -and $outputBytes[-1] -eq 10 -and
+            ($outputBytes.Length -eq 1 -or $outputBytes[-2] -ne 13)) "Sanitized Pulse JSON must end with LF on every platform."
         return Get-Content -Raw $outputPath | ConvertFrom-Json -Depth 100
     }
     finally
@@ -179,7 +198,7 @@ function Invoke-Renderer
     $contextPath = "$outputPath.context.json"
     try
     {
-        Write-JsonFile -Value $Pulse -Path $inputPath
+        [IO.File]::WriteAllText($inputPath, (Get-FixtureSnapshotJson -Pulse $Pulse), [Text.UTF8Encoding]::new($false))
         & $rendererPath -InputPath $inputPath -OutputPath $outputPath -SnapshotContextPath $contextPath @script:PulseSnapshotFixture
         return Get-Content -Raw $outputPath
     }
@@ -210,7 +229,7 @@ function Invoke-PublicationValidator
             $ExpectedBody = Invoke-PinnedOutputSanitizer -Content (Invoke-Renderer -Pulse $Pulse)
         }
 
-        Write-JsonFile -Value $Pulse -Path $pulsePath
+        [IO.File]::WriteAllText($pulsePath, (Get-FixtureSnapshotJson -Pulse $Pulse), [Text.UTF8Encoding]::new($false))
         Write-JsonFile -Value (Get-FixtureSnapshotContext -InputPath $pulsePath) -Path $contextPath
         [IO.File]::WriteAllText($bodyPath, $ExpectedBody, [Text.UTF8Encoding]::new($false))
         if ($PSBoundParameters.ContainsKey("AgentOutputJson"))
@@ -328,6 +347,20 @@ function Get-GhAwExtensionRoot
     }
 
     throw "Could not locate the installed gh-aw extension."
+}
+
+function Get-CompiledGhAwVersion
+{
+    param([Parameter(Mandatory)][string]$LockPath)
+
+    $metadataLine = Get-Content -LiteralPath $LockPath -TotalCount 1
+    $match = [regex]::Match($metadataLine, '"compiler_version":"(?<version>v[^"]+)"')
+    if (-not $match.Success)
+    {
+        throw "The compiled gh-aw version could not be read from '$LockPath'."
+    }
+
+    return $match.Groups["version"].Value
 }
 
 function Invoke-PinnedOutputSanitizer
@@ -718,7 +751,8 @@ function Assert-PresentationLayout
     Assert-True (($headings -join "`n") -ceq ($expected -join "`n")) "Expected exactly seven ordered H2 sections; actual: $($headings -join ', ')."
     $disclaimer = "> [!IMPORTANT]`n> These views identify pull requests worth inspecting. They do not certify readiness, prove that feedback was addressed, authorize merge or review, or reliably establish completion."
     Assert-True ($Body.StartsWith($disclaimer, [StringComparison]::Ordinal)) "The exact disclaimer must be prominent."
-    Assert-True ($Body.Contains("> Auto-generated by PR Attention Pulse. Manual edits are replaced on the next manual run.")) "The compact auto-generated header is missing."
+    Assert-True ($Body.Contains("> Auto-generated by PR Attention Pulse. The next successful scheduled or manually dispatched publication replaces manual edits.")) "The publication replacement notice must cover both scheduled and manually dispatched publications."
+    Assert-True (-not $Body.Contains("Legacy overflow:", [StringComparison]::Ordinal)) "The presentation must not expose the legacy overflow implementation label."
     $label = if ($Pulse.scope -ceq "blazor") { "Blazor" } else { "Repository-wide" }
     $opening = "<details>"
     Assert-True ([regex]::Matches($Body, "(?m)^<details(?: open)?>$").Count -eq 1) "A single-area report must contain exactly one details block."
@@ -807,7 +841,7 @@ function Assert-PresentationTablesAndFields
     Assert-PresentationLayout -Pulse $Pulse -Body $Body
     Import-Module -Scope Local -Force (Join-Path $supportRoot "PRAttentionPulseContract.psm1")
     $before = $Pulse | ConvertTo-Json -Depth 100 -Compress
-    $directBody = ConvertTo-PRAttentionPulseBody -Pulse $Pulse -SnapshotContext (Get-FixtureSnapshotContext -Pulse $Pulse)
+    $directBody = ConvertTo-PRAttentionPulseBody -Pulse $Pulse -Json (Get-FixtureSnapshotJson -Pulse $Pulse) -SnapshotContext (Get-FixtureSnapshotContext -Pulse $Pulse)
     Assert-True ([string]::Equals($before, ($Pulse | ConvertTo-Json -Depth 100 -Compress), [StringComparison]::Ordinal)) "Rendering must not mutate the supplied envelope."
     Assert-True ([string]::Equals($directBody, $Body, [StringComparison]::Ordinal)) "The file entry point and the single production renderer must agree."
     $Pulse = Resolve-PulseMergeArea -Area $Pulse
@@ -908,18 +942,18 @@ function Assert-PresentationTablesAndFields
         elseif ($viewName -ceq "reviewNow")
         {
             Assert-True ($summary.Contains("| $name | $($items.Count) | $total in the ReviewNow inventory bucket, not $total cleared for review |")) "ReviewNow inventory is not a cleared-for-review count."
-            Assert-True ($section.Contains("Displaying $($items.Count) candidates from a ReviewNow inventory of $total. Legacy overflow: $($source.overflow.reviewNow).")) "Review now must retain displayed, inventory and legacy overflow counts."
+            Assert-True ($section.Contains("Displaying $($items.Count) candidates from a ReviewNow inventory of $total. Inventory candidates not shown in this list: $($total - $items.Count).")) "Review now must report the inventory outside the final displayed main list."
             Assert-True ($section.Contains("The inventory includes discussion-verification and unassessed candidates; see coverage below.")) "ReviewNow inventory semantics must remain visible."
         }
         elseif ($viewName -ceq "readyToMerge")
         {
             Assert-True ($summary.Contains("| $name | $($items.Count) | $($source.mergeDiscussion.eligibleCount) discussion-eligible; $total in the prospective ReadyToMerge inventory bucket |")) "Merge inventory must not imply eligibility."
-            Assert-True ($section.Contains("Displaying $($items.Count) of $total inventory candidates. Legacy overflow: $($source.overflow.readyToMerge).")) "Merge overflow must retain its original inventory meaning."
+            Assert-True ($section.Contains("Displaying $($items.Count) of $total inventory candidates. Inventory candidates not shown in this list: $($total - $items.Count).")) "Merge inventory outside the final displayed main list must remain distinct from eligibility."
         }
         else
         {
             Assert-True ($summary.Contains("| $name | $($items.Count) | $total in the $bucket inventory bucket |")) "$name summary totals must remain visible."
-            Assert-True ($section.Contains("Displaying $($items.Count) of $total inventory candidates. Legacy overflow: $($source.overflow.$viewName).")) "$name must retain displayed, inventory and legacy overflow counts."
+            Assert-True ($section.Contains("Displaying $($items.Count) of $total inventory candidates. Inventory candidates not shown in this list: $($total - $items.Count).")) "$name must report the inventory outside the final displayed main list."
         }
 
         for ($index = 0; $index -lt $items.Count; $index++)
@@ -1054,8 +1088,9 @@ $validatorPath = Join-Path $supportRoot "Validate-PRAttentionPulseOutput.ps1"
 $compilePath = Join-Path $supportRoot "Compile-PRAttentionPulse.ps1"
 $workflowPath = Join-Path $workflowRoot "pr-attention-pulse.md"
 $lockPath = Join-Path $workflowRoot "pr-attention-pulse.lock.yml"
+$compiledGhAwVersion = Get-CompiledGhAwVersion -LockPath $lockPath
 $ghAwVersion = (& gh aw --version 2>&1) -join "`n"
-Assert-True ($LASTEXITCODE -eq 0 -and $ghAwVersion.Contains("v0.88.7")) "Focused tests require the reviewed gh-aw v0.88.7 installation."
+Assert-True ($LASTEXITCODE -eq 0 -and $ghAwVersion.Contains($compiledGhAwVersion)) "Focused tests require the gh-aw $compiledGhAwVersion installation used to compile the lock."
 & pwsh -NoProfile -File (Join-Path $testRoot "Test-PulseReviewRequirements.ps1")
 Assert-True ($LASTEXITCODE -eq 0) "The effective generated security and presentation controls must pass."
 & pwsh -NoProfile -File (Join-Path $testRoot "Test-PulseMergeRequirements.ps1")
@@ -1120,7 +1155,7 @@ try
     Assert-True ($combinedNormal.areas[1].id -ceq "repository-wide" -and -not $combinedNormal.areas[1].openByDefault) "Repository-wide must be the second, collapsed baseline."
     $combinedNormalBody = Invoke-Renderer -Pulse $combinedNormal
     Assert-CombinedPresentationLayout -Pulse $combinedNormal -Body $combinedNormalBody
-    Assert-True ($combinedNormalBody.Length -le 65000) "The combined two-area report must remain within the publication body limit."
+    Assert-True ($combinedNormalBody.Length -le 64000) "The combined two-area report must remain within the canonical publication body limit."
     Assert-True ([regex]::Matches($combinedNormalBody, "\[dotnet/aspnetcore#101\]\(https://github\.com/dotnet/aspnetcore/pull/101\)").Count -eq 2) "The same pull request may appear once in each independently generated area."
     $combinedPostIngestionBody = Invoke-PinnedOutputSanitizer -Content $combinedNormalBody
     Assert-True ([string]::Equals($combinedPostIngestionBody, $combinedNormalBody, [StringComparison]::Ordinal)) "Pinned gh-aw output sanitization must preserve the complete combined report byte-for-byte."
@@ -1330,7 +1365,7 @@ try
         "blazor/discussion-pull-requests.json" = @(0, 0, 0, 0, 0)
         "repository-wide/pull-requests.json" = @(5, 0, 3, 0, 1)
         "repository-wide/correctness-pull-requests.json" = @(4, 1, 2, 0, 1)
-        "repository-wide/discussion-pull-requests.json" = @(2, 5, 0, 0, 0)
+        "repository-wide/discussion-pull-requests.json" = @(5, 5, 0, 0, 0)
     }
     $realPulses = [ordered]@{}
     foreach ($fixtureKey in $realFixtureExpectations.Keys)
@@ -1536,8 +1571,8 @@ try
     Assert-True ($workflow.Contains('require(path.join(actionsDir, "sanitize_content.cjs"))')) "Trusted normalization must reuse the pinned gh-aw sanitizer."
     Assert-True ($workflow.Contains('GH_AW_SANITIZER_MODULE_PATH: ${{ runner.temp }}/gh-aw/actions/sanitize_content.cjs')) "Post-agent canonical verification must receive the same pinned sanitizer path."
     Assert-True ($workflow.Contains("-SanitizerModulePath `$env:GH_AW_SANITIZER_MODULE_PATH")) "Post-agent canonical verification must use the pinned sanitizer path."
-    Assert-True ($workflow.Contains('bash: ["cat"]')) "The requested shell surface must remain minimal even though v0.88.7 adds baseline utilities."
-    Assert-True ($workflow.Contains("gh-aw v0.88.7 retains compiler-required runtime files and a")) "The prompt must accurately distinguish bounded task data from compiler-required runtime files."
+    Assert-True ($workflow.Contains('bash: ["cat"]')) "The requested shell surface must remain minimal even though the compiler adds baseline utilities."
+    Assert-True ($workflow.Contains("The compiled workflow retains required runtime files and a baseline")) "The prompt must accurately distinguish bounded task data from compiler-required runtime files."
     Assert-True ($workflow.Contains("Although the compiler exposes baseline shell utilities")) "The prompt must not claim that the effective shell is cat-only."
     Assert-True ($workflow.Contains("two independently collected dashboards")) "The prompt must preserve both independently generated area reports."
     Assert-True ($workflow.Contains('Remove-Item .pr-attention-pulse/pulse-request.json')) "The serialized request must be removed after inference."
@@ -1582,22 +1617,20 @@ try
     foreach ($line in $awfConfigLines)
     {
         $normalizedLine = $line.Replace("\", "")
-        Assert-True ($normalizedLine.Contains('"allowedModels":["gpt-5.6-sol"]')) "Every inference stage must enforce the singleton model allowlist."
-        Assert-True ($normalizedLine.Contains("v0.28.14")) "Every inference stage must use the reviewed AWF v0.28.14 runtime."
+        Assert-True ($normalizedLine.Contains("v0.29.23")) "Every inference stage must use the gh-aw v1.4.8 AWF v0.29.23 runtime."
     }
     $mainConfigLine = $awfConfigLines[0].Replace("\", "")
     $detectorConfigLine = $awfConfigLines[1].Replace("\", "")
+    Assert-True ($mainConfigLine.Contains('"allowedModels":["gpt-5.6-sol"]')) "The main inference stage must enforce the singleton model allowlist."
+    Assert-True ($detectorConfigLine.Contains('"allowedModels":["gpt-5.6-sol"]')) "Detection must enforce the singleton model allowlist."
     Assert-True ($mainConfigLine.Contains('"enableTokenSteering":false')) "Main-agent token steering must be explicitly disabled."
     Assert-True ($mainConfigLine.Contains('"modelFallback":{"enabled":false}')) "Main-agent model fallback must be explicitly disabled."
-    Assert-True (-not $detectorConfigLine.Contains("enableTokenSteering")) "Detector token steering must be absent, which is false in AWF."
-    Assert-True (-not $detectorConfigLine.Contains("maxAiCredits")) "Detector credit budgeting must be absent to keep token steering disabled."
+    Assert-True ($detectorConfigLine.Contains('"enableTokenSteering":false')) "Detector token steering must be explicitly disabled."
+    Assert-True ($detectorConfigLine.Contains('"maxAiCredits":${GH_AW_MAX_AI_CREDITS}')) "The detector must use the generated credit budget, which defaults to unlimited."
     Assert-True (-not $detectorConfigLine.Contains("modelFallback")) "Detector fallback is enforced behaviorally by the singleton post-rewrite model policy, not a literal field."
     Assert-True (-not $lock.Contains("GH_AW_EVALS_MODEL")) "No evaluation inference stage may be introduced."
-    $publicationPreparationIndex = $lock.IndexOf("name: Preserve canonical Pulse body on publication", [StringComparison]::Ordinal)
-    $publicationJobIndex = $lock.IndexOf("`n  safe_outputs:", [StringComparison]::Ordinal)
-    $publicationHandlerIndex = $lock.IndexOf("name: Process Safe Outputs", [StringComparison]::Ordinal)
-    Assert-True ($publicationPreparationIndex -gt $publicationJobIndex -and $publicationPreparationIndex -lt $publicationHandlerIndex) "Workflow-id decoration must be disabled only in the publication job before the real handler."
-    Assert-True ([regex]::Matches($lock, 'core\.exportVariable\("GH_AW_WORKFLOW_ID", ""\)').Count -eq 1) "Only one publication-scoped workflow-id override is allowed."
+    Assert-True (-not $lock.Contains("name: Preserve canonical Pulse body on publication")) "Publication must retain the workflow identity required by gh-aw execution provenance."
+    Assert-True (-not $lock.Contains('core.exportVariable("GH_AW_WORKFLOW_ID", "")')) "Publication must not clear the workflow identity required by gh-aw execution provenance."
     Assert-True (-not $lock.Contains("Configure Git credentials")) "No generated git credential step may run without a checkout."
     Assert-True ([regex]::Matches($lock, "(?m)^  safe-outputs:").Count -eq 0) "The hyphenated job alias must not create a custom mutation-capable job."
     Assert-True ([regex]::Matches($lock, "(?m)^  safe_outputs:").Count -eq 1) "Exactly one built-in safe-output job must be generated."
@@ -1614,7 +1647,7 @@ try
     foreach ($name in @("GH_TOKEN", "GH_AW_GITHUB_TOKEN", "GITHUB_MCP_SERVER_TOKEN", "GITHUB_TOKEN", "OTEL_EXPORTER_OTLP_HEADERS", "GH_AW_OTLP_ENDPOINTS"))
     {
         Assert-True ([regex]::Matches($agentStep, "(?<!\S)--exclude-env $([regex]::Escape($name))(?=\s|\\\\)").Count -eq 1) "The main inference command must exclude '$name' exactly once."
-        Assert-True ([regex]::Matches($agentStep, "(?m)^\s+$([regex]::Escape($name)): \$\{\{ needs\.pat_pool\.outputs\.pat_number \}\}\r?$").Count -eq 1) "The v0.88.7 compatibility adapter must bind '$name' only to the non-secret PAT slot number."
+        Assert-True ([regex]::Matches($agentStep, "(?m)^\s+$([regex]::Escape($name)): \$\{\{ needs\.pat_pool\.outputs\.pat_number \}\}\r?$").Count -eq 1) "The compiler compatibility adapter must bind '$name' only to the non-secret PAT slot number."
         Assert-True (-not ($agentStep -match "(?m)^\s+$([regex]::Escape($name)):.*secrets\.")) "The main inference step must not bind '$name' to a secret-bearing workflow value."
         Assert-True (-not ($agentStep -match "(?m)\bexport\s+$([regex]::Escape($name))=")) "The main inference command must not export '$name' into the sandbox."
     }
@@ -1636,14 +1669,15 @@ try
     }
     $validatorStepIndex = $lock.IndexOf("name: Validate the sole publication payload", [StringComparison]::Ordinal)
     $evidenceStepIndex = $lock.IndexOf("name: Upload validated Pulse publication evidence", [StringComparison]::Ordinal)
-    $cleanupStepIndex = $lock.IndexOf("name: Remove sanitized Pulse data", [StringComparison]::Ordinal)
-    Assert-True ($evidenceStepIndex -gt $validatorStepIndex -and $evidenceStepIndex -lt $cleanupStepIndex) "Canonical audit evidence must be retained only after validation and before cleanup."
-    $evidenceStep = $lock.Substring($evidenceStepIndex, $cleanupStepIndex - $evidenceStepIndex)
+    $publicationJobIndex = $lock.IndexOf("`n  safe_outputs:", [StringComparison]::Ordinal)
+    $publicationHandlerIndex = $lock.IndexOf("name: Process Safe Outputs", $publicationJobIndex, [StringComparison]::Ordinal)
+    Assert-True ($validatorStepIndex -gt $publicationJobIndex -and $validatorStepIndex -lt $publicationHandlerIndex) "Trusted validation must run in the safe-output job before publication."
+    Assert-True ($evidenceStepIndex -gt $validatorStepIndex -and $evidenceStepIndex -lt $publicationHandlerIndex) "Canonical audit evidence must be retained only after validation and before publication."
+    $evidenceStep = $lock.Substring($evidenceStepIndex, $publicationHandlerIndex - $evidenceStepIndex)
     Assert-True ($evidenceStep.Contains('pr-attention-pulse-validator/pulse-input.json') -and $evidenceStep.Contains('pr-attention-pulse-validator/pulse-body.md')) "Publication evidence must use the private canonical copies, not model-visible files."
     Assert-True (-not $lock.Contains("--allow-tool shell(jq)")) "Publication must not grant jq permission."
     $fallbackArtifactIndex = $lock.IndexOf("name: Upload agent output fallback artifact", [StringComparison]::Ordinal)
-    Assert-True ($validatorStepIndex -gt $agentStepStart -and $validatorStepIndex -lt $fallbackArtifactIndex) "Trusted validation must run before either publication artifact is uploaded."
-    Assert-True ($lock.Substring([Math]::Max(0, $validatorStepIndex - 40), [Math]::Min(120, $lock.Length - [Math]::Max(0, $validatorStepIndex - 40))).Contains("if: always()")) "Trusted validation must run after any earlier agent-job failure."
+    Assert-True ($fallbackArtifactIndex -gt $agentStepStart -and $fallbackArtifactIndex -lt $validatorStepIndex) "The agent output artifacts must be uploaded before trusted validation in the safe-output job."
     $canonicalCopyIndex = $lock.IndexOf("Copy-Item .pr-attention-pulse/pulse-input.json", [StringComparison]::Ordinal)
     $normalizationStepIndex = $lock.IndexOf("name: Normalize the trusted Pulse body for ingestion", [StringComparison]::Ordinal)
     $firstPrivateRootCheckIndex = $lock.IndexOf("Assert-PrivateValidatorRoot -Path `$validatorRoot", [StringComparison]::Ordinal)
@@ -1655,7 +1689,8 @@ try
     Assert-True (-not ($lock -match "--mount[^\r\n]*pr-attention-pulse-validator")) "The private validator root must not be mounted into either inference sandbox."
     Assert-True ($lock.Contains('(always() && needs.agent.result != ''skipped'') && (needs.agent.result == ''success'')')) "Threat detection must require successful trusted validation."
     Assert-True ($lock.Contains('(needs.agent.result == ''success'')')) "Safe-output publication must require successful trusted validation."
-    Assert-True ($lock.Contains('daily_ai_credits_exceeded == ''true'')) && (false)')) "The conclusion job must be unreachable so detector/failure tracking cannot mutate GitHub."
+    $conclusionJob = [regex]::Match($lock, "(?ms)^  conclusion:\r?\n.*?(?=^  [A-Za-z_][A-Za-z0-9_-]*:\r?$|\z)").Value
+    Assert-True ($conclusionJob.Contains("&& (false)")) "The conclusion job must be unreachable so detector/failure tracking cannot mutate GitHub."
     Assert-True ($lock.Contains("GH_AW_VALIDATION_JSON")) "The generated lock must expose the exact collector validation contract."
     Assert-True ($lock -match '"body":\s*\{\s*"type": "string",\s*"sanitize": true,\s*"maxLength": 65000') "The generated collector must sanitize and bound the issue body."
     Assert-True ($lock -match '"operation":\s*\{\s*"type": "string",\s*"enum":\s*\[\s*"replace"') "The generated collector must preserve the replacement operation contract."
@@ -1721,6 +1756,21 @@ try
         $body = Invoke-Renderer -Pulse $collectionFailure
         Assert-True ($body.Contains("<summary><strong>Blazor</strong> - data unavailable; attempted 2026-09-10T20:04:56.0000000Z</summary>")) "An unavailable summary must remain distinct from complete zero."
         Assert-True (-not $body.Contains("shown:")) "An unavailable summary must not manufacture displayed counts."
+    }
+    Invoke-PresentationCase "InventoryNotShown/verification-omitted-from-main-list" {
+        $body = Invoke-Renderer -Pulse $normal
+        Assert-True ($normal.source.overflow.reviewNow -eq 0 -and $normal.source.discussion.verificationNeededCount -eq 1) "The verification omission control requires zero legacy overflow and one verification-needed candidate."
+        Assert-True ($body.Contains("Displaying 2 candidates from a ReviewNow inventory of 3. Inventory candidates not shown in this list: 1.")) "A verification-needed candidate outside Review now must count as inventory not shown."
+    }
+    Invoke-PresentationCase "InventoryNotShown/unassessed-omitted-from-main-list" {
+        $body = Invoke-Renderer -Pulse $unassessedDiscussionResult
+        Assert-True ($unassessedDiscussionResult.source.overflow.reviewNow -eq 0 -and $unassessedDiscussionResult.source.discussion.unassessedReviewNowCount -eq 1) "The unassessed omission control requires zero legacy overflow and one unassessed candidate."
+        Assert-True ($body.Contains("Displaying 2 candidates from a ReviewNow inventory of 3. Inventory candidates not shown in this list: 1.")) "An unassessed candidate outside Review now must count as inventory not shown."
+    }
+    Invoke-PresentationCase "InventoryNotShown/legacy-ready-selection-reprojected" {
+        $body = Invoke-Renderer -Pulse $published
+        Assert-True ($published.source.overflow.readyToMerge -eq 2 -and @($published.views.readyToMerge).Count -eq 3) "The legacy projection control requires a source-capped Ready to merge selection."
+        Assert-True ($body.Contains("Displaying 0 of 5 inventory candidates. Inventory candidates not shown in this list: 5.")) "Compatibility projection must report the final displayed Ready to merge complement, not legacy overflow."
     }
 
     $tableFixtures = [ordered]@{}
@@ -1822,7 +1872,7 @@ try
                 $expectedRow = Invoke-PinnedOutputSanitizer -Content $rawRows[$index]
                 Assert-True ([string]::Equals($normalizedRows[$index], $expectedRow, [StringComparison]::Ordinal)) "Only the existing pinned Unicode transformations may change a complete candidate row."
             }
-            Assert-True ($normalized.Length -ge 200 -and $normalized.Length -le 65000) "The original publication body size limits must remain sufficient."
+            Assert-True ($normalized.Length -ge 200 -and $normalized.Length -le 64000) "The canonical publication body size limits must reserve room for runtime provenance."
         }
     }
 
@@ -1981,7 +2031,7 @@ try
             Assert-True (-not [string]::Equals($tampered, $canonical, [StringComparison]::Ordinal)) "Table tampering must actually change the body."
             Import-Module -Scope Local -Force (Join-Path $supportRoot "PRAttentionPulseContract.psm1")
             Assert-Throws `
-                -Action { Assert-PRAttentionPulseOutput -AgentOutput (New-ValidAgentOutput -Body $tampered) -Pulse $normal -SnapshotContext (Get-FixtureSnapshotContext -Pulse $normal) -ExpectedBody $tampered -ExpectedIssueNumber $script:DashboardIssueNumber } `
+                -Action { Assert-PRAttentionPulseOutput -AgentOutput (New-ValidAgentOutput -Body $tampered) -Pulse $normal -Json (Get-FixtureSnapshotJson -Pulse $normal) -SnapshotContext (Get-FixtureSnapshotContext -Pulse $normal) -ExpectedBody $tampered -ExpectedIssueNumber $script:DashboardIssueNumber } `
                 -Message "The direct publication contract must reject $name."
             Assert-Throws `
                 -Action { Invoke-PublicationValidator -Pulse $normal -AgentOutput (New-ValidAgentOutput -Body $tampered) -ExpectedBody $canonical } `
@@ -2005,3 +2055,5 @@ finally
 {
     Remove-Item $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
+
+$global:LASTEXITCODE = 0
