@@ -33,28 +33,7 @@ public sealed class CacheVaryByRules
     /// <summary>
     /// Gets or sets the list of query string keys to vary by.
     /// </summary>
-    /// <remarks>
-    /// <c>"*"</c> varies by all query string keys. A list that contains <c>"*"</c> is stored as <c>"*"</c>.
-    /// An empty list doesn't vary by the query string.
-    /// </remarks>
-    public StringValues QueryKeys
-    {
-        get;
-        set => field = ContainsWildcard(value) ? "*" : value;
-    }
-
-    private static bool ContainsWildcard(StringValues keys)
-    {
-        foreach (var key in keys)
-        {
-            if (key is "*")
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    public StringValues QueryKeys { get; set; }
 
     /// <summary>
     /// Gets or sets a prefix to vary by.

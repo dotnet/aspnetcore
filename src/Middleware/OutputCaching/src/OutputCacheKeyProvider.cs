@@ -74,6 +74,19 @@ internal sealed class OutputCacheKeyProvider : IOutputCacheKeyProvider
         return !string.IsNullOrEmpty(value) && value.ContainsAny(KeyDelimiter, KeySubDelimiter, KeyNameValueDelimiter);
     }
 
+    private static bool ContainsWildcard(StringValues queryKeys)
+    {
+        foreach (var queryKey in queryKeys)
+        {
+            if (string.Equals(queryKey, "*", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static bool TryAppendKeyPrefix(OutputCacheContext context, StringBuilder builder)
     {
         var cacheKeyPrefix = context.CacheVaryByRules.CacheKeyPrefix;
@@ -199,7 +212,7 @@ internal sealed class OutputCacheKeyProvider : IOutputCacheKeyProvider
                 .Append(KeyDelimiter)
                 .Append('Q');
 
-            if (varyQueryKeys.Count == 1 && string.Equals(varyQueryKeys[0], "*", StringComparison.Ordinal) && context.HttpContext.Request.Query.Count > 0)
+            if (ContainsWildcard(varyQueryKeys) && context.HttpContext.Request.Query.Count > 0)
             {
                 // Vary by all available query keys
                 var queryArray = context.HttpContext.Request.Query.ToArray();

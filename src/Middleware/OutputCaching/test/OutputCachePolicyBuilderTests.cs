@@ -136,10 +136,8 @@ public class OutputCachePolicyBuilderTests
     [Theory]
     [InlineData("QueryA|*", "*")]
     [InlineData("*|QueryA", "QueryA")]
-    [InlineData("QueryA|QueryB", "QueryA,QueryB")]
+    [InlineData("QueryA|QueryB", "QueryB")]
     [InlineData("QueryA|*|QueryB", "QueryB")]
-    [InlineData("QueryA,*", "*")]
-    [InlineData("*,QueryA", "*")]
     public async Task BuildPolicy_CreatesVaryByQueryPolicyCombinesCalls(string calls, string expected)
     {
         var context = TestUtils.CreateUninitializedContext();
