@@ -116,9 +116,10 @@ public partial class RenderingTest : ScenarioTest
         StringAssert.EndsWith(response.Headers["location"], "/redirect");
 
         // The render came before the response, so the server would have processed it. The end of the test fails it if
-        // the server logged the render's error.
+        // the server logged the render's error. The server logs the end of the request after it sent the response.
         if (isPrerendered)
         {
+            await ServerLog.WaitForEntryAsync(entry => entry.Message.StartsWith("Request finished", StringComparison.Ordinal));
             var entries = (await ServerLog.GetEntriesAsync()).Select(entry => entry.Message).ToList();
             var renderRequested = entries.FindIndex(message => message == AsyncComponent.RenderRequestedMessage);
             var requestFinished = entries.FindIndex(message => message.StartsWith("Request finished", StringComparison.Ordinal));

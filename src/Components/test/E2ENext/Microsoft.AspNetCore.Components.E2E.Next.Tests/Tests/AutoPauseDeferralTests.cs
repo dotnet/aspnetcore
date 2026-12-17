@@ -345,7 +345,7 @@ public partial class AutoPauseDeferralTests : ScenarioTest
     // Hides the page and runs its clock past auto-pause's hidden delay, so that auto-pause decides whether to pause.
     private async Task HideAndRunPastDelayAsync()
     {
-        await Page.Clock.PauseAtAsync(DateTimeOffset.FromUnixTimeMilliseconds(await Page.EvaluateAsync<long>("Date.now()") + 100).UtcDateTime);
+        await Page.PauseClockAsync();
         await Page.SetVisibilityStateAsync(PageVisibilityState.Hidden);
         await Page.Clock.RunForAsync(1000);
         await Page.Clock.ResumeAsync();

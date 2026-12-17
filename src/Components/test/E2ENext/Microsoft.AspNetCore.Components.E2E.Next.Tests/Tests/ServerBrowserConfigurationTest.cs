@@ -262,7 +262,7 @@ public partial class ServerBrowserConfigurationTest : ScenarioTest
         var negotiationsBefore = await Page.EvaluateAsync<int>("() => window.e2eNegotiations().length");
         var timersBefore = await Page.EvaluateAsync<int>("delay => window.e2eTimers(delay).length", RetryIntervalMs);
 
-        await PauseClockAsync();
+        await Page.PauseClockAsync();
         await Context.SetOfflineAsync(true);
         try
         {
@@ -299,16 +299,12 @@ public partial class ServerBrowserConfigurationTest : ScenarioTest
         await Page.AddInitScriptAsync(TimerSpyScript);
     }
 
-    // Stops the page's time until the test runs it.
-    private async Task PauseClockAsync()
-        => await Page.Clock.PauseAtAsync(DateTimeOffset.FromUnixTimeMilliseconds(await Page.EvaluateAsync<long>("Date.now()") + 100).UtcDateTime);
-
     // Removes the page's last Server component with the page's time stopped, waits until Blazor starts the circuit
     // inactivity timer, which must have the delay `timeoutMs`, and runs the time to just before and past it.
     private async Task RemoveCounterAndRunInactivityTimeoutAsync(int timeoutMs)
     {
         var timersBefore = await Page.EvaluateAsync<int>("delay => window.e2eTimers(delay).length", timeoutMs);
-        await PauseClockAsync();
+        await Page.PauseClockAsync();
 
         await ClickAsync("remove-counter-link-0");
         await Expect(Page.Locator("#increment-0")).ToHaveCountAsync(0);
