@@ -2,6 +2,14 @@ Set-StrictMode -Version Latest
 
 # Hard ceiling for the canonical issue body, reserving space for the gh-aw publication suffix.
 $script:PulseMaxBodyLength = 64000
+$script:PulseCommitReferencePattern = '(?i)(?<![0-9A-Z])(?=[0-9A-F]{7,40}(?![0-9A-Z]))(?=[0-9A-F]{0,39}[A-F])(?=[0-9A-F]{0,39}[0-9])[0-9A-F]{7,40}(?![0-9A-Z])'
+
+function Remove-PulseCommitReference
+{
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Text, [string]$Replacement = "(reference removed)")
+
+    return [regex]::Replace($Text, $script:PulseCommitReferencePattern, $Replacement)
+}
 
 function Assert-PulseSnapshotRun
 {
@@ -1068,7 +1076,7 @@ function Assert-PRAttentionPulseOutput
         "(?i)<\s*a\b",
         "(?<![\w])@[A-Za-z0-9]",
         "(?i)\bGH-[0-9]+\b",
-        "(?i)(?<![0-9A-Z])(?=[0-9A-F]{7,40}(?![0-9A-Z]))(?=[0-9A-F]{0,39}[A-F])(?=[0-9A-F]{0,39}[0-9])[0-9A-F]{7,40}(?![0-9A-Z])"))
+        $script:PulseCommitReferencePattern))
     {
         if ($withoutAllowedLinks -match $pattern)
         {
@@ -1084,3 +1092,4 @@ function Assert-PRAttentionPulseOutput
 }
 
 Export-ModuleMember -Function ConvertTo-PRAttentionPulseBody, Assert-PRAttentionPulseOutput, Assert-PulseMergeAssessment, New-PulseUnassessedMergeAssessment, Resolve-PulseMergeArea, Read-PulseSnapshotInput, New-PulseSnapshotContext, Read-PulseSnapshotContext, Assert-PulseSnapshotBinding, ConvertTo-PulseSnapshotBlock
+Export-ModuleMember -Function Remove-PulseCommitReference

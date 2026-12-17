@@ -228,7 +228,7 @@ function ConvertTo-SafeDisplayText
     $text = [regex]::Replace($text, "(?i)\b[A-Za-z][A-Za-z0-9+.-]*://\S+|\bwww\.\S+", "[link removed]")
     $text = [regex]::Replace($text, "(?i)(?<![\w.-])(?:[A-Z0-9-]+\.)+[A-Z]{2,}(?::[0-9]+)?(?:[/#?]\S*)?", "[link removed]")
     $text = [regex]::Replace($text, "(?i)\bGH-([0-9]+)\b", "GH number `$1")
-    $text = [regex]::Replace($text, "(?i)(?<![0-9A-Z])(?=[0-9A-F]{7,40}(?![0-9A-Z]))(?=[0-9A-F]{0,39}[A-F])(?=[0-9A-F]{0,39}[0-9])[0-9A-F]{7,40}(?![0-9A-Z])", "[reference removed]")
+    $text = Remove-PulseCommitReference -Text $text
     $text = [regex]::Replace($text, "[\u0000-\u001F\u007F]+", " ")
     $text = [regex]::Replace($text, "\s+", " ").Trim()
     $text = $text.Replace([char]96, [char]39)
@@ -241,6 +241,7 @@ function ConvertTo-SafeDisplayText
     $text = $text.Replace("*", "").Replace("_", "-").Replace("~", "")
     $text = $text.Replace("&", "and")
     $text = [regex]::Replace($text, "\s+", " ").Trim()
+    $text = Remove-PulseCommitReference -Text $text
 
     if (-not $AllowEmpty -and [string]::IsNullOrWhiteSpace($text))
     {
@@ -252,6 +253,7 @@ function ConvertTo-SafeDisplayText
         $text = $text.Substring(0, $MaximumLength - 3).TrimEnd() + "..."
     }
 
+    $text = Remove-PulseCommitReference -Text $text -Replacement "..."
     return $text
 }
 
@@ -263,6 +265,11 @@ function ConvertTo-SafeAuthor
     if ($author -notmatch "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
     {
         Throw-ContractError "invalid-contract"
+    }
+
+    if ((Remove-PulseCommitReference -Text $author) -cne $author)
+    {
+        return "redacted-author"
     }
 
     return $author
