@@ -153,6 +153,9 @@ public class SecurityStampValidator<TUser> : ISecurityStampValidator where TUser
             {
                 var hadLastValidated = context.Properties.Items.Remove(SecurityStampValidator.LastValidatedKey);
                 await SecurityStampVerified(user, context);
+
+                // Subclasses such as TwoFactorSecurityStampValidator may override SecurityStampVerified
+                // without renewing the ticket; ensure removal of ".lv" is persisted to the cookie.
                 if (hadLastValidated && context.Principal is not null && !context.ShouldRenew)
                 {
                     context.ShouldRenew = true;
