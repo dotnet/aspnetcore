@@ -225,6 +225,7 @@ Microsoft.AspNetCore.Components.Testing.Infrastructure.TestOutcome.Skipped = 3 -
 Microsoft.AspNetCore.Components.Testing.PageTest
 Microsoft.AspNetCore.Components.Testing.PageTest.Page.get -> Microsoft.Playwright.IPage!
 Microsoft.AspNetCore.Components.Testing.PageTest.PageTest() -> void
+Microsoft.AspNetCore.Components.Testing.PageClockExtensions
 Microsoft.AspNetCore.Components.Testing.PageTest<TApp>
 Microsoft.AspNetCore.Components.Testing.PageTest<TApp>.Page.get -> Microsoft.Playwright.IPage!
 Microsoft.AspNetCore.Components.Testing.PageTest<TApp>.PageTest() -> void
@@ -346,6 +347,7 @@ static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBindi
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBinding.GetFailureToReport(System.Exception! testFailure) -> System.Exception?
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestFrameworkBinding.InitializeAsync(Microsoft.AspNetCore.Components.Testing.UITest! test) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestHarness.Initialize(System.Reflection.Assembly! testAssembly) -> void
+static Microsoft.AspNetCore.Components.Testing.PageClockExtensions.PauseClockAsync(this Microsoft.Playwright.IPage! page) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.PageVisibilityExtensions.SetVisibilityStateAsync(this Microsoft.Playwright.IPage! page, Microsoft.AspNetCore.Components.Testing.PageVisibilityState state) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.IAPIResponse! response, string! message) -> Microsoft.Playwright.IAPIResponseAssertions!
 static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.IAPIResponse! response) -> Microsoft.Playwright.IAPIResponseAssertions!

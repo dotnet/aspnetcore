@@ -67,7 +67,7 @@ public partial class AutoPauseTests : ScenarioTest
         await Page.Locator("#increment-persistent-counter-count").ClickAsync();
         await Expect(PersistentCount).ToHaveTextAsync("1");
 
-        await Page.Clock.PauseAtAsync(DateTimeOffset.FromUnixTimeMilliseconds(await Page.EvaluateAsync<long>("Date.now()") + 100).UtcDateTime);
+        await Page.PauseClockAsync();
         await Page.SetVisibilityStateAsync(PageVisibilityState.Hidden);
         await Page.SetVisibilityStateAsync(PageVisibilityState.Visible);
 

@@ -30,14 +30,15 @@ public static class PageVisibilityExtensions
     /// </para>
     /// <para>
     /// To check that a timer that a visibility change starts doesn't do something, control the page's time with
-    /// Playwright's clock (<see cref="IPage.Clock"/>) rather than waiting: pause it, change the visibility, and run it
-    /// past the timer's delay.
+    /// Playwright's clock (<see cref="IPage.Clock"/>) rather than waiting: pause it
+    /// (<see cref="PageClockExtensions.PauseClockAsync(IPage)"/>), change the visibility, and run it past the timer's
+    /// delay.
     /// </para>
     /// </remarks>
     /// <example>
     /// <code>
     /// await Page.Clock.InstallAsync();
-    /// await Page.Clock.PauseAtAsync(DateTime.Now);
+    /// await Page.PauseClockAsync();
     /// await Page.SetVisibilityStateAsync(PageVisibilityState.Hidden);
     /// await Page.SetVisibilityStateAsync(PageVisibilityState.Visible);
     /// await Page.Clock.RunForAsync(1000); // Past the delay that hiding the page started.
