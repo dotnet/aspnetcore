@@ -11,9 +11,7 @@ try {
     const ChromiumHeadlessBrowser = require("karma-chrome-launcher")["launcher:ChromiumHeadless"][1];
     const FirefoxHeadlessBrowser = require("karma-firefox-launcher")["launcher:FirefoxHeadless"][1];
     const FirefoxDeveloperHeadlessBrowser = require("karma-firefox-launcher")["launcher:FirefoxDeveloperHeadless"][1];
-    const EdgeBrowser = require("karma-edge-launcher")["launcher:Edge"][1];
     const SafariBrowser = require("karma-safari-launcher")["launcher:Safari"][1];
-    const IEBrowser = require("karma-ie-launcher")["launcher:IE"][1];
 
     let browsers = [];
 
@@ -61,8 +59,6 @@ try {
 
     // We need to receive an argument from the caller, but globals don't seem to work, so we use an environment variable.
     if (process.env.ASPNETCORE_SIGNALR_TEST_ALL_BROWSERS === "true") {
-      tryAddBrowser("Edge", EdgeBrowser.prototype);
-      tryAddBrowser("IE", IEBrowser.prototype);
       tryAddBrowser("Safari", SafariBrowser.prototype);
     }
 
