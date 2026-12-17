@@ -50,6 +50,8 @@ $runScript
     if ($failures.Count -gt 0) {
         throw ($failures -join "`n")
     }
+    # The child failures above are expected; don't leak their status to CI.
+    $global:LASTEXITCODE = 0
 } finally {
     Remove-Item -Recurse -Force $executionTestRoot
 }
