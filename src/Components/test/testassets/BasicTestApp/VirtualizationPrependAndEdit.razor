@@ -1,0 +1,31 @@
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+
+<div id="scroll-container" style="height: 300px; overflow-y: auto; border: 1px solid black;">
+    <Virtualize Items="@items" ItemSize="50" OverscanCount="5" Context="item">
+        <div class="item" data-index="@item.Id" style="height: 50px;">Item @item.Id: @item.Text</div>
+    </Virtualize>
+</div>
+
+<input id="edit-item-index" type="number" @bind="editItemIndex" />
+<button id="prepend-and-edit" @onclick="PrependAndEdit">Prepend and edit item</button>
+<p id="status">@status</p>
+
+@code {
+    private List<AnchorItem> items = Enumerable.Range(0, 1000)
+        .Select(id => new AnchorItem(id, $"Original {id}"))
+        .ToList();
+
+    private int editItemIndex;
+    private string status = "Ready";
+
+    private void PrependAndEdit()
+    {
+        items = items
+            .Select(item => item.Id == editItemIndex ? item with { Text = $"Updated {item.Id}" } : item)
+            .ToList();
+        items.InsertRange(0, Enumerable.Range(-10, 10).Select(id => new AnchorItem(id, $"Original {id}")));
+        status = $"Prepended 10 items and updated item {editItemIndex}";
+    }
+
+    private record AnchorItem(int Id, string Text);
+}
