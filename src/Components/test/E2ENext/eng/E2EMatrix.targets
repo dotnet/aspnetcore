@@ -36,19 +36,13 @@
   </Target>
 
   <!--
-    One Helix work item per configuration of the matrix. Runs with IsHelixPRCheck=true (the aspnetcore-ci pipeline, for
-    pull requests and branches alike) run each test only in the configurations that it depends on; other Helix runs
-    (helix-matrix, RunHelix.ps1) run all configurations.
+    One Helix work item per configuration of the matrix, with all configurations. Only the runs without IsHelixPRCheck
+    (helix-matrix, RunHelix.ps1) send the tests to Helix: pull requests run them on Linux (see the test project).
   -->
   <Target Name="_AddE2EMatrixHelixShards"
           BeforeTargets="_CreateHelixWorkItem"
           Condition="$(BuildHelixPayload) and '$(ExcludeFromBuild)' != 'true' and '$(_ImportComponentsTestingTargets)' == 'true'">
-    <PropertyGroup>
-      <_E2EHelixAllConfigurations>$(E2EAllConfigurations)</_E2EHelixAllConfigurations>
-      <_E2EHelixAllConfigurations Condition="'$(IsHelixPRCheck)' != 'true'">true</_E2EHelixAllConfigurations>
-    </PropertyGroup>
-
-    <GenerateE2EMatrix AssemblyPath="$(TargetPath)" AllConfigurations="$(_E2EHelixAllConfigurations)">
+    <GenerateE2EMatrix AssemblyPath="$(TargetPath)" AllConfigurations="true">
       <Output TaskParameter="Configurations" ItemName="_E2EHelixConfiguration" />
     </GenerateE2EMatrix>
 

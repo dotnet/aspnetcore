@@ -88,7 +88,7 @@ Declare `WebAssemblyHosting` when the test depends on WebAssembly running in a B
 
 `Infrastructure/TestMatrix.cs` declares the configurations with `[assembly: E2EConfiguration]`. After the build, `GenerateE2EMatrix` (`testassets/BlazorE2E.Matrix.Tasks`, `eng/E2EMatrix.targets`) reads them, and the tests' categories and conditions, from the test assembly, and writes `e2e-matrix` in the test output: each configuration's environment variables (`<name>.env`) and test filter (`<name>.filter`), the configurations of each CI shard (`shard-<n>.txt`), and `matrix.json`. It logs the estimated tests and minutes of each configuration, and drops a configuration that no test depends on.
 
-Pull requests and the `aspnetcore-ci` Helix work items run this matrix. Branch builds of `aspnetcore-components-e2e` and the `helix-matrix` pipeline run every test in every configuration that its conditions allow, as `-p:E2EAllConfigurations=true` does locally.
+Pull requests run this matrix. Branch builds of `aspnetcore-components-e2e` and the `helix-matrix` pipeline run every test in every configuration that its conditions allow, as `-p:E2EAllConfigurations=true` does locally.
 
 To run the matrix locally like CI, each configuration in its own process with a summary at the end:
 
@@ -227,9 +227,12 @@ The apps are then published into `e2e-apps` in the test output directory, and th
 
 ## CI
 
-CI builds the tests in Release and runs them on Helix, on Windows like the other Playwright tests. Each configuration of the [test matrix](#test-matrix) runs as its own Helix work item, named after the configuration, such as `Microsoft.AspNetCore.Components.E2E.Next.Tests--net12.0--WebAssembly-PerPage-Prerender`, with the configuration's environment variables and test filter (`eng/E2EMatrix.targets`).
+CI builds the tests in Release and runs them on one OS per pull request: Blazor is high in the stack, so failures that depend on the OS are rare.
 
-The `aspnetcore-components-e2e` pipeline also runs the tests on Linux (`.azure/pipelines/components-e2e-tests.yml`). The build splits the matrix into shards, one job each, and `eng/run-matrix-shard.sh` runs the configurations of the job's shard, one test run per configuration. The job's log lists only the failed tests (`--output Minimal`), not the many that a configuration skips. A new configuration only needs its `[assembly: E2EConfiguration]`.
+- Pull requests: the `aspnetcore-components-e2e` pipeline runs them on Linux (`.azure/pipelines/components-e2e-tests.yml`), when the pull request changes Components or the code that the tests depend on (the pipeline's path filter). The build splits the matrix into shards, one job each, and `eng/run-matrix-shard.sh` runs the configurations of the job's shard, one test run per configuration. The job's log lists only the failed tests (`--output Minimal`), not the many that a configuration skips. Branch builds of the pipeline run every configuration.
+- Windows: the scheduled `helix-matrix` pipeline runs every configuration on Helix, like the other Playwright tests. Each configuration runs as its own Helix work item, named after the configuration, such as `Microsoft.AspNetCore.Components.E2E.Next.Tests--net12.0--WebAssembly-PerPage-Prerender`, with the configuration's environment variables and test filter (`eng/E2EMatrix.targets`). The Helix runs of `aspnetcore-ci` skip the tests.
+
+A new configuration only needs its `[assembly: E2EConfiguration]`.
 
 In CI, the traces of failed tests have screenshots, the test's actions, and the browser console, but not DOM snapshots and the network (`PLAYWRIGHT_TRACE_SNAPSHOTS=off`). With snapshots, the trace records the body of every response, which adds about 10–25% to each WebAssembly test. To get a full trace, run the test locally.
 

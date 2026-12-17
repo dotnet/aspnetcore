@@ -39,11 +39,15 @@
 
   <!--
     On Helix, the tests run on Windows, like the other Playwright tests, in one work item per configuration of the
-    test matrix, which the build generates (eng/E2EMatrix.targets and the README's "Test matrix" section).
+    test matrix, which the build generates (eng/E2EMatrix.targets and the README's "Test matrix" section). Pull requests
+    run them on Linux in the aspnetcore-components-e2e pipeline instead, so the Helix runs of the pull request pipelines
+    (IsHelixPRCheck=true: aspnetcore-ci, for pull requests and branches alike, and aspnetcore-quarantined-pr) skip the
+    project, and the scheduled helix-matrix pipeline runs it on Windows.
   -->
   <PropertyGroup>
     <IsWindowsOnlyTest>true</IsWindowsOnlyTest>
     <HelixTimeout>01:00:00</HelixTimeout>
+    <BuildHelixPayload Condition="'$(IsHelixPRCheck)' == 'true'">false</BuildHelixPayload>
   </PropertyGroup>
 
   <!--
