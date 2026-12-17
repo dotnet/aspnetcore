@@ -90,7 +90,6 @@
 *REMOVED*virtual Microsoft.AspNetCore.Components.Testing.Playwright.UITest.InitializeCoreAsync() -> System.Threading.Tasks.Task!
 Microsoft.AspNetCore.Components.Testing.AppInstance.Id.get -> string!
 Microsoft.AspNetCore.Components.Testing.AppInstance.IsDedicated.get -> bool
-Microsoft.AspNetCore.Components.Testing.AppInstance.IsDedicated.init -> void
 Microsoft.AspNetCore.Components.Testing.AppInstance.RouteContextAsync(Microsoft.Playwright.IBrowserContext! context) -> System.Threading.Tasks.Task!
 Microsoft.AspNetCore.Components.Testing.BrowserTest.GetArtifactDirectory(Microsoft.Playwright.IBrowserContext! context) -> string!
 Microsoft.AspNetCore.Components.Testing.ContextTest.Options.get -> Microsoft.AspNetCore.Components.Testing.TestOptions!

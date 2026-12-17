@@ -72,7 +72,7 @@ public sealed class AppInstance
     /// Gets whether the instance belongs to a single test (see <see cref="AppStartOptions.Dedicated"/>), which stops it
     /// when it ends.
     /// </summary>
-    public bool IsDedicated { get; init; }
+    public bool IsDedicated { get; internal init; }
 
     /// <summary>
     /// Makes a browser context that the test didn't create send its requests through the test proxy to this instance.
