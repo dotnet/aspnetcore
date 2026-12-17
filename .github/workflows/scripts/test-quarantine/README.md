@@ -76,9 +76,13 @@ issue. These correspond to Case A and Case B in
    responses abort pre-activation; they never become an empty candidate list.
    The pre-activation job uploads all four files as the one-day
    `test-quarantine-evidence-<run-id>` artifact.
-5. The agent may choose a new-quarantine or re-quarantine candidate only from
-   the corresponding deterministic eligible-test list injected into its
-   prompt.
+5. `collect_open_quarantine_prs.py` compares the eligible source paths with
+   all open PRs, without relying on titles or authors. It passes only
+   conflicting candidate paths and PR numbers to the agent. Quarantine
+   attribute edits, renames, removals, and missing or truncated patches defer
+   candidates in the same file; an incomplete API listing fails collection.
+   The agent must also choose new-quarantine and re-quarantine candidates only
+   from the corresponding deterministic eligible-test lists.
 6. `create_quarantine_issue` verifies the receipt's Part 1 SHA-256,
    repository, ref, commit, minimum new-quarantine predicates, exact test,
    matcher, and build/run/result identity. It rejects any test whose trusted
@@ -290,6 +294,7 @@ Run the deterministic collector fixtures:
 
 ```bash
 python3 -B .github/workflows/scripts/test-quarantine/test_collect_case_a_eligibility.py
+python3 -B .github/workflows/scripts/test-quarantine/test_collect_open_quarantine_prs.py
 python3 -B .github/workflows/scripts/test-quarantine/test_collect_unquarantine_eligibility.py
 ```
 

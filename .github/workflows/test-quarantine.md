@@ -1377,6 +1377,12 @@ on:
           --output "${RUNNER_TEMP}/test-quarantine-unquarantine-eligibility.json" \
           --repo-root "${GITHUB_WORKSPACE}"
 
+    - name: Collect open quarantine PR conflicts
+      id: open_quarantine_prs
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: python3 .github/workflows/scripts/test-quarantine/collect_open_quarantine_prs.py
+
     - name: Upload deterministic evidence for safe output validation
       uses: actions/upload-artifact@v7.0.2
       with:
@@ -1396,6 +1402,7 @@ jobs:
       requarantine_issue_numbers: ${{ steps.requarantine_issues.outputs.requarantine_issue_numbers }}
       requarantine_history: ${{ steps.requarantine_history.outputs.requarantine_history }}
       closed_quarantine_prs: ${{ steps.closed_quarantine_prs.outputs.closed_quarantine_prs }}
+      open_quarantine_prs: ${{ steps.open_quarantine_prs.outputs.open_quarantine_prs }}
       source_b_build_ids: ${{ steps.source_b_prs.outputs.source_b_build_ids }}
       eligible_test_names: ${{ steps.case_a_eligibility.outputs.eligible_test_names }}
       eligible_case_b_test_names: ${{ steps.case_a_eligibility.outputs.eligible_case_b_test_names }}
@@ -2200,7 +2207,23 @@ standalone `python3`/`urllib.request` command. Conclude that required data is
 unavailable only when that compliant command executes and returns an actual
 network or HTTP error.
 
-Before creating any PRs or issues, check for existing open PRs in dotnet/aspnetcore that already address the same tests. Humans may also open quarantine/unquarantine PRs without the `[test-quarantine]` prefix, so do not rely solely on title matching. For each test you plan to modify, search open PRs for any that touch the same test file by looking at PR changed files. If an open PR already adds or removes a `[QuarantinedTest]` or `[QuarantinedTestData]` attribute for a test case you were about to modify, skip that test case.
+Before creating any PRs or issues, check each candidate's resolved source path
+against the pre-activation open-PR conflict manifest below. It maps candidate
+paths to open dotnet/aspnetcore PR numbers that change quarantine attributes
+in those files or whose changes could not be ruled out (for example, because a
+patch was truncated). The collection covers all open PRs regardless of title
+or author and passes only paths from the eligibility receipts and numeric PR
+IDs. Skip candidates whose file is listed, including before creating a
+quarantine issue or posting a re-quarantine comment. This is intentionally a
+file-level check: the manifest does not prove which test in that file a PR changes.
+
+Open quarantine PR conflicts (JSON; `{}` means none):
+${{ needs.pre_activation.outputs.open_quarantine_prs }}
+
+If the manifest is missing or invalid, report incomplete and do not emit
+quarantine or unquarantine writes. Do not query GitHub for open PRs or their
+changed files from the agent; those reads can be incomplete. This does not
+replace the separate duplicate **issue** search for KBE matching.
 
 Also check for recently closed (not merged) `[test-quarantine]` PRs from the past 30 days that targeted the same test, and for any `[test-quarantine]` PR (open or closed) carrying the `no-quarantine-for-30-days` or `no-unquarantine-for-30-days` label — skip that test if the signal applicable to what you're about to do (quarantine vs. unquarantine) establishes a cutoff. These two labels are not interchangeable: `no-quarantine-for-30-days` only suppresses quarantine/re-quarantine, and `no-unquarantine-for-30-days` only suppresses unquarantine. See the "Important Rules" section for the exact mapping.
 
@@ -2532,7 +2555,7 @@ Group the unquarantine candidates by their associated GitHub issue number. Extra
 - **Never guess, predict, probe for, or reverse-engineer a GitHub issue number.** Do not try to discover "what number my new issue will get" by listing issues, incrementing the latest issue/PR number, or probing candidate issue numbers via the issue/PR APIs to find an "unused" one. New-issue numbers are assigned asynchronously by the framework and are unknowable while you are editing code — the only correct way to reference a newly created issue is the `#{temporary_id}` token (see above). (Looking up a **known, specific** issue number to confirm the original tracking issue for Case B reuse — identified from the unquarantine commit's removed `[QuarantinedTest]` attribute, whether labeled `test-failure` or `Known Build Error` — is fine — what is forbidden is probing for, or guessing, the number of an issue you are creating in this run.)
   - **Treat any "not found", "filtered", "lower integrity", "not accessible", "integrity policy", or permission-denied response from an issue or PR lookup as access-denied — NOT as evidence that an issue number is free, unused, or available.** Such responses tell you nothing about whether a number is allocated. Never conclude that a probed number is "available", and never write a probed or inferred number into code.
 - **When checking the 60-day quarantine age**, verify that the current quarantine attribute contains a valid numeric issue URL. If it still contains a non-numeric placeholder, skip the target until the issue URL is fixed.
-- **Check for existing open PRs** before creating new ones. Search all open PRs for any that modify the same test file. If an open PR already adds or removes a `[QuarantinedTest]` or `[QuarantinedTestData]` attribute for a target you plan to modify, skip that target.
+- **Check the open-PR conflict manifest** before creating any quarantine or unquarantine output. Skip any candidate whose resolved source file is listed.
 - **Check for recently closed (not merged) PRs and labeled PRs — apply a prior-attempt cutoff.** The pre-activation step injects, as JSON, (a) every closed-but-unmerged PR from the past 30 days whose title contains `test-quarantine` (the workflow's own previously-rejected attempts), and (b) any `test-quarantine` PR, open or closed, carrying the `no-quarantine-for-30-days` or `no-unquarantine-for-30-days` label. Each object has `number`, `title`, `body` (the PR description, capped), `closed_at` (ISO-8601 close time, or null if still open), `closed_by` (the login that closed it), `trusted_closed` (a precomputed boolean — `true` only when the login that closed the PR is a non-author, non-bot human; both source queries are restricted to PRs authored by this workflow's own bot, so closing one requires triage/write access), `quarantine_label_added_at` (ISO-8601 timestamp of the most recent time `no-quarantine-for-30-days` was added, or null), and `unquarantine_label_added_at` (same, for `no-unquarantine-for-30-days`). **This data does not rely on comment text at all** — comments are free text anyone can post regardless of permission, so they are never read or trusted for this check. `trusted_closed`, `quarantine_label_added_at`, and `unquarantine_label_added_at` are all derived only from signals that require GitHub triage/write access to produce (closing someone else's PR, or adding a label). **Use this injected data — do NOT use `search_pull_requests` (MCP: github) for this check.** The MCP tool applies a DIFC integrity filter that silently drops PRs authored by this workflow's own bot (`app/github-actions`), which is exactly how prior maintainer "do not (un)quarantine" signals get missed and a rejected PR gets re-created.
 
   For each candidate, find injected PRs that targeted the same test (match on the test method/class name in the PR `title` or `body`). A matching PR establishes:

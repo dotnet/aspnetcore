@@ -1,0 +1,105 @@
+import unittest
+from unittest.mock import Mock
+
+from collect_open_quarantine_prs import candidate_paths, collect_open_quarantine_prs
+
+
+HTTP2_TEST = "src/Servers/Kestrel/test/InMemory.FunctionalTests/Http2/Http2KeepAliveTests.cs"
+OTHER_TEST = "src/Example/test/OtherTests.cs"
+
+
+def pr(number, paths, *, more=False, change_type="MODIFIED"):
+    return {
+        "number": number,
+        "changedFiles": len(paths) + int(more),
+        "files": {
+            "pageInfo": {"hasNextPage": more},
+            "nodes": [{"path": path, "changeType": change_type} for path in paths],
+        },
+        "title": "Arbitrary PR text",
+    }
+
+
+def page(*prs, more=False):
+    return {"data": {"repository": {"pullRequests": {
+        "pageInfo": {"hasNextPage": more},
+        "nodes": prs,
+    }}}}
+
+
+def change(path, patch, *, adds=0, deletes=0, status="modified", **metadata):
+    return {
+        "filename": path,
+        "status": status,
+        "additions": adds,
+        "deletions": deletes,
+        "patch": patch,
+        **metadata,
+    }
+
+
+class CollectOpenQuarantinePrsTests(unittest.TestCase):
+    def test_candidate_paths_include_all_three_operations(self):
+        case_receipt = {"tests": {
+            "case-a": {
+                "status": "eligible", "originating_case": "case-a",
+                "source_resolution": {"path": HTTP2_TEST},
+            },
+            "case-b": {
+                "status": "ineligible", "originating_case": "case-b", "case_b_eligible": True,
+                "source_resolution": {"path": OTHER_TEST},
+            },
+            "unresolved": {"status": "unproven", "originating_case": "unknown"},
+        }}
+        unquarantine_receipt = {"targets": [{"path": "src/Example/test/ThirdTests.cs"}]}
+        self.assertEqual(
+            candidate_paths(case_receipt, unquarantine_receipt),
+            {HTTP2_TEST, OTHER_TEST, "src/Example/test/ThirdTests.cs"},
+        )
+
+    def test_ordinary_edit_does_not_block_but_quarantine_edits_do(self):
+        api = Mock(side_effect=[
+            [page(pr(70275, [HTTP2_TEST]), more=True),
+             page(pr(71000, [HTTP2_TEST]), pr(71001, [OTHER_TEST]), pr(71002, ["docs/README.md"]))],
+            [[change(HTTP2_TEST, "@@ -1 +1 @@\n-old\n+new", adds=1, deletes=1)]],
+            [[change(HTTP2_TEST, "@@ -1,0 +1 @@\n+    [QuarantinedTest(\"issue\")]", adds=1)]],
+            [[change(OTHER_TEST, "@@ -1 +1,0 @@\n-    [QuarantinedTestData(\"issue\", 42)]", deletes=1)]],
+        ])
+        self.assertEqual(
+            collect_open_quarantine_prs({HTTP2_TEST, OTHER_TEST}, api),
+            {HTTP2_TEST: [71000], OTHER_TEST: [71001]},
+        )
+        self.assertEqual(api.call_count, 4)
+
+    def test_incomplete_patches_and_renamed_candidate_are_conflicts(self):
+        api = Mock(side_effect=[
+            [page(pr(12, ["docs/README.md"], more=True),
+                  pr(13, ["src/Example/test/RenamedTests.cs"], change_type="RENAMED"),
+                  pr(14, [OTHER_TEST]))],
+            [[change("docs/README.md", "+docs", adds=1)],
+             [change(HTTP2_TEST, "+one", adds=2)]],
+            [[change("src/Example/test/RenamedTests.cs", None, status="renamed",
+                      previous_filename=OTHER_TEST)]],
+            [[change(OTHER_TEST, None, adds=1)]],
+        ])
+        self.assertEqual(
+            collect_open_quarantine_prs({HTTP2_TEST, OTHER_TEST}, api),
+            {HTTP2_TEST: [12], OTHER_TEST: [13, 14]},
+        )
+
+    def test_incomplete_listings_fail_closed(self):
+        with self.assertRaisesRegex(ValueError, "Incomplete open pull request listing"):
+            collect_open_quarantine_prs({HTTP2_TEST}, Mock(return_value=[page(more=True)]))
+        api = Mock(side_effect=[[page(pr(12, [HTTP2_TEST], more=True))],
+                                [[change(HTTP2_TEST, "+one", adds=1)]]])
+        with self.assertRaisesRegex(ValueError, "Incomplete or changed file listing for PR #12"):
+            collect_open_quarantine_prs({HTTP2_TEST}, api)
+
+    def test_no_candidates_need_no_api_requests(self):
+        api = Mock()
+        self.assertEqual(collect_open_quarantine_prs(set(), api), {})
+        api.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
