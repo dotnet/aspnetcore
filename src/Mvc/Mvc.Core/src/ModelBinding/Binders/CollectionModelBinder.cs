@@ -484,7 +484,12 @@ public partial class CollectionModelBinder<TElement> : ICollectionModelBinder
     private static IEnumerable<string>? GetIndexNamesFromValueProviderResult(ValueProviderResult valueProviderResult)
     {
         var indexes = (string[]?)valueProviderResult;
-        return (indexes == null || indexes.Length == 0) ? null : indexes;
+        return indexes switch
+        {
+            null or [] => null,
+            [_] => indexes,
+            _ => indexes.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+        };
     }
 
     private static partial class Log
