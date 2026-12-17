@@ -1,7 +1,7 @@
 @using System.Linq
 
 <div id="bottom-pin-viewport" style="height: 200px; overflow-y: auto; overflow-anchor: none;">
-    <Virtualize Items="_items" Context="item" ItemSize="50" OverscanCount="20" AnchorMode="VirtualizeAnchorMode.End">
+    <Virtualize Items="_items" Context="item" ItemSize="50" AnchorMode="VirtualizeAnchorMode.End">
         <div style="height: 50px;">
             @if (item is 5 or 12)
             {
