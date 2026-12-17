@@ -211,7 +211,10 @@ public class CookieAuthenticationHandler : SignInAuthenticationHandler<CookieAut
         await CheckForRefreshAsync(result.Ticket);
 
         Debug.Assert(result.Ticket != null);
-        var context = new CookieValidatePrincipalContext(Context, Scheme, Options, result.Ticket);
+        var context = new CookieValidatePrincipalContext(Context, Scheme, Options, result.Ticket)
+        {
+            SlidingExpirationRenewed = _shouldRefresh,
+        };
         await Events.ValidatePrincipal(context);
 
         if (context.Principal == null)

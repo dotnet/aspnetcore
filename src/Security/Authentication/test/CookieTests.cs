@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using System.Security.Claims;
@@ -1350,6 +1351,262 @@ public class CookieTests : SharedAuthenticationTests<CookieAuthenticationOptions
         Assert.Equal("Alice", FindClaimValue(transaction6, ClaimTypes.Name));
     }
 
+    [Fact]
+    public async Task SlidingExpirationRenewedReflectsHalfLifeAndOnCheckSlidingExpirationOverrides()
+    {
+        bool? observedSlidingRenewed = null;
+        using var host = await CreateHost(o =>
+        {
+            o.ExpireTimeSpan = TimeSpan.FromMinutes(10);
+            o.SlidingExpiration = true;
+            o.Events = new CookieAuthenticationEvents
+            {
+                OnCheckSlidingExpiration = context =>
+                {
+                    var mode = context.Request.Query["override"].ToString();
+                    if (string.Equals("veto", mode, StringComparison.Ordinal))
+                    {
+                        Assert.True(context.ShouldRenew);
+                        context.ShouldRenew = false;
+                    }
+                    else if (string.Equals("force", mode, StringComparison.Ordinal))
+                    {
+                        Assert.False(context.ShouldRenew);
+                        context.ShouldRenew = true;
+                    }
+
+                    return Task.CompletedTask;
+                },
+                OnValidatePrincipal = context =>
+                {
+                    observedSlidingRenewed = context.SlidingExpirationRenewed;
+
+                    return Task.CompletedTask;
+                }
+            };
+        },
+        SignInAsAlice);
+
+        using var server = host.GetTestServer();
+        var signIn = await SendAsync(server, "http://example.com/testpath");
+        var initialTicket = UnprotectCookieTicket(host, signIn.CookieNameValue);
+        Assert.Equal(2, initialTicket.Properties.Items.Count);
+        Assert.False(initialTicket.Properties.Items.ContainsKey(".lv"));
+
+        var atZero = await SendAsync(server, "http://example.com/me/Cookies", signIn.CookieNameValue);
+        Assert.Equal(false, observedSlidingRenewed);
+        Assert.Null(atZero.SetCookie);
+        Assert.Null(FindPropertiesValue(atZero, ".lv"));
+
+        _timeProvider.Advance(TimeSpan.FromMinutes(4));
+        var beforeHalfLife = await SendAsync(server, "http://example.com/me/Cookies", signIn.CookieNameValue);
+        Assert.Equal(false, observedSlidingRenewed);
+        Assert.Null(beforeHalfLife.SetCookie);
+
+        _timeProvider.Advance(TimeSpan.FromMinutes(1));
+        var atExactHalfLife = await SendAsync(server, "http://example.com/me/Cookies", signIn.CookieNameValue);
+        Assert.Equal(false, observedSlidingRenewed);
+        Assert.Null(atExactHalfLife.SetCookie);
+
+        _timeProvider.Advance(TimeSpan.FromMinutes(1));
+        var vetoedPastHalfLife = await SendAsync(server, "http://example.com/me/Cookies?override=veto", signIn.CookieNameValue);
+        Assert.Equal(false, observedSlidingRenewed);
+        Assert.Null(vetoedPastHalfLife.SetCookie);
+        Assert.Equal("Alice", FindClaimValue(vetoedPastHalfLife, ClaimTypes.Name));
+
+        var renewedPastHalfLife = await SendAsync(server, "http://example.com/me/Cookies", signIn.CookieNameValue);
+        Assert.Equal(true, observedSlidingRenewed);
+        Assert.NotNull(renewedPastHalfLife.SetCookie);
+        Assert.Equal("Alice", FindClaimValue(renewedPastHalfLife, ClaimTypes.Name));
+        Assert.Null(FindPropertiesValue(renewedPastHalfLife, ".lv"));
+        var plainRenewedTicket = UnprotectCookieTicket(host, renewedPastHalfLife.CookieNameValue);
+        Assert.Equal(2, plainRenewedTicket.Properties.Items.Count);
+        Assert.False(plainRenewedTicket.Properties.Items.ContainsKey(".lv"));
+
+        _timeProvider.Advance(TimeSpan.FromMinutes(2));
+        var forcedBeforeHalfLife = await SendAsync(server, "http://example.com/me/Cookies?override=force", renewedPastHalfLife.CookieNameValue);
+        Assert.Equal(true, observedSlidingRenewed);
+        Assert.NotNull(forcedBeforeHalfLife.SetCookie);
+        Assert.Equal("Alice", FindClaimValue(forcedBeforeHalfLife, ClaimTypes.Name));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task SlidingExpirationRenewedIsFalseWhenSlidingDisabledOrAllowRefreshFalse(bool slidingExpiration, bool allowRefresh)
+    {
+        bool? observedSlidingRenewed = null;
+        using var host = await CreateHost(o =>
+        {
+            o.ExpireTimeSpan = TimeSpan.FromMinutes(10);
+            o.SlidingExpiration = slidingExpiration;
+            o.Events = new CookieAuthenticationEvents
+            {
+                OnValidatePrincipal = context =>
+                {
+                    observedSlidingRenewed = context.SlidingExpirationRenewed;
+
+                    return Task.CompletedTask;
+                }
+            };
+        },
+        context =>
+        {
+            var user = new ClaimsIdentity(new GenericIdentity("Alice", "Cookies"));
+
+            return context.SignInAsync(
+                "Cookies",
+                new ClaimsPrincipal(user),
+                new AuthenticationProperties
+                {
+                    AllowRefresh = allowRefresh
+                });
+        });
+
+        using var server = host.GetTestServer();
+        var signIn = await SendAsync(server, "http://example.com/testpath");
+
+        _timeProvider.Advance(TimeSpan.FromMinutes(4));
+        var beforeHalfLife = await SendAsync(server, "http://example.com/me/Cookies", signIn.CookieNameValue);
+        Assert.Equal(false, observedSlidingRenewed);
+        Assert.Null(beforeHalfLife.SetCookie);
+        Assert.Equal("Alice", FindClaimValue(beforeHalfLife, ClaimTypes.Name));
+
+        _timeProvider.Advance(TimeSpan.FromMinutes(2));
+        var pastHalfLife = await SendAsync(server, "http://example.com/me/Cookies", signIn.CookieNameValue);
+        Assert.Equal(false, observedSlidingRenewed);
+        Assert.Null(pastHalfLife.SetCookie);
+        Assert.Equal("Alice", FindClaimValue(pastHalfLife, ClaimTypes.Name));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CustomOnValidatePrincipalUsingSlidingExpirationRenewedPreservesValidationInterval(bool accountRemainsActive)
+    {
+        const string LastValidatedKey = ".lv";
+        var validationInterval = TimeSpan.FromMinutes(30);
+        var revalidationCount = 0;
+        var accountActive = true;
+
+        using var host = await CreateHost(o =>
+        {
+            o.ExpireTimeSpan = TimeSpan.FromMinutes(10);
+            o.SlidingExpiration = true;
+            o.Events.OnValidatePrincipal = async context =>
+            {
+                var now = _timeProvider.GetUtcNow();
+                var lastValidated = context.Properties.Items.TryGetValue(LastValidatedKey, out var raw)
+                    && long.TryParse(raw, CultureInfo.InvariantCulture, out var seconds)
+                        ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+                        : context.Properties.IssuedUtc;
+
+                if (lastValidated is null || now - lastValidated.Value > validationInterval)
+                {
+                    await RevalidatePrincipalAsync(context);
+                    if (context.Principal is not null && context.Properties.Items.Remove(LastValidatedKey))
+                    {
+                        context.ShouldRenew = true;
+                    }
+                }
+                else if (context.SlidingExpirationRenewed
+                    && context.Properties.IssuedUtc is { } issuedUtc
+                    && context.Properties.Items.TryAdd(LastValidatedKey, issuedUtc.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)))
+                {
+                    context.ShouldRenew = true;
+                }
+            };
+        },
+        SignInAsAlice);
+
+        Task RevalidatePrincipalAsync(CookieValidatePrincipalContext context)
+        {
+            revalidationCount++;
+            if (!accountActive)
+            {
+                context.RejectPrincipal();
+            }
+
+            return Task.CompletedTask;
+        }
+
+        using var server = host.GetTestServer();
+        var start = _timeProvider.GetUtcNow();
+        var expectedFirstCycleLv = start.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+
+        var signIn = await SendAsync(server, "http://example.com/testpath");
+        var activeCookie = signIn.CookieNameValue;
+        var initialTicket = UnprotectCookieTicket(host, activeCookie);
+        Assert.False(initialTicket.Properties.Items.ContainsKey(LastValidatedKey));
+        Assert.Equal(0, revalidationCount);
+
+        for (var step = 1; step <= 4; step++)
+        {
+            _timeProvider.Advance(TimeSpan.FromMinutes(6));
+            var renewal = await SendAsync(server, "http://example.com/me/Cookies", activeCookie);
+            Assert.Equal("Alice", FindClaimValue(renewal, ClaimTypes.Name));
+            Assert.NotNull(renewal.CookieNameValue);
+            activeCookie = renewal.CookieNameValue;
+
+            var renewedTicket = UnprotectCookieTicket(host, activeCookie);
+            Assert.True(renewedTicket.Properties.Items.TryGetValue(LastValidatedKey, out var storedLv));
+            Assert.Equal(expectedFirstCycleLv, storedLv);
+            Assert.Equal(0, revalidationCount);
+        }
+
+        _timeProvider.Advance(TimeSpan.FromMinutes(6));
+        var boundaryRenewal = await SendAsync(server, "http://example.com/me/Cookies", activeCookie);
+        Assert.Equal("Alice", FindClaimValue(boundaryRenewal, ClaimTypes.Name));
+        Assert.NotNull(boundaryRenewal.CookieNameValue);
+        activeCookie = boundaryRenewal.CookieNameValue;
+        Assert.Equal(0, revalidationCount);
+
+        accountActive = accountRemainsActive;
+        _timeProvider.Advance(TimeSpan.FromSeconds(1));
+        var afterFirstInterval = await SendAsync(server, "http://example.com/me/Cookies", activeCookie);
+        Assert.Equal(1, revalidationCount);
+
+        if (!accountRemainsActive)
+        {
+            Assert.Null(FindClaimValue(afterFirstInterval, ClaimTypes.Name));
+            return;
+        }
+
+        Assert.Equal("Alice", FindClaimValue(afterFirstInterval, ClaimTypes.Name));
+        Assert.NotNull(afterFirstInterval.CookieNameValue);
+        activeCookie = afterFirstInterval.CookieNameValue;
+
+        var clearedTicket = UnprotectCookieTicket(host, activeCookie);
+        Assert.False(clearedTicket.Properties.Items.ContainsKey(LastValidatedKey));
+        Assert.Equal(2, clearedTicket.Properties.Items.Count);
+
+        var secondCycleStart = _timeProvider.GetUtcNow();
+        var expectedSecondCycleLv = secondCycleStart.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+
+        for (var step = 1; step <= 4; step++)
+        {
+            _timeProvider.Advance(TimeSpan.FromMinutes(6));
+            var nextRenewal = await SendAsync(server, "http://example.com/me/Cookies", activeCookie);
+            Assert.Equal("Alice", FindClaimValue(nextRenewal, ClaimTypes.Name));
+            Assert.NotNull(nextRenewal.CookieNameValue);
+            activeCookie = nextRenewal.CookieNameValue;
+
+            var nextRenewedTicket = UnprotectCookieTicket(host, activeCookie);
+            Assert.True(nextRenewedTicket.Properties.Items.TryGetValue(LastValidatedKey, out var storedSecondLv));
+            Assert.Equal(expectedSecondCycleLv, storedSecondLv);
+            Assert.Equal(1, revalidationCount);
+        }
+
+        _timeProvider.Advance(TimeSpan.FromMinutes(7));
+        var afterSecondIntervalDuringSliding = await SendAsync(server, "http://example.com/me/Cookies", activeCookie);
+        Assert.Equal(2, revalidationCount);
+        Assert.Equal("Alice", FindClaimValue(afterSecondIntervalDuringSliding, ClaimTypes.Name));
+        Assert.NotNull(afterSecondIntervalDuringSliding.CookieNameValue);
+        var secondClearedTicket = UnprotectCookieTicket(host, afterSecondIntervalDuringSliding.CookieNameValue);
+        Assert.False(secondClearedTicket.Properties.Items.ContainsKey(LastValidatedKey));
+        Assert.Equal(2, secondClearedTicket.Properties.Items.Count);
+    }
+
     [Theory]
     [InlineData("/base", "path=/base")]
     [InlineData("/a;b", "path=/a%3Bb")]
@@ -1971,6 +2228,17 @@ public class CookieTests : SharedAuthenticationTests<CookieAuthenticationOptions
             return null;
         }
         return property.Attribute("value").Value;
+    }
+
+    private static AuthenticationTicket UnprotectCookieTicket(IHost host, string cookieNameValue)
+    {
+        var options = host.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(CookieAuthenticationDefaults.AuthenticationScheme);
+        var separatorIndex = cookieNameValue.IndexOf('=');
+        var rawValue = Uri.UnescapeDataString(cookieNameValue[(separatorIndex + 1)..]);
+        var ticket = options.TicketDataFormat.Unprotect(rawValue);
+        Assert.NotNull(ticket);
+
+        return ticket;
     }
 
     private class ClaimsTransformer : IClaimsTransformation

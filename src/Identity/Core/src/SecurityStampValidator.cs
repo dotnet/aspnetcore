@@ -175,13 +175,10 @@ public class SecurityStampValidator<TUser> : ISecurityStampValidator where TUser
                 }
             }
         }
-        else if (Options.ValidationInterval > TimeSpan.Zero
+        else if (context.SlidingExpirationRenewed
+            && Options.ValidationInterval > TimeSpan.Zero
             && Options.ValidationInterval != TimeSpan.MaxValue
-            && context.Options.SlidingExpiration
-            && (context.Properties.AllowRefresh ?? true)
             && context.Properties.IssuedUtc is { } issuedUtc
-            && context.Properties.ExpiresUtc is { } expiresUtc
-            && expiresUtc.Subtract(currentUtc) < currentUtc.Subtract(issuedUtc)
             && context.Properties.Items.TryAdd(
                 SecurityStampValidator.LastValidatedKey,
                 issuedUtc.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)))

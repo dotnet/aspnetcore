@@ -32,6 +32,48 @@ public class CookieValidatePrincipalContext : PrincipalContext<CookieAuthenticat
     public bool ShouldRenew { get; set; }
 
     /// <summary>
+    /// Gets or initializes a value that indicates whether sliding expiration has scheduled the cookie for renewal on the current request.
+    /// </summary>
+    /// <remarks>
+    /// When sliding expiration renews a cookie (after <see cref="CookieAuthenticationEvents.CheckSlidingExpiration"/> runs),
+    /// <see cref="CookieAuthenticationHandler"/> updates <see cref="AuthenticationProperties.IssuedUtc"/> to the current UTC timestamp
+    /// when issuing the renewed cookie. Custom <see cref="CookieAuthenticationEvents.OnValidatePrincipal"/> implementations that enforce
+    /// a periodic validation interval and allow <see cref="CookieAuthenticationOptions.ExpireTimeSpan"/> to be less than twice that interval
+    /// should persist a separate last-validated timestamp in <see cref="AuthenticationProperties.Items"/> (using <c>TryAdd</c> so subsequent
+    /// sliding renewals do not overwrite it) when <see cref="SlidingExpirationRenewed"/> is <see langword="true"/>, set <see cref="ShouldRenew"/>
+    /// to <see langword="true"/> when first adding that entry, and remove the entry once periodic validation succeeds.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// options.Events.OnValidatePrincipal = async context =&gt;
+    /// {
+    ///     const string LastValidatedKey = ".lv";
+    ///     var now = TimeProvider.System.GetUtcNow();
+    ///     var lastValidated = context.Properties.Items.TryGetValue(LastValidatedKey, out var raw)
+    ///         &amp;&amp; long.TryParse(raw, CultureInfo.InvariantCulture, out var seconds)
+    ///             ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+    ///             : context.Properties.IssuedUtc;
+    ///
+    ///     if (lastValidated is null || now - lastValidated.Value &gt; validationInterval)
+    ///     {
+    ///         await RevalidatePrincipalAsync(context);
+    ///         if (context.Principal is not null &amp;&amp; context.Properties.Items.Remove(LastValidatedKey))
+    ///         {
+    ///             context.ShouldRenew = true;
+    ///         }
+    ///     }
+    ///     else if (context.SlidingExpirationRenewed
+    ///         &amp;&amp; context.Properties.IssuedUtc is { } issuedUtc
+    ///         &amp;&amp; context.Properties.Items.TryAdd(LastValidatedKey, issuedUtc.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)))
+    ///     {
+    ///         context.ShouldRenew = true;
+    ///     }
+    /// };
+    /// </code>
+    /// </example>
+    public bool SlidingExpirationRenewed { get; init; }
+
+    /// <summary>
     /// Called to replace the claims principal. The supplied principal will replace the value of the
     /// Principal property, which determines the identity of the authenticated request.
     /// </summary>

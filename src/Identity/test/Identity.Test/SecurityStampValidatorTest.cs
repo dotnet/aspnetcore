@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Globalization;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -473,7 +474,10 @@ public class SecurityStampTest
             httpContext.Object,
             new AuthenticationSchemeBuilder(IdentityConstants.ApplicationScheme) { HandlerType = typeof(NoopHandler) }.Build(),
             new CookieAuthenticationOptions(),
-            ticket);
+            ticket)
+        {
+            SlidingExpirationRenewed = true
+        };
 
         await SecurityStampValidator.ValidatePrincipalAsync(context);
 
@@ -526,7 +530,10 @@ public class SecurityStampTest
         };
 
         timeProvider.Advance(TimeSpan.FromMinutes(12));
-        var validateContext = new CookieValidatePrincipalContext(httpContext.Object, scheme, cookieOptions, ticket);
+        var validateContext = new CookieValidatePrincipalContext(httpContext.Object, scheme, cookieOptions, ticket)
+        {
+            SlidingExpirationRenewed = true
+        };
 
         await validator.ValidateAsync(validateContext);
 
@@ -537,9 +544,14 @@ public class SecurityStampTest
     }
 
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    public async Task ValidateAsyncSkipsMetadataWhenValidationDisabledOrRefreshDisallowed(bool disableValidationInterval, bool allowRefresh)
+    [InlineData(0, 0, true, true)]
+    [InlineData(-1, 12, true, true)]
+    [InlineData(30, 12, false, false)]
+    public async Task ValidateAsyncSkipsMetadataWhenValidationDisabledOrRefreshDisallowed(
+        int validationIntervalMinutes,
+        int elapsedMinutes,
+        bool slidingExpirationRenewed,
+        bool allowRefresh)
     {
         var timeProvider = new FakeTimeProvider();
         var httpContext = new Mock<HttpContext>();
@@ -547,10 +559,13 @@ public class SecurityStampTest
         var identityOptions = new Mock<IOptions<IdentityOptions>>();
         identityOptions.Setup(a => a.Value).Returns(new IdentityOptions());
         var claimsManager = new Mock<IUserClaimsPrincipalFactory<PocoUser>>();
+        var validationInterval = validationIntervalMinutes < 0
+            ? TimeSpan.MaxValue
+            : TimeSpan.FromMinutes(validationIntervalMinutes);
         var options = new Mock<IOptions<SecurityStampValidatorOptions>>();
         options.Setup(a => a.Value).Returns(new SecurityStampValidatorOptions
         {
-            ValidationInterval = disableValidationInterval ? TimeSpan.MaxValue : TimeSpan.FromMinutes(30),
+            ValidationInterval = validationInterval,
             TimeProvider = timeProvider
         });
         var contextAccessor = new Mock<IHttpContextAccessor>();
@@ -563,6 +578,8 @@ public class SecurityStampTest
             null,
             new Mock<IAuthenticationSchemeProvider>().Object,
             new DefaultUserConfirmation<PocoUser>());
+        signInManager.Setup(s => s.ValidateSecurityStampAsync(It.IsAny<ClaimsPrincipal>()))
+            .Throws(new InvalidOperationException("Security stamp validation should not run."));
 
         var validator = new SecurityStampValidator<PocoUser>(options.Object, signInManager.Object, new LoggerFactory());
         var start = timeProvider.GetUtcNow();
@@ -581,8 +598,11 @@ public class SecurityStampTest
             TimeProvider = timeProvider
         };
 
-        timeProvider.Advance(TimeSpan.FromMinutes(12));
-        var validateContext = new CookieValidatePrincipalContext(httpContext.Object, scheme, cookieOptions, ticket);
+        timeProvider.Advance(TimeSpan.FromMinutes(elapsedMinutes));
+        var validateContext = new CookieValidatePrincipalContext(httpContext.Object, scheme, cookieOptions, ticket)
+        {
+            SlidingExpirationRenewed = slidingExpirationRenewed
+        };
 
         await validator.ValidateAsync(validateContext);
 
@@ -629,7 +649,7 @@ public class SecurityStampTest
             IssuedUtc = start.AddMinutes(24),
             ExpiresUtc = start.AddMinutes(44)
         };
-        properties.Items[SecurityStampValidator.LastValidatedKey] = start.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        properties.Items[SecurityStampValidator.LastValidatedKey] = start.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
 
         timeProvider.Advance(TimeSpan.FromMinutes(31));
         var principal = new ClaimsPrincipal(new ClaimsIdentity(IdentityConstants.ApplicationScheme));
@@ -645,6 +665,349 @@ public class SecurityStampTest
         Assert.False(context.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
         Assert.True(context.ShouldRenew);
         signInManager.VerifyAll();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ValidateAsyncWithOneThirdExpirationToValidationRatioPreservesWindowAcrossFiveRenewals(bool shouldStampValidate)
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var expireTimeSpan = TimeSpan.FromMinutes(10);
+        var validationInterval = TimeSpan.FromMinutes(30);
+        var expectedLastValidated = start.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        var harness = CreateSlidingValidationHarness(start, validationInterval, shouldStampValidate);
+
+        var properties = new AuthenticationProperties
+        {
+            IssuedUtc = start,
+            ExpiresUtc = start.Add(expireTimeSpan)
+        };
+
+        for (var renewalIndex = 1; renewalIndex <= 5; renewalIndex++)
+        {
+            harness.TimeProvider.Advance(TimeSpan.FromMinutes(6));
+            var renewalContext = await InvokeValidateAsync(harness, properties, expireTimeSpan, slidingExpirationRenewed: true);
+
+            Assert.NotNull(renewalContext.Principal);
+            Assert.Equal(renewalIndex == 1, renewalContext.ShouldRenew);
+            Assert.True(properties.Items.TryGetValue(SecurityStampValidator.LastValidatedKey, out var storedValue));
+            Assert.Equal(expectedLastValidated, storedValue);
+            harness.SignInManager.Verify(s => s.ValidateSecurityStampAsync(It.IsAny<ClaimsPrincipal>()), Times.Never);
+        }
+
+        Assert.Equal(start.AddMinutes(30), properties.IssuedUtc);
+        Assert.Equal(start.AddMinutes(40), properties.ExpiresUtc);
+
+        harness.TimeProvider.Advance(TimeSpan.FromSeconds(1));
+        var validationContext = await InvokeValidateAsync(harness, properties, expireTimeSpan, slidingExpirationRenewed: false);
+
+        AssertPostValidationOutcome(harness, validationContext, properties, shouldStampValidate);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ValidateAsyncWithOneHalfExpirationToValidationRatioRevalidatesAfterBoundary(bool shouldStampValidate)
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var expireTimeSpan = TimeSpan.FromMinutes(15);
+        var validationInterval = TimeSpan.FromMinutes(30);
+        var expectedLastValidated = start.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        var harness = CreateSlidingValidationHarness(start, validationInterval, shouldStampValidate);
+
+        var properties = new AuthenticationProperties
+        {
+            IssuedUtc = start,
+            ExpiresUtc = start.Add(expireTimeSpan)
+        };
+
+        for (var renewalIndex = 1; renewalIndex <= 3; renewalIndex++)
+        {
+            harness.TimeProvider.Advance(TimeSpan.FromMinutes(8));
+            var renewalContext = await InvokeValidateAsync(harness, properties, expireTimeSpan, slidingExpirationRenewed: true);
+
+            Assert.NotNull(renewalContext.Principal);
+            Assert.Equal(renewalIndex == 1, renewalContext.ShouldRenew);
+            Assert.True(properties.Items.TryGetValue(SecurityStampValidator.LastValidatedKey, out var storedValue));
+            Assert.Equal(expectedLastValidated, storedValue);
+            harness.SignInManager.Verify(s => s.ValidateSecurityStampAsync(It.IsAny<ClaimsPrincipal>()), Times.Never);
+        }
+
+        Assert.Equal(start.AddMinutes(24), properties.IssuedUtc);
+        Assert.Equal(start.AddMinutes(39), properties.ExpiresUtc);
+
+        harness.TimeProvider.Advance(TimeSpan.FromMinutes(6));
+        var boundaryContext = await InvokeValidateAsync(harness, properties, expireTimeSpan, slidingExpirationRenewed: false);
+
+        Assert.NotNull(boundaryContext.Principal);
+        Assert.False(boundaryContext.ShouldRenew);
+        Assert.Equal(start.AddMinutes(24), properties.IssuedUtc);
+        Assert.True(properties.Items.TryGetValue(SecurityStampValidator.LastValidatedKey, out var boundaryValue));
+        Assert.Equal(expectedLastValidated, boundaryValue);
+        harness.SignInManager.Verify(s => s.ValidateSecurityStampAsync(It.IsAny<ClaimsPrincipal>()), Times.Never);
+
+        harness.TimeProvider.Advance(TimeSpan.FromSeconds(1));
+        var validationContext = await InvokeValidateAsync(harness, properties, expireTimeSpan, slidingExpirationRenewed: false);
+
+        AssertPostValidationOutcome(harness, validationContext, properties, shouldStampValidate);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ValidateAsyncWithDoubleExpirationToValidationRatioNeverWritesMetadata(bool shouldStampValidate)
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var expireTimeSpan = TimeSpan.FromMinutes(60);
+        var validationInterval = TimeSpan.FromMinutes(30);
+        var harness = CreateSlidingValidationHarness(start, validationInterval, shouldStampValidate);
+
+        var properties = new AuthenticationProperties
+        {
+            IssuedUtc = start,
+            ExpiresUtc = start.Add(expireTimeSpan)
+        };
+        Assert.Equal(2, properties.Items.Count);
+
+        harness.TimeProvider.Advance(TimeSpan.FromMinutes(20));
+        var beforeHalfLife = await InvokeValidateAsync(harness, properties, expireTimeSpan, slidingExpirationRenewed: false);
+        Assert.NotNull(beforeHalfLife.Principal);
+        Assert.False(beforeHalfLife.ShouldRenew);
+        Assert.False(properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+        Assert.Equal(2, properties.Items.Count);
+        harness.SignInManager.Verify(s => s.ValidateSecurityStampAsync(It.IsAny<ClaimsPrincipal>()), Times.Never);
+
+        harness.TimeProvider.Advance(TimeSpan.FromMinutes(10));
+        var atHalfLife = await InvokeValidateAsync(harness, properties, expireTimeSpan, slidingExpirationRenewed: false);
+        Assert.NotNull(atHalfLife.Principal);
+        Assert.False(atHalfLife.ShouldRenew);
+        Assert.False(properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+        Assert.Equal(2, properties.Items.Count);
+        harness.SignInManager.Verify(s => s.ValidateSecurityStampAsync(It.IsAny<ClaimsPrincipal>()), Times.Never);
+
+        harness.TimeProvider.Advance(TimeSpan.FromMinutes(1));
+        var pastHalfLife = await InvokeValidateAsync(harness, properties, expireTimeSpan, slidingExpirationRenewed: true);
+        Assert.False(properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+        Assert.Equal(2, properties.Items.Count);
+        AssertPostValidationOutcome(harness, pastHalfLife, properties, shouldStampValidate);
+    }
+
+    [Fact]
+    public async Task ValidateAsyncDoesNotWriteMetadataWhenSlidingExpirationRenewedIsFalsePastHalfLife()
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var expireTimeSpan = TimeSpan.FromMinutes(10);
+        var validationInterval = TimeSpan.FromMinutes(30);
+        var harness = CreateSlidingValidationHarness(start, validationInterval, shouldStampValidate: true);
+
+        var properties = new AuthenticationProperties
+        {
+            IssuedUtc = start,
+            ExpiresUtc = start.Add(expireTimeSpan),
+            AllowRefresh = true
+        };
+        var initialItemCount = properties.Items.Count;
+
+        harness.TimeProvider.Advance(TimeSpan.FromMinutes(6));
+        var vetoedContext = await InvokeValidateAsync(harness, properties, expireTimeSpan, slidingExpirationRenewed: false);
+
+        Assert.NotNull(vetoedContext.Principal);
+        Assert.False(vetoedContext.ShouldRenew);
+        Assert.False(properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+        Assert.Equal(initialItemCount, properties.Items.Count);
+        Assert.Equal(start, properties.IssuedUtc);
+        harness.SignInManager.Verify(s => s.ValidateSecurityStampAsync(It.IsAny<ClaimsPrincipal>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ValidateAsyncWritesMetadataWhenSlidingExpirationRenewedIsTrueBeforeHalfLifeAndRevalidates(bool shouldStampValidate)
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var expireTimeSpan = TimeSpan.FromMinutes(60);
+        var validationInterval = TimeSpan.FromMinutes(30);
+        var expectedLastValidated = start.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        var harness = CreateSlidingValidationHarness(start, validationInterval, shouldStampValidate);
+
+        var properties = new AuthenticationProperties
+        {
+            IssuedUtc = start,
+            ExpiresUtc = start.Add(expireTimeSpan)
+        };
+
+        harness.TimeProvider.Advance(TimeSpan.FromMinutes(16));
+        var forcedEarlyRenewal = await InvokeValidateAsync(harness, properties, expireTimeSpan, slidingExpirationRenewed: true);
+
+        Assert.NotNull(forcedEarlyRenewal.Principal);
+        Assert.True(forcedEarlyRenewal.ShouldRenew);
+        Assert.True(properties.Items.TryGetValue(SecurityStampValidator.LastValidatedKey, out var storedValue));
+        Assert.Equal(expectedLastValidated, storedValue);
+        Assert.Equal(start.AddMinutes(16), properties.IssuedUtc);
+        Assert.Equal(start.AddMinutes(76), properties.ExpiresUtc);
+        harness.SignInManager.Verify(s => s.ValidateSecurityStampAsync(It.IsAny<ClaimsPrincipal>()), Times.Never);
+
+        harness.TimeProvider.Advance(TimeSpan.FromMinutes(14));
+        var atBoundary = await InvokeValidateAsync(harness, properties, expireTimeSpan, slidingExpirationRenewed: false);
+        Assert.NotNull(atBoundary.Principal);
+        Assert.False(atBoundary.ShouldRenew);
+        Assert.True(properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+        harness.SignInManager.Verify(s => s.ValidateSecurityStampAsync(It.IsAny<ClaimsPrincipal>()), Times.Never);
+
+        harness.TimeProvider.Advance(TimeSpan.FromMinutes(1));
+        var afterInterval = await InvokeValidateAsync(harness, properties, expireTimeSpan, slidingExpirationRenewed: false);
+        AssertPostValidationOutcome(harness, afterInterval, properties, shouldStampValidate);
+    }
+
+    private static SlidingValidationHarness CreateSlidingValidationHarness(
+        DateTimeOffset start,
+        TimeSpan validationInterval,
+        bool shouldStampValidate)
+    {
+        var user = new PocoUser("test");
+        var timeProvider = new FakeTimeProvider(start);
+        var httpContext = new Mock<HttpContext>();
+        var userManager = MockHelpers.MockUserManager<PocoUser>();
+        var identityOptions = new Mock<IOptions<IdentityOptions>>();
+        identityOptions.Setup(a => a.Value).Returns(new IdentityOptions());
+        var claimsManager = new Mock<IUserClaimsPrincipalFactory<PocoUser>>();
+        var options = new Mock<IOptions<SecurityStampValidatorOptions>>();
+        options.Setup(a => a.Value).Returns(new SecurityStampValidatorOptions
+        {
+            ValidationInterval = validationInterval,
+            TimeProvider = timeProvider
+        });
+        var contextAccessor = new Mock<IHttpContextAccessor>();
+        contextAccessor.Setup(a => a.HttpContext).Returns(httpContext.Object);
+        var signInManager = new Mock<SignInManager<PocoUser>>(
+            userManager.Object,
+            contextAccessor.Object,
+            claimsManager.Object,
+            identityOptions.Object,
+            null,
+            new Mock<IAuthenticationSchemeProvider>().Object,
+            new DefaultUserConfirmation<PocoUser>());
+        signInManager.Setup(s => s.ValidateSecurityStampAsync(It.IsAny<ClaimsPrincipal>()))
+            .ReturnsAsync(shouldStampValidate ? user : default);
+        signInManager.Setup(s => s.SignOutAsync()).Returns(Task.CompletedTask);
+
+        var refreshedIdentity = new ClaimsIdentity(IdentityConstants.ApplicationScheme);
+        refreshedIdentity.AddClaim(new Claim(ClaimTypes.NameIdentifier, user.Id));
+        refreshedIdentity.AddClaim(new Claim("refreshed", "true"));
+        var refreshedPrincipal = new ClaimsPrincipal(refreshedIdentity);
+        signInManager.Setup(s => s.CreateUserPrincipalAsync(user)).ReturnsAsync(refreshedPrincipal);
+
+        var authService = new Mock<IAuthenticationService>();
+        authService.Setup(c => c.SignOutAsync(httpContext.Object, IdentityConstants.TwoFactorRememberMeScheme, null))
+            .Returns(Task.CompletedTask);
+        var schemeProvider = new Mock<IAuthenticationSchemeProvider>();
+        schemeProvider.Setup(s => s.GetSchemeAsync(IdentityConstants.TwoFactorRememberMeScheme))
+            .ReturnsAsync(new AuthenticationSchemeBuilder(IdentityConstants.TwoFactorRememberMeScheme) { HandlerType = typeof(NoopHandler) }.Build());
+
+        var validator = new SecurityStampValidator<PocoUser>(options.Object, signInManager.Object, new LoggerFactory());
+        var services = new ServiceCollection();
+        services.AddSingleton(options.Object);
+        services.AddSingleton(signInManager.Object);
+        services.AddSingleton<ISecurityStampValidator>(validator);
+        services.AddSingleton(authService.Object);
+        services.AddSingleton(schemeProvider.Object);
+        httpContext.Setup(c => c.RequestServices).Returns(services.BuildServiceProvider());
+
+        return new SlidingValidationHarness(
+            user,
+            timeProvider,
+            httpContext,
+            signInManager,
+            authService,
+            validator,
+            refreshedPrincipal);
+    }
+
+    private static async Task<CookieValidatePrincipalContext> InvokeValidateAsync(
+        SlidingValidationHarness harness,
+        AuthenticationProperties properties,
+        TimeSpan expireTimeSpan,
+        bool slidingExpirationRenewed)
+    {
+        var identity = new ClaimsIdentity(IdentityConstants.ApplicationScheme);
+        identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, harness.User.Id));
+        var ticket = new AuthenticationTicket(new ClaimsPrincipal(identity), properties, IdentityConstants.ApplicationScheme);
+        var scheme = new AuthenticationSchemeBuilder(IdentityConstants.ApplicationScheme) { HandlerType = typeof(NoopHandler) }.Build();
+        var cookieOptions = new CookieAuthenticationOptions
+        {
+            ExpireTimeSpan = expireTimeSpan,
+            SlidingExpiration = true,
+            TimeProvider = harness.TimeProvider
+        };
+        var validateContext = new CookieValidatePrincipalContext(harness.HttpContext.Object, scheme, cookieOptions, ticket)
+        {
+            SlidingExpirationRenewed = slidingExpirationRenewed
+        };
+
+        await harness.Validator.ValidateAsync(validateContext);
+
+        if ((slidingExpirationRenewed || validateContext.ShouldRenew) && validateContext.Principal is not null)
+        {
+            var now = harness.TimeProvider.GetUtcNow();
+            properties.IssuedUtc = now;
+            properties.ExpiresUtc = now.Add(expireTimeSpan);
+        }
+
+        return validateContext;
+    }
+
+    private static void AssertPostValidationOutcome(
+        SlidingValidationHarness harness,
+        CookieValidatePrincipalContext validationContext,
+        AuthenticationProperties properties,
+        bool shouldStampValidate)
+    {
+        harness.SignInManager.Verify(s => s.ValidateSecurityStampAsync(It.IsAny<ClaimsPrincipal>()), Times.Once);
+        if (shouldStampValidate)
+        {
+            Assert.False(properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+            Assert.Same(harness.RefreshedPrincipal, validationContext.Principal);
+            Assert.True(validationContext.ShouldRenew);
+            harness.SignInManager.Verify(s => s.CreateUserPrincipalAsync(harness.User), Times.Once);
+            harness.SignInManager.Verify(s => s.SignOutAsync(), Times.Never);
+            harness.AuthService.Verify(c => c.SignOutAsync(harness.HttpContext.Object, IdentityConstants.TwoFactorRememberMeScheme, null), Times.Never);
+        }
+        else
+        {
+            Assert.Null(validationContext.Principal);
+            harness.SignInManager.Verify(s => s.SignOutAsync(), Times.Once);
+            harness.AuthService.Verify(c => c.SignOutAsync(harness.HttpContext.Object, IdentityConstants.TwoFactorRememberMeScheme, null), Times.Once);
+        }
+    }
+
+    private sealed class SlidingValidationHarness
+    {
+        public SlidingValidationHarness(
+            PocoUser user,
+            FakeTimeProvider timeProvider,
+            Mock<HttpContext> httpContext,
+            Mock<SignInManager<PocoUser>> signInManager,
+            Mock<IAuthenticationService> authService,
+            SecurityStampValidator<PocoUser> validator,
+            ClaimsPrincipal refreshedPrincipal)
+        {
+            User = user;
+            TimeProvider = timeProvider;
+            HttpContext = httpContext;
+            SignInManager = signInManager;
+            AuthService = authService;
+            Validator = validator;
+            RefreshedPrincipal = refreshedPrincipal;
+        }
+
+        public PocoUser User { get; }
+        public FakeTimeProvider TimeProvider { get; }
+        public Mock<HttpContext> HttpContext { get; }
+        public Mock<SignInManager<PocoUser>> SignInManager { get; }
+        public Mock<IAuthenticationService> AuthService { get; }
+        public SecurityStampValidator<PocoUser> Validator { get; }
+        public ClaimsPrincipal RefreshedPrincipal { get; }
     }
 
     private sealed class NoOpVerifiedSecurityStampValidator : SecurityStampValidator<PocoUser>
