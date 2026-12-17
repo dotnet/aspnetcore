@@ -14,7 +14,7 @@
   <ItemGroup>
     <Reference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="All" />
     <Reference Include="Microsoft.CodeAnalysis.ExternalAccess.AspNetCore" />
-    <PackageReference Include="System.Text.Json" VersionOverride="$(SystemTextJsonPatchedVersion)" IsImplicitlyDefined="true" Condition="'$(DotNetBuildSourceOnly)' != 'true'" />
+    <PackageReference Include="System.Text.Json" Version="$(SystemTextJsonPatchedVersion)" IsImplicitlyDefined="true" Condition="'$(DotNetBuildSourceOnly)' != 'true'" />
 
     <InternalsVisibleTo Include="Microsoft.AspNetCore.App.Analyzers.Test" />
     <InternalsVisibleTo Include="Microsoft.AspNetCore.App.CodeFixes" />
