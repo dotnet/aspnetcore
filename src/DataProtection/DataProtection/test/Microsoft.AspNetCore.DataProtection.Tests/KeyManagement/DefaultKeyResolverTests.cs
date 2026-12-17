@@ -208,6 +208,22 @@ public class DefaultKeyResolverTests
     }
 
     [Fact]
+    public void ResolveDefaultKeyPolicy_FallbackKey_UsesExpiredPreferredKeyWhenItIsTheOnlyKey()
+    {
+        // Arrange
+        var resolver = CreateDefaultKeyResolver();
+        var expiredKey = CreateKey("1999-01-01 00:00:00Z", "2000-01-04 00:00:00Z", creationDate: "1999-01-01 00:00:00Z");
+
+        // Act
+        var resolution = resolver.ResolveDefaultKeyPolicy("2000-01-05 00:00:00Z", expiredKey);
+
+        // Assert
+        Assert.Null(resolution.DefaultKey);
+        Assert.Same(expiredKey, resolution.FallbackKey);
+        Assert.True(resolution.ShouldGenerateNewKey);
+    }
+
+    [Fact]
     public void ResolveDefaultKeyPolicy_FallbackKey_SelectsLatestBeforePriorPropagationWindow_IgnoresFailures()
     {
         // Arrange

@@ -196,7 +196,7 @@ internal sealed class DefaultKeyResolver : IDefaultKeyResolver
         var maxCreationDate = now - _keyPropagationWindow;
         var unrevokedKeys = allKeys.Where(key => !key.IsRevoked);
         fallbackKey = (from key in (from key in unrevokedKeys
-                                    where !ReferenceEquals(key, preferredDefaultKey) // Don't reconsider it as a fallback
+                                    where !ReferenceEquals(key, preferredDefaultKey) || key.IsExpired(now) // Expired keys can still be used to unprotect payloads
                                     where key.CreationDate <= maxCreationDate
                                     orderby key.CreationDate descending
                                     select key).Concat(from key in unrevokedKeys
