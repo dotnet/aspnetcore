@@ -27,9 +27,9 @@ internal interface ITestArtifactManager
     void AddArtifacts(IReadOnlyList<string> paths);
 }
 
-// The artifacts of a test that a test framework binding runs: kept when the test method or its cleanup failed, in a
-// directory of the test case (see GetTestDirectoryName) under the artifact root (see TestArtifactDirectory), and
-// attached to the test's result.
+// The artifacts of a test that a test framework binding runs: kept when the test method or its cleanup failed, or when
+// the checks after the test reported a warning (UITest.ReportWarning), in a directory of the test case (see
+// GetTestDirectoryName) under the artifact root (see TestArtifactDirectory), and attached to the test's result.
 internal sealed class TestArtifacts(UITest test) : ITestArtifactManager
 {
     private readonly object _lock = new();
@@ -41,8 +41,10 @@ internal sealed class TestArtifacts(UITest test) : ITestArtifactManager
     public string TestDirectory => _testDirectory ??= TestArtifactDirectory.GetPath(GetTestDirectoryName(
         test.GetType(), test.Binding.TestMethod, test.Binding.TestDisplayName, test.Binding.TestArguments, test.Binding.TestAttempt));
 
-    public bool ShouldSaveArtifacts()
-        => test.CleanupFailed || test.Binding.Outcome is not (TestOutcome.Passed or TestOutcome.Skipped);
+    public bool ShouldSaveArtifacts() => TestFailed || test.HasWarnings;
+
+    // Whether the test failed, in its method or in its cleanup.
+    public bool TestFailed => test.CleanupFailed || test.Binding.Outcome is not (TestOutcome.Passed or TestOutcome.Skipped);
 
     public string CreateArtifactDirectory(string name)
     {

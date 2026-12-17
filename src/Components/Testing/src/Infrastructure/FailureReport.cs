@@ -7,14 +7,14 @@ using System.Text.Json;
 
 namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
-// The manifest of a failed test's artifacts (failure.json): which test failed and how, what it ran against, and which
-// files its directory contains. Tools and people can start from it instead of the test's whole output.
+// The manifest of the artifacts of a test that failed, or passed with warnings (failure.json): which test it is and how
+// it ended, what it ran against, and which files its directory contains. Tools and people can start from it instead of the test's whole output.
 internal sealed class FailureReport
 {
     internal const string FileName = "failure.json";
 
     // Increases when a change of the manifest's format could break its readers.
-    internal const int SchemaVersion = 3;
+    internal const int SchemaVersion = 4;
 
     public required string TestClass { get; init; }
 
@@ -45,6 +45,9 @@ internal sealed class FailureReport
 
     // What the checks of the test suite reported (see UITest.ReportFailure), in full.
     public IReadOnlyList<string> ReportedFailures { get; init; } = [];
+
+    // What the checks of the test suite reported as warnings (see UITest.ReportWarning), in full.
+    public IReadOnlyList<string> Warnings { get; init; } = [];
 
     // The kinds that the test gave its artifacts (see UITest.AddArtifact), by path.
     public IReadOnlyDictionary<string, string> ArtifactKinds { get; init; } = new Dictionary<string, string>();
@@ -96,6 +99,13 @@ internal sealed class FailureReport
             foreach (var failure in ReportedFailures)
             {
                 writer.WriteStringValue(failure);
+            }
+
+            writer.WriteEndArray();
+            writer.WriteStartArray("warnings");
+            foreach (var warning in Warnings)
+            {
+                writer.WriteStringValue(warning);
             }
 
             writer.WriteEndArray();

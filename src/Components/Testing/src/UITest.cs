@@ -44,7 +44,7 @@ public abstract class UITest : IAsyncDisposable
     private readonly List<AppInstance> _diagnosticServers = new();
     private readonly HashSet<AppInstance> _dedicatedServers = new();
     private readonly List<TimelineEvent> _timeline = new();
-    private readonly List<(string Message, string? Summary)> _reportedFailures = new();
+    private readonly List<ReportedProblem> _reportedProblems = new();
     private UITestCase? _testCase;
     private TestArtifacts? _artifacts;
     private int _initializeStarted;
@@ -126,7 +126,48 @@ public abstract class UITest : IAsyncDisposable
         ArgumentException.ThrowIfNullOrEmpty(message);
         lock (_disposablesLock)
         {
-            _reportedFailures.Add((message, summary));
+            _reportedProblems.Add(new(message, summary, IsWarning: false));
+        }
+    }
+
+    /// <summary>
+    /// Reports a problem that a check of the test suite found, but that doesn't fail the test, such as an error that an
+    /// app logged for the test when the suite treats those as warnings.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The test evaluates what was reported when <see cref="CleanupCoreAsync"/> has run, so call it there, or during the
+    /// test. A test whose method passed still passes: its output gets the messages, and it keeps its artifacts, as a
+    /// failed test does, so that the warnings can be investigated. A test that already failed treats the warnings like
+    /// the failures that <see cref="ReportFailure(string, string?)"/> reports: its message ends with the summaries.
+    /// </para>
+    /// <para>
+    /// <c>failure.json</c> lists the warnings (<c>warnings</c>), with the test's outcome.
+    /// </para>
+    /// </remarks>
+    /// <param name="message">What the check found, in full.</param>
+    /// <param name="summary">
+    /// A short version for the failure message of a test that failed, or <see langword="null"/> for
+    /// <paramref name="message"/>.
+    /// </param>
+    protected void ReportWarning(string message, string? summary = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(message);
+        lock (_disposablesLock)
+        {
+            _reportedProblems.Add(new(message, summary, IsWarning: true));
+        }
+    }
+
+    // Whether a check reported a warning, so that the test keeps its artifacts.
+    internal bool HasWarnings
+    {
+        get
+        {
+            lock (_disposablesLock)
+            {
+                return _reportedProblems.Any(problem => problem.IsWarning);
+            }
         }
     }
 
@@ -193,10 +234,17 @@ public abstract class UITest : IAsyncDisposable
     private static bool IsFailedCheck(Exception exception)
         => exception is PlaywrightException or TimeoutException or ChecksFailedException;
 
-    // Fails a test whose method passed with what the checks reported, or writes it to the output of a test that failed,
-    // whose failure message ends with the summaries (see GetFailureMessageAdditions).
+    // Writes the warnings that the checks reported to the test's output and timeline, then fails a test whose method
+    // passed with the failures that they reported, or writes those to the output of a test that failed, whose failure
+    // message ends with the summaries of both (see GetFailureMessageAdditions).
     private async Task ApplyReportedFailuresAsync()
     {
+        foreach (var warning in GetWarnings())
+        {
+            AddTimelineEvent("test", $"Warning: {warning}");
+            await Output.WriteLineAsync($"Warning: {warning}").ConfigureAwait(false);
+        }
+
         var messages = GetReportedFailures();
         if (messages.Count == 0)
         {
@@ -212,11 +260,15 @@ public abstract class UITest : IAsyncDisposable
         await Output.WriteLineAsync(text).ConfigureAwait(false);
     }
 
-    internal IReadOnlyList<string> GetReportedFailures()
+    internal IReadOnlyList<string> GetReportedFailures() => GetReportedMessages(warnings: false);
+
+    internal IReadOnlyList<string> GetWarnings() => GetReportedMessages(warnings: true);
+
+    private IReadOnlyList<string> GetReportedMessages(bool warnings)
     {
         lock (_disposablesLock)
         {
-            return _reportedFailures.Select(failure => failure.Message).ToArray();
+            return _reportedProblems.Where(problem => problem.IsWarning == warnings).Select(problem => problem.Message).ToArray();
         }
     }
 
@@ -224,17 +276,20 @@ public abstract class UITest : IAsyncDisposable
     {
         lock (_disposablesLock)
         {
-            if (_reportedFailures.Count == 0)
+            if (_reportedProblems.Count == 0)
             {
                 return null;
             }
 
-            var additions = string.Join(Environment.NewLine + Environment.NewLine, _reportedFailures.Select(failure => failure.Summary ?? failure.Message));
-            return _reportedFailures.Any(failure => failure.Summary is not null)
+            var additions = string.Join(Environment.NewLine + Environment.NewLine, _reportedProblems.Select(problem => problem.Summary ?? problem.Message));
+            return _reportedProblems.Any(problem => problem.Summary is not null)
                 ? additions + Environment.NewLine + "The test's output has them in full."
                 : additions;
         }
     }
+
+    // A problem that a check of the test suite reported (see ReportFailure and ReportWarning).
+    private sealed record ReportedProblem(string Message, string? Summary, bool IsWarning);
 
     // Records a step of the test for the timeline of a failed test (timeline.txt), from a source such as "test" or
     // "context-1", at the given time or now.
@@ -472,7 +527,7 @@ public abstract class UITest : IAsyncDisposable
                 }
             }
 
-            var completion = new TestCompletion(this, saveArtifacts);
+            var completion = new TestCompletion(this, Artifacts.TestFailed, saveArtifacts);
             try
             {
                 await OnTestCompletedAsync(completion).ConfigureAwait(false);
@@ -543,6 +598,7 @@ public abstract class UITest : IAsyncDisposable
             CleanupError = _cleanupException,
             ArtifactKinds = Artifacts.GetArtifactKinds(),
             ReportedFailures = GetReportedFailures(),
+            Warnings = GetWarnings(),
         };
 
         foreach (var server in servers.Distinct())

@@ -4,27 +4,34 @@
 namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
-/// The end of a test: whether it failed, and the artifacts of a failed test, to which a test suite adds what it recorded
+/// The end of a test: whether it failed, and the artifacts that it keeps, to which a test suite adds what it recorded
 /// during the test, such as a log (see <see cref="UITest.OnTestCompletedAsync(TestCompletion)"/>).
 /// </summary>
 /// <remarks>
-/// Only a failed test keeps artifacts, so the members that add to them have no effect when the test passed. The test
+/// A test keeps artifacts when it failed, or when it passed with warnings (see
+/// <see cref="UITest.ReportWarning(string, string?)"/>). Otherwise the members that add to them have no effect. The test
 /// writes its <c>failure.json</c> and <c>timeline.txt</c> afterwards, so they include what the suite adds.
 /// </remarks>
 public sealed class TestCompletion
 {
     private readonly UITest _test;
 
-    internal TestCompletion(UITest test, bool failed)
+    internal TestCompletion(UITest test, bool failed, bool keepsArtifacts)
     {
         _test = test;
         Failed = failed;
+        KeepsArtifacts = keepsArtifacts;
     }
 
     /// <summary>
-    /// Gets whether the test failed, in its method or in its cleanup, so that it keeps its artifacts.
+    /// Gets whether the test failed, in its method or in its cleanup.
     /// </summary>
     public bool Failed { get; }
+
+    /// <summary>
+    /// Gets whether the test keeps its artifacts: whether it failed, or passed with warnings.
+    /// </summary>
+    public bool KeepsArtifacts { get; }
 
     /// <summary>
     /// Gets the details that <c>failure.json</c> lists, by name, such as the configuration that the test ran in, or how
@@ -34,7 +41,7 @@ public sealed class TestCompletion
 
     /// <summary>
     /// Writes a file to the test's artifact directory, which the test's result and its <c>failure.json</c> list. Has no
-    /// effect when the test passed.
+    /// effect when the test doesn't keep its artifacts.
     /// </summary>
     /// <param name="name">The path of the file in the test's artifact directory, such as <c>console-1.txt</c>.</param>
     /// <param name="content">The text of the file.</param>
@@ -53,7 +60,7 @@ public sealed class TestCompletion
             throw new ArgumentException($"'{name}' isn't a file in the test's artifact directory.", nameof(name));
         }
 
-        if (!Failed)
+        if (!KeepsArtifacts)
         {
             return;
         }
@@ -65,7 +72,7 @@ public sealed class TestCompletion
 
     /// <summary>
     /// Adds an event to the test's timeline (<c>timeline.txt</c>), such as an entry of a log that the suite recorded. Has
-    /// no effect when the test passed.
+    /// no effect when the test doesn't keep its artifacts.
     /// </summary>
     /// <param name="source">Where the event comes from, such as <c>console-1</c>.</param>
     /// <param name="text">What happened. The timeline shows its first line.</param>
@@ -74,7 +81,7 @@ public sealed class TestCompletion
     {
         ArgumentException.ThrowIfNullOrEmpty(source);
         ArgumentNullException.ThrowIfNull(text);
-        if (Failed)
+        if (KeepsArtifacts)
         {
             _test.AddTimelineEvent(source, text, time);
         }

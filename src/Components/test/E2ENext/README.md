@@ -109,7 +109,7 @@ Components.Testing starts the apps and the browser, runs the test's lifecycle, a
 - `TestSignInFeature` adds the test sign-in to every app that uses authentication.
 - `BlazorReadinessFeature` and `BlazorStartFeature` install the readiness script and apply the `Blazor.start` options in each browser context.
 
-The checks report what they find with the library's `ReportFailure`, which fails a test that passed and summarizes the errors in the message of a test that already failed. `ScenarioTest` derives from `BlazorPageTest`, and so do the test classes that use another app.
+The checks report what they find with the library's `ReportWarning` or `ReportFailure`, by the run's severity (see [Unexpected errors](#unexpected-errors)). `ScenarioTest` derives from `BlazorPageTest`, and so do the test classes that use another app.
 
 ## Options per test
 
@@ -148,30 +148,40 @@ Options under `scenarios` are for the scenarios' JavaScript initializer, which B
 
 `TestConfigurationTest` checks that the app really runs in the selected configuration.
 
+## Unexpected errors
+
+At the end of each test, the suite checks the browser console and the server log for errors that the test doesn't expect. `E2E_UNEXPECTED_ERRORS` sets what they do to the test:
+
+- `warning` (the default): the test still passes, its output has the errors, and it keeps its artifacts like a failed test, with the errors in the `warnings` of its `failure.json`.
+- `error`: the errors fail the test, with their message alone.
+- `none`: the checks don't run.
+
+With `warning` and `error`, a test that failed for another reason ends its failure message with a summary of the errors, because they often explain the failure. `run-matrix.ps1 -UnexpectedErrors <severity>` sets the variable, and lists the tests that passed with warnings at the end of its summary. The checks that a test calls itself, `BrowserConsole.AssertNoUnexpectedErrorsAsync()` and `ServerLog.AssertNoUnexpectedErrorsAsync()`, fail the test regardless.
+
 ## Browser console
 
 Each test records the browser console from the start (`BlazorPageTest.BrowserConsole`): console messages of every page and worker, and uncaught exceptions. Blazor logs its unhandled exceptions, and the exceptions that error boundaries catch, as errors.
 
-- **A test fails if the browser logs an error that it doesn't expect.** The check runs at the end of the test, before the browser context closes. If the test already failed, the errors only appear in its output.
+- **The browser's errors that the test doesn't expect are reported at the end of the test** (see [Unexpected errors](#unexpected-errors)). The check runs before the browser context closes.
 - To expect an error that the test causes, wait for it: `await BrowserConsole.WaitForErrorAsync("text")`. Every error that contains the text is then expected.
 - To expect errors without requiring them, for example errors that a whole class causes on purpose, use `[AllowErrors("text")]` on the test method, the class, or the assembly. `[AllowErrors]` without a text expects any error. The attribute covers both the browser console and the server log.
 - To wait for other messages, use `WaitForMessageAsync`. Waits return the first match since the console was last cleared, so for a step that the test repeats, run the step with `RunAndWaitForMessageAsync(() => button.ClickAsync(), "text")` (or `RunAndWaitForErrorAsync`), which only sees what the console logs from the start of the action. `ClearAsync` also limits later waits and checks to what the console logs afterwards; the end-of-test check still covers the whole test.
 - `AssertNoUnexpectedErrorsAsync` checks at a point in the test. It covers what the pages logged before the call, so wait until the operation under test has finished first.
 
-Reads and checks never miss a message that the page logged before them, and waits don't poll, so none of these depend on timing. A Server app's messages reach the console only when the circuit delivers them, though, so check for them with a wait rather than relying on the end-of-test check. Failed tests also keep everything the console logged in `console-N.txt`, numbered in the order of the test's browser contexts.
+Reads and checks never miss a message that the page logged before them, and waits don't poll, so none of these depend on timing. A Server app's messages reach the console only when the circuit delivers them, though, so check for them with a wait rather than relying on the end-of-test check. Tests that keep their artifacts (failed, or passed with warnings) also keep everything the console logged in `console-N.txt`, numbered in the order of the test's browser contexts.
 
 ## Server log
 
 Each test also records what the app logs while the test runs (`BlazorPageTest.ServerLog`): framework events, the app's own logging, and errors. The suite's services in the app process record the entries and attribute each one to the test whose request or circuit logged it, from the test session that Components.Testing gives each request, so other tests and the app's background work don't affect a test's log.
 
-- **A test fails if the app logs an error for it that the test doesn't expect.** Like the browser console, the check runs at the end of the test, and `[AllowErrors]` and `ServerLog.WaitForErrorAsync("text")` expect errors.
+- **The app's errors for the test that the test doesn't expect are reported at the end of the test**, like the browser's (see [Unexpected errors](#unexpected-errors)). `[AllowErrors]` and `ServerLog.WaitForErrorAsync("text")` expect errors.
 - To wait for what the server does, wait for its log: `await ServerLog.WaitForEventAsync("CircuitTerminatedGracefully")`, `WaitForEntryAsync`. Waits don't poll; the app answers as soon as it logs a matching entry. For a step that the test repeats, `RunAndWaitForEventAsync(() => Page.ReloadAsync(), "CircuitTerminatedGracefully")` (and `RunAndWaitForEntryAsync`, `RunAndWaitForErrorAsync`) only sees what the app logs from the start of the action.
 - To check that something doesn't happen, make the server finish a later operation first, then read the log or call `ServerLog.AssertNoUnexpectedErrorsAsync()`. Reads include everything that the app logged before it handled them.
 - The app records what its logging configuration allows, usually `Information` and above. For debug events, raise a category's level with `[ServerLogLevel]`.
 
 Some outcomes happen outside of any request. For example, when a task faults and nothing observes its exception, the runtime reports the exception when it finalizes the task, and the server log records it as an error. To test them, give the test an app of its own with `[DedicatedApp]`: everything that the app logs then belongs to the test. Call `App.CollectGarbageAsync()` to collect the garbage and run the finalizers once the operation under test has finished. The end-of-test check of a dedicated app also collects the garbage first, so its result doesn't depend on when the runtime collects garbage.
 
-Failed tests keep everything that the app logged since the test started in `{App}-{Id}.server-log.txt`, with the test's own entries marked.
+Tests that keep their artifacts keep everything that the app logged since the test started in `{App}-{Id}.server-log.txt`, with the test's own entries marked.
 
 ## Waiting for the page
 
@@ -221,7 +231,7 @@ To watch the browser perform a test, set `$env:HEADED = "1"`, which shows the br
 
 Each test process runs three tests at a time (`Infrastructure/TestParallelization.cs`). Tests with the same app options share the app, so a test's requests and circuits run next to other tests'. Mark a test that can't run next to others with `[DoNotParallelize]`.
 
-Failed tests keep their artifacts under `test-artifacts` in the test output directory (`run-matrix.ps1` keeps them per configuration, in `TestResults/matrix/<configuration>/test-artifacts`), in a directory per test named after its class and method, such as `EventTest.Click_Works` (a data row adds a hash of its arguments). Start with:
+Failed tests, and tests that passed with warnings, keep their artifacts under `test-artifacts` in the test output directory (`run-matrix.ps1` keeps them per configuration, in `TestResults/matrix/<configuration>/test-artifacts`), in a directory per test named after its class and method, such as `EventTest.Click_Works` (a data row adds a hash of its arguments). Start with:
 
 - `failure.json`: how the test failed, the apps and the browser that it used, the run's configuration with the command that runs the test again, and the other files.
 - `timeline.txt`: the test's steps, its Playwright calls, the browser console, and what the app logged for the test, in order of time.
@@ -258,7 +268,7 @@ The artifacts of the failed tests of a configuration are in:
 
 ## Known failures
 
-Don't skip or quarantine a failing test in code. Every test runs, and in CI a known failure is filtered by a known-error issue (`Known Build Error`) that matches its failure message. So a test that fails because of a product bug must fail deterministically, with a message that identifies the failure without paths, ports, or other values that change between runs. The test's comment links the bug, as `RedirectionTest.NavigationException_InAsyncContext_DoesNotBecomeUnobservedTaskException` does.
+Don't skip or quarantine a failing test in code. Every test runs, and in CI a known failure is filtered by a known-error issue (`Known Build Error`) that matches its failure message. So a test that fails because of a product bug must fail deterministically, with a message that identifies the failure without paths, ports, or other values that change between runs. Unexpected errors that only the checks after the test find are warnings by default, so they don't fail CI; look for them in the artifacts of the tests that passed with warnings. The test's comment links the bug, as `RedirectionTest.NavigationException_InAsyncContext_DoesNotBecomeUnobservedTaskException` does.
 
 ## Adding a scenario
 

@@ -12,7 +12,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 /// lifecycle:
 /// <list type="bullet">
 ///   <item>Each browser context records its console (<see cref="BrowserConsole"/>), and each app that the test starts records what it logs for the test (<see cref="ServerLog"/>).</item>
-///   <item>The test fails if the browser or an app logs an error that it doesn't expect (see <see cref="AllowErrorsAttribute"/>).</item>
+///   <item>The browser's and the apps' errors that the test doesn't expect are warnings, or failures with <c>E2E_UNEXPECTED_ERRORS=error</c> (see <see cref="AllowErrorsAttribute"/>).</item>
 ///   <item>A failed test keeps each context's console (<c>console-N.txt</c>) and each app's server log, and its timeline lists them.</item>
 ///   <item>Tests can sign browser contexts in as users of the apps (see <see cref="TestSignInExtensions"/>).</item>
 ///   <item>Each browser context waits for Blazor with the readiness script (see <see cref="BlazorReadinessExtensions"/>), and starts Blazor with the test's <c>Blazor.start</c> options (see <see cref="BlazorStartOptionAttribute"/>).</item>
@@ -98,8 +98,9 @@ public abstract class BlazorPageTest<TApp> : PageTest<TApp>, ITestFeatureHost
     }
 
     /// <summary>
-    /// Runs the features' checks, which fail the test if the browser or an app that the test started logged an error that
-    /// the test doesn't expect (see <see cref="AllowErrorsAttribute"/>).
+    /// Runs the features' checks for errors that the browser or an app that the test started logged and the test doesn't
+    /// expect (see <see cref="AllowErrorsAttribute"/>). They report them as warnings, or as failures with
+    /// <c>E2E_UNEXPECTED_ERRORS=error</c>.
     /// </summary>
     /// <returns>A task that completes when the checks have run.</returns>
     protected override async Task CleanupCoreAsync()
@@ -123,4 +124,6 @@ public abstract class BlazorPageTest<TApp> : PageTest<TApp>, ITestFeatureHost
     }
 
     void ITestFeatureHost.ReportFailure(string message, string? summary) => ReportFailure(message, summary);
+
+    void ITestFeatureHost.ReportWarning(string message, string? summary) => ReportWarning(message, summary);
 }

@@ -21,7 +21,7 @@ internal abstract class TestFeature
     // The test created a browser context, before any page loads.
     public virtual Task OnContextCreatedAsync(ITestFeatureHost test, IBrowserContext context) => Task.CompletedTask;
 
-    // The test method ended: the feature's checks report what they find (ITestFeatureHost.ReportFailure).
+    // The test method ended: the feature's checks report what they find (ITestFeatureHost.ReportFailure, ReportWarning).
     public virtual Task OnTestMethodCompletedAsync(ITestFeatureHost test) => Task.CompletedTask;
 
     // The test ended, and its outcome is final: a failed test keeps what the feature recorded.
@@ -42,4 +42,6 @@ internal interface ITestFeatureHost
     bool TestMethodPassed { get; }
 
     void ReportFailure(string message, string? summary);
+
+    void ReportWarning(string message, string? summary);
 }

@@ -6,9 +6,9 @@ using Microsoft.Playwright;
 
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 
-// Records the console of each browser context of the test (see BrowserConsole), fails the test if the browser logs an
-// error that the test doesn't expect (see AllowErrorsAttribute), and keeps each console of a failed test in
-// console-N.txt, numbered in the order of the test's browser contexts.
+// Records the console of each browser context of the test (see BrowserConsole), reports the errors that the browser logs
+// and the test doesn't expect (see AllowErrorsAttribute, UnexpectedErrorsSettings), and keeps each console of a test that
+// keeps its artifacts in console-N.txt, numbered in the order of the test's browser contexts.
 internal sealed class BrowserConsoleFeature : TestFeature
 {
     private readonly object _lock = new();
@@ -39,6 +39,11 @@ internal sealed class BrowserConsoleFeature : TestFeature
 
     public override async Task OnTestMethodCompletedAsync(ITestFeatureHost test)
     {
+        if (UnexpectedErrorsSettings.Severity is UnexpectedErrorsSeverity.None)
+        {
+            return;
+        }
+
         var errors = new List<BrowserConsoleMessage>();
         foreach (var console in GetConsoles())
         {
@@ -51,13 +56,13 @@ internal sealed class BrowserConsoleFeature : TestFeature
         if (errors.Count > 0)
         {
             var report = BrowserConsole.CreateUnexpectedErrorsReport(errors);
-            test.ReportFailure(report.Text, report.Summary);
+            UnexpectedErrorsSettings.Report(test, report.Text, report.Summary);
         }
     }
 
     public override async Task OnTestCompletedAsync(ITestFeatureHost test, TestCompletion completion)
     {
-        if (!completion.Failed)
+        if (!completion.KeepsArtifacts)
         {
             return;
         }

@@ -9,8 +9,8 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 
 // Formats the errors that a test didn't expect, from the browser console and the server log. The checks after the test
-// report them with UITest.ReportFailure: they fail a test that passed, and are summarized in the failure message of a
-// test that has already failed, because they often explain the failure.
+// report them as warnings or failures (see UnexpectedErrorsSettings), which are summarized in the failure message of a
+// test that has failed, because they often explain the failure.
 internal static class UnexpectedErrors
 {
     private const int MaxErrorsInSummary = 5;

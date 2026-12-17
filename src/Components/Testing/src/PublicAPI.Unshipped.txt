@@ -95,9 +95,11 @@ Microsoft.AspNetCore.Components.Testing.TestCompletion
 Microsoft.AspNetCore.Components.Testing.TestCompletion.AddTimelineEvent(string! source, string! text, System.DateTimeOffset time) -> void
 Microsoft.AspNetCore.Components.Testing.TestCompletion.Details.get -> System.Collections.Generic.IDictionary<string!, string!>!
 Microsoft.AspNetCore.Components.Testing.TestCompletion.Failed.get -> bool
+Microsoft.AspNetCore.Components.Testing.TestCompletion.KeepsArtifacts.get -> bool
 Microsoft.AspNetCore.Components.Testing.TestCompletion.WriteFileAsync(string! name, string! content, string? kind = null) -> System.Threading.Tasks.Task!
 Microsoft.AspNetCore.Components.Testing.TestOptions.Properties.get -> System.Collections.Generic.IDictionary<string!, object?>!
 Microsoft.AspNetCore.Components.Testing.UITest.ReportFailure(string! message, string? summary = null) -> void
+Microsoft.AspNetCore.Components.Testing.UITest.ReportWarning(string! message, string? summary = null) -> void
 Microsoft.AspNetCore.Components.Testing.UITest.TestMethodPassed.get -> bool
 Microsoft.AspNetCore.Components.Testing.UITest.TestSessionId.get -> string!
 abstract Microsoft.AspNetCore.Components.Testing.TestOptionAttribute.Apply(Microsoft.AspNetCore.Components.Testing.TestOptions! options, Microsoft.AspNetCore.Components.Testing.UITestCase! testCase) -> void

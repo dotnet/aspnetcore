@@ -25,11 +25,18 @@
 .PARAMETER ResultsDir
     Where the test results go. Defaults to TestResults/matrix in the test output directory.
 
+.PARAMETER UnexpectedErrors
+    How the checks after each test treat the errors that the browser or an app logged and the test doesn't expect: none,
+    warning (the default), or error. Sets E2E_UNEXPECTED_ERRORS. The summary lists the tests that passed with warnings.
+
 .EXAMPLE
     ./run-matrix.ps1 -Filter "FullyQualifiedName~RoutingTest"
 
 .EXAMPLE
     ./run-matrix.ps1 -Name Server-Global-Prerender, WebAssembly-Global-Prerender
+
+.EXAMPLE
+    ./run-matrix.ps1 -UnexpectedErrors error
 #>
 [CmdletBinding()]
 param(
@@ -39,7 +46,9 @@ param(
     [string[]]$Name,
     [int]$Shard,
     [string]$Filter,
-    [string]$ResultsDir
+    [string]$ResultsDir,
+    [ValidateSet('none', 'warning', 'error')]
+    [string]$UnexpectedErrors
 )
 
 $ErrorActionPreference = 'Stop'
@@ -85,7 +94,9 @@ if (-not (Test-Path $dotnet) -and -not (Test-Path "$dotnet.exe")) {
 }
 
 $testAssembly = Join-Path $TestDir 'Microsoft.AspNetCore.Components.E2E.Next.Tests.dll'
+$savedUnexpectedErrors = $env:E2E_UNEXPECTED_ERRORS
 $summary = @()
+$warnings = @()
 foreach ($entry in $configurations) {
     $configurationFilter = @($entry.filter, $Filter) | Where-Object { $_ }
     $combinedFilter = if ($configurationFilter.Count -gt 1) { ($configurationFilter | ForEach-Object { "($_)" }) -join '&' } else { "$configurationFilter" }
@@ -102,6 +113,11 @@ foreach ($entry in $configurations) {
     $matrixVariables | ForEach-Object { [Environment]::SetEnvironmentVariable($_, $null) }
     $entry.environment.PSObject.Properties | ForEach-Object { [Environment]::SetEnvironmentVariable($_.Name, $_.Value) }
     $env:E2E_ARTIFACTS_DIR = Join-Path $configurationResults 'test-artifacts'
+    if ($UnexpectedErrors) {
+        $env:E2E_UNEXPECTED_ERRORS = $UnexpectedErrors
+    }
+
+    $startedAt = Get-Date
     $stopwatch = [Diagnostics.Stopwatch]::StartNew()
     try {
         & $dotnet @arguments
@@ -110,7 +126,22 @@ foreach ($entry in $configurations) {
     finally {
         $matrixVariables | ForEach-Object { [Environment]::SetEnvironmentVariable($_, $savedVariables[$_]) }
         $env:E2E_ARTIFACTS_DIR = $null
+        $env:E2E_UNEXPECTED_ERRORS = $savedUnexpectedErrors
     }
+
+    # The tests of this run that passed with warnings, from the manifests that they kept (failure.json).
+    $configurationWarnings = @(Get-ChildItem (Join-Path $configurationResults 'test-artifacts') -Recurse -Filter 'failure.json' -ErrorAction SilentlyContinue |
+        Where-Object LastWriteTime -ge $startedAt |
+        ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json } |
+        Where-Object { $_.outcome -eq 'Passed' -and $_.warnings } |
+        ForEach-Object {
+            [pscustomobject]@{
+                Configuration = $entry.name
+                Test = "$($_.test.class -replace '^.*\.', '').$($_.test.displayName)"
+                Warning = ($_.warnings[0] -split "`r?`n")[0]
+            }
+        })
+    $warnings += $configurationWarnings
 
     # MSTest keeps a copy of each result file of its own, besides the TRX's and test-artifacts.
     Get-ChildItem $configurationResults -Directory -Filter 'MSTest-*' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
@@ -124,10 +155,15 @@ foreach ($entry in $configurations) {
         Passed = $counters.passed
         Failed = $counters.failed
         Skipped = if ($counters) { [int]$counters.total - [int]$counters.executed }
+        Warnings = $configurationWarnings.Count
     }
 }
 
 $summary | Format-Table -AutoSize
+if ($warnings) {
+    Write-Host "Tests that passed with warnings (their artifacts are in <configuration>/test-artifacts):" -ForegroundColor Yellow
+    $warnings | ForEach-Object { Write-Host "  [$($_.Configuration)] $($_.Test): $($_.Warning)" -ForegroundColor Yellow }
+}
 if ($summary | Where-Object ExitCode -ne 0) {
     exit 1
 }

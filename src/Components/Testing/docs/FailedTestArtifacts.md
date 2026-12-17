@@ -1,12 +1,12 @@
 # Failed test artifacts
 
-When a test fails, Components.Testing keeps what it recorded about the test in one directory per test. Start with `failure.json`, which says how the test failed and lists the other files, and `timeline.txt`, which puts everything that happened on one clock.
+When a test fails, or passes with warnings, Components.Testing keeps what it recorded about the test in one directory per test. Start with `failure.json`, which says how the test ended and lists the other files, and `timeline.txt`, which puts everything that happened on one clock.
 
 ## The failure message
 
 The message of a failed check is the test's failure message alone, without the test framework's prefix and the exception's type: a Playwright assertion (`Locator expected to be visible ...`), a wait that timed out (`TimeoutException`), or an assertion of the test framework, such as `Assert.AreEqual`. The stack still points to the test's line. Other exceptions, such as a `NullReferenceException` in the test's code, keep the test framework's message, with their type.
 
-A test suite's checks after the test report what they find with `UITest.ReportFailure`, such as errors that an app logged. A test whose method passed then fails with what they reported, alone. A test that already failed keeps its failure, which ends with their summaries, because they often explain it; the test's output has them in full.
+A test suite's checks after the test report what they find with `UITest.ReportFailure`, such as errors that an app logged. A test whose method passed then fails with what they reported, alone. A test that already failed keeps its failure, which ends with their summaries, because they often explain it; the test's output has them in full. Checks that shouldn't fail the test report with `UITest.ReportWarning` instead: a test whose method passed still passes, with the warnings in its output, and keeps its artifacts; a test that failed gets their summaries like those of failures.
 
 ## Where they are
 
@@ -17,7 +17,7 @@ The artifact root is, in order:
 
 Each test has its own directory under the root, named after the test's class (without the test assembly's name when the class's namespace starts with it) and its method: for example, `CounterTests.Increments`. A data row adds a hash of its arguments (`-1a2b3c4d`), and a retry by the test framework adds its attempt (`.attempt-2`).
 
-The test keeps the directory when its method failed, or when its cleanup failed it, for example for a check of the test suite after the test. A test that passes leaves no directory, and the first attempt of a test removes what an earlier run of it left. The files are also attached to the test's result, so a TRX report links them. Some CI systems don't upload empty files, which `failure.json` still lists.
+The test keeps the directory when its method failed, when its cleanup failed it, for example for a check of the test suite after the test, or when a check reported a warning. A test that passes without warnings leaves no directory, and the first attempt of a test removes what an earlier run of it left. The files are also attached to the test's result, so a TRX report links them. Some CI systems don't upload empty files, which `failure.json` still lists.
 
 ## Layout
 
@@ -54,6 +54,7 @@ A test suite adds its own files, such as a browser console or a server log, in `
 | `error` | The exception of the initialization or the test method: `type`, `message`, and `details` (the whole exception, with its stack). |
 | `cleanupError` | The exception of the cleanup, such as for the checks of the test suite after the test. |
 | `reportedFailures` | What the checks of the test suite after the test found (see `UITest.ReportFailure`), in full. |
+| `warnings` | What the checks of the test suite reported as warnings (see `UITest.ReportWarning`), in full. With `outcome: Passed`, they're why the test kept its artifacts. |
 | `apps` | The app instances that the test used: `name`, `id`, `url`, and whether the instance was `dedicated` to the test. |
 | `environment` | Where the test ran, such as the `browser` and its version. |
 | `details` | What the test suite adds, such as the configuration that the test ran in, or the command that runs it again (see `TestCompletion.Details`). |
@@ -74,7 +75,7 @@ After a short header, each line has the time in seconds since the test started, 
 
 | Source | What it lists |
 |---|---|
-| `test` | The test infrastructure's steps: the test's start, the apps that it started and when they were ready, the browser contexts that it created, the end of the test method, and a failing cleanup. |
+| `test` | The test infrastructure's steps: the test's start, the apps that it started and when they were ready, the browser contexts that it created, the end of the test method, the warnings of the checks after the test, and a failing cleanup. |
 | `context-N` | The Playwright calls in the Nth browser context, from its trace, with their durations. A failed call has a line when it started and one when it failed, with the last line of its call log. A call that was still running when the trace stopped is marked as not finished. |
 | Others | What the test suite adds with `TestCompletion.AddTimelineEvent`, such as the messages of a browser console or what an app logged. |
 
@@ -89,7 +90,7 @@ Each line has the first line of its text; the other files have the whole text. W
 
 ## What to look for where
 
-1. `failure.json`: whether the test method or the cleanup failed (`testMethodOutcome`, `cleanupFailed`), and the error's message. `reportedFailures` has what the test suite's checks found, and `details` may have the command that runs the test again.
+1. `failure.json`: whether the test method or the cleanup failed (`testMethodOutcome`, `cleanupFailed`), and the error's message. `reportedFailures` and `warnings` have what the test suite's checks found, and `details` may have the command that runs the test again.
 2. `timeline.txt`: find the `FAILED` line, or the last Playwright call, and read upward for what happened before it, such as the browser's and the app's errors that the test suite adds.
 3. The files that the test suite adds, at the times from the timeline, for the whole entries, exceptions, and stacks.
 4. The trace, for what the page showed and what Playwright waited for.

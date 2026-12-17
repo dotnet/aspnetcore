@@ -8,8 +8,9 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure;
 
 // Records what each app that the test starts logs for the test (see ServerLog): it adds the recorder to the app
 // (ServerLogAppServices), tells a dedicated app its test, so that the app attributes everything it logs to the test, and
-// starts the test's view of the log when the test gets the app. It fails the test if an app logs an error for the test
-// that the test doesn't expect (see AllowErrorsAttribute), and keeps each app's log of a failed test.
+// starts the test's view of the log when the test gets the app. It reports the errors that an app logs for the test and
+// the test doesn't expect (see AllowErrorsAttribute, UnexpectedErrorsSettings), and keeps each app's log of a test that
+// keeps its artifacts.
 internal sealed class ServerLogFeature : TestFeature
 {
     private readonly object _lock = new();
@@ -95,6 +96,11 @@ internal sealed class ServerLogFeature : TestFeature
 
     public override async Task OnTestMethodCompletedAsync(ITestFeatureHost test)
     {
+        if (UnexpectedErrorsSettings.Severity is UnexpectedErrorsSeverity.None)
+        {
+            return;
+        }
+
         foreach (var (app, logs) in GetLogs())
         {
             try
@@ -110,20 +116,20 @@ internal sealed class ServerLogFeature : TestFeature
                 if (errors.Count > 0)
                 {
                     var report = ServerLog.CreateUnexpectedErrorsReport(logs.Test.AppName, errors);
-                    test.ReportFailure(report.Text, report.Summary);
+                    UnexpectedErrorsSettings.Report(test, report.Text, report.Summary);
                 }
             }
             catch (Exception exception) when (!test.TestMethodPassed)
             {
                 // The test already failed, maybe because the app stopped, so don't hide its failure.
-                test.ReportFailure($"Couldn't read the server log of the app '{logs.Test.AppName}': {exception.Message}", summary: null);
+                UnexpectedErrorsSettings.Report(test, $"Couldn't read the server log of the app '{logs.Test.AppName}': {exception.Message}", summary: null);
             }
         }
     }
 
     public override async Task OnTestCompletedAsync(ITestFeatureHost test, TestCompletion completion)
     {
-        if (!completion.Failed)
+        if (!completion.KeepsArtifacts)
         {
             return;
         }
