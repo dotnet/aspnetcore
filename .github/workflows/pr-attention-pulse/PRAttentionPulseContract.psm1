@@ -226,7 +226,7 @@ function ConvertTo-PulseSnapshotBlock
         "<details>"
         "<summary>Snapshot JSON (exact sanitized bytes)</summary>"
         ""
-        "${fence}json"
+        "${fence}text"
     ) -join "`n"
     $embeddedBlock = $header + "`n`n" + $embeddedOpen + "`n" + $Json + "`n" + $fence + "`n`n</details>"
 
