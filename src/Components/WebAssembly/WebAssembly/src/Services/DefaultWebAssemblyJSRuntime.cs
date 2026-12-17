@@ -29,7 +29,6 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
     [DynamicDependency(nameof(InvokeDotNet))]
     [DynamicDependency(nameof(EndInvokeJS))]
     [DynamicDependency(nameof(BeginInvokeDotNet))]
-    [DynamicDependency(nameof(ScheduleAsyncInvocation))]
     [DynamicDependency(nameof(ReceiveByteArrayFromJS))]
     [DynamicDependency(nameof(UpdateRootComponentsCore))]
     [DynamicDependency(JsonSerialized, typeof(KeyValuePair<,>))]
@@ -67,13 +66,6 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
 
     [JSExport]
     [SupportedOSPlatform("browser")]
-    public static void ScheduleAsyncInvocation([JSMarshalAs<JSType.Function>] Action callback)
-    {
-        WebAssemblyCallQueue.Schedule(callback, static callback => callback());
-    }
-
-    [JSExport]
-    [SupportedOSPlatform("browser")]
     public static void BeginInvokeDotNet(string? callId, string assemblyNameOrDotNetObjectId, string methodIdentifier, [StringSyntax(StringSyntaxAttribute.Json)] string argsJson)
     {
         // Figure out whether 'assemblyNameOrDotNetObjectId' is the assembly name or the instance ID
@@ -93,10 +85,12 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
         }
 
         var callInfo = new DotNetInvocationInfo(assemblyName, methodIdentifier, dotNetObjectId, callId);
-        // Argument transfers and invocation are already scheduled together by ScheduleAsyncInvocation.
-        // This is not expected to throw, as it takes care of converting any unhandled user code
-        // exceptions into a failure on the JS Promise object.
-        DotNetDispatcher.BeginInvokeDotNet(Instance, callInfo, argsJson);
+        WebAssemblyCallQueue.Schedule((callInfo, argsJson), static state =>
+        {
+            // This is not expected to throw, as it takes care of converting any unhandled user code
+            // exceptions into a failure on the JS Promise object.
+            DotNetDispatcher.BeginInvokeDotNet(Instance, state.callInfo, state.argsJson);
+        });
     }
 
     [SupportedOSPlatform("browser")]

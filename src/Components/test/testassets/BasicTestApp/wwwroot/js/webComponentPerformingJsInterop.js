@@ -1,8 +1,5 @@
 // This web component is used from the EventDuringBatchRendering test case
 
-let renderBatchInteropTarget;
-window.setRenderBatchInteropTarget = target => renderBatchInteropTarget = target;
-
 window.customElements.define('custom-web-component-performing-js-interop', class extends HTMLElement {
     connectedCallback() {
         this.attachShadow({ mode: 'open' });
@@ -12,16 +9,15 @@ window.customElements.define('custom-web-component-performing-js-interop', class
             </div>
         `;
 
+        // Since this happens during batch rendering, it will be blocked.
+        // In the future we could allow async calls, but this is enough of an edge case
+        // that it doesn't need to be implemented currently. Developers who need to do this
+        // can wrap their interop call in requestAnimationFrame or setTimeout(..., 0).
         (async function () {
-            const result = document.getElementById('web-component-interop-result');
             try {
-                const results = await Promise.all([
-                    renderBatchInteropTarget.invokeMethodAsync('RoundTripByteArrayAsync', new Uint8Array([1, 5, 255])),
-                    renderBatchInteropTarget.invokeMethodAsync('RoundTripByteArrayAsync', new Uint8Array([2, 6, 254]))
-                ]);
-                result.innerText += results.map(bytes => bytes.join(',')).join('\n') + '\n';
+                await DotNet.invokeMethodAsync('SomeAssembly', 'SomeMethodThatDoesntNeedToExistForThisTest');
             } catch (ex) {
-                result.innerText += ex.toString() + '\n';
+                document.getElementById('web-component-error-log').innerText += ex.toString() + '\n';
             }
         })();
     }
