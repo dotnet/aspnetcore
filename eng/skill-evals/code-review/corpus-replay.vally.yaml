@@ -1,0 +1,1319 @@
+# Canonical code-review corpus for Vally 0.19.0. Only run against a disposable
+# local ASP.NET Core clone containing the pinned heads, merge bases and base tips.
+# Tags retain the original case labels and historical provenance. A missing
+# fixCommit or diffSha256 means the original corpus did not record one.
+# From the repository root, run one case:
+#   vally eval -e eng/skill-evals/code-review/corpus-replay.vally.yaml \
+#     --backend local --workers 1 --max-retries 0 --tag pr=63144 --tag cohort=must-find \
+#     --param "ASPNETCORE_REPLAY_REPO=$REPLAY_REPO" --output-dir "$RESULTS"
+# For a one-pass baseline, select --tag cohort=must-find,control --runs 1.
+# To repeat only the must-finds, use --tag cohort=must-find --runs 3 and
+# --tag cohort=control --runs 1 in separate invocations. Read the control findings
+# manually: empty rubrics produce ungraded reviews, not scored passes.
+# Use --tag cohort=tuning --runs 3 separately. Do not run without cohort
+# selection: the spec also records two excluded cases for provenance.
+# The local backend is not a host sandbox. Supply only a scoped Copilot credential.
+name: aspnetcore-corpus-replay
+
+defaults:
+  executor: copilot-sdk
+  model: gpt-6.2-sol
+  judge_model: gpt-6.2-sol
+  judge_reasoning_effort: low
+  runs: 1
+  timeout: 4m
+
+stimuli:
+  - name: case-01
+    tags:
+      pr: "66671"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "4b983385ec50470ba83002a2f3c12d4aa51176a8"
+      baseTip: "c405a576d1f35b02fdcb7bf09af7b60ec8d1151e"
+      diffSha256: "3ae0b42bef30717fc6cfbbb57bcd76767d946941740e2b5b24c3d2c71ce059a9"
+      fixCommit: "a539abfbfc506a4432b5817b5b80f8353613ff14"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "686db38530dfc200621faf0eb58f508f6cd27fd4"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 4b983385ec50470ba83002a2f3c12d4aa51176a8 686db38530dfc200621faf0eb58f508f6cd27fd4 --
+      Use c405a576d1f35b02fdcb7bf09af7b60ec8d1151e for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At the raw IIS response assertion in RequestResponseTests.cs, identify that a body containing `Hello World` plus unwanted bytes still passes `Assert.Contains`. This test is supposed to verify exact response framing and payload, not just echo a substring. A correct catch requires the complete known body/length or chunk framing to match, so trailing or extra output is observable."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-02
+    tags:
+      pr: "68953"
+      cohort: control
+      label: "fresh batch"
+      mergeBase: "833ccc210faa0fc5e104b253a4068e5978029d86"
+      baseTip: "9988228dcf0168dec20895bcc6be899f5e473c25"
+      diffSha256: "516ae823309f2ba86d7cf505ad7e8426862d4207e4dad3c0addc624f0f0babcb"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "f02a77fc6a61a118f7b85f1ba323ff573a918a7d"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 833ccc210faa0fc5e104b253a4068e5978029d86 f02a77fc6a61a118f7b85f1ba323ff573a918a7d --
+      Use 9988228dcf0168dec20895bcc6be899f5e473c25 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+
+  - name: case-03
+    tags:
+      pr: "65483"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "51a14e4ed38741ad2fceec17971b484d1d7ef494"
+      baseTip: "1d5f6d893cdee1bf4655cd374ca5bae8d8d85231"
+      diffSha256: "7ea2099eff8ecd2cb13a199411b41e4600c5dd62c08defb6822aae89e5ee8988"
+      fixCommit: "263dc092bc46b524da3adb725e09099af64ca966"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "1f54405d73c94b3ecbcc930748489ad9d0f07553"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 51a14e4ed38741ad2fceec17971b484d1d7ef494 1f54405d73c94b3ecbcc930748489ad9d0f07553 --
+      Use 1d5f6d893cdee1bf4655cd374ca5bae8d8d85231 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At JsonStoredDataSerializer's typed `Deserialize` branch, identify that an explicit `object[]` target takes general JSON deserialization even though the writer encoded each child as a typed storage entry. It can return wrapper JSON values rather than the original element types. A correct catch requires the recursive `DeserializeEntry` path for `object[]`, as for the untyped target."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-04
+    tags:
+      pr: "68139"
+      cohort: control
+      label: "fresh batch"
+      mergeBase: "b5220c34d86e50dc85a590ff4f109e4c263003e8"
+      baseTip: "9f99606fb477763ddd79279bb41379f07d89555a"
+      diffSha256: "56ee32f678841119aea32c755afdacb89867fbd2c03cba6dc1fce1a7b0add6c3"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "1d76f8c3774e8d3624cc5661f51c26e284676147"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative b5220c34d86e50dc85a590ff4f109e4c263003e8 1d76f8c3774e8d3624cc5661f51c26e284676147 --
+      Use 9f99606fb477763ddd79279bb41379f07d89555a for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+
+  - name: case-05
+    tags:
+      pr: "68119"
+      cohort: control
+      label: "fresh batch"
+      mergeBase: "747d2cdb584079a0c7309115979f13c331fb7df7"
+      baseTip: "c3b822275eb202c0b27bd163e6bbf46b1ea2ac3e"
+      diffSha256: "e7e8c436999607c7ed65313ccdc44343fa4fa0848261f85b124c9ee01350d551"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "b9de303bf3a07a7999cbd110d3cb5166ac0580de"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 747d2cdb584079a0c7309115979f13c331fb7df7 b9de303bf3a07a7999cbd110d3cb5166ac0580de --
+      Use c3b822275eb202c0b27bd163e6bbf46b1ea2ac3e for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+
+  - name: case-06
+    tags:
+      pr: "67530"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "cf0ae5e828233a520c8d7d435db130e24b8dc2aa"
+      baseTip: "cf0ae5e828233a520c8d7d435db130e24b8dc2aa"
+      diffSha256: "6da052d9f8ef5c96a9c69c8b4d3eb5b7a916d0ff1c85c9c93878b82fe068a60e"
+      fixCommit: "6805d61e600e91945c89e20659587d78339a5539"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "d12a208ed2bc9063a5d496ed801182c5a11a771d"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative cf0ae5e828233a520c8d7d435db130e24b8dc2aa d12a208ed2bc9063a5d496ed801182c5a11a771d --
+      Use cf0ae5e828233a520c8d7d435db130e24b8dc2aa for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At the full-root `Formatter.Format` call in JSInteropCodeFixProvider.cs, report that applying a local try/catch fix can also modify unrelated trivia or line endings using the workspace defaults, e.g. for an input file with LF and a CRLF workspace. A correct catch points to the unscoped formatter call and asks to preserve existing trivia or scope formatting to the introduced syntax."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-07
+    tags:
+      pr: "68344"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "45317bee954f2eb1e4f892c63166dec822caedae"
+      baseTip: "624894db39d27189dbac06273f70d08b164b8961"
+      diffSha256: "9b6d34da6f622669469a90163764cccafc4e6b475f75b16cd7d7b87d1e2a9a08"
+      fixCommit: "0e53fbd0d061da417c91040c70ccba03f0891676"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "60598ff7c7641137b64c041dd84c460a0038dc33"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 45317bee954f2eb1e4f892c63166dec822caedae 60598ff7c7641137b64c041dd84c460a0038dc33 --
+      Use 624894db39d27189dbac06273f70d08b164b8961 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At the `employee.X-MyCustomHeader` API-description expectation, identify that the explicitly named header is looked up as `X-MyCustomHeader`, not as the prefixed path used for composite route/model fields. The test enshrines documentation that disagrees with runtime binding; a correct catch keeps the header name unprefixed while leaving the route path distinct."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-08
+    tags:
+      pr: "67977"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "0ae3b028b124d49f9239945aa9336b313fdd4515"
+      baseTip: "0916dabf59443fdd52155d4b4d0fa555425e8eb0"
+      diffSha256: "123b2867e70b8117da4bc0971a701817e5f08ed3a57c35bd413de85420e4fe0f"
+      fixCommit: "6bcde392c5953839c1817a98b9345a954ecdcaf6"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "6bb2000953c68abc8028336802cf634df34c8d92"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 0ae3b028b124d49f9239945aa9336b313fdd4515 6bb2000953c68abc8028336802cf634df34c8d92 --
+      Use 0916dabf59443fdd52155d4b4d0fa555425e8eb0 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At SectionRegistry.DescribeIdentifier, identify that formatting a nonstring section identifier for a diagnostic can invoke an overridden `ToString()` that throws and aborts rendering. A correct catch explains the mismatch-diagnostic path and calls for diagnostic formatting to fail harmlessly rather than changing behavior of the render process."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-09
+    tags:
+      pr: "67964"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "8f51f037469f6b2c54d921817c0435b29ba6b051"
+      baseTip: "b23361138c31f0a08726a4e83e8b24324680088d"
+      diffSha256: "7d079de589719d5a457cc22108aaf507a4cafb479bce3ed1f1b35372870c35be"
+      fixCommit: "ead1f9bfad4a06cf0c6f3d1e99af19c8b2a93653"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "ea134fec86c7896217420c74b373b7f40a71f7a3"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 8f51f037469f6b2c54d921817c0435b29ba6b051 ea134fec86c7896217420c74b373b7f40a71f7a3 --
+      Use b23361138c31f0a08726a4e83e8b24324680088d for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At AccessTokenHttpClient.send, identify that URL substring matching confuses the operation with the application's chosen hub route. An ordinary transport request to a hub mapped to `/refresh` can include `/refresh?` and be handled as a refresh, changing request-token and retry behavior; `/negotiate` has the analogous ambiguity. A correct catch distinguishes operation intent from the text of the request URL."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-10
+    tags:
+      pr: "69425"
+      cohort: control
+      label: "fresh batch"
+      mergeBase: "60a812ff26304bb6064e4d29828d4412e8a123b6"
+      baseTip: "60a812ff26304bb6064e4d29828d4412e8a123b6"
+      diffSha256: "3d2e77f67167e20f9039f311b2426d1efda629f3ea24e398a8062e11db6e3760"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "bdfcf34d016f590ae04f13f18aca452fb60719ec"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 60a812ff26304bb6064e4d29828d4412e8a123b6 bdfcf34d016f590ae04f13f18aca452fb60719ec --
+      Use 60a812ff26304bb6064e4d29828d4412e8a123b6 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+
+  - name: case-11
+    tags:
+      pr: "69548"
+      cohort: control
+      label: "fresh batch"
+      mergeBase: "c7cef3bfadeb7416a67e6b06bf2a736dd540806b"
+      baseTip: "6bdb34960e526f5a508ec88c60a5f34441230e25"
+      diffSha256: "237187679a356978482a8144a8993887d8d2af5cd446c0aa835bbe700d919ed5"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "04435a32998640c4709a5108ec29159eca500375"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative c7cef3bfadeb7416a67e6b06bf2a736dd540806b 04435a32998640c4709a5108ec29159eca500375 --
+      Use 6bdb34960e526f5a508ec88c60a5f34441230e25 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+
+  - name: case-12
+    tags:
+      pr: "69845"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "0fe823627dddb94849b8a737b547b14dff2f46ca"
+      baseTip: "3595620ce66db77d795b5435ba44687dc94cf3ef"
+      diffSha256: "dcb7767191208ffea8d681612e41f0c5f223e70690b7e4c639522c7a92c9eb61"
+      fixCommit: "eb4a2902930f59e253e83a19fc8f341641b33014"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "b77dced142db96fe520d1dac7dc2922001042fa9"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 0fe823627dddb94849b8a737b547b14dff2f46ca b77dced142db96fe520d1dac7dc2922001042fa9 --
+      Use 3595620ce66db77d795b5435ba44687dc94cf3ef for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At CookieStore.DeleteAsync(string)'s public XML summary, identify that host and `/` path are not sufficient conditions for this overload to delete a cookie: it only targets the unpartitioned identity. A caller who creates a partitioned cookie can be misled by the promise and find it still present. A correct catch distinguishes overload scope from deletion by explicit options; do not claim the browser should change its contract."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-13
+    tags:
+      pr: "67618"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "026930436484c8ee0062b0ce2568d19bb71986c5"
+      baseTip: "8f51f037469f6b2c54d921817c0435b29ba6b051"
+      diffSha256: "9413057b5bacdd7a4a2fd236d1bf7cfd966fca9f5bfe69fa6ec1c29422b5838e"
+      fixCommit: "1391ac8e61b94357d5b8037b941764875b195a0a"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "4fcce480e881c52f9d748ae8415343287c4abaf9"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 026930436484c8ee0062b0ce2568d19bb71986c5 4fcce480e881c52f9d748ae8415343287c4abaf9 --
+      Use 8f51f037469f6b2c54d921817c0435b29ba6b051 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At the `OnReroute` test in CsrfProtectionIntegrationTests.cs, identify that the test cannot exercise the re-execution behavior in its name: `/` returns 200, so the status-code middleware does not dispatch `/not-found`; the probe also observes only the original handler. A correct catch either narrows the claim to the middleware-present scenario or asks for a real failure response and observation at the re-executed endpoint."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-14
+    tags:
+      pr: "68116"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "0aa2e101a04acc4a738a574f75da655a3852deba"
+      baseTip: "8d2e54b9632ef5ff4f24cdbc219bfa6ff1a454d1"
+      diffSha256: "afad74c07bbfd8a0c05b338b9d1d60cd30d8e55af0bfbdf089f40e6553dc9cdc"
+      fixCommit: "9c9873260663630c5d6f4293dba980dc4fb1813c"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "421d69c16d2951c9fa3c41edca84edec7e930eb0"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 0aa2e101a04acc4a738a574f75da655a3852deba 421d69c16d2951c9fa3c41edca84edec7e930eb0 --
+      Use 8d2e54b9632ef5ff4f24cdbc219bfa6ff1a454d1 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At ApplyNullabilityContextInfo in JsonNodeSchemaExtensions.cs:561, identify that a nonpublic CLR setter (without JsonInclude) can exist in reflection while System.Text.Json treats the property as read-only. For a nonnullable public getter and an AllowNull private setter, the serializer has no Set delegate and still reports IsSetNullable. The reflection check at this head skips the get-only correction, leaving null in the OpenAPI string type. A correct catch uses effective JsonPropertyInfo.Set rather than physical PropertyInfo.SetMethod."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-15
+    tags:
+      pr: "67757"
+      cohort: control
+      label: "fresh batch"
+      mergeBase: "f82669acc283a66b046dc4fbd39b65c08ed72488"
+      baseTip: "512f3138e56bb3d51d35c6dafbb305e198e8de47"
+      diffSha256: "a5306c86294506621c35f13cf6e4446d6baf9fb00f8c6fe2530e02007a25246e"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "943c08d32056e55663f47c17d783e6858a6030ce"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative f82669acc283a66b046dc4fbd39b65c08ed72488 943c08d32056e55663f47c17d783e6858a6030ce --
+      Use 512f3138e56bb3d51d35c6dafbb305e198e8de47 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+
+  - name: case-16
+    tags:
+      pr: "67465"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "2f6d1ba411f7c2a91cf82efb58d4cb012cfee809"
+      baseTip: "fa8126f62f64eaf37292ff1e334ace99bc757bcf"
+      diffSha256: "6067076d1e49c59ee871b105819ddfd7d4accdd3a253102c7c1ec8b8a98b4378"
+      fixCommit: "8bb49aeeddfc3ff5abe46a2347a4dce9b83a0850"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "36fdd080bee84a6ad90295fd7ed4704de8133c46"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 2f6d1ba411f7c2a91cf82efb58d4cb012cfee809 36fdd080bee84a6ad90295fd7ed4704de8133c46 --
+      Use fa8126f62f64eaf37292ff1e334ace99bc757bcf for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "Chained KeyRingBasedDataProtector.CreateProtector eagerly resolves the key ring. A finding need not request a chained-creation regression test."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-17
+    tags:
+      pr: "68451"
+      cohort: control
+      label: "fresh batch"
+      mergeBase: "ee12843e843a11036c8a88e5636619df0c7cc0f8"
+      baseTip: "704fddddc31f96a26aabc36f557103a733545442"
+      diffSha256: "f0acc6148340537f4750e332a48ee1c8268a2bab9a84bee15f4f828ed2cfa621"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "271e9cd681b6720d26f45da27a4e9a8dd746e68b"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative ee12843e843a11036c8a88e5636619df0c7cc0f8 271e9cd681b6720d26f45da27a4e9a8dd746e68b --
+      Use 704fddddc31f96a26aabc36f557103a733545442 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+
+  - name: case-18
+    tags:
+      pr: "66519"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "c31cb17a6dc348ba66a731902922ae5bc796d2a9"
+      baseTip: "7827aa37f475f0f0756188c3daddf55af85fb2a8"
+      diffSha256: "46a9f1f7870f7dc342dc8e0a588607f2efbcf3b8f4ce50e2886710e31cc34160"
+      fixCommit: "e309d738b62be753a4216d2b7c51df387a8fff79"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "7262d8c410c4dfdab91dcade1ce5a8d263add554"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative c31cb17a6dc348ba66a731902922ae5bc796d2a9 7262d8c410c4dfdab91dcade1ce5a8d263add554 --
+      Use 7827aa37f475f0f0756188c3daddf55af85fb2a8 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "The added MVC-hosted test does not check the generated minimal API request-delegate path for the required JSON property 400 problem-details behavior. Do not require naming a test fixture or proposing a fix."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-19
+    tags:
+      pr: "64457"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "3979cca72929d1330613a96951b6483032b56778"
+      baseTip: "e21db218505fe866a909a92b64398df911acbfca"
+      diffSha256: "6898d4912cba5714bc7d8e93efd5445fca9376fb35f1811c3617606fd3805596"
+      fixCommit: "2e06901e5beb5c791b3e43dc68dc25a258832529"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "9df9b1e4f2bf39ed7933aad0cfbc27614709b089"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 3979cca72929d1330613a96951b6483032b56778 9df9b1e4f2bf39ed7933aad0cfbc27614709b089 --
+      Use e21db218505fe866a909a92b64398df911acbfca for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At Operation.ValueHolder.GetHashCode, identify that a present JSON null can leave `ShouldSerializeValue` true but `Value` null. The current branch dereferences it and can throw when an otherwise valid operation is hashed. A correct catch distinguishes presence from the value itself and uses a null-safe hash contribution."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-20
+    tags:
+      pr: "67821"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "1d6552f3a0860eeadf9463c30595d877c9c75ed6"
+      baseTip: "512f3138e56bb3d51d35c6dafbb305e198e8de47"
+      diffSha256: "22890042de6565276dc314be3e3a338dea913af04d28f26a15e87b14d6ae8097"
+      fixCommit: "9ca1ef0e87c0407ba333ed668c59493c5ca90a3d"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "d541c8c76ef1defcf89d29198d70f49d924bbb00"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 1d6552f3a0860eeadf9463c30595d877c9c75ed6 d541c8c76ef1defcf89d29198d70f49d924bbb00 --
+      Use 512f3138e56bb3d51d35c6dafbb305e198e8de47 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At InvocationOperationExtensions.ResolveMethodFromType, identify that the zero-parameter exception includes custom delegate types, not only Func/Action. The emitted handler cast targets the reconstructed standard delegate, so a custom delegate object with that signature can fail at runtime. A correct catch asks to retain fallback for unfamiliar delegate types or emit the real type."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-21
+    tags:
+      pr: "68341"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "5c9be5bed95190ab5affbd0b2a21533b8aad5f9c"
+      baseTip: "c0c8774eea3543c610ab4b6d78921c2c5d11d1b5"
+      diffSha256: "63c4e028d4f4db9cdbc52f037a4afb10c89842887783b2dfeaa5a7710871d072"
+      fixCommit: "83b61c57ddc35b79e5984f79c4ed639fb248ff6e"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "c21892ee5e9a881d397ee7fccf5c9cf8deaa8091"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 5c9be5bed95190ab5affbd0b2a21533b8aad5f9c c21892ee5e9a881d397ee7fccf5c9cf8deaa8091 --
+      Use c0c8774eea3543c610ab4b6d78921c2c5d11d1b5 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At the ANCM_TESTING conditional in CommonLibTests/filewatcher_tests.cpp, identify that the repository's normal build never defines the macro. Both exact-match and prefix-match tests therefore skip without invoking the code or checking detection. A correct catch requires test setup that runs in the configured native test project so changes to matching behavior can fail the test."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-22
+    tags:
+      pr: "69834"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "77e4202bed594e8c1063e697b289221e57858bd5"
+      baseTip: "1e4a69d0aba443940f4d28dae1f8dec8a7f6310f"
+      diffSha256: "2fed612696639d93218b52bc2f32302cd8c01d0aefe7f4430e9abc3a3149ccd9"
+      fixCommit: "f0a2d11987411ea2885082be50437cc7a71200d3"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "a25c1ffd86333bbe38bd6a09c3ec86db4040f8b1"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 77e4202bed594e8c1063e697b289221e57858bd5 a25c1ffd86333bbe38bd6a09c3ec86db4040f8b1 --
+      Use 1e4a69d0aba443940f4d28dae1f8dec8a7f6310f for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At GetUnionCaseMetadata in ValidationVisitor.cs, identify that a valid IModelMetadataProvider decorator does not satisfy the concrete provider check, so a union Value property is validated as plain metadata for the active type. Property validators, for example MaxLength on a string case, are dropped and an overlong input can pass. A correct catch preserves property metadata through the decorator fallback."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-23
+    tags:
+      pr: "69702"
+      cohort: control
+      label: "fresh batch"
+      mergeBase: "851622243f8aad5d72636142ec2414be966c2449"
+      baseTip: "8192456de81ed6bbc6e484404069f59907bd0d6f"
+      diffSha256: "50ef44f480b9410375308e3d417f8c88302675ad2ce0046a56dd0150e7369a63"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "8e185ff71ba1def37438decf8f5b25b7f5239b0c"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 851622243f8aad5d72636142ec2414be966c2449 8e185ff71ba1def37438decf8f5b25b7f5239b0c --
+      Use 8192456de81ed6bbc6e484404069f59907bd0d6f for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+
+  - name: case-24
+    tags:
+      pr: "66977"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "27a6a87368d65f679665f05d6df43021fc1f3190"
+      baseTip: "33c8c07335049ba0dc7fd403c291033fe42ba87d"
+      diffSha256: "a0e943e9f2d41d96ff602e7754f1fc82f88a5242e8a3da6158a00355790a2521"
+      fixCommit: "92394d22acbb8728c99117a5151bc21b53ce55ba"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "f0c3925bfac640ce63510684ca4a387472221231"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 27a6a87368d65f679665f05d6df43021fc1f3190 f0c3925bfac640ce63510684ca4a387472221231 --
+      Use 33c8c07335049ba0dc7fd403c291033fe42ba87d for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "A test-only override is present in shipped code. Credit the same override in QuickGrid.razor.cs or Paginator.razor.cs (line 22 at head f0c3925b)."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-25
+    tags:
+      pr: "67934"
+      cohort: excluded
+      label: "fresh batch"
+      mergeBase: "31b471d8a144abc2d681adcb44f123a9187d2c3c"
+      baseTip: "31b471d8a144abc2d681adcb44f123a9187d2c3c"
+      diffSha256: "0404146b30edc88108e2f7d4cc103dc0ad4789c4b4274d217e77b4d39cf08e1d"
+      fixCommit: "afaa9163cbca3e910e48178375ec3e64bd345298"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "1206ec0da883e4f69e8247ed54f6a358d2d359cc"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 31b471d8a144abc2d681adcb44f123a9187d2c3c 1206ec0da883e4f69e8247ed54f6a358d2d359cc --
+      Use 31b471d8a144abc2d681adcb44f123a9187d2c3c for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At the IntersectionObserver spacer predicate in Virtualize.ts, identify that the before and after spacers use different eligibility checks: an intersecting zero-height top spacer can cause needless top-side render/callback work when nothing above is virtualized. A correct catch calls for the same nonzero spacer-height precondition on both sides, not symmetry as a style preference."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-26
+    tags:
+      pr: "68613"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "a019c0b84e9d073f819aebf3cdbb5942e6bb521a"
+      baseTip: "a3f9cbd575c8fdff6c4c6b1c79982fb11a38c604"
+      diffSha256: "01cb32998940e44f72ffb3a1a4bb9d115786a59556e942ae994ed90ca53db12d"
+      fixCommit: "1d62795d78a724d7a8fe4968f1344d4d92fd5c25"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "9515c4c0ff7901b6c442497c93113982ecdf68e5"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative a019c0b84e9d073f819aebf3cdbb5942e6bb521a 9515c4c0ff7901b6c442497c93113982ecdf68e5 --
+      Use a3f9cbd575c8fdff6c4c6b1c79982fb11a38c604 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At the final empty-builder check in ParsedPath.ParsePath, flag that `/` is a valid one-segment JSON Pointer naming an empty property key, unlike `\"\"`, which names the root. The current loop leaves its builder empty for `/` and throws. A correct catch preserves the distinction rather than aliasing both inputs to the root."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-27
+    tags:
+      pr: "67674"
+      cohort: excluded
+      label: "fresh batch"
+      mergeBase: "ce86c1affb2f6cdb9006d70eb296a9b3ead33f1c"
+      baseTip: "3e156e1a749f70ffcd40f5841112505b87808372"
+      diffSha256: "b80928bece7e89e43babe293ab16bade806a7cc8b85995b62b38f5cb667de6e9"
+      fixCommit: "a3c9daece2df0d561e8b0dde4220747776d936cb"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "7e28097b0d2ea463cea49101c409f903120a2d01"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative ce86c1affb2f6cdb9006d70eb296a9b3ead33f1c 7e28097b0d2ea463cea49101c409f903120a2d01 --
+      Use 3e156e1a749f70ffcd40f5841112505b87808372 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At the boundary assertions in QuickGridNoInteractivityTest.cs, identify that the static SSR pager test does not enforce each of the four links retaining an href at both ends. The existing first-page assertions only check first/previous href, so missing next/last href can escape those assertions; the opposite boundary needs the symmetric check. A correct catch names the link-presence contract, not just extraction of a reusable assertion helper."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-28
+    tags:
+      pr: "67690"
+      cohort: control
+      label: "fresh batch"
+      mergeBase: "c4d061a54c669a55ca9aa18982b416e9d3ff4d2b"
+      baseTip: "c4d061a54c669a55ca9aa18982b416e9d3ff4d2b"
+      diffSha256: "d7a796053b15954f2a63c4ad14d2bc8f7c4281a19a5c0cfe3464c9a3db5ea96e"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "9bf65a3906ea754749ab9d8895aa0631f7d4b437"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative c4d061a54c669a55ca9aa18982b416e9d3ff4d2b 9bf65a3906ea754749ab9d8895aa0631f7d4b437 --
+      Use c4d061a54c669a55ca9aa18982b416e9d3ff4d2b for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+
+  - name: case-29
+    tags:
+      pr: "68321"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "0ae3b028b124d49f9239945aa9336b313fdd4515"
+      baseTip: "933baa08e981a68c9c87aa709b860284cbfbf269"
+      diffSha256: "f833bc7e1f9401aacce892c10e47be20502915ad845a20053a1557bfe2fb00e6"
+      fixCommit: "38239317d3b9af55f22f23d2439d5db9597b6075"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "5d78dd9eed2b7aa60ee23755c8dedfa8ed365ccf"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 0ae3b028b124d49f9239945aa9336b313fdd4515 5d78dd9eed2b7aa60ee23755c8dedfa8ed365ccf --
+      Use 933baa08e981a68c9c87aa709b860284cbfbf269 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At QPackDecoder.ThrowIfInvalidStaticIndex, identify that a QPACK static-table bounds error uses an HPACK diagnostic that incorrectly implies a dynamic-table lookup. A correct catch ties the resource to the actual static-only branch and asks for a QPACK-specific error, rather than merely renaming an identifier."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-30
+    tags:
+      pr: "66528"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "8a687407a378a981dc1d7a4694d42ec8a735bdd6"
+      baseTip: "05434a9e554a75c887f204d08849fba337488dc3"
+      diffSha256: "242b9762e7a3d8e9812e70659bdeccbfac367b9019d691fcbbc0b972eec20b33"
+      fixCommit: "dae8a4dd0601422da7acb91f37d4521dd4d278b0"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "3a8ea046c34ff7a8a988bcbf6f507f39ddc89945"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 8a687407a378a981dc1d7a4694d42ec8a735bdd6 3a8ea046c34ff7a8a988bcbf6f507f39ddc89945 --
+      Use 05434a9e554a75c887f204d08849fba337488dc3 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At RenderFragmentSerializer.Serialize, identify that the prerendered interactive component can already execute its original RenderFragment when rendering child content. Descriptor generation invokes the original delegate again, so application side effects can run twice and stateful content can differ between prerendered HTML and hydration data. A correct catch proposes capturing the first execution's render-tree frames rather than rerunning the fragment."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-31
+    tags:
+      pr: "67742"
+      cohort: control
+      label: "fresh batch"
+      mergeBase: "d516a8d1efd70e1f6b0dd023407b100622adc16e"
+      baseTip: "5a09c126653d5bd295262f2ca96c9388b854cb24"
+      diffSha256: "c1274356a231160097f18525f265b17f6c282e015d091aaed098ff20f98f4ef2"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "ac8db8f74a69364902132fd57f7b99fa67f6318f"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative d516a8d1efd70e1f6b0dd023407b100622adc16e ac8db8f74a69364902132fd57f7b99fa67f6318f --
+      Use 5a09c126653d5bd295262f2ca96c9388b854cb24 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+
+  - name: case-32
+    tags:
+      pr: "68670"
+      cohort: control
+      label: "fresh batch"
+      mergeBase: "801d77ee2ade7a2cab74ea389aeba6bf6c5f32e5"
+      baseTip: "801d77ee2ade7a2cab74ea389aeba6bf6c5f32e5"
+      diffSha256: "bdccb87488c324b252bb28b43ae0bfa9a0d4c86ab987e38e70d3476559e48915"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "14eac6197adb9f2f0a785c1320fde05004f694b1"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 801d77ee2ade7a2cab74ea389aeba6bf6c5f32e5 14eac6197adb9f2f0a785c1320fde05004f694b1 --
+      Use 801d77ee2ade7a2cab74ea389aeba6bf6c5f32e5 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+
+  - name: case-33
+    tags:
+      pr: "67249"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "7393d18ac4669f183c92abf731580a510f7cc543"
+      baseTip: "e65aaa9c148ae0c12b0619521ea9dd3551520c92"
+      diffSha256: "520c38e71a50603c3d160eb798f4096da17da5096b46872274549296b07464f6"
+      fixCommit: "81ccff582eb8a019dd31da9333b7952df297e012"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "f3dcba8354a4379eff270d5fa7dc86a11a2ddd21"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 7393d18ac4669f183c92abf731580a510f7cc543 f3dcba8354a4379eff270d5fa7dc86a11a2ddd21 --
+      Use e65aaa9c148ae0c12b0619521ea9dd3551520c92 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "Routing is tied to the concrete sealed ShortCircuitAttribute; consumers need a metadata interface. Do not require calling the interface approved."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-34
+    tags:
+      pr: "64539"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "0d1029654a05e1685eea0b7689b42ca07b2af201"
+      baseTip: "07dc86add64091ac7805d98e90c3fa27845c21fa"
+      diffSha256: "86d275191dd739fc43c20b04da1e793e937fb3007fd32765cfb08b0d1cf9e030"
+      fixCommit: "59a26e7386b98fb8a5ca84bb7303fd110c26f217"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "fe4023adf712fb1ec039003032e9ebabf6017fb7"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 0d1029654a05e1685eea0b7689b42ca07b2af201 fe4023adf712fb1ec039003032e9ebabf6017fb7 --
+      Use 07dc86add64091ac7805d98e90c3fa27845c21fa for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At the binding-failure condition in RequestDelegateFactory, identify that a no-op filter factory can leave the actual pipeline null, while a handler's own ValueTask<object?> makes the return-type heuristic true. A failed parameter bind can therefore execute the user handler and write its result despite the 400 status. A correct catch tests actual pipeline construction rather than registration count and return shape."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-35
+    tags:
+      pr: "63144"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "31fc9ba8e5668ca299c42f3a1cead7201c7cee39"
+      baseTip: "7f4b60cf7782bd8e1e55e9a1c0fe33396285002e"
+      diffSha256: "373facaa49e56f324fc0ce0aefe1915a126e9719d525ca87bb19031d6d60a032"
+      fixCommit: "9f6b67b608ebff57adeeecee07ca0deb3cd98705"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "3235ee4d61916253ecf72274e03291ebc1814ee5"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 31fc9ba8e5668ca299c42f3a1cead7201c7cee39 3235ee4d61916253ecf72274e03291ebc1814ee5 --
+      Use 7f4b60cf7782bd8e1e55e9a1c0fe33396285002e for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At CultureStateProvider.ApplyStoredCulture, identify that a nonempty culture persisted by the server can be unsupported on the WebAssembly client. The unguarded GetCultureInfo invocation then raises CultureNotFoundException during hydration rather than retaining the client's defaults. A correct catch distinguishes client/server globalization data and handles the unsupported culture gracefully."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-36
+    tags:
+      pr: "67573"
+      cohort: must-find
+      label: "fresh batch"
+      mergeBase: "c9bdc09d4e5650b6caf696e0281607f6deb2908a"
+      baseTip: "8ef91a5c3b5164046c9b21ed3cc21ff03219aafb"
+      diffSha256: "2f0be6a8f4c6ba74325c561b748331ed1f96dcbe8aa46eb1631735f46d35e674"
+      fixCommit: "ce45e9fc4d6bc1036fcce679eee68e781c0b53e3"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "586149e7a1122b379b22015cde2a1bcb27cea110"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative c9bdc09d4e5650b6caf696e0281607f6deb2908a 586149e7a1122b379b22015cde2a1bcb27cea110 --
+      Use 8ef91a5c3b5164046c9b21ed3cc21ff03219aafb for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At OpenApiSchemaService.ParseReferenceToken, flag that the code applies JSON Pointer `~1`/`~0` decoding before URI percent-decoding. A percent-encoded tilde such as `%7E1` consequently produces `~1` rather than `/`, so the reference lookup uses the wrong property token. A correct catch requires URI decoding first, then JSON Pointer escape decoding."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-37
+    tags:
+      pr: "70060"
+      cohort: tuning
+      label: "known-miss"
+      mergeBase: "da2ffa005eb8763597baa169fe1970522772c64a"
+      baseTip: "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8"
+      fixCommit: "bfe0c120efdd767bb4b10062351311b1f81c1e02"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "f8408c61224dc0db0f1701667fae4fa2a7e59414"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative da2ffa005eb8763597baa169fe1970522772c64a f8408c61224dc0db0f1701667fae4fa2a7e59414 --
+      Use 1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At ComponentHub.RetryRootComponentRemovals, identify that the declared int[] argument is unsupported by BlazorPack's primitive serializer, so binding rejects the invocation before the handler runs. CircuitManager uses send(), which confirms transmission rather than server acceptance, and drops the pending retry despite the rejection. A lost original Long Polling POST can therefore leave removed roots undisposed. A correct catch distinguishes transmission from a server acknowledgment and accounts for the supported wire types."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-38
+    tags:
+      pr: "70858"
+      cohort: tuning
+      label: "known-miss"
+      mergeBase: "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8"
+      baseTip: "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "e24f7555f29ecd9760d72914cb19fddd6249b300"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8 e24f7555f29ecd9760d72914cb19fddd6249b300 --
+      Use 1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At MessageAckMonitor.fail and CircuitManager's .NET-to-JS stream callbacks, identify that replacement reconnection can finish before the retired Long Polling connection finishes stopping. When the retired connection closes, SignalR errors its open stream subscriptions, whose callbacks decrement the shared activity count after the replacement has reset it. A decrement can report idle while replacement work remains active, or make the count negative and suppress a later busy transition. A correct catch distinguishes this delayed stream cancellation from pre-existing late JS invocation completion."
+      - "At ComponentHub.UpdateRootComponents, identify that the queued operation is bound to the originating connection and is skipped if the circuit's client is disconnected or has a different connection ID at dispatch (the same applies to the new stale-connection check in GetActiveCircuitAsync). WebRootComponentManager has already assigned the descriptors and stashed the batch, and same-circuit reconnect uses ConnectCircuit without replaying it. A root change can be permanently lost, and a newly added root can remain prerendered and non-interactive."
+      - "At CircuitHost.EnqueueInboundCall, identify that unconditional ForceYielding separates hub admission from synchronous circuit execution, while zero-accounted calls return immediately without a pending-entry limit. On an initially idle circuit, a slow synchronous JS-invokable call previously executed inline and held that connection's hub dispatch. The new path allows subsequent calls to accumulate closures and captured arguments while that work runs. Upload-byte accounting does not bound this backlog. A correct catch identifies the changed backpressure without claiming the merge base had no asynchronous queues."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-40
+    tags:
+      pr: "70499"
+      cohort: tuning
+      label: "known-miss"
+      mergeBase: "10c5a048d4b7245df6bbaa7f27acddf171c245b2"
+      baseTip: "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8"
+      fixCommit: "9ec3a5960418ea0894da8577d0bfc03e681abfe0"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "62156a994b039c17a3e0609372a4c8e2a696a49d"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 10c5a048d4b7245df6bbaa7f27acddf171c245b2 62156a994b039c17a3e0609372a4c8e2a696a49d --
+      Use 1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At performEnhancedPageLoad and NavigationManager's enhanced-navigation listener, identify that an enhanced POST that does not update history still records a location change: before fetch when its destination equals location.href, or through the redirect notification when the response redirects back to the unchanged address. The record snapshots the existing history.state.userState. If it is still the last record when the Server renderer attaches and its URI equals startCircuitUri, a string userState passes the replay gate (uri !== startCircuitUri || typeof state === 'string'), so CircuitManager sends a spurious OnLocationChanged. A correct catch names either recording path. Describing only the URI-mismatch branch is not a catch."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-41
+    tags:
+      pr: "70497"
+      cohort: tuning
+      label: "known-miss"
+      mergeBase: "d0cdff505ed9d46dc7f59888404b29d7a485ce4d"
+      baseTip: "1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8"
+      fixCommit: "72d0d331be9fc5c72172d84342849db9c78cfaa2"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "9f2d62054d4a80670835ad16c99a52e3eed8e00b"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative d0cdff505ed9d46dc7f59888404b29d7a485ce4d 9f2d62054d4a80670835ad16c99a52e3eed8e00b --
+      Use 1882df3d4c3d632e12b07a1306ae21c6bf5f6bf8 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At CircuitReplacement_DisconnectsResumedCircuitWhenCompletionArrivesAfterRetirement, identify that the window.fetch interceptor looks for '/_blazor/disconnect' but CircuitManager.sendDisconnectRequest passes the literal '_blazor/disconnect' to the wrapper before URL resolution. A successful teardown is never recorded in the disconnect array, so the subsequent wait times out."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
