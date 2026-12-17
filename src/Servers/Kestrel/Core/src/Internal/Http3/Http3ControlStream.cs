@@ -291,13 +291,13 @@ internal abstract class Http3ControlStream : IHttp3Stream, IThreadPoolWorkItem
                         examined = framePayload.End;
                         await ProcessHttp3ControlStream(incomingFrame, isContinuedFrame, framePayload, out consumed);
 
-                    if (_haveReceivedSettingsFrame && incomingFrame.RemainingLength == framePayload.Length)
-                    {
-                        // The SETTINGS frame has been fully processed. Release any request
-                        // stream waiting to evaluate the client settings (e.g. an extended
-                        // CONNECT that was processed before SETTINGS arrived).
-                        _context.ClientPeerSettings.MarkSettingsReceived();
-                    }
+                        if (_haveReceivedSettingsFrame && incomingFrame.RemainingLength == framePayload.Length)
+                        {
+                            // The SETTINGS frame has been fully processed. Release any request
+                            // stream waiting to evaluate the client settings (e.g. an extended
+                            // CONNECT that was processed before SETTINGS arrived).
+                            _context.ClientPeerSettings.MarkSettingsReceived();
+                        }
 
                         if (incomingFrame.RemainingLength == framePayload.Length)
                         {
