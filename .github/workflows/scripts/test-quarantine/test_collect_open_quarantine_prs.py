@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock
 
+from collect_case_a_eligibility import sanitize_csharp
 from collect_open_quarantine_prs import candidate_scopes, collect_open_quarantine_prs
 
 
@@ -88,6 +89,37 @@ class CollectOpenQuarantinePrsTests(unittest.TestCase):
         )
         head = base.replace('void Test()', '/*\nUnrelated note\n*/\nvoid Test()')
         self.assertEqual(self.collect_change(source_change(HTTP2_TEST, base, head), head), {})
+
+    def test_quarantine_after_verbatim_and_raw_strings(self):
+        literals = (
+            '@"C:\\"',
+            '$@"C:\\"',
+            '@$"C:\\"',
+            '"""\npath\\\n"""',
+            '$$"""\n{"pattern": "/*"}\npath\\\n"""',
+            '""""\n""" /*\n""""',
+        )
+        for literal in literals:
+            with self.subTest(literal=literal):
+                base = f'class Tests {{\nstring path = {literal};\nvoid Test() {{ }}\n}}\n'
+                head = base.replace('void Test()', '[QuarantinedTest("issue")]\nvoid Test()')
+                self.assertEqual(len(sanitize_csharp(head)), len(head))
+                self.assertEqual(sanitize_csharp(head).count("\n"), head.count("\n"))
+                self.assertEqual(
+                    self.collect_change(source_change(HTTP2_TEST, base, head), head),
+                    {HTTP2_TEST: [70275]},
+                )
+
+    def test_raw_string_comment_edit_does_not_change_attribute_visibility(self):
+        base = 'class Tests {\nstring json = """\n{"pattern": "x"}\n""";\n[QuarantinedTest("issue")]\nvoid Test() { }\n}\n'
+        head = base.replace('"x"', '"/*"')
+        self.assertEqual(self.collect_change(source_change(HTTP2_TEST, base, head), head), {})
+
+    def test_verbatim_escaped_quote_does_not_hide_quarantine(self):
+        for literal in ('@""""', '@$""""'):
+            with self.subTest(literal=literal):
+                source = f'string text = {literal};\n[QuarantinedTest]\nvoid Test() {{ }}\n'
+                self.assertIn('[QuarantinedTest]', sanitize_csharp(source))
 
     def test_ordinary_edit_below_multiline_attribute_does_not_conflict(self):
         source = '[QuarantinedTest(\n    "issue")]\nvoid Test() { New(); }\n'

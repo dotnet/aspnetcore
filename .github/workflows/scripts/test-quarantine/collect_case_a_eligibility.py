@@ -799,6 +799,7 @@ def git_result(root, *args):
 def sanitize_csharp(text):
     output = list(text)
     state = "code"
+    raw_delimiter_length = 0
     index = 0
     while index < len(text):
         character = text[index]
@@ -816,7 +817,19 @@ def sanitize_csharp(text):
                 continue
             if character == '"':
                 output[index] = " "
-                state = "string"
+                if text[index - 1:index] == "@" or text[index - 2:index] == "@$":
+                    state = "verbatim-string"
+                elif text.startswith('"""', index):
+                    end = index
+                    while end < len(text) and text[end] == '"':
+                        output[end] = " "
+                        end += 1
+                    raw_delimiter_length = end - index
+                    state = "raw-string"
+                    index = end
+                    continue
+                else:
+                    state = "string"
             elif character == "'":
                 output[index] = " "
                 state = "character"
@@ -833,11 +846,29 @@ def sanitize_csharp(text):
                 continue
             if character != "\n":
                 output[index] = " "
+        elif state == "raw-string":
+            if text.startswith('"' * raw_delimiter_length, index):
+                output[index:index + raw_delimiter_length] = " " * raw_delimiter_length
+                index += raw_delimiter_length
+                state = "code"
+                continue
+            if character != "\n":
+                output[index] = " "
+        elif state == "verbatim-string":
+            if character == '"' and following == '"':
+                output[index] = output[index + 1] = " "
+                index += 2
+                continue
+            if character == '"':
+                output[index] = " "
+                state = "code"
+            elif character != "\n":
+                output[index] = " "
         elif state in ("string", "character"):
             delimiter = '"' if state == "string" else "'"
             if character == "\\":
                 output[index] = " "
-                if index + 1 < len(text):
+                if index + 1 < len(text) and following != "\n":
                     output[index + 1] = " "
                     index += 2
                     continue
