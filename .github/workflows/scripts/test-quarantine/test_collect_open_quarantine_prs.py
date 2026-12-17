@@ -1,3 +1,4 @@
+import base64
 import unittest
 from unittest.mock import Mock
 
@@ -6,6 +7,7 @@ from collect_open_quarantine_prs import candidate_paths, collect_open_quarantine
 
 HTTP2_TEST = "src/Servers/Kestrel/test/InMemory.FunctionalTests/Http2/Http2KeepAliveTests.cs"
 OTHER_TEST = "src/Example/test/OtherTests.cs"
+BLOB_SHA = "1" * 40
 
 
 def pr(number, paths, *, more=False, change_type="MODIFIED"):
@@ -34,11 +36,40 @@ def change(path, patch, *, adds=0, deletes=0, status="modified", **metadata):
         "additions": adds,
         "deletions": deletes,
         "patch": patch,
+        "sha": BLOB_SHA,
         **metadata,
     }
 
 
+def blob(source):
+    return {"encoding": "base64", "content": base64.b64encode(source.encode()).decode()}
+
+
 class CollectOpenQuarantinePrsTests(unittest.TestCase):
+    def collect_change(self, file, source):
+        api = Mock(side_effect=[[page(pr(70275, [HTTP2_TEST]))], [[file]], [blob(source)]])
+        return collect_open_quarantine_prs({HTTP2_TEST}, api)
+
+    def test_multiline_argument_change_outside_attribute_name_context(self):
+        source = '[QuarantinedTestData(\n    "issue",\n    Linux,\n    42)]\n'
+        file = change(HTTP2_TEST, "@@ -4 +4 @@\n-    17)]\n+    42)]", adds=1, deletes=1)
+        self.assertEqual(self.collect_change(file, source), {HTTP2_TEST: [70275]})
+
+    def test_conditional_directive_can_disable_unchanged_attribute(self):
+        source = '#if false\n[QuarantinedTest("issue")]\nvoid Test() { }\n#endif\n'
+        file = change(HTTP2_TEST, "@@ -0,0 +1 @@\n+#if false\n@@ -2,0 +4 @@\n+#endif", adds=2)
+        self.assertEqual(self.collect_change(file, source), {HTTP2_TEST: [70275]})
+
+    def test_ordinary_edit_below_multiline_attribute_does_not_conflict(self):
+        source = '[QuarantinedTest(\n    "issue")]\nvoid Test() { New(); }\n'
+        file = change(HTTP2_TEST, "@@ -3 +3 @@\n-void Test() { Old(); }\n+void Test() { New(); }",
+                      adds=1, deletes=1)
+        self.assertEqual(self.collect_change(file, source), {})
+
+    def test_patch_that_does_not_match_the_head_blob_is_a_conflict(self):
+        file = change(HTTP2_TEST, "@@ -1 +1 @@\n-old\n+new", adds=1, deletes=1)
+        self.assertEqual(self.collect_change(file, "different\n"), {HTTP2_TEST: [70275]})
+
     def test_candidate_paths_include_all_three_operations(self):
         case_receipt = {"tests": {
             "case-a": {
@@ -62,6 +93,7 @@ class CollectOpenQuarantinePrsTests(unittest.TestCase):
             [page(pr(70275, [HTTP2_TEST]), more=True),
              page(pr(71000, [HTTP2_TEST]), pr(71001, [OTHER_TEST]), pr(71002, ["docs/README.md"]))],
             [[change(HTTP2_TEST, "@@ -1 +1 @@\n-old\n+new", adds=1, deletes=1)]],
+            [blob("new\n")],
             [[change(HTTP2_TEST, "@@ -1,0 +1 @@\n+    [QuarantinedTest(\"issue\")]", adds=1)]],
             [[change(OTHER_TEST, "@@ -1 +1,0 @@\n-    [QuarantinedTestData(\"issue\", 42)]", deletes=1)]],
         ])
@@ -69,7 +101,7 @@ class CollectOpenQuarantinePrsTests(unittest.TestCase):
             collect_open_quarantine_prs({HTTP2_TEST, OTHER_TEST}, api),
             {HTTP2_TEST: [71000], OTHER_TEST: [71001]},
         )
-        self.assertEqual(api.call_count, 4)
+        self.assertEqual(api.call_count, 5)
 
     def test_incomplete_patches_and_renamed_candidate_are_conflicts(self):
         api = Mock(side_effect=[

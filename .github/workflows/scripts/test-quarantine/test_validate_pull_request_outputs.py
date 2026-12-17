@@ -278,6 +278,7 @@ def validate(
     transport,
     current_main=None,
     unquarantine=None,
+    check_open_prs=None,
 ):
     evidence = root / "evidence"
     evidence.mkdir(exist_ok=True)
@@ -312,6 +313,7 @@ def validate(
         commit,
         current_main=current_main or commit,
         unquarantine_path=unquarantine_path,
+        check_open_prs=check_open_prs,
     )
 
 
@@ -845,6 +847,23 @@ def main():
             "operation": "case-a",
             "test": TEST_NAME,
         }], result
+
+        def find_new_conflict(paths):
+            assert paths == {TEST_PATH}, paths
+            return {TEST_PATH: [70275]}
+
+        assert_rejected(
+            lambda: validate(
+                root,
+                commit,
+                eligibility,
+                history,
+                {"items": [case_a_issue(), request]},
+                transport,
+                check_open_prs=find_new_conflict,
+            ),
+            "Open pull requests now conflict with validated quarantine changes: [70275]",
+        )
         inherited = case_a_record()
         inherited["source_resolution"]["type"] = (
             "Microsoft.AspNetCore.Tests.DerivedSampleTests"

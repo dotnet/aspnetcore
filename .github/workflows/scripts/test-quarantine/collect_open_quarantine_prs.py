@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 
+import base64
+import binascii
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
+
+from collect_case_a_eligibility import sanitize_csharp
 
 
 OPEN_PULL_REQUESTS = """
@@ -26,6 +30,8 @@ query($endCursor: String) {
 """
 
 QUARANTINE_ATTRIBUTE = re.compile(r"\bQuarantinedTest(?:Data)?(?:Attribute)?\b")
+CONDITIONAL_DIRECTIVE = re.compile(r"^[+-]\s*#\s*(?:if|elif|else|endif|define|undef)\b")
+HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
 
 def candidate_paths(case_receipt, unquarantine_receipt):
@@ -46,19 +52,94 @@ def gh_api(*args):
     ))
 
 
-def may_change_quarantine(file):
+def changed_head_lines(patch_lines, source):
+    source_lines = source.split("\n")
+    changed = set()
+    line_number = None
+    for line in patch_lines:
+        if hunk := HUNK.match(line):
+            line_number = int(hunk[1]) + (hunk[2] == "0")
+        elif line == r"\ No newline at end of file":
+            continue
+        elif line_number is None or not line or line[0] not in " +-":
+            return None
+        else:
+            if line[0] in "+-":
+                changed.add(line_number)
+            if line[0] in " +":
+                if not 0 < line_number <= len(source_lines) or line[1:] != source_lines[line_number - 1]:
+                    return None
+                line_number += 1
+    return changed
+
+
+def overlaps_quarantine_attribute(source, changed):
+    clean = sanitize_csharp(source)
+    if len(QUARANTINE_ATTRIBUTE.findall(clean)) != len(QUARANTINE_ATTRIBUTE.findall(source)):
+        return True
+    depth = 0
+    start = 0
+    has_attribute = False
+    spans = []
+    for line_number, line in enumerate(clean.split("\n"), 1):
+        names = {match.start() for match in QUARANTINE_ATTRIBUTE.finditer(line)}
+        for column, character in enumerate(line):
+            if character == "[":
+                depth += 1
+                if depth == 1:
+                    start = line_number
+                    has_attribute = False
+            elif column in names:
+                if not depth:
+                    return True
+                has_attribute = True
+            elif character == "]":
+                if not depth:
+                    return True
+                depth -= 1
+                if depth == 0 and has_attribute:
+                    spans.append((start, line_number))
+    return depth != 0 or not spans or any(
+        start <= line <= end for start, end in spans for line in changed
+    )
+
+
+def may_change_quarantine(file, api):
     if file["status"] in {"removed", "renamed"}:
         return True
     patch = file.get("patch")
     if not patch:
         return True
     # A missing or truncated patch cannot establish that the file is clear.
-    lines = patch.split("\n")
-    return (
+    lines = patch.splitlines()
+    if (
         sum(line.startswith("+") for line in lines) != file["additions"]
         or sum(line.startswith("-") for line in lines) != file["deletions"]
         or any(line.startswith(("+", "-")) and QUARANTINE_ATTRIBUTE.search(line)
                for line in lines)
+    ):
+        return True
+
+    sha = file.get("sha", "")
+    if not re.fullmatch(r"[a-f0-9]{40}", sha):
+        return True
+    blob, = api(f"repos/dotnet/aspnetcore/git/blobs/{sha}")
+    if blob.get("encoding") != "base64" or not isinstance(blob.get("content"), str):
+        return True
+    try:
+        source = base64.b64decode("".join(blob["content"].split()), validate=True).decode("utf-8-sig")
+    except (binascii.Error, UnicodeDecodeError):
+        return True
+    changed = changed_head_lines(lines, source.replace("\r\n", "\n"))
+    if not changed:
+        return True
+    if not QUARANTINE_ATTRIBUTE.search(source):
+        return False
+    # A conditional can change which declaration owns an attribute as well as
+    # whether the attribute is compiled. Defer rather than evaluate symbols here.
+    return (
+        any(CONDITIONAL_DIRECTIVE.match(line) for line in lines)
+        or overlaps_quarantine_attribute(source, changed)
     )
 
 
@@ -90,7 +171,7 @@ def collect_open_quarantine_prs(paths, api=gh_api):
                 raise ValueError(f"Incomplete or changed file listing for PR #{number}")
             for file in changed_files:
                 overlap = paths.intersection((file["filename"], file.get("previous_filename")))
-                if overlap and may_change_quarantine(file):
+                if overlap and may_change_quarantine(file, api):
                     for path in overlap:
                         conflicts.setdefault(path, set()).add(number)
     return {path: sorted(numbers) for path, numbers in sorted(conflicts.items())}

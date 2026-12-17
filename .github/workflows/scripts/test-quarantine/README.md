@@ -79,8 +79,9 @@ issue. These correspond to Case A and Case B in
 5. `collect_open_quarantine_prs.py` compares the eligible source paths with
    all open PRs, without relying on titles or authors. It passes only
    conflicting candidate paths and PR numbers to the agent. Quarantine
-   attribute edits, renames, removals, and missing or truncated patches defer
-   candidates in the same file; an incomplete API listing fails collection.
+   attribute edits (including multiline arguments and conditional directives),
+   renames, removals, and missing or truncated patches defer candidates in the
+   same file; an incomplete API listing fails collection.
    The agent must also choose new-quarantine and re-quarantine candidates only
    from the corresponding deterministic eligible-test lists.
 6. `create_quarantine_issue` verifies the receipt's Part 1 SHA-256,
@@ -95,7 +96,7 @@ issue. These correspond to Case A and Case B in
    titles exactly and discarding pull requests. The strongly consistent list
    endpoint is used instead of the issue search API, whose index is eventually
    consistent and can miss an issue created by a recent run.
-8. Before the built-in `create_pull_request` handler runs,
+8. Before the safe-output handlers publish issues, comments, or pull requests,
    `validate_pull_request_outputs.py` applies each authoritative format-patch
    to the receipt-bound `origin/main` snapshot and derives its exact quarantine
    target changes. It rejects unrelated edits, mixed additions/removals,
@@ -105,6 +106,9 @@ issue. These correspond to Case A and Case B in
    Freshness includes linked targets and literal shared-source scopes from both
    the receipt snapshot and current main, not just consuming project directories.
    Project-file changes that introduce another consumer also invalidate evidence.
+   The same validator refreshes open PR conflicts for the validated patch
+   paths inside the serialized `safe_outputs` job, so a PR opened during
+   agent execution can stop the batch before anything is published.
 
 Agent-provided log excerpts and URLs are for human display only. They are not
 accepted as validation evidence.

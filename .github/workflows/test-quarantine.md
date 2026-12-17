@@ -1451,17 +1451,19 @@ safe-outputs:
       with:
         name: test-quarantine-evidence-${{ github.run_id }}
         path: ${{ runner.temp }}/test-quarantine-evidence
-    - name: Reject orphan quarantine issues
+    - name: Reject orphan quarantine issues and investigation comments
       if: >-
-        contains(needs.agent.outputs.output_types, 'create_quarantine_issue')
+        (contains(needs.agent.outputs.output_types, 'create_quarantine_issue')
+        || contains(needs.agent.outputs.output_types, 'add_comment'))
         && !contains(needs.agent.outputs.output_types, 'create_pull_request')
       run: |
-        echo "create_quarantine_issue requires a matching create_pull_request output" >&2
+        echo "Quarantine issues and investigation comments require a create_pull_request output" >&2
         exit 1
-    - name: Reject unverified quarantine pull requests
+    - name: Reject unverified or conflicting quarantine pull requests
       if: contains(needs.agent.outputs.output_types, 'create_pull_request')
       env:
         GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: >-
         python3 .github/workflows/scripts/test-quarantine/validate_pull_request_outputs.py
         --repo-root "${GITHUB_WORKSPACE}"
@@ -2216,6 +2218,8 @@ or author and passes only paths from the eligibility receipts and numeric PR
 IDs. Skip candidates whose file is listed, including before creating a
 quarantine issue or posting a re-quarantine comment. This is intentionally a
 file-level check: the manifest does not prove which test in that file a PR changes.
+The serialized safe-output job checks the validated patch paths again before
+publishing any outputs, in case another PR opened while the agent was running.
 
 Open quarantine PR conflicts (JSON; `{}` means none):
 ${{ needs.pre_activation.outputs.open_quarantine_prs }}

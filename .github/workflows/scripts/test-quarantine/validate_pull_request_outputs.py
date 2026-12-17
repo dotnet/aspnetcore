@@ -11,6 +11,8 @@ import re
 import subprocess
 import tempfile
 
+from collect_open_quarantine_prs import collect_open_quarantine_prs
+
 
 SCRIPT_DIRECTORY = pathlib.Path(__file__).parent
 ELIGIBILITY_SCRIPT = SCRIPT_DIRECTORY / "collect_case_a_eligibility.py"
@@ -625,6 +627,7 @@ def validate_outputs(
     commit,
     current_main=None,
     unquarantine_path=None,
+    check_open_prs=None,
 ):
     repo_root = pathlib.Path(repo_root).resolve()
     payload = load_json(agent_output_path)
@@ -707,6 +710,7 @@ def validate_outputs(
     summaries = []
     claimed_targets = set()
     claimed_issue_ids = set()
+    claimed_paths = set()
     with tempfile.TemporaryDirectory() as directory:
         worktree = pathlib.Path(directory, "worktree")
         run(
@@ -844,6 +848,7 @@ def validate_outputs(
                         f"Patch changes files outside its quarantine targets: "
                         f"{sorted(paths - target_paths)}"
                     )
+                claimed_paths.update(paths)
 
                 if added:
                     if len(added) != 1:
@@ -963,6 +968,13 @@ def validate_outputs(
             "Every create_quarantine_issue item must be bound to exactly one "
             "validated Case A pull request"
         )
+    if check_open_prs is not None:
+        conflicts = check_open_prs(claimed_paths)
+        if conflicts:
+            numbers = sorted({number for prs in conflicts.values() for number in prs})
+            raise ValidationError(
+                f"Open pull requests now conflict with validated quarantine changes: {numbers}"
+            )
     return summaries
 
 
@@ -989,6 +1001,7 @@ def main():
             args.ref,
             args.commit,
             unquarantine_path=evidence_directory / "test-quarantine-unquarantine-eligibility.json",
+            check_open_prs=collect_open_quarantine_prs,
         )
     except ValidationError as error:
         raise SystemExit(f"FATAL: {error}") from error
