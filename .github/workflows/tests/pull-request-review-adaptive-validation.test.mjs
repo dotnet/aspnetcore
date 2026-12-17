@@ -177,7 +177,7 @@ const cases = [
   ['read before skill completion', [skill, view, loaded, noop], null],
   ['publication before skill start', [comment, skill, loaded, review], /before any safe-output call/],
   ['publication before skill completion', [skill, comment, loaded, review], /before any safe-output call/],
-  ['missing-tool call before skill completion', [skill, start('safeoutputs-missing_tool', '10'), loaded, noop],
+  ['missing-tool call before skill completion', [skill, start('safeoutputs-report_missing_tool', '10'), loaded, noop],
     /before any safe-output call/],
   ['skill completion before start', [loaded, skill, noop], /must successfully invoke the code-review skill/],
   ['repeated skill', [skill, loaded, start('skill', '10', { skill: 'code-review' }), noop], null],
@@ -186,8 +186,13 @@ const cases = [
     /must successfully invoke the code-review skill/],
   ['duplicated skill completion', [skill, loaded, loaded, noop], /must successfully invoke the code-review skill/],
   ['no native publication', [skill, loaded, view], /No native safe-output publication call/],
-  ['only missing-tool', [skill, loaded, start('safeoutputs-missing_tool', '10')],
+  ['only missing-tool', [skill, loaded, start('safeoutputs-report_missing_tool', '10')],
     /No native safe-output publication call/],
+  ['missing data is a publication call', [skill, loaded, start('safeoutputs-report_missing_data', '10')], null],
+  ...['missing_data', 'missing_tool'].map(tool => [
+    `obsolete ${tool} is not a publication call`, [skill, loaded, start(`safeoutputs-${tool}`, '10')],
+    /No native safe-output publication call/,
+  ]),
 ];
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'single-review-transcript-'));
