@@ -47,6 +47,8 @@ param(
     [int]$MaxReadyToMerge = 3,
     [ValidateRange(0, 100)]
     [int]$MaxReviewNowPerAuthor = 2,
+    [ValidateRange(1, 100)]
+    [int]$QuickWinMaxChangedFiles = 5,
     [string]$InputPath,
     [datetime]$Now = [datetime]::UtcNow
 )
@@ -73,5 +75,6 @@ Invoke-PRAttentionQueue `
     -MaxNeedsRescue $MaxNeedsRescue `
     -MaxReadyToMerge $MaxReadyToMerge `
     -MaxReviewNowPerAuthor $MaxReviewNowPerAuthor `
+    -QuickWinMaxChangedFiles $QuickWinMaxChangedFiles `
     -InputPath $InputPath `
     -Now $Now

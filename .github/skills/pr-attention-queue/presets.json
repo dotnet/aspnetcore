@@ -49,6 +49,30 @@
       ],
       "excludeLabels": []
     },
+    "signalr": {
+      "description": "SignalR pull requests",
+      "labelsAny": [
+        "area-signalr",
+        "feature-client-net",
+        "feature-client-javascript",
+        "feature-client-c++",
+        "feature-client-java"
+      ],
+      "pathsAny": [
+        "src/SignalR/**"
+      ],
+      "excludeLabels": []
+    },
+    "kestrel": {
+      "description": "Kestrel pull requests",
+      "labelsAny": [
+        "feature-kestrel"
+      ],
+      "pathsAny": [
+        "src/Servers/Kestrel/**"
+      ],
+      "excludeLabels": []
+    },
     "all-repo": {
       "description": "Every open pull request in the repository",
       "allRepositoryPullRequests": true,

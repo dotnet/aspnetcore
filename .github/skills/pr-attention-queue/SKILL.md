@@ -175,6 +175,10 @@ Named preset:
 pwsh .github/skills/pr-attention-queue/scripts/Get-PRAttentionQueue.ps1 -Preset blazor
 ```
 
+Also available: `signalr` (SignalR and its client labels, or `src/SignalR/**`),
+`kestrel` (`feature-kestrel` or `src/Servers/Kestrel/**`, not `area-networking`),
+and `all-repo` (every open pull request).
+
 Ad hoc labels and paths:
 
 ```powershell
@@ -308,6 +312,16 @@ Lead with the resolved scope and snapshot time, then present:
 5. **Verify discussion before merge**: a separate capped list, including unassessed candidates,
    with evidence and full inventory counts; do not describe uncertainty as a proven author blocker.
 6. Counts for waiting, draft, excluded, and overflow items, plus coverage warnings.
+7. **Quick Wins / Low-Hanging Fruit**: up to five non-draft `ReviewNow` or merge-eligible
+   `ReadyToMerge` candidates with clear, complete discussion assessment and no digest exclusions
+   or blockers, including an unhealthy stacked ancestor. This view has its own ordering, not its own discussion budget: changed files,
+   then non-test lines added plus deleted, then PR number, all ascending. Use
+   `-QuickWinMaxChangedFiles` to override the default of five changed files (minimum one).
+
+The additive JSON `quickWins.items` array is already sorted. Queue items also report `testFiles`,
+`nonTestFiles`, `testLinesChanged`, and `nonTestLinesChanged`. Test paths include test and test-assets
+directories, test-project directories, and `*Test.cs` or `*Tests.cs` files. Incomplete file lists or
+missing per-file line counts produce null metrics, not fabricated zeros; those PRs cannot enter Quick Wins.
 
 For each visible PR preserve:
 
