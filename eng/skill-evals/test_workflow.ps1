@@ -170,8 +170,22 @@ foreach ($lockedPackage in @(
         throw "The evaluation tool lockfile does not contain '$lockedPackage'."
     }
 }
+$standaloneCopilotPackage = '(?:^|/)node_modules/@github/copilot(?:$|-(?!sdk(?:-|$))[^/]*$)'
+foreach ($testCase in @(
+    @{ Path = 'node_modules/@github/copilot-sdk'; Standalone = $false },
+    @{ Path = 'node_modules/@github/copilot-sdk-linux-x64'; Standalone = $false },
+    @{ Path = 'node_modules/@github/copilot-sdk/node_modules/zod'; Standalone = $false },
+    @{ Path = 'node_modules/@github/copilot'; Standalone = $true },
+    @{ Path = 'node_modules/@github/copilot-linux-x64'; Standalone = $true },
+    @{ Path = 'node_modules/@github/copilot-sdk/node_modules/@github/copilot'; Standalone = $true },
+    @{ Path = 'node_modules/@microsoft/vally/node_modules/@github/copilot-linux-x64'; Standalone = $true }
+)) {
+    if (($testCase.Path -match $standaloneCopilotPackage) -ne $testCase.Standalone) {
+        throw "Unexpected standalone Copilot CLI classification for '$($testCase.Path)'."
+    }
+}
 foreach ($lockedPackage in $evaluationToolsLock.packages.Keys) {
-    if ($lockedPackage -match '(?:^|/)node_modules/@github/copilot(?:$|-(?!sdk(?:-|$)))') {
+    if ($lockedPackage -match $standaloneCopilotPackage) {
         throw "The evaluation tool lockfile contains a standalone Copilot CLI package: '$lockedPackage'."
     }
 }
