@@ -75,7 +75,7 @@ uses a model; lint does not.
   --runs 1 --output-dir "$results/control"
 ```
 
-Always select a cohort. Vally 0.19 applies `--runs` per invocation. The four
+Always select a cohort. `--runs` applies to each selected stimulus. The four
 known misses (`case-37`, `case-38`, `case-40`, `case-41`) are for tuning only;
 use `--tag cohort=tuning` separately. Cases tagged `excluded` are retained for
 historical reference, not for scoring.
@@ -86,7 +86,7 @@ Keep the native `results.jsonl` and the per-trial `events.jsonl` transcripts.
 The uncalibrated default judge uses the same model as the reviewer
 (`gpt-6.2-sol`), so verify borderline grades against each trial's
 `trajectory.output` in `results.jsonl`. A failed, incomplete, or unjudged
-run is not a confirmed miss. Vally 0.19 counts errored or timed-out trials
+run is not a confirmed miss. Vally counts errored or timed-out trials
 (`status: error`) as failures in the pass rate, so check `status` in `results.jsonl`.
 
 The 11 controls have no grader: read any findings against the pinned source.
@@ -111,7 +111,7 @@ Use the locked Vally from the setup above. For each experiment, set
 `REPLAY_REPO_63144` or `REPLAY_REPO_70629` to an absolute path to a disposable
 full ASP.NET Core clone containing that spec's pinned head, merge base, and
 base tip. Both commands use a model. The local backend is not a sandbox;
-provide only a dedicated Copilot credential. Vally 0.19.0 creates its own
+provide only a dedicated Copilot credential. Vally creates its own
 empty Copilot config home by default. Keep the host-config opt-out unset;
 the fresh `COPILOT_HOME` below also avoids passing a personal profile.
 
@@ -130,7 +130,7 @@ COPILOT_HOME="$(mktemp -d)" "$vally" experiment run \
 For another corpus case, copy its stimulus unchanged into a one-case
 `.vally.yaml` with the corpus defaults. Pair it with an `.experiment.yaml`
 like `replay-63144.experiment.yaml`, pointing it at the one-case spec and
-overlaying the changed file only in `after`. Vally 0.19 experiment filtering
+overlaying the changed file only in `after`. Vally experiment filtering
 selects eval files (`--eval-filter`), not individual stimuli or tags.
 
 Copilot automatically loads repository-wide `.github/copilot-instructions.md`
