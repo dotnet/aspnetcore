@@ -133,13 +133,17 @@ def reconstruct_base(patch_lines, head):
     if old_remaining or new_remaining or not (deleted or added):
         return None
     base_lines.extend(head_lines[head_index:])
-    return "\n".join(base_lines), deleted, added
+    unchanged = zip(
+        (line for line in range(1, len(base_lines) + 1) if line not in deleted),
+        (line for line in range(1, len(head_lines) + 1) if line not in added),
+        strict=True,
+    )
+    return "\n".join(base_lines), deleted, added, list(unchanged)
 
 
-def changed_quarantine_scopes(source, changed, conditional_changed):
-    if not changed or not QUARANTINE_ATTRIBUTE.search(source):
+def changed_quarantine_scopes(clean, changed, conditional_changed):
+    if not changed or not QUARANTINE_ATTRIBUTE.search(clean):
         return set()
-    clean = sanitize_csharp(source)
     ignored = {match.start("name") for match in CONSTRUCTOR.finditer(clean)}
     names = {match.start() for match in QUARANTINE_ATTRIBUTE.finditer(clean)} - ignored
     if not names:
@@ -231,11 +235,27 @@ def quarantine_changes(file, api):
             return None
         head = source.replace("\r\n", "\n")
     if not lines:
-        return changed_quarantine_scopes(head, range(1, head.count("\n") + 2), False)
+        return changed_quarantine_scopes(sanitize_csharp(head), range(1, head.count("\n") + 2), False)
     sides = reconstruct_base(lines, head)
     if sides is None:
         return None
-    base, deleted, added = sides
+    base, deleted, added, unchanged = sides
+    if not (QUARANTINE_ATTRIBUTE.search(base) or QUARANTINE_ATTRIBUTE.search(head)):
+        return set()
+    base = sanitize_csharp(base)
+    head = sanitize_csharp(head)
+    base_lines = base.split("\n")
+    head_lines = head.split("\n")
+    # Delimiter-only edits can change which tokens are visible on unchanged lines.
+    for old_line, new_line in unchanged:
+        old_text, new_text = base_lines[old_line - 1], head_lines[new_line - 1]
+        if old_text != new_text:
+            old_names = {match.start() for match in QUARANTINE_ATTRIBUTE.finditer(old_text)}
+            new_names = {match.start() for match in QUARANTINE_ATTRIBUTE.finditer(new_text)}
+            if old_names - new_names:
+                deleted.add(old_line)
+            if new_names - old_names:
+                added.add(new_line)
     if moved:
         added = range(1, head.count("\n") + 2)
     if file["status"] == "renamed":

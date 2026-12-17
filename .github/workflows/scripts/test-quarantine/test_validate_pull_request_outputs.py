@@ -859,18 +859,21 @@ def main():
             "test": TEST_NAME,
         }], result
 
-        def find_new_conflict(candidates, *, root):
-            attribute = '[QuarantinedTest("https://github.com/dotnet/aspnetcore/issues/1")]'
-            file = open_pr_fixture.change(sibling, f"@@ -1,0 +2 @@\n+{attribute}", adds=1)
-            api = Mock(side_effect=[
-                [open_pr_fixture.page(open_pr_fixture.pr(70275, [sibling]))],
-                [[file]],
-                [open_pr_fixture.blob(sibling_source.replace("public partial class", f"{attribute}\npublic partial class"))],
-            ])
-            return MODULE.collect_open_quarantine_prs(candidates, api, root=root)
+        attribute = '[QuarantinedTest("https://github.com/dotnet/aspnetcore/issues/1")]'
+        active = sibling_source.replace("public partial class", f"{attribute}\npublic partial class")
+        masked = active.replace(attribute, f"/*\n{attribute}\n*/")
+        unrelated = active.replace("public partial class", "/*\nUnrelated note\n*/\npublic partial class")
 
-        assert_rejected(
-            lambda: validate(
+        def validate_with_open_pr(base, head):
+            def find_new_conflict(candidates, *, root):
+                api = Mock(side_effect=[
+                    [open_pr_fixture.page(open_pr_fixture.pr(70275, [sibling]))],
+                    [[open_pr_fixture.source_change(sibling, base, head)]],
+                    [open_pr_fixture.blob(head)],
+                ])
+                return MODULE.collect_open_quarantine_prs(candidates, api, root=root)
+
+            return validate(
                 root,
                 commit,
                 eligibility,
@@ -878,9 +881,14 @@ def main():
                 {"items": [case_a_issue(), request]},
                 transport,
                 check_open_prs=find_new_conflict,
-            ),
-            "Open pull requests now conflict with validated quarantine changes: [70275]",
-        )
+            )
+
+        for base, head in ((sibling_source, active), (active, masked), (masked, active)):
+            assert_rejected(
+                lambda: validate_with_open_pr(base, head),
+                "Open pull requests now conflict with validated quarantine changes: [70275]",
+            )
+        assert validate_with_open_pr(active, unrelated) == result
         inherited = case_a_record()
         inherited["source_resolution"]["type"] = (
             "Microsoft.AspNetCore.Tests.DerivedSampleTests"

@@ -1,4 +1,5 @@
 import base64
+from difflib import unified_diff
 from pathlib import Path
 import tempfile
 import unittest
@@ -47,6 +48,15 @@ def blob(source):
     return {"encoding": "base64", "content": base64.b64encode(source.encode()).decode()}
 
 
+def source_change(path, base, head, *, context=0):
+    patch = list(unified_diff(base.splitlines(), head.splitlines(), n=context, lineterm=""))[2:]
+    return change(
+        path, "\n".join(patch),
+        adds=sum(line.startswith("+") for line in patch),
+        deletes=sum(line.startswith("-") for line in patch),
+    )
+
+
 class CollectOpenQuarantinePrsTests(unittest.TestCase):
     def collect_change(self, file, source):
         api = Mock(side_effect=[[page(pr(70275, [HTTP2_TEST]))], [[file]], [blob(source)]])
@@ -61,6 +71,23 @@ class CollectOpenQuarantinePrsTests(unittest.TestCase):
         source = '#if false\n[QuarantinedTest("issue")]\nvoid Test() { }\n#endif\n'
         file = change(HTTP2_TEST, "@@ -0,0 +1 @@\n+#if false\n@@ -2,0 +4 @@\n+#endif", adds=2)
         self.assertEqual(self.collect_change(file, source), {HTTP2_TEST: [70275]})
+
+    def test_block_comment_delimiters_change_attribute_visibility(self):
+        active = 'class Tests {\n[QuarantinedTest("issue")]\nvoid Test() { }\n}\n'
+        masked = active.replace('[QuarantinedTest("issue")]\n', '/*\n[QuarantinedTest("issue")]\n*/\n')
+        for base, head in ((active, masked), (masked, active)):
+            for context in (0, 3):
+                with self.subTest(commenting=head == masked, context=context):
+                    file = source_change(HTTP2_TEST, base, head, context=context)
+                    self.assertEqual(self.collect_change(file, head), {HTTP2_TEST: [70275]})
+
+    def test_unrelated_block_comment_and_string_do_not_change_attribute_visibility(self):
+        base = (
+            'class Tests {\n[QuarantinedTest("issue")]\n'
+            'void Test() { var text = "/* [QuarantinedTest] */"; }\n}\n'
+        )
+        head = base.replace('void Test()', '/*\nUnrelated note\n*/\nvoid Test()')
+        self.assertEqual(self.collect_change(source_change(HTTP2_TEST, base, head), head), {})
 
     def test_ordinary_edit_below_multiline_attribute_does_not_conflict(self):
         source = '[QuarantinedTest(\n    "issue")]\nvoid Test() { New(); }\n'
