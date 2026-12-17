@@ -3,7 +3,6 @@
 
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Microsoft.AspNetCore.Mvc.FunctionalTests;
 
@@ -49,12 +48,8 @@ public class WebApplicationFactoryDisposalTest
         Assert.True(secondHost.Disposed);
     }
 
-    private class ThrowingFactory : MvcTestFixture<BasicWebSite.Startup>
+    private class ThrowingFactory : WebApplicationFactory<GenericHostWebSite.Program>
     {
-        public ThrowingFactory() : base(NullLoggerFactory.Instance)
-        {
-        }
-
         // Child factories reuse the parent's CreateHost, so every host ends up here.
         public List<ThrowingHost> Hosts { get; } = new();
 
