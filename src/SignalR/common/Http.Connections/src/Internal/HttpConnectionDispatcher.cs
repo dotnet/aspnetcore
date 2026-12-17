@@ -1167,6 +1167,15 @@ internal sealed partial class HttpConnectionDispatcher
             return;
         }
 
+        if (originalIdentity is { } previousClaim && newIdentity is { } currentClaim
+            && previousClaim.Value == currentClaim.Value && previousClaim.Type != currentClaim.Type)
+        {
+            Log.UserNameChangedRejected(_logger,
+                $"{previousClaim.Value} (claim type: {previousClaim.Type})",
+                $"{currentClaim.Value} (claim type: {currentClaim.Type})");
+            return;
+        }
+
         Log.UserNameChangedRejected(_logger,
             originalIdentity?.Value ?? (originalUser?.Identities.Any(identity => identity.IsAuthenticated) is true ? "(authenticated)" : null),
             newIdentity?.Value ?? (newUser.Identities.Any(identity => identity.IsAuthenticated) ? "(authenticated)" : null));

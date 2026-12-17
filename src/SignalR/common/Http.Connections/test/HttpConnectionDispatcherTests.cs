@@ -398,6 +398,25 @@ public partial class HttpConnectionDispatcherTests : VerifiableLoggedTest
     }
 
     [Fact]
+    public async Task NegotiatedConnectionRejectsSamePreferredClaimValueFromDifferentClaimTypeOnFirstGet()
+    {
+        var negotiated = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("sub", "alice", ClaimValueTypes.String, "issuer-a")],
+            "Test"));
+        var connecting = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.NameIdentifier, "alice", ClaimValueTypes.String, "issuer-a")],
+            "Test"));
+
+        await AssertFirstGetStatusAsync(
+            HttpTransportType.LongPolling, negotiated, connecting, StatusCodes.Status403Forbidden);
+
+        var log = Assert.Single(TestSink.Writes, write => write.EventId.Name == "UserNameChangedRejected");
+        Assert.Equal(
+            $"Rejecting the request because the user identity changed from 'alice (claim type: sub)' to 'alice (claim type: {ClaimTypes.NameIdentifier})' for an existing connection.",
+            log.Message);
+    }
+
+    [Fact]
     public async Task NegotiatedConnectionRejectsSameFallbackClaimFromDifferentIssuerOnFirstGet()
     {
         var negotiated = new ClaimsPrincipal(new ClaimsIdentity(
