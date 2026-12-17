@@ -68,10 +68,12 @@ public class RazorComponentEndpointInvokerTest
         Assert.Empty(await ReadBody(context));
     }
 
-    [Fact]
-    public async Task Invoker_OverlappingCacheViewFills_CompleteBothResponses()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Invoker_OverlappingCacheViewFills_CompleteBothResponses(bool useHybridCache)
     {
-        await using var services = CreateRedirectingPageServices();
+        await using var services = CreateRedirectingPageServices(useHybridCache);
         using var requestAbort = new CancellationTokenSource();
         var firstPage = new CacheViewPageState("first");
         var secondPage = new CacheViewPageState("second");
@@ -196,14 +198,22 @@ public class RazorComponentEndpointInvokerTest
         }
     }
 
-    private static ServiceProvider CreateRedirectingPageServices()
-        => new ServiceCollection().AddRazorComponents()
+    private static ServiceProvider CreateRedirectingPageServices(bool useHybridCache = false)
+    {
+        var services = new ServiceCollection();
+        if (useHybridCache)
+        {
+            services.AddHybridCache();
+        }
+
+        return services.AddRazorComponents()
             .Services.AddAntiforgery()
             .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
             .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
             .AddSingleton<IHostEnvironment>(sp => sp.GetRequiredService<IWebHostEnvironment>())
             .AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider())
             .BuildServiceProvider();
+    }
 
     private static DefaultHttpContext CreateRedirectingPageContext(
         IServiceProvider services,
