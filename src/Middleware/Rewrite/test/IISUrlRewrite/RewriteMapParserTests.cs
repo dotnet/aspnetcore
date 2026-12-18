@@ -36,4 +36,36 @@ public class RewriteMapParserTests
         Assert.Equal(expectedMapName, actualMap.Name);
         Assert.Equal(expectedValue, actualMap[expectedKey]);
     }
+
+    [Theory]
+    [InlineData("blocked")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void Should_use_default_value_when_rewrite_map_key_is_missing(string defaultValue)
+    {
+        // arrange
+        const string expectedMapName = "apiMap";
+        const string expectedKey = "api.test.com";
+        const string expectedValue = "test.com/api";
+        var defaultValueAttribute = defaultValue is null ? string.Empty : $" defaultValue=\"{defaultValue}\"";
+        var xml = $@"<rewrite>
+                                <rewriteMaps>
+                                    <rewriteMap name=""{expectedMapName}""{defaultValueAttribute}>
+                                        <add key=""{expectedKey}"" value=""{expectedValue}"" />
+                                    </rewriteMap>
+                                </rewriteMaps>
+                            </rewrite>";
+
+        // act
+        var xmlDoc = XDocument.Load(new StringReader(xml), LoadOptions.SetLineInfo);
+        var xmlRoot = xmlDoc.Descendants(RewriteTags.Rewrite).FirstOrDefault();
+        var actualMaps = RewriteMapParser.Parse(xmlRoot);
+
+        // assert
+        Assert.NotNull(actualMaps);
+        var actualMap = actualMaps[expectedMapName];
+        Assert.NotNull(actualMap);
+        Assert.Equal(expectedValue, actualMap[expectedKey]);
+        Assert.Equal(defaultValue, actualMap["missing-key"]);
+    }
 }
