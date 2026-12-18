@@ -152,8 +152,14 @@ public class SecurityStampValidator<TUser> : ISecurityStampValidator where TUser
             if (user != null)
             {
                 await SecurityStampVerified(user, context);
+
+                // A null principal (for example, OnRefreshingPrincipal rejected it) means the refresh did not
+                // complete, so keep ".lv" and validate again on the next request.
                 if (context.Principal is not null)
                 {
+                    // The renewed cookie gets a fresh IssuedUtc (via ShouldRenew or an in-flight sliding renewal),
+                    // so drop ".lv" and let IssuedUtc be the validation baseline again. This lives here, not in
+                    // SecurityStampVerified, because overrides such as TwoFactorSecurityStampValidator skip base.
                     context.Properties.Items.Remove(SecurityStampValidator.LastValidatedKey);
                 }
             }
