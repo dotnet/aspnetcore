@@ -5,6 +5,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.AspNetCore.WebUtilities;
@@ -606,6 +607,45 @@ public abstract class JsonInputFormatterTestBase : LoggedTest
         Assert.Equal(content, new StreamReader(requestBody).ReadToEnd());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReadAsync_WithEnableBuffering_NoContentLength_DeserializesNonEmptyBody(bool treatEmptyInputAsDefaultValue)
+    {
+        // Arrange
+        var formatter = GetInputFormatter();
+
+        var content = "{\"name\": \"Test\"}";
+        var contentBytes = Encoding.UTF8.GetBytes(content);
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.ContentType = "application/json";
+        httpContext.Request.Headers.TransferEncoding = "chunked";
+        httpContext.Request.Body = new NonSeekableReadStream(contentBytes);
+        httpContext.Features.Set<IHttpRequestBodyDetectionFeature>(new TestRequestBodyDetectionFeature(canHaveBody: true));
+        httpContext.Request.EnableBuffering();
+
+        Assert.IsType<FileBufferingReadStream>(httpContext.Request.Body);
+        Assert.True(httpContext.Request.Body.CanSeek);
+        Assert.Equal(0, httpContext.Request.Body.Length);
+
+        var formatterContext = CreateInputFormatterContext(
+            typeof(ComplexModel),
+            httpContext,
+            treatEmptyInputAsDefaultValue: treatEmptyInputAsDefaultValue);
+
+        // Act
+        var result = await formatter.ReadAsync(formatterContext);
+
+        // Assert
+        Assert.False(result.HasError);
+        Assert.True(result.IsModelSet);
+        var userModel = Assert.IsType<ComplexModel>(result.Model);
+        Assert.Equal("Test", userModel.Name);
+        var requestBody = httpContext.Request.Body;
+        requestBody.Position = 0;
+        Assert.Equal(content, new StreamReader(requestBody).ReadToEnd());
+    }
+
     internal abstract string JsonFormatter_EscapedKeys_Bracket_Expected { get; }
 
     internal abstract string JsonFormatter_EscapedKeys_SingleQuote_Expected { get; }
@@ -718,6 +758,55 @@ public abstract class JsonInputFormatterTestBase : LoggedTest
         {
             Disposed = true;
             return base.DisposeAsync();
+        }
+    }
+
+    private sealed class TestRequestBodyDetectionFeature : IHttpRequestBodyDetectionFeature
+    {
+        public TestRequestBodyDetectionFeature(bool canHaveBody)
+        {
+            CanHaveBody = canHaveBody;
+        }
+
+        public bool CanHaveBody { get; }
+    }
+
+    private sealed class NonSeekableReadStream : Stream
+    {
+        private readonly MemoryStream _inner;
+
+        public NonSeekableReadStream(byte[] bytes)
+        {
+            _inner = new MemoryStream(bytes);
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => _inner.ReadAsync(buffer, offset, count, cancellationToken);
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            => _inner.ReadAsync(buffer, cancellationToken);
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _inner.Dispose();
+            }
+            base.Dispose(disposing);
         }
     }
 }
