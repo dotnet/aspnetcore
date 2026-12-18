@@ -95,6 +95,25 @@ def data_limits(evidence, unmatched, omitted):
     return notes
 
 
+def log_details(failures):
+    lines = []
+    for failure in failures[:MAX_ROWS]:
+        excerpt = failure.get("log_excerpt")
+        status = failure.get("log_excerpt_status")
+        if not (excerpt or status or failure["stack"]):
+            continue
+        lines += ["", f"##### {failure_name(failure)}", ""]
+        if failure["stack"]:
+            lines += ["    " + line for line in failure["stack"].splitlines()]
+            lines += [""]
+        if excerpt:
+            lines += ["Public log tail:", ""]
+            lines += ["    " + line for line in excerpt.splitlines()]
+        elif status:
+            lines += [status]
+    return lines
+
+
 def render(evidence):
     if evidence.get("schema_version") != 1:
         raise ValueError(f"Unsupported evidence schema_version: {evidence.get('schema_version')!r}")
@@ -136,6 +155,7 @@ def render(evidence):
     if notes := data_limits(evidence, unmatched, omitted):
         lines += ["", "#### Data limits", ""]
         lines += [f"- {note}" for note in notes]
+    lines += log_details(unmatched)
     lines += ["", FOOTER]
 
     body = "\n".join(lines)

@@ -56,6 +56,11 @@ class RenderTests(unittest.TestCase):
         self.assertIn(f"at most {MAX_ROWS} rows per table; 2 more", body)
         self.assertNotIn("`Test31`", body)
 
+    def test_includes_unmatched_stack_and_tail_in_the_sticky_comment(self):
+        body = render(evidence([failure("NewTest", stack="at NewTest", log_excerpt="first line\nlast line")]))
+        self.assertIn("    at NewTest", body)
+        self.assertIn("Public log tail:\n\n    first line\n    last line", body)
+
     def test_output_is_deterministic_and_rejects_unknown_schema(self):
         data = evidence([failure("A", errors=["one", "two"], error="one")])
         self.assertIn("`Missing D:\\h\\w`", render(evidence([failure("B", error="Missing D:\\h\\w")])))

@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 
+from log_excerpt import enrich
 from render_comment import render
 
 
@@ -227,6 +228,7 @@ def main(number, destination):
     if evidence is None:
         print(f"Skipping PR #{number}: {reason}")
         return
+    enrich(evidence["failures"])
     destination.mkdir(parents=True, exist_ok=True)
     (destination / "evidence.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
     (destination / "comment.md").write_text(render(evidence), encoding="utf-8")
