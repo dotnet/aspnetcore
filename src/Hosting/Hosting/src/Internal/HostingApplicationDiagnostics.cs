@@ -87,83 +87,157 @@ internal sealed class HostingApplicationDiagnostics
     {
         long startTimestamp = 0;
 
-        if (_metrics.IsEnabled())
+        try
         {
-            context.MetricsEnabled = true;
-            context.MetricsTagsFeature ??= new HttpMetricsTagsFeature();
-            httpContext.Features.Set<IHttpMetricsTagsFeature>(context.MetricsTagsFeature);
-
-            context.MetricsTagsFeature.Method = httpContext.Request.Method;
-            context.MetricsTagsFeature.Protocol = httpContext.Request.Protocol;
-            context.MetricsTagsFeature.Scheme = httpContext.Request.Scheme;
-
-            startTimestamp = Stopwatch.GetTimestamp();
-
-            // To keep the hot path short we defer logging in this function to non-inlines
-            RecordRequestStartMetrics(httpContext);
-        }
-
-        if (_eventSource.IsEnabled())
-        {
-            context.EventLogEnabled = true;
-
-            if (startTimestamp == 0)
+            if (_metrics.IsEnabled())
             {
+                context.MetricsTagsFeature ??= new HttpMetricsTagsFeature();
+                httpContext.Features.Set<IHttpMetricsTagsFeature>(context.MetricsTagsFeature);
+
+                context.MetricsTagsFeature.Method = httpContext.Request.Method;
+                context.MetricsTagsFeature.Protocol = httpContext.Request.Protocol;
+                context.MetricsTagsFeature.Scheme = httpContext.Request.Scheme;
+
                 startTimestamp = Stopwatch.GetTimestamp();
+
+                // To keep the hot path short we defer logging in this function to non-inlines
+                RecordRequestStartMetrics(context.MetricsTagsFeature.Scheme, context.MetricsTagsFeature.Method);
+                context.MetricsEnabled = true;
             }
 
-            // To keep the hot path short we defer logging in this function to non-inlines
-            RecordRequestStartEventLog(httpContext);
-        }
-
-        var diagnosticListenerEnabled = _diagnosticListener.IsEnabled();
-        var diagnosticListenerActivityCreationEnabled = (diagnosticListenerEnabled && _diagnosticListener.IsEnabled(ActivityName, httpContext));
-        var loggingEnabled = _logger.IsEnabled(LogLevel.Critical);
-
-        if (ActivityCreator.IsActivityCreated(_activitySource, loggingEnabled || diagnosticListenerActivityCreationEnabled))
-        {
-            context.Activity = StartActivity(httpContext, loggingEnabled || diagnosticListenerActivityCreationEnabled, out var hasDiagnosticListener);
-            context.HasDiagnosticListener = hasDiagnosticListener;
-
-            if (context.Activity != null)
-            {
-                httpContext.Features.Set<IHttpActivityFeature>(context.HttpActivityFeature);
-            }
-        }
-
-        if (diagnosticListenerEnabled)
-        {
-            if (_diagnosticListener.IsEnabled(DeprecatedDiagnosticsBeginRequestKey))
+            if (_eventSource.IsEnabled())
             {
                 if (startTimestamp == 0)
                 {
                     startTimestamp = Stopwatch.GetTimestamp();
                 }
 
-                RecordBeginRequestDiagnostics(httpContext, startTimestamp);
+                // To keep the hot path short we defer logging in this function to non-inlines
+                RecordRequestStartEventLog(httpContext);
+                context.EventLogEnabled = true;
             }
-        }
 
-        // To avoid allocation, return a null scope if the logger is not on at least to some degree.
-        if (loggingEnabled)
-        {
-            // Scope may be relevant for a different level of logging, so we always create it
-            // see: https://github.com/aspnet/Hosting/pull/944
-            // Scope can be null if logging is not on.
-            context.Scope = Log.RequestScope(_logger, httpContext);
+            var diagnosticListenerEnabled = _diagnosticListener.IsEnabled();
+            var diagnosticListenerActivityCreationEnabled = (diagnosticListenerEnabled && _diagnosticListener.IsEnabled(ActivityName, httpContext));
+            var loggingEnabled = _logger.IsEnabled(LogLevel.Critical);
 
-            if (_logger.IsEnabled(LogLevel.Information))
+            if (ActivityCreator.IsActivityCreated(_activitySource, loggingEnabled || diagnosticListenerActivityCreationEnabled))
             {
-                if (startTimestamp == 0)
-                {
-                    startTimestamp = Stopwatch.GetTimestamp();
-                }
+                context.Activity = StartActivity(httpContext, loggingEnabled || diagnosticListenerActivityCreationEnabled, out var hasDiagnosticListener);
+                context.HasDiagnosticListener = hasDiagnosticListener;
 
-                // Non-inline
-                LogRequestStarting(context);
+                if (context.Activity != null)
+                {
+                    httpContext.Features.Set<IHttpActivityFeature>(context.HttpActivityFeature);
+                }
+            }
+
+            if (diagnosticListenerEnabled)
+            {
+                if (_diagnosticListener.IsEnabled(DeprecatedDiagnosticsBeginRequestKey))
+                {
+                    if (startTimestamp == 0)
+                    {
+                        startTimestamp = Stopwatch.GetTimestamp();
+                    }
+
+                    RecordBeginRequestDiagnostics(httpContext, startTimestamp);
+                }
+            }
+
+            // To avoid allocation, return a null scope if the logger is not on at least to some degree.
+            if (loggingEnabled)
+            {
+                // Scope may be relevant for a different level of logging, so we always create it
+                // see: https://github.com/aspnet/Hosting/pull/944
+                // Scope can be null if logging is not on.
+                context.Scope = Log.RequestScope(_logger, httpContext);
+
+                if (_logger.IsEnabled(LogLevel.Information))
+                {
+                    if (startTimestamp == 0)
+                    {
+                        startTimestamp = Stopwatch.GetTimestamp();
+                    }
+
+                    // Non-inline
+                    LogRequestStarting(context);
+                }
+            }
+            context.StartTimestamp = startTimestamp;
+        }
+        catch (Exception ex)
+        {
+            CleanupBeginRequest(httpContext, context, ex);
+            throw;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void CleanupBeginRequest(HttpContext httpContext, HostingApplication.Context context, Exception exception)
+    {
+        List<Exception>? cleanupExceptions = null;
+
+        if (context.MetricsEnabled)
+        {
+            Debug.Assert(context.MetricsTagsFeature != null, "MetricsTagsFeature should be set if MetricsEnabled is true.");
+
+            try
+            {
+                _metrics.DecrementActiveRequests(context.MetricsTagsFeature.Scheme!, context.MetricsTagsFeature.Method!);
+            }
+            catch (Exception ex)
+            {
+                cleanupExceptions ??= [exception];
+                cleanupExceptions.Add(ex);
             }
         }
-        context.StartTimestamp = startTimestamp;
+
+        if (context.Activity is { } activity)
+        {
+            try
+            {
+                StopActivity(httpContext, activity, exception, context.HasDiagnosticListener);
+            }
+            catch (Exception ex)
+            {
+                cleanupExceptions ??= [exception];
+                cleanupExceptions.Add(ex);
+            }
+        }
+
+        if (context.EventLogEnabled)
+        {
+            try
+            {
+                _eventSource.RequestStop();
+            }
+            catch (Exception ex)
+            {
+                cleanupExceptions ??= [exception];
+                cleanupExceptions.Add(ex);
+            }
+        }
+
+        if (context.Scope is { } scope)
+        {
+            try
+            {
+                scope.Dispose();
+            }
+            catch (Exception ex)
+            {
+                cleanupExceptions ??= [exception];
+                cleanupExceptions.Add(ex);
+            }
+        }
+
+        context.Reset();
+
+        if (cleanupExceptions is not null)
+        {
+            throw new AggregateException(cleanupExceptions);
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -173,102 +247,117 @@ internal sealed class HostingApplicationDiagnostics
         var startTimestamp = context.StartTimestamp;
         long currentTimestamp = 0;
 
-        // startTimestamp has a value if:
-        // - Information logging was enabled at for this request (and calculated time will be wildly wrong)
-        //   Is used as proxy to reduce calls to virtual: _logger.IsEnabled(LogLevel.Information)
-        // - EventLog or metrics was enabled
-        if (startTimestamp != 0)
+        try
         {
-            currentTimestamp = Stopwatch.GetTimestamp();
-            var reachedPipelineEnd = TryGetItem(httpContext, RequestUnhandledKey, out _);
-
-            // Non-inline
-            LogRequestFinished(context, startTimestamp, currentTimestamp);
-
-            if (context.MetricsEnabled)
-            {
-                Debug.Assert(context.MetricsTagsFeature != null, "MetricsTagsFeature should be set if MetricsEnabled is true.");
-
-                var endpoint = GetOriginalEndpoint(httpContext);
-                var disableHttpRequestDurationMetric = endpoint?.Metadata.GetMetadata<IDisableHttpMetricsMetadata>() != null || context.MetricsTagsFeature.MetricsDisabled;
-                var route = endpoint?.Metadata.GetMetadata<IRouteDiagnosticsMetadata>()?.Route;
-
-                _metrics.RequestEnd(
-                    context.MetricsTagsFeature.Protocol!,
-                    context.MetricsTagsFeature.Scheme!,
-                    context.MetricsTagsFeature.Method!,
-                    route,
-                    httpContext.Response.StatusCode,
-                    reachedPipelineEnd,
-                    exception,
-                    context.MetricsTagsFeature.TagsList,
-                    startTimestamp,
-                    currentTimestamp,
-                    disableHttpRequestDurationMetric);
-            }
-
-            if (reachedPipelineEnd)
-            {
-                LogRequestUnhandled(context);
-            }
-        }
-
-        if (_diagnosticListener.IsEnabled())
-        {
-            if (currentTimestamp == 0)
+            // startTimestamp has a value if:
+            // - Information logging was enabled at for this request (and calculated time will be wildly wrong)
+            //   Is used as proxy to reduce calls to virtual: _logger.IsEnabled(LogLevel.Information)
+            // - EventLog or metrics was enabled
+            if (startTimestamp != 0)
             {
                 currentTimestamp = Stopwatch.GetTimestamp();
-            }
+                var reachedPipelineEnd = TryGetItem(httpContext, RequestUnhandledKey, out _);
 
-            if (exception == null)
-            {
-                // No exception was thrown, request was successful
-                if (_diagnosticListener.IsEnabled(DeprecatedDiagnosticsEndRequestKey))
+                try
                 {
-                    // Diagnostics is enabled for EndRequest, but it may not be for BeginRequest
-                    // so call GetTimestamp if currentTimestamp is zero (from above)
-                    RecordEndRequestDiagnostics(httpContext, currentTimestamp);
+                    // Non-inline
+                    LogRequestFinished(context, startTimestamp, currentTimestamp);
+                }
+                finally
+                {
+                    if (context.MetricsEnabled)
+                    {
+                        Debug.Assert(context.MetricsTagsFeature != null, "MetricsTagsFeature should be set if MetricsEnabled is true.");
+
+                        var endpoint = GetOriginalEndpoint(httpContext);
+                        var disableHttpRequestDurationMetric = endpoint?.Metadata.GetMetadata<IDisableHttpMetricsMetadata>() != null || context.MetricsTagsFeature.MetricsDisabled;
+                        var route = endpoint?.Metadata.GetMetadata<IRouteDiagnosticsMetadata>()?.Route;
+
+                        _metrics.RequestEnd(
+                            context.MetricsTagsFeature.Protocol!,
+                            context.MetricsTagsFeature.Scheme!,
+                            context.MetricsTagsFeature.Method!,
+                            route,
+                            httpContext.Response.StatusCode,
+                            reachedPipelineEnd,
+                            exception,
+                            context.MetricsTagsFeature.TagsList,
+                            startTimestamp,
+                            currentTimestamp,
+                            disableHttpRequestDurationMetric);
+                    }
+                }
+
+                if (reachedPipelineEnd)
+                {
+                    LogRequestUnhandled(context);
                 }
             }
-            else
+
+            if (_diagnosticListener.IsEnabled())
             {
-                // Exception was thrown from request
-                if (_diagnosticListener.IsEnabled(DiagnosticsUnhandledExceptionKey))
+                if (currentTimestamp == 0)
                 {
-                    // Diagnostics is enabled for UnhandledException, but it may not be for BeginRequest
-                    // so call GetTimestamp if currentTimestamp is zero (from above)
-                    RecordUnhandledExceptionDiagnostics(httpContext, currentTimestamp, exception);
+                    currentTimestamp = Stopwatch.GetTimestamp();
+                }
+
+                if (exception == null)
+                {
+                    // No exception was thrown, request was successful
+                    if (_diagnosticListener.IsEnabled(DeprecatedDiagnosticsEndRequestKey))
+                    {
+                        // Diagnostics is enabled for EndRequest, but it may not be for BeginRequest
+                        // so call GetTimestamp if currentTimestamp is zero (from above)
+                        RecordEndRequestDiagnostics(httpContext, currentTimestamp);
+                    }
+                }
+                else
+                {
+                    // Exception was thrown from request
+                    if (_diagnosticListener.IsEnabled(DiagnosticsUnhandledExceptionKey))
+                    {
+                        // Diagnostics is enabled for UnhandledException, but it may not be for BeginRequest
+                        // so call GetTimestamp if currentTimestamp is zero (from above)
+                        RecordUnhandledExceptionDiagnostics(httpContext, currentTimestamp, exception);
+                    }
                 }
             }
         }
-
-        var activity = context.Activity;
-        // Always stop activity if it was started.
-        // The HTTP activity must be stopped after the HTTP request duration metric is recorded.
-        // This order means the activity is ongoing while the metric is recorded and libraries like OTEL
-        // can capture the activity as a metric exemplar.
-        if (activity is not null)
+        finally
         {
-            StopActivity(httpContext, activity, exception, context.HasDiagnosticListener);
-        }
-
-        if (context.EventLogEnabled)
-        {
-            if (exception != null)
+            var activity = context.Activity;
+            // Always stop activity if it was started.
+            // The HTTP activity must be stopped after the HTTP request duration metric is recorded.
+            // This order means the activity is ongoing while the metric is recorded and libraries like OTEL
+            // can capture the activity as a metric exemplar.
+            try
             {
-                // Non-inline
-                _eventSource.UnhandledException();
-            }
+                if (activity is not null)
+                {
+                    StopActivity(httpContext, activity, exception, context.HasDiagnosticListener);
+                }
 
-            // Count 500 as failed requests
-            if (httpContext.Response.StatusCode >= 500)
+                if (context.EventLogEnabled)
+                {
+                    if (exception != null)
+                    {
+                        // Non-inline
+                        _eventSource.UnhandledException();
+                    }
+
+                    // Count 500 as failed requests
+                    if (httpContext.Response.StatusCode >= 500)
+                    {
+                        _eventSource.RequestFailed();
+                    }
+                }
+            }
+            finally
             {
-                _eventSource.RequestFailed();
+                // Logging Scope is finished with
+                context.Scope?.Dispose();
             }
         }
-
-        // Logging Scope is finished with
-        context.Scope?.Dispose();
     }
 
     private static Endpoint? GetOriginalEndpoint(HttpContext httpContext)
@@ -440,9 +529,9 @@ internal sealed class HostingApplicationDiagnostics
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void RecordRequestStartMetrics(HttpContext httpContext)
+    private void RecordRequestStartMetrics(string scheme, string method)
     {
-        _metrics.RequestStart(httpContext.Request.Scheme, httpContext.Request.Method);
+        _metrics.RequestStart(scheme, method);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -488,14 +577,25 @@ internal sealed class HostingApplicationDiagnostics
 
         _diagnosticListener.OnActivityImport(activity, httpContext);
 
-        if (_diagnosticListener.IsEnabled(ActivityStartKey))
+        try
         {
-            hasDiagnosticListener = true;
-            StartActivity(activity, httpContext);
+            if (_diagnosticListener.IsEnabled(ActivityStartKey))
+            {
+                hasDiagnosticListener = true;
+                StartActivity(activity, httpContext);
+            }
+            else
+            {
+                activity.Start();
+            }
         }
-        else
+        catch
         {
-            activity.Start();
+            if (!activity.IsStopped)
+            {
+                activity.Stop();
+            }
+            throw;
         }
 
         return activity;
@@ -565,18 +665,23 @@ internal sealed class HostingApplicationDiagnostics
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void StopActivity(HttpContext httpContext, Activity activity, Exception? exception, bool hasDiagnosticListener)
     {
-        if (!SuppressActivityOpenTelemetryData && activity.IsAllDataRequested)
+        try
         {
-            SetActivityEndTags(httpContext, activity, exception);
+            if (!SuppressActivityOpenTelemetryData && activity.IsAllDataRequested)
+            {
+                SetActivityEndTags(httpContext, activity, exception);
+            }
         }
-
-        if (hasDiagnosticListener)
+        finally
         {
-            StopActivity(activity, httpContext);
-        }
-        else
-        {
-            activity.Stop();
+            if (hasDiagnosticListener)
+            {
+                StopActivity(activity, httpContext);
+            }
+            else
+            {
+                activity.Stop();
+            }
         }
     }
 
@@ -659,8 +764,14 @@ internal sealed class HostingApplicationDiagnostics
         {
             activity.SetEndTime(DateTime.UtcNow);
         }
-        WriteDiagnosticEvent(_diagnosticListener, ActivityStopKey, httpContext);
-        activity.Stop();    // Resets Activity.Current (we want this after the Write)
+        try
+        {
+            WriteDiagnosticEvent(_diagnosticListener, ActivityStopKey, httpContext);
+        }
+        finally
+        {
+            activity.Stop();    // Resets Activity.Current (we want this after the Write)
+        }
     }
 
     private static class Log
