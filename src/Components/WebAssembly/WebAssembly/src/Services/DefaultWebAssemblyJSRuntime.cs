@@ -29,7 +29,7 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
     [DynamicDependency(nameof(InvokeDotNet))]
     [DynamicDependency(nameof(EndInvokeJS))]
     [DynamicDependency(nameof(BeginInvokeDotNet))]
-    [DynamicDependency(nameof(ReceiveByteArrayFromJS))]
+    [DynamicDependency(nameof(ReceiveJSResultByteArrays))]
     [DynamicDependency(nameof(UpdateRootComponentsCore))]
     [DynamicDependency(JsonSerialized, typeof(KeyValuePair<,>))]
     private DefaultWebAssemblyJSRuntime()
@@ -46,27 +46,32 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
         string? assemblyName,
         string methodIdentifier,
         [JSMarshalAs<JSType.Number>] long dotNetObjectId,
-        string argsJson)
+        string argsJson,
+        byte[]? byteArrays,
+        int[]? byteArrayLengths)
     {
+        ReceiveByteArrays(byteArrays, byteArrayLengths);
         var callInfo = new DotNetInvocationInfo(assemblyName, methodIdentifier, dotNetObjectId, callId: null);
         return DotNetDispatcher.Invoke(Instance, callInfo, argsJson);
     }
 
     [JSExport]
     [SupportedOSPlatform("browser")]
-    public static void EndInvokeJS([StringSyntax(StringSyntaxAttribute.Json)] string argsJson)
+    public static void EndInvokeJS([StringSyntax(StringSyntaxAttribute.Json)] string argsJson, byte[]? byteArrays, int[]? byteArrayLengths)
     {
-        WebAssemblyCallQueue.Schedule(argsJson, static argsJson =>
+        WebAssemblyCallQueue.Schedule((argsJson, byteArrays, byteArrayLengths), static state =>
         {
+            ReceiveByteArrays(state.byteArrays, state.byteArrayLengths);
+
             // This is not expected to throw, as it takes care of converting any unhandled user code
             // exceptions into a failure on the Task that was returned when calling InvokeAsync.
-            DotNetDispatcher.EndInvokeJS(Instance, argsJson);
+            DotNetDispatcher.EndInvokeJS(Instance, state.argsJson);
         });
     }
 
     [JSExport]
     [SupportedOSPlatform("browser")]
-    public static void BeginInvokeDotNet(string? callId, string assemblyNameOrDotNetObjectId, string methodIdentifier, [StringSyntax(StringSyntaxAttribute.Json)] string argsJson)
+    public static void BeginInvokeDotNet(string? callId, string assemblyNameOrDotNetObjectId, string methodIdentifier, [StringSyntax(StringSyntaxAttribute.Json)] string argsJson, byte[]? byteArrays, int[]? byteArrayLengths)
     {
         // Figure out whether 'assemblyNameOrDotNetObjectId' is the assembly name or the instance ID
         // We only need one for any given call. This helps to work around the limitation that we can
@@ -85,13 +90,45 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
         }
 
         var callInfo = new DotNetInvocationInfo(assemblyName, methodIdentifier, dotNetObjectId, callId);
-        WebAssemblyCallQueue.Schedule((callInfo, argsJson), static state =>
+        WebAssemblyCallQueue.Schedule((callInfo, argsJson, byteArrays, byteArrayLengths), static state =>
         {
+            ReceiveByteArrays(state.byteArrays, state.byteArrayLengths);
+
             // This is not expected to throw, as it takes care of converting any unhandled user code
             // exceptions into a failure on the JS Promise object.
             DotNetDispatcher.BeginInvokeDotNet(Instance, state.callInfo, state.argsJson);
         });
     }
+
+    // The byte arrays referenced by a call's JSON, concatenated in the order of their ids. They must be received right
+    // before the call runs, because receiving the first one discards the byte arrays of any earlier call.
+    private static void ReceiveByteArrays(byte[]? byteArrays, int[]? byteArrayLengths)
+    {
+        if (byteArrays is null || byteArrayLengths is null)
+        {
+            return;
+        }
+
+        if (byteArrayLengths.Length == 1)
+        {
+            DotNetDispatcher.ReceiveByteArray(Instance, 0, byteArrays);
+            return;
+        }
+
+        var offset = 0;
+        for (var i = 0; i < byteArrayLengths.Length; i++)
+        {
+            var length = byteArrayLengths[i];
+            DotNetDispatcher.ReceiveByteArray(Instance, i, byteArrays.AsSpan(offset, length).ToArray());
+            offset += length;
+        }
+    }
+
+    // Receives the byte arrays referenced by the result of a synchronous call to JS, before .NET reads the result.
+    [JSExport]
+    [SupportedOSPlatform("browser")]
+    public static void ReceiveJSResultByteArrays(byte[] byteArrays, int[] byteArrayLengths)
+        => ReceiveByteArrays(byteArrays, byteArrayLengths);
 
     [SupportedOSPlatform("browser")]
     [JSExport]
@@ -150,13 +187,6 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
         return new(parameters, definitions, values.AsReadOnly());
     }
 
-    [JSExport]
-    [SupportedOSPlatform("browser")]
-    private static void ReceiveByteArrayFromJS(int id, byte[] data)
-    {
-        DotNetDispatcher.ReceiveByteArray(Instance, id, data);
-    }
-
     /// <inheritdoc />
     protected override Task<Stream> ReadJSDataAsStreamAsync(IJSStreamReference jsStreamReference, long totalLength, CancellationToken cancellationToken = default)
         => Task.FromResult<Stream>(PullFromJSDataStream.CreateJSDataStream(this, jsStreamReference, totalLength, cancellationToken));
@@ -164,8 +194,15 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
     /// <inheritdoc />
     protected override Task TransmitStreamAsync(long streamId, DotNetStreamReference dotNetStreamReference)
     {
-        return TransmitDataStreamToJS.TransmitStreamAsync(this, "Blazor._internal.receiveWebAssemblyDotNetDataStream", streamId, dotNetStreamReference);
+        return TransmitDataStreamToJS.TransmitStreamAsync(streamId, dotNetStreamReference, static (id, buffer, bytesRead, errorMessage) =>
+        {
+            ReceiveDotNetDataStream(id, buffer.AsSpan(0, bytesRead), errorMessage);
+            return ValueTask.CompletedTask;
+        });
     }
+
+    [JSImport("Blazor._internal.receiveWebAssemblyDotNetDataStream", "blazor-internal")]
+    private static partial void ReceiveDotNetDataStream([JSMarshalAs<JSType.Number>] long streamId, [JSMarshalAs<JSType.MemoryView>] Span<byte> data, string? errorMessage);
 
     string IInternalWebJSInProcessRuntime.InvokeJS(string identifier, string? argsJson, JSCallResultType resultType, long targetInstanceId)
         => InvokeJS(identifier, argsJson, resultType, targetInstanceId);

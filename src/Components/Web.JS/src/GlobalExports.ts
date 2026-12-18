@@ -17,7 +17,7 @@ import { getNextChunk } from './StreamingInterop';
 import { RootComponentsFunctions } from './Rendering/JSRootComponents';
 import { attachWebRendererInterop } from './Rendering/WebRendererInteropMethods';
 import { WebStartOptions } from './Platform/WebStartOptions';
-import { RuntimeAPI } from '@microsoft/dotnet-runtime';
+import { IMemoryView, RuntimeAPI } from '@microsoft/dotnet-runtime';
 import { JSEventRegistry } from './Services/JSEventRegistry';
 import { BinaryMedia } from './Rendering/BinaryMedia';
 import { ValidationService } from './Validation';
@@ -84,17 +84,17 @@ export interface IBlazor {
     loadSatelliteAssemblies?: any;
     sendJSDataStream?: (data: any, streamId: number, chunkSize: number) => void;
     getJSDataStreamChunk?: (data: any, position: number, chunkSize: number) => Promise<Uint8Array>;
-    receiveWebAssemblyDotNetDataStream?: (streamId: number, data: any, bytesRead: number, errorMessage: string) => void;
+    receiveWebAssemblyDotNetDataStream?: (streamId: number, data: IMemoryView, errorMessage: string | null) => void;
     receiveWebViewDotNetDataStream?: (streamId: number, data: any, bytesRead: number, errorMessage: string) => void;
     attachWebRendererInterop?: typeof attachWebRendererInterop;
     isBlazorWeb?: boolean;
 
     // JSExport APIs
     dotNetExports?: {
-      InvokeDotNet: (assemblyName: string | null, methodIdentifier: string, dotNetObjectId: number, argsJson: string) => string | null;
-      EndInvokeJS: (argsJson: string) => void;
-      BeginInvokeDotNet: (callId: string | null, assemblyNameOrDotNetObjectId: string, methodIdentifier: string, argsJson: string) => void;
-      ReceiveByteArrayFromJS: (id: number, data: Uint8Array) => void;
+      InvokeDotNet: (assemblyName: string | null, methodIdentifier: string, dotNetObjectId: number, argsJson: string, byteArrays: Uint8Array | null, byteArrayLengths: number[] | null) => string | null;
+      EndInvokeJS: (argsJson: string, byteArrays: Uint8Array | null, byteArrayLengths: number[] | null) => void;
+      BeginInvokeDotNet: (callId: string | null, assemblyNameOrDotNetObjectId: string, methodIdentifier: string, argsJson: string, byteArrays: Uint8Array | null, byteArrayLengths: number[] | null) => void;
+      ReceiveJSResultByteArrays: (byteArrays: Uint8Array, byteArrayLengths: number[]) => void;
       UpdateRootComponentsCore: (operationsJson: string, appState: string) => void;
     }
 

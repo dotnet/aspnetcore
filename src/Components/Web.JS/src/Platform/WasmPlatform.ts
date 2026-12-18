@@ -247,6 +247,7 @@ function getArrayDataPointer<T>(array: System_Array<T>): number {
 function attachInteropInvoker(): void {
   dispatcher = DotNet.attachDispatcher({
     beginInvokeDotNetFromJS: (callId: number, assemblyName: string | null, methodIdentifier: string, dotNetObjectId: any | null, argsJson: string): void => {
+      const byteArrays = takeByteArraysToDotNet();
       assertNotRenderingSharedMemoryBatch();
       if (!dotNetObjectId && !assemblyName) {
         throw new Error('Either assemblyName or dotNetObjectId must have a non null value.');
@@ -262,24 +263,67 @@ function attachInteropInvoker(): void {
         assemblyNameOrDotNetObjectId,
         methodIdentifier,
         argsJson,
+        byteArrays.data,
+        byteArrays.lengths,
       );
     },
     endInvokeJSFromDotNet: (asyncHandle, succeeded, serializedArgs): void => {
-      Blazor._internal.dotNetExports!.EndInvokeJS(serializedArgs);
+      const byteArrays = takeByteArraysToDotNet();
+      Blazor._internal.dotNetExports!.EndInvokeJS(serializedArgs, byteArrays.data, byteArrays.lengths);
     },
     sendByteArray: (id: number, data: Uint8Array): void => {
-      Blazor._internal.dotNetExports!.ReceiveByteArrayFromJS(id, data);
+      // Each serialization of a call's JSON numbers its byte arrays from 0.
+      if (id === 0) {
+        byteArraysToDotNet = [];
+      }
+      byteArraysToDotNet!.push(data);
     },
     invokeDotNetFromJS: (assemblyName, methodIdentifier, dotNetObjectId, argsJson) => {
+      const byteArrays = takeByteArraysToDotNet();
       assertNotRenderingSharedMemoryBatch();
       return Blazor._internal.dotNetExports!.InvokeDotNet(
         assemblyName ? assemblyName : null,
         methodIdentifier,
         dotNetObjectId ?? 0,
         argsJson,
+        byteArrays.data,
+        byteArrays.lengths,
       ) as string;
     },
   });
+}
+
+// The byte arrays referenced by the JSON of the call or result that is about to be passed to .NET, in the order
+// of their ids. They are passed to .NET together with that call or result.
+let byteArraysToDotNet: Uint8Array[] | null = null;
+
+export interface ByteArraysToDotNet {
+  // The byte arrays concatenated, or the only byte array.
+  data: Uint8Array | null;
+  lengths: number[] | null;
+}
+
+const noByteArraysToDotNet: ByteArraysToDotNet = { data: null, lengths: null };
+
+export function takeByteArraysToDotNet(): ByteArraysToDotNet {
+  const byteArrays = byteArraysToDotNet;
+  byteArraysToDotNet = null;
+  if (!byteArrays) {
+    return noByteArraysToDotNet;
+  }
+
+  if (byteArrays.length === 1) {
+    return { data: byteArrays[0], lengths: [byteArrays[0].length] };
+  }
+
+  const lengths = byteArrays.map(byteArray => byteArray.length);
+  const data = new Uint8Array(lengths.reduce((total, length) => total + length, 0));
+  let offset = 0;
+  for (const byteArray of byteArrays) {
+    data.set(byteArray, offset);
+    offset += byteArray.length;
+  }
+  return { data, lengths };
 }
 
 function assertNotRenderingSharedMemoryBatch(): void {
