@@ -965,7 +965,7 @@ public class VirtualizeTest
             {
                 builder.OpenComponent<Virtualize<int>>(0);
                 builder.AddComponentParameter(1, nameof(Virtualize<int>.ItemSize), 50f);
-                builder.AddComponentParameter(2, nameof(Virtualize<int>.ItemsProvider), (ItemsProvider<int>)provider);
+                builder.AddComponentParameter(2, nameof(Virtualize<int>.ItemsProvider), (ItemsProviderDelegate<int>)provider);
                 builder.AddComponentParameter(3, nameof(Virtualize<int>.OverscanCount), 0);
                 builder.AddComponentParameter(4, nameof(Virtualize<int>.ChildContent), SimpleItemTemplate);
                 builder.AddComponentReferenceCapture(5, component => virtualize = (Virtualize<int>)component);
