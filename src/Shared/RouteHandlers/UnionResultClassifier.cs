@@ -16,6 +16,9 @@ internal static class UnionResultClassifier
 {
     private static readonly ConditionalWeakTable<Type, Lazy<Type[]?>> CaseTypes = new();
 
+    internal static IResult? GetRuntimeResult(object? value)
+        => value is IUnion { Value: IResult result } && GetCaseTypes(value.GetType()) is not null ? result : null;
+
     internal static Type[]? GetCaseTypes(Type type)
     {
         var unionType = Nullable.GetUnderlyingType(type) ?? type;
@@ -28,7 +31,7 @@ internal static class UnionResultClassifier
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2070",
-        Justification = "Statically known generated union responses are classified at compile time. Union types discovered only at runtime require their public case constructors to be preserved.")]
+        Justification = "Union case discovery is only used by the reflection-based RequestDelegateFactory, which requires unreferenced code.")]
     private static Type[]? Classify(Type unionType)
     {
         if (!unionType.IsDefined(typeof(UnionAttribute), inherit: false))

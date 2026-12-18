@@ -207,10 +207,11 @@ internal static class StaticRouteHandlerModelEmitter
         {
             var unionType = response.GetUnionType()!;
             var typeName = unionType.ToDisplayString(EmitterConstants.DisplayFormatWithoutNullability);
+            // Only the declared union's complete case set is known; trimming can remove constructors from a subtype.
             var runtimeTypeCheck = unionType.IsValueType || unionType.IsSealed
                 ? ""
-                : $" && (unionResult.GetType() == typeof({typeName}) || global::Microsoft.AspNetCore.Internal.UnionResultClassifier.GetCaseTypes(unionResult.GetType()) is not null)";
-            return $"(result is {typeName} unionResult && ((global::System.Runtime.CompilerServices.IUnion)unionResult).Value is IResult activeResult{runtimeTypeCheck} ? activeResult.ExecuteAsync(httpContext) : {fallback})";
+                : $" && unionResult.GetType() == typeof({typeName})";
+            return $"(result is {typeName} unionResult{runtimeTypeCheck} && ((global::System.Runtime.CompilerServices.IUnion)unionResult).Value is IResult activeResult ? activeResult.ExecuteAsync(httpContext) : {fallback})";
         }
 
         return fallback;

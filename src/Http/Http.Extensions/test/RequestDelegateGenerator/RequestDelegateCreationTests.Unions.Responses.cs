@@ -46,14 +46,22 @@ public abstract partial class RequestDelegateCreationTests : RequestDelegateCrea
 
     [Theory]
     [InlineData("object")]
+    [InlineData("task-object")]
+    [InlineData("valuetask-object")]
+    [InlineData("async-task-object")]
+    [InlineData("async-valuetask-object")]
     [InlineData("filter")]
     [InlineData("request-delegate-filter")]
-    public async Task MapAction_ReturnsRuntimeUnionOfIResultCases_ExecutesDespiteCustomConverter(string returnStyle)
+    public async Task MapAction_ReturnsRuntimeUnionOfIResultCases_UsesJsonWhenCaseSetIsNotKnown(string returnStyle)
     {
         const string value = "new TestUnionStatusResult(TypedResults.NoContent())";
         var source = returnStyle switch
         {
             "object" => $"app.MapGet(\"/result\", object () => {value});",
+            "task-object" => $"app.MapGet(\"/result\", Task<object> () => Task.FromResult<object>({value}));",
+            "valuetask-object" => $"app.MapGet(\"/result\", ValueTask<object> () => ValueTask.FromResult<object>({value}));",
+            "async-task-object" => $"app.MapGet(\"/result\", async Task<object> () => {{ await Task.Yield(); return {value}; }});",
+            "async-valuetask-object" => $"app.MapGet(\"/result\", async ValueTask<object> () => {{ await Task.Yield(); return {value}; }});",
             "filter" => $"app.MapGet(\"/result\", () => \"handler\").AddEndpointFilter((context, next) => ValueTask.FromResult<object?>({value}));",
             "request-delegate-filter" => $"app.MapGet(\"/result\", (RequestDelegate)(_ => throw new InvalidOperationException())).AddEndpointFilter((context, next) => ValueTask.FromResult<object?>({value}));",
             _ => throw new InvalidOperationException(returnStyle)
@@ -66,8 +74,17 @@ public abstract partial class RequestDelegateCreationTests : RequestDelegateCrea
 
         await endpoint.RequestDelegate(context);
 
-        Assert.Equal(204, context.Response.StatusCode);
-        Assert.Empty(await GetResponseBodyAsync(context));
+        if (IsGeneratorEnabled || returnStyle == "request-delegate-filter")
+        {
+            Assert.Equal(200, context.Response.StatusCode);
+            Assert.Equal("application/json; charset=utf-8", context.Response.ContentType);
+            await VerifyResponseBodyAsync(context, "\"serialized union\"");
+        }
+        else
+        {
+            Assert.Equal(204, context.Response.StatusCode);
+            Assert.Empty(await GetResponseBodyAsync(context));
+        }
     }
 
     [Theory]
@@ -99,10 +116,10 @@ public abstract partial class RequestDelegateCreationTests : RequestDelegateCrea
     }
 
     [Fact]
-    public async Task MapAction_ReturnsBoxedUnionOfIResultCases_UsesResultContentType()
+    public async Task MapAction_ReturnsUnionOfIResultCases_UsesResultContentType()
     {
         var source = """
-            app.MapGet("/result", object () => new TestUnionTextResult(TypedResults.Text("hello")));
+            app.MapGet("/result", () => new TestUnionTextResult(TypedResults.Text("hello")));
             """;
         var (_, compilation) = await RunGeneratorAsync(source);
         var endpoint = GetEndpointFromCompilation(compilation);
@@ -597,8 +614,6 @@ public abstract partial class RequestDelegateCreationTests : RequestDelegateCrea
     [InlineData("async-valuetask", false)]
     [InlineData("nullable", true)]
     [InlineData("nullable", false)]
-    [InlineData("object", true)]
-    [InlineData("object", false)]
     [InlineData("filter", true)]
     [InlineData("filter", false)]
     [InlineData("async-filter", true)]
@@ -613,7 +628,6 @@ public abstract partial class RequestDelegateCreationTests : RequestDelegateCrea
             "async-task" or "async-filter" => "async Task<UnionTodoResult> (bool ok) => { await Task.Yield(); return CreateResult(ok); }",
             "async-valuetask" => "async ValueTask<UnionTodoResult> (bool ok) => { await Task.Yield(); return CreateResult(ok); }",
             "nullable" => "(bool ok) => (UnionTodoResult?)CreateResult(ok)",
-            "object" => "(bool ok) => (object)CreateResult(ok)",
             _ => throw new InvalidOperationException(returnStyle)
         };
         var filter = returnStyle is "filter" or "async-filter" ? """

@@ -2526,6 +2526,11 @@ public static partial class RequestDelegateFactory
 
     private static Task ExecuteAwaitedReturn(object obj, HttpContext httpContext, JsonTypeInfo<object> jsonTypeInfo)
     {
+        if (obj is not IResult && UnionResultClassifier.GetRuntimeResult(obj) is { } result)
+        {
+            return result.ExecuteAsync(httpContext);
+        }
+
         return ExecuteHandlerHelper.ExecuteReturnAsync(obj, httpContext, jsonTypeInfo);
     }
 
@@ -2748,8 +2753,7 @@ public static partial class RequestDelegateFactory
     // leverage the STJ polymorphism support.
     private static Task WriteJsonResponseFast<T>(HttpResponse response, T value, JsonTypeInfo<T> jsonTypeInfo)
     {
-        if (value is IUnion { Value: IResult result } &&
-            UnionResultClassifier.GetCaseTypes(value.GetType()) is not null)
+        if (UnionResultClassifier.GetRuntimeResult(value) is { } result)
         {
             return result.ExecuteAsync(response.HttpContext);
         }
@@ -2759,6 +2763,11 @@ public static partial class RequestDelegateFactory
 
     private static Task WriteJsonResponse<T>(HttpResponse response, T? value, JsonTypeInfo<T> jsonTypeInfo)
     {
+        if (UnionResultClassifier.GetRuntimeResult(value) is { } result)
+        {
+            return result.ExecuteAsync(response.HttpContext);
+        }
+
         return ExecuteHandlerHelper.WriteJsonResponseAsync(response, value, jsonTypeInfo);
     }
 
