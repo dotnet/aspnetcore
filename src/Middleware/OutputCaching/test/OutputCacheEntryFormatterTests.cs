@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Buffers;
+using System.IO.Pipelines;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Net.Http.Headers;
@@ -200,5 +201,62 @@ public abstract class OutputCacheEntryFormatterTests
             value.CopyTo(lease);
             return new ReadOnlyMemory<byte>(lease, 0, len);
         }
+    }
+}
+
+public class OutputCacheEntryFormatterFailedWriteTests
+{
+    public static TheoryData<Exception> WriteFailures => new()
+    {
+        new TimeoutException(),
+        new OperationCanceledException(),
+    };
+
+    [Theory]
+    [MemberData(nameof(WriteFailures))]
+    public async Task StoreAsync_FailedBufferStoreWrite_DoesNotReuseBuffer(Exception failure)
+    {
+        var store = new FailingBufferStore { Failure = failure };
+        var time = DateTimeOffset.FromUnixTimeMilliseconds(1684322693875);
+
+        using var first = new OutputCacheEntry(time, StatusCodes.Status200OK)
+            .CreateBodyFrom(new[] { "first response"u8.ToArray() });
+        await OutputCacheEntryFormatter.StoreAsync("first", first, null, TimeSpan.Zero, store, NullLogger.Instance, default);
+
+        // the store may still read the payload after the failed write, e.g. when a Redis write is retried
+        var failedWrite = store.LastValue;
+        var expected = failedWrite.ToArray();
+
+        store.Failure = null;
+        using var second = new OutputCacheEntry(time, StatusCodes.Status404NotFound)
+            .CreateBodyFrom(new[] { "second response!"u8.ToArray() });
+        await OutputCacheEntryFormatter.StoreAsync("second", second, null, TimeSpan.Zero, store, NullLogger.Instance, default);
+
+        Assert.Equal(expected, failedWrite.ToArray());
+    }
+
+    private sealed class FailingBufferStore : IOutputCacheBufferStore
+    {
+        public Exception Failure { get; set; }
+        public ReadOnlySequence<byte> LastValue { get; private set; }
+
+        public ValueTask SetAsync(string key, ReadOnlySequence<byte> value, ReadOnlyMemory<string> tags, TimeSpan validFor, CancellationToken cancellationToken)
+        {
+            // keep a reference to the caller's memory, without copying it
+            LastValue = value;
+            return Failure is null ? ValueTask.CompletedTask : ValueTask.FromException(Failure);
+        }
+
+        public ValueTask<bool> TryGetAsync(string key, PipeWriter destination, CancellationToken cancellationToken)
+            => throw new NotImplementedException();
+
+        public ValueTask EvictByTagAsync(string tag, CancellationToken cancellationToken)
+            => throw new NotImplementedException();
+
+        public ValueTask<byte[]> GetAsync(string key, CancellationToken cancellationToken)
+            => throw new NotImplementedException();
+
+        public ValueTask SetAsync(string key, byte[] value, string[] tags, TimeSpan validFor, CancellationToken cancellationToken)
+            => throw new NotImplementedException();
     }
 }
