@@ -18,7 +18,7 @@ import { RenderQueue } from './RenderQueue';
 import { Blazor } from '../../GlobalExports';
 import { showErrorNotification } from '../../BootErrors';
 import { attachWebRendererInterop, detachWebRendererInterop, isRendererAttached } from '../../Rendering/WebRendererInteropMethods';
-import { sendJSDataStream } from './CircuitStreamingInterop';
+import { cancelJSDataStreams, resumeJSDataStream, sendJSDataStream } from './CircuitStreamingInterop';
 
 export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
@@ -161,6 +161,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this._dispatcher.endInvokeDotNetFromJS(asyncCallId, success, resultJsonOrExceptionMessage);
     });
     connection.on('JS.ReceiveByteArray', this._dispatcher.receiveByteArray.bind(this._dispatcher));
+    connection.on('JS.ResumeJSDataStream', resumeJSDataStream);
 
     connection.on('JS.SavePersistedState', (circuitId: string, components: string, applicationState: string) => {
       if (!this._circuitId) {
@@ -210,6 +211,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this._interopMethodsForReconnection = detachWebRendererInterop(WebRendererId.Server);
 
       this.handleConnectionDown();
+      cancelJSDataStreams();
       this.abortPauseDeferrals('connection closed');
 
       const pausingWasInProgress = this._pausingState.isInprogress();
