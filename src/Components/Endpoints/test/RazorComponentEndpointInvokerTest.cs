@@ -349,6 +349,83 @@ public class RazorComponentEndpointInvokerTest
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Invoker_CacheViewRerenderBeforeResponse_ReplaysFinalContent(bool useHybridCache)
+    {
+        await using var services = CreateRedirectingPageServices(useHybridCache);
+        using var requestAbort = new CancellationTokenSource();
+        try
+        {
+            var firstHtml = await RenderAsync(isFirstRequest: true).DefaultTimeout();
+            Assert.Contains("first-final", firstHtml);
+            Assert.DoesNotContain("initializing", firstHtml);
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var poll = new PeriodicTimer(TimeSpan.FromMilliseconds(20));
+            string warmHtml;
+            do
+            {
+                warmHtml = await RenderAsync(isFirstRequest: false).DefaultTimeout();
+            }
+            while (!timeout.IsCancellationRequested &&
+                !warmHtml.Contains("first-final", StringComparison.Ordinal) &&
+                await poll.WaitForNextTickAsync());
+
+            Assert.Contains("first-final", warmHtml);
+            Assert.DoesNotContain("later-fresh", warmHtml);
+        }
+        finally
+        {
+            await requestAbort.CancelAsync();
+        }
+
+        async Task<string> RenderAsync(bool isFirstRequest)
+        {
+            await using var scope = services.CreateAsyncScope();
+            var invoker = scope.ServiceProvider.GetRequiredService<IRazorComponentEndpointInvoker>();
+            var context = CreateRedirectingPageContext(scope.ServiceProvider, typeof(RerenderingCacheViewPage));
+            context.Request.Method = HttpMethods.Get;
+            context.RequestAborted = requestAbort.Token;
+            context.Items[typeof(RerenderingCacheViewPage)] = isFirstRequest;
+            await invoker.Render(context);
+            return await ReadBody(context);
+        }
+    }
+
+    private sealed class RerenderingCacheViewPage : ComponentBase
+    {
+        private readonly TaskCompletionSource _initialContentRendered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private bool _isFirstRequest;
+        private bool _initialized;
+
+        [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+        protected override async Task OnInitializedAsync()
+        {
+            _isFirstRequest = HttpContext.Items[typeof(RerenderingCacheViewPage)] is true;
+            if (_isFirstRequest)
+            {
+                await _initialContentRendered.Task.WaitAsync(HttpContext.RequestAborted);
+            }
+            _initialized = true;
+        }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            var content = _isFirstRequest ? (_initialized ? "first-final" : "initializing") : "later-fresh";
+            builder.OpenComponent<CacheView>(0);
+            builder.AddComponentParameter(1, nameof(CacheView.CacheKey), "rerender");
+            builder.AddComponentParameter(2, nameof(CacheView.ChildContent), (RenderFragment)(child =>
+            {
+                child.AddContent(0, content);
+                _initialContentRendered.TrySetResult();
+            }));
+            builder.CloseComponent();
+        }
+    }
+
     private sealed class CacheViewPageState(string requestId)
     {
         public string RequestId { get; } = requestId;
