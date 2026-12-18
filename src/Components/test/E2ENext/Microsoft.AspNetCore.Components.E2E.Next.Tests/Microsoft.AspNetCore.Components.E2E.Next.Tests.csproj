@@ -38,13 +38,12 @@
   </ItemGroup>
 
   <!--
-    On Helix, the tests run in one work item per configuration of the test matrix, which the build generates
-    (eng/E2EMatrix.targets and the README's "Test matrix" section). Pull requests run them on Linux: the
-    aspnetcore-components-e2e pipeline builds the tests and sends them to the Linux queue that it names
-    (HelixTargetQueues), which the settings below don't restrict. The Helix runs of the pull request pipelines
-    (IsHelixPRCheck=true: aspnetcore-ci, for pull requests and branches alike, and aspnetcore-quarantined-pr) skip the
-    project, and the scheduled helix-matrix pipeline runs it on Windows, the second OS, on one queue. RunHelix.ps1 sends
-    the tests to the queues that it names.
+    On Helix, the tests run in work items of a few minutes each: a configuration of the test matrix, or a part of a long
+    one, which the build generates (eng/E2EMatrix.targets and the README's "Test matrix" section). Pull requests run
+    them on Windows: the aspnetcore-components-e2e pipeline builds the tests and sends them to the Windows queue that it
+    names (HelixTargetQueues). The Helix runs of the pull request pipelines (IsHelixPRCheck=true: aspnetcore-ci, for
+    pull requests and branches alike, and aspnetcore-quarantined-pr) skip the project, and the scheduled helix-matrix
+    pipeline runs it on one Windows queue. RunHelix.ps1 sends the tests to the queues that it names.
   -->
   <PropertyGroup>
     <IsWindowsOnlyTest>true</IsWindowsOnlyTest>

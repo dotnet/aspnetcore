@@ -30,13 +30,18 @@ namespace BlazorE2E.Matrix.Tasks;
 /// The task reports a test that runs in no configuration of the matrix, a test that its conditions allow on WebAssembly
 /// but that runs WebAssembly in no configuration, and a dimension that a class declares but that adds no configuration in
 /// which its tests' conditions let them run. It drops the configurations that no test opts into, and estimates each
-/// configuration's run time from the test conditions that it knows, to balance the shards. The estimates don't affect
-/// which tests run: the conditions decide that when the tests run.
+/// configuration's run time from the test conditions that it knows, to balance the shards and to split a long
+/// configuration into parts for Helix (<see cref="PartMinutes"/>). The estimates don't affect which tests run: the
+/// conditions decide that when the tests run.
 /// </para>
 /// </remarks>
 public sealed class GenerateE2EMatrix : Microsoft.Build.Utilities.Task
 {
     private const string TestsNamespace = "Microsoft.AspNetCore.Components.E2E.Next.Tests.Infrastructure.";
+
+    // A Helix work item runs its command line in cmd, which takes at most 8191 characters, and the command line has the
+    // test filter and the runner's other arguments.
+    private const int MaxFilterLength = 7000;
 
     /// <summary>The compiled test assembly.</summary>
     [Required]
@@ -51,8 +56,21 @@ public sealed class GenerateE2EMatrix : Microsoft.Build.Utilities.Task
     /// <summary>The number of CI shards to distribute the configurations across.</summary>
     public int ShardCount { get; set; } = 1;
 
+    /// <summary>
+    /// The estimated minutes of tests in one part, or 0 for one part per configuration. A configuration whose estimate
+    /// exceeds it runs in several parts, each with a share of its test classes.
+    /// </summary>
+    public double PartMinutes { get; set; }
+
     [Output]
     public ITaskItem[] Configurations { get; set; }
+
+    /// <summary>
+    /// The parts of the configurations (see <see cref="PartMinutes"/>): the configuration's metadata, with the filter of
+    /// the part's tests.
+    /// </summary>
+    [Output]
+    public ITaskItem[] Parts { get; set; }
 
     public override bool Execute()
     {
@@ -108,7 +126,106 @@ public sealed class GenerateE2EMatrix : Microsoft.Build.Utilities.Task
         }
 
         Configurations = included.Select(configuration => configuration.ToTaskItem()).ToArray();
+
+        var parts = SplitIntoParts(included, tests);
+        if (parts.Count > included.Count)
+        {
+            LogParts(parts);
+        }
+
+        Parts = parts.Select(part => part.ToTaskItem()).ToArray();
         return !Log.HasLoggedErrors;
+    }
+
+    // Splits each configuration whose estimate exceeds PartMinutes into parts of about PartMinutes each: its test classes,
+    // longest first, each to the part with the least work so far. Every class that the configuration selects is in a
+    // part, also a class whose tests the conditions skip, so that the parts run exactly the configuration's tests.
+    private List<MatrixPart> SplitIntoParts(List<MatrixConfiguration> configurations, List<TestCase> tests)
+    {
+        var terms = GetClassFilterTerms(tests);
+        var parts = new List<MatrixPart>();
+        foreach (var configuration in configurations)
+        {
+            var classes = tests
+                .Where(configuration.Selects)
+                .GroupBy(test => test.ClassName, StringComparer.Ordinal)
+                .Select(testClass => (Name: testClass.Key, Tests: testClass.Where(test => Conditions.AreMet(test, configuration)).Sum(test => test.Cases)))
+                .OrderByDescending(testClass => testClass.Tests)
+                .ThenBy(testClass => testClass.Name, StringComparer.Ordinal)
+                .ToList();
+
+            var count = PartMinutes > 0 ? (int)Math.Ceiling(configuration.EstimatedMinutes / PartMinutes) : 1;
+            count = Math.Max(1, Math.Min(count, classes.Count(testClass => testClass.Tests > 0)));
+            if (count == 1)
+            {
+                parts.Add(new MatrixPart(configuration, configuration.Name, configuration.Filter, configuration.EstimatedTests));
+                continue;
+            }
+
+            var shares = Enumerable.Range(0, count).Select(_ => new List<string>()).ToArray();
+            var shareTests = new int[count];
+            foreach (var testClass in classes)
+            {
+                // A class whose tests the conditions skip takes little time, so it goes to the part with the fewest classes.
+                var share = testClass.Tests > 0
+                    ? Array.IndexOf(shareTests, shareTests.Min())
+                    : Array.IndexOf(shares, shares.OrderBy(classNames => classNames.Count).First());
+                shares[share].Add(testClass.Name);
+                shareTests[share] += testClass.Tests;
+            }
+
+            for (var i = 0; i < count; i++)
+            {
+                var classFilter = string.Join("|", shares[i].OrderBy(className => className, StringComparer.Ordinal).Select(className => terms[className]));
+                var filter = configuration.Filter.Length == 0 ? classFilter : $"({configuration.Filter})&({classFilter})";
+                parts.Add(new MatrixPart(configuration, FormattableString.Invariant($"{configuration.Name}-{i + 1}of{count}"), filter, shareTests[i]));
+            }
+        }
+
+        foreach (var part in parts.Where(part => part.Filter.Length > MaxFilterLength))
+        {
+            Log.LogError(
+                subcategory: null,
+                errorCode: "E2EMATRIX004",
+                helpKeyword: null,
+                file: null,
+                lineNumber: 0,
+                columnNumber: 0,
+                endLineNumber: 0,
+                endColumnNumber: 0,
+                message: $"The test filter of '{part.Name}' has {part.Filter.Length} characters, more than the {MaxFilterLength} that fit in the " +
+                    "command line of a Helix work item. Lower PartMinutes (E2EHelixPartMinutes) to split the configuration into more parts.");
+        }
+
+        return parts;
+    }
+
+    // The filter term that selects a test class: its name between dots in its tests' fully qualified names
+    // (Namespace.Class.Method), or its full name where the name alone would also select another class.
+    private static Dictionary<string, string> GetClassFilterTerms(List<TestCase> tests)
+    {
+        var classNames = tests.Select(test => test.ClassName).Distinct(StringComparer.Ordinal).ToList();
+        var terms = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var className in classNames)
+        {
+            var name = "." + className.Substring(className.LastIndexOf('.') + 1) + ".";
+            var isUnique = classNames.All(other => other == className || !("." + other + ".").Contains(name));
+            terms[className] = "FullyQualifiedName~" + (isUnique ? name : className + ".");
+        }
+
+        return terms;
+    }
+
+    private void LogParts(List<MatrixPart> parts)
+    {
+        var summary = new StringBuilder();
+        summary.AppendLine(FormattableString.Invariant($"E2E matrix parts (configurations over ~{PartMinutes:F1} min split by test class): {parts.Count}"));
+        foreach (var part in parts)
+        {
+            summary.AppendLine(FormattableString.Invariant($"  {part.Name,-44} ~{part.EstimatedTests,4} tests ~{part.EstimatedMinutes,5:F1} min  filter: {part.Filter.Length} characters"));
+        }
+
+        Log.LogMessage(MessageImportance.High, summary.ToString().TrimEnd());
     }
 
     private void ReportTestsThatRunNowhere(List<TestCase> tests, List<MatrixConfiguration> configurations, MatrixDimensions dimensions)
@@ -481,6 +598,29 @@ internal sealed class MatrixConfiguration
         {
             Environment.Add(new KeyValuePair<string, string>(name, value));
         }
+    }
+}
+
+// A part of a configuration: the configuration's tests in some of its test classes, which run in one Helix work item.
+internal sealed class MatrixPart(MatrixConfiguration configuration, string name, string filter, int estimatedTests)
+{
+    public string Name { get; } = name;
+
+    public string Filter { get; } = filter;
+
+    public int EstimatedTests { get; } = estimatedTests;
+
+    public double EstimatedMinutes => EstimatedTests * configuration.SecondsPerTest / 60;
+
+    public ITaskItem ToTaskItem()
+    {
+        var item = configuration.ToTaskItem();
+        item.ItemSpec = Name;
+        item.SetMetadata("Configuration", configuration.Name);
+        item.SetMetadata("Filter", Filter);
+        item.SetMetadata("EstimatedTests", EstimatedTests.ToString(CultureInfo.InvariantCulture));
+        item.SetMetadata("EstimatedMinutes", EstimatedMinutes.ToString("F1", CultureInfo.InvariantCulture));
+        return item;
     }
 }
 
