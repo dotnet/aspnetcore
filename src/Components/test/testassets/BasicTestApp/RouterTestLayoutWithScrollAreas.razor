@@ -1,0 +1,18 @@
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Routing
+@inherits LayoutComponentBase
+
+<nav>
+    <NavLink href="ScrollAreaPage1">Scroll area page 1</NavLink> |
+    <NavLink href="ScrollAreaPage1?color=green">Scroll area page 1 with query</NavLink> |
+    <NavLink href="ScrollAreaPage2">Scroll area page 2</NavLink> |
+    <NavLink href="ScrollAreaPage2#fragment">Scroll area page 2 with fragment</NavLink>
+</nav>
+
+<div id="marked-scroll-area" data-reset-scroll-on-navigate style="height: 200px; overflow-y: auto; scroll-behavior: smooth;">
+    @Body
+</div>
+
+<div id="unmarked-scroll-area" style="height: 200px; overflow-y: auto;">
+    <div style="height: 1500px;">This area is not marked to be reset on navigation</div>
+</div>
