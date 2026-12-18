@@ -247,6 +247,7 @@ function getArrayDataPointer<T>(array: System_Array<T>): number {
 function attachInteropInvoker(): void {
   dispatcher = DotNet.attachDispatcher({
     beginInvokeDotNetFromJS: (callId: number, assemblyName: string | null, methodIdentifier: string, dotNetObjectId: any | null, argsJson: string): void => {
+      const byteArrays = takeByteArraysToDotNet();
       assertNotRenderingSharedMemoryBatch();
       if (!dotNetObjectId && !assemblyName) {
         throw new Error('Either assemblyName or dotNetObjectId must have a non null value.');
@@ -262,13 +263,18 @@ function attachInteropInvoker(): void {
         assemblyNameOrDotNetObjectId,
         methodIdentifier,
         argsJson,
+        byteArrays,
       );
     },
     endInvokeJSFromDotNet: (asyncHandle, succeeded, serializedArgs): void => {
-      Blazor._internal.dotNetExports!.EndInvokeJS(serializedArgs);
+      Blazor._internal.dotNetExports!.EndInvokeJS(serializedArgs, takeByteArraysToDotNet());
     },
     sendByteArray: (id: number, data: Uint8Array): void => {
-      Blazor._internal.dotNetExports!.ReceiveByteArrayFromJS(id, data);
+      // Each serialization of a call's JSON numbers its byte arrays from 0.
+      if (id === 0) {
+        byteArraysToDotNet = [];
+      }
+      byteArraysToDotNet!.push(data);
     },
     invokeDotNetFromJS: (assemblyName, methodIdentifier, dotNetObjectId, argsJson) => {
       assertNotRenderingSharedMemoryBatch();
@@ -277,9 +283,20 @@ function attachInteropInvoker(): void {
         methodIdentifier,
         dotNetObjectId ?? 0,
         argsJson,
+        takeByteArraysToDotNet(),
       ) as string;
     },
   });
+}
+
+// The byte arrays referenced by the JSON of the call or result that is about to be passed to .NET, in the order
+// of their ids. They are passed to .NET together with that call or result.
+let byteArraysToDotNet: Uint8Array[] | null = null;
+
+export function takeByteArraysToDotNet(): Uint8Array[] | null {
+  const byteArrays = byteArraysToDotNet;
+  byteArraysToDotNet = null;
+  return byteArrays;
 }
 
 function assertNotRenderingSharedMemoryBatch(): void {

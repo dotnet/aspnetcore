@@ -238,6 +238,15 @@ public class InteropTest : ServerTestBase<ToggleExecutionModeServerFixture<Progr
         }
     }
 
+    [Fact]
+    public void CanPassByteArrayToDotNetWhileEventIsDispatched()
+    {
+        Browser.Exists(By.Id("btn-interop-bytearray-during-event")).Click();
+
+        var js = (IJavaScriptExecutor)Browser;
+        Browser.Equal("1,5,7,17", () => js.ExecuteScript("return window.byteArrayDuringEventResult;") as string);
+    }
+
     private void AssertCanInvokeAfterResultReviverThrows()
     {
         var js = (IJavaScriptExecutor)Browser;

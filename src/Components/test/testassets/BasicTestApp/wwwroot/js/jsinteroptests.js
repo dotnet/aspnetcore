@@ -317,6 +317,12 @@ function roundTripByteArrayWrapperObject(byteArrayWrapperObject) {
   return byteArrayWrapperObject;
 }
 
+function invokeDotNetWithByteArray() {
+  DotNet.invokeMethodAsync('BasicTestApp', 'RoundTripByteArrayAsync', new Uint8Array([1, 5, 7, 17])).then(
+    result => { window.byteArrayDuringEventResult = Array.from(result).join(','); },
+    error => { window.byteArrayDuringEventResult = String(error); });
+}
+
 function jsToDotNetStreamReturnValueAsync() {
   return new Promise((resolve, reject) => {
     setTimeout(function () {

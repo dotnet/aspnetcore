@@ -7,6 +7,7 @@
 @inject IJSRuntime JSRuntime
 
 <button id="btn-interop" @onclick="InvokeInteropAsync">Invoke interop!</button>
+<button id="btn-interop-bytearray-during-event" @onclick="InvokeDotNetWithByteArrayDuringEventAsync">Pass a byte array to .NET during an event</button>
 
 <div>
     <h1>Invocations</h1>
@@ -74,6 +75,10 @@
     public bool DoneWithInterop { get; set; }
 
     public ElementReference element;
+
+    // The JS function calls back into .NET with a byte array while this event is still being dispatched.
+    public async Task InvokeDotNetWithByteArrayDuringEventAsync()
+        => await JSRuntime.InvokeVoidAsync("invokeDotNetWithByteArray");
 
     public async Task InvokeInteropAsync()
     {

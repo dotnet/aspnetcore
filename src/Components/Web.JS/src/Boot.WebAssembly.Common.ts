@@ -5,7 +5,7 @@
 /* eslint-disable @typescript-eslint/no-non-null-assertion */
 import { Blazor } from './GlobalExports';
 import * as Environment from './Environment';
-import { wasmPlatform, dispatcher, getInitializer, invokeAfterSharedMemoryRender, withSharedMemoryRender } from './Platform/WasmPlatform';
+import { wasmPlatform, dispatcher, getInitializer, invokeAfterSharedMemoryRender, withSharedMemoryRender, takeByteArraysToDotNet } from './Platform/WasmPlatform';
 import { renderBatch, getRendererer, attachRootComponentToElement, attachRootComponentToLogicalElement } from './Rendering/Renderer';
 import { SharedMemoryRenderBatch } from './Rendering/RenderBatch/SharedMemoryRenderBatch';
 import { OutOfProcessRenderBatch } from './Rendering/RenderBatch/OutOfProcessRenderBatch';
@@ -16,7 +16,7 @@ import { WebAssemblyComponentDescriptor, WebAssemblyServerOptions, discoverWebAs
 import { receiveDotNetDataStream } from './StreamingInterop';
 import { WebAssemblyComponentAttacher } from './Platform/WebAssemblyComponentAttacher';
 import * as DotNet from './JSInterop/Microsoft.JSInterop';
-import { LoaderConfig } from '@microsoft/dotnet-runtime';
+import { IMemoryView, LoaderConfig } from '@microsoft/dotnet-runtime';
 import { RootComponentManager } from './Services/RootComponentManager';
 import { WebRendererId } from './Rendering/WebRendererId';
 
@@ -261,12 +261,14 @@ async function scheduleAfterStarted(operations: string, webAssemblyState: string
   Blazor._internal.updateRootComponents(operations, webAssemblyState);
 }
 
-function invokeJSJson(identifier: string, targetInstanceId: number, resultType: number, argsJson: string, asyncHandle: number, callType: number): string | null {
+function invokeJSJson(identifier: string, targetInstanceId: number, resultType: number, argsJson: string, asyncHandle: number, callType: number): string | (string | Uint8Array | null)[] | null {
   if (asyncHandle !== 0) {
     dispatcher.beginInvokeJSFromDotNet(asyncHandle, identifier, argsJson, resultType, targetInstanceId, callType);
     return null;
   } else {
-    return dispatcher.invokeJSFromDotNet(identifier, argsJson, resultType, targetInstanceId, callType);
+    const resultJson = dispatcher.invokeJSFromDotNet(identifier, argsJson, resultType, targetInstanceId, callType);
+    const resultByteArrays = takeByteArraysToDotNet();
+    return resultByteArrays ? [resultJson, ...resultByteArrays] : resultJson;
   }
 }
 
@@ -274,8 +276,9 @@ function endInvokeDotNetFromJS(callId: string, success: boolean, resultJsonOrErr
   dispatcher.endInvokeDotNetFromJS(callId, success, resultJsonOrErrorMessage);
 }
 
-function receiveWebAssemblyDotNetDataStream(streamId: number, data: Uint8Array, bytesRead: number, errorMessage: string): void {
-  receiveDotNetDataStream(dispatcher, streamId, data, bytesRead, errorMessage);
+function receiveWebAssemblyDotNetDataStream(streamId: number, data: IMemoryView, errorMessage: string | null): void {
+  const chunk = data.slice() as Uint8Array;
+  receiveDotNetDataStream(dispatcher, streamId, chunk, chunk.length, errorMessage!);
 }
 
 function receiveByteArray(id: number, data: Uint8Array): void {

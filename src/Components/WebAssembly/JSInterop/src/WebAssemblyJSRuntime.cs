@@ -25,7 +25,7 @@ public abstract class WebAssemblyJSRuntime : JSInProcessRuntime
     /// <inheritdoc />
     protected override string InvokeJS(string identifier, [StringSyntax(StringSyntaxAttribute.Json)] string? argsJson, JSCallResultType resultType, long targetInstanceId)
     {
-        return InternalCalls.InvokeJSJson(
+        var result = InternalCalls.InvokeJSJson(
             identifier,
             targetInstanceId,
             (int)resultType,
@@ -33,6 +33,7 @@ public abstract class WebAssemblyJSRuntime : JSInProcessRuntime
             0,
             (int)JSCallType.FunctionCall
         );
+        return ReceiveResultFromJS(result);
     }
 
     /// <inheritdoc />
@@ -40,7 +41,7 @@ public abstract class WebAssemblyJSRuntime : JSInProcessRuntime
     {
         try
         {
-            return InternalCalls.InvokeJSJson(
+            var result = InternalCalls.InvokeJSJson(
                 invocationInfo.Identifier,
                 invocationInfo.TargetInstanceId,
                 (int)invocationInfo.ResultType,
@@ -48,11 +49,27 @@ public abstract class WebAssemblyJSRuntime : JSInProcessRuntime
                 invocationInfo.AsyncHandle,
                 (int)invocationInfo.CallType
             );
+            return ReceiveResultFromJS(result);
         }
         catch (Exception ex)
         {
             throw new JSException(ex.Message, ex);
         }
+    }
+
+    private string ReceiveResultFromJS(object? result)
+    {
+        if (result is object?[] resultWithByteArrays)
+        {
+            for (var i = 1; i < resultWithByteArrays.Length; i++)
+            {
+                ReceiveByteArray(i - 1, (byte[])resultWithByteArrays[i]!);
+            }
+
+            return (string)resultWithByteArrays[0]!;
+        }
+
+        return (string)result!;
     }
 
     /// <inheritdoc />
