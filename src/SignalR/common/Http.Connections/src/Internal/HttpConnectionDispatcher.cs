@@ -1193,6 +1193,14 @@ internal sealed partial class HttpConnectionDispatcher
             return;
         }
 
+        if (originalIdentity is null && newIdentity is null
+            && originalUser?.Identities.Any(identity => identity.IsAuthenticated) is true
+            && newUser.Identities.Any(identity => identity.IsAuthenticated))
+        {
+            Log.FallbackUserIdentityChangedRejected(_logger);
+            return;
+        }
+
         Log.UserNameChangedRejected(_logger,
             originalIdentity?.Value ?? (originalUser?.Identities.Any(identity => identity.IsAuthenticated) is true ? "(authenticated)" : null),
             newIdentity?.Value ?? (newUser.Identities.Any(identity => identity.IsAuthenticated) ? "(authenticated)" : null));

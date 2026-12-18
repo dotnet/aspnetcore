@@ -72,5 +72,8 @@ internal sealed partial class HttpConnectionDispatcher
         {
             UserNameChangedRejectedInternal(logger, previousUserName ?? "(null)", currentUserName ?? "(null)");
         }
+
+        [LoggerMessage(21, LogLevel.Warning, "Rejecting the request because the authenticated fallback identities differ for an existing connection.", EventName = "FallbackUserIdentityChangedRejected")]
+        public static partial void FallbackUserIdentityChangedRejected(ILogger logger);
     }
 }
