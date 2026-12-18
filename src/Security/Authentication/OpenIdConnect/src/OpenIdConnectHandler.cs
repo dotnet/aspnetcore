@@ -52,21 +52,6 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
     /// <param name="logger">The <see cref="ILoggerFactory"/>.</param>
     /// <param name="htmlEncoder">The <see cref="System.Text.Encodings.Web.HtmlEncoder"/>.</param>
     /// <param name="encoder">The <see cref="UrlEncoder"/>.</param>
-    /// <param name="clock">The <see cref="ISystemClock"/>.</param>
-    [Obsolete("ISystemClock is obsolete, use TimeProvider on AuthenticationSchemeOptions instead.")]
-    public OpenIdConnectHandler(IOptionsMonitor<OpenIdConnectOptions> options, ILoggerFactory logger, HtmlEncoder htmlEncoder, UrlEncoder encoder, ISystemClock clock)
-        : base(options, logger, encoder, clock)
-    {
-        HtmlEncoder = htmlEncoder;
-    }
-
-    /// <summary>
-    /// Initializes a new instance of <see cref="OpenIdConnectHandler"/>.
-    /// </summary>
-    /// <param name="options">A monitor to observe changes to <see cref="OpenIdConnectOptions"/>.</param>
-    /// <param name="logger">The <see cref="ILoggerFactory"/>.</param>
-    /// <param name="htmlEncoder">The <see cref="System.Text.Encodings.Web.HtmlEncoder"/>.</param>
-    /// <param name="encoder">The <see cref="UrlEncoder"/>.</param>
     public OpenIdConnectHandler(IOptionsMonitor<OpenIdConnectOptions> options, ILoggerFactory logger, HtmlEncoder htmlEncoder, UrlEncoder encoder)
         : base(options, logger, encoder)
     {

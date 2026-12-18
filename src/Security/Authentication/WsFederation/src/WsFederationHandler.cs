@@ -25,19 +25,6 @@ public class WsFederationHandler : RemoteAuthenticationHandler<WsFederationOptio
     /// </summary>
     /// <param name="options"></param>
     /// <param name="encoder"></param>
-    /// <param name="clock"></param>
-    /// <param name="logger"></param>
-    [Obsolete("ISystemClock is obsolete, use TimeProvider on AuthenticationSchemeOptions instead.")]
-    public WsFederationHandler(IOptionsMonitor<WsFederationOptions> options, ILoggerFactory logger, UrlEncoder encoder, ISystemClock clock)
-        : base(options, logger, encoder, clock)
-    {
-    }
-
-    /// <summary>
-    /// Creates a new WsFederationAuthenticationHandler
-    /// </summary>
-    /// <param name="options"></param>
-    /// <param name="encoder"></param>
     /// <param name="logger"></param>
     public WsFederationHandler(IOptionsMonitor<WsFederationOptions> options, ILoggerFactory logger, UrlEncoder encoder)
         : base(options, logger, encoder)
