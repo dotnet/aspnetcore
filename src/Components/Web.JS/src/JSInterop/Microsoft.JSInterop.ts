@@ -283,6 +283,7 @@ export enum JSCallResultType {
 export interface DotNetCallDispatcher {
   // Allows a runtime to defer async calls before argument serialization, which can itself call into .NET.
   // May throw only before accepting the callback; accepted callbacks must be invoked exactly once.
+  /** @internal */
   scheduleAsyncInvocation?(callback: () => void): void;
 
   /**
@@ -324,6 +325,7 @@ export interface DotNetCallDispatcher {
   sendByteArray(id: number, data: Uint8Array): void;
 
   // Allows a runtime to order byte-array transfers with asynchronous .NET invocations and completions.
+  /** @internal */
   sendByteArrayAsync?(id: number, data: Uint8Array): void;
 }
 

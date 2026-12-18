@@ -844,6 +844,7 @@ public class DotNetDispatcherTest
         Assert.Equal(callId, jsRuntime.LastCompletionCallId);
         Assert.False(jsRuntime.LastCompletionResult.Success);
         Assert.IsType<InvalidTimeZoneException>(jsRuntime.LastCompletionResult.Exception);
+        Assert.Empty(jsRuntime.SentByteArrays);
     }
 
     [Fact]
@@ -1186,6 +1187,9 @@ public class DotNetDispatcherTest
 
         public class UnserializableResult
         {
+            [System.Text.Json.Serialization.JsonPropertyOrder(-1)]
+            public byte[] Bytes => [1, 5, 7];
+
             public string Value => throw new InvalidTimeZoneException();
         }
     }
@@ -1230,6 +1234,12 @@ public class DotNetDispatcherTest
 
         public string LastCompletionCallId { get; private set; }
         public DotNetInvocationResult LastCompletionResult { get; private set; }
+        public List<(int Id, byte[] Data)> SentByteArrays { get; } = new();
+
+        protected internal override void SendByteArray(int id, byte[] data)
+        {
+            SentByteArrays.Add((id, data));
+        }
 
         protected override void BeginInvokeJS(in JSInvocationInfo invocationInfo)
         {

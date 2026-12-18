@@ -136,7 +136,7 @@ public static class DotNetDispatcher
             DotNetInvocationResult dispatchResult;
             try
             {
-                var syncResultJson = JsonSerializer.Serialize(syncResult, jsRuntime.JsonSerializerOptions);
+                var syncResultJson = ByteArrayJsonConverter.SerializeResult(jsRuntime, syncResult);
                 dispatchResult = new DotNetInvocationResult(syncResultJson);
             }
             catch (Exception ex)
@@ -183,7 +183,7 @@ public static class DotNetDispatcher
         try
         {
             var result = isNonGenericTask ? null : TaskGenericsUtil.GetTaskResult(task);
-            completedResult = new DotNetInvocationResult(JsonSerializer.Serialize(result, jsRuntime.JsonSerializerOptions));
+            completedResult = new DotNetInvocationResult(ByteArrayJsonConverter.SerializeResult(jsRuntime, result));
         }
         catch (Exception ex)
         {
