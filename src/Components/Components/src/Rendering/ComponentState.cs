@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using Microsoft.AspNetCore.Components.RenderTree;
+using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.AspNetCore.Components.Sections;
 
 namespace Microsoft.AspNetCore.Components.Rendering;
@@ -101,7 +102,7 @@ public class ComponentState : IAsyncDisposable
     /// same assembly. It provides rendering functionality that may be used for custom rendering logic.</remarks>
     protected internal Renderer Renderer => _renderer;
 
-    internal void RenderIntoBatch(RenderBatchBuilder batchBuilder, RenderFragment renderFragment, out Exception? renderFragmentException)
+    internal bool RenderIntoBatch(RenderBatchBuilder batchBuilder, RenderFragment renderFragment, RouteQueryRender? routeQueryRender, out Exception? renderFragmentException)
     {
         renderFragmentException = null;
 
@@ -109,7 +110,7 @@ public class ComponentState : IAsyncDisposable
         // earlier entry in the render queue. In that case, rendering is a no-op.
         if (_componentWasDisposed)
         {
-            return;
+            return false;
         }
 
         _nextRenderTree.Clear();
@@ -124,7 +125,7 @@ public class ComponentState : IAsyncDisposable
             // event handlers, etc., will all be left untouched as if this component didn't re-render at all. The Renderer will
             // then forcibly clear the descendant subtree by rendering an empty fragment for this component.
             renderFragmentException = ex;
-            return;
+            return false;
         }
 
         // We don't want to make errors from this be recoverable, because there's no legitimate reason for them to happen
@@ -138,9 +139,11 @@ public class ComponentState : IAsyncDisposable
             batchBuilder,
             ComponentId,
             _nextRenderTree.GetFrames(),
-            CurrentRenderTree.GetFrames());
+            CurrentRenderTree.GetFrames(),
+            routeQueryRender);
         batchBuilder.UpdatedComponentDiffs.Append(diff);
         batchBuilder.InvalidateParameterViews();
+        return true;
     }
 
     // Callers expect this method to always return a faulted task.

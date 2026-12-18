@@ -113,7 +113,9 @@ public readonly struct ParameterView
         return result;
     }
 
-    internal ParameterView Clone()
+    internal ParameterView Clone() => Clone(Lifetime);
+
+    internal ParameterView Clone(ParameterViewLifetime lifetime)
     {
         if (ReferenceEquals(_frames, _emptyFrames))
         {
@@ -123,13 +125,16 @@ public readonly struct ParameterView
         var numEntries = GetEntryCount();
         var cloneBuffer = new RenderTreeFrame[1 + numEntries];
         cloneBuffer[0] = RenderTreeFrame.PlaceholderChildComponentWithSubtreeLength(1 + numEntries);
-        _frames.AsSpan(1, numEntries).CopyTo(cloneBuffer.AsSpan(1));
+        _frames.AsSpan(_ownerIndex + 1, numEntries).CopyTo(cloneBuffer.AsSpan(1));
 
-        return new ParameterView(Lifetime, cloneBuffer, _ownerIndex);
+        return new ParameterView(lifetime, cloneBuffer, 0);
     }
 
     internal ParameterView WithCascadingParameters(IReadOnlyList<CascadingParameterState> cascadingParameters)
         => new ParameterView(_lifetime, _frames, _ownerIndex, cascadingParameters);
+
+    internal ParameterView WithLifetime(ParameterViewLifetime lifetime)
+        => new ParameterView(lifetime, _frames, _ownerIndex, _cascadingParameters);
 
     internal bool HasDirectParameter(string parameterName)
     {

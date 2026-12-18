@@ -73,21 +73,22 @@ public class RouteView : IComponent
     [UnconditionalSuppressMessage("Trimming", "IL2118", Justification = "Layout components are preserved because the LayoutAttribute constructor parameter is correctly annotated.")]
     protected virtual void Render(RenderTreeBuilder builder)
     {
+        var routeData = RouteData;
         var pageLayoutType = _layoutAttributeCache
-            .GetOrAdd(RouteData.PageType, static type => type.GetCustomAttribute<LayoutAttribute>()?.LayoutType)
+            .GetOrAdd(routeData.PageType, static type => type.GetCustomAttribute<LayoutAttribute>()?.LayoutType)
             ?? DefaultLayout;
 
         builder.OpenComponent<LayoutView>(0);
         builder.AddComponentParameter(1, nameof(LayoutView.Layout), pageLayoutType);
-        builder.AddComponentParameter(2, nameof(LayoutView.ChildContent), (RenderFragment)RenderPageWithParameters);
+        builder.AddComponentParameter(2, nameof(LayoutView.ChildContent), (RenderFragment)(content => RenderPageWithParameters(content, routeData)));
         builder.CloseComponent();
     }
 
-    private void RenderPageWithParameters(RenderTreeBuilder builder)
+    private static void RenderPageWithParameters(RenderTreeBuilder builder, RouteData routeData)
     {
-        builder.OpenComponent(0, RouteData.PageType);
+        builder.OpenComponent(0, routeData.PageType);
 
-        foreach (var kvp in RouteData.RouteValues)
+        foreach (var kvp in routeData.RouteValues)
         {
             builder.AddComponentParameter(1, kvp.Key, kvp.Value);
         }
