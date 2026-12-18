@@ -63,8 +63,8 @@
 
   <!--
     The tests run in Chromium's headless shell, so the Helix machines install only it, and the Windows machines don't
-    enable Media Foundation, which none of the browsers' binaries import, and which can take minutes on a machine that
-    doesn't have it. The log says whether the machine has the feature, for the tests that play videos.
+    enable Media Foundation: none of the browsers' binaries import it, the tests that play videos pass without it, and
+    checking or enabling the feature can take minutes on a machine that doesn't have it.
   -->
   <PropertyGroup>
     <TestDependsOnMediaFoundation>false</TestDependsOnMediaFoundation>
@@ -72,7 +72,6 @@
   <ItemGroup>
     <HelixPreCommand Condition="'$(IsWindowsHelixQueue)' == 'true'" Include="set %22PLAYWRIGHT_INSTALL_ARGUMENTS=chromium --only-shell%22" />
     <HelixPreCommand Condition="'$(IsWindowsHelixQueue)' != 'true'" Include="export PLAYWRIGHT_INSTALL_ARGUMENTS=%22chromium --only-shell%22" />
-    <HelixPreCommand Condition="'$(IsWindowsHelixQueue)' == 'true'" Include="powershell -NoProfile -Command %22Write-Host ('Media Foundation: ' + (Get-WindowsOptionalFeature -Online -FeatureName ServerMediaFoundation).State)%22" />
   </ItemGroup>
 
   <!-- No test is quarantined (see the README), so the runs of quarantined tests skip the project. -->
