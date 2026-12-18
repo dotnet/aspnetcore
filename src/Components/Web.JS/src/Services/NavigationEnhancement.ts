@@ -5,6 +5,7 @@ import { synchronizeDomContent } from '../Rendering/DomMerging/DomSync';
 import { synchronizeAttributes } from '../Rendering/DomMerging/AttributeSync';
 import { attachProgrammaticEnhancedNavigationHandler, handleClickForNavigationInterception, hasInteractiveRouter, isForSamePath, notifyEnhancedNavigationListeners, performScrollToElementOnTheSamePage, isSamePageWithHash } from './NavigationUtils';
 import { scheduleScrollReset, ScrollResetSchedule } from '../Rendering/Renderer';
+import { discardUnreadPersistedState } from './ComponentDescriptorDiscovery';
 
 /*
 In effect, we have two separate client-side navigation mechanisms:
@@ -334,6 +335,9 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
           synchronizeDomContent(document.documentElement, parsedHtml.documentElement, /* preserveExisting */ false);
           replaceDocumentLevelComments(parsedHtml);
         } else {
+          // A streamed response leaves its persisted state in <body>, where the merge skips it when <body>
+          // is a logical element. A runtime that starts later must not read it in place of this response's state.
+          discardUnreadPersistedState(document);
           synchronizeDomContent(document, parsedHtml);
         }
         navigationEnhancementCallbacks.documentUpdated();

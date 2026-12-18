@@ -372,6 +372,70 @@ public class StatePersistenceTest : StatePersistenceTestBase
         }
     }
 
+    // Regression test for https://github.com/dotnet/aspnetcore/issues/71253
+    // A streamed response delivers its persisted state on a streaming update at the end of the response.
+    // When a second response completes before any runtime has read that state, the runtime that starts
+    // afterwards must restore the state persisted by the second response.
+    // The page renders its interactive component directly under <body>, without a layout, which is what
+    // lets the first response's state outlive the second response.
+    [Fact]
+    public void LatestStateIsRestoredAfterStreamedEnhancedNavigationsBeforeWebAssemblyStarts()
+    {
+        const string mode = "wasm";
+        const string streaming = "WebAssemblyStreaming";
+        const string renderMode = nameof(InteractiveWebAssemblyRenderMode);
+
+        // The WebAssembly resources stay blocked until both navigations have completed, so the runtime
+        // cannot read any persisted state before then.
+        Navigate($"subdir/persistent-state/page-no-components?render-mode={mode}&streaming-id={streaming}&suppress-autostart");
+        BlockWebAssemblyResourceLoad();
+        Browser.Click(By.Id("call-blazor-start"));
+
+        // WebDriver cannot observe the end of a streamed response, which is when its persisted state reaches
+        // the document, so count the enhanced navigations that have completed.
+        ((IJavaScriptExecutor)Browser).ExecuteScript(
+            "window.completedEnhancedNavigations = 0;" +
+            "Blazor.addEventListener('enhancednavigationend', () => window.completedEnhancedNavigations++);");
+
+        Browser.Click(By.Id("page-with-components-link-and-declarative-state"));
+        EndStreamingAndAssertPrerenderedState(stateValue: "other", completedNavigations: 1);
+
+        Browser.Click(By.Id("enhanced-nav-update"));
+        EndStreamingAndAssertPrerenderedState(stateValue: "updated", completedNavigations: 2);
+
+        UnblockWebAssemblyResourceLoad();
+
+        AssertDeclarativePageState(
+            mode: mode,
+            renderMode: renderMode,
+            interactive: true,
+            stateValue: "updated",
+            streamingId: streaming,
+            streamingCompleted: true);
+
+        void EndStreamingAndAssertPrerenderedState(string stateValue, long completedNavigations)
+        {
+            AssertDeclarativePageState(
+                mode: mode,
+                renderMode: renderMode,
+                interactive: false,
+                stateValue: null,
+                streamingId: streaming,
+                streamingCompleted: false);
+
+            Browser.Click(By.Id("end-streaming"));
+
+            AssertDeclarativePageState(
+                mode: mode,
+                renderMode: renderMode,
+                interactive: false,
+                stateValue: stateValue,
+                streamingId: streaming,
+                streamingCompleted: true);
+            Browser.Equal(completedNavigations, () => (long)((IJavaScriptExecutor)Browser).ExecuteScript("return window.completedEnhancedNavigations;"));
+        }
+    }
+
     [Theory]
     [InlineData("ServerNonPrerendered")]
     [InlineData("WebAssemblyNonPrerendered")]
