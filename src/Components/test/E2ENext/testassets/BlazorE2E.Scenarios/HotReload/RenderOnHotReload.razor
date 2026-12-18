@@ -1,0 +1,13 @@
+@page "/hot-reload/render-on-update"
+
+@* From the Selenium suite's RenderOnHotReload: a Hot Reload update renders the components again, even a component whose
+   ShouldRender returns false. *@
+<h2 id="render-count">This component was rendered @(++renderCount) time(s).</h2>
+
+<ComponentWithParameter Title="Initial title" />
+
+<ComponentWithShouldRender />
+
+@code {
+    private int renderCount;
+}

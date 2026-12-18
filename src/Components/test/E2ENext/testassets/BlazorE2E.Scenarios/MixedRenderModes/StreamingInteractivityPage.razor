@@ -1,0 +1,192 @@
+@page "/mixed-render-modes/streaming-interactivity"
+@attribute [StreamRendering]
+@attribute [ExcludeFromInteractiveRouting]
+@using System.Collections.Concurrent
+@using System.Collections.Immutable
+@using System.Text.Json
+@using System.Threading.Channels
+
+@*
+    Adds and removes counters with any render mode on a statically rendered page. Without streaming, each link
+    navigates to the page's next state with enhanced navigation, so new counters become interactive right away. With
+    streaming, each link sends the next state to the open response from another tab, and new counters become
+    interactive only after streaming stops.
+*@
+
+<h1>Streaming rendering with interactivity</h1>
+
+<p id="status">@(isStreaming ? "Streaming" : "Not streaming")</p>
+
+@if (isStreaming)
+{
+    <a id="stop-streaming-link" href="@($"{EndResponsePath}?stream={streamId}")" target="_blank">Stop streaming</a>
+}
+else
+{
+    <a id="start-streaming-link" href="@GetEnhancedNavigationUrl(state, shouldStream: true, disableKeys: DisableKeys)">Start streaming</a>
+}
+
+<p>
+    @if (DisableKeys)
+    {
+        <a id="enable-keys-link" href="@GetEnhancedNavigationUrl(state, shouldStream: ShouldStream, disableKeys: false)">Use keys</a>
+    }
+    else
+    {
+        <a id="disable-keys-link" href="@GetEnhancedNavigationUrl(state, shouldStream: ShouldStream, disableKeys: true)">Disable keys</a>
+    }
+</p>
+
+<div>
+    @BrowserOptions?.Render(hasCounters: !state.Counters.IsEmpty, isStreaming)
+
+    @foreach (var counter in state.Counters)
+    {
+        <hr />
+
+        object key = DisableKeys ? null : counter.Id;
+
+        <RenderModeCounter
+            @rendermode="@counter.RenderMode.ToRenderMode()"
+            @key="@key"
+            IdSuffix="@counter.Id.ToString()"
+            IncrementAmount="counter.IncrementAmount"
+            DisposeMessage="@($"Counter {counter.Id} was disposed")" />
+
+        @GetActionLink($"remove-counter-link-{counter.Id}", "Remove", state.WithRemovedCounter(counter))
+        <span> | </span>
+        @GetActionLink($"update-counter-link-{counter.Id}", "Change increment amount", state.WithUpdatedCounter(counter))
+    }
+</div>
+
+<hr />
+
+<div>
+    Add new counter:
+    <br />
+    @GetActionLink("add-server-counter-prerendered-link", "Add Server counter", state.WithAddedCounter(CounterRenderMode.ServerPrerendered))
+    <span> | </span>
+    @GetActionLink("add-server-counter-link", "(non-prerendered)", state.WithAddedCounter(CounterRenderMode.ServerNonPrerendered))
+    <br />
+    @GetActionLink("add-webassembly-counter-prerendered-link", "Add WebAssembly counter", state.WithAddedCounter(CounterRenderMode.WebAssemblyPrerendered))
+    <span> | </span>
+    @GetActionLink("add-webassembly-counter-link", "(non-prerendered)", state.WithAddedCounter(CounterRenderMode.WebAssemblyNonPrerendered))
+    <br />
+    @GetActionLink("add-auto-counter-prerendered-link", "Add Auto mode counter", state.WithAddedCounter(CounterRenderMode.AutoPrerendered))
+    <span> | </span>
+    @GetActionLink("add-auto-counter-link", "(non-prerendered)", state.WithAddedCounter(CounterRenderMode.AutoNonPrerendered))
+</div>
+
+@code {
+    private const string PagePath = "mixed-render-modes/streaming-interactivity";
+    public const string UpdateStatePath = PagePath + "/update-state";
+    public const string EndResponsePath = PagePath + "/end-response";
+
+    // The open streaming responses, by an ID that the page's links pass to the endpoints, so that tests that run at the
+    // same time against the same app each update their own response.
+    private static readonly ConcurrentDictionary<string, Channel<PageState>> streamingStates = new();
+
+    private PageState state = new(ImmutableArray<CounterInfo>.Empty, NextCounterId: 0);
+    private bool isStreaming;
+    private string streamId;
+
+    [SupplyParameterFromQuery] public string InitialState { get; set; }
+
+    [SupplyParameterFromQuery] public bool ShouldStream { get; set; }
+
+    [SupplyParameterFromQuery] public bool DisableKeys { get; set; }
+
+    [Inject] private IServiceProvider Services { get; set; }
+
+    // The browser configuration tests' options, from the Blazor Web App.
+    private IStreamingInteractivityBrowserOptions BrowserOptions
+        => (IStreamingInteractivityBrowserOptions)Services.GetService(typeof(IStreamingInteractivityBrowserOptions));
+
+    /// <summary>Sends the next state to the page's open streaming response.</summary>
+    public static string UpdateStreamingState(string stream, string stateJson)
+    {
+        streamingStates[stream].Writer.TryWrite(ReadStateFromJson(stateJson));
+        return "Updated state";
+    }
+
+    /// <summary>Completes the page's open streaming response.</summary>
+    public static string EndStreamingResponse(string stream)
+    {
+        streamingStates[stream].Writer.Complete();
+        return "Response ended";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (InitialState is not null)
+        {
+            state = ReadStateFromJson(InitialState);
+        }
+
+        if (ShouldStream)
+        {
+            isStreaming = true;
+            streamId = Guid.NewGuid().ToString("N");
+            var states = Channel.CreateUnbounded<PageState>();
+            streamingStates[streamId] = states;
+
+            try
+            {
+                await foreach (var nextState in states.Reader.ReadAllAsync())
+                {
+                    state = nextState;
+                    StateHasChanged();
+                }
+            }
+            finally
+            {
+                streamingStates.TryRemove(streamId, out _);
+            }
+        }
+
+        isStreaming = false;
+    }
+
+    private RenderFragment GetActionLink(string id, string text, PageState nextState)
+    {
+        if (isStreaming)
+        {
+            var url = $"{UpdateStatePath}?stream={streamId}&state={Uri.EscapeDataString(JsonSerializer.Serialize(nextState))}";
+            return @<a id="@id" href="@url" target="_blank">@text</a>;
+        }
+        else
+        {
+            var url = GetEnhancedNavigationUrl(nextState, shouldStream: false, disableKeys: DisableKeys);
+            return @<a id="@id" href="@url">@text</a>;
+        }
+    }
+
+    private static string GetEnhancedNavigationUrl(PageState state, bool shouldStream, bool disableKeys)
+        => $"{PagePath}?{nameof(InitialState)}={Uri.EscapeDataString(JsonSerializer.Serialize(state))}" +
+            $"&{nameof(ShouldStream)}={shouldStream}&{nameof(DisableKeys)}={disableKeys}";
+
+    private static PageState ReadStateFromJson(string stateJson)
+        => JsonSerializer.Deserialize<PageState>(stateJson)
+            ?? throw new InvalidOperationException($"Could not parse state from JSON value '{stateJson}'.");
+
+    private record struct CounterInfo(int Id, int IncrementAmount, CounterRenderMode RenderMode);
+
+    private record PageState(ImmutableArray<CounterInfo> Counters, int NextCounterId)
+    {
+        public PageState WithAddedCounter(CounterRenderMode renderMode) => this with
+        {
+            Counters = Counters.Add(new(NextCounterId, IncrementAmount: 1, renderMode)),
+            NextCounterId = NextCounterId + 1,
+        };
+
+        public PageState WithUpdatedCounter(CounterInfo counter) => this with
+        {
+            Counters = Counters.Replace(counter, counter with { IncrementAmount = counter.IncrementAmount + 1 }),
+        };
+
+        public PageState WithRemovedCounter(CounterInfo counter) => this with
+        {
+            Counters = Counters.Remove(counter),
+        };
+    }
+}

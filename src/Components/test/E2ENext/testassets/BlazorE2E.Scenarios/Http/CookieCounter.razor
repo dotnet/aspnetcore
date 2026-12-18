@@ -1,0 +1,29 @@
+@page "/http/cookie-counter"
+@using System.Net.Http
+@using Microsoft.AspNetCore.Components.WebAssembly.Http
+@implements IDisposable
+
+@* From the Selenium suite's CookieCounterComponent: the API increments a counter that it keeps in a cookie, which the
+   requests send with credentials. *@
+
+<p>API base URL: <input id="api-base-url" @bind="apiBaseUrl" @bind:event="oninput" /></p>
+<button id="delete" @onclick="@(() => SendRequestAsync("api/cookie/reset"))">Delete cookie</button>
+<button id="increment" @onclick="@(() => SendRequestAsync("api/cookie/increment"))">Get and increment current value</button>
+
+<p id="response-text">@responseText</p>
+
+@code {
+    private readonly HttpClient http = new();
+    private string apiBaseUrl = "";
+    private string? responseText;
+
+    private async Task SendRequestAsync(string relativeUrl)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, apiBaseUrl + relativeUrl);
+        request.SetBrowserRequestCredentials(BrowserRequestCredentials.Include);
+        using var response = await http.SendAsync(request);
+        responseText = await response.Content.ReadAsStringAsync();
+    }
+
+    public void Dispose() => http.Dispose();
+}

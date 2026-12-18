@@ -1,0 +1,10 @@
+@page "/not-found-cases/set-not-found-ssr"
+@attribute [StreamRendering(false)]
+@attribute [ExcludeFromInteractiveRouting]
+@inject NavigationManager NavigationManager
+
+<p id="test-info">Any content</p>
+
+@code {
+    protected override void OnInitialized() => NavigationManager.NotFound();
+}

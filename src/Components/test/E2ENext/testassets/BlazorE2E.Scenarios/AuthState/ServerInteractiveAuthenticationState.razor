@@ -1,0 +1,7 @@
+@page "/auth-state/server-interactive"
+@attribute [ExcludeFromInteractiveRouting]
+@using BlazorE2E.Scenarios.Auth
+
+@* The user of the circuit, in an interactive Server component. *@
+<h3>Server interactive authentication state</h3>
+<CascadingAuthenticationStateReader @rendermode="RenderMode.InteractiveServer" />

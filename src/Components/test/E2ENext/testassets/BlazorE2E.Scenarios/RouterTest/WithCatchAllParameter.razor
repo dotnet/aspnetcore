@@ -1,0 +1,9 @@
+@page "/router-test/WithCatchAllParameter/{*theAnswer}"
+@layout RouterTestLayout
+
+<div id="test-info" data-focus-on-navigate>The answer: @TheAnswer.</div>
+
+@code
+{
+    [Parameter] public string TheAnswer { get; set; }
+}

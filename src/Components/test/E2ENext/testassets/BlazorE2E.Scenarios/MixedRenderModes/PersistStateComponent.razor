@@ -1,0 +1,27 @@
+@implements IDisposable
+@inject PersistentComponentState ApplicationState
+
+<p>Application state is <span id="@KeyName">@value</span></p>
+<p>Render mode: <span id="render-mode-@KeyName">@renderMode</span></p>
+
+@code {
+    private string value = "not started";
+    private string renderMode = "SSR";
+    private PersistingComponentStateSubscription persistingSubscription;
+
+    [Parameter, EditorRequired] public string KeyName { get; set; } = "";
+
+    protected override void OnInitialized()
+    {
+        persistingSubscription = ApplicationState.RegisterOnPersisting(() =>
+        {
+            ApplicationState.PersistAsJson(KeyName, "restored");
+            return Task.CompletedTask;
+        });
+
+        value = ApplicationState.TryTakeFromJson<string>(KeyName, out var restored) ? restored : "not restored";
+        renderMode = OperatingSystem.IsBrowser() ? "WebAssembly" : "Server";
+    }
+
+    void IDisposable.Dispose() => persistingSubscription.Dispose();
+}

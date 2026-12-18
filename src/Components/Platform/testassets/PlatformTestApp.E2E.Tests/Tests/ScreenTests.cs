@@ -2,27 +2,24 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Globalization;
-using Microsoft.AspNetCore.Components.Testing.Infrastructure;
-using Microsoft.AspNetCore.Components.Testing.Playwright;
+using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PlatformTestApp.Components;
-using PlatformTestApp.E2E.Tests.Fixtures;
 
 namespace PlatformTestApp.E2E.Tests.Tests;
 
-[UITest]
 public partial class ScreenTests : BrowserTest
 {
     private static readonly string[] ScreenPaths = ["/screen-server", "/screen-wasm"];
 
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
     private IPage _page = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
+        _server = await StartAppAsync<App>();
         // A screen size other than the default shows that the values come from the browser.
         // Playwright applies ScreenSize only together with a viewport.
         var options = new BrowserNewContextOptions
@@ -30,7 +27,7 @@ public partial class ScreenTests : BrowserTest
             ViewportSize = new() { Width = 800, Height = 500 },
             ScreenSize = new() { Width = 1234, Height = 567 },
         };
-        var context = await NewContext(options.WithServerRouting(_server));
+        var context = await NewAppContextAsync(_server, options);
         _page = await context.NewPageAsync();
     }
 
@@ -87,7 +84,7 @@ public partial class ScreenTests : BrowserTest
             ViewportSize = new() { Width = 400, Height = 700 },
             IsMobile = true,
         };
-        var context = await NewContext(options.WithServerRouting(_server));
+        var context = await NewAppContextAsync(_server, options);
         _page = await context.NewPageAsync();
 
         foreach (var path in ScreenPaths)
@@ -108,8 +105,8 @@ public partial class ScreenTests : BrowserTest
 
     private async Task NavigateAsync(string path, string interactiveSelector)
     {
-        await _page.GotoAsync($"{_server.TestUrl}{path}");
-        await _page.WaitForInteractiveAsync(interactiveSelector);
+        await _page.GotoAsync($"{_server.Url}{path}");
+        await _page.Locator(interactiveSelector).First.WaitForInteractiveAsync();
     }
 
     private async Task<string> EvaluateAsync(string expression)

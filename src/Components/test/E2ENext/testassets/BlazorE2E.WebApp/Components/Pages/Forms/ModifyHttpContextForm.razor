@@ -1,0 +1,41 @@
+@page "/forms/modify-http-context/{OperationId}"
+@attribute [StreamRendering]
+@inject BlazorE2E.Scenarios.Streaming.IStreamingControl StreamingControl
+@* This is not the recommended way to access the HttpContext in Blazor, this is just for test purposes *@
+@inject IHttpContextAccessor Accessor
+@using Microsoft.AspNetCore.Components.Forms
+
+@* The form's handler sets a cookie before it waits for the streaming control's 'end' step, while it can still change the
+   response. *@
+
+<h2>Event handler sets cookie during form POST</h2>
+
+<EditForm Enhance EditContext="_editContext" method="POST" OnValidSubmit="HandleSubmit" FormName="someform">
+    <input id="send" type="submit" value="Send" />
+</EditForm>
+
+@if (_submitting)
+{
+    <p id="progress">Form submitting!</p>
+}
+else if (_submitted)
+{
+    <p id="pass">Form submitted!</p>
+}
+
+@code {
+    bool _submitted = false;
+    bool _submitting = false;
+    EditContext _editContext = new EditContext(new object());
+    [Parameter] public string? OperationId { get; set; }
+
+    public async Task HandleSubmit()
+    {
+        _submitting = true;
+        // The response can be accessed before any async work happens.
+        Accessor.HttpContext!.Response.Cookies.Append("operation", OperationId!);
+        await StreamingControl.WaitForEndAsync();
+        _submitting = false;
+        _submitted = true;
+    }
+}

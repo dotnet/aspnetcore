@@ -1,0 +1,8 @@
+@page "/router-test/WithLazyLoadedRoutes"
+@layout RouterTestLayout
+
+@* The router's OnNavigateAsync loads a library with pages when it navigates here and the tests ask for lazy loading
+   (LazyRouteAssemblies), so the link then leads to the library's page. *@
+<p id="lazy-load-msg">Click the button below to navigate to a route defined in a lazy-loaded component.</p>
+
+<a href="router-test/LazyRouteInsidePackage" id="go-to-lazy-route">Click Me</a>

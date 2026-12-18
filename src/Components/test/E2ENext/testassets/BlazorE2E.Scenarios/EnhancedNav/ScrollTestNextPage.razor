@@ -1,0 +1,47 @@
+@page "/enhanced-nav/scroll-test-next"
+@rendermode RenderMode.InteractiveServer
+@attribute [StreamRendering]
+@attribute [ExcludeFromInteractiveRouting]
+@inject NavigationManager NavigationManager
+@inject IStreamingControl Control
+
+@* Like ScrollTestLandingPage, the content streams in when the control ends the server's response. *@
+
+<PageTitle>Next page for testing scroll position</PageTitle>
+
+<h1 id="test-info-2">Scroll tests next page</h1>
+
+<p>If you scroll down a long way, you'll find more content. We add it asynchronously via streaming rendering.</p>
+
+<div style="height: 2000px; border: 2px dashed red;">top spacer</div>
+
+@if (showContent)
+{
+    <h2 id="some-content">Some content</h2>
+    <NavLink id="do-navigation" href="@LandingPage">
+        Navigation to another page
+    </NavLink>
+    <button id="do-programmatic-navigation" @onclick="@(() => NavigationManager.NavigateTo(LandingPage))">
+        Programmatic navigation to another page
+    </button>
+
+    <p>This is the content.</p>
+}
+
+<div style="height: 2000px; border: 2px dashed red;">bottom spacer</div>
+
+@code {
+    private const string LandingPage = "enhanced-nav/scroll-test";
+
+    private bool showContent;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!RendererInfo.IsInteractive)
+        {
+            await Control.WaitForEndAsync();
+        }
+
+        showContent = true;
+    }
+}

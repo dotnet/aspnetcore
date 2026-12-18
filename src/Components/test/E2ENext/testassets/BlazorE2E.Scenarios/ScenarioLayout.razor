@@ -1,0 +1,9 @@
+@inherits LayoutComponentBase
+
+@* Shows whether the layout is interactive, which differs between global and per-page interactivity. *@
+<div id="e2e-layout-renderer" data-renderer="@RendererInfo.Name" data-interactive="@(RendererInfo.IsInteractive ? "true" : "false")"></div>
+
+@Body
+
+@* The hosts render the error UI (#blazor-error-ui) outside Blazor's DOM, so that it also exists when Blazor fails to
+   start. *@

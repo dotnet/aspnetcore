@@ -1,0 +1,8 @@
+@page "/localization/culture-from-server"
+@attribute [ExcludeFromInteractiveRouting]
+@using BlazorE2E.Scenarios.Localization
+
+@* A WebAssembly component that the server prerenders in the request's culture. With Components:UseCultureFromServer,
+   WebAssembly runs it in the same culture. *@
+
+<CurrentCultures @rendermode="RenderMode.InteractiveWebAssembly" />

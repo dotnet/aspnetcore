@@ -1,0 +1,27 @@
+@page "/config/configuration"
+@using Microsoft.Extensions.Configuration
+@using Microsoft.Extensions.Hosting
+@inject IConfiguration Config
+@inject IHostEnvironment HostEnvironment
+
+@* The WebAssembly app's configuration: appsettings.json and appsettings.{Environment}.json from the client's wwwroot,
+   for the environment that the host tells the browser (Blazor-Environment). *@
+
+<ul>
+    <li id="key1">@Config["key1"]</li>
+    <li id="key2">@Config["key2"]</li>
+    <li id="key3">@Config["key3"]</li>
+</ul>
+
+<div id="environment">@HostEnvironment.EnvironmentName</div>
+
+<p>
+    <input id="key1-input" @bind-value="newKey1" @bind-value:event="oninput" />
+    <button id="trigger-change" @onclick="TriggerChange">Change key1</button>
+</p>
+
+@code {
+    private string newKey1;
+
+    private void TriggerChange() => Config["key1"] = newKey1;
+}

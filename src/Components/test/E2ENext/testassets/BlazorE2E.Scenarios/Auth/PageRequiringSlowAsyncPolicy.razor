@@ -1,0 +1,4 @@
+@page "/auth/page-requiring-slow-async-policy"
+@using Microsoft.AspNetCore.Authorization
+@attribute [Authorize(Policy = "SlowPolicyRequiringGate")]
+<div id="slow-auth-success">Welcome to PageRequiringSlowAsyncPolicy!</div>

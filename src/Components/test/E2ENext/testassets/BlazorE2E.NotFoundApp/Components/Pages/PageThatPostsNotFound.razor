@@ -1,0 +1,8 @@
+@page "/post-not-found-ssr"
+@attribute [StreamRendering(false)]
+
+<PostsNotFound PerformAsyncOperationBeforeSettingNotFound="DoAsync" />
+
+@code {
+    [SupplyParameterFromQuery(Name = "doAsync")] public bool DoAsync { get; set; }
+}

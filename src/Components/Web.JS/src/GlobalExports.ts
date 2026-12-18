@@ -88,6 +88,9 @@ export interface IBlazor {
     receiveWebViewDotNetDataStream?: (streamId: number, data: any, bytesRead: number, errorMessage: string) => void;
     attachWebRendererInterop?: typeof attachWebRendererInterop;
     isBlazorWeb?: boolean;
+    // Whether a Blazor Web App has imported its JavaScript initializers and run their beforeWebStart callbacks. Test
+    // tooling waits for it, since Blazor runs them asynchronously after it starts.
+    isWebStartCompleted?: boolean;
 
     // JSExport APIs
     dotNetExports?: {

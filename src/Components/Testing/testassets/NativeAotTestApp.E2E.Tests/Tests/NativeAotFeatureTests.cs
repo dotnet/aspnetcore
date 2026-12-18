@@ -4,34 +4,29 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
-using Microsoft.AspNetCore.Components.Testing.Infrastructure;
-using Microsoft.AspNetCore.Components.Testing.Playwright;
+using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using NativeAotTestApp.Components;
-using NativeAotTestApp.E2E.Tests.Fixtures;
 
 namespace NativeAotTestApp.E2E.Tests.Tests;
 
-[UITest]
 public partial class NativeAotFeatureTests : BrowserTest
 {
     private readonly ConcurrentQueue<string> _browserErrors = new();
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
     private IPage _page = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(
-            TestRoot.Servers,
-            options =>
+        _server = await StartAppAsync<App>(options =>
             {
                 options.EnvironmentVariables["ASPNETCORE_DETAILEDERRORS"] = "true";
-                options.ReadinessTimeoutMs = 120_000;
+                options.StartupTimeout = TimeSpan.FromMinutes(2);
             });
 
-        var context = await NewContext(new BrowserNewContextOptions());
+        var context = await NewContextAsync();
         _page = await context.NewPageAsync();
         _page.Console += (_, message) =>
         {
@@ -150,7 +145,7 @@ public partial class NativeAotFeatureTests : BrowserTest
     [TestMethod]
     public async Task PersistentState_RestoresAcrossPrerender()
     {
-        await _page.GotoAsync(_server.AppUrl + "/persistence");
+        await _page.GotoAsync(_server.DirectUrl + "/persistence");
         var token = await _page.Locator("#persistence-token").TextContentAsync();
         Assert.IsFalse(string.IsNullOrEmpty(token));
 
@@ -212,30 +207,24 @@ public partial class NativeAotFeatureTests : BrowserTest
         await _page.Locator("#history-increment").ClickAsync();
         await Expect(_page.Locator("#history-clicks")).ToHaveTextAsync("1");
 
-        var nextNavigation = _page.WaitForEnhancedNavigationAsync();
         await _page.Locator("#history-next").ClickAsync();
-        await nextNavigation;
         await WaitForNativeCircuitAsync();
-        await _page.WaitForInteractiveAsync("#history-increment");
+        await _page.Locator("#history-increment").WaitForInteractiveAsync();
         await Expect(_page.Locator("#history-count")).ToHaveTextAsync("11");
         await Expect(_page.Locator("#history-enabled")).ToHaveTextAsync("False");
         await _page.Locator("#history-increment").ClickAsync();
         await Expect(_page.Locator("#history-clicks")).ToHaveTextAsync("2");
 
-        var backNavigation = _page.WaitForEnhancedNavigationAsync();
         await _page.GoBackAsync();
-        await backNavigation;
         await WaitForNativeCircuitAsync();
-        await _page.WaitForInteractiveAsync("#history-increment");
+        await _page.Locator("#history-increment").WaitForInteractiveAsync();
         await Expect(_page.Locator("#history-count")).ToHaveTextAsync("7");
         await _page.Locator("#history-increment").ClickAsync();
         await Expect(_page.Locator("#history-clicks")).ToHaveTextAsync("3");
 
-        var forwardNavigation = _page.WaitForEnhancedNavigationAsync();
         await _page.GoForwardAsync();
-        await forwardNavigation;
         await WaitForNativeCircuitAsync();
-        await _page.WaitForInteractiveAsync("#history-increment");
+        await _page.Locator("#history-increment").WaitForInteractiveAsync();
         await Expect(_page.Locator("#history-count")).ToHaveTextAsync("11");
         await _page.Locator("#history-increment").ClickAsync();
         await Expect(_page.Locator("#history-clicks")).ToHaveTextAsync("4");
@@ -244,18 +233,17 @@ public partial class NativeAotFeatureTests : BrowserTest
 
     private async Task GotoInteractiveAsync(string path, string? interactiveSelector = null)
     {
-        await _page.GotoAsync(_server.AppUrl + path);
+        await _page.GotoAsync(_server.DirectUrl + path);
         await WaitForNativeCircuitAsync();
 
         if (interactiveSelector is not null)
         {
-            await _page.WaitForInteractiveAsync(interactiveSelector);
+            await _page.Locator(interactiveSelector).First.WaitForInteractiveAsync();
         }
     }
 
     private async Task WaitForNativeCircuitAsync()
     {
-        await _page.WaitForBlazorAsync();
         await Expect(_page.Locator("#runtime-mode"))
             .ToHaveAttributeAsync("data-dynamic-code-supported", "false");
         await Expect(_page.Locator("#runtime-mode"))

@@ -1,11 +1,9 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using AGUIDojoApi;
-using DojoClient.E2E.Tests.Fixtures;
+using DojoClient.E2E.Tests.Infrastructure;
 using DojoClient.E2E.Tests.ServiceOverrides;
-using Microsoft.AspNetCore.Components.Testing.Infrastructure;
-using Microsoft.AspNetCore.Components.Testing.Playwright;
+using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -13,42 +11,23 @@ namespace DojoClient.E2E.Tests.Tests;
 
 // The browser edits typed state in DojoClient, which serializes it through AGUIChatClient.
 // Only the API's model is recorded; thread identity, state, HTTP, and SSE remain real.
-[UITest]
-public partial class SharedStateScenarioTests : BrowserTest
+public partial class SharedStateScenarioTests : DojoScenarioTest
 {
-    private ServerInstance _api = null!;
-    private ServerInstance _ui = null!;
-    private ApiCheckpointClient _checkpoints = null!;
-    private IPage _page = null!;
-    private string _firstPrompt = null!;
+    private const string FirstPrompt = "Create a delicious Italian pasta recipe.";
+
+    protected override void ConfigureApi(AppStartOptions options)
+        => options.ConfigureTestServices(DojoModelOverrides.SharedState);
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-
-        var runId = Guid.NewGuid().ToString("N");
-        _firstPrompt = $"Create a delicious Italian pasta recipe. ({runId})";
-        _api = await StartServerAsync<AGUIDojoApiAssembly>(TestRoot.Servers, options =>
-        {
-            options.ConfigureServices<DojoModelOverrides>(
-                nameof(DojoModelOverrides.SharedState));
-        });
-        _ui = await StartServerAsync<global::DojoClient.Components.App>(TestRoot.Servers, options =>
-        {
-            options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.AppUrl;
-        });
-        _checkpoints = new ApiCheckpointClient(_api);
-
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_ui));
-        _page = await context.NewPageAsync();
-        await _page.GotoAsync($"{_ui.TestUrl}/shared_state");
-        await _page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
+        await OpenScenarioAsync("/shared_state");
     }
 
     [TestMethod]
     public async Task RecipeEditor_ReplacesLocalStateWithItalianRecipeSnapshot()
     {
-        var scenario = _page.Locator("[data-scenario='shared_state']");
+        var scenario = Page.Locator("[data-scenario='shared_state']");
         var editor = scenario.Locator(".recipe-editor");
         var input = scenario.Locator("textarea.sc-ai-input__textarea");
         var send = scenario.Locator("button.sc-ai-input__send");
@@ -61,8 +40,12 @@ public partial class SharedStateScenarioTests : BrowserTest
         await editor.GetByLabel("Ingredient name").First.FillAsync("Zucchini");
         await editor.GetByLabel("Ingredient amount").First.FillAsync("2, sliced");
 
-        await input.FillAsync(_firstPrompt);
+        var italianRecipe = GetCheckpoint(FirstPrompt, "before-italian-recipe");
+        await input.FillAsync(FirstPrompt);
         await send.ClickAsync();
+
+        // The response is held before the recipe, so the editor must still show what the user typed.
+        await italianRecipe.WaitUntilReachedAsync();
         await Expect(send).ToBeDisabledAsync();
         var improve = editor.Locator(".recipe-editor__improve-btn");
         await Expect(improve).ToBeDisabledAsync();
@@ -73,7 +56,7 @@ public partial class SharedStateScenarioTests : BrowserTest
         await Expect(editor.GetByLabel("Recipe title"))
             .ToHaveValueAsync("Sunday Garden Pasta");
 
-        await _checkpoints.ReleaseAsync(_firstPrompt, "before-italian-recipe");
+        await italianRecipe.ReleaseAsync();
 
         await Expect(editor.GetByLabel("Recipe title"))
             .ToHaveValueAsync("Classic Italian Carbonara");
@@ -88,7 +71,7 @@ public partial class SharedStateScenarioTests : BrowserTest
         await Expect(editor.GetByLabel("High Protein", new() { Exact = true }))
             .Not.ToBeCheckedAsync();
 
-        await _checkpoints.ReleaseAsync(_firstPrompt, "before-italian-summary");
+        await ReleaseCheckpointAsync(FirstPrompt, "before-italian-summary");
         await Expect(scenario.Locator(
             ".sc-ai-message--assistant .sc-ai-message__content").Last)
             .ToContainTextAsync("Classic Italian Carbonara");
@@ -100,7 +83,7 @@ public partial class SharedStateScenarioTests : BrowserTest
     [TestMethod]
     public async Task RecipeEditor_MatchesDojoChatAndResponsiveControls()
     {
-        var scenario = _page.Locator("[data-scenario='shared_state']");
+        var scenario = Page.Locator("[data-scenario='shared_state']");
         var editor = scenario.Locator(".recipe-editor");
         var chat = scenario.GetByRole(
             AriaRole.Complementary,
@@ -119,7 +102,7 @@ public partial class SharedStateScenarioTests : BrowserTest
         await scenario.GetByRole(AriaRole.Button, new() { Name = "Open chat" }).ClickAsync();
         await Expect(chat).ToBeVisibleAsync();
 
-        await _page.SetViewportSizeAsync(390, 844);
+        await Page.SetViewportSizeAsync(390, 844);
         var mobileToggle = scenario.GetByRole(
             AriaRole.Button,
             new() { Name = "AI Recipe Assistant Ask me to craft recipes" });

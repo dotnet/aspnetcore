@@ -1,12 +1,14 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace Microsoft.AspNetCore.Components.Testing.Generators;
 
@@ -17,7 +19,8 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
         ImmutableArray.Create(
             DiagnosticDescriptors.MethodNotFound,
             DiagnosticDescriptors.NonConstantMethodName,
-            DiagnosticDescriptors.MethodMustBeStatic);
+            DiagnosticDescriptors.MethodMustBeStatic,
+            DiagnosticDescriptors.ServiceOverrideCapturesState);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -30,8 +33,8 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
     {
         var invocation = (InvocationExpressionSyntax)context.Node;
 
-        // Fast path: check if the method name looks like ConfigureServices
-        if (GetInvokedMethodName(invocation) != "ConfigureServices")
+        // Fast path: check if the method name looks like ConfigureTestServices
+        if (GetInvokedMethodName(invocation) != "ConfigureTestServices")
         {
             return;
         }
@@ -43,19 +46,19 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        // Only analyze ServerStartOptions.ConfigureServices calls
-        if (method.Name != "ConfigureServices" ||
+        // Only analyze AppStartOptions.ConfigureTestServices calls
+        if (method.Name != "ConfigureTestServices" ||
             method.ContainingType?.ToDisplayString() !=
-                "Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions")
+                "Microsoft.AspNetCore.Components.Testing.AppStartOptions")
         {
             return;
         }
 
-        // Skip calls within ServerStartOptions itself (generic → non-generic forwarding)
+        // Skip calls within AppStartOptions itself, which forward non-constant parameters
         var containingSymbol = semanticModel.GetEnclosingSymbol(
             invocation.SpanStart, context.CancellationToken);
         if (containingSymbol?.ContainingType?.ToDisplayString() ==
-            "Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions")
+            "Microsoft.AspNetCore.Components.Testing.AppStartOptions")
         {
             return;
         }
@@ -63,15 +66,24 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
         ITypeSymbol? overrideType = null;
         ExpressionSyntax? methodNameExpr = null;
 
-        if (method.IsGenericMethod && method.TypeArguments.Length == 1)
+        if (!method.IsGenericMethod && method.Parameters.Length == 1)
         {
-            overrideType = method.TypeArguments[0];
-            if (invocation.ArgumentList.Arguments.Count >= 1)
+            // ConfigureTestServices(Action<IServiceCollection>): the delegate runs in the app's process.
+            if (semanticModel.GetOperation(invocation, context.CancellationToken) is IInvocationOperation { Arguments.Length: 1 } operation &&
+                operation.Arguments[0].Value is IDelegateCreationOperation { Target: var target } &&
+                GetCapturedState(target) is { } captured)
             {
-                methodNameExpr = invocation.ArgumentList.Arguments[0].Expression;
+                context.ReportDiagnostic(
+                    Diagnostic.Create(
+                        DiagnosticDescriptors.ServiceOverrideCapturesState,
+                        target.Syntax.GetLocation(),
+                        captured));
             }
+
+            return;
         }
-        else if (!method.IsGenericMethod && method.Parameters.Length == 2)
+
+        if (!method.IsGenericMethod && method.Parameters.Length == 2)
         {
             if (invocation.ArgumentList.Arguments.Count >= 2)
             {
@@ -104,6 +116,12 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        CheckOverrideMethod(context, overrideType, methodName, invocation.GetLocation());
+    }
+
+    // Reports a method that the app can't call as a service override.
+    static void CheckOverrideMethod(SyntaxNodeAnalysisContext context, ITypeSymbol overrideType, string methodName, Location location)
+    {
         // Look for ANY method with the given name and IServiceCollection parameter
         var candidates = overrideType.GetMembers(methodName)
             .OfType<IMethodSymbol>()
@@ -119,7 +137,7 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
             context.ReportDiagnostic(
                 Diagnostic.Create(
                     DiagnosticDescriptors.MethodNotFound,
-                    invocation.GetLocation(),
+                    location,
                     methodName,
                     overrideType.ToDisplayString()));
             return;
@@ -133,10 +151,62 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
             context.ReportDiagnostic(
                 Diagnostic.Create(
                     DiagnosticDescriptors.MethodMustBeStatic,
-                    invocation.GetLocation(),
+                    location,
                     methodName,
                     overrideType.ToDisplayString()));
         }
+    }
+
+    // Describes the state that a delegate passed to ConfigureTestServices captures, or returns null if it captures none.
+    static string? GetCapturedState(IOperation target)
+    {
+        switch (target)
+        {
+            case IMethodReferenceOperation { Instance: { } instance } methodReference:
+                return instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
+                    ? "'this'"
+                    : $"the instance that '{methodReference.Method.Name}' is called on";
+
+            case IAnonymousFunctionOperation { Symbol.IsStatic: false } lambda:
+                var captured = new List<string>();
+                foreach (var operation in lambda.Body.Descendants())
+                {
+                    var name = operation switch
+                    {
+                        IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance } => "'this'",
+                        ILocalReferenceOperation { Local: { IsConst: false } local } when !IsDeclaredIn(local, lambda.Syntax) => $"'{local.Name}'",
+                        IParameterReferenceOperation { Parameter: var parameter } when !IsDeclaredIn(parameter, lambda.Syntax) => $"'{parameter.Name}'",
+                        _ => null,
+                    };
+
+                    if (name is not null && !captured.Contains(name) && !IsInNameOf(operation, lambda))
+                    {
+                        captured.Add(name);
+                    }
+                }
+
+                return captured.Count == 0 ? null : string.Join(", ", captured);
+
+            default:
+                return null;
+        }
+    }
+
+    static bool IsDeclaredIn(ISymbol symbol, SyntaxNode node)
+        => symbol.DeclaringSyntaxReferences.IsEmpty ||
+            symbol.DeclaringSyntaxReferences.Any(reference => reference.SyntaxTree == node.SyntaxTree && node.Span.Contains(reference.Span));
+
+    static bool IsInNameOf(IOperation operation, IOperation root)
+    {
+        for (var current = operation.Parent; current is not null && current != root; current = current.Parent)
+        {
+            if (current is INameOfOperation)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     static string GetInvokedMethodName(InvocationExpressionSyntax invocation)

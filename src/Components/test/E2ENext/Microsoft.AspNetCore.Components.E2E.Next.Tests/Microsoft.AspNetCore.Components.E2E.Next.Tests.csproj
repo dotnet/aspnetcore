@@ -1,0 +1,131 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="../../../Testing/eng/targets/Microsoft.AspNetCore.Components.Testing.props" />
+
+  <PropertyGroup>
+    <TargetFramework>$(DefaultNetCoreTargetFramework)</TargetFramework>
+    <Nullable>enable</Nullable>
+    <OutputType>Exe</OutputType>
+    <EnableMSTestRunner>true</EnableMSTestRunner>
+    <TestRunnerName>Microsoft.Testing.Platform</TestRunnerName>
+    <TestCaptureOutput>false</TestCaptureOutput>
+    <TestDependsOnPlaywright>true</TestDependsOnPlaywright>
+    <!-- Every test runs. CI treats known failures as known errors through issues instead of quarantining them here. -->
+    <TestRunnerAdditionalArguments>--timeout 15m --maximum-failed-tests 25 --minimum-expected-tests 1</TestRunnerAdditionalArguments>
+    <IsPackable>false</IsPackable>
+    <!-- NETSDK1023: explicit MSTest.TestAdapter reference keeps the adapter version pinned to MSTest.TestFramework. -->
+    <NoWarn>$(NoWarn);NETSDK1023</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Playwright" />
+    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
+    <PackageReference Include="MSTest.TestAdapter" />
+    <PackageReference Include="MSTest.TestFramework" />
+  </ItemGroup>
+
+  <!-- Like the Selenium suite, a Release build runs the apps published, so their WebAssembly is trimmed. -->
+  <PropertyGroup>
+    <E2EAppMode Condition="'$(Configuration)' == 'Release'">publish</E2EAppMode>
+  </PropertyGroup>
+
+  <!-- Whether the tests run against published apps ([RequiresPublishedRelease]). -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>E2EAppMode</_Parameter1>
+      <_Parameter2>$(E2EAppMode)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+  <!--
+    On Helix, the tests run in work items of a few minutes each: a configuration of the test matrix, or a part of a long
+    one, which the build generates (eng/E2EMatrix.targets and the README's "Test matrix" section). Pull requests run
+    them on Windows: the aspnetcore-components-e2e pipeline builds the tests and sends them to the Windows queue that it
+    names (HelixTargetQueues). The Helix runs of the pull request pipelines (IsHelixPRCheck=true: aspnetcore-ci, for
+    pull requests and branches alike, and aspnetcore-quarantined-pr) skip the project, and the scheduled helix-matrix
+    pipeline runs it on one Windows queue. RunHelix.ps1 sends the tests to the queues that it names.
+  -->
+  <PropertyGroup>
+    <IsWindowsOnlyTest>true</IsWindowsOnlyTest>
+    <HelixTimeout>01:00:00</HelixTimeout>
+    <BuildHelixPayload Condition="'$(IsHelixPRCheck)' == 'true'">false</BuildHelixPayload>
+    <BuildHelixPayload Condition="'$(HelixTargetQueue)' != '' and '$(HelixTargetQueues)' == '' and !$(HelixTargetQueue.StartsWith('Windows.Amd64.VS2026'))">false</BuildHelixPayload>
+  </PropertyGroup>
+
+  <!--
+    Traces of failed tests don't record DOM snapshots and the network on Helix: they record every response, which slows
+    down the WebAssembly tests.
+  -->
+  <ItemGroup>
+    <HelixPreCommand Condition="'$(IsWindowsHelixQueue)' == 'true'" Include="set %22PLAYWRIGHT_TRACE_SNAPSHOTS=off%22" />
+    <HelixPreCommand Condition="'$(IsWindowsHelixQueue)' != 'true'" Include="export PLAYWRIGHT_TRACE_SNAPSHOTS=off" />
+  </ItemGroup>
+
+  <!--
+    The tests run in Chromium's headless shell, so the Helix machines install only it, and the Windows machines don't
+    enable Media Foundation: none of the browsers' binaries import it, the tests that play videos pass without it, and
+    checking or enabling the feature can take minutes on a machine that doesn't have it.
+  -->
+  <PropertyGroup>
+    <TestDependsOnMediaFoundation>false</TestDependsOnMediaFoundation>
+  </PropertyGroup>
+  <ItemGroup>
+    <HelixPreCommand Condition="'$(IsWindowsHelixQueue)' == 'true'" Include="set %22PLAYWRIGHT_INSTALL_ARGUMENTS=chromium --only-shell%22" />
+    <HelixPreCommand Condition="'$(IsWindowsHelixQueue)' != 'true'" Include="export PLAYWRIGHT_INSTALL_ARGUMENTS=%22chromium --only-shell%22" />
+  </ItemGroup>
+
+  <!-- No test is quarantined (see the README), so the runs of quarantined tests skip the project. -->
+  <PropertyGroup Condition="'$(RunQuarantinedTests)' == 'true'">
+    <ExcludeFromBuild>true</ExcludeFromBuild>
+    <SkipTests>true</SkipTests>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(RepoRoot)src\Components\Testing\src\Microsoft.AspNetCore.Components.Testing.csproj" />
+    <ProjectReference Include="$(RepoRoot)src\Components\Testing\gen\Microsoft.AspNetCore.Components.Testing.Generators.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\testassets\BlazorE2E.WebApp\BlazorE2E.WebApp.csproj">
+      <E2EApp>true</E2EApp>
+    </ProjectReference>
+    <ProjectReference Include="..\testassets\BlazorE2E.NotFoundApp\BlazorE2E.NotFoundApp.csproj">
+      <E2EApp>true</E2EApp>
+    </ProjectReference>
+    <ProjectReference Include="..\testassets\BlazorE2E.ApiServer\BlazorE2E.ApiServer.csproj">
+      <E2EApp>true</E2EApp>
+    </ProjectReference>
+    <ProjectReference Include="..\testassets\BlazorE2E.ClassicHost\BlazorE2E.ClassicHost.csproj">
+      <E2EApp>true</E2EApp>
+    </ProjectReference>
+    <ProjectReference Include="..\testassets\BlazorE2E.GatewayHost\BlazorE2E.GatewayHost.csproj">
+      <E2EApp>true</E2EApp>
+    </ProjectReference>
+    <ProjectReference Include="..\testassets\BlazorE2E.RemoteAuthApp\BlazorE2E.RemoteAuthApp.csproj">
+      <E2EApp>true</E2EApp>
+    </ProjectReference>
+    <ProjectReference Include="..\testassets\BlazorE2E.BenchmarkHost\BlazorE2E.BenchmarkHost.csproj">
+      <E2EApp>true</E2EApp>
+    </ProjectReference>
+    <ProjectReference Include="..\testassets\BlazorE2E.StandaloneHost\BlazorE2E.StandaloneHost.csproj">
+      <E2EApp>true</E2EApp>
+    </ProjectReference>
+    <ProjectReference Include="..\testassets\BlazorE2E.WebViewHost\BlazorE2E.WebViewHost.csproj">
+      <E2EApp>true</E2EApp>
+    </ProjectReference>
+  </ItemGroup>
+
+  <Import Project="../../../Testing/eng/targets/Microsoft.AspNetCore.Components.Testing.targets"
+          Condition="'$(_ImportComponentsTestingTargets)' == 'true'" />
+
+  <Import Project="../eng/E2EMatrix.targets" />
+
+  <Target Name="_PreparePublishedE2EApps"
+          AfterTargets="Publish"
+          Condition="'$(_ImportComponentsTestingTargets)' == 'true'">
+    <MSBuild Projects="$(MSBuildProjectFullPath)"
+             Targets="PrepareE2EApps"
+             Properties="_E2EIsPublishing=true;E2EAppMode=publish;PublishDir=$(PublishDir)"
+             RemoveProperties="NoBuild" />
+  </Target>
+
+</Project>

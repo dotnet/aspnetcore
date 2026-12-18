@@ -2,25 +2,22 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using AIApp.Components;
-using AIApp.E2E.Tests.Fixtures;
-using Microsoft.AspNetCore.Components.Testing.Infrastructure;
-using Microsoft.AspNetCore.Components.Testing.Playwright;
+using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace AIApp.E2E.Tests.Tests;
 
-[UITest]
 public partial class RichTextTests : BrowserTest
 {
     [TestMethod]
     public async Task RichText_RendersTheStructuredContentMatrix()
     {
-        var server = await StartServerAsync<App>(TestRoot.Servers);
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(server));
+        var server = await StartAppAsync<App>();
+        var context = await NewAppContextAsync(server);
         var page = await context.NewPageAsync();
-        await page.GotoAsync($"{server.TestUrl}/rich-text");
-        await page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
+        await page.GotoAsync($"{server.Url}/rich-text");
+        await page.Locator("textarea.sc-ai-input__textarea").First.WaitForInteractiveAsync();
 
         await page.FillAsync("textarea.sc-ai-input__textarea", "Render rich text");
         await page.ClickAsync("button.sc-ai-input__send");

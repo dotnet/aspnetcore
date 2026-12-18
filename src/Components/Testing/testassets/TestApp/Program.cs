@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Net.Http;
+using Microsoft.AspNetCore.Components.Server;
 using TestApp.Components;
 using TestApp.Services;
 
@@ -18,11 +20,56 @@ builder.Services.AddRazorComponents()
     .AddInteractiveWebAssemblyComponents();
 builder.Services.AddSingleton<IWeatherService, DefaultWeatherService>();
 
+// Tests set circuit options with [AppConfiguration("CircuitOptions:...")].
+builder.Services.Configure<CircuitOptions>(builder.Configuration.GetSection("CircuitOptions"));
+
+// Another app that this one calls, as a front end calls its backend, for tests of the test session on outgoing calls.
+builder.Services.AddHttpClient("backend", client => client.BaseAddress = new Uri(builder.Configuration["Backend:Url"] ?? "http://localhost/"));
+
+// The same backend by a service discovery name, as the Aspire templates call their API. Service discovery resolves
+// "backend" from the services:backend:http:0 configuration value.
+builder.Services.AddServiceDiscovery();
+builder.Services.AddHttpClient("backend-by-name", client => client.BaseAddress = new Uri("http://backend/"))
+    .AddServiceDiscovery();
+
+// An API's CORS policy that allows only its own request headers, for tests of calls from the browser to another origin.
+builder.Services.AddCors(options => options.AddPolicy("api", policy => policy
+    .SetIsOriginAllowed(origin => new Uri(origin).IsLoopback)
+    .WithHeaders("Content-Type")));
+
 var app = builder.Build();
 
 app.UseAntiforgery();
+app.UseCors();
 
 app.MapStaticAssets();
+
+// Reports an AppContext switch as the app process sees it, for tests of AppStartOptions.AppContextSwitches.
+app.MapGet("/_test/appcontext-switch/{name}", (string name)
+    => AppContext.TryGetSwitch(name, out var isEnabled) ? (isEnabled ? "true" : "false") : "unset");
+
+// Reports the host of the request as the app sees it, for tests of the proxy.
+app.MapGet("/_test/request-host", (HttpRequest request) => request.Host.Value);
+
+// Reports a configuration value as the app sees it, for tests of the options that tests declare for their app.
+app.MapGet("/_test/configuration/{key}", (string key, IConfiguration configuration) => configuration[key] ?? "unset");
+
+// Reports the test session of the request as the app's test infrastructure reads it from the request header, for tests
+// of the test session on calls from another app.
+app.MapGet("/_test/session", (HttpRequest request) => request.Headers["X-Test-Session"].ToString() is { Length: > 0 } session ? session : "none");
+
+// Reports the test session that the backend sees, from a request of this app.
+app.MapGet("/call-backend", (IHttpClientFactory httpClients) => httpClients.CreateClient("backend").GetStringAsync("_test/session"));
+
+// The same, by the backend's service discovery name.
+app.MapGet("/call-backend-by-name", (IHttpClientFactory httpClients) => httpClients.CreateClient("backend-by-name").GetStringAsync("_test/session"));
+
+// A file that the browser downloads, for tests of links that don't load a page.
+app.MapGet("/download", () => Results.File("Downloaded"u8.ToArray(), "text/plain", "downloaded.txt"));
+
+// An API endpoint with the CORS policy above.
+app.MapGet("/api/ping", () => "pong").RequireCors("api");
+
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .AddInteractiveWebAssemblyRenderMode()

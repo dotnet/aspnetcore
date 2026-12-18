@@ -1,38 +1,35 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using Microsoft.AspNetCore.Components.Testing.Infrastructure;
-using Microsoft.AspNetCore.Components.Testing.Playwright;
+using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 using TestApp.E2E.Tests.ServiceOverrides;
 
 namespace TestApp.E2E.Tests.Tests;
 
 // Tests that run against the app with the FakeWeather service override.
-[UITest]
 public partial class WeatherServiceOverrideTests : BrowserTest
 {
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
     private IPage _page = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers, options =>
+        _server = await StartAppAsync<App>(options =>
         {
-            options.ConfigureServices<TestOverrides>(nameof(TestOverrides.FakeWeather));
+            options.ConfigureTestServices(typeof(TestOverrides), nameof(TestOverrides.FakeWeather));
         });
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
+        var context = await NewAppContextAsync(_server);
         _page = await context.NewPageAsync();
     }
 
     [TestMethod]
     public async Task WeatherPage_ShowsFakeData()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/weather");
+        await _page.GotoAsync($"{_server.Url}/weather");
 
         var table = _page.Locator("table.table");
         await Expect(table).ToBeVisibleAsync();
@@ -47,7 +44,7 @@ public partial class WeatherServiceOverrideTests : BrowserTest
     [TestMethod]
     public async Task WeatherPage_ShowsExactlyOneRow()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/weather");
+        await _page.GotoAsync($"{_server.Url}/weather");
 
         var table = _page.Locator("table.table");
         await Expect(table).ToBeVisibleAsync();

@@ -1,0 +1,40 @@
+@page "/save-state/{mode:regex(^(server|webassembly)$)}/{components:regex(^(single|multiple)$)}"
+@inject PreserveStateService PreserveService
+@{
+    // The components are interactive with Blazor Server or with WebAssembly. A single component also persists extra
+    // state; with multiple components, the service's state changes between them.
+    var isServer = RouteData.Values["mode"] is "server";
+    var isMultiple = RouteData.Values["components"] is "multiple";
+    var renderMode = isServer ? RenderMode.ServerPrerendered : RenderMode.WebAssemblyPrerendered;
+}
+<!DOCTYPE html>
+<html>
+<head>
+    <title>State persistence in a Razor page</title>
+    <base href="~/" />
+</head>
+<body>
+    @if (isMultiple)
+    {
+        <component type="typeof(PreserveStateComponent)" render-mode="@renderMode" param-State='"State1"' />
+        PreserveService.NewState();
+        <component type="typeof(PreserveStateComponent)" render-mode="@renderMode" param-State='"State2"' />
+    }
+    else
+    {
+        <component type="typeof(PreserveStateComponent)" render-mode="@renderMode" param-State='"State1"' param-ExtraState='"Extra"' />
+    }
+
+    @* The service's state can change after the components have rendered. The page persists the state that the service
+       has when the persist-component-state tag helper renders, and the components show it once they're interactive. *@
+    @{ PreserveService.NewState(); }
+    <p>Service state after components have rendered: <span id="service-state">@PreserveService.Guid</span></p>
+    <persist-component-state />
+
+    @* The page has persisted the state already, so the interactive components don't see this change. *@
+    @{ PreserveService.NewState(); }
+    <p>Service state after state has been persisted: <span id="service-state-after">@PreserveService.Guid</span></p>
+
+    <script src="@(isServer ? "_framework/blazor.server.js" : "_framework/blazor.webassembly.js")"></script>
+</body>
+</html>

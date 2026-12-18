@@ -1,0 +1,56 @@
+@* A counter that shows whether it is interactive and which renderer runs it. *@
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<p>Increment amount: <span id="increment-amount-@IdSuffix">@IncrementAmount</span></p>
+<p>Interactive: <span id="is-interactive-@IdSuffix">@(RendererInfo.IsInteractive ? "True" : "False")</span></p>
+<p>Render mode: <span id="render-mode-@IdSuffix">@(RendererInfo.IsInteractive ? RendererInfo.Name : "SSR")</span></p>
+<p>Current count: <span id="count-@IdSuffix">@currentCount</span></p>
+
+<button id="increment-@IdSuffix" @onclick="IncrementCount">Click me</button>
+
+@code {
+    private int currentCount;
+    private DotNetObjectReference<RenderModeCounter> selfReference;
+
+    [Parameter, EditorRequired] public int IncrementAmount { get; set; }
+
+    [Parameter, EditorRequired] public string IdSuffix { get; set; }
+
+    /// <summary>A message that an interactive counter logs to the browser console when it's disposed.</summary>
+    [Parameter] public string? DisposeMessage { get; set; }
+
+    [JSInvokable]
+    public void IncrementCount()
+    {
+        currentCount += IncrementAmount;
+        StateHasChanged();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            selfReference = DotNetObjectReference.Create(this);
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/BlazorE2E.Scenarios/counterInterop.js");
+            await module.InvokeVoidAsync("registerCounter", selfReference);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        selfReference?.Dispose();
+        if (RendererInfo.IsInteractive && DisposeMessage is not null)
+        {
+            try
+            {
+                await JS.InvokeVoidAsync("console.log", DisposeMessage);
+            }
+            catch (JSDisconnectedException)
+            {
+                // The circuit is ending, so there's no page to log to.
+            }
+        }
+    }
+}

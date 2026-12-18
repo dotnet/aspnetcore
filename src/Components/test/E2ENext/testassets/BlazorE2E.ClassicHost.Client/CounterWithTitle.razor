@@ -1,0 +1,11 @@
+@* Sets the page's title with PageTitle, which a HeadOutlet root component renders into the head. *@
+<h3>WebAssembly prerendered app with page title</h3>
+<PageTitle>Current count: @_count</PageTitle>
+<p>
+    <span>Current count: @_count</span><br>
+    <button id="increment-count" @onclick="() => _count++">Increment count</button>
+</p>
+
+@code {
+    private int _count;
+}

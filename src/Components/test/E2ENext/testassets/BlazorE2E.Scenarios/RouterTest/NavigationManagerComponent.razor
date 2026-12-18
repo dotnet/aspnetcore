@@ -1,0 +1,121 @@
+@page "/router-test/navigation-manager/{*path}"
+@implements IDisposable
+@inject INavigationInterception NavigationInterception
+@inject NavigationManager NavigationManager
+
+@* The Selenium suite mounted this component without a router, so tests could navigate to any URL. Here its route
+   catches every URL under /router-test/navigation-manager, so the app's router keeps it on the page. *@
+
+<p>
+    <button id="programmatic-navigation" @onclick="ProgrammaticNavigation">Programmatic navigation</button><br />
+</p>
+
+<p>
+    <button id="programmatic-refresh" @onclick="ProgrammaticRefresh">Programmatic refresh</button><br />
+</p>
+
+<p>
+    <a id="internal-link-navigation" href="router-test/navigation-manager/some-path-@nextLinkNavigationIndex">/some-path-@nextLinkNavigationIndex</a>
+    <button id="increment-link-navigation-index" @onclick="IncrementLinkNavigationIndex">Increment path index</button><br />
+</p>
+
+<p>
+    <span id="test-info">@UrlLocation</span><br />
+    Location changed <span id="location-changed-count">@locationChangedCount</span> times
+</p>
+
+@if (navigationInterceptionEnabled)
+{
+    @* Links navigate within the document from now on, also with per-page interactivity, where the app's router is
+       static. *@
+    <p id="navigation-interception-enabled">Navigation interception is enabled.</p>
+}
+
+<p>
+    <button id="add-navigation-lock" @onclick="AddNavigationLock">Add navigation lock</button><br />
+    <button id="remove-navigation-lock" @onclick="RemoveNavigationLock">Remove navigation lock</button>
+</p>
+
+@for (var i = 0; i < navigationLockCount; i++)
+{
+    var lockIndex = i;
+
+    <div id="navigation-lock-@lockIndex" style="outline: 2px solid black">
+        Navigation lock @lockIndex<br />
+        <ConfigurableNavigationLock />
+    </div>
+}
+
+@code{
+    string UrlLocation;
+
+    int navigationLockCount;
+    int locationChangedCount;
+    int nextProgrammaticNavigationIndex;
+    int nextLinkNavigationIndex;
+    bool navigationInterceptionEnabled;
+
+    // The rest of the URL, which the component ignores.
+    [Parameter] public string Path { get; set; }
+
+    protected override void OnInitialized()
+    {
+        UrlLocation = NavigationManager.Uri;
+        NavigationManager.LocationChanged += OnLocationChanged;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // The Selenium suite's component enabled it in OnInitializedAsync, which can't call JavaScript while the
+        // server prerenders it.
+        if (firstRender)
+        {
+            await NavigationInterception.EnableNavigationInterceptionAsync();
+            navigationInterceptionEnabled = true;
+            StateHasChanged();
+        }
+    }
+
+    void IDisposable.Dispose()
+    {
+        NavigationManager.LocationChanged -= OnLocationChanged;
+    }
+
+    void OnLocationChanged(object sender, LocationChangedEventArgs e)
+    {
+        UrlLocation = NavigationManager.Uri;
+        locationChangedCount++;
+        StateHasChanged();
+    }
+
+    void AddNavigationLock()
+        => navigationLockCount++;
+
+    void RemoveNavigationLock()
+    {
+        if (navigationLockCount > 0)
+        {
+            navigationLockCount--;
+        }
+    }
+
+    void IncrementLinkNavigationIndex()
+    {
+        nextLinkNavigationIndex++;
+    }
+
+    void ProgrammaticNavigation()
+    {
+        NavigationManager.NavigateTo($"/router-test/navigation-manager/some-path-{nextProgrammaticNavigationIndex}", new NavigationOptions
+        {
+            HistoryEntryState = $"Navigation index {nextProgrammaticNavigationIndex}",
+        });
+
+        nextProgrammaticNavigationIndex++;
+    }
+
+    void ProgrammaticRefresh()
+    {
+        NavigationManager.Refresh();
+    }
+}

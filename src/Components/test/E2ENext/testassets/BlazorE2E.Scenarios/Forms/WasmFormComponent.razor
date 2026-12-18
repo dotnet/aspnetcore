@@ -1,0 +1,70 @@
+@rendermode RenderMode.InteractiveWebAssembly
+@using Microsoft.AspNetCore.Components.Forms
+@using System.Net.Http
+@inject AntiforgeryStateProvider AntiforgeryState
+@inject NavigationManager Navigation
+
+@*
+    A form in a WebAssembly component that posts its value to the app's api/antiforgery-form endpoint with HttpClient,
+    sending the antiforgery token that the server provided in a header.
+*@
+
+<h3>WasmFormComponent</h3>
+
+<form @formname="WasmForm" @onsubmit="SubmitForm">
+    <input id="Value" @bind="_value" name="Value" />
+    @if (OperatingSystem.IsBrowser())
+    {
+        <input id="send" type="submit" value="Send" />
+    }
+    <AntiforgeryToken />
+</form>
+
+@if (_posted)
+{
+    @if (_succeeded)
+    {
+        <p id="pass">Posting the value succeeded.</p>
+    }
+    else
+    {
+        <p>Posting the value failed.</p>
+    }
+}
+else
+{
+    <p>Antiforgery: @_token</p>
+}
+
+@code {
+    string? _value;
+    string? _token;
+    bool _succeeded;
+    bool _posted;
+
+    protected override void OnInitialized()
+    {
+        if (OperatingSystem.IsBrowser())
+        {
+            _token = AntiforgeryState.GetAntiforgeryToken()?.Value;
+        }
+    }
+
+    private async Task SubmitForm()
+    {
+        if (OperatingSystem.IsBrowser())
+        {
+            var client = new HttpClient() { BaseAddress = new Uri(Navigation.BaseUri) };
+            var antiforgery = AntiforgeryState.GetAntiforgeryToken();
+            if (antiforgery is not null)
+            {
+                _posted = true;
+                var request = new HttpRequestMessage(HttpMethod.Post, "api/antiforgery-form");
+                request.Content = new FormUrlEncodedContent([new("Value", _value ?? "")]);
+                request.Headers.Add("RequestVerificationToken", antiforgery.Value);
+                var response = await client.SendAsync(request);
+                _succeeded = response.IsSuccessStatusCode;
+            }
+        }
+    }
+}

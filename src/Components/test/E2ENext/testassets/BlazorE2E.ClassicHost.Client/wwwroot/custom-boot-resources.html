@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <title>Hosted WebAssembly app with custom boot resource loading</title>
+</head>
+<body>
+    <app>Loading...</app>
+    <script src="_framework/blazor.webassembly.js" autostart="false"></script>
+
+    <!--
+        From the Selenium suite's hosted app: the app customizes how WebAssembly loads its boot resources. It marks their
+        requests (customizedbootresource), and the host logs the ones that it answers with content (BootResourceCachingTest).
+     -->
+    <script>
+        Blazor.start({
+            loadBootResource: function (type, name, defaultUri, integrity) {
+                return type === 'dotnetjs' || type === 'manifest'
+                    ? `${defaultUri}?customizedbootresource=true`
+                    : fetch(defaultUri, { integrity: integrity, cache: 'no-cache', headers: { 'customizedbootresource': 'true' } });
+            },
+            configureRuntime: function (builder) {
+                builder.withConfig({
+                    cachedResourcesPurgeDelay: 0
+                });
+            }
+        });
+    </script>
+</body>
+</html>

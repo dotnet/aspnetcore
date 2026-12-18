@@ -20,29 +20,26 @@ internal class StartupHookGenerator : IIncrementalGenerator
         context.RegisterPostInitializationOutput(static ctx =>
         {
             ctx.AddSource("StartupHook.g.cs", StartupHookSource);
-            ctx.AddSource("HostingStartupAttribute.g.cs", HostingStartupAttributeSource);
         });
 
-        // Detect ConfigureServices callsites and emit a resolver
+        // Detect ConfigureTestServices callsites and emit a resolver
         var callsites = context.SyntaxProvider.CreateSyntaxProvider(
-                predicate: IsConfigureServicesCandidate,
+                predicate: IsConfigureTestServicesCandidate,
                 transform: ExtractCallsite)
             .Where(static x => x is not null);
 
-        var collected = callsites.Collect();
-
-        context.RegisterSourceOutput(collected, EmitServiceOverrideResolver);
+        context.RegisterSourceOutput(callsites.Collect(), EmitServiceOverrideResolver);
     }
 
-    static bool IsConfigureServicesCandidate(SyntaxNode node, CancellationToken ct)
+    static bool IsConfigureTestServicesCandidate(SyntaxNode node, CancellationToken ct)
     {
         if (node is not InvocationExpressionSyntax invocation)
         {
             return false;
         }
 
-        // Fast path: check if the method name looks like ConfigureServices
-        return GetInvokedMethodName(invocation) == "ConfigureServices";
+        // Fast path: check if the method name looks like ConfigureTestServices
+        return GetInvokedMethodName(invocation) == "ConfigureTestServices";
     }
 
     static string GetInvokedMethodName(InvocationExpressionSyntax invocation)
@@ -77,38 +74,29 @@ internal class StartupHookGenerator : IIncrementalGenerator
             return null;
         }
 
-        // Verify it's ServerStartOptions.ConfigureServices
-        if (method.Name != "ConfigureServices" ||
+        // Verify it's AppStartOptions.ConfigureTestServices
+        if (method.Name != "ConfigureTestServices" ||
             method.ContainingType?.ToDisplayString() !=
-                "Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions")
+                "Microsoft.AspNetCore.Components.Testing.AppStartOptions")
         {
             return null;
         }
 
-        // Skip calls within ServerStartOptions itself (the generic overload
-        // forwards to the non-generic overload with a non-constant parameter)
+        // Skip calls within AppStartOptions itself, which forward non-constant parameters
         var containingSymbol = semanticModel.GetEnclosingSymbol(invocation.SpanStart, ct);
         if (containingSymbol?.ContainingType?.ToDisplayString() ==
-            "Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions")
+            "Microsoft.AspNetCore.Components.Testing.AppStartOptions")
         {
             return null;
         }
 
         ITypeSymbol? overrideType = null;
         ExpressionSyntax? methodNameExpr = null;
+        string? methodName = null;
 
-        if (method.IsGenericMethod && method.TypeArguments.Length == 1)
+        if (!method.IsGenericMethod && method.Parameters.Length == 2)
         {
-            // Generic: ConfigureServices<T>("methodName")
-            overrideType = method.TypeArguments[0];
-            if (invocation.ArgumentList.Arguments.Count >= 1)
-            {
-                methodNameExpr = invocation.ArgumentList.Arguments[0].Expression;
-            }
-        }
-        else if (!method.IsGenericMethod && method.Parameters.Length == 2)
-        {
-            // Non-generic: ConfigureServices(typeof(T), "methodName")
+            // ConfigureTestServices(typeof(T), "methodName")
             if (invocation.ArgumentList.Arguments.Count >= 2)
             {
                 var typeArg = invocation.ArgumentList.Arguments[0].Expression;
@@ -121,20 +109,48 @@ internal class StartupHookGenerator : IIncrementalGenerator
                 methodNameExpr = invocation.ArgumentList.Arguments[1].Expression;
             }
         }
+        else if (!method.IsGenericMethod && method.Parameters.Length == 1 && invocation.ArgumentList.Arguments.Count == 1)
+        {
+            // Delegate: ConfigureTestServices(TestServices.UseTestCatalog). A static method group is bound here; the app
+            // finds the method that a lambda compiles to by reflection.
+            if (semanticModel.GetSymbolInfo(invocation.ArgumentList.Arguments[0].Expression, ct).Symbol is
+                IMethodSymbol { IsStatic: true, MethodKind: MethodKind.Ordinary } target)
+            {
+                overrideType = target.ContainingType;
+                methodName = target.Name;
+            }
+        }
 
-        if (overrideType is null || methodNameExpr is null)
+        if (overrideType is null)
         {
             return null;
         }
 
-        // Resolve the method name constant (string literal or nameof)
-        var constantValue = semanticModel.GetConstantValue(methodNameExpr, ct);
-        if (!constantValue.HasValue || constantValue.Value is not string methodName)
+        if (methodName is null)
         {
-            // Non-constant — the analyzer will report E2E002, skip in generator
-            return null;
+            if (methodNameExpr is null)
+            {
+                return null;
+            }
+
+            // Resolve the method name constant (string literal or nameof)
+            var constantValue = semanticModel.GetConstantValue(methodNameExpr, ct);
+            if (!constantValue.HasValue || constantValue.Value is not string constantName)
+            {
+                // Non-constant — the analyzer will report E2E002, skip in generator
+                return null;
+            }
+
+            methodName = constantName;
         }
 
+        return CreateCallsite(semanticModel, overrideType, methodName);
+    }
+
+    // The callsite of a method that the resolver can call, or null if the analyzer reports it or the app finds it by
+    // reflection.
+    static ServiceOverrideCallsite? CreateCallsite(SemanticModel semanticModel, ITypeSymbol overrideType, string methodName)
+    {
         // Validate the target method exists with the correct signature
         var targetMethod = overrideType.GetMembers(methodName)
             .OfType<IMethodSymbol>()
@@ -147,6 +163,12 @@ internal class StartupHookGenerator : IIncrementalGenerator
         if (targetMethod is null)
         {
             // Invalid callsite — the analyzer will report E2E001/E2E003, skip in generator
+            return null;
+        }
+
+        // The resolver calls the method, so it needs access to it. The app finds other methods by reflection.
+        if (!semanticModel.Compilation.IsSymbolAccessibleWithin(targetMethod, semanticModel.Compilation.Assembly))
+        {
             return null;
         }
 
@@ -174,7 +196,7 @@ internal class StartupHookGenerator : IIncrementalGenerator
         sb.AppendLine();
         sb.AppendLine("namespace Microsoft.AspNetCore.Components.Testing.Generated;");
         sb.AppendLine();
-        sb.AppendLine("internal sealed class ServiceOverrideResolver : global::Microsoft.AspNetCore.Components.Testing.Infrastructure.IE2EServiceOverrideResolver");
+        sb.AppendLine("internal sealed class ServiceOverrideResolver : global::Microsoft.AspNetCore.Components.Testing.Infrastructure.IServiceOverrideResolver");
         sb.AppendLine("{");
         sb.AppendLine("    public global::System.Action<global::Microsoft.Extensions.DependencyInjection.IServiceCollection>? TryResolve(");
         sb.AppendLine("        string assemblyQualifiedTypeName, string methodName)");
@@ -219,12 +241,28 @@ internal class StartupHookGenerator : IIncrementalGenerator
         using System;
         using System.IO;
         using System.Reflection;
+        using System.Runtime.CompilerServices;
         using System.Runtime.Loader;
 
         internal class StartupHook
         {
             public static void Initialize()
             {
+                // Set the AppContext switches that the test requested for this app before any app or framework code
+                // runs, because the framework caches some switches the first time it reads them.
+                // AppStartOptions.AppContextSwitches formats them as 'name=true;name=false'.
+                var appContextSwitches = Environment.GetEnvironmentVariable("E2E_APPCONTEXT_SWITCHES");
+                if (!string.IsNullOrEmpty(appContextSwitches))
+                {
+                    foreach (var appContextSwitch in appContextSwitches.Split(';', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        var separatorIndex = appContextSwitch.LastIndexOf('=');
+                        AppContext.SetSwitch(
+                            appContextSwitch.Substring(0, separatorIndex),
+                            bool.Parse(appContextSwitch.Substring(separatorIndex + 1)));
+                    }
+                }
+
                 var startupHookAssembly = Assembly.GetExecutingAssembly();
                 var testBinDirectory = Path.GetDirectoryName(startupHookAssembly.Location);
 
@@ -237,12 +275,15 @@ internal class StartupHookGenerator : IIncrementalGenerator
                     }
                     return null;
                 };
-            }
-        }
-        """;
 
-    private const string HostingStartupAttributeSource = """
-        // <auto-generated/>
-        [assembly: Microsoft.AspNetCore.Hosting.HostingStartup(typeof(Microsoft.AspNetCore.Components.Testing.Infrastructure.TestReadinessHostingStartup))]
+                InitializeHarness(startupHookAssembly);
+            }
+
+            // The test infrastructure is in assemblies of the test's bin directory, which the app loads only through the handler
+            // above. A separate method keeps the JIT from loading them before Initialize has added the handler.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static void InitializeHarness(Assembly testAssembly)
+                => Microsoft.AspNetCore.Components.Testing.Infrastructure.TestHarness.Initialize(testAssembly);
+        }
         """;
 }
