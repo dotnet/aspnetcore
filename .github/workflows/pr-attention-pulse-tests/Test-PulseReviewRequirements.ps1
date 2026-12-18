@@ -86,18 +86,17 @@ Invoke-Control "DetectorPoolDependencyAndEnvironment" {
     }
 }
 
-Invoke-Control "ExternalDetectorFailsClosed" {
+Invoke-Control "BundledDetectorFailsClosed" {
     $detector = Get-CompiledJob "detection"
     Assert-True ($workflow -notmatch "(?m)^  gh-aw-detection: false\r?$") "The inline-detector workaround must be removed."
-    $installer = [regex]::Matches($detector, '(?m)^          bash "[^"\r\n]+/install_threat_detect_binary\.sh" v0\.5\.2 [^\r\n]+')
-    Assert-True ($installer.Count -eq 1) "The generated detector must install the fixed v0.5.2 release exactly once."
-    Assert-True ($installer[0].Value -cmatch ' --sha256-amd64 b4ecda6a8f1ee09913c40b58e5e9d3337d2173618d41b1bfdef9207e4e7959b9(?: |$)') "The detector installer must receive the reviewed v0.5.2 Linux amd64 digest."
-    Assert-True ($installer[0].Value -cmatch ' --sha256-arm64 f6260a0f9ad72bcb67c7af19c4ce262ca34e2c3d5ccbf912832a8bd277200904(?: |$)') "The detector installer must receive the reviewed v0.5.2 Linux arm64 digest."
-    Assert-True ($detector.Contains("steps.threat_detect_install.outcome == 'success'")) "Detection must require successful installation."
-    Assert-True ($detector.Contains("threat-detect --engine copilot --output /tmp/gh-aw/threat-detection/detection_result.json")) "The external detector must write the expected result file."
-    Assert-True ($detector.Contains('conclude_threat_detection.sh" /tmp/gh-aw/threat-detection/detection_result.json')) "The generated detector must conclude using the external result file."
+    Assert-True ($detector -cmatch '(?m)^        uses: github/gh-aw-actions/setup@77d9990c6365a3aec005be071518ac236abafce5 # v1\.4\.8\r?$') "The bundled detector must come from the pinned gh-aw setup action."
+    Assert-True ($detector.Contains("steps.detection_awf_install.outcome == 'success'")) "Detection must require successful installation."
+    Assert-True ($detector.Contains('stage_threat_detection_runtime.cjs" copilot --stream-transcript || exit 1')) "Detection must stage the bundled Copilot runtime and fail if staging fails."
+    Assert-True ($detector.Contains('validate_threat_detection_results.cjs" /tmp/gh-aw/threat-detection')) "Detection must validate the bundled detector's verdict."
+    Assert-True ($detector.Contains('DETECTION_VALIDATION_OUTCOME: ${{ steps.validate_detection_results.outcome }}')) "The conclusion must receive the verdict validation outcome."
+    Assert-True ($detector.Contains('conclude_threat_detection.sh" /tmp/gh-aw/threat-detection/detection_result.json')) "The generated detector must conclude using the validated result file."
     $continueOnError = [regex]::Matches($detector, '(?m)^          GH_AW_DETECTION_CONTINUE_ON_ERROR: "([^"]+)"\r?$')
-    Assert-True ($continueOnError.Count -eq 3) "Detection setup, execution, and conclusion must declare failure handling."
+    Assert-True ($continueOnError.Count -eq 2) "Detection execution and conclusion must declare failure handling."
     foreach ($match in $continueOnError)
     {
         Assert-True ($match.Groups[1].Value -ceq "false") "Detection errors must not be accepted."
@@ -108,14 +107,15 @@ Invoke-Control "ExternalDetectorFailsClosed" {
 Invoke-Control "DetectorModelPolicy" {
     $detector = Get-CompiledJob "detection"
     Assert-True ($detector -match "(?m)^          COPILOT_MODEL: gpt-5\.6-sol\r?$") "Detection must retain the pinned model."
-    $config = [regex]::Match($detector, "printf '%s\\n' '(?<config>\{.+\})' >")
+    $config = [regex]::Match($detector, '(?m)printf ''%s\\n'' "(?<config>\{.+\})" > "\$\{RUNNER_TEMP\}/gh-aw/awf-config\.json"')
     Assert-True $config.Success "The generated detector AWF configuration could not be read."
-    $apiProxy = ($config.Groups["config"].Value | ConvertFrom-Json -Depth 50).apiProxy
-    Assert-True ($null -eq $apiProxy.PSObject.Properties["allowedModels"]) "The detector model is pinned by COPILOT_MODEL rather than a duplicated API proxy allowlist."
-    foreach ($name in @("allowedModels", "enableTokenSteering", "maxAiCredits", "modelFallback"))
-    {
-        Assert-True ($null -eq $apiProxy.PSObject.Properties[$name]) "Detection must retain the existing absence of '$name'; steering stays disabled and the singleton policy prevents model fallback."
-    }
+    $json = $config.Groups["config"].Value.Replace('\"', '"').Replace('\$', '$')
+    Assert-True ($json.Contains('"maxAiCredits":${GH_AW_MAX_AI_CREDITS}') -and
+        $detector.Contains('GH_AW_MAX_AI_CREDITS="-1"')) "The detector budget must remain unlimited by default."
+    $apiProxy = ($json.Replace('${GH_AW_MAX_AI_CREDITS}', '-1') | ConvertFrom-Json -Depth 50).apiProxy
+    Assert-True ($apiProxy.enableTokenSteering -ceq $false) "Detector token steering must stay disabled."
+    Assert-True ($apiProxy.allowedModels.Count -eq 1 -and $apiProxy.allowedModels[0] -ceq "gpt-5.6-sol") "Detection must enforce the same singleton model allowlist as the agent."
+    Assert-True ($null -eq $apiProxy.PSObject.Properties["modelFallback"]) "The singleton detector allowlist must prevent model fallback."
 }
 
 Invoke-Control "ProviderCredentialExclusions" {
@@ -208,8 +208,8 @@ Invoke-Control "SnapshotTrustedActionsBinding" {
     $safeOutputsAttempt = 'PULSE_SNAPSHOT_RUN_ATTEMPT: ${{ needs.snapshot_binding.outputs.pulse_snapshot_run_attempt }}'
     $snapshotBinding = Get-CompiledJob "snapshot_binding"
     Assert-True ([regex]::Matches($agent, [regex]::Escape($agentAttempt)).Count -eq 1) "Snapshot preparation must bind the producer attempt from trusted Actions context."
-    Assert-True ($snapshotBinding.Contains("needs: agent") -and
-        $snapshotBinding.Contains('pulse_snapshot_run_attempt: ${{ steps.read_binding.outputs.run_attempt }}') -and
+    Assert-True ($snapshotBinding -cmatch '(?m)^    needs:\r?\n      - agent\r?\n      - detection\r?$' -and
+        $snapshotBinding -cmatch '(?m)^      pulse_snapshot_run_attempt: (?<quote>"?)\$\{\{ steps\.read_binding\.outputs\.run_attempt \}\}\k<quote>\r?$' -and
         $snapshotBinding.Contains('"run_attempt=$attempt" | Out-File -FilePath $env:GITHUB_OUTPUT')) "A trusted intermediate job must preserve the frozen producer attempt as a job output."
     Assert-True ([regex]::Matches($safeOutputs, [regex]::Escape($safeOutputsAttempt)).Count -eq 1 -and
         -not $safeOutputs.Contains($agentAttempt)) "A failed-job publication retry must validate the frozen snapshot against the successful producer attempt, not the publication attempt."
