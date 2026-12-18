@@ -237,6 +237,27 @@ internal sealed partial class ComponentHub : Hub
         _ = circuitHost.UpdateRootComponents(operations, store, persistedState != null, Context.ConnectionAborted);
     }
 
+    public async Task RetryRootComponentRemovals(string serializedComponentOperations)
+    {
+        var circuitHost = await GetActiveCircuitAsync();
+        if (circuitHost is null)
+        {
+            return;
+        }
+
+        if (!_serverComponentSerializer.TryDeserializeRootComponentOperations(serializedComponentOperations, out var operations, deserializeDescriptors: false) ||
+            operations.Operations.Length == 0 ||
+            Array.Exists(operations.Operations, operation => operation.Type != RootComponentOperationType.Remove))
+        {
+            await _circuitRegistry.TerminateAsync(circuitHost.CircuitId);
+            await NotifyClientError(Clients.Caller, "The list of component removals is not valid.");
+            Context.Abort();
+            return;
+        }
+
+        _ = circuitHost.UpdateRootComponents(operations, store: null, isRestore: false, Context.ConnectionAborted, isRemovalRetry: true);
+    }
+
     public async ValueTask<bool> ConnectCircuit(string circuitIdSecret)
     {
         // TryParseCircuitId will not throw.
@@ -575,6 +596,15 @@ internal sealed partial class ComponentHub : Hub
 
         Log.ReceivedConfirmationForBatch(_logger, renderId);
         _ = circuitHost.OnRenderCompletedAsync(renderId, errorMessageOrNull);
+    }
+
+    public async ValueTask OnRootComponentDisposalCompleted(int ssrComponentId)
+    {
+        var circuitHost = await GetActiveCircuitAsync();
+        if (circuitHost is not null)
+        {
+            await circuitHost.Renderer.AcknowledgeRootComponentDisposalAsync(ssrComponentId);
+        }
     }
 
     public async ValueTask OnLocationChanged(string uri, string? state, bool intercepted)

@@ -781,7 +781,8 @@ internal partial class CircuitHost : IAsyncDisposable
         RootComponentOperationBatch operationBatch,
         IClearableStore store,
         bool isRestore,
-        CancellationToken cancellation)
+        CancellationToken cancellation,
+        bool isRemovalRetry = false)
     {
         Log.UpdateRootComponentsStarted(_logger);
 
@@ -858,7 +859,8 @@ internal partial class CircuitHost : IAsyncDisposable
                     operations,
                     shouldWaitForQuiescence,
                     postRemovalTask,
-                    shouldWaitForQuiescence ? LogRootComponentInitializationFailure : null);
+                    shouldWaitForQuiescence ? LogRootComponentInitializationFailure : null,
+                    isRemovalRetry);
                 taskCompletionSource?.SetResult();
 
                 await operationsTask;
@@ -901,10 +903,14 @@ internal partial class CircuitHost : IAsyncDisposable
         RootComponentOperation[] operations,
         bool shouldWaitForQuiescence,
         Task postStateTask,
-        Action<Exception> onComponentInitializationFailed)
+        Action<Exception> onComponentInitializationFailed,
+        bool isRemovalRetry)
     {
         var webRootComponentManager = Renderer.GetOrCreateWebRootComponentManager();
-        webRootComponentManager.SetCurrentUpdateTask(postStateTask);
+        if (!isRemovalRetry)
+        {
+            webRootComponentManager.SetCurrentUpdateTask(postStateTask);
+        }
 
         var pendingTasks = shouldWaitForQuiescence
             ? new Task[operations.Length]
@@ -938,7 +944,8 @@ internal partial class CircuitHost : IAsyncDisposable
                             operation.Descriptor.Parameters);
                         break;
                     case RootComponentOperationType.Remove:
-                        webRootComponentManager.RemoveRootComponent(operation.SsrComponentId);
+                        // The original request and its retry can both reach the circuit.
+                        webRootComponentManager.RemoveRootComponent(operation.SsrComponentId, allowMissing: true);
                         break;
                 }
             }
