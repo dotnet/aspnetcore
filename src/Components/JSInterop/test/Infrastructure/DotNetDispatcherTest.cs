@@ -823,6 +823,22 @@ public class DotNetDispatcherTest
         Assert.Equal("\"done\"", jsRuntime.LastCompletionResult.ResultJson);
     }
 
+    [Fact]
+    public void BeginInvoke_SnapshotsReusedByteArrayResults()
+    {
+        var jsRuntime = new TestJSRuntime();
+        DotNetDispatcher.BeginInvokeDotNet(
+            jsRuntime,
+            new DotNetInvocationInfo(thisAssemblyName, nameof(CompletedClass.ReusedByteArrayMethod), default, "123"),
+            default);
+
+        Assert.True(jsRuntime.LastCompletionResult.Success);
+        Assert.Equal("[{\"__byte[]\":1},{\"__byte[]\":2}]", jsRuntime.LastCompletionResult.ResultJson);
+        Assert.Collection(jsRuntime.SentByteArrays,
+            item => Assert.Equal(new byte[] { 1 }, item.Data),
+            item => Assert.Equal(new byte[] { 2 }, item.Data));
+    }
+
     [Theory]
     [InlineData(nameof(CompletedClass.UnserializableMethod))]
     [InlineData(nameof(CompletedClass.CompletedUnserializableTaskMethod))]
@@ -1164,6 +1180,15 @@ public class DotNetDispatcherTest
 
     public class CompletedClass
     {
+        [JSInvokable]
+        public static IEnumerable<byte[]> ReusedByteArrayMethod()
+        {
+            var bytes = new byte[] { 1 };
+            yield return bytes;
+            bytes[0] = 2;
+            yield return bytes;
+        }
+
         [JSInvokable]
         public static Task<string> CompletedTaskMethod() => Task.FromResult("done");
 

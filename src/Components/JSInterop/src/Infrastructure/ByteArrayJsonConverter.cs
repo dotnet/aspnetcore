@@ -30,7 +30,7 @@ internal sealed class ByteArrayJsonConverter : JsonConverter<byte[]>
     internal static string SerializeResult(JSRuntime jsRuntime, object? value)
     {
         var options = jsRuntime.JsonSerializerOptions;
-        var buffer = new ArrayBufferWriter<byte>();
+        using var buffer = new PooledArrayBufferWriter<byte>();
         using var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions
         {
             Encoder = options.Encoder,
@@ -127,7 +127,7 @@ internal sealed class ByteArrayJsonConverter : JsonConverter<byte[]>
 
         if (ReferenceEquals(writer, _pendingResult.Writer))
         {
-            (_pendingResult.ByteArrays ??= new()).Add((JSRuntime, id, value));
+            (_pendingResult.ByteArrays ??= new()).Add((JSRuntime, id, value.AsSpan().ToArray()));
         }
         else
         {
