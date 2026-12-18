@@ -583,9 +583,21 @@ public class JsonPatchDocument<TModel> : IJsonPatchDocument where TModel : class
     /// </summary>
     /// <param name="objectToApplyTo">Object to apply the JsonPatchDocument to</param>
     /// <param name="logErrorAction">Action to log errors</param>
+    /// <remarks>
+    /// When an operation fails, the error is reported to <paramref name="logErrorAction"/> immediately and no further
+    /// operations are applied, as recommended by RFC 6902 section 5. Only the first error is reported.
+    /// </remarks>
     public void ApplyTo(TModel objectToApplyTo, Action<JsonPatchError> logErrorAction)
     {
-        ApplyTo(objectToApplyTo, new ObjectAdapter(ContractResolver, logErrorAction, AdapterFactory.Default), logErrorAction);
+        // Errors reported through the callback do not throw, so track them to stop after the first failed operation.
+        var hasError = false;
+        Action<JsonPatchError> trackingAction = error =>
+        {
+            hasError = true;
+            (logErrorAction ?? ErrorReporter.Default)(error);
+        };
+
+        ApplyOperations(objectToApplyTo, new ObjectAdapter(ContractResolver, trackingAction, AdapterFactory.Default), logErrorAction, () => hasError);
     }
 
     /// <summary>
@@ -594,11 +606,22 @@ public class JsonPatchDocument<TModel> : IJsonPatchDocument where TModel : class
     /// <param name="objectToApplyTo">Object to apply the JsonPatchDocument to</param>
     /// <param name="adapter">IObjectAdapter instance to use when applying</param>
     /// <param name="logErrorAction">Action to log errors</param>
+    /// <remarks>
+    /// Operations stop being applied once an operation throws a <see cref="JsonPatchException"/>; the error is then reported
+    /// to <paramref name="logErrorAction"/>. An <paramref name="adapter"/> that reports errors without throwing
+    /// (for example an <see cref="ObjectAdapter"/> created with a callback that only logs) does not stop further operations.
+    /// To stop after the first error, throw a <see cref="JsonPatchException"/>.
+    /// </remarks>
     public void ApplyTo(TModel objectToApplyTo, IObjectAdapter adapter, Action<JsonPatchError> logErrorAction)
     {
         ArgumentNullThrowHelper.ThrowIfNull(objectToApplyTo);
         ArgumentNullThrowHelper.ThrowIfNull(adapter);
 
+        ApplyOperations(objectToApplyTo, adapter, logErrorAction, static () => false);
+    }
+
+    private void ApplyOperations(TModel objectToApplyTo, IObjectAdapter adapter, Action<JsonPatchError> logErrorAction, Func<bool> hasError)
+    {
         foreach (var op in Operations)
         {
             try
@@ -611,6 +634,11 @@ public class JsonPatchDocument<TModel> : IJsonPatchDocument where TModel : class
                 errorReporter(new JsonPatchError(objectToApplyTo, op, jsonPatchException.Message));
 
                 // As per JSON Patch spec if an operation results in error, further operations should not be executed.
+                break;
+            }
+
+            if (hasError())
+            {
                 break;
             }
         }

@@ -14,6 +14,464 @@ namespace Microsoft.AspNetCore.Server.Kestrel.Core.Tests;
 public class Http2TimeoutTests : Http2TestBase
 {
     [Fact]
+    public async Task ReadRate_StreamRecycledAfterCollection_QueuedTimeoutDoesNotAbortNewRequest()
+    {
+        _serviceContext.ServerOptions.Limits.MinRequestBodyDataRate = new MinDataRate(100, TimeSpan.FromSeconds(2.5));
+        var firstStream = new TaskCompletionSource<Http2Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondStream = new TaskCompletionSource<Http2Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var collected = new TaskCompletionSource<IReadOnlyList<long>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseCollection = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await InitializeConnectionAsync(async context =>
+        {
+            var stream = Assert.IsAssignableFrom<Http2Stream>(context.Features.Get<IHttp2StreamIdFeature>());
+            (stream.StreamId == 1 ? firstStream : secondStream).SetResult(stream);
+            await _readRateApplication(context);
+            Assert.False(context.RequestAborted.IsCancellationRequested);
+        });
+
+        var realLimiter = _timeoutControl.RequestBodyDataRateLimiter;
+        var interceptedLimiter = new Mock<IRequestBodyDataRateLimiter>();
+        interceptedLimiter.Setup(l => l.CollectTimedOutStreamIds()).Returns(() =>
+        {
+            var targets = realLimiter.CollectTimedOutStreamIds();
+            collected.SetResult(targets);
+            releaseCollection.Task.DefaultTimeout().GetAwaiter().GetResult();
+            return targets;
+        });
+        _mockTimeoutControl.SetupGet(c => c.RequestBodyDataRateLimiter).Returns(interceptedLimiter.Object);
+
+        await StartStreamAsync(1, ReadRateRequestHeaders(0), endStream: false);
+        await ExpectReadRateResponseStartedAsync(1);
+        var original = await firstStream.Task.DefaultTimeout();
+        AdvanceTime(TimeSpan.FromSeconds(2));
+
+        // The real heartbeat selects the old ID. Hold its result until the connection has
+        // completed and recycled that stream; no timeout or target is synthesized by the test.
+        var heartbeat = Task.Run(() => AdvanceTime(Heartbeat.Interval));
+        try
+        {
+            Assert.Equal(new long[] { 1 }, await collected.Task.DefaultTimeout());
+            await SendDataAsync(1, Array.Empty<byte>(), endStream: true);
+            await ExpectReadRateResponseEndAsync(1);
+            await _runningStreams[1].Task.DefaultTimeout();
+
+            await StartStreamAsync(3, ReadRateRequestHeaders(0), endStream: false);
+            await ExpectReadRateResponseStartedAsync(3);
+            Assert.Same(original, await secondStream.Task.DefaultTimeout());
+            Assert.Equal(3, original.StreamId);
+
+            releaseCollection.SetResult();
+            await heartbeat.DefaultTimeout();
+
+            // Processing the PING requires another loop iteration, after draining queued resets.
+            await SendPingAsync(Http2PingFrameFlags.NONE);
+            await ExpectAsync(Http2FrameType.PING, withLength: 8, withFlags: (byte)Http2PingFrameFlags.ACK, withStreamId: 0);
+
+            await SendDataAsync(3, Array.Empty<byte>(), endStream: true);
+            await ExpectReadRateResponseEndAsync(3);
+            _mockConnectionContext.Verify(c => c.Abort(It.IsAny<ConnectionAbortedException>()), Times.Never);
+            await StopConnectionAsync(expectedLastStreamId: 3, ignoreNonGoAwayFrames: false);
+            AssertConnectionNoError();
+        }
+        finally
+        {
+            releaseCollection.TrySetResult();
+            await heartbeat.DefaultTimeout();
+        }
+    }
+
+    [Fact]
+    public async Task ReadRate_SlowHeaderBlock_PausesAccountingAndPreservesHistory()
+    {
+        var limits = _serviceContext.ServerOptions.Limits;
+        limits.MinRequestBodyDataRate = new MinDataRate(100, TimeSpan.FromSeconds(2.5));
+        limits.RequestHeadersTimeout = TimeSpan.FromSeconds(20);
+        var resumeReading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await InitializeConnectionAsync(async context =>
+        {
+            if (context.Request.Path == "/600")
+            {
+                var buffer = new byte[600];
+                await context.Request.Body.ReadExactlyAsync(buffer);
+                await context.Response.Body.WriteAsync(new byte[1]);
+                await resumeReading.Task;
+
+                var read = context.Request.Body.ReadAsync(buffer);
+                await context.Response.Body.WriteAsync(new byte[1]);
+                await read;
+            }
+            else
+            {
+                await _readRateApplication(context);
+            }
+        });
+
+        try
+        {
+            await StartStreamAsync(1, ReadRateRequestHeaders(600), endStream: false);
+            await SendDataAsync(1, new byte[600], endStream: false);
+            await ExpectReadRateResponseStartedAsync(1);
+            await StartStreamAsync(3, ReadRateRequestHeaders(0), endStream: false);
+            await ExpectReadRateResponseStartedAsync(3);
+
+            // Stream 3 keeps aggregate timing active while stream 1 pauses application reads.
+            // After resuming, their elapsed times are 5 and 3 seconds respectively.
+            AdvanceTime(TimeSpan.FromSeconds(3));
+            resumeReading.SetResult();
+            await ExpectReadRateSignalAsync(1);
+            AdvanceTime(TimeSpan.FromSeconds(2));
+
+            await SendHeadersAsync(5, Http2HeadersFrameFlags.END_STREAM, ReadRateRequestHeaders(0));
+            await SendEmptyContinuationFrameAsync(5, Http2ContinuationFrameFlags.NONE);
+            Assert.Equal(TimeoutReason.RequestHeaders, _timeoutControl.TimerReason);
+            AdvanceTime(TimeSpan.FromSeconds(5));
+            await SendEmptyContinuationFrameAsync(5, Http2ContinuationFrameFlags.NONE);
+            AdvanceTime(TimeSpan.FromSeconds(5));
+            _mockTimeoutHandler.Verify(h => h.OnTimeout(It.IsAny<TimeoutReason>()), Times.Never);
+
+            await SendEmptyContinuationFrameAsync(5, Http2ContinuationFrameFlags.END_HEADERS);
+            await ExpectReadRateResponseStartedAsync(5);
+            await ExpectReadRateResponseEndAsync(5);
+            Assert.Equal(TimeoutReason.None, _timeoutControl.TimerReason);
+
+            // The ten-second header delay exceeds the six-second byte budget, but neither
+            // advances accounting nor discards the 600 bytes protecting both pending reads.
+            AdvanceTime(TimeSpan.FromSeconds(0.5));
+            _mockTimeoutHandler.Verify(h => h.OnTimeout(It.IsAny<TimeoutReason>()), Times.Never);
+            await SendPingAsync(Http2PingFrameFlags.NONE);
+            await ExpectAsync(Http2FrameType.PING, withLength: 8, withFlags: (byte)Http2PingFrameFlags.ACK, withStreamId: 0);
+
+            AdvanceTime(TimeSpan.FromSeconds(1));
+            _mockTimeoutHandler.Verify(h => h.OnTimeout(TimeoutReason.ReadDataRate), Times.Once);
+            await WaitForStreamErrorAsync(3, Http2ErrorCode.INTERNAL_ERROR, expectedErrorMessage: null);
+
+            // Aggregate time is now 6.5 seconds, but stream 1 has only used 4.5 seconds.
+            // It must keep its own byte credit until its original six-second budget expires.
+            AdvanceTime(TimeSpan.FromSeconds(1));
+            await SendPingAsync(Http2PingFrameFlags.NONE);
+            await ExpectAsync(Http2FrameType.PING, withLength: 8, withFlags: (byte)Http2PingFrameFlags.ACK, withStreamId: 0);
+            AdvanceTime(TimeSpan.FromSeconds(1));
+            await WaitForStreamErrorAsync(1, Http2ErrorCode.INTERNAL_ERROR, expectedErrorMessage: null);
+
+            _mockTimeoutHandler.Verify(h => h.OnTimeout(TimeoutReason.RequestHeaders), Times.Never);
+            _mockConnectionContext.Verify(c => c.Abort(It.IsAny<ConnectionAbortedException>()), Times.Never);
+            await StopConnectionAsync(expectedLastStreamId: 5, ignoreNonGoAwayFrames: false);
+            AssertConnectionNoError();
+        }
+        finally
+        {
+            resumeReading.TrySetResult();
+        }
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(10)]
+    [InlineData(100)]
+    public async Task ReadRate_StreamsUploadInBatches_AggregateProgressPreventsResets(int streamCount)
+    {
+        _serviceContext.ServerOptions.Limits.MinRequestBodyDataRate = new MinDataRate(100, TimeSpan.FromSeconds(2.5));
+        var batch = new byte[600];
+
+        await InitializeConnectionAsync(async context =>
+        {
+            var buffer = new byte[batch.Length];
+            var read = context.Request.Body.ReadExactlyAsync(buffer);
+            await context.Response.Body.WriteAsync(new byte[1]);
+            await read;
+
+            var end = context.Request.Body.ReadAsync(buffer);
+            await context.Response.Body.WriteAsync(new byte[1]);
+            Assert.Equal(0, await end);
+        });
+
+        for (var i = 0; i < streamCount; i++)
+        {
+            var streamId = (i * 2) + 1;
+            await StartStreamAsync(streamId, ReadRateRequestHeaders(batch.Length), endStream: false);
+            await ExpectReadRateResponseStartedAsync(streamId);
+        }
+
+        // All streams have pending body reads. Only one receives bytes per three-second batch,
+        // keeping the aggregate at 200 B/s while the other streams exceed their own grace periods.
+        for (var i = 0; i < streamCount; i++)
+        {
+            var streamId = (i * 2) + 1;
+            await SendDataAsync(streamId, batch, endStream: false);
+            await ExpectReadRateSignalAsync(streamId);
+            AdvanceTime(TimeSpan.FromSeconds(3));
+        }
+
+        for (var i = 0; i < streamCount; i++)
+        {
+            var streamId = (i * 2) + 1;
+            await SendDataAsync(streamId, Array.Empty<byte>(), endStream: true);
+            await ExpectReadRateResponseEndAsync(streamId);
+        }
+
+        _mockConnectionContext.Verify(c => c.Abort(It.IsAny<ConnectionAbortedException>()), Times.Never);
+        await StopConnectionAsync(expectedLastStreamId: (streamCount * 2) - 1, ignoreNonGoAwayFrames: false);
+        AssertConnectionNoError();
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task ReadRate_AggregateTimeout_ResetsSlowStreamsButPreservesRunningRequest(int slowStreamCount)
+    {
+        _serviceContext.ServerOptions.Limits.MinRequestBodyDataRate = new MinDataRate(100, TimeSpan.FromSeconds(2.5));
+        var completeUnrelatedRequest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var unrelatedStreamId = (slowStreamCount * 2) + 1;
+
+        await InitializeConnectionAsync(async context =>
+        {
+            if (context.Request.Path == "/unrelated")
+            {
+                await context.Response.Body.WriteAsync(new byte[1]);
+                await completeUnrelatedRequest.Task;
+                Assert.False(context.RequestAborted.IsCancellationRequested);
+                await context.Response.Body.WriteAsync(new byte[1]);
+            }
+            else
+            {
+                await _readRateApplication(context);
+            }
+        });
+
+        try
+        {
+            for (var i = 0; i < slowStreamCount; i++)
+            {
+                var streamId = (i * 2) + 1;
+                await StartStreamAsync(streamId, ReadRateRequestHeaders(600), endStream: false);
+                await SendDataAsync(streamId, new byte[600], endStream: false);
+                await ExpectReadRateResponseStartedAsync(streamId);
+            }
+
+            var unrelatedHeaders = ReadRateRequestHeaders(0)
+                .Select(header => header.Key == ":path" ? new KeyValuePair<string, string>(header.Key, "/unrelated") : header);
+            await StartStreamAsync(unrelatedStreamId, unrelatedHeaders, endStream: true);
+            await ExpectReadRateResponseStartedAsync(unrelatedStreamId);
+
+            // Credit is additive: N * 600 bytes permits N * 6 seconds at 100 B/s.
+            AdvanceTime(TimeSpan.FromSeconds((slowStreamCount * 6) - 0.5));
+            _mockTimeoutHandler.Verify(h => h.OnTimeout(It.IsAny<TimeoutReason>()), Times.Never);
+            _mockConnectionContext.Verify(c => c.Abort(It.IsAny<ConnectionAbortedException>()), Times.Never);
+
+            AdvanceTime(TimeSpan.FromSeconds(1));
+
+            var remainingStreamIds = Enumerable.Range(0, slowStreamCount).Select(i => (i * 2) + 1).ToHashSet();
+            while (remainingStreamIds.Count > 0)
+            {
+                var frame = await ReceiveFrameAsync();
+                Assert.Equal(Http2FrameType.RST_STREAM, frame.Type);
+                Assert.Equal(Http2ErrorCode.INTERNAL_ERROR, frame.RstStreamErrorCode);
+                Assert.True(remainingStreamIds.Remove(frame.StreamId), $"Unexpected or duplicate reset for stream {frame.StreamId}.");
+            }
+
+            completeUnrelatedRequest.SetResult();
+            await ExpectReadRateSignalAsync(unrelatedStreamId);
+            await ExpectReadRateResponseEndAsync(unrelatedStreamId);
+
+            var nextStreamId = unrelatedStreamId + 2;
+            await StartStreamAsync(nextStreamId, ReadRateRequestHeaders(0), endStream: true);
+            await ExpectReadRateResponseStartedAsync(nextStreamId);
+            await ExpectReadRateResponseEndAsync(nextStreamId);
+
+            _mockConnectionContext.Verify(c => c.Abort(It.IsAny<ConnectionAbortedException>()), Times.Never);
+            await StopConnectionAsync(expectedLastStreamId: nextStreamId, ignoreNonGoAwayFrames: false);
+            AssertConnectionNoError();
+        }
+        finally
+        {
+            completeUnrelatedRequest.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task ReadRate_DisabledAfterReadingStarts_ResetsOnlySlowStream()
+    {
+        _serviceContext.ServerOptions.Limits.MinRequestBodyDataRate = new MinDataRate(100, TimeSpan.FromSeconds(2.5));
+        var completeUnrelatedRequest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await InitializeConnectionAsync(async context =>
+        {
+            if (context.Request.Path == "/unrelated")
+            {
+                await context.Response.Body.WriteAsync(new byte[1]);
+                await completeUnrelatedRequest.Task;
+                Assert.False(context.RequestAborted.IsCancellationRequested);
+                await context.Response.Body.WriteAsync(new byte[1]);
+            }
+            else
+            {
+                var read = context.Request.Body.ReadAsync(new byte[1]);
+                Assert.False(read.IsCompleted);
+                context.Features.Get<IHttpMinRequestBodyDataRateFeature>().MinDataRate = null;
+                await context.Response.Body.WriteAsync(new byte[1]);
+                await read;
+            }
+        });
+
+        try
+        {
+            await StartStreamAsync(1, ReadRateRequestHeaders(0), endStream: false);
+            await ExpectReadRateResponseStartedAsync(1);
+
+            var unrelatedHeaders = ReadRateRequestHeaders(0)
+                .Select(header => header.Key == ":path" ? new KeyValuePair<string, string>(header.Key, "/unrelated") : header);
+            await StartStreamAsync(3, unrelatedHeaders, endStream: true);
+            await ExpectReadRateResponseStartedAsync(3);
+
+            AdvanceTime(TimeSpan.FromSeconds(3));
+            await WaitForStreamErrorAsync(1, Http2ErrorCode.INTERNAL_ERROR, expectedErrorMessage: null);
+
+            completeUnrelatedRequest.SetResult();
+            await ExpectReadRateSignalAsync(3);
+            await ExpectReadRateResponseEndAsync(3);
+
+            await SendPingAsync(Http2PingFrameFlags.NONE);
+            await ExpectAsync(Http2FrameType.PING, withLength: 8, withFlags: (byte)Http2PingFrameFlags.ACK, withStreamId: 0);
+            _mockTimeoutHandler.Verify(h => h.OnTimeout(TimeoutReason.ReadDataRate), Times.Once);
+            _mockConnectionContext.Verify(c => c.Abort(It.IsAny<ConnectionAbortedException>()), Times.Never);
+            await StopConnectionAsync(expectedLastStreamId: 3, ignoreNonGoAwayFrames: false);
+            AssertConnectionNoError();
+        }
+        finally
+        {
+            completeUnrelatedRequest.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task ReadRate_CompletedStreamCreditSurvives_NewStreamDoesNotRestartAggregateGracePeriod()
+    {
+        _serviceContext.ServerOptions.Limits.MinRequestBodyDataRate = new MinDataRate(100, TimeSpan.FromSeconds(2.5));
+        await InitializeConnectionAsync(_readRateApplication);
+
+        await StartStreamAsync(1, ReadRateRequestHeaders(0), endStream: false);
+        await ExpectReadRateResponseStartedAsync(1);
+
+        await StartStreamAsync(3, ReadRateRequestHeaders(600), endStream: false);
+        await SendDataAsync(3, new byte[600], endStream: true);
+        await ExpectReadRateResponseStartedAsync(3);
+        await ExpectReadRateResponseEndAsync(3);
+
+        // Stream 3 has finished, but its bytes still protect stream 1.
+        AdvanceTime(TimeSpan.FromSeconds(5.5));
+        _mockTimeoutHandler.Verify(h => h.OnTimeout(It.IsAny<TimeoutReason>()), Times.Never);
+
+        await StartStreamAsync(5, ReadRateRequestHeaders(0), endStream: false);
+        await ExpectReadRateResponseStartedAsync(5);
+        AdvanceTime(TimeSpan.FromSeconds(1));
+
+        await WaitForStreamErrorAsync(1, Http2ErrorCode.INTERNAL_ERROR, expectedErrorMessage: null);
+
+        // The aggregate has expired, but stream 5 is still within its own grace period.
+        await SendDataAsync(5, Array.Empty<byte>(), endStream: true);
+        await ExpectReadRateResponseEndAsync(5);
+        _mockConnectionContext.Verify(c => c.Abort(It.IsAny<ConnectionAbortedException>()), Times.Never);
+
+        await StopConnectionAsync(expectedLastStreamId: 5, ignoreNonGoAwayFrames: false);
+        AssertConnectionNoError();
+    }
+
+    [Fact]
+    public async Task ReadRate_AggregateTimeoutWithOnlyNewStreamWithinGracePeriod_DoesNotResetStream()
+    {
+        _serviceContext.ServerOptions.Limits.MinRequestBodyDataRate = new MinDataRate(100, TimeSpan.FromSeconds(2.5));
+        await InitializeConnectionAsync(_readRateApplication);
+
+        await StartStreamAsync(1, ReadRateRequestHeaders(600), endStream: false);
+        await SendDataAsync(1, new byte[600], endStream: false);
+        await ExpectReadRateResponseStartedAsync(1);
+        AdvanceTime(TimeSpan.FromSeconds(5.5));
+        _mockTimeoutHandler.Verify(h => h.OnTimeout(It.IsAny<TimeoutReason>()), Times.Never);
+
+        await StartStreamAsync(3, ReadRateRequestHeaders(0), endStream: false);
+        await ExpectReadRateResponseStartedAsync(3);
+        await SendDataAsync(1, Array.Empty<byte>(), endStream: true);
+        await ExpectReadRateResponseEndAsync(1);
+
+        // The overlapping bodies preserve aggregate history, but the only remaining
+        // stream has been waiting for one second and is not eligible for a reset.
+        AdvanceTime(TimeSpan.FromSeconds(1));
+        _mockConnectionContext.Verify(c => c.Abort(It.IsAny<ConnectionAbortedException>()), Times.Never);
+
+        await SendDataAsync(3, Array.Empty<byte>(), endStream: true);
+        await ExpectReadRateResponseEndAsync(3);
+
+        _mockConnectionContext.Verify(c => c.Abort(It.IsAny<ConnectionAbortedException>()), Times.Never);
+        await StopConnectionAsync(expectedLastStreamId: 3, ignoreNonGoAwayFrames: false);
+        AssertConnectionNoError();
+    }
+
+    [Fact]
+    public async Task ReadRate_ApplicationPausesReading_PreservesCreditAndExcludesPausedTime()
+    {
+        _serviceContext.ServerOptions.Limits.MinRequestBodyDataRate = new MinDataRate(100, TimeSpan.FromSeconds(2.5));
+        var resumeReading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await InitializeConnectionAsync(async context =>
+        {
+            var buffer = new byte[600];
+            await context.Request.Body.ReadExactlyAsync(buffer);
+            await context.Response.Body.WriteAsync(new byte[1]);
+            await resumeReading.Task;
+
+            var read = context.Request.Body.ReadAsync(buffer);
+            await context.Response.Body.WriteAsync(new byte[1]);
+            await read;
+        });
+
+        try
+        {
+            await StartStreamAsync(1, ReadRateRequestHeaders(600), endStream: false);
+            await SendDataAsync(1, new byte[600], endStream: false);
+            await ExpectReadRateResponseStartedAsync(1);
+
+            // The first heartbeat accounts for the final read interval before pausing.
+            AdvanceTime(Heartbeat.Interval);
+            AdvanceTime(TimeSpan.FromSeconds(30));
+            _mockTimeoutHandler.Verify(h => h.OnTimeout(It.IsAny<TimeoutReason>()), Times.Never);
+
+            resumeReading.SetResult();
+            await ExpectReadRateSignalAsync(1);
+            AdvanceTime(TimeSpan.FromSeconds(4.5));
+            _mockTimeoutHandler.Verify(h => h.OnTimeout(It.IsAny<TimeoutReason>()), Times.Never);
+
+            AdvanceTime(TimeSpan.FromSeconds(1));
+            await WaitForStreamErrorAsync(1, Http2ErrorCode.INTERNAL_ERROR, expectedErrorMessage: null);
+            _mockConnectionContext.Verify(c => c.Abort(It.IsAny<ConnectionAbortedException>()), Times.Never);
+        }
+        finally
+        {
+            resumeReading.TrySetResult();
+        }
+    }
+
+    private async Task ExpectReadRateResponseStartedAsync(int streamId)
+    {
+        var headers = await ReceiveFrameAsync();
+        Assert.Equal(Http2FrameType.HEADERS, headers.Type);
+        Assert.Equal(streamId, headers.StreamId);
+        Assert.Equal((byte)Http2HeadersFrameFlags.END_HEADERS, headers.Flags);
+        await ExpectReadRateSignalAsync(streamId);
+    }
+
+    private async Task ExpectReadRateSignalAsync(int streamId)
+    {
+        await ExpectAsync(Http2FrameType.DATA, withLength: 1, withFlags: (byte)Http2DataFrameFlags.NONE, withStreamId: streamId);
+    }
+
+    private async Task ExpectReadRateResponseEndAsync(int streamId)
+    {
+        await ExpectAsync(Http2FrameType.DATA, withLength: 0, withFlags: (byte)Http2DataFrameFlags.END_STREAM, withStreamId: streamId);
+    }
+
+    [Fact]
     public async Task Preamble_NotReceivedInitially_WithinKeepAliveTimeout_ClosesConnection()
     {
         var limits = _serviceContext.ServerOptions.Limits;
@@ -625,7 +1083,7 @@ public class Http2TimeoutTests : Http2TestBase
     }
 
     [Fact]
-    public async Task DATA_Received_TooSlowlyOnSmallRead_AbortsConnectionAfterGracePeriod()
+    public async Task DATA_Received_TooSlowlyOnSmallRead_AbortsStreamAfterGracePeriod()
     {
         var limits = _serviceContext.ServerOptions.Limits;
 
@@ -657,22 +1115,18 @@ public class Http2TimeoutTests : Http2TestBase
 
         _mockTimeoutHandler.Verify(h => h.OnTimeout(TimeoutReason.ReadDataRate), Times.Once);
 
-        await WaitForConnectionErrorAsync<ConnectionAbortedException>(
-            ignoreNonGoAwayFrames: false,
-            expectedLastStreamId: int.MaxValue,
-            Http2ErrorCode.INTERNAL_ERROR,
-            null);
-        AssertConnectionEndReason(ConnectionEndReason.MinRequestBodyDataRate);
+        await WaitForStreamErrorAsync(1, Http2ErrorCode.INTERNAL_ERROR, CoreStrings.BadRequest_RequestBodyTimeout);
+        await StopConnectionAsync(expectedLastStreamId: 1, ignoreNonGoAwayFrames: false);
+        AssertConnectionNoError();
 
-        _mockConnectionContext.Verify(c => c.Abort(It.Is<ConnectionAbortedException>(e =>
-             e.Message == CoreStrings.BadRequest_RequestBodyTimeout)), Times.Once);
+        _mockConnectionContext.Verify(c => c.Abort(It.IsAny<ConnectionAbortedException>()), Times.Never);
 
         _mockTimeoutHandler.VerifyNoOtherCalls();
         _mockConnectionContext.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task DATA_Received_TooSlowlyOnLargeRead_AbortsConnectionAfterRateTimeout()
+    public async Task DATA_Received_TooSlowlyOnLargeRead_AbortsStreamAfterRateTimeout()
     {
         var limits = _serviceContext.ServerOptions.Limits;
 
@@ -708,22 +1162,18 @@ public class Http2TimeoutTests : Http2TestBase
 
         _mockTimeoutHandler.Verify(h => h.OnTimeout(TimeoutReason.ReadDataRate), Times.Once);
 
-        await WaitForConnectionErrorAsync<ConnectionAbortedException>(
-            ignoreNonGoAwayFrames: false,
-            expectedLastStreamId: int.MaxValue,
-            Http2ErrorCode.INTERNAL_ERROR,
-            null);
-        AssertConnectionEndReason(ConnectionEndReason.MinRequestBodyDataRate);
+        await WaitForStreamErrorAsync(1, Http2ErrorCode.INTERNAL_ERROR, CoreStrings.BadRequest_RequestBodyTimeout);
+        await StopConnectionAsync(expectedLastStreamId: 1, ignoreNonGoAwayFrames: false);
+        AssertConnectionNoError();
 
-        _mockConnectionContext.Verify(c => c.Abort(It.Is<ConnectionAbortedException>(e =>
-             e.Message == CoreStrings.BadRequest_RequestBodyTimeout)), Times.Once);
+        _mockConnectionContext.Verify(c => c.Abort(It.IsAny<ConnectionAbortedException>()), Times.Never);
 
         _mockTimeoutHandler.VerifyNoOtherCalls();
         _mockConnectionContext.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task DATA_Received_TooSlowlyOnMultipleStreams_AbortsConnectionAfterAdditiveRateTimeout()
+    public async Task DATA_Received_TooSlowlyOnMultipleStreams_AbortsStreamsAfterAdditiveRateTimeout()
     {
         var limits = _serviceContext.ServerOptions.Limits;
 
@@ -775,22 +1225,19 @@ public class Http2TimeoutTests : Http2TestBase
 
         _mockTimeoutHandler.Verify(h => h.OnTimeout(TimeoutReason.ReadDataRate), Times.Once);
 
-        await WaitForConnectionErrorAsync<ConnectionAbortedException>(
-            ignoreNonGoAwayFrames: false,
-            expectedLastStreamId: int.MaxValue,
-            Http2ErrorCode.INTERNAL_ERROR,
-            null);
-        AssertConnectionEndReason(ConnectionEndReason.MinRequestBodyDataRate);
+        await WaitForStreamErrorAsync(1, Http2ErrorCode.INTERNAL_ERROR, CoreStrings.BadRequest_RequestBodyTimeout);
+        await WaitForStreamErrorAsync(3, Http2ErrorCode.INTERNAL_ERROR, CoreStrings.BadRequest_RequestBodyTimeout);
+        await StopConnectionAsync(expectedLastStreamId: 3, ignoreNonGoAwayFrames: false);
+        AssertConnectionNoError();
 
-        _mockConnectionContext.Verify(c => c.Abort(It.Is<ConnectionAbortedException>(e =>
-             e.Message == CoreStrings.BadRequest_RequestBodyTimeout)), Times.Once);
+        _mockConnectionContext.Verify(c => c.Abort(It.IsAny<ConnectionAbortedException>()), Times.Never);
 
         _mockTimeoutHandler.VerifyNoOtherCalls();
         _mockConnectionContext.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task DATA_Received_TooSlowlyOnSecondStream_AbortsConnectionAfterNonAdditiveRateTimeout()
+    public async Task DATA_Received_TooSlowlyOnSecondStream_AbortsStreamAfterNonAdditiveRateTimeout()
     {
         var limits = _serviceContext.ServerOptions.Limits;
 
@@ -843,15 +1290,11 @@ public class Http2TimeoutTests : Http2TestBase
 
         _mockTimeoutHandler.Verify(h => h.OnTimeout(TimeoutReason.ReadDataRate), Times.Once);
 
-        await WaitForConnectionErrorAsync<ConnectionAbortedException>(
-            ignoreNonGoAwayFrames: false,
-            expectedLastStreamId: int.MaxValue,
-            Http2ErrorCode.INTERNAL_ERROR,
-            null);
-        AssertConnectionEndReason(ConnectionEndReason.MinRequestBodyDataRate);
+        await WaitForStreamErrorAsync(3, Http2ErrorCode.INTERNAL_ERROR, CoreStrings.BadRequest_RequestBodyTimeout);
+        await StopConnectionAsync(expectedLastStreamId: 3, ignoreNonGoAwayFrames: false);
+        AssertConnectionNoError();
 
-        _mockConnectionContext.Verify(c => c.Abort(It.Is<ConnectionAbortedException>(e =>
-             e.Message == CoreStrings.BadRequest_RequestBodyTimeout)), Times.Once);
+        _mockConnectionContext.Verify(c => c.Abort(It.IsAny<ConnectionAbortedException>()), Times.Never);
 
         _mockTimeoutHandler.VerifyNoOtherCalls();
         _mockConnectionContext.VerifyNoOtherCalls();
@@ -984,15 +1427,11 @@ public class Http2TimeoutTests : Http2TestBase
 
         _mockTimeoutHandler.Verify(h => h.OnTimeout(TimeoutReason.ReadDataRate), Times.Once);
 
-        await WaitForConnectionErrorAsync<ConnectionAbortedException>(
-            ignoreNonGoAwayFrames: false,
-            expectedLastStreamId: int.MaxValue,
-            Http2ErrorCode.INTERNAL_ERROR,
-            null);
-        AssertConnectionEndReason(ConnectionEndReason.MinRequestBodyDataRate);
+        await WaitForStreamErrorAsync(3, Http2ErrorCode.INTERNAL_ERROR, CoreStrings.BadRequest_RequestBodyTimeout);
+        await StopConnectionAsync(expectedLastStreamId: 3, ignoreNonGoAwayFrames: false);
+        AssertConnectionNoError();
 
-        _mockConnectionContext.Verify(c => c.Abort(It.Is<ConnectionAbortedException>(e =>
-             e.Message == CoreStrings.BadRequest_RequestBodyTimeout)), Times.Once);
+        _mockConnectionContext.Verify(c => c.Abort(It.IsAny<ConnectionAbortedException>()), Times.Never);
 
         _mockTimeoutHandler.VerifyNoOtherCalls();
         _mockConnectionContext.VerifyNoOtherCalls();
