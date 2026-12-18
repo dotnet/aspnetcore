@@ -42,6 +42,10 @@ public partial class Router : IComponent, IHandleAfterRender, IDisposable
 
     private bool _onNavigateCalled;
 
+    private bool _isStartingOnNavigateAsync;
+
+    private bool _isNavigatingRenderDeferred;
+
     [Inject] private NavigationManager NavigationManager { get; set; }
 
     [Inject] private INavigationInterception NavigationInterception { get; set; }
@@ -218,6 +222,14 @@ public partial class Router : IComponent, IHandleAfterRender, IDisposable
         // allow first-render to complete successfully.
         if (_previousOnNavigateTask.Status != TaskStatus.RanToCompletion)
         {
+            if (_isStartingOnNavigateAsync)
+            {
+                // The component that owns the handler re-renders as soon as the handler returns, even when
+                // it has already completed. RunOnNavigateAsync decides whether there is anything to wait for.
+                _isNavigatingRenderDeferred = true;
+                return;
+            }
+
             if (Navigating != null)
             {
                 _renderHandle.Render(Navigating);
@@ -349,13 +361,25 @@ public partial class Router : IComponent, IHandleAfterRender, IDisposable
         // invocation.
         await _previousOnNavigateTask;
 
-        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _previousOnNavigateTask = tcs.Task;
-
         if (!OnNavigateAsync.HasDelegate)
         {
-            Refresh(isNavigationIntercepted);
+            // There is nothing to wait for, so render the route now. This must happen before
+            // _previousOnNavigateTask is replaced with an incomplete task below, otherwise Refresh
+            // treats the navigation as in progress and renders Navigating instead of the route.
+            try
+            {
+                Refresh(isNavigationIntercepted);
+            }
+            catch (Exception e)
+            {
+                _renderHandle.Render(builder => ExceptionDispatchInfo.Throw(e));
+            }
+
+            return;
         }
+
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _previousOnNavigateTask = tcs.Task;
 
         _onNavigateCts = new CancellationTokenSource();
         var navigateContext = new NavigationContext(path, _onNavigateCts.Token);
@@ -366,8 +390,25 @@ public partial class Router : IComponent, IHandleAfterRender, IDisposable
 
         try
         {
+            Task onNavigateTask;
+            _isNavigatingRenderDeferred = false;
+            _isStartingOnNavigateAsync = true;
+            try
+            {
+                onNavigateTask = OnNavigateAsync.InvokeAsync(navigateContext);
+            }
+            finally
+            {
+                _isStartingOnNavigateAsync = false;
+            }
+
+            if (_isNavigatingRenderDeferred && !onNavigateTask.IsCompleted)
+            {
+                Refresh(isNavigationIntercepted);
+            }
+
             // Task.WhenAny returns a Task<Task> so we need to await twice to unwrap the exception
-            var task = await Task.WhenAny(OnNavigateAsync.InvokeAsync(navigateContext), cancellationTcs.Task);
+            var task = await Task.WhenAny(onNavigateTask, cancellationTcs.Task);
             await task;
             tcs.SetResult();
             Refresh(isNavigationIntercepted);
