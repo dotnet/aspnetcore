@@ -212,8 +212,10 @@
             const blockLoadBootResource = sessionStorage.getItem('block-load-boot-resource') === 'true';
             const blockWebassemblySettings = getQueryParam('block-webassembly-settings') === 'true';
             const keepCircuitAlive = sessionStorage.getItem('keep-circuit-alive') === 'true';
+            const blockNegotiate = sessionStorage.getItem('block-negotiate') === 'true';
             sessionStorage.removeItem('block-load-boot-resource');
             sessionStorage.removeItem('enable-classic-initializers');
+            sessionStorage.removeItem('block-negotiate');
 
             let loadBootResourceUnblocked = null;
             if (blockLoadBootResource) {
@@ -230,6 +232,27 @@
                         resolve();
                     }
                 });
+            }
+
+            if (blockNegotiate) {
+                // Holds the circuit's negotiate request until the test calls window.unblockNegotiate(),
+                // so a form can be posted while the page is still prerendered, and signals the hold
+                // so the test posts only after the circuit has read the boot state.
+                const negotiateUnblocked = new Promise(resolve => {
+                    window.unblockNegotiate = () => {
+                        resolve();
+                        appendHiddenParagraph('unblocked-negotiate');
+                    };
+                });
+                const originalFetch = window.fetch;
+                window.fetch = function (input, init) {
+                    const url = input instanceof Request ? input.url : String(input);
+                    if (url.indexOf('_blazor/negotiate') >= 0) {
+                        appendHiddenParagraph('blocked-negotiate');
+                        return negotiateUnblocked.then(() => originalFetch.call(window, input, init));
+                    }
+                    return originalFetch.call(window, input, init);
+                };
             }
 
             let maxParallelResourceDownloadCount = 0;
