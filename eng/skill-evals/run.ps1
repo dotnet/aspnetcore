@@ -62,6 +62,23 @@ $repoRoot = if ($Root) {
     (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 }
 $evalRoot = Join-Path $repoRoot 'eng/skill-evals'
+
+function Test-IsLink {
+    param([IO.FileSystemInfo]$Item)
+
+    return $null -ne $Item.LinkType -or (
+        ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0
+    )
+}
+
+function Assert-UnlinkedSuiteDirectory {
+    param([string]$Path)
+
+    if ((Test-Path -LiteralPath $Path) -and (Test-IsLink (Get-Item -LiteralPath $Path -Force))) {
+        throw "Suite directory '$Path' is a symlink or reparse point. Select a suite in a real directory."
+    }
+}
+
 if ($Suite) {
     if ($Suite -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$' -or $Suite.Contains('..')) {
         throw "Invalid suite name '$Suite'."
@@ -69,7 +86,9 @@ if ($Suite) {
     if ($Eval) {
         throw 'Specify either -Suite or -Eval, not both.'
     }
-    $Eval = Join-Path $evalRoot "$Suite/eval.vally.yaml"
+    $suiteDirectory = Join-Path $evalRoot $Suite
+    Assert-UnlinkedSuiteDirectory $suiteDirectory
+    $Eval = Join-Path $suiteDirectory 'eval.vally.yaml'
     if (-not (Test-Path $Eval -PathType Leaf)) {
         throw "Missing suite specification at '$Eval'."
     }
@@ -156,6 +175,9 @@ function Get-EvalSpecs {
 if ($Eval -and -not $Suite) {
     $resolvedSelection = Resolve-Eval
     $relativeSelection = [IO.Path]::GetRelativePath($evalRoot, $resolvedSelection).Replace('\', '/')
+    if ($relativeSelection -match '^(?!\.\./)([^/]+)/') {
+        Assert-UnlinkedSuiteDirectory (Join-Path $evalRoot $Matches[1])
+    }
     if ($relativeSelection -match '^[^/]+/eval\.vally\.yaml$') {
         $Suite = Split-Path (Split-Path $resolvedSelection -Parent) -Leaf
     }
@@ -281,14 +303,6 @@ function Get-TrackedFiles {
     }
     return [Collections.Generic.HashSet[string]]::new(
         [string[]]($files | ForEach-Object { $_.Replace('\', '/') })
-    )
-}
-
-function Test-IsLink {
-    param([IO.FileSystemInfo]$Item)
-
-    return $null -ne $Item.LinkType -or (
-        ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0
     )
 }
 
@@ -424,7 +438,8 @@ switch ($Action) {
                 throw "Options $($experimentOnlyOptions -join ', ') require -Suite or -Experiment."
             }
             Invoke-WithCopilotRuntime {
-                foreach ($directory in Get-ChildItem $evalRoot -Directory) {
+                foreach ($directory in Get-ChildItem $evalRoot -Directory |
+                    Where-Object { -not (Test-IsLink $_) }) {
                     if (Test-Path (Join-Path $directory.FullName 'eval.vally.yaml')) {
                         $suiteOutput = Join-Path $output $directory.Name
                         & $PSCommandPath Run -Root $repoRoot -Suite $directory.Name `

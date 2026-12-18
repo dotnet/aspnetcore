@@ -306,6 +306,58 @@ if ($env:SKILL_EVAL_FAKE_EXIT_CODE) {
     }
     Write-Host 'AllSuiteAllowsJudgeModel passed.'
 
+    $linkedTarget = Join-Path $testRoot 'linked-target'
+    $linkedSuitePath = Join-Path $allOptionsEvalRoot 'linked-suite'
+    $linkType = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
+    New-Item -ItemType Directory -Path "$linkedTarget/nested" -Force | Out-Null
+    Set-Content "$linkedTarget/eval.vally.yaml" 'name: linked-suite'
+    Set-Content "$linkedTarget/nested/specialized.vally.yaml" 'name: specialized'
+    New-Item -ItemType $linkType -Path $linkedSuitePath -Target $linkedTarget | Out-Null
+    $linkedSuiteFailures = [Collections.Generic.List[string]]::new()
+    try {
+        foreach ($actionName in @('Lint', 'Run')) {
+            foreach ($case in @(
+                @{ Name = 'RejectsLinkedSuiteByName'; Selection = @{ Suite = 'linked-suite' } },
+                @{ Name = 'RejectsLinkedSuiteByEval'; Selection = @{ Eval = 'eng/skill-evals/linked-suite/eval.vally.yaml' } },
+                @{ Name = 'RejectsNestedEvalUnderLinkedSuite'; Selection = @{ Eval = 'eng/skill-evals/linked-suite/nested/specialized.vally.yaml' } }
+            )) {
+                $caseName = "$actionName$($case.Name)"
+                $selection = $case.Selection
+                Remove-Item $record -ErrorAction SilentlyContinue
+                $message = ''
+                try {
+                    & $runner $actionName -Root $allOptionsRoot @selection -Vally $fakeVally -VallyPrefix @() `
+                        -OutputDirectory (Join-Path $testRoot $caseName)
+                } catch {
+                    $message = $_.Exception.Message
+                }
+                if ($message -notlike "*Suite directory '$linkedSuitePath' is a symlink or reparse point*" -or
+                    (Test-Path $record)) {
+                    $linkedSuiteFailures.Add("$caseName did not reject the selection before invoking Vally. Error: $message")
+                } else {
+                    Write-Host "$caseName passed."
+                }
+            }
+        }
+
+        Remove-Item $record -ErrorAction SilentlyContinue
+        & $runner Run -Root $allOptionsRoot -Vally $fakeVally -VallyPrefix @() `
+            -OutputDirectory (Join-Path $testRoot 'all-suite-links')
+        $suiteFilters = @(Read-Invocations | ForEach-Object {
+            $_.Arguments[([array]::IndexOf($_.Arguments, '--eval-filter') + 1)]
+        })
+        if ($suiteFilters.Count -ne 2 -or
+            $suiteFilters -notcontains 'port-components-platform-api/eval.vally.yaml' -or
+            $suiteFilters -notcontains 'review-public-api/eval.vally.yaml') {
+            $linkedSuiteFailures.Add("AllSuiteRunSkipsLinkedSuite expected only real suites; got: $($suiteFilters -join ', ')")
+        } else {
+            Write-Host 'AllSuiteRunSkipsLinkedSuite passed.'
+        }
+    } finally {
+        Remove-Item -LiteralPath $linkedSuitePath -Force
+    }
+    Assert-True ($linkedSuiteFailures.Count -eq 0) ($linkedSuiteFailures -join "`n")
+
     $experimentCheckFailures = [Collections.Generic.List[string]]::new()
     foreach ($case in @(
         @{ Name = 'UnselectedExperiment'; Selection = ''; Arguments = '@()' },

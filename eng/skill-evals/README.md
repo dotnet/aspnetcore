@@ -50,6 +50,8 @@ Run these commands from any directory:
 
 Without a suite or explicit experiment, `Run` dispatches each standard suite into
 its own output subdirectory.
+Runner discovery skips linked suite directories. `-Suite` and `-Eval` selections
+through a linked suite directory are rejected.
 Experiment-only options require `-Suite` or `-Experiment` and are rejected before all-suite dispatch.
 Each single-eval experiment checks its own new run directory with
 `assert_results.ps1` before it returns. A Vally exit code of 1 is accepted only

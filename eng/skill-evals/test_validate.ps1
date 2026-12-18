@@ -65,7 +65,8 @@ function Invoke-Case {
         [string]$Name,
         [scriptblock]$Mutation,
         [string]$Expected,
-        [bool]$ShouldFail = $true
+        [bool]$ShouldFail = $true,
+        [hashtable]$Selection = @{}
     )
 
     $root = Join-Path $testRoot ([guid]::NewGuid().ToString('N'))
@@ -75,7 +76,7 @@ function Invoke-Case {
     $failed = $false
     $message = ''
     try {
-        & $runner Validate -Root $root -Vally $fakeVally -VallyPrefix @()
+        & $runner Validate -Root $root @Selection -Vally $fakeVally -VallyPrefix @()
     } catch {
         $failed = $true
         $message = $_.Exception.Message
@@ -132,13 +133,31 @@ try {
         Set-Content "$pkgFixtures/sample.vally.yaml" 'name: ignored'
     } '' $false
     $linkType = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
-    Invoke-Case 'linked suite is not discovered' {
+    $addLinkedSuite = {
         param($root)
         $externalSuite = Join-Path $root 'external-suite'
-        New-Item -ItemType Directory -Path $externalSuite | Out-Null
+        New-Item -ItemType Directory -Path "$externalSuite/nested", "$root/.github/skills/linked-suite" -Force | Out-Null
         Set-Content (Join-Path $externalSuite 'eval.vally.yaml') 'name: external-suite'
+        Set-Content (Join-Path $externalSuite 'nested/specialized.vally.yaml') 'name: specialized'
+        Set-Content "$root/.github/skills/linked-suite/SKILL.md" 'skill'
         New-Item -ItemType $linkType -Path "$root/eng/skill-evals/linked-suite" -Target $externalSuite | Out-Null
-    } '' $false
+    }
+    Invoke-Case 'linked suite is not discovered' $addLinkedSuite '' $false
+    $linkedSelectionFailures = [Collections.Generic.List[string]]::new()
+    foreach ($case in @(
+        @{ Name = 'ValidateRejectsLinkedSuiteByName'; Selection = @{ Suite = 'linked-suite' } },
+        @{ Name = 'ValidateRejectsLinkedSuiteByEval'; Selection = @{ Eval = 'eng/skill-evals/linked-suite/eval.vally.yaml' } },
+        @{ Name = 'ValidateRejectsNestedEvalUnderLinkedSuite'; Selection = @{ Eval = 'eng/skill-evals/linked-suite/nested/specialized.vally.yaml' } }
+    )) {
+        try {
+            Invoke-Case $case.Name $addLinkedSuite 'is a symlink or reparse point' -Selection $case.Selection
+        } catch {
+            $linkedSelectionFailures.Add($_.Exception.Message)
+        }
+    }
+    if ($linkedSelectionFailures.Count -gt 0) {
+        throw ($linkedSelectionFailures -join "`n")
+    }
     Invoke-Case 'linked fixture directory is rejected' {
         param($root)
         $externalFixtures = Join-Path $root 'external-fixtures'
