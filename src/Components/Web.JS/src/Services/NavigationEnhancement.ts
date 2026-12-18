@@ -363,7 +363,13 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
         document.body.appendChild(fragment.firstChild);
       }
     }
-  );
+  ).catch(error => {
+    // A superseded response must not clear the loading state of the new navigation.
+    if (!abortSignal.aborted) {
+      performingEnhancedPageLoad = false;
+    }
+    throw error;
+  });
 
   if (!abortSignal.aborted) {
     // The whole response including any streaming SSR is now finished, and it was not aborted (no other navigation

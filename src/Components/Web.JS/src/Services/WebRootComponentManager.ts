@@ -215,7 +215,20 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
   }
 
   public canPauseCircuit(): boolean {
-    return !isPageLoading() && this.rendererHasExistingOrPendingComponents(WebRendererId.Server, 'server', 'auto');
+    if (isPageLoading()) {
+      return false;
+    }
+
+    // The renderer still counts detached roots until the server processes their removal.
+    for (const { descriptor, assignedRendererId } of this._rootComponentsBySsrComponentId.values()) {
+      if (isDescriptorInDocument(descriptor) &&
+          (assignedRendererId === WebRendererId.Server ||
+           (assignedRendererId === undefined && (descriptor.type === 'server' || descriptor.type === 'auto')))) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   private circuitMayHaveNoRootComponents() {

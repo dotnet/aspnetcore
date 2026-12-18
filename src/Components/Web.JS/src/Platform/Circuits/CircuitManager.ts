@@ -330,7 +330,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       return false;
     }
     if (this._componentManager.canPauseCircuit?.() === false) {
-      this._logger.log(LogLevel.Trace, 'Skipping circuit pause because the page is loading or has no existing or pending interactive server components.');
+      this._logger.log(LogLevel.Trace, 'Skipping circuit pause because the page is loading or has no interactive server roots in the document.');
       return false;
     }
     if (!(await this.pause())) {

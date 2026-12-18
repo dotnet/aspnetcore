@@ -27,15 +27,37 @@ public class AutoPauseEnhancedNavigationTests : AutoPauseTestBase<App>
     {
         const string staticPath = "/subdir/persistent-state/auto-pause-enhanced-navigation-landing";
         var javascript = (IJavaScriptExecutor)Browser;
-        Navigate(staticPath);
-        // The default inactivity timeout is shorter than the AutoPause retry delay.
-        javascript.ExecuteScript("sessionStorage.setItem('keep-circuit-alive', 'true')");
+        Navigate("/subdir/persistent-state/server-pause?auto-pause=true&auto-pause-delay-ms=200&suppress-autostart");
 
         try
         {
-            Navigate("/subdir/persistent-state/server-pause?auto-pause=true&auto-pause-delay-ms=200");
+            javascript.ExecuteScript("""
+                const probe = window.autoPauseProbe = { attempts: [] };
+                Blazor.start({
+                    circuit: {
+                        configureSignalR(builder) {
+                            const build = builder.build.bind(builder);
+                            builder.build = () => {
+                                const connection = build();
+                                const on = connection.on.bind(connection);
+                                connection.on = (method, handler) => on(method, method === 'JS.EndUpdateRootComponents' ? batchId => {
+                                    if (probe.holdRemoval) {
+                                        probe.holdRemoval = false;
+                                        probe.releaseRemoval = () => handler(batchId);
+                                    } else {
+                                        handler(batchId);
+                                        probe.initialAcknowledged = true;
+                                    }
+                                } : handler);
+                                return connection;
+                            };
+                        },
+                    },
+                });
+                """);
             var htmlElement = Browser.Exists(By.TagName("html"));
             Browser.True(() => !string.IsNullOrEmpty(Browser.Exists(By.Id("circuit-id")).Text));
+            Browser.True(() => (bool)javascript.ExecuteScript("return window.autoPauseProbe.initialAcknowledged === true"));
             var circuitId = Browser.Exists(By.Id("circuit-id")).Text;
             Browser.Exists(By.Id("increment-non-persisted-counter")).Click();
             Browser.Equal("6", () => Browser.Exists(By.Id("non-persisted-counter")).Text);
@@ -43,7 +65,9 @@ public class AutoPauseEnhancedNavigationTests : AutoPauseTestBase<App>
 
             javascript.ExecuteScript("""
                 const path = arguments[0];
-                const probe = window.autoPauseProbe = { attempts: [] };
+                const probe = window.autoPauseProbe;
+                const navigationCompleted = () => probe.navigationCompleted = true;
+                Blazor.addEventListener('enhancednavigationend', navigationCompleted);
                 const fetch = window.fetch;
                 window.fetch = async (input, options) => {
                     const pathname = new URL(input, document.baseURI).pathname;
@@ -52,10 +76,10 @@ public class AutoPauseEnhancedNavigationTests : AutoPauseTestBase<App>
                         const response = await fetch(input, options);
                         await gate;
                         probe.responseReleased = true;
+                        probe.holdRemoval = true;
                         return response;
                     }
                     if (pathname === '/subdir/_blazor/disconnect' && options?.method === 'POST') {
-                        probe.disposing = true;
                         const response = await fetch(input, options);
                         probe.disconnected = response.ok;
                         return response;
@@ -66,8 +90,7 @@ public class AutoPauseEnhancedNavigationTests : AutoPauseTestBase<App>
                 Blazor.pauseCircuit = async signal => {
                     const attempt = {
                         responseReleased: probe.responseReleased === true,
-                        staticPage: document.getElementById('execution-mode')?.textContent.trim() === 'static',
-                        disposing: probe.disposing === true,
+                        removalPending: probe.navigationCompleted === true && !!probe.releaseRemoval,
                     };
                     probe.attempts.push(attempt);
                     try {
@@ -79,6 +102,8 @@ public class AutoPauseEnhancedNavigationTests : AutoPauseTestBase<App>
                 };
                 probe.restore = () => {
                     probe.releaseNavigation?.();
+                    probe.releaseRemoval?.();
+                    Blazor.removeEventListener('enhancednavigationend', navigationCompleted);
                     window.fetch = fetch;
                     Blazor.pauseCircuit = pauseCircuit;
                 };
@@ -95,12 +120,13 @@ public class AutoPauseEnhancedNavigationTests : AutoPauseTestBase<App>
             Browser.Equal("static", () => Browser.Exists(By.Id("execution-mode")).Text);
             Browser.True(() => (bool)javascript.ExecuteScript("""
                 return window.autoPauseProbe.attempts.some(attempt =>
-                    attempt.staticPage && !attempt.disposing && attempt.result !== undefined);
+                    attempt.removalPending && attempt.result !== undefined);
                 """));
             Assert.Equal(false, javascript.ExecuteScript("""
                 return window.autoPauseProbe.attempts.find(attempt =>
-                    attempt.staticPage && !attempt.disposing && attempt.result !== undefined).result;
+                    attempt.removalPending && attempt.result !== undefined).result;
                 """));
+            javascript.ExecuteScript("window.autoPauseProbe.releaseRemoval(); delete window.autoPauseProbe.releaseRemoval");
             Browser.True(() => (bool)javascript.ExecuteScript("return window.autoPauseProbe.disconnected !== undefined"), TimeSpan.FromSeconds(30));
             Assert.Equal(true, javascript.ExecuteScript("return window.autoPauseProbe.disconnected"));
             Assert.Equal("hidden", javascript.ExecuteScript("return document.visibilityState"));
@@ -119,11 +145,56 @@ public class AutoPauseEnhancedNavigationTests : AutoPauseTestBase<App>
         finally
         {
             javascript.ExecuteScript("""
-                window.autoPauseProbe?.restore();
+                window.autoPauseProbe?.restore?.();
                 delete window.autoPauseProbe;
-                sessionStorage.removeItem('keep-circuit-alive');
                 """);
             SetVisibility("visible");
+        }
+    }
+
+    [Fact]
+    public void PauseCircuit_RemainsAvailableAfterEnhancedNavigationFetchFails()
+    {
+        Navigate("/subdir/persistent-state/server-pause");
+        var javascript = (IJavaScriptExecutor)Browser;
+        Browser.True(() => !string.IsNullOrEmpty(Browser.Exists(By.Id("circuit-id")).Text));
+        var circuitId = Browser.Exists(By.Id("circuit-id")).Text;
+
+        try
+        {
+            javascript.ExecuteScript("""
+                const fetch = window.fetch;
+                const error = new TypeError('Test enhanced navigation fetch failure');
+                window.restoreFailedEnhancedFetch = () => {
+                    window.fetch = fetch;
+                    delete window.failedEnhancedFetchObserved;
+                    delete window.restoreFailedEnhancedFetch;
+                };
+                window.fetch = (input, options) => {
+                    if (new URL(input, document.baseURI).pathname === arguments[0]) {
+                        return fetch(input, { ...options, signal: AbortSignal.abort(error) }).catch(reason => {
+                            // Observe the failure on the next task, after navigation's rejection handlers run.
+                            setTimeout(() => window.failedEnhancedFetchObserved = true, 0);
+                            throw reason;
+                        });
+                    }
+                    return fetch(input, options);
+                };
+                Blazor.navigateTo(arguments[0]);
+                """, "/subdir/persistent-state/auto-pause-enhanced-navigation-landing");
+
+            Browser.True(() => (bool)javascript.ExecuteScript("return window.failedEnhancedFetchObserved === true"));
+            Browser.Exists(By.Id("increment-non-persisted-counter")).Click();
+            Browser.Equal("6", () => Browser.Exists(By.Id("non-persisted-counter")).Text);
+            Assert.Equal(circuitId, Browser.Exists(By.Id("circuit-id")).Text);
+            Assert.Equal(true, javascript.ExecuteAsyncScript("""
+                const done = arguments[arguments.length - 1];
+                Blazor.pauseCircuit().then(done, error => done(String(error)));
+                """));
+        }
+        finally
+        {
+            javascript.ExecuteScript("window.restoreFailedEnhancedFetch?.()");
         }
     }
 
