@@ -75,7 +75,7 @@ public sealed partial class RequestDelegateGenerator : IIncrementalGenerator
             ? "filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(async ic =>"
             : "filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>");
         codeWriter.StartBlock();
-        codeWriter.WriteLine("if (ic.HttpContext.Response.StatusCode == 400)");
+        codeWriter.WriteLine("if (ic.HttpContext.Response.StatusCode >= 400)");
         codeWriter.StartBlock();
         codeWriter.WriteLine(endpoint.Response?.IsAwaitable == true
             ? "return (object?)Results.Empty;"
