@@ -1384,6 +1384,66 @@ public class ModelStateDictionaryTest
         Assert.Equal(ModelValidationState.Unvalidated, dictionary["Property4"].ValidationState);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(null)]
+    public void ClearValidationState_EmptyKey_ResetsMaxErrorTracking(string modelKey)
+    {
+        // Arrange
+        var dictionary = new ModelStateDictionary
+        {
+            MaxAllowedErrors = 3
+        };
+        dictionary.AddModelError("key1", "error1");
+        dictionary.AddModelError("key2", "error2");
+        dictionary.AddModelError("key3", "error3");
+        Assert.True(dictionary.HasReachedMaxErrors);
+
+        // Act
+        dictionary.ClearValidationState(modelKey);
+
+        // Assert
+        Assert.Equal(0, dictionary.ErrorCount);
+        Assert.False(dictionary.HasReachedMaxErrors);
+        Assert.Empty(dictionary[string.Empty].Errors);
+
+        // Reaching the limit again records a new TooManyModelErrorsException.
+        Assert.True(dictionary.TryAddModelError("key1", "error1"));
+        Assert.True(dictionary.TryAddModelError("key2", "error2"));
+        Assert.False(dictionary.TryAddModelError("key3", "error3"));
+        Assert.True(dictionary.HasReachedMaxErrors);
+        var error = Assert.Single(dictionary[string.Empty].Errors);
+        Assert.IsType<TooManyModelErrorsException>(error.Exception);
+    }
+
+    [Fact]
+    public void ClearValidationState_NonEmptyKey_KeepsMaxErrorEntry()
+    {
+        // Arrange
+        var dictionary = new ModelStateDictionary
+        {
+            MaxAllowedErrors = 3
+        };
+        dictionary.AddModelError("key1", "error1");
+        dictionary.AddModelError("key2", "error2");
+        dictionary.AddModelError("key3", "error3");
+
+        // Act
+        dictionary.ClearValidationState("key1");
+
+        // Assert
+        Assert.Equal(2, dictionary.ErrorCount);
+        Assert.False(dictionary.HasReachedMaxErrors);
+        Assert.Empty(dictionary["key1"].Errors);
+        var error = Assert.Single(dictionary[string.Empty].Errors);
+        Assert.IsType<TooManyModelErrorsException>(error.Exception);
+        Assert.False(dictionary.IsValid);
+
+        // The TooManyModelErrorsException is not recorded a second time.
+        Assert.False(dictionary.TryAddModelError("key1", "error1"));
+        Assert.Single(dictionary[string.Empty].Errors);
+    }
+
     [Fact]
     public void GetEnumerable_ReturnsEmptySequenceWhenDictionaryIsEmpty()
     {
