@@ -14,6 +14,8 @@ using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using Moq;
 
@@ -209,6 +211,89 @@ public class MvcCoreServiceCollectionExtensionsTest
         Assert.Contains(builder.PartManager.FeatureProviders, provider => provider is ControllerFeatureProvider);
 
         environment.VerifyAll();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void AddMvcCore_LogsWarning_WhenApplicationNameIsNullOrEmpty(string applicationName)
+    {
+        var sink = new TestSink();
+        var services = new ServiceCollection();
+        var environment = new Mock<IWebHostEnvironment>();
+        environment.SetupGet(e => e.ApplicationName).Returns(applicationName);
+        services.AddSingleton(environment.Object);
+        services.AddLogging();
+        services.AddSingleton<ILoggerFactory>(new TestLoggerFactory(sink, enabled: true));
+        services.AddMvcCore();
+
+        using var serviceProvider = services.BuildServiceProvider();
+        _ = serviceProvider.GetRequiredService<IActionDescriptorCollectionProvider>().ActionDescriptors;
+
+        var provider = serviceProvider.GetServices<IActionDescriptorProvider>().OfType<ControllerActionDescriptorProvider>().Single();
+        provider.OnProvidersExecuting(new ActionDescriptorProviderContext());
+
+        var write = Assert.Single(sink.Writes, w => w.LoggerName == typeof(ApplicationPartManager).FullName);
+        Assert.Equal(LogLevel.Warning, write.LogLevel);
+        Assert.Equal(1, write.EventId.Id);
+        Assert.Equal("SkippingDefaultApplicationPartDiscovery", write.EventId.Name);
+        Assert.Contains("application name is null or empty", write.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AddMvcCore_LogsWarning_WhenHostingEnvironmentIsMissing()
+    {
+        var sink = new TestSink();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<ILoggerFactory>(new TestLoggerFactory(sink, enabled: true));
+        services.AddMvcCore();
+
+        using var serviceProvider = services.BuildServiceProvider();
+        _ = serviceProvider.GetRequiredService<IActionDescriptorCollectionProvider>().ActionDescriptors;
+
+        var write = Assert.Single(sink.Writes, w => w.LoggerName == typeof(ApplicationPartManager).FullName);
+        Assert.Equal(LogLevel.Warning, write.LogLevel);
+        Assert.Equal(1, write.EventId.Id);
+        Assert.Equal("SkippingDefaultApplicationPartDiscovery", write.EventId.Name);
+    }
+
+    [Fact]
+    public void AddMvcCore_DoesNotLogWarning_WhenApplicationNameIsSet()
+    {
+        var sink = new TestSink();
+        var services = new ServiceCollection();
+        var environment = new Mock<IWebHostEnvironment>();
+        environment.SetupGet(e => e.ApplicationName)
+            .Returns(typeof(MvcCoreServiceCollectionExtensionsTest).Assembly.GetName().FullName);
+        services.AddSingleton(environment.Object);
+        services.AddLogging();
+        services.AddSingleton<ILoggerFactory>(new TestLoggerFactory(sink, enabled: true));
+        services.AddMvcCore();
+
+        using var serviceProvider = services.BuildServiceProvider();
+        _ = serviceProvider.GetRequiredService<IActionDescriptorCollectionProvider>().ActionDescriptors;
+
+        Assert.DoesNotContain(sink.Writes, w => w.LoggerName == typeof(ApplicationPartManager).FullName);
+    }
+
+    [Fact]
+    public void AddMvcCore_DoesNotLogWarning_WhenPartManagerIsPreRegistered()
+    {
+        var sink = new TestSink();
+        var services = new ServiceCollection();
+        services.AddSingleton(new ApplicationPartManager());
+        var environment = new Mock<IWebHostEnvironment>();
+        environment.SetupGet(e => e.ApplicationName).Returns((string)null);
+        services.AddSingleton(environment.Object);
+        services.AddLogging();
+        services.AddSingleton<ILoggerFactory>(new TestLoggerFactory(sink, enabled: true));
+        services.AddMvcCore();
+
+        using var serviceProvider = services.BuildServiceProvider();
+        _ = serviceProvider.GetRequiredService<IActionDescriptorCollectionProvider>().ActionDescriptors;
+
+        Assert.DoesNotContain(sink.Writes, w => w.LoggerName == typeof(ApplicationPartManager).FullName);
     }
 
     private IEnumerable<Type> SingleRegistrationServiceTypes

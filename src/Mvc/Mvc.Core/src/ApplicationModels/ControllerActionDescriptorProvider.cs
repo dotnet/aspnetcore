@@ -5,6 +5,7 @@ using System.Reflection;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Mvc.ApplicationModels;
 
@@ -12,16 +13,19 @@ internal sealed class ControllerActionDescriptorProvider : IActionDescriptorProv
 {
     private readonly ApplicationPartManager _partManager;
     private readonly ApplicationModelFactory _applicationModelFactory;
+    private readonly ILogger<ApplicationPartManager>? _logger;
 
     public ControllerActionDescriptorProvider(
         ApplicationPartManager partManager,
-        ApplicationModelFactory applicationModelFactory)
+        ApplicationModelFactory applicationModelFactory,
+        ILogger<ApplicationPartManager>? logger = null)
     {
         ArgumentNullException.ThrowIfNull(partManager);
         ArgumentNullException.ThrowIfNull(applicationModelFactory);
 
         _partManager = partManager;
         _applicationModelFactory = applicationModelFactory;
+        _logger = logger;
     }
 
     public int Order => -1000;
@@ -81,6 +85,8 @@ internal sealed class ControllerActionDescriptorProvider : IActionDescriptorProv
 
     private IEnumerable<TypeInfo> GetControllerTypes()
     {
+        _partManager.LogDefaultPartsSkippedIfNeeded(_logger);
+
         var feature = new ControllerFeature();
         _partManager.PopulateFeature(feature);
 

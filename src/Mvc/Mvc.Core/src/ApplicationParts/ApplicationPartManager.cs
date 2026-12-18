@@ -3,14 +3,17 @@
 
 using System.Linq;
 using System.Reflection;
+using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Mvc.ApplicationParts;
 
 /// <summary>
 /// Manages the parts and features of an MVC application.
 /// </summary>
-public class ApplicationPartManager
+public partial class ApplicationPartManager
 {
+    private int _shouldLogEmptyApplicationNameWarning;
+
     /// <summary>
     /// Gets the list of <see cref="IApplicationFeatureProvider"/>s.
     /// </summary>
@@ -45,6 +48,19 @@ public class ApplicationPartManager
         foreach (var provider in FeatureProviders.OfType<IApplicationFeatureProvider<TFeature>>())
         {
             provider.PopulateFeature(ApplicationParts, feature);
+        }
+    }
+
+    internal void MarkDefaultPartsSkipped()
+    {
+        _shouldLogEmptyApplicationNameWarning = 1;
+    }
+
+    internal void LogDefaultPartsSkippedIfNeeded(ILogger? logger)
+    {
+        if (logger is not null && Interlocked.Exchange(ref _shouldLogEmptyApplicationNameWarning, 0) == 1)
+        {
+            Log.SkippingDefaultApplicationPartDiscovery(logger);
         }
     }
 
@@ -100,5 +116,15 @@ public class ApplicationPartManager
         {
             yield return relatedAssembly;
         }
+    }
+
+    private static partial class Log
+    {
+        [LoggerMessage(
+            EventId = 1,
+            EventName = "SkippingDefaultApplicationPartDiscovery",
+            Level = LogLevel.Warning,
+            Message = "Default application part discovery was skipped because the application name is null or empty. Controllers and other MVC features may not be discovered unless application parts are added explicitly. To learn more, visit https://aka.ms/aspnet/mvc/app-parts")]
+        public static partial void SkippingDefaultApplicationPartDiscovery(ILogger logger);
     }
 }
