@@ -34,7 +34,7 @@ try {
                     terminal: false
                 },
 
-                // Increase some timeouts that are a little aggressive when multiple browsers (or SauceLabs) are in play.
+                // Increase some timeouts that are a little aggressive when multiple browsers are in play.
                 browserDisconnectTimeout: 10000, // default 2000
                 browserDisconnectTolerance: 1, // default 0
                 browserNoActivityTimeout: 4 * 60 * 1000, //default 10000

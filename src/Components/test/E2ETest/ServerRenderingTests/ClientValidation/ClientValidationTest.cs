@@ -296,6 +296,27 @@ public class ClientValidationTest : ClientValidationTestBase
     }
 
     [Fact]
+    public void ServerRenderedSummaryMessage_SurvivesFormRegistration()
+    {
+        // The submit interceptor stays off: the valid submit must POST so the server renders the
+        // model-level message that only it can produce.
+        NavigateToClientValidationPage("server-rendered-summary", interceptSubmit: false);
+        Browser.Equal("get", () => Browser.Exists(By.Id("post-state")).Text);
+
+        Browser.Exists(By.Id("email")).SendKeys("taken@example.com");
+        Browser.Exists(By.Id("submit")).Click();
+
+        // Wait for the posted page, then for the engine to register its form.
+        Browser.Equal("posted", () => Browser.Exists(By.Id("post-state")).Text);
+        Browser.Exists(By.CssSelector("form[novalidate]"));
+
+        Browser.Collection(
+            () => Browser.FindElements(By.CssSelector("ul[data-valmsg-summary] > li.validation-message")).Select(li => li.Text),
+            message => Assert.Equal("That email address is already registered.", message));
+        Browser.Equal("block", () => Browser.Exists(By.CssSelector("ul[data-valmsg-summary]")).GetCssValue("display"));
+    }
+
+    [Fact]
     public void ModelLevelSummary_ServerMessageSurvivesClientValidation()
     {
         // The submit interceptor stays off: the valid submit must POST so the server renders the
