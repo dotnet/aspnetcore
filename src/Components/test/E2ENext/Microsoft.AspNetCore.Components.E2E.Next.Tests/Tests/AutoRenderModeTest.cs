@@ -80,9 +80,14 @@ public partial class AutoRenderModeTest : ScenarioTest
         await Page.ReloadAsync();
         await ExpectInteractiveCounterAsync(0, "WebAssembly");
 
+        // After an update, the browser doesn't have the app's new resources, so Auto uses Server while they download.
+        // The browser still has this build's resources, which could load before the circuit starts, and then Auto would
+        // use WebAssembly, so the test holds their downloads.
         await Context.PrepareAutoRenderModeVisitAsync(App, AutoRenderModeVisit.ReturningVisitAfterAppUpdate);
+        await using var downloads = await WebAssemblyDownloadLock.CreateAsync(Page);
 
         await Page.ReloadAsync();
+        await downloads.WaitForRequestAsync();
         await ExpectInteractiveCounterAsync(0, "Server");
     }
 

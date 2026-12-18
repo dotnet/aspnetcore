@@ -32,5 +32,10 @@ public enum AutoRenderModeVisit
     /// while the WebAssembly runtime loads in the background. Auto components added after it has loaded use
     /// Interactive WebAssembly.
     /// </summary>
+    /// <remarks>
+    /// Only the browser's record of the earlier build changes: its HTTP cache still has the current build's resources,
+    /// so the runtime can load before the circuit starts, and Auto components then use Interactive WebAssembly. Hold
+    /// the downloads with <see cref="WebAssemblyDownloadLock"/> to keep them on Interactive Server.
+    /// </remarks>
     ReturningVisitAfterAppUpdate,
 }

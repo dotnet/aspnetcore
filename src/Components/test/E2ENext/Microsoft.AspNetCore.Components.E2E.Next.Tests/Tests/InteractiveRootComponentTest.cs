@@ -331,6 +331,7 @@ public partial class InteractiveRootComponentTest : ScenarioTest
     {
         await GoToCountersAsync();
         await StartServerCounterAsync(0);
+        await WaitForCounterRegisteredAsync(0);
 
         await ClickAsync("remove-counter-link-0");
         await BrowserConsole.WaitForMessageAsync(Disconnected);
@@ -345,6 +346,7 @@ public partial class InteractiveRootComponentTest : ScenarioTest
     {
         await GoToCountersAsync();
         await StartServerCounterAsync(0);
+        await WaitForCounterRegisteredAsync(0);
 
         await ClickAsync("remove-counter-link-0");
         await BrowserConsole.WaitForMessageAsync(Disconnected);
@@ -354,6 +356,7 @@ public partial class InteractiveRootComponentTest : ScenarioTest
         // The new counter works on a new circuit, while the old counter's reference still belongs to the old one.
         await ClickAsync(AddServerPrerenderedId);
         await WaitForInteractiveCounterAsync(1);
+        await WaitForCounterRegisteredAsync(1);
         await Page.EvaluateAsync("() => window.incrementCounter(1)");
         await Expect(Page.Locator("#count-1")).ToHaveTextAsync("1");
         await BrowserConsole.AssertNoUnexpectedErrorsAsync();
@@ -450,4 +453,11 @@ public partial class InteractiveRootComponentTest : ScenarioTest
     // circuit has ended.
     private Task IncrementFromJavaScriptAsync(int index)
         => Page.EvaluateAsync($"() => {{ window.incrementCounter({index}); }}");
+
+    // A counter registers its .NET object reference for window.incrementCounter after its first interactive render, so
+    // later than the page shows that it's interactive (counterInterop.js).
+    private async Task WaitForCounterRegisteredAsync(int index)
+    {
+        await using var registered = await Page.WaitForFunctionAsync("index => window.registeredCounterCount?.() > index", index);
+    }
 }
