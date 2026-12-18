@@ -164,9 +164,27 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
                 configuration(builder);
             });
 
-        _derivedFactories.Add(factory);
+        InitializeDerivedFactory(factory);
 
         return factory;
+    }
+
+    private void InitializeDerivedFactory(WebApplicationFactory<TEntryPoint> factory)
+    {
+        if (_useKestrel)
+        {
+            factory._useKestrel = true;
+            factory._kestrelPort = _kestrelPort;
+            factory._configureKestrelOptions = _configureKestrelOptions;
+
+            if (_webHostAddress is not null
+                && object.ReferenceEquals(ClientOptions.BaseAddress, _webHostAddress))
+            {
+                factory.ClientOptions.BaseAddress = WebApplicationFactoryClientOptions.DefaultBaseAddres;
+            }
+        }
+
+        _derivedFactories.Add(factory);
     }
 
     /// <summary>
@@ -400,12 +418,17 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
         {
             // Store the web host address as it's going to be used every time a client is created to communicate to the server
             _webHostAddress = new Uri(serverAddressFeature.Addresses.Last());
-            ClientOptions.BaseAddress = _webHostAddress;
+            if (object.ReferenceEquals(ClientOptions.BaseAddress, WebApplicationFactoryClientOptions.DefaultBaseAddres))
+            {
+                ClientOptions.BaseAddress = _webHostAddress;
+            }
         }
     }
 
     private void ConfigureHostBuilder(IHostBuilder hostBuilder)
     {
+        hostBuilder.Properties[typeof(WebApplicationFactory<TEntryPoint>)] = this;
+
         hostBuilder.ConfigureWebHost(webHostBuilder =>
         {
             SetContentRoot(webHostBuilder);
@@ -806,17 +829,37 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
 
         if (_useKestrel)
         {
-            if (_webHost is null && _host is null)
+            var hostAddress = client.BaseAddress ?? GetActiveHostAddress();
+            if (hostAddress is null)
             {
                 throw new InvalidOperationException(Resources.ServerNotInitialized);
             }
 
-            client.BaseAddress = _webHostAddress;
+            client.BaseAddress = hostAddress;
         }
         else
         {
             client.BaseAddress = new Uri("http://localhost");
         }
+    }
+
+    private Uri? GetActiveHostAddress()
+    {
+        if (_webHostAddress is not null)
+        {
+            return _webHostAddress;
+        }
+
+        foreach (var factory in _derivedFactories)
+        {
+            var address = factory.GetActiveHostAddress();
+            if (address is not null)
+            {
+                return address;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -902,6 +945,12 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
             _host?.Dispose();
         }
 
+        if (_webHost != null)
+        {
+            await _webHost.StopAsync().ConfigureAwait(false);
+            _webHost.Dispose();
+        }
+
         _disposedAsync = true;
 
         Dispose(disposing: true);
@@ -956,11 +1005,19 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
 
         protected override void ConfigureWebHost(IWebHostBuilder builder) => _configuration(builder);
 
-        protected override void ConfigureClient(HttpClient client) => _configureClient(client);
+        protected override void ConfigureClient(HttpClient client)
+        {
+            if (_useKestrel && _webHostAddress is not null)
+            {
+                client.BaseAddress ??= _webHostAddress;
+            }
+
+            _configureClient(client);
+        }
 
         internal override WebApplicationFactory<TEntryPoint> WithWebHostBuilderCore(Action<IWebHostBuilder> configuration)
         {
-            return new DelegatedWebApplicationFactory(
+            var factory = new DelegatedWebApplicationFactory(
                 ClientOptions,
                 _createServer,
                 _createServerFromServiceProvider,
@@ -974,6 +1031,10 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
                     _configuration(builder);
                     configuration(builder);
                 });
+
+            InitializeDerivedFactory(factory);
+
+            return factory;
         }
     }
 }
