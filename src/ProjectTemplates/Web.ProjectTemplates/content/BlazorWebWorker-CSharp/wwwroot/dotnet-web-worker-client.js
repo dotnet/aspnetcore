@@ -6,14 +6,18 @@ function withTimeout(promise, timeoutMs, timeoutMessage) {
 
 class DotnetWebWorkerClient {
     #worker;
+    #ready;
     #pendingRequests = {};
     #requestId = 0;
 
-    constructor(worker) {
+    constructor(worker, ready) {
         this.#worker = worker;
+        this.#ready = ready;
     }
 
-    static create(initTimeoutMs, options = {}) {
+    // Starts the worker and returns the client right away, so the caller can terminate it
+    // if it stops waiting for initialization (for example, when creation is cancelled).
+    static create(options = {}) {
         const worker = new Worker('_content/Company.WebWorker1/dotnet-web-worker.js', { type: "module" });
 
         const initWorker = new Promise((resolve, reject) => {
@@ -31,14 +35,13 @@ class DotnetWebWorkerClient {
         const assemblyName = options?.assemblyName ?? null;
         worker.postMessage({ type: 'init', dotnetJsUrl, assemblyName });
 
-        return withTimeout(initWorker, initTimeoutMs, 'Worker initialization timed out').then(() => {
-            const client = new DotnetWebWorkerClient(worker);
-            client.#setupMessageHandler();
-            return client;
-        }, err => {
-            worker.terminate();
-            throw err;
-        });
+        const client = new DotnetWebWorkerClient(worker, initWorker);
+        client.#setupMessageHandler();
+        return client;
+    }
+
+    waitForReady(timeoutMs) {
+        return withTimeout(this.#ready, timeoutMs, 'Worker initialization timed out');
     }
 
     static #resolveDotnetJsUrl() {
@@ -49,14 +52,13 @@ class DotnetWebWorkerClient {
     }
 
     invoke(method, args, timeoutMs) {
+        const id = ++this.#requestId;
         const invoke = new Promise((resolve, reject) => {
-            const id = ++this.#requestId;
             this.#pendingRequests[id] = { resolve, reject };
             this.#worker.postMessage({ method, args, requestId: id });
         });
 
         return withTimeout(invoke, timeoutMs, `Worker method '${method}' timed out`).catch(err => {
-            const id = this.#requestId;
             if (this.#pendingRequests[id]) {
                 delete this.#pendingRequests[id];
             }
@@ -98,6 +100,6 @@ class DotnetWebWorkerClient {
     }
 }
 
-export function create(initTimeoutMs, options) {
-    return DotnetWebWorkerClient.create(initTimeoutMs, options);
+export function create(options) {
+    return DotnetWebWorkerClient.create(options);
 }
