@@ -493,6 +493,151 @@ public class AuthorizeViewTest
         Assert.Equal("The authorization data specifies an authentication scheme with value 'test scheme'. Authentication schemes cannot be specified for components.", ex.Message);
     }
 
+    [Fact]
+    public void RendersAuthorizationFailedIfNotAuthorized()
+    {
+        // Arrange
+        var authorizationService = new TestAuthorizationService();
+        authorizationService.NextResult = AuthorizationResult.Failed(
+            AuthorizationFailure.Failed([new AuthorizationFailureReason(new TestAuthorizationHandler(), "User lacks required license")]));
+        var renderer = CreateTestRenderer(authorizationService);
+        AuthorizationFailedContext capturedContext = null;
+        var rootComponent = WrapInAuthorizeView(
+            authorizationFailed: context =>
+            {
+                capturedContext = context;
+                return builder => builder.AddContent(
+                    0,
+                    $"Denied for {context.AuthenticationState.User.Identity.Name}: {context.AuthorizationResult.Failure.FailureReasons.Single().Message}");
+            });
+        rootComponent.AuthenticationState = CreateAuthenticationState("Nellie");
+
+        // Act
+        renderer.AssignRootComponentId(rootComponent);
+        rootComponent.TriggerRender();
+
+        // Assert
+        var diff = renderer.Batches.Single().GetComponentDiffs<AuthorizeView>().Single();
+        Assert.Collection(diff.Edits, edit =>
+        {
+            Assert.Equal(RenderTreeEditType.PrependFrame, edit.Type);
+            AssertFrame.Text(
+                renderer.Batches.Single().ReferenceFrames[edit.ReferenceFrameIndex],
+                "Denied for Nellie: User lacks required license");
+        });
+        Assert.NotNull(capturedContext);
+        Assert.Same(authorizationService.NextResult, capturedContext.AuthorizationResult);
+        Assert.False(capturedContext.AuthorizationResult.Succeeded);
+    }
+
+    [Fact]
+    public void RendersAuthorizationFailedWithFailedRequirements()
+    {
+        // Arrange
+        var requirement = new DenyAnonymousAuthorizationRequirement();
+        var authorizationService = new TestAuthorizationService();
+        authorizationService.NextResult = AuthorizationResult.Failed(
+            AuthorizationFailure.Failed([requirement]));
+        var renderer = CreateTestRenderer(authorizationService);
+        AuthorizationFailedContext capturedContext = null;
+        var rootComponent = WrapInAuthorizeView(
+            authorizationFailed: context =>
+            {
+                capturedContext = context;
+                return builder => builder.AddContent(0, "Access denied");
+            });
+
+        // Act
+        renderer.AssignRootComponentId(rootComponent);
+        rootComponent.TriggerRender();
+
+        // Assert
+        Assert.NotNull(capturedContext);
+        Assert.Same(authorizationService.NextResult, capturedContext.AuthorizationResult);
+        var failedRequirement = Assert.Single(capturedContext.AuthorizationResult.Failure.FailedRequirements);
+        Assert.Same(requirement, failedRequirement);
+    }
+
+    [Fact]
+    public void ThrowsIfBothNotAuthorizedAndAuthorizationFailedProvided()
+    {
+        // Arrange
+        var authorizationService = new TestAuthorizationService();
+        var renderer = CreateTestRenderer(authorizationService);
+        var rootComponent = WrapInAuthorizeView(
+            notAuthorized: context => builder => { },
+            authorizationFailed: context => builder => { });
+
+        // Act/Assert
+        renderer.AssignRootComponentId(rootComponent);
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            rootComponent.TriggerRender());
+        Assert.Equal("Do not specify both 'NotAuthorized' and 'AuthorizationFailed'.", ex.Message);
+    }
+
+    [Fact]
+    public async Task RendersAuthorizingThenAuthorizationFailedWhenAuthorizationCompletesAsync()
+    {
+        // Arrange
+        var authorizationService = new TestAsyncAuthorizationService();
+        authorizationService.NextResult = AuthorizationResult.Failed(
+            AuthorizationFailure.Failed([new AuthorizationFailureReason(new TestAuthorizationHandler(), "Expired subscription")]));
+        var renderer = CreateTestRenderer(authorizationService);
+        var rootComponent = WrapInAuthorizeView(
+            authorizing: builder => builder.AddContent(0, "Auth pending..."),
+            authorizationFailed: context => builder => builder.AddContent(
+                0,
+                $"Denied for {context.AuthenticationState.User.Identity.Name}: {context.AuthorizationResult.Failure.FailureReasons.Single().Message}"));
+
+        var authTcs = new TaskCompletionSource<AuthenticationState>();
+        rootComponent.AuthenticationState = authTcs.Task;
+
+        // Act/Assert 1: Auth pending
+        renderer.AssignRootComponentId(rootComponent);
+        rootComponent.TriggerRender();
+        var batch1 = Assert.Single(renderer.Batches);
+        var authorizeViewComponentId = Assert.Single(batch1.GetComponentFrames<AuthorizeView>()).ComponentId;
+        var diff1 = Assert.Single(batch1.DiffsByComponentId[authorizeViewComponentId]);
+        Assert.Collection(diff1.Edits, edit =>
+        {
+            Assert.Equal(RenderTreeEditType.PrependFrame, edit.Type);
+            AssertFrame.Text(
+                batch1.ReferenceFrames[edit.ReferenceFrameIndex],
+                "Auth pending...");
+        });
+
+        // Act/Assert 2: Auth completes asynchronously
+        var renderTcs = new TaskCompletionSource();
+        renderer.OnUpdateDisplayComplete = () => renderTcs.SetResult();
+        authTcs.SetResult(await CreateAuthenticationState("Monsieur"));
+
+        await renderTcs.Task.WaitAsync(Timeout);
+        Assert.Equal(2, renderer.Batches.Count);
+        var batch2 = renderer.Batches[1];
+        var diff2 = Assert.Single(batch2.DiffsByComponentId[authorizeViewComponentId]);
+        Assert.Collection(diff2.Edits, edit =>
+        {
+            Assert.Equal(RenderTreeEditType.UpdateText, edit.Type);
+            Assert.Equal(0, edit.SiblingIndex);
+            AssertFrame.Text(
+                batch2.ReferenceFrames[edit.ReferenceFrameIndex],
+                "Denied for Monsieur: Expired subscription");
+        });
+    }
+
+    [Fact]
+    public void AuthorizationFailedContextThrowsOnNullArguments()
+    {
+        var authenticationState = new AuthenticationState(new ClaimsPrincipal());
+        var authorizationResult = AuthorizationResult.Failed();
+
+        var authStateEx = Assert.Throws<ArgumentNullException>(() => new AuthorizationFailedContext(null!, authorizationResult));
+        Assert.Equal("authenticationState", authStateEx.ParamName);
+
+        var authResultEx = Assert.Throws<ArgumentNullException>(() => new AuthorizationFailedContext(authenticationState, null!));
+        Assert.Equal("authorizationResult", authResultEx.ParamName);
+    }
+
     private static TestAuthStateProviderComponent WrapInAuthorizeView(
         RenderFragment<AuthenticationState> childContent = null,
         RenderFragment<AuthenticationState> authorized = null,
@@ -500,7 +645,8 @@ public class AuthorizeViewTest
         RenderFragment authorizing = null,
         string policy = null,
         string roles = null,
-        object resource = null)
+        object resource = null,
+        RenderFragment<AuthorizationFailedContext> authorizationFailed = null)
     {
         return new TestAuthStateProviderComponent(builder =>
         {
@@ -512,6 +658,7 @@ public class AuthorizeViewTest
             builder.AddComponentParameter(5, nameof(AuthorizeView.Policy), policy);
             builder.AddComponentParameter(6, nameof(AuthorizeView.Roles), roles);
             builder.AddComponentParameter(7, nameof(AuthorizeView.Resource), resource);
+            builder.AddComponentParameter(8, nameof(AuthorizeView.AuthorizationFailed), authorizationFailed);
             builder.CloseComponent();
         });
     }
@@ -573,5 +720,10 @@ public class AuthorizeViewTest
     {
         protected override IAuthorizeData[] GetAuthorizeData()
             => new[] { new AuthorizeAttribute { AuthenticationSchemes = "test scheme" } };
+    }
+
+    private sealed class TestAuthorizationHandler : IAuthorizationHandler
+    {
+        public Task HandleAsync(AuthorizationHandlerContext context) => Task.CompletedTask;
     }
 }
