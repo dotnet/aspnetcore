@@ -5,6 +5,7 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.InternalTesting;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Testing;
@@ -15,6 +16,8 @@ namespace Microsoft.AspNetCore.RateLimiting;
 
 public class RateLimitingMiddlewareTests
 {
+    private const string PolicyName = "test";
+
     [Fact]
     public void Ctor_ThrowsExceptionsWhenNullArgs()
     {
@@ -54,6 +57,110 @@ public class RateLimitingMiddlewareTests
             options,
             Mock.Of<IServiceProvider>(),
             null));
+    }
+
+    [Fact]
+    public async Task EndpointLimiterIsDisposedWhenServiceProviderIsDisposed()
+    {
+        // Arrange
+        var limiter = new ConcurrencyLimiter(new ConcurrencyLimiterOptions { PermitLimit = 1, QueueLimit = 0 });
+        await using var serviceProvider = CreateServiceProvider(limiter);
+        var pipeline = CreatePipeline(serviceProvider);
+        await pipeline(CreateContext(serviceProvider));
+
+        // Sanity check: the limiter works while the provider is alive.
+        using (limiter.AttemptAcquire()) { }
+
+        // Act
+        await serviceProvider.DisposeAsync();
+
+        // Assert
+        Assert.Throws<ObjectDisposedException>(() => limiter.AttemptAcquire());
+    }
+
+    [Fact]
+    public async Task RecyclingAServiceProviderDisposesOnlyItsOwnEndpointLimiter()
+    {
+        // Arrange: two providers stand in for two tenants built off the same application.
+        var first = new ConcurrencyLimiter(new ConcurrencyLimiterOptions { PermitLimit = 1, QueueLimit = 0 });
+        var second = new ConcurrencyLimiter(new ConcurrencyLimiterOptions { PermitLimit = 1, QueueLimit = 0 });
+        await using var firstProvider = CreateServiceProvider(first);
+        await using var secondProvider = CreateServiceProvider(second);
+        await CreatePipeline(firstProvider)(CreateContext(firstProvider));
+        await CreatePipeline(secondProvider)(CreateContext(secondProvider));
+
+        // Act
+        await firstProvider.DisposeAsync();
+
+        // Assert: the recycled tenant released its limiter, the other tenant is untouched.
+        Assert.Throws<ObjectDisposedException>(() => first.AttemptAcquire());
+        using (second.AttemptAcquire()) { }
+    }
+
+    [Fact]
+    public async Task GlobalLimiterIsNotDisposedWhenServiceProviderIsDisposed()
+    {
+        // Arrange: the user-provided global limiter outlives the host.
+        var limiter = new ConcurrencyLimiter(new ConcurrencyLimiterOptions { PermitLimit = 1, QueueLimit = 0 });
+        await using var globalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(_ => RateLimitPartition.Get("global", key => limiter));
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddRateLimiter(options => options.GlobalLimiter = globalLimiter);
+        await using var serviceProvider = services.BuildServiceProvider();
+        await CreatePipeline(serviceProvider)(new DefaultHttpContext { RequestServices = serviceProvider });
+
+        // Act
+        await serviceProvider.DisposeAsync();
+
+        // Assert: its lifetime is owned by the user, not by the container.
+        using (limiter.AttemptAcquire()) { }
+    }
+
+    [Fact]
+    public async Task EndpointLimiterIsDisposedAsynchronouslyWhenServiceProviderIsDisposedAsynchronously()
+    {
+        // Arrange
+        var limiter = new AsyncTrackingRateLimiter();
+        await using var serviceProvider = CreateServiceProvider(limiter);
+        await CreatePipeline(serviceProvider)(CreateContext(serviceProvider));
+
+        // Act
+        await serviceProvider.DisposeAsync();
+
+        // Assert: the container disposes the tracker asynchronously, so the limiter's asynchronous path runs. Its
+        // synchronous Dispose(bool) runs either way, so only the asynchronous core tells the two paths apart.
+        Assert.True(limiter.DisposedAsynchronously);
+    }
+
+    [Fact]
+    public async Task OneFailingEndpointLimiterDoesNotStopTheOthersFromBeingDisposed()
+    {
+        // Arrange: one provider and two middlewares, so the tracker owns two endpoint limiters. The first one throws
+        // while it is being disposed.
+        var failing = new ThrowingOnDisposeRateLimiter();
+        var working = new ConcurrencyLimiter(new ConcurrencyLimiterOptions { PermitLimit = 1, QueueLimit = 0 });
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddRateLimiter(options =>
+        {
+            options.AddPolicy<string>("failing", _ => RateLimitPartition.Get("failing", key => failing));
+            options.AddPolicy<string>("working", _ => RateLimitPartition.Get("working", key => working));
+        });
+        var serviceProvider = services.BuildServiceProvider();
+        var options = serviceProvider.GetRequiredService<IOptions<RateLimiterOptions>>();
+
+        await CreateTestRateLimitingMiddleware(options, serviceProvider: serviceProvider)
+            .Invoke(CreateContext(serviceProvider, "failing"));
+        await CreateTestRateLimitingMiddleware(options, serviceProvider: serviceProvider)
+            .Invoke(CreateContext(serviceProvider, "working"));
+
+        // Act
+        await Assert.ThrowsAnyAsync<Exception>(() => serviceProvider.DisposeAsync().AsTask());
+
+        // Assert: the failure is reported, and the limiter behind the other middleware is disposed anyway.
+        Assert.Throws<ObjectDisposedException>(() => working.AttemptAcquire());
+
+        await serviceProvider.DisposeAsync();
     }
 
     [Fact]
@@ -848,6 +955,72 @@ public class RateLimitingMiddlewareTests
             new RateLimitingMetrics(new TestMeterFactory()));
 
     private IOptions<RateLimiterOptions> CreateOptionsAccessor() => Options.Create(new RateLimiterOptions());
+
+    private static ServiceProvider CreateServiceProvider(RateLimiter limiter)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddRateLimiter(options => options.AddPolicy<string>(PolicyName, _ => RateLimitPartition.Get(PolicyName, key => limiter)));
+        return services.BuildServiceProvider();
+    }
+
+    private static RequestDelegate CreatePipeline(IServiceProvider serviceProvider)
+    {
+        var app = new ApplicationBuilder(serviceProvider);
+        app.UseRateLimiter();
+        app.Run(_ => Task.CompletedTask);
+        return app.Build();
+    }
+
+    private static DefaultHttpContext CreateContext(IServiceProvider serviceProvider, string policyName = PolicyName)
+    {
+        var context = new DefaultHttpContext { RequestServices = serviceProvider };
+        context.SetEndpoint(new Endpoint(
+            _ => Task.CompletedTask,
+            new EndpointMetadataCollection(new EnableRateLimitingAttribute(policyName)),
+            "Test endpoint"));
+        return context;
+    }
+
+    // Records whether the container took the asynchronous disposal path for it.
+    private sealed class AsyncTrackingRateLimiter : RateLimiter
+    {
+        public bool DisposedAsynchronously { get; private set; }
+
+        public override TimeSpan? IdleDuration => null;
+
+        public override RateLimiterStatistics GetStatistics() => null;
+
+        protected override RateLimitLease AttemptAcquireCore(int permitCount) => new TestRateLimitLease(true, null);
+
+        protected override ValueTask<RateLimitLease> AcquireAsyncCore(int permitCount, CancellationToken cancellationToken) =>
+            new(new TestRateLimitLease(true, null));
+
+        protected override ValueTask DisposeAsyncCore()
+        {
+            DisposedAsynchronously = true;
+            return default;
+        }
+    }
+
+    // Stands in for a custom limiter that fails while it is being disposed.
+    private sealed class ThrowingOnDisposeRateLimiter : RateLimiter
+    {
+        public override TimeSpan? IdleDuration => null;
+
+        public override RateLimiterStatistics GetStatistics() => null;
+
+        protected override RateLimitLease AttemptAcquireCore(int permitCount) => new TestRateLimitLease(true, null);
+
+        protected override ValueTask<RateLimitLease> AcquireAsyncCore(int permitCount, CancellationToken cancellationToken) =>
+            new(new TestRateLimitLease(true, null));
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            throw new InvalidOperationException("The endpoint limiter failed to dispose.");
+        }
+    }
 
     // An inline policy backed by a stateful limiter that permits a fixed number of acquisitions and then
     // rejects. Used to observe whether two endpoints share or isolate their limiter buckets.
