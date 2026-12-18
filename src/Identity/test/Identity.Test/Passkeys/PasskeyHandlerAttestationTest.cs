@@ -1084,40 +1084,28 @@ public class PasskeyHandlerAttestationTest
     [Theory]
     [InlineData("1")]
     [InlineData("2")]
-    [InlineData("n-2")]
-    [InlineData("n")]
-    [InlineData("n+2")]
-    [InlineData("longer-than-n")]
+    [InlineData("max-256-bit")]
     public async Task Validates_RsaExponentRangeBeforeKeyImport(string exponentValue)
     {
         var test = new AttestationTest { Algorithm = COSEAlgorithmIdentifier.RS256 };
         test.AttestedCredentialDataArgs.Transform(args => args with
         {
-            CredentialPublicKey = TransformCredentialPublicKey(args.CredentialPublicKey, -2, (writer, parameters) =>
+            CredentialPublicKey = TransformCredentialPublicKey(args.CredentialPublicKey, -2, (writer, _) =>
             {
-                var modulus = new CborReader(parameters[-1]).ReadByteString();
-                var n = new BigInteger(modulus, isUnsigned: true, isBigEndian: true);
                 byte[] exponent = exponentValue switch
                 {
                     "1" => [1],
                     "2" => [2],
-                    "n-2" => (n - 2).ToByteArray(isUnsigned: true, isBigEndian: true),
-                    "n" => modulus,
-                    "n+2" => (n + 2).ToByteArray(isUnsigned: true, isBigEndian: true),
-                    "longer-than-n" => [1, .. modulus],
+                    "max-256-bit" => [.. Enumerable.Repeat((byte)0xFF, 32)],
                     _ => throw new InvalidOperationException(),
                 };
-                if (exponentValue is "n-2" or "n" or "n+2")
-                {
-                    Assert.Equal(modulus.Length, exponent.Length);
-                }
                 writer.WriteByteString(exponent);
             }),
         });
 
         var result = await test.RunAsync();
 
-        if (exponentValue == "n-2")
+        if (exponentValue == "max-256-bit")
         {
             // Some providers, including Windows CNG, cannot import an exponent this large.
             // It is nevertheless in range and must get past the CBOR range check.
@@ -1151,6 +1139,49 @@ public class PasskeyHandlerAttestationTest
 
         Assert.True(result.Succeeded);
         Assert.Equal(test.AttestedCredentialDataArgs.GetValue().CredentialPublicKey.ToArray(), result.Passkey.PublicKey);
+    }
+
+    [Theory]
+    [InlineData(256, 0x80)]
+    [InlineData(2048, 0xFF)]
+    public async Task Succeeds_WithBoundaryRsaModulusSizes(int modulusLength, byte leadingByte)
+    {
+        var test = new AttestationTest { Algorithm = COSEAlgorithmIdentifier.RS256 };
+        test.AttestedCredentialDataArgs.Transform(args => args with
+        {
+            CredentialPublicKey = TransformCredentialPublicKey(args.CredentialPublicKey, -1, (writer, _) =>
+            {
+                byte[] modulus = [leadingByte, .. new byte[modulusLength - 2], 0x01];
+                writer.WriteByteString(modulus);
+            }),
+        });
+
+        var result = await test.RunAsync();
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(test.AttestedCredentialDataArgs.GetValue().CredentialPublicKey.ToArray(), result.Passkey.PublicKey);
+    }
+
+    [Theory]
+    [InlineData(-1, 255, 0xFF, "RSA modulus must be at least 2048 bits.")]
+    [InlineData(-1, 256, 0x7F, "RSA modulus must be at least 2048 bits.")]
+    [InlineData(-1, 2049, 0x01, "RSA modulus cannot exceed 16384 bits.")]
+    [InlineData(-2, 33, 0x01, "RSA public exponent cannot exceed 256 bits.")]
+    public async Task Fails_WhenRsaKeyParameterSizeIsOutOfRange(int parameter, int parameterLength, byte leadingByte, string expectedMessage)
+    {
+        var test = new AttestationTest { Algorithm = COSEAlgorithmIdentifier.RS256 };
+        test.AttestedCredentialDataArgs.Transform(args => args with
+        {
+            CredentialPublicKey = TransformCredentialPublicKey(args.CredentialPublicKey, parameter, (writer, _) =>
+            {
+                byte[] value = [leadingByte, .. new byte[parameterLength - 1]];
+                writer.WriteByteString(value);
+            }),
+        });
+
+        var result = await test.RunAsync();
+
+        AssertInvalidCredentialPublicKey(result, expectedMessage);
     }
 
     [Theory]
