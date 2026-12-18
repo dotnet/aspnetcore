@@ -198,6 +198,31 @@ public class RemoteJSDataStreamTest
     }
 
     [Fact]
+    public async Task ReceiveData_StreamDisposedWhileChunkQueuedInDispatch_ReturnsFalse()
+    {
+        var jsRuntime = new TestRemoteJSRuntime(Options.Create(new CircuitOptions()), Options.Create(new HubOptions<ComponentHub>()), Mock.Of<ILogger<RemoteJSRuntime>>());
+        var remoteJSDataStream = await RemoteJSDataStream.CreateRemoteJSDataStreamAsync(
+            jsRuntime,
+            Mock.Of<IJSStreamReference>(),
+            totalLength: 100,
+            signalRMaximumIncomingBytes: 10_000,
+            jsInteropDefaultCallTimeout: TimeSpan.FromMinutes(1),
+            cancellationToken: CancellationToken.None);
+        var streamId = GetStreamId(remoteJSDataStream, jsRuntime);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var pending = RemoteJSDataStream.ReceiveData(jsRuntime, streamId, chunkId: 0, new byte[] { 1, 2, 3 }, error: null, async handler =>
+        {
+            await gate.Task;
+            return await handler();
+        });
+        await remoteJSDataStream.DisposeAsync();
+        gate.SetResult();
+
+        Assert.False(await pending.DefaultTimeout());
+    }
+
+    [Fact]
     public async Task ReceiveData_NoDataProvidedBeforeTimeout_StreamDisposed()
     {
         // Arrange

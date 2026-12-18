@@ -15,10 +15,11 @@ import * as DotNet from '../../JSInterop/Microsoft.JSInterop';
 import { MessagePackHubProtocol } from '@microsoft/signalr-protocol-msgpack';
 import { ConsoleLogger } from '../Logging/Loggers';
 import { RenderQueue } from './RenderQueue';
+import { MessageAckMonitor } from './MessageAckMonitor';
 import { Blazor } from '../../GlobalExports';
 import { showErrorNotification } from '../../BootErrors';
 import { attachWebRendererInterop, detachWebRendererInterop, isRendererAttached } from '../../Rendering/WebRendererInteropMethods';
-import { sendJSDataStream } from './CircuitStreamingInterop';
+import { rejectPendingJSDataStreamAcks, sendJSDataStream } from './CircuitStreamingInterop';
 
 export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
@@ -38,11 +39,15 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _connection?: HubConnection;
 
+  private _messageAckMonitor?: MessageAckMonitor;
+
   private _interopMethodsForReconnection?: DotNet.DotNetObject;
 
   private _circuitId?: string;
 
   private _startPromise?: Promise<boolean>;
+
+  private _reconnectPromise?: Promise<boolean>;
 
   private _renderingFailed = false;
 
@@ -145,18 +150,55 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     this._options.configureSignalR(connectionBuilder);
 
     const connection = connectionBuilder.build();
+    let connectionClosed = false;
+    const handleConnectionClose = (error?: Error) => {
+      if (connectionClosed) {
+        return;
+      }
+      connectionClosed = true;
 
+      messageAckMonitor.dispose();
+      rejectPendingJSDataStreamAcks(connection, error ?? new Error('Connection closed.'));
+      if (this._connection !== connection) {
+        return;
+      }
+
+      if (isRendererAttached(WebRendererId.Server)) {
+        this._interopMethodsForReconnection = detachWebRendererInterop(WebRendererId.Server);
+      }
+
+      this.handleConnectionDown();
+      this.abortPauseDeferrals('connection closed');
+
+      const pausingWasInProgress = this._pausingState.isInprogress();
+      if (pausingWasInProgress) {
+        this._pausingState.complete(false);
+      } else {
+        // Mark the state as 'paused' since the connection got closed without us starting the pause process.
+        this._pausingState.transitionTo(true);
+      }
+
+      if (!this._disposed && !this._renderingFailed && !pausingWasInProgress) {
+        this._options.reconnectionHandler!.onConnectionDown(this._options.reconnectionOptions, error);
+      }
+    };
+    const messageAckMonitor = new MessageAckMonitor(
+      connection,
+      this._options.messageAckTimeoutMilliseconds,
+      this._logger,
+      error => handleConnectionClose(error),
+    );
     connection.on('JS.AttachComponent', (componentId, selector) => attachRootComponentToLogicalElement(WebRendererId.Server, this.resolveElement(selector), componentId, false));
     connection.on('JS.BeginInvokeJS', (asyncHandle: number, ...rest: unknown[]) => {
       if (asyncHandle !== 0) {
-        this.changeActivity(1);
+        this.changeActivity(1, connection);
       }
       (this._dispatcher.beginInvokeJSFromDotNet as (...a: unknown[]) => unknown)
         .call(this._dispatcher, asyncHandle, ...rest);
     });
     connection.on('JS.EndInvokeDotNet', (asyncCallId: string, success: boolean, resultJsonOrExceptionMessage: string) => {
       if (asyncCallId) {
-        this.changeActivity(-1);
+        this.changeActivity(-1, connection);
       }
       this._dispatcher.endInvokeDotNetFromJS(asyncCallId, success, resultJsonOrExceptionMessage);
     });
@@ -176,11 +218,11 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     connection.on('JS.BeginTransmitStream', (streamId: number) => {
       const readableStream = new ReadableStream({
         start: (controller) => {
-          this.changeActivity(1);
+          this.changeActivity(1, connection);
           connection.stream('SendDotNetStreamToJS', streamId).subscribe({
             next: (chunk: Uint8Array) => controller.enqueue(chunk),
-            complete: () => { controller.close(); this.changeActivity(-1); },
-            error: (err) => { controller.error(err); this.changeActivity(-1); },
+            complete: () => { controller.close(); this.changeActivity(-1, connection); },
+            error: (err) => { controller.error(err); this.changeActivity(-1, connection); },
           });
         },
       });
@@ -198,6 +240,12 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this._componentManager.onAfterUpdateRootComponents?.(batchId);
     });
 
+    connection.on('JS.EndPauseCircuit', (paused: boolean) => {
+      if (this._connection === connection && this._pausingState.isInprogress()) {
+        this._pausingState.complete(paused);
+      }
+    });
+
     connection.on('JS.RequestPause', async () => {
       try {
         await this.handleServerInitiatedPause();
@@ -206,22 +254,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       }
     });
     connection.on('JS.EndLocationChanging', Blazor._internal.navigationManager.endLocationChanging);
-    connection.onclose(error => {
-      this._interopMethodsForReconnection = detachWebRendererInterop(WebRendererId.Server);
-
-      this.handleConnectionDown();
-      this.abortPauseDeferrals('connection closed');
-
-      const pausingWasInProgress = this._pausingState.isInprogress();
-      if (!pausingWasInProgress) {
-        // Mark the state as 'paused' since the connection got closed without us starting the pause process.
-        this._pausingState.transitionTo(true);
-      }
-
-      if (!this._disposed && !this._renderingFailed && !pausingWasInProgress) {
-        this._options.reconnectionHandler!.onConnectionDown(this._options.reconnectionOptions, error);
-      }
-    });
+    connection.onclose(handleConnectionClose);
     connection.on('JS.Error', error => {
       this._renderingFailed = true;
       this.unhandledError(error);
@@ -230,8 +263,12 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
     try {
       await connection.start();
+      this._messageAckMonitor?.dispose();
+      this._connection = connection;
+      this._messageAckMonitor = messageAckMonitor;
       this.handleConnectionUp();
     } catch (ex: any) {
+      messageAckMonitor.dispose();
       this.unhandledError(ex as Error);
 
       if (this._circuitId || ex.errorType === 'FailedToNegotiateWithServerError') {
@@ -278,7 +315,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       const disconnectingPromise = this._disconnectingState.currentProgress();
 
       this._logger.log(LogLevel.Trace, 'Disconnecting the circuit...');
-
+      this._messageAckMonitor?.dispose();
       await this._connection!.stop();
 
       this._disconnectingState.complete();
@@ -295,10 +332,23 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       throw new Error('Circuit host not initialized.');
     }
 
+    if (this._reconnectPromise) {
+      return this._reconnectPromise;
+    }
+
     if (this._connection!.state === HubConnectionState.Connected) {
       return true;
     }
 
+    this._reconnectPromise = this.reconnectCore();
+    try {
+      return await this._reconnectPromise;
+    } finally {
+      this._reconnectPromise = undefined;
+    }
+  }
+
+  private async reconnectCore(): Promise<boolean> {
     this._connection = await this.startConnection();
 
     if (this._interopMethodsForReconnection) {
@@ -394,6 +444,12 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
     this._pausingState.reset();
     const pausingPromise = this._pausingState.currentProgress();
+    const pauseTimeout = setTimeout(() => {
+      if (this._pausingState.isInprogress()) {
+        this._logger.log(LogLevel.Error, 'Timed out waiting for the server to claim the circuit pause.');
+        this._pausingState.complete(false);
+      }
+    }, 30000);
 
     try {
       this._logger.log(LogLevel.Trace, 'Pausing the circuit...');
@@ -404,11 +460,20 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
       // Indicate to the server that we want to pause the circuit.
       // The server will initiate the pause on the circuit associated with the current connection.
-      const paused = await this._connection!.invoke<boolean>('PauseCircuit')!;
-      this._pausingState.complete(paused);
+      // Hub completion acknowledges admission; only the separate claim permits disconnecting.
+      const admission = this._connection!.invoke<boolean>('PauseCircuit').then(admitted => {
+        if (!admitted && this._pausingState.isInprogress()) {
+          this._pausingState.complete(false);
+        }
+      });
+      await Promise.race([admission.then(() => pausingPromise), pausingPromise]);
     } catch (error) {
       this._logger.log(LogLevel.Error, `Failed to pause the circuit: ${error}`);
-      this._pausingState.fail(error);
+      if (this._pausingState.isInprogress()) {
+        this._pausingState.fail(error);
+      }
+    } finally {
+      clearTimeout(pauseTimeout);
     }
 
     await this.disconnect();
@@ -506,7 +571,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     if (callId !== 0) {
       this.changeActivity(1);
     }
-    this._connection!.send('BeginInvokeDotNetFromJS', callId ? callId.toString() : null, assemblyName, methodIdentifier, dotNetObjectId || 0, argsJson);
+    this.sendMonitoredMessage('BeginInvokeDotNetFromJS', callId ? callId.toString() : null, assemblyName, methodIdentifier, dotNetObjectId || 0, argsJson);
   }
 
   // Implements DotNet.DotNetCallDispatcher
@@ -531,16 +596,32 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
   }
 
   public sendLocationChanged(uri: string, state: string | undefined, intercepted: boolean): Promise<void> {
-    return this._connection!.send('OnLocationChanged', uri, state, intercepted);
+    this.sendMonitoredMessage('OnLocationChanged', uri, state, intercepted);
+    return Promise.resolve();
   }
 
   public sendLocationChanging(callId: number, uri: string, state: string | undefined, intercepted: boolean): Promise<void> {
-    return this._connection!.send('OnLocationChanging', callId, uri, state, intercepted);
+    this.sendMonitoredMessage('OnLocationChanging', callId, uri, state, intercepted);
+    return Promise.resolve();
+  }
+
+  private sendMonitoredMessage(method: string, ...args: unknown[]): void {
+    const connection = this._connection;
+    if (connection?.state !== HubConnectionState.Connected) {
+      return;
+    }
+
+    this._messageAckMonitor!.send(method, ...args).catch(error => {
+      if (this._connection === connection && connection.state === HubConnectionState.Connected) {
+        this._logger.log(LogLevel.Error, error);
+      }
+    });
   }
 
   public sendJsDataStream(data: ArrayBufferView | Blob, streamId: number, chunkSize: number) {
-    this.changeActivity(1);
-    return sendJSDataStream(this._connection!, data, streamId, chunkSize, () => this.changeActivity(-1));
+    const connection = this._connection!;
+    this.changeActivity(1, connection);
+    return sendJSDataStream(connection, data, streamId, chunkSize, () => this.changeActivity(-1, connection));
   }
 
   public resolveElement(sequenceOrIdentifier: string): LogicalElement {
@@ -587,7 +668,13 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     return this._renderingFailed;
   }
 
-  private changeActivity(delta: number): void {
+  private changeActivity(delta: number, owner?: HubConnection): void {
+    // A retired connection (for example a timed-out Long Polling connection that is still tearing down) must not
+    // change the activity count that now belongs to its replacement.
+    if (owner && owner !== this._connection) {
+      return;
+    }
+
     const wasActive = this._activeOperationCount > 0;
     this._activeOperationCount += delta;
     const isActive = this._activeOperationCount > 0;
@@ -646,6 +733,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     await this._startPromise;
 
     this._disposed = true;
+    this._messageAckMonitor?.dispose();
     this._connection?.stop();
 
     // Dispose the circuit on the server immediately. Closing the SignalR connection alone

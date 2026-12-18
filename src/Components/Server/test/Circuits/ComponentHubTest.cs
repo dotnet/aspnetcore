@@ -19,6 +19,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
+using Microsoft.JSInterop;
 using Moq;
 
 namespace Microsoft.AspNetCore.Components.Server;
@@ -175,7 +176,8 @@ public class ComponentHubTest
         var loggerFactory = new TestLoggerFactory(sink, enabled: true);
         var circuitHost = TestCircuitHost.Create(
             logger: loggerFactory.CreateLogger<CircuitHost>(),
-            options: options);
+            options: options,
+            clientProxy: new CircuitClientProxy(Mock.Of<ISingleClientProxy>(), "123"));
         var circuitFactory = new Mock<ICircuitFactory>();
         circuitFactory
             .Setup(factory => factory.CreateCircuitHostAsync(
@@ -212,7 +214,9 @@ public class ComponentHubTest
                 new ComponentParametersTypeCache()));
         var sink = new TestSink();
         var loggerFactory = new TestLoggerFactory(sink, enabled: true);
-        var circuitHost = TestCircuitHost.Create(logger: loggerFactory.CreateLogger<CircuitHost>());
+        var circuitHost = TestCircuitHost.Create(
+            logger: loggerFactory.CreateLogger<CircuitHost>(),
+            clientProxy: new CircuitClientProxy(Mock.Of<ISingleClientProxy>(), "123"));
         circuitHost.AttachPersistedState(new ResumedPersistedCircuitState
         {
             ApplicationState = ReadOnlyDictionary<string, byte[]>.Empty,
@@ -502,6 +506,642 @@ public class ComponentHubTest
         var (_, hub) = InitializeComponentHub();
 
         await hub.OnAuthenticationRefreshedAsync();
+    }
+
+    [Fact]
+    public async Task InboundMonitoredHubMethodsReturnBeforeSynchronousWorkCompletes()
+    {
+        using var gate = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var executionOrder = new List<string>();
+        var allCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var operation = new AsyncLocal<string>();
+        var handler = new BlockingInboundCircuitHandler(gate, started, executionOrder, expectedCount: 3, allCompleted, operation);
+        var circuitHost = TestCircuitHost.Create(handlers: [handler], clientProxy: new CircuitClientProxy(Mock.Of<ISingleClientProxy>(), "123"));
+        await circuitHost.InitializeAsync(
+            new ProtectedPrerenderComponentApplicationStore(Mock.Of<IDataProtectionProvider>()),
+            default,
+            CancellationToken.None);
+        handler.Arm();
+
+        var handleRegistry = new TestCircuitHandleRegistry();
+        handleRegistry.SetCircuit(new Dictionary<object, object>(), new object(), circuitHost);
+        var (_, hub) = InitializeComponentHub(handleRegistry: handleRegistry);
+
+        operation.Value = "first interaction";
+        try
+        {
+            // Run on a separate task so a regression to synchronous dispatch fails the timeout instead of hanging this stack.
+            var firstCall = Task.Run(() => hub.BeginInvokeDotNetFromJS("1", "TestAssembly", "SyncWork", 0, "[]").AsTask());
+            await firstCall.WaitAsync(TimeSpan.FromSeconds(5));
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // Second and third hub calls must return while the first synchronous handler is still blocked.
+            operation.Value = "location changed";
+            await hub.OnLocationChanged("https://localhost:5000/next", null, true);
+            operation.Value = "location changing";
+            await hub.OnLocationChanging(2, "https://localhost:5000/next", null, true);
+
+            Assert.Single(executionOrder);
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        await allCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(new[] { "first interaction", "location changed", "location changing" }, executionOrder);
+    }
+
+    [Fact]
+    public async Task OnRenderCompletedDoesNotOvertakeEarlierQueuedBeginInvokeDotNetFromJS()
+    {
+        using var gate = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var executionOrder = new List<string>();
+        var allCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var operation = new AsyncLocal<string>();
+        var handler = new BlockingInboundCircuitHandler(gate, started, executionOrder, expectedCount: 3, allCompleted, operation);
+        var circuitHost = TestCircuitHost.Create(handlers: [handler], clientProxy: new CircuitClientProxy(Mock.Of<ISingleClientProxy>(), "123"));
+        await circuitHost.InitializeAsync(
+            new ProtectedPrerenderComponentApplicationStore(Mock.Of<IDataProtectionProvider>()),
+            default,
+            CancellationToken.None);
+        handler.Arm();
+
+        var handleRegistry = new TestCircuitHandleRegistry();
+        handleRegistry.SetCircuit(new Dictionary<object, object>(), new object(), circuitHost);
+        var (_, hub) = InitializeComponentHub(handleRegistry: handleRegistry);
+
+        operation.Value = "first interaction";
+        try
+        {
+            // Run on a separate task so a regression to synchronous dispatch fails the timeout instead of hanging this stack.
+            var firstCall = Task.Run(() => hub.BeginInvokeDotNetFromJS("1", "TestAssembly", "SyncWork", 0, "[]").AsTask());
+            await firstCall.WaitAsync(TimeSpan.FromSeconds(5));
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // Enqueue a click followed by a render acknowledgement while the first interaction holds the queue.
+            operation.Value = "click";
+            await hub.BeginInvokeDotNetFromJS("2", "TestAssembly", "ClickHandler", 0, "[]");
+            operation.Value = "render completed";
+            await hub.OnRenderCompleted(1, null);
+            Assert.Single(executionOrder);
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        await allCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(new[] { "first interaction", "click", "render completed" }, executionOrder);
+    }
+
+    [Fact]
+    public async Task BackpressuredUploadChunkDoesNotBlockConcurrentHubAcknowledgements()
+    {
+        var mockClientProxy = new Mock<ISingleClientProxy>();
+        var ackSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        long? expectedStreamId = null;
+        CircuitHost circuitHost = null;
+        mockClientProxy
+            .Setup(c => c.SendCoreAsync("JS.BeginInvokeJS", It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object[], CancellationToken>((_, args, _) =>
+            {
+                var asyncHandle = (long)args[0];
+                var result = (string)args[1] == "getStream"
+                    ? """{"__jsObjectId":1,"__jsStreamReferenceLength":131072}"""
+                    : "null";
+                _ = circuitHost.EndInvokeJSFromDotNet(asyncHandle, true, $"[{asyncHandle}, true, {result}]");
+            })
+            .Returns(Task.CompletedTask);
+        mockClientProxy
+            .Setup(c => c.SendCoreAsync("JS.EndReceiveJSDataChunk", It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object[], CancellationToken>((_, args, _) =>
+            {
+                if (expectedStreamId is long sid && args.Length == 3 && (long)args[0] == sid && (long)args[1] == 1L && (bool)args[2])
+                {
+                    ackSent.TrySetResult();
+                }
+            })
+            .Returns(Task.CompletedTask);
+
+        var concurrentCallEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var operation = new AsyncLocal<string>();
+        var handler = new NotifyInboundActivityHandler(() =>
+        {
+            if (operation.Value == "interaction")
+            {
+                concurrentCallEntered.TrySetResult();
+            }
+        });
+        circuitHost = TestCircuitHost.Create(handlers: [handler], clientProxy: new CircuitClientProxy(mockClientProxy.Object, "123"));
+        circuitHost.JSRuntime.Initialize(circuitHost.Client);
+        await circuitHost.InitializeAsync(
+            new ProtectedPrerenderComponentApplicationStore(Mock.Of<IDataProtectionProvider>()),
+            default,
+            CancellationToken.None);
+        var jsStreamRef = await circuitHost.JSRuntime.InvokeAsync<IJSStreamReference>("getStream", []);
+        await using var stream = await RemoteJSDataStream.CreateRemoteJSDataStreamAsync(
+            circuitHost.JSRuntime,
+            jsStreamRef,
+            totalLength: 128 * 1024,
+            signalRMaximumIncomingBytes: 64 * 1024,
+            jsInteropDefaultCallTimeout: TimeSpan.FromSeconds(30));
+        var streamId = circuitHost.JSRuntime.RemoteJSDataStreamInstances.Single().Key;
+        expectedStreamId = streamId;
+        handler.Arm();
+
+        var handleRegistry = new TestCircuitHandleRegistry();
+        handleRegistry.SetCircuit(new Dictionary<object, object>(), new object(), circuitHost);
+        var (_, hub) = InitializeComponentHub(handleRegistry: handleRegistry);
+
+        // Fill the default 64 KB Pipe pauseWriterThreshold so chunk 1 awaits backpressure.
+        var chunk = new byte[48 * 1024];
+        await hub.ReceiveJSDataChunk(streamId, 0, chunk, null, acknowledge: false);
+        await hub.ReceiveJSDataChunk(streamId, 1, chunk, null, acknowledge: true);
+
+        // Stream flow-control ack must wait until the slow reader drains the pipe.
+        Assert.False(ackSent.Task.IsCompleted);
+
+        // Concurrent interaction must still return immediately and execute on the circuit while the upload is backpressured.
+        operation.Value = "interaction";
+        await hub.BeginInvokeDotNetFromJS("99", "TestAssembly", "ClickWhileUploading", 0, "[]");
+        await concurrentCallEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(ackSent.Task.IsCompleted);
+
+        // Draining the pipe unblocks the upload and sends JS.EndReceiveJSDataChunk.
+        var buffer = new byte[64 * 1024];
+        var totalRead = 0;
+        while (totalRead < 96 * 1024)
+        {
+            var read = await stream.ReadAsync(buffer);
+            Assert.True(read > 0);
+            totalRead += read;
+        }
+
+        await ackSent.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        mockClientProxy.Verify(
+            c => c.SendCoreAsync(
+                "JS.EndReceiveJSDataChunk",
+                It.Is<object[]>(args => args.Length == 3 && (long)args[0] == streamId && (long)args[1] == 1L && (bool)args[2]),
+                It.IsAny<CancellationToken>()),
+            Times.Once());
+    }
+
+    [Fact]
+    public async Task UploadChunksRetainArrivalOrderAcrossAsyncInboundHandler()
+    {
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var interactionEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var operation = new AsyncLocal<string>();
+        var handler = new Mock<CircuitHandler>();
+        handler.Setup(h => h.CreateInboundActivityHandler(It.IsAny<Func<CircuitInboundActivityContext, Task>>()))
+            .Returns((Func<CircuitInboundActivityContext, Task> next) => async context =>
+            {
+                if (operation.Value == "chunk 0")
+                {
+                    firstEntered.SetResult();
+                    await releaseFirst.Task;
+                }
+                else if (operation.Value == "interaction")
+                {
+                    interactionEntered.SetResult();
+                }
+
+                await next(context);
+            });
+        var client = new Mock<ISingleClientProxy>();
+        CircuitHost circuitHost = null;
+        client.Setup(c => c.SendCoreAsync("JS.BeginInvokeJS", It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object[], CancellationToken>((_, args, _) =>
+            {
+                var handle = (long)args[0];
+                var result = (string)args[1] == "getStream"
+                    ? """{"__jsObjectId":1,"__jsStreamReferenceLength":2}"""
+                    : "null";
+                _ = circuitHost.EndInvokeJSFromDotNet(handle, true, $"[{handle}, true, {result}]");
+            })
+            .Returns(Task.CompletedTask);
+        circuitHost = TestCircuitHost.Create(handlers: [handler.Object], clientProxy: new CircuitClientProxy(client.Object, "123"));
+        circuitHost.JSRuntime.Initialize(circuitHost.Client);
+        await circuitHost.InitializeAsync(
+            new ProtectedPrerenderComponentApplicationStore(Mock.Of<IDataProtectionProvider>()), default, CancellationToken.None);
+        var jsStreamRef = await circuitHost.JSRuntime.InvokeAsync<IJSStreamReference>("getStream", []);
+        await using var stream = await RemoteJSDataStream.CreateRemoteJSDataStreamAsync(
+            circuitHost.JSRuntime, jsStreamRef, 2, 2048, TimeSpan.FromSeconds(30));
+        var streamId = circuitHost.JSRuntime.RemoteJSDataStreamInstances.Single().Key;
+        var registry = new TestCircuitHandleRegistry();
+        registry.SetCircuit(new Dictionary<object, object>(), new object(), circuitHost);
+        var (_, hub) = InitializeComponentHub(handleRegistry: registry);
+
+        operation.Value = "chunk 0";
+        await hub.ReceiveJSDataChunk(streamId, 0, [10], null);
+        try
+        {
+            await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            operation.Value = "chunk 1";
+            await hub.ReceiveJSDataChunk(streamId, 1, [20], null);
+            operation.Value = "interaction";
+            await hub.ReceiveByteArray(0, [30]);
+            await interactionEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally
+        {
+            releaseFirst.SetResult();
+        }
+
+        var received = new byte[2];
+        await stream.ReadExactlyAsync(received).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(new byte[] { 10, 20 }, received);
+        client.Verify(c => c.SendCoreAsync("JS.Error", It.IsAny<object[]>(), It.IsAny<CancellationToken>()), Times.Never());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SupersededConnectionCannotDispatchInboundWork(bool queuedBeforeReconnect)
+    {
+        using var gate = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var executionOrder = new List<string>();
+        var operation = new AsyncLocal<string>();
+        var handler = new BlockingInboundCircuitHandler(gate, started, executionOrder, 2, completed, operation);
+        var client = new CircuitClientProxy(Mock.Of<ISingleClientProxy>(), "123");
+        var circuitHost = TestCircuitHost.Create(handlers: [handler], clientProxy: client);
+        await circuitHost.InitializeAsync(
+            new ProtectedPrerenderComponentApplicationStore(Mock.Of<IDataProtectionProvider>()), default, CancellationToken.None);
+        handler.Arm();
+        var registry = new TestCircuitHandleRegistry();
+        registry.SetCircuit(new Dictionary<object, object>(), new object(), circuitHost);
+        var (_, oldHub) = InitializeComponentHub(handleRegistry: registry);
+        var (_, newHub) = InitializeComponentHub(handleRegistry: registry);
+        Mock.Get(newHub.Context).Setup(c => c.ConnectionId).Returns("replacement");
+
+        operation.Value = "first interaction";
+        await oldHub.BeginInvokeDotNetFromJS("1", "Assembly", "Method", 0, "[]");
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            operation.Value = "superseded interaction";
+            if (queuedBeforeReconnect)
+            {
+                await oldHub.BeginInvokeDotNetFromJS("2", "Assembly", "Method", 0, "[]");
+            }
+
+            client.Transfer(Mock.Of<ISingleClientProxy>(), "replacement");
+            if (!queuedBeforeReconnect)
+            {
+                // Models an old Long Polling POST reaching the hub after ownership transfer.
+                await oldHub.BeginInvokeDotNetFromJS("2", "Assembly", "Method", 0, "[]");
+            }
+
+            operation.Value = "replacement interaction";
+            await newHub.BeginInvokeDotNetFromJS("3", "Assembly", "Method", 0, "[]");
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        // A queue barrier ensures the assertion includes all accepted work, not just the first two entries.
+        var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        circuitHost.EnqueueInboundCall("replacement", () =>
+        {
+            drained.SetResult();
+            return Task.CompletedTask;
+        });
+        await drained.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(new[] { "first interaction", "replacement interaction" }, executionOrder);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AdmittedJSInteropCompletionSurvivesDisconnectAndTransferWhileRejectingRetiredConnection(bool transferConnection)
+    {
+        var oldClient = new Mock<ISingleClientProxy>();
+        var handles = new Dictionary<string, TaskCompletionSource<long>>
+        {
+            ["admittedCall"] = new(TaskCreationOptions.RunContinuationsAsynchronously),
+            ["lateCall"] = new(TaskCreationOptions.RunContinuationsAsynchronously),
+        };
+        oldClient.Setup(c => c.SendCoreAsync("JS.BeginInvokeJS", It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object[], CancellationToken>((_, args, _) =>
+                handles[(string)args[1]].TrySetResult((long)args[0]))
+            .Returns(Task.CompletedTask);
+        var client = new CircuitClientProxy(oldClient.Object, "123");
+        var circuitHost = TestCircuitHost.Create(clientProxy: client);
+        circuitHost.JSRuntime.Initialize(client);
+        await circuitHost.InitializeAsync(
+            new ProtectedPrerenderComponentApplicationStore(Mock.Of<IDataProtectionProvider>()), default, CancellationToken.None);
+        var registry = new TestCircuitHandleRegistry();
+        registry.SetCircuit(new Dictionary<object, object>(), new object(), circuitHost);
+        var (_, oldHub) = InitializeComponentHub(handleRegistry: registry);
+        var (_, newHub) = InitializeComponentHub(handleRegistry: registry);
+        Mock.Get(newHub.Context).Setup(c => c.ConnectionId).Returns("replacement");
+
+        var admittedTask = circuitHost.JSRuntime.InvokeAsync<byte[]>("admittedCall", []).AsTask();
+        var lateTask = circuitHost.JSRuntime.InvokeAsync<byte[]>("lateCall", []).AsTask();
+        var admittedHandle = await handles["admittedCall"].Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var lateHandle = await handles["lateCall"].Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        using var gate = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        circuitHost.EnqueueInboundCall("123", () =>
+        {
+            started.SetResult();
+            gate.Wait();
+            return Task.CompletedTask;
+        });
+
+        var skippedLateDirectEnqueue = false;
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await oldHub.ReceiveByteArray(0, [1, 2, 3, 4]);
+            await oldHub.EndInvokeJSFromDotNet(admittedHandle, succeeded: true, $"[{admittedHandle}, true, {{\"__byte[]\":0}}]");
+
+            if (transferConnection)
+            {
+                client.Transfer(Mock.Of<ISingleClientProxy>(), "replacement");
+            }
+            else
+            {
+                client.SetDisconnected();
+            }
+
+            // New completions or byte arrays from the retired connection must still be rejected.
+            await oldHub.ReceiveByteArray(0, [9, 9]);
+            await oldHub.EndInvokeJSFromDotNet(lateHandle, succeeded: true, $"[{lateHandle}, true, {{\"__byte[]\":0}}]");
+            circuitHost.EnqueueInboundCall("123", () => Task.CompletedTask, survivesReconnect: true, skipped: () => skippedLateDirectEnqueue = true);
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, await admittedTask.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(lateTask.IsCompleted);
+        Assert.True(skippedLateDirectEnqueue);
+        Mock.Get(oldHub.Context).Verify(c => c.Abort(), Times.Exactly(2));
+
+        if (!transferConnection)
+        {
+            client.Transfer(Mock.Of<ISingleClientProxy>(), "replacement");
+        }
+
+        await newHub.ReceiveByteArray(0, [5, 6]);
+        await newHub.EndInvokeJSFromDotNet(lateHandle, succeeded: true, $"[{lateHandle}, true, {{\"__byte[]\":0}}]");
+        Assert.Equal(new byte[] { 5, 6 }, await lateTask.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task EnqueueInboundCall_RejectsWorkBeyondPendingCallLimit()
+    {
+        var circuitHost = TestCircuitHost.Create(clientProxy: new CircuitClientProxy(Mock.Of<ISingleClientProxy>(), "123"));
+        await circuitHost.InitializeAsync(
+            new ProtectedPrerenderComponentApplicationStore(Mock.Of<IDataProtectionProvider>()), default, CancellationToken.None);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        for (var i = 0; i < CircuitHost.MaxPendingInboundCalls; i++)
+        {
+            Assert.True(circuitHost.EnqueueInboundCall("123", () => gate.Task));
+        }
+
+        Assert.False(circuitHost.EnqueueInboundCall("123", () => Task.CompletedTask));
+        gate.SetResult();
+    }
+
+    [Fact]
+    public async Task EnqueueInboundCall_RejectsWorkBeyondPendingByteLimit()
+    {
+        var circuitHost = TestCircuitHost.Create(clientProxy: new CircuitClientProxy(Mock.Of<ISingleClientProxy>(), "123"));
+        await circuitHost.InitializeAsync(
+            new ProtectedPrerenderComponentApplicationStore(Mock.Of<IDataProtectionProvider>()), default, CancellationToken.None);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Assert.True(circuitHost.EnqueueInboundCall("123", () => gate.Task, CircuitHost.MaxPendingInboundBytes));
+        Assert.False(circuitHost.EnqueueInboundCall("123", () => Task.CompletedTask, pendingBytes: 1));
+        gate.SetResult();
+    }
+
+    [Fact]
+    public async Task EnqueueInboundCall_SurvivesReconnectOnlyWhenRequested()
+    {
+        var client = new CircuitClientProxy(Mock.Of<ISingleClientProxy>(), "123");
+        var circuitHost = TestCircuitHost.Create(clientProxy: client);
+        await circuitHost.InitializeAsync(
+            new ProtectedPrerenderComponentApplicationStore(Mock.Of<IDataProtectionProvider>()), default, CancellationToken.None);
+        using var gate = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var executed = new List<string>();
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        circuitHost.EnqueueInboundCall("123", () =>
+        {
+            started.SetResult();
+            gate.Wait();
+            return Task.CompletedTask;
+        });
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            circuitHost.EnqueueInboundCall("123", () => { executed.Add("dropped"); return Task.CompletedTask; });
+            circuitHost.EnqueueInboundCall("123", () => { executed.Add("root batch"); return Task.CompletedTask; }, survivesReconnect: true);
+            client.Transfer(Mock.Of<ISingleClientProxy>(), "replacement");
+        }
+        finally
+        {
+            gate.Set();
+        }
+        circuitHost.EnqueueInboundCall("replacement", () => { done.SetResult(); return Task.CompletedTask; });
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(new[] { "root batch" }, executed);
+    }
+
+    [Fact]
+    public async Task EnqueueInboundCall_ReportsSkippedWorkWhenClientDisconnects()
+    {
+        var client = new CircuitClientProxy(Mock.Of<ISingleClientProxy>(), "123");
+        var circuitHost = TestCircuitHost.Create(clientProxy: client);
+        await circuitHost.InitializeAsync(
+            new ProtectedPrerenderComponentApplicationStore(Mock.Of<IDataProtectionProvider>()), default, CancellationToken.None);
+        using var gate = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var skipped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        circuitHost.EnqueueInboundCall("123", () =>
+        {
+            started.SetResult();
+            gate.Wait();
+            return Task.CompletedTask;
+        });
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            circuitHost.EnqueueInboundCall("123", () => Task.CompletedTask, skipped: () => skipped.SetResult());
+            client.SetDisconnected();
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        await skipped.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PauseCircuitAcknowledgesAdmissionBeforeClaimingQueuedPause(bool disconnectedBeforeClaim)
+    {
+        var client = new CircuitClientProxy(Mock.Of<ISingleClientProxy>(), "123");
+        var circuitHost = TestCircuitHost.Create(
+            circuitId: TestCircuitIdFactory.Instance.CreateCircuitId(), clientProxy: client);
+        var factory = new Mock<ICircuitFactory>();
+        factory.Setup(f => f.CreateCircuitHostAsync(
+            It.IsAny<IReadOnlyList<ComponentDescriptor>>(), It.IsAny<CircuitClientProxy>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<ClaimsPrincipal>(),
+            It.IsAny<IPersistentComponentStateStore>(), It.IsAny<ResourceAssetCollection>()))
+            .Returns(ValueTask.FromResult<CircuitHost>(circuitHost));
+        var registry = new TestCircuitHandleRegistry();
+        var (caller, hub) = InitializeComponentHub(handleRegistry: registry, circuitFactory: factory.Object);
+        Assert.NotNull(await hub.StartCircuit("https://localhost:5000", "https://localhost:5000/subdir", "[]", null));
+        var notification = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        caller.Setup(c => c.SendCoreAsync("JS.EndPauseCircuit", It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object[], CancellationToken>((_, args, _) => notification.TrySetResult((bool)args[0]))
+            .Returns(Task.CompletedTask);
+        using var gate = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        circuitHost.EnqueueInboundCall("123", () =>
+        {
+            started.SetResult();
+            gate.Wait();
+            return Task.CompletedTask;
+        });
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(await hub.PauseCircuit().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+            await hub.ReceiveByteArray(0, [10]).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(notification.Task.IsCompleted);
+            if (disconnectedBeforeClaim)
+            {
+                client.SetDisconnected();
+            }
+        }
+        finally
+        {
+            gate.Set();
+        }
+
+        Assert.Equal(!disconnectedBeforeClaim, await notification.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        caller.Verify(c => c.SendCoreAsync("JS.EndPauseCircuit", new object[] { !disconnectedBeforeClaim }, It.IsAny<CancellationToken>()), Times.Once());
+    }
+
+    [Fact]
+    public async Task RejectedRootComponentBatchPreventsReattachment()
+    {
+        var circuitHost = TestCircuitHost.Create(
+            circuitId: TestCircuitIdFactory.Instance.CreateCircuitId(),
+            clientProxy: new CircuitClientProxy(Mock.Of<ISingleClientProxy>(), "123"));
+        var factory = new Mock<ICircuitFactory>();
+        factory.Setup(f => f.CreateCircuitHostAsync(
+            It.IsAny<IReadOnlyList<ComponentDescriptor>>(), It.IsAny<CircuitClientProxy>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<ClaimsPrincipal>(),
+            It.IsAny<IPersistentComponentStateStore>(), It.IsAny<ResourceAssetCollection>()))
+            .Returns(ValueTask.FromResult<CircuitHost>(circuitHost));
+        var deserializer = new TestServerComponentDeserializer();
+        deserializer.OnTryDeserializeTestComponentOperations =
+            (serializedComponentOperations, out operationsWithDescriptors, deserializeDescriptors) =>
+            {
+                operationsWithDescriptors = new RootComponentOperationBatch { BatchId = 1, Operations = [] };
+                return true;
+            };
+        var registry = new TestCircuitHandleRegistry();
+        var (_, hub) = InitializeComponentHub(deserializer, handleRegistry: registry, circuitFactory: factory.Object);
+        var secret = await hub.StartCircuit("https://localhost:5000", "https://localhost:5000/subdir", "[]", null);
+        Assert.NotNull(secret);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            for (var i = 0; i < CircuitHost.MaxPendingInboundCalls; i++)
+            {
+                Assert.True(circuitHost.EnqueueInboundCall("123", () => release.Task));
+            }
+
+            await hub.UpdateRootComponents("""{"batchId":1,"operations":[]}""", "");
+            Mock.Get(hub.Context).Verify(c => c.Abort(), Times.Once());
+            Assert.False(await hub.ConnectCircuit(secret));
+        }
+        finally
+        {
+            release.SetResult();
+        }
+    }
+
+    private sealed class NotifyInboundActivityHandler(Action onInboundActivity) : CircuitHandler
+    {
+        private bool _armed;
+
+        public void Arm() => _armed = true;
+
+        public override Func<CircuitInboundActivityContext, Task> CreateInboundActivityHandler(Func<CircuitInboundActivityContext, Task> next)
+            => context =>
+            {
+                if (_armed)
+                {
+                    onInboundActivity();
+                }
+
+                return next(context);
+            };
+    }
+
+    private sealed class BlockingInboundCircuitHandler(
+        ManualResetEventSlim gate,
+        TaskCompletionSource started,
+        List<string> executionOrder,
+        int expectedCount,
+        TaskCompletionSource allCompleted,
+        AsyncLocal<string> operation) : CircuitHandler
+    {
+        private bool _armed;
+        private int _sequence;
+
+        public void Arm() => _armed = true;
+
+        public override Func<CircuitInboundActivityContext, Task> CreateInboundActivityHandler(Func<CircuitInboundActivityContext, Task> next)
+            => context =>
+            {
+                if (!_armed)
+                {
+                    return next(context);
+                }
+
+                var current = Interlocked.Increment(ref _sequence);
+                lock (executionOrder)
+                {
+                    executionOrder.Add(operation.Value);
+                    if (executionOrder.Count == expectedCount)
+                    {
+                        allCompleted.TrySetResult();
+                    }
+                }
+
+                if (current == 1)
+                {
+                    started.TrySetResult();
+                    gate.Wait();
+                }
+
+                return next(context);
+            };
     }
 
     private static (Mock<ISingleClientProxy>, ComponentHub) InitializeComponentHub(

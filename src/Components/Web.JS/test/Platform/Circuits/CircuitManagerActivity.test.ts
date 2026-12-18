@@ -7,7 +7,8 @@ import { resolveOptions } from '../../../src/Platform/Circuits/CircuitStartOptio
 import { JSEventRegistry } from '../../../src/Services/JSEventRegistry';
 
 interface InternalActivity {
-  changeActivity(delta: number): void;
+  changeActivity(delta: number, owner?: unknown): void;
+  _connection: unknown;
   handleConnectionUp(): void;
   handleConnectionDown(): void;
 }
@@ -116,5 +117,26 @@ describe('CircuitManager activity tracking', () => {
     expect(events).toEqual([true, false, true]);
     internal.changeActivity(-1);
     expect(events).toEqual([true, false, true, false]);
+  });
+
+  test('a retired connection cannot change the replacement connection activity', () => {
+    const oldConnection = {};
+    const newConnection = {};
+    internal._connection = oldConnection;
+    internal.changeActivity(1, oldConnection);
+    expect(events).toEqual([true]);
+
+    // Reconnect: the replacement owns the circuit and resets the counter.
+    internal._connection = newConnection;
+    internal.handleConnectionUp();
+    internal.changeActivity(1, newConnection);
+    expect(events).toEqual([true, true]);
+
+    // The retired connection's stream is cancelled late; it must not mark the replacement idle.
+    internal.changeActivity(-1, oldConnection);
+    expect(events).toEqual([true, true]);
+
+    internal.changeActivity(-1, newConnection);
+    expect(events).toEqual([true, true, false]);
   });
 });

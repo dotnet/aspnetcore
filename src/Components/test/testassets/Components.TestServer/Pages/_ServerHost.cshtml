@@ -66,6 +66,23 @@
         myJsRootComponentInitializers.captureRendererInterop(Blazor);
         Blazor.start({
             configureSignalR: builder => {
+                if (query.has('longPollingReconnection')) {
+                    builder.withUrl('_blazor', {
+                        transport: 4, // Long Polling only
+                        timeout: 120000,
+                    });
+                    const build = builder.build.bind(builder);
+                    window.longPollingReconnectionConnections ??= [];
+                    builder.build = () => {
+                        const connection = build();
+                        // WebDriver has no HubConnection lifecycle API; observe the real onclose.
+                        const entry = { connection, closed: false };
+                        connection.onclose(() => entry.closed = true);
+                        window.longPollingReconnectionConnections.push(entry);
+                        return connection;
+                    };
+                }
+
                 if (query.has('longPollingAuthenticationRefresh')) {
                     builder
                         .withUrl('_blazor-long-polling-auth-refresh', 4)
