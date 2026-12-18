@@ -2,12 +2,14 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 import { AbortError } from "../src/Errors";
+import { HttpResponse } from "../src/HttpClient";
 import { HubConnection, HubConnectionState } from "../src/HubConnection";
+import { HubConnectionBuilder } from "../src/HubConnectionBuilder";
 import { IConnection } from "../src/IConnection";
 import { HubMessage, IHubProtocol, MessageType } from "../src/IHubProtocol";
 import type { IAuthenticationRefreshOptions } from "../src/IAuthenticationRefreshOptions";
 import { ILogger, LogLevel } from "../src/ILogger";
-import { TransferFormat } from "../src/ITransport";
+import { HttpTransportType, TransferFormat } from "../src/ITransport";
 import { JsonHubProtocol } from "../src/JsonHubProtocol";
 import { NullLogger } from "../src/Loggers";
 import { IStreamSubscriber } from "../src/Stream";
@@ -16,6 +18,7 @@ import { TextMessageFormat } from "../src/TextMessageFormat";
 
 import { VerifyLogger } from "./Common";
 import { TestConnection } from "./TestConnection";
+import { TestHttpClient } from "./TestHttpClient";
 import { delayUntil, PromiseSource, registerUnhandledRejectionHandler } from "./Utils";
 
 function createHubConnection(connection: IConnection, logger?: ILogger | null, protocol?: IHubProtocol | null, authenticationRefreshOptions?: IAuthenticationRefreshOptions) {
@@ -26,6 +29,24 @@ registerUnhandledRejectionHandler();
 
 describe("HubConnection", () => {
     describe("start", () => {
+        it("rejects startup when the initial long poll fails", async () => {
+            const httpClient = new TestHttpClient()
+                .on("POST", /\/negotiate/, () => ({
+                    availableTransports: [{ transport: "LongPolling", transferFormats: ["Text"] }],
+                    connectionId: "42",
+                }))
+                .on("GET", () => new HttpResponse(500, "Internal Server Error"));
+            const hubConnection = new HubConnectionBuilder()
+                .withUrl("http://example.com", { httpClient, transport: HttpTransportType.LongPolling })
+                .configureLogging(NullLogger.instance)
+                .build();
+
+            await expect(hubConnection.start()).rejects.toThrow("Internal Server Error: Status code '500'");
+            expect(hubConnection.state).toBe(HubConnectionState.Disconnected);
+            await hubConnection.stop();
+            expect(httpClient.sentRequests.map((request) => request.method)).toEqual(["POST", "GET"]);
+        });
+
         it("sends handshake message", async () => {
             await VerifyLogger.run(async (logger) => {
                 const connection = new TestConnection();
