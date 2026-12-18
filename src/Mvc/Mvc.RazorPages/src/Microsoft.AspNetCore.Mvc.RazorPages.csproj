@@ -33,6 +33,5 @@
     <InternalsVisibleTo Include="Microsoft.AspNetCore.Mvc.Test" />
     <InternalsVisibleTo Include="Microsoft.AspNetCore.Mvc.IntegrationTests" />
     <InternalsVisibleTo Include="Microsoft.AspNetCore.Mvc.RazorPages.Test" />
-    <InternalsVisibleTo Include="Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation.Test" />
   </ItemGroup>
 </Project>
