@@ -762,6 +762,12 @@ internal class Http1OutputProducer : IHttpOutputProducer, IDisposable
             // ignore any empty space in it.
             _completedSegments.Add(new CompletedBuffer(_currentSegmentOwner, _currentSegment, _position));
             _completedSegmentsByteCount += _position;
+
+            // _completedSegments owns the memory now. Clear the current segment before renting a new one, because
+            // if that throws, the same memory would be written and returned to the pool twice.
+            _currentSegment = default;
+            _currentSegmentOwner = null;
+            _position = 0;
         }
 
         if (sizeHint <= _memoryPool.MaxBufferSize)
@@ -785,8 +791,6 @@ internal class Http1OutputProducer : IHttpOutputProducer, IDisposable
             _currentSegment = new byte[sizeHint];
             _currentSegmentOwner = null;
         }
-
-        _position = 0;
     }
 
     [StackTraceHidden]

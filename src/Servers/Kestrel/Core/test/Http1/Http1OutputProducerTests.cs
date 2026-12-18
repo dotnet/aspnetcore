@@ -161,6 +161,25 @@ public class Http1OutputProducerTests : IDisposable
     }
 
     [Fact]
+    public void GetMemory_WhenRentingNewSegmentThrows_DoesNotCountOrDisposeCurrentSegmentTwice()
+    {
+        using var memoryPool = new ThrowOnSecondRentMemoryPool();
+        var output = CreateOutputProducer(memoryPool: memoryPool);
+
+        output.GetMemory(1);
+        output.Advance(1);
+
+        // The current segment doesn't have enough space left, so this completes it and rents another one.
+        Assert.Throws<OutOfMemoryException>(() => { output.GetMemory(memoryPool.MaxBufferSize); });
+
+        Assert.Equal(1, output.UnflushedBytes);
+
+        output.Dispose();
+
+        Assert.Equal(1, memoryPool.FirstOwner.DisposeCount);
+    }
+
+    [Fact]
     public void AllocatesFakeMemorySmallerThanMaxBufferSize()
     {
         var pipeOptions = new PipeOptions
@@ -266,6 +285,37 @@ public class Http1OutputProducerTests : IDisposable
             Mock.Of<IHttpOutputAborter>());
 
         return socketOutput;
+    }
+
+    private sealed class ThrowOnSecondRentMemoryPool : MemoryPool<byte>
+    {
+        public override int MaxBufferSize => 4096;
+
+        public TrackingMemoryOwner FirstOwner { get; private set; }
+
+        public override IMemoryOwner<byte> Rent(int minBufferSize = -1)
+        {
+            if (FirstOwner is not null)
+            {
+                throw new OutOfMemoryException();
+            }
+
+            FirstOwner = new TrackingMemoryOwner(MaxBufferSize);
+            return FirstOwner;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+        }
+    }
+
+    private sealed class TrackingMemoryOwner(int size) : IMemoryOwner<byte>
+    {
+        public Memory<byte> Memory { get; } = new byte[size];
+
+        public int DisposeCount { get; private set; }
+
+        public void Dispose() => DisposeCount++;
     }
 
     private sealed class TestConnectionMetricsContextFeature : IConnectionMetricsContextFeature
