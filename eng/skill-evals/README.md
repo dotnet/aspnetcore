@@ -68,12 +68,27 @@ not apply score thresholds. An explicit `--require-pass` preserves Vally's
 nonzero verdict even when the repository checker would not apply a threshold.
 The hosted workflow uses the runner's result-set checks and does not repeat them.
 
+### Public API governance
+
+The public API governance suite checks repository policy guidance and
+`api-review` skill activation. It does not file GitHub issues. Run it explicitly
+from the repository root; the hosted model-bearing workflow does not select it.
+
+```powershell
+# Model-free schema and lint checks
+./eng/skill-evals/run.ps1 Lint -Eval eng/skill-evals/copilot-instructions/public-api-governance.vally.yaml
+
+# Local model run; --require-pass makes a failed verdict exit nonzero
+npm ci --prefix eng/skill-evals/evaluation-tools
+./eng/skill-evals/run.ps1 Run -Eval eng/skill-evals/copilot-instructions/public-api-governance.vally.yaml --require-pass
+```
+
 ## Hosted entry point
 
 `.github/workflows/skill-evals.yml` runs `Validate` automatically when pull
-requests or pushes to `main` change runtime skills, eval assets, or the workflow
-itself. Validation parses and dry-runs both the standard and smoke experiments
-without invoking a model or judge.
+requests or pushes to `main` change `.github/copilot-instructions.md`, runtime
+skills, eval assets, or the workflow itself. Validation parses and dry-runs
+both the standard and smoke experiments without invoking a model or judge.
 
 Maintainers can also dispatch `Validate`, `Test`, or `Lint` manually. The
 model-bearing `Run` action requires selecting one standard skill and defaults to
@@ -111,9 +126,10 @@ Repository `write`, `maintain`, or `admin` permission is the authorization
 boundary for model-bearing requests. The gate resolves the full commit, verifies
 it belongs to the PR, refuses fork content, and discovers standard evals affected
 by the change. A central runner, experiment, or workflow change selects every
-standard eval, but candidate control-plane files are never executed. The gate
-posts one pending `skill-evaluations` commit status so duplicate requests for the
-same commit normally stop at the gate.
+standard eval, but candidate control-plane files are never executed. Changes in
+specialized-only suite directories are not central and do not select any
+standard evals on their own. The gate posts one pending `skill-evaluations`
+commit status so duplicate requests for the same commit normally stop at the gate.
 
 After acquiring the global model lane, the worker verifies that its run still
 owns the pending status, then rechecks after a short stabilization window that

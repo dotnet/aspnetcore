@@ -5,6 +5,7 @@ on:
     types: [created]
   pull_request:
     paths:
+      - '.github/copilot-instructions.md'
       - '.github/skills/**'
       - '.github/workflows/pull-request-review.md'
       - 'eng/skill-evals/**'
@@ -13,6 +14,7 @@ on:
     branches:
       - main
     paths:
+      - '.github/copilot-instructions.md'
       - '.github/skills/**'
       - '.github/workflows/pull-request-review.md'
       - 'eng/skill-evals/**'
@@ -294,7 +296,19 @@ jobs:
             fi
             AFFECTED=("$DISPATCH_EVAL")
           else
-            mapfile -t CHANGED_FILES < <(git diff --name-only "$BASE_SHA...$FULL_SHA")
+            # Inspect each tree separately so a removed or renamed spec still identifies its suite.
+            mapfile -t SPECIALIZED_EVALS < <(
+              for REVISION in "$BASE_SHA" "$FULL_SHA"; do
+                git ls-tree -r --name-only "$REVISION" eng/skill-evals |
+                  awk -F/ '
+                    NF == 4 && $4 == "eval.vally.yaml" { standard[$3] = 1 }
+                    NF >= 4 && $NF ~ /[.]vally[.]yaml$/ { suites[$3] = 1 }
+                    END { for (suite in suites) if (!(suite in standard)) print suite }
+                  '
+              done | sort -u
+            )
+            # Classify both the old and new paths of a rename.
+            mapfile -d '' -t CHANGED_FILES < <(git diff --name-only --no-renames -z "$BASE_SHA...$FULL_SHA")
             CENTRAL_CHANGE=false
             for FILE in "${CHANGED_FILES[@]}"; do
               MATCHED_EVAL=false
@@ -305,7 +319,14 @@ jobs:
                   MATCHED_EVAL=true
                 fi
               done
+              for EVAL_NAME in "${SPECIALIZED_EVALS[@]}"; do
+                if [[ "$FILE" == "eng/skill-evals/$EVAL_NAME/"* ]]; then
+                  MATCHED_EVAL=true
+                  break
+                fi
+              done
               if [[ "$FILE" == '.github/workflows/skill-evals.yml' ||
+                    "$FILE" == 'eng/skill-evals/evaluation-tools/'* ||
                     ("$FILE" == 'eng/skill-evals/'* && "$MATCHED_EVAL" == 'false') ]]; then
                 CENTRAL_CHANGE=true
               fi
