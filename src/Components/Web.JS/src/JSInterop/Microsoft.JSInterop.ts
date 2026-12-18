@@ -1,7 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-/* eslint-disable @typescript-eslint/ban-types, @typescript-eslint/no-unused-vars, no-case-declarations, no-prototype-builtins */
+/* eslint-disable @typescript-eslint/no-unsafe-function-type, @typescript-eslint/no-unused-vars, no-case-declarations, no-prototype-builtins */
 
 // This is a single-file self-contained module to avoid the need for a Webpack build
 
