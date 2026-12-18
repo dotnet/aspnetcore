@@ -1000,6 +1000,101 @@ public class VirtualizeTest
     }
 
     [Fact]
+    public async Task ScrollToItemAsync_ShrinkInvalidatesFinalFallback_RecoversAtStartOfList()
+    {
+        var shrinkingCounts = new Queue<int>([169, 138, 107, 60]);
+        var totalCount = 300;
+        var shrink = false;
+        var requestStartIndices = new List<int>();
+
+        ValueTask<ItemsProviderResult<int>> provider(ItemsProviderRequest request)
+        {
+            requestStartIndices.Add(request.StartIndex);
+            if (shrink && shrinkingCounts.TryDequeue(out var count))
+            {
+                totalCount = count;
+            }
+
+            return ValueTask.FromResult(new ItemsProviderResult<int>(
+                Enumerable.Range(request.StartIndex, Math.Min(request.Count, Math.Max(0, totalCount - request.StartIndex))),
+                totalCount));
+        }
+
+        var (virtualize, renderer) = await CreateRenderedVirtualize(50f, totalCount, provider, SimpleItemTemplate);
+        var callbacks = (IVirtualizeJsCallbacks)virtualize;
+        await renderer.Dispatcher.InvokeAsync(() =>
+            callbacks.OnAfterSpacerVisible(0f, 0f, 500f, SpacerVisibilityReason.ViewportFill));
+
+        Task scrollTask = null;
+        await renderer.Dispatcher.InvokeAsync(() =>
+        {
+            requestStartIndices.Clear();
+            shrink = true;
+            scrollTask = virtualize.ScrollToItemAsync(175);
+        });
+        await scrollTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(new[] { 160, 129, 98, 67, 0 }, requestStartIndices);
+        Assert.Equal(0, virtualize._itemsBefore);
+        Assert.Equal(40, virtualize._lastRenderedItemCount);
+    }
+
+    [Fact]
+    public async Task Virtualize_UserCanceledScroll_DoesNotUseAbandonedTargetForShrinkFallback()
+    {
+        var totalCount = 300;
+        var requestStartIndices = new List<int>();
+        var shrinkingCounts = new Queue<int>();
+        var canceledRequest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async ValueTask<ItemsProviderResult<int>> provider(ItemsProviderRequest request)
+        {
+            requestStartIndices.Add(request.StartIndex);
+            if (request.StartIndex == 75)
+            {
+                using var registration = request.CancellationToken.Register(() => canceledRequest.TrySetCanceled(request.CancellationToken));
+                await canceledRequest.Task;
+            }
+
+            if (shrinkingCounts.TryDequeue(out var count))
+            {
+                totalCount = count;
+            }
+
+            return new ItemsProviderResult<int>(
+                Enumerable.Range(request.StartIndex, Math.Min(request.Count, Math.Max(0, totalCount - request.StartIndex))),
+                totalCount);
+        }
+
+        var (virtualize, renderer) = await CreateRenderedVirtualize(50f, totalCount, provider);
+        var callbacks = (IVirtualizeJsCallbacks)virtualize;
+        await renderer.Dispatcher.InvokeAsync(() =>
+            callbacks.OnAfterSpacerVisible(0f, 0f, 500f, SpacerVisibilityReason.ViewportFill));
+
+        Task scrollTask = null;
+        await renderer.Dispatcher.InvokeAsync(() =>
+        {
+            scrollTask = virtualize.ScrollToItemAsync(90);
+            callbacks.OnBeforeSpacerVisible((160 + 15) * 50f, 0f, 500f, SpacerVisibilityReason.UserScroll);
+        });
+        await scrollTask.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(canceledRequest.Task.IsCanceled);
+
+        await renderer.Dispatcher.InvokeAsync(() =>
+        {
+            requestStartIndices.Clear();
+            foreach (var count in new[] { 150, 100, 50, 40 })
+            {
+                shrinkingCounts.Enqueue(count);
+            }
+            return virtualize.RefreshDataAsync();
+        });
+
+        Assert.Equal(new[] { 160, 110, 60, 0 }, requestStartIndices);
+        Assert.Equal(0, virtualize._itemsBefore);
+    }
+
+    [Fact]
     public async Task Virtualize_CanceledShrinkReclamping_DoesNotOverwriteNewerWindow()
     {
         var totalCount = 200;

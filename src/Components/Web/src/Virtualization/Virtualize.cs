@@ -690,6 +690,7 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
         {
             _currentScrollCts.Cancel();
             _currentScrollCts = null;
+            _currentScrollTargetIndex = null;
             _refreshCts?.Cancel();
         }
     }
@@ -1094,6 +1095,14 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
                 windowCorrectionRequestCount++;
                 if (isFallbackCorrection)
                 {
+                    if (result.TotalItemCount > 0 && requestedStartIndex >= result.TotalItemCount)
+                    {
+                        // The list shrank past the fallback window. Index zero is valid for any nonempty list.
+                        request = new ItemsProviderRequest(0, itemCapacity, cancellationToken);
+                        result = await _itemsProvider(request);
+                        requestedStartIndex = request.StartIndex;
+                    }
+
                     break;
                 }
             }
