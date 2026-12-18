@@ -151,18 +151,10 @@ public class SecurityStampValidator<TUser> : ISecurityStampValidator where TUser
             var user = await VerifySecurityStamp(context.Principal);
             if (user != null)
             {
-                var hadLastValidated = context.Properties.Items.Remove(SecurityStampValidator.LastValidatedKey);
                 await SecurityStampVerified(user, context);
-
-                // Subclasses such as TwoFactorSecurityStampValidator may override SecurityStampVerified
-                // without renewing the ticket; ensure removal of ".lv" is persisted to the cookie.
-                if (hadLastValidated && context.Principal is not null && !context.ShouldRenew)
+                if (context.Principal is not null)
                 {
-                    context.ShouldRenew = true;
-                    if (!context.Options.SlidingExpiration)
-                    {
-                        context.Properties.IssuedUtc = TimeProvider.GetUtcNow();
-                    }
+                    context.Properties.Items.Remove(SecurityStampValidator.LastValidatedKey);
                 }
             }
             else
@@ -181,12 +173,11 @@ public class SecurityStampValidator<TUser> : ISecurityStampValidator where TUser
         else if (context.SlidingExpirationRenewed
             && Options.ValidationInterval > TimeSpan.Zero
             && Options.ValidationInterval != TimeSpan.MaxValue
-            && context.Properties.IssuedUtc is { } issuedUtc
-            && context.Properties.Items.TryAdd(
-                SecurityStampValidator.LastValidatedKey,
-                issuedUtc.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)))
+            && context.Properties.IssuedUtc is { } issuedUtc)
         {
-            context.ShouldRenew = true;
+            context.Properties.Items.TryAdd(
+                SecurityStampValidator.LastValidatedKey,
+                issuedUtc.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
         }
     }
 }

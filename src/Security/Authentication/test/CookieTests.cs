@@ -1480,9 +1480,10 @@ public class CookieTests : SharedAuthenticationTests<CookieAuthenticationOptions
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task CustomOnValidatePrincipalUsingSlidingExpirationRenewedPreservesValidationInterval(bool accountRemainsActive)
+    [InlineData(10, true)]
+    [InlineData(10, false)]
+    [InlineData(20160, true)]
+    public async Task CustomOnValidatePrincipalUsingSlidingExpirationRenewedPreservesValidationInterval(int expireMinutes, bool accountRemainsActive)
     {
         const string LastValidatedKey = ".lv";
         var validationInterval = TimeSpan.FromMinutes(30);
@@ -1491,7 +1492,7 @@ public class CookieTests : SharedAuthenticationTests<CookieAuthenticationOptions
 
         using var host = await CreateHost(o =>
         {
-            o.ExpireTimeSpan = TimeSpan.FromMinutes(10);
+            o.ExpireTimeSpan = TimeSpan.FromMinutes(expireMinutes);
             o.SlidingExpiration = true;
             o.Events.OnValidatePrincipal = async context =>
             {
@@ -1504,16 +1505,15 @@ public class CookieTests : SharedAuthenticationTests<CookieAuthenticationOptions
                 if (lastValidated is null || now - lastValidated.Value > validationInterval)
                 {
                     await RevalidatePrincipalAsync(context);
-                    if (context.Principal is not null && context.Properties.Items.Remove(LastValidatedKey))
+                    if (context.Principal is not null)
                     {
+                        context.Properties.Items.Remove(LastValidatedKey);
                         context.ShouldRenew = true;
                     }
                 }
-                else if (context.SlidingExpirationRenewed
-                    && context.Properties.IssuedUtc is { } issuedUtc
-                    && context.Properties.Items.TryAdd(LastValidatedKey, issuedUtc.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)))
+                else if (context.SlidingExpirationRenewed && context.Properties.IssuedUtc is { } issuedUtc)
                 {
-                    context.ShouldRenew = true;
+                    context.Properties.Items.TryAdd(LastValidatedKey, issuedUtc.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
                 }
             };
         },
@@ -1539,6 +1539,26 @@ public class CookieTests : SharedAuthenticationTests<CookieAuthenticationOptions
         var initialTicket = UnprotectCookieTicket(host, activeCookie);
         Assert.False(initialTicket.Properties.Items.ContainsKey(LastValidatedKey));
         Assert.Equal(0, revalidationCount);
+
+        if (expireMinutes > 60)
+        {
+            _timeProvider.Advance(TimeSpan.FromMinutes(31));
+            var afterDefaultFirstInterval = await SendAsync(server, "http://example.com/me/Cookies", activeCookie);
+            Assert.Equal(1, revalidationCount);
+            Assert.Equal("Alice", FindClaimValue(afterDefaultFirstInterval, ClaimTypes.Name));
+            Assert.NotNull(afterDefaultFirstInterval.CookieNameValue);
+            activeCookie = afterDefaultFirstInterval.CookieNameValue;
+
+            var defaultRenewedTicket = UnprotectCookieTicket(host, activeCookie);
+            Assert.False(defaultRenewedTicket.Properties.Items.ContainsKey(LastValidatedKey));
+
+            _timeProvider.Advance(TimeSpan.FromMinutes(1));
+            var nextMinuteRequest = await SendAsync(server, "http://example.com/me/Cookies", activeCookie);
+            Assert.Equal("Alice", FindClaimValue(nextMinuteRequest, ClaimTypes.Name));
+            Assert.Equal(1, revalidationCount);
+            Assert.Null(nextMinuteRequest.SetCookie);
+            return;
+        }
 
         for (var step = 1; step <= 4; step++)
         {
@@ -1605,6 +1625,110 @@ public class CookieTests : SharedAuthenticationTests<CookieAuthenticationOptions
         var secondClearedTicket = UnprotectCookieTicket(host, afterSecondIntervalDuringSliding.CookieNameValue);
         Assert.False(secondClearedTicket.Properties.Items.ContainsKey(LastValidatedKey));
         Assert.Equal(2, secondClearedTicket.Properties.Items.Count);
+    }
+
+    [Fact]
+    public async Task SharedSessionStoreConcurrentSlidingRenewalsPreserveLastValidatedBaseline()
+    {
+        const string LastValidatedKey = ".lv";
+        var validationInterval = TimeSpan.FromMinutes(30);
+        var sessionStore = new TestTicketStore();
+        var request1Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var request2Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowRequest2ToProceed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var revalidationCount = 0;
+
+        using var host = await CreateHostWithServices(s =>
+        {
+            s.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
+            {
+                o.TimeProvider = _timeProvider;
+                o.SessionStore = sessionStore;
+                o.ExpireTimeSpan = TimeSpan.FromMinutes(10);
+                o.SlidingExpiration = true;
+                o.Events.OnValidatePrincipal = async context =>
+                {
+                    var reqId = context.Request.Query["req"].ToString();
+                    if (reqId == "1")
+                    {
+                        request1Entered.TrySetResult();
+                        await request2Entered.Task;
+                    }
+                    else if (reqId == "2")
+                    {
+                        request2Entered.TrySetResult();
+                        await request1Entered.Task;
+                        await allowRequest2ToProceed.Task;
+                    }
+
+                    var now = _timeProvider.GetUtcNow();
+                    var lastValidated = context.Properties.Items.TryGetValue(LastValidatedKey, out var raw)
+                        && long.TryParse(raw, CultureInfo.InvariantCulture, out var seconds)
+                            ? DateTimeOffset.FromUnixTimeSeconds(seconds)
+                            : context.Properties.IssuedUtc;
+
+                    if (lastValidated is null || now - lastValidated.Value > validationInterval)
+                    {
+                        Interlocked.Increment(ref revalidationCount);
+                        context.Properties.Items.Remove(LastValidatedKey);
+                        context.ShouldRenew = true;
+                    }
+                    else if (context.SlidingExpirationRenewed && context.Properties.IssuedUtc is { } issuedUtc)
+                    {
+                        context.Properties.Items.TryAdd(LastValidatedKey, issuedUtc.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
+                    }
+
+                    if (context.Principal?.Identity is ClaimsIdentity identity)
+                    {
+                        identity.AddClaim(new Claim("request-only", "transient"));
+                    }
+                };
+            });
+        }, SignInAsAlice);
+
+        using var server = host.GetTestServer();
+        var start = _timeProvider.GetUtcNow();
+        var expectedLv = start.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+
+        var signIn = await SendAsync(server, "http://example.com/testpath");
+        var sessionKey = Assert.Single(sessionStore.Store.Keys);
+
+        _timeProvider.Advance(TimeSpan.FromMinutes(2));
+        var nonRenewingCheck = await SendAsync(server, "http://example.com/me", signIn.CookieNameValue);
+        Assert.Equal("transient", FindClaimValue(nonRenewingCheck, "request-only"));
+        Assert.DoesNotContain(sessionStore.Store[sessionKey].Principal.Claims, c => c.Type == "request-only");
+
+        _timeProvider.Advance(TimeSpan.FromMinutes(4));
+
+        var request1Task = SendAsync(server, "http://example.com/me?req=1", signIn.CookieNameValue);
+        var request2Task = SendAsync(server, "http://example.com/me?req=2", signIn.CookieNameValue);
+
+        await Task.WhenAll(request1Entered.Task, request2Entered.Task).WaitAsync(TimeSpan.FromSeconds(5));
+        var response1 = await request1Task.WaitAsync(TimeSpan.FromSeconds(5));
+        allowRequest2ToProceed.TrySetResult();
+        var response2 = await request2Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal("Alice", FindClaimValue(response1, ClaimTypes.Name));
+        Assert.Equal("Alice", FindClaimValue(response2, ClaimTypes.Name));
+
+        var storedAfterConcurrentRenewal = sessionStore.Store[sessionKey];
+        Assert.True(storedAfterConcurrentRenewal.Properties.Items.TryGetValue(LastValidatedKey, out var storedLv));
+        Assert.Equal(expectedLv, storedLv);
+        Assert.DoesNotContain(storedAfterConcurrentRenewal.Principal.Claims, c => c.Type == "request-only");
+
+        for (var step = 0; step < 4; step++)
+        {
+            _timeProvider.Advance(TimeSpan.FromMinutes(6));
+            var nextRenewal = await SendAsync(server, "http://example.com/me", signIn.CookieNameValue);
+            Assert.Equal("Alice", FindClaimValue(nextRenewal, ClaimTypes.Name));
+            Assert.Equal(0, revalidationCount);
+        }
+
+        _timeProvider.Advance(TimeSpan.FromSeconds(1));
+        var afterInterval = await SendAsync(server, "http://example.com/me", signIn.CookieNameValue);
+        Assert.Equal("Alice", FindClaimValue(afterInterval, ClaimTypes.Name));
+        Assert.Equal(1, revalidationCount);
+        Assert.False(sessionStore.Store[sessionKey].Properties.Items.ContainsKey(LastValidatedKey));
     }
 
     [Theory]

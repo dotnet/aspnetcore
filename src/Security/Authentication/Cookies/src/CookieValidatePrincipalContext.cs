@@ -38,10 +38,12 @@ public class CookieValidatePrincipalContext : PrincipalContext<CookieAuthenticat
     /// When sliding expiration renews a cookie (after <see cref="CookieAuthenticationEvents.CheckSlidingExpiration"/> runs),
     /// <see cref="CookieAuthenticationHandler"/> updates <see cref="AuthenticationProperties.IssuedUtc"/> to the current UTC timestamp
     /// when issuing the renewed cookie. Custom <see cref="CookieAuthenticationEvents.OnValidatePrincipal"/> implementations that enforce
-    /// a periodic validation interval and allow <see cref="CookieAuthenticationOptions.ExpireTimeSpan"/> to be less than twice that interval
-    /// should persist a separate last-validated timestamp in <see cref="AuthenticationProperties.Items"/> (using <c>TryAdd</c> so subsequent
-    /// sliding renewals do not overwrite it) when <see cref="SlidingExpirationRenewed"/> is <see langword="true"/>, set <see cref="ShouldRenew"/>
-    /// to <see langword="true"/> when first adding that entry, and remove the entry once periodic validation succeeds.
+    /// a periodic validation interval should persist a separate last-validated timestamp in <see cref="AuthenticationProperties.Items"/>
+    /// (using <c>TryAdd</c> so subsequent sliding renewals do not overwrite it) whenever <see cref="SlidingExpirationRenewed"/> is
+    /// <see langword="true"/> and periodic validation is not yet due (for example, under the default halfway check when
+    /// <see cref="CookieAuthenticationOptions.ExpireTimeSpan"/> is less than twice the validation interval, or when a ticket's expiration
+    /// or <see cref="CookieAuthenticationEvents.OnCheckSlidingExpiration"/> schedules an earlier renewal). When periodic validation
+    /// succeeds, remove that entry and set <see cref="ShouldRenew"/> to <see langword="true"/> to advance the validation baseline.
     /// </remarks>
     /// <example>
     /// <code>
@@ -57,16 +59,15 @@ public class CookieValidatePrincipalContext : PrincipalContext<CookieAuthenticat
     ///     if (lastValidated is null || now - lastValidated.Value &gt; validationInterval)
     ///     {
     ///         await RevalidatePrincipalAsync(context);
-    ///         if (context.Principal is not null &amp;&amp; context.Properties.Items.Remove(LastValidatedKey))
+    ///         if (context.Principal is not null)
     ///         {
+    ///             context.Properties.Items.Remove(LastValidatedKey);
     ///             context.ShouldRenew = true;
     ///         }
     ///     }
-    ///     else if (context.SlidingExpirationRenewed
-    ///         &amp;&amp; context.Properties.IssuedUtc is { } issuedUtc
-    ///         &amp;&amp; context.Properties.Items.TryAdd(LastValidatedKey, issuedUtc.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)))
+    ///     else if (context.SlidingExpirationRenewed &amp;&amp; context.Properties.IssuedUtc is { } issuedUtc)
     ///     {
-    ///         context.ShouldRenew = true;
+    ///         context.Properties.Items.TryAdd(LastValidatedKey, issuedUtc.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
     ///     }
     /// };
     /// </code>

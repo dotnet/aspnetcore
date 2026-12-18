@@ -537,7 +537,7 @@ public class SecurityStampTest
 
         await validator.ValidateAsync(validateContext);
 
-        Assert.True(validateContext.ShouldRenew);
+        Assert.False(validateContext.ShouldRenew);
         Assert.True(properties.Items.TryGetValue(SecurityStampValidator.LastValidatedKey, out var raw));
         Assert.StartsWith("-", raw, StringComparison.Ordinal);
         Assert.Equal(preEpochStart, SecurityStampValidator.GetLastValidatedUtc(properties));
@@ -663,7 +663,69 @@ public class SecurityStampTest
         await SecurityStampValidator.ValidatePrincipalAsync(context);
 
         Assert.False(context.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
-        Assert.True(context.ShouldRenew);
+        Assert.False(context.ShouldRenew);
+        signInManager.VerifyAll();
+    }
+
+    [Fact]
+    public async Task ValidateAsyncPreservesLastValidatedMetadataWhenOnRefreshingPrincipalRejectsPrincipal()
+    {
+        var user = new PocoUser("test");
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var timeProvider = new FakeTimeProvider(start);
+        var httpContext = new Mock<HttpContext>();
+        var userManager = MockHelpers.MockUserManager<PocoUser>();
+        var identityOptions = new Mock<IOptions<IdentityOptions>>();
+        identityOptions.Setup(a => a.Value).Returns(new IdentityOptions());
+        var claimsManager = new Mock<IUserClaimsPrincipalFactory<PocoUser>>();
+        var options = new Mock<IOptions<SecurityStampValidatorOptions>>();
+        options.Setup(a => a.Value).Returns(new SecurityStampValidatorOptions
+        {
+            ValidationInterval = TimeSpan.FromMinutes(30),
+            TimeProvider = timeProvider,
+            OnRefreshingPrincipal = replaceContext =>
+            {
+                replaceContext.NewPrincipal = null;
+                return Task.CompletedTask;
+            }
+        });
+        var contextAccessor = new Mock<IHttpContextAccessor>();
+        contextAccessor.Setup(a => a.HttpContext).Returns(httpContext.Object);
+        var signInManager = new Mock<SignInManager<PocoUser>>(
+            userManager.Object,
+            contextAccessor.Object,
+            claimsManager.Object,
+            identityOptions.Object,
+            null,
+            new Mock<IAuthenticationSchemeProvider>().Object,
+            new DefaultUserConfirmation<PocoUser>());
+        signInManager.Setup(s => s.ValidateSecurityStampAsync(It.IsAny<ClaimsPrincipal>())).ReturnsAsync(user).Verifiable();
+        signInManager.Setup(s => s.CreateUserPrincipalAsync(user))
+            .ReturnsAsync(new ClaimsPrincipal(new ClaimsIdentity(IdentityConstants.ApplicationScheme)))
+            .Verifiable();
+
+        var validator = new SecurityStampValidator<PocoUser>(options.Object, signInManager.Object, new LoggerFactory());
+        var properties = new AuthenticationProperties
+        {
+            IssuedUtc = start.AddMinutes(24),
+            ExpiresUtc = start.AddMinutes(44)
+        };
+        var expectedLastValidated = start.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        properties.Items[SecurityStampValidator.LastValidatedKey] = expectedLastValidated;
+
+        timeProvider.Advance(TimeSpan.FromMinutes(31));
+        var ticket = new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(IdentityConstants.ApplicationScheme)), properties, IdentityConstants.ApplicationScheme);
+        var context = new CookieValidatePrincipalContext(
+            httpContext.Object,
+            new AuthenticationSchemeBuilder(IdentityConstants.ApplicationScheme) { HandlerType = typeof(NoopHandler) }.Build(),
+            new CookieAuthenticationOptions { SlidingExpiration = true },
+            ticket);
+
+        await validator.ValidateAsync(context);
+
+        Assert.Null(context.Principal);
+        Assert.True(context.Properties.Items.TryGetValue(SecurityStampValidator.LastValidatedKey, out var remainingValue));
+        Assert.Equal(expectedLastValidated, remainingValue);
         signInManager.VerifyAll();
     }
 
@@ -690,7 +752,7 @@ public class SecurityStampTest
             var renewalContext = await InvokeValidateAsync(harness, properties, expireTimeSpan, slidingExpirationRenewed: true);
 
             Assert.NotNull(renewalContext.Principal);
-            Assert.Equal(renewalIndex == 1, renewalContext.ShouldRenew);
+            Assert.False(renewalContext.ShouldRenew);
             Assert.True(properties.Items.TryGetValue(SecurityStampValidator.LastValidatedKey, out var storedValue));
             Assert.Equal(expectedLastValidated, storedValue);
             harness.SignInManager.Verify(s => s.ValidateSecurityStampAsync(It.IsAny<ClaimsPrincipal>()), Times.Never);
@@ -728,7 +790,7 @@ public class SecurityStampTest
             var renewalContext = await InvokeValidateAsync(harness, properties, expireTimeSpan, slidingExpirationRenewed: true);
 
             Assert.NotNull(renewalContext.Principal);
-            Assert.Equal(renewalIndex == 1, renewalContext.ShouldRenew);
+            Assert.False(renewalContext.ShouldRenew);
             Assert.True(properties.Items.TryGetValue(SecurityStampValidator.LastValidatedKey, out var storedValue));
             Assert.Equal(expectedLastValidated, storedValue);
             harness.SignInManager.Verify(s => s.ValidateSecurityStampAsync(It.IsAny<ClaimsPrincipal>()), Times.Never);
@@ -841,7 +903,7 @@ public class SecurityStampTest
         var forcedEarlyRenewal = await InvokeValidateAsync(harness, properties, expireTimeSpan, slidingExpirationRenewed: true);
 
         Assert.NotNull(forcedEarlyRenewal.Principal);
-        Assert.True(forcedEarlyRenewal.ShouldRenew);
+        Assert.False(forcedEarlyRenewal.ShouldRenew);
         Assert.True(properties.Items.TryGetValue(SecurityStampValidator.LastValidatedKey, out var storedValue));
         Assert.Equal(expectedLastValidated, storedValue);
         Assert.Equal(start.AddMinutes(16), properties.IssuedUtc);

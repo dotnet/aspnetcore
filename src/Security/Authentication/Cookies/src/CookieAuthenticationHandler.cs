@@ -175,6 +175,7 @@ public class CookieAuthenticationHandler : SignInAuthenticationHandler<CookieAut
             {
                 return AuthenticateResults.MissingIdentityInSession;
             }
+            ticket = ticket.Clone();
             _sessionKey = claim.Value;
         }
 
@@ -225,6 +226,14 @@ public class CookieAuthenticationHandler : SignInAuthenticationHandler<CookieAut
         if (context.ShouldRenew)
         {
             RequestRefresh(result.Ticket, context.Principal);
+        }
+        else if (_shouldRefresh && _refreshTicket is not null && context.Properties is not null)
+        {
+            _refreshTicket.Properties.Items.Clear();
+            foreach (var item in context.Properties.Items)
+            {
+                _refreshTicket.Properties.Items[item.Key] = item.Value;
+            }
         }
 
         return AuthenticateResult.Success(new AuthenticationTicket(context.Principal, context.Properties, Scheme.Name));
