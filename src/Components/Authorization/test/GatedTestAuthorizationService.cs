@@ -11,14 +11,17 @@ namespace Microsoft.AspNetCore.Components.Authorization;
 // outcome, so overlapping evaluations can be made to complete in any order.
 public class GatedTestAuthorizationService : IAuthorizationService
 {
-    private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _gates = new();
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<AuthorizationResult>> _gates = new();
     private readonly ConcurrentQueue<string> _startedEvaluations = new();
 
     public string[] StartedEvaluations => [.. _startedEvaluations];
 
-    public void Grant(string policyName) => GateFor(policyName).TrySetResult(true);
+    public void Grant(string policyName) => GateFor(policyName).TrySetResult(AuthorizationResult.Success());
 
-    public void Deny(string policyName) => GateFor(policyName).TrySetResult(false);
+    public void Deny(string policyName) => GateFor(policyName).TrySetResult(AuthorizationResult.Failed());
+
+    public void Deny(string policyName, AuthorizationFailure failure)
+        => GateFor(policyName).TrySetResult(AuthorizationResult.Failed(failure));
 
     public async Task<AuthorizationResult> AuthorizeAsync(
         ClaimsPrincipal user, object resource, IEnumerable<IAuthorizationRequirement> requirements)
@@ -32,16 +35,14 @@ public class GatedTestAuthorizationService : IAuthorizationService
         // the render which triggered the evaluation has returned.
         _startedEvaluations.Enqueue(policyName);
 
-        return await GateFor(policyName).Task
-            ? AuthorizationResult.Success()
-            : AuthorizationResult.Failed();
+        return await GateFor(policyName).Task;
     }
 
     public Task<AuthorizationResult> AuthorizeAsync(ClaimsPrincipal user, object resource, string policyName)
         => throw new NotSupportedException();
 
-    private TaskCompletionSource<bool> GateFor(string policyName)
+    private TaskCompletionSource<AuthorizationResult> GateFor(string policyName)
         => _gates.GetOrAdd(
             policyName,
-            static _ => new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
+            static _ => new TaskCompletionSource<AuthorizationResult>(TaskCreationOptions.RunContinuationsAsynchronously));
 }
