@@ -241,6 +241,110 @@ $selectorScript = (
 ) -join "`n"
 
 $bash = Get-Command bash -ErrorAction Stop
+$gateSelection = [regex]::Match(
+    $workflow,
+    '(?ms)^          mapfile -t ALL_EVALS\b.*?(?=^          CURRENT_STATE=)'
+)
+if (-not $gateSelection.Success) {
+    throw 'Could not extract the affected-suite selection from the workflow gate.'
+}
+$gateScript = ($gateSelection.Value -split '\r?\n' |
+    ForEach-Object { $_ -replace '^          ', '' }) -join "`n"
+$gateTestRoot = Join-Path ([IO.Path]::GetTempPath()) (
+    'aspnetcore-skill-eval-gate-test-' + [guid]::NewGuid().ToString('N')
+)
+New-Item -ItemType Directory -Path $gateTestRoot | Out-Null
+
+function Invoke-GateTestGit {
+    & git @args
+    if ($LASTEXITCODE -ne 0) {
+        throw "Gate fixture git $($args -join ' ') failed with exit code $LASTEXITCODE."
+    }
+}
+
+Push-Location $gateTestRoot
+try {
+    $gateSetup = @'
+set -eo pipefail
+BASE_SHA="$1"
+FULL_SHA="$2"
+EVENT_NAME=issue_comment
+PR_NUMBER=1
+REPOSITORY=example/skill-evals
+gh() {
+    [[ "$1 $2" == 'pr comment' && "$6" == '--body' ]] || return 1
+    printf '%s\n' "$7"
+}
+'@
+    ($gateSetup, $gateScript, 'printf ''%s\n'' "${AFFECTED[@]}"' -join "`n") |
+        Set-Content 'select-evals.sh' -Encoding utf8NoBOM
+    Invoke-GateTestGit init --quiet
+    Invoke-GateTestGit config user.name 'Workflow test'
+    Invoke-GateTestGit config user.email 'workflow-test@example.com'
+    Invoke-GateTestGit config diff.renames true
+
+    $standard = 'eng/skill-evals/suite-a/eval.vally.yaml'
+    $specialized = 'eng/skill-evals/copilot-instructions/governance.vally.yaml'
+    $runner = 'eng/skill-evals/run.ps1'
+    $tools = 'eng/skill-evals/evaluation-tools/package.json'
+    $workflowFile = '.github/workflows/skill-evals.yml'
+    $instructions = '.github/copilot-instructions.md'
+    foreach ($file in @($standard, 'eng/skill-evals/suite-b/eval.vally.yaml', $specialized,
+            $runner, $tools, $workflowFile, $instructions)) {
+        New-Item -ItemType Directory -Path (Split-Path $file) -Force | Out-Null
+        Set-Content $file 'Base fixture'
+    }
+    Invoke-GateTestGit add -- .github eng
+    Invoke-GateTestGit commit --quiet --no-gpg-sign -m 'Base fixtures'
+    $baseSha = Invoke-GateTestGit rev-parse HEAD
+    $allSuites = "suite-a`nsuite-b"
+    $gateFailures = [Collections.Generic.List[string]]::new()
+    foreach ($testCase in @(
+        @{ Name = 'SpecializedOnly'; Edits = @($specialized); Expected = '' },
+        @{ Name = 'SpecializedAndInstructions'; Edits = @($specialized, $instructions); Expected = '' },
+        @{ Name = 'StandardOnly'; Edits = @($standard); Expected = 'suite-a' },
+        @{ Name = 'CentralRunner'; Edits = @($runner); Expected = $allSuites },
+        @{ Name = 'CentralTools'; Edits = @($tools); Expected = $allSuites },
+        @{ Name = 'CentralWorkflow'; Edits = @($workflowFile); Expected = $allSuites },
+        @{ Name = 'SpecializedAndStandard'; Edits = @($specialized, $standard); Expected = 'suite-a' },
+        @{ Name = 'DeletedSpecialized'; Remove = $specialized; Expected = '' },
+        @{ Name = 'RenamedSpecialized'; Move = $specialized; To = 'eng/skill-evals/renamed/governance.vally.yaml'; Expected = '' },
+        @{ Name = 'MovedCentralIntoSpecialized'; Move = $runner; To = 'eng/skill-evals/copilot-instructions/run.ps1'; Expected = $allSuites }
+    )) {
+        Invoke-GateTestGit switch --quiet --detach $baseSha
+        foreach ($file in $testCase['Edits']) {
+            Add-Content $file 'Candidate edit'
+        }
+        if ($testCase['Remove']) {
+            Invoke-GateTestGit rm --quiet -- $testCase['Remove']
+        }
+        if ($testCase['Move']) {
+            New-Item -ItemType Directory -Path (Split-Path $testCase.To) -Force | Out-Null
+            Invoke-GateTestGit mv -- $testCase.Move $testCase.To
+        }
+        Invoke-GateTestGit add -- .github eng
+        Invoke-GateTestGit commit --quiet --no-gpg-sign -m $testCase.Name
+        $headSha = Invoke-GateTestGit rev-parse HEAD
+        $messages = (& $bash.Source 'select-evals.sh' $baseSha $headSha 2>&1) -join "`n"
+        $expected = if ($testCase.Expected) {
+            $testCase.Expected
+        } else {
+            'ℹ️ Commit `{0}` does not change a skill with a standard evaluation.' -f $headSha.Substring(0, 7)
+        }
+        if ($LASTEXITCODE -ne 0 -or $messages -cne $expected) {
+            $gateFailures.Add("$($testCase.Name): expected '$expected', got '$messages' (exit $LASTEXITCODE).")
+        } else {
+            Write-Host "Affected-suite selection: $($testCase.Name) passed."
+        }
+    }
+    if ($gateFailures.Count -gt 0) {
+        throw ($gateFailures -join "`n")
+    }
+} finally {
+    Pop-Location
+    Remove-Item -Recurse -Force $gateTestRoot
+}
+
 $selectorTestRoot = Join-Path ([IO.Path]::GetTempPath()) (
     'aspnetcore-skill-eval-pat-pool-test-' + [guid]::NewGuid().ToString('N')
 )

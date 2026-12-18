@@ -126,9 +126,10 @@ Repository `write`, `maintain`, or `admin` permission is the authorization
 boundary for model-bearing requests. The gate resolves the full commit, verifies
 it belongs to the PR, refuses fork content, and discovers standard evals affected
 by the change. A central runner, experiment, or workflow change selects every
-standard eval, but candidate control-plane files are never executed. The gate
-posts one pending `skill-evaluations` commit status so duplicate requests for the
-same commit normally stop at the gate.
+standard eval, but candidate control-plane files are never executed. Changes in
+specialized-only suite directories are not central and do not select any
+standard evals on their own. The gate posts one pending `skill-evaluations`
+commit status so duplicate requests for the same commit normally stop at the gate.
 
 After acquiring the global model lane, the worker verifies that its run still
 owns the pending status, then rechecks after a short stabilization window that

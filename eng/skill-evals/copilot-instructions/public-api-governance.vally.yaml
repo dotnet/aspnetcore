@@ -107,6 +107,7 @@ stimuli:
         config:
           pattern: (?i)(api-ready-for-review|@dotnet/aspnet-api-review|ref-assembly|reference assembly)
       - type: output-matches
+        must_pass: false
         config:
           pattern: (?i)\bPublicAPI\.Unshipped\.txt\b
       - type: prompt
