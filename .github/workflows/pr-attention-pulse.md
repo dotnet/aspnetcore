@@ -1,4 +1,6 @@
 ---
+runs-on: ubuntu-26.04
+if: ${{ github.event.repository.fork == false }}
 on:
   schedule: daily
   workflow_dispatch:
@@ -26,7 +28,7 @@ checkout: false
 jobs:
   validate_dashboard_target:
     name: Validate fixed Pulse dashboard target
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       issues: read
     steps:
@@ -56,7 +58,7 @@ jobs:
 
   snapshot_binding:
     name: Preserve Pulse snapshot producer binding
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     needs: [agent]
     outputs:
       pulse_snapshot_run_attempt: ${{ steps.read_binding.outputs.run_attempt }}
@@ -302,6 +304,7 @@ steps:
       Assert-PrivateValidatorRoot -Path $validatorRoot
       Copy-Item .github/workflows/pr-attention-pulse/PRAttentionPulseContract.psm1 $validatorRoot
       Copy-Item .github/workflows/pr-attention-pulse/Validate-PRAttentionPulseOutput.ps1 $validatorRoot
+      Copy-Item .github/workflows/pr-attention-pulse/Project-PulsePublication.cjs $validatorRoot
       Copy-Item .pr-attention-pulse/pulse-input.json $validatorRoot
       Copy-Item .pr-attention-pulse/pulse-body.md $validatorRoot
       Copy-Item .pr-attention-pulse/pulse-snapshot-context.json $validatorRoot
@@ -484,6 +487,7 @@ safe-outputs:
           -ExpectedRunId $env:PULSE_SNAPSHOT_RUN_ID `
           -ExpectedRunAttempt $env:PULSE_SNAPSHOT_RUN_ATTEMPT `
           -SanitizerModulePath $env:GH_AW_SANITIZER_MODULE_PATH `
+          -PreparePublicationEvidence `
           -ExpectedIssueNumber $dashboardIssueNumber
         if ($LASTEXITCODE -ne 0)
         {
@@ -506,6 +510,7 @@ safe-outputs:
   footer: false
   concurrency-group: pr-attention-pulse-dashboard-${{ github.repository }}
   threat-detection:
+    runs-on: ubuntu-26.04
     engine:
       id: copilot
       model: gpt-5.6-sol

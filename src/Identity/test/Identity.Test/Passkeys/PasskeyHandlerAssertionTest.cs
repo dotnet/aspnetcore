@@ -20,6 +20,29 @@ using static CredentialHelpers;
 
 public class PasskeyHandlerAssertionTest
 {
+    [Theory]
+    [InlineData(65535, true)]
+    [InlineData(65536, true)]
+    [InlineData(65537, false)]
+    public async Task CredentialJsonSizeLimit(int length, bool expectedSuccess)
+    {
+        var test = new AssertionTest();
+        test.CredentialJson.Transform(json =>
+        {
+            Assert.NotNull(json);
+            return json.PadRight(length);
+        });
+
+        var result = await test.RunAsync();
+
+        Assert.Equal(expectedSuccess, result.Succeeded);
+        if (!expectedSuccess)
+        {
+            Assert.NotNull(result.Failure);
+            Assert.Equal("The credential JSON is too large.", result.Failure.Message);
+        }
+    }
+
     [Fact]
     public async Task CanSucceed()
     {
@@ -780,6 +803,22 @@ public class PasskeyHandlerAssertionTest
         var result = await test.RunAsync();
 
         Assert.True(result.Succeeded);
+    }
+
+    [Fact]
+    public async Task Fails_WhenAuthenticatorDataContainsNonCanonicalExtensionData()
+    {
+        var test = new AssertionTest();
+        test.AuthenticatorDataArgs.Transform(args => args with
+        {
+            Flags = args.Flags | AuthenticatorDataFlags.HasExtensionData,
+            Extensions = (byte[])[0xB8, 0x00]
+        });
+
+        var result = await test.RunAsync();
+
+        Assert.False(result.Succeeded);
+        Assert.StartsWith("The authenticator data had an invalid format", result.Failure.Message);
     }
 
     [Fact]

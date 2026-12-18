@@ -322,6 +322,34 @@ public class JwtBearerTests_Handler : SharedAuthenticationTests<JwtBearerOptions
         Assert.Equal("", response.ResponseText);
     }
 
+    [Fact]
+    public async Task InvalidIssuerDescriptionUsesRfc6750Characters()
+    {
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(new string('a', 128)));
+        var token = new JwtSecurityToken(
+            issuer: "Example \"Issuer\"\\\u00E9",
+            expires: DateTime.UtcNow.AddMinutes(30),
+            signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
+
+        using var host = await CreateHost(options =>
+        {
+            options.TokenValidationParameters = new TokenValidationParameters
+            {
+                ValidIssuer = "issuer.contoso.com",
+                ValidateAudience = false,
+                IssuerSigningKey = key,
+            };
+        });
+
+        using var server = host.GetTestServer();
+        var tokenText = new JwtSecurityTokenHandler().WriteToken(token);
+        var response = await SendAsync(server, "http://example.com/oauth", "Bearer " + tokenText);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.Response.StatusCode);
+        Assert.Equal("Bearer error=\"invalid_token\", error_description=\"The issuer 'Example ?Issuer???' is invalid\"",
+            response.Response.Headers.WwwAuthenticate.Single().ToString());
+    }
+
     [Theory]
     [InlineData(typeof(ArgumentException))]
     public async Task ExceptionNotReportedInHeaderForOtherFailures(Type errorType)
@@ -419,6 +447,32 @@ public class JwtBearerTests_Handler : SharedAuthenticationTests<JwtBearerOptions
         }
 
         Assert.Equal(builder.ToString(), response.Response.Headers.WwwAuthenticate.First().ToString());
+    }
+
+    [Fact]
+    public async Task CustomChallengeErrorsUseRfc6750Characters()
+    {
+        using var host = await CreateHost(options =>
+        {
+            options.Challenge = "Bearer realm=\"example\"";
+            options.Events = new JwtBearerEvents
+            {
+                OnChallenge = context =>
+                {
+                    context.Error = " !\"#[\\]~";
+                    context.ErrorDescription = "Example\ttext\u007F and caf\u00E9";
+                    context.ErrorUri = "https://example.com/error";
+                    return Task.CompletedTask;
+                }
+            };
+        });
+
+        using var server = host.GetTestServer();
+        var response = await SendAsync(server, "http://example.com/oauth", "Bearer someblob");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.Response.StatusCode);
+        Assert.Equal("Bearer realm=\"example\", error=\" !?#[?]~\", error_description=\"Example?text? and caf?\", error_uri=\"https://example.com/error\"",
+            response.Response.Headers.WwwAuthenticate.Single().ToString());
     }
 
     [Fact]
