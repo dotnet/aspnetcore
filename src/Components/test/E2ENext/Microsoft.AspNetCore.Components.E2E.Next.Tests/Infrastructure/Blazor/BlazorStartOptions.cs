@@ -79,10 +79,6 @@ public sealed class BlazorStartOptions
             StartManually = startManually;
         }
     }
-
-    internal IEnumerable<string> GetKeys()
-        => Values.Keys.Select(path => $"Blazor start option '{path}'")
-            .Concat(StartManually is not null ? ["manual Blazor start"] : []);
 }
 
 /// <summary>

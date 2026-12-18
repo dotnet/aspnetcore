@@ -64,8 +64,6 @@ public abstract class UITest : IAsyncDisposable
         $"{GetType().FullName} isn't bound to a test framework. The source generator binds the non-abstract classes that " +
         "derive from UITest and have test methods; make the class partial, and check the build's warnings.");
 
-    internal UITestCase? CurrentTestCase => this is ITestFrameworkBinding ? TestCase : null;
-
     /// <summary>
     /// Gets the identifier of the test, which its browser contexts send to the apps with every request, so that the apps
     /// attribute their work for the test to it (see <see cref="TestSessionContext"/>).
