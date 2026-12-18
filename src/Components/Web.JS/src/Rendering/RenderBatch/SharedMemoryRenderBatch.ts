@@ -5,7 +5,7 @@ import { platform } from '../../Environment';
 import { RenderBatch, ArrayRange, ArrayBuilderSegment, RenderTreeDiff, RenderTreeEdit, RenderTreeFrame, ArrayValues, EditType, FrameType } from './RenderBatch';
 import { Pointer, System_Array, System_Object } from '../../Platform/Platform';
 
-// Used when running on Mono WebAssembly for shared-memory interop. The code here encapsulates
+// Used when running on WebAssembly for shared-memory interop. The code here encapsulates
 // our knowledge of the memory layout of RenderBatch and all referenced types.
 //
 // In this implementation, all the DTO types are really heap pointers at runtime, hence all

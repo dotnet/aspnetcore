@@ -234,18 +234,21 @@ export function disposeJSObjectReference(jsObjectReference: any): void {
 }
 
 function parseJsonWithRevivers(callDispatcher: CallDispatcher, json: string | null): any {
+  const previousCallDispatcher = currentCallDispatcher;
   currentCallDispatcher = callDispatcher;
-  const result = json ? JSON.parse(json, (key, initialValue) => {
-    // Invoke each reviver in order, passing the output from the previous reviver,
-    // so that each one gets a chance to transform the value
+  try {
+    return json ? JSON.parse(json, (key, initialValue) => {
+      // Invoke each reviver in order, passing the output from the previous reviver,
+      // so that each one gets a chance to transform the value
 
-    return jsonRevivers.reduce(
-      (latestValue, reviver) => reviver(key, latestValue),
-      initialValue
-    );
-  }) : null;
-  currentCallDispatcher = undefined;
-  return result;
+      return jsonRevivers.reduce(
+        (latestValue, reviver) => reviver(key, latestValue),
+        initialValue
+      );
+    }) : null;
+  } finally {
+    currentCallDispatcher = previousCallDispatcher;
+  }
 }
 
 function getDefaultCallDispatcher(): CallDispatcher {
@@ -451,9 +454,18 @@ class CallDispatcher implements ICallDispatcher {
   }
 
   endInvokeDotNetFromJS(asyncCallId: string, success: boolean, resultJsonOrExceptionMessage: string): void {
-    const resultOrError = success
-      ? parseJsonWithRevivers(this, resultJsonOrExceptionMessage)
-      : new Error(resultJsonOrExceptionMessage);
+    let resultOrError: unknown;
+    if (success) {
+      try {
+        resultOrError = parseJsonWithRevivers(this, resultJsonOrExceptionMessage);
+      } catch (error) {
+        success = false;
+        resultOrError = error;
+      }
+    } else {
+      resultOrError = new Error(resultJsonOrExceptionMessage);
+    }
+
     this.completePendingCall(parseInt(asyncCallId, 10), success, resultOrError);
   }
 
