@@ -73,7 +73,7 @@ public class RazorComponentEndpointInvokerTest
     [InlineData(true)]
     public async Task Invoker_OverlappingCacheViewFills_CompleteBothResponses(bool useHybridCache)
     {
-        await using var services = CreateRedirectingPageServices(useHybridCache);
+        await using var services = CreateRedirectingPageServices(useHybridCache, trackPersistence: true);
         using var requestAbort = new CancellationTokenSource();
         var firstPage = new CacheViewPageState("first");
         var secondPage = new CacheViewPageState("second");
@@ -96,6 +96,27 @@ public class RazorComponentEndpointInvokerTest
             Assert.Contains("B:first", html[0]);
             Assert.Contains("A:second", html[1]);
             Assert.Contains("B:second", html[1]);
+
+            var store = (PersistenceTrackingCacheViewStore)services.GetRequiredService<ICacheViewStore>();
+            await store.TwoEntriesPersisted.Task.DefaultTimeout();
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            string warmHtml;
+            do
+            {
+                var warmPage = new CacheViewPageState("warm");
+                warmPage.AllowSecondBoundary.SetResult();
+                warmHtml = await RenderCacheViewPageAsync(warmPage).DefaultTimeout();
+                await Task.Yield();
+            }
+            while (!timeout.IsCancellationRequested &&
+                   (!warmHtml.Contains("A:first", StringComparison.Ordinal) ||
+                    !warmHtml.Contains("B:second", StringComparison.Ordinal)));
+
+            Assert.Contains("A:first", warmHtml);
+            Assert.Contains("B:second", warmHtml);
+            Assert.DoesNotContain("A:warm", warmHtml);
+            Assert.DoesNotContain("B:warm", warmHtml);
         }
         finally
         {
@@ -124,9 +145,54 @@ public class RazorComponentEndpointInvokerTest
         }
     }
 
+    [Fact]
+    public async Task Invoker_OverlappingHybridCacheViewFill_WithSlidingExpiration_Throws()
+    {
+        await using var services = CreateRedirectingPageServices(useHybridCache: true);
+        using var requestAbort = new CancellationTokenSource();
+        var firstPage = new CacheViewPageState("first");
+        var secondPage = new CacheViewPageState("second") { ExpiresSliding = TimeSpan.FromMinutes(1) };
+        secondPage.AllowSecondBoundary.SetResult();
+        secondPage.AllowResponse.SetResult();
+
+        var firstResponse = RenderCacheViewPageAsync(firstPage);
+        try
+        {
+            await firstPage.FirstBoundaryRendered.Task.DefaultTimeout();
+
+            var exception = await Assert.ThrowsAsync<NotSupportedException>(
+                () => RenderCacheViewPageAsync(secondPage).DefaultTimeout());
+            Assert.Contains(nameof(CacheView.ExpiresSliding), exception.Message);
+        }
+        finally
+        {
+            firstPage.AllowSecondBoundary.TrySetResult();
+            await requestAbort.CancelAsync();
+            try
+            {
+                await firstResponse.DefaultTimeout();
+            }
+            catch (OperationCanceledException) when (requestAbort.IsCancellationRequested)
+            {
+            }
+        }
+
+        async Task RenderCacheViewPageAsync(CacheViewPageState page)
+        {
+            await using var scope = services.CreateAsyncScope();
+            var invoker = scope.ServiceProvider.GetRequiredService<IRazorComponentEndpointInvoker>();
+            var context = CreateRedirectingPageContext(scope.ServiceProvider, typeof(OverlappingCacheViewPage));
+            context.Request.Method = HttpMethods.Get;
+            context.RequestAborted = requestAbort.Token;
+            context.Items[typeof(CacheViewPageState)] = page;
+            await invoker.Render(context);
+        }
+    }
+
     private sealed class CacheViewPageState(string requestId)
     {
         public string RequestId { get; } = requestId;
+        public TimeSpan? ExpiresSliding { get; init; }
         public TaskCompletionSource FirstBoundaryRendered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource SecondBoundaryRendered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource AllowSecondBoundary { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -143,14 +209,15 @@ public class RazorComponentEndpointInvokerTest
             var page = (CacheViewPageState)HttpContext.Items[typeof(CacheViewPageState)]!;
             builder.OpenComponent<CacheView>(0);
             builder.AddComponentParameter(1, nameof(CacheView.CacheKey), "A");
-            builder.AddComponentParameter(2, nameof(CacheView.ChildContent), (RenderFragment)(child =>
+            builder.AddComponentParameter(2, nameof(CacheView.ExpiresSliding), page.ExpiresSliding);
+            builder.AddComponentParameter(3, nameof(CacheView.ChildContent), (RenderFragment)(child =>
             {
                 child.AddContent(0, $"A:{page.RequestId}");
                 page.FirstBoundaryRendered.TrySetResult();
             }));
             builder.CloseComponent();
-            builder.OpenComponent<SecondCacheViewBoundary>(3);
-            builder.AddComponentParameter(4, nameof(SecondCacheViewBoundary.Page), page);
+            builder.OpenComponent<SecondCacheViewBoundary>(4);
+            builder.AddComponentParameter(5, nameof(SecondCacheViewBoundary.Page), page);
             builder.CloseComponent();
         }
     }
@@ -198,7 +265,7 @@ public class RazorComponentEndpointInvokerTest
         }
     }
 
-    private static ServiceProvider CreateRedirectingPageServices(bool useHybridCache = false)
+    private static ServiceProvider CreateRedirectingPageServices(bool useHybridCache = false, bool trackPersistence = false)
     {
         var services = new ServiceCollection();
         if (useHybridCache)
@@ -206,13 +273,49 @@ public class RazorComponentEndpointInvokerTest
             services.AddHybridCache();
         }
 
-        return services.AddRazorComponents()
+        var razorComponents = services.AddRazorComponents();
+        if (trackPersistence)
+        {
+            var descriptor = services.Single(service => service.ServiceType == typeof(ICacheViewStore));
+            services.AddSingleton<ICacheViewStore>(sp =>
+                new PersistenceTrackingCacheViewStore((ICacheViewStore)descriptor.ImplementationFactory!(sp)));
+        }
+
+        return razorComponents
             .Services.AddAntiforgery()
             .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
             .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
             .AddSingleton<IHostEnvironment>(sp => sp.GetRequiredService<IWebHostEnvironment>())
             .AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider())
             .BuildServiceProvider();
+    }
+
+    private sealed class PersistenceTrackingCacheViewStore(ICacheViewStore inner) : ICacheViewStore
+    {
+        private int _completed;
+
+        public TaskCompletionSource TwoEntriesPersisted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void ValidateOptions(CacheStoreOptions options) => inner.ValidateOptions(options);
+
+        public async ValueTask<SerializedRenderFragment> GetOrCreateAsync(
+            string key,
+            Func<CancellationToken, ValueTask<SerializedRenderFragment>> factory,
+            CacheStoreOptions options,
+            CancellationToken cancellationToken)
+        {
+            var result = await inner.GetOrCreateAsync(key, factory, options, cancellationToken);
+            if (Interlocked.Increment(ref _completed) == 2)
+            {
+                TwoEntriesPersisted.TrySetResult();
+            }
+
+            return result;
+        }
+
+        public void Clear() => inner.Clear();
+
+        public void Dispose() => inner.Dispose();
     }
 
     private static DefaultHttpContext CreateRedirectingPageContext(

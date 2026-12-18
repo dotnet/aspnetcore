@@ -262,12 +262,21 @@ internal sealed partial class CacheViewService : IDisposable
 
     private async Task ResolveOrBeginCreateAsync(CacheView cacheView, CacheViewRenderState state, TaskCompletionSource<SerializedRenderFragment?> resolution, CancellationToken cancellationToken)
     {
-        var storeResolution = _activeStoreResolutions.GetOrAdd(state.Key, resolution.Task);
-        var ownsResolution = ReferenceEquals(storeResolution, resolution.Task);
+        var ownsResolution = false;
         var observingPersistence = false;
 
         try
         {
+            var options = new CacheStoreOptions
+            {
+                ExpiresAfter = cacheView.ExpiresAfter,
+                ExpiresOn = cacheView.ExpiresOn,
+                ExpiresSliding = cacheView.ExpiresSliding,
+            };
+            _store.ValidateOptions(options);
+            var storeResolution = _activeStoreResolutions.GetOrAdd(state.Key, resolution.Task);
+            ownsResolution = ReferenceEquals(storeResolution, resolution.Task);
+
             if (!ownsResolution)
             {
                 // Share the lookup, not the fill. Once a miss is known, waiting for another renderer
@@ -295,12 +304,6 @@ internal sealed partial class CacheViewService : IDisposable
             var captureCompletion = new TaskCompletionSource<SerializedRenderFragment>(TaskCreationOptions.RunContinuationsAsynchronously);
             var factoryStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             state.CaptureCompletion = captureCompletion;
-            var options = new CacheStoreOptions
-            {
-                ExpiresAfter = cacheView.ExpiresAfter,
-                ExpiresOn = cacheView.ExpiresOn,
-                ExpiresSliding = cacheView.ExpiresSliding,
-            };
 
             var inflight = _store.GetOrCreateAsync(
                 state.Key,
