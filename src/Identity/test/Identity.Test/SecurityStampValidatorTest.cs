@@ -420,6 +420,128 @@ public class SecurityStampTest
         => RunRememberClientCookieTest(shouldStampValidate: false, validationSuccess: false);
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TwoFactorSecurityStampValidatorPreservesWindowAcrossSlidingRenewalsAndClearsMetadata(bool shouldStampValidate)
+    {
+        var user = new PocoUser("test");
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var timeProvider = new FakeTimeProvider(start);
+        var httpContext = new Mock<HttpContext>();
+        var userManager = MockHelpers.MockUserManager<PocoUser>();
+        userManager.Setup(u => u.GetUserIdAsync(user)).ReturnsAsync(user.Id);
+        var claimsManager = new Mock<IUserClaimsPrincipalFactory<PocoUser>>();
+        var identityOptions = new Mock<IOptions<IdentityOptions>>();
+        identityOptions.Setup(a => a.Value).Returns(new IdentityOptions());
+        var options = new Mock<IOptions<SecurityStampValidatorOptions>>();
+        options.Setup(a => a.Value).Returns(new SecurityStampValidatorOptions
+        {
+            ValidationInterval = TimeSpan.FromMinutes(30),
+            TimeProvider = timeProvider
+        });
+        var contextAccessor = new Mock<IHttpContextAccessor>();
+        contextAccessor.Setup(a => a.HttpContext).Returns(httpContext.Object);
+        var signInManager = new Mock<SignInManager<PocoUser>>(
+            userManager.Object,
+            contextAccessor.Object,
+            claimsManager.Object,
+            identityOptions.Object,
+            null,
+            new Mock<IAuthenticationSchemeProvider>().Object,
+            new DefaultUserConfirmation<PocoUser>());
+        signInManager.Setup(s => s.ValidateTwoFactorSecurityStampAsync(It.IsAny<ClaimsPrincipal>()))
+            .ReturnsAsync(shouldStampValidate ? user : default);
+        signInManager.Setup(s => s.SignOutAsync()).Returns(Task.CompletedTask);
+
+        var authService = new Mock<IAuthenticationService>();
+        authService.Setup(c => c.SignOutAsync(httpContext.Object, IdentityConstants.TwoFactorRememberMeScheme, null))
+            .Returns(Task.CompletedTask);
+        var schemeProvider = new Mock<IAuthenticationSchemeProvider>();
+        schemeProvider.Setup(s => s.GetSchemeAsync(IdentityConstants.TwoFactorRememberMeScheme))
+            .ReturnsAsync(new AuthenticationSchemeBuilder(IdentityConstants.TwoFactorRememberMeScheme) { HandlerType = typeof(NoopHandler) }.Build());
+
+        var validator = new TwoFactorSecurityStampValidator<PocoUser>(options.Object, signInManager.Object, new LoggerFactory());
+        var services = new ServiceCollection();
+        services.AddSingleton(options.Object);
+        services.AddSingleton(signInManager.Object);
+        services.AddSingleton<ITwoFactorSecurityStampValidator>(validator);
+        services.AddSingleton(authService.Object);
+        services.AddSingleton(schemeProvider.Object);
+        httpContext.Setup(c => c.RequestServices).Returns(services.BuildServiceProvider());
+
+        var principal = await signInManager.Object.StoreRememberClient(user);
+        var expireTimeSpan = TimeSpan.FromMinutes(10);
+        var properties = new AuthenticationProperties
+        {
+            IsPersistent = true,
+            IssuedUtc = start,
+            ExpiresUtc = start.Add(expireTimeSpan)
+        };
+        var expectedLastValidated = start.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        var scheme = new AuthenticationSchemeBuilder(IdentityConstants.TwoFactorRememberMeScheme) { HandlerType = typeof(NoopHandler) }.Build();
+        var cookieOptions = new CookieAuthenticationOptions
+        {
+            ExpireTimeSpan = expireTimeSpan,
+            SlidingExpiration = true,
+            TimeProvider = timeProvider
+        };
+
+        for (var step = 1; step <= 5; step++)
+        {
+            timeProvider.Advance(TimeSpan.FromMinutes(6));
+            var renewalContext = new CookieValidatePrincipalContext(
+                httpContext.Object,
+                scheme,
+                cookieOptions,
+                new AuthenticationTicket(principal, properties, IdentityConstants.TwoFactorRememberMeScheme))
+            {
+                SlidingExpirationRenewed = true
+            };
+
+            await SecurityStampValidator.ValidateAsync<ITwoFactorSecurityStampValidator>(renewalContext);
+
+            Assert.Same(principal, renewalContext.Principal);
+            Assert.False(renewalContext.ShouldRenew);
+            Assert.True(properties.Items.TryGetValue(SecurityStampValidator.LastValidatedKey, out var storedLv));
+            Assert.Equal(expectedLastValidated, storedLv);
+            signInManager.Verify(s => s.ValidateTwoFactorSecurityStampAsync(It.IsAny<ClaimsPrincipal>()), Times.Never);
+
+            var now = timeProvider.GetUtcNow();
+            properties.IssuedUtc = now;
+            properties.ExpiresUtc = now.Add(expireTimeSpan);
+        }
+
+        timeProvider.Advance(TimeSpan.FromMinutes(6));
+        var validationContext = new CookieValidatePrincipalContext(
+            httpContext.Object,
+            scheme,
+            cookieOptions,
+            new AuthenticationTicket(principal, properties, IdentityConstants.TwoFactorRememberMeScheme))
+        {
+            SlidingExpirationRenewed = true
+        };
+
+        await SecurityStampValidator.ValidateAsync<ITwoFactorSecurityStampValidator>(validationContext);
+
+        signInManager.Verify(s => s.ValidateTwoFactorSecurityStampAsync(It.IsAny<ClaimsPrincipal>()), Times.Once);
+        signInManager.Verify(s => s.CreateUserPrincipalAsync(It.IsAny<PocoUser>()), Times.Never);
+        if (shouldStampValidate)
+        {
+            Assert.Same(principal, validationContext.Principal);
+            Assert.False(validationContext.ShouldRenew);
+            Assert.False(properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+            signInManager.Verify(s => s.SignOutAsync(), Times.Never);
+            authService.Verify(c => c.SignOutAsync(httpContext.Object, IdentityConstants.TwoFactorRememberMeScheme, null), Times.Never);
+        }
+        else
+        {
+            Assert.Null(validationContext.Principal);
+            signInManager.Verify(s => s.SignOutAsync(), Times.Once);
+            authService.Verify(c => c.SignOutAsync(httpContext.Object, IdentityConstants.TwoFactorRememberMeScheme, null), Times.Once);
+        }
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("not-a-number")]

@@ -595,9 +595,11 @@ public class FunctionalTest : LoggedTest
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task TwoFactorRememberClientSlidingRenewalStillRevalidatesSecurityStamp(bool testCore)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task TwoFactorRememberClientSlidingRenewalStillRevalidatesSecurityStamp(bool testCore, bool validateDuringSlidingRenewal)
     {
         var timeProvider = new FakeTimeProvider();
         var server = await CreateServer(services =>
@@ -634,9 +636,15 @@ public class FunctionalTest : LoggedTest
         Assert.Equal(HttpStatusCode.OK, check2.Response.StatusCode);
         Assert.NotNull(check2.CookieNameValue);
 
-        timeProvider.Advance(TimeSpan.FromMinutes(7));
+        timeProvider.Advance(TimeSpan.FromMinutes(validateDuringSlidingRenewal ? 11 : 7));
         var checkAfterInterval = await SendAsync(server, "http://example.com/isTwoFactorRememebered", check2.CookieNameValue);
         Assert.Equal(HttpStatusCode.InternalServerError, checkAfterInterval.Response.StatusCode);
+
+        var setCookies = checkAfterInterval.Response.Headers.GetValues("Set-Cookie").ToArray();
+        Assert.Contains(setCookies, header => header.StartsWith(IdentityConstants.TwoFactorRememberMeScheme + "=; expires=", StringComparison.Ordinal));
+        Assert.DoesNotContain(setCookies, header =>
+            header.StartsWith(IdentityConstants.TwoFactorRememberMeScheme + "=", StringComparison.Ordinal)
+            && !header.StartsWith(IdentityConstants.TwoFactorRememberMeScheme + "=;", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -1027,18 +1035,38 @@ public class FunctionalTest : LoggedTest
         Assert.Equal(HttpStatusCode.OK, login.Response.StatusCode);
         var initialTicket = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, login.CookieNameValue);
         Assert.Equal(3, initialTicket.Properties.Items.Count);
+        Assert.False(initialTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+
+        var remember = await SendAsync(server, "http://example.com/twofactorRememeber");
+        Assert.Equal(HttpStatusCode.OK, remember.Response.StatusCode);
+        var initialRememberTicket = UnprotectCookieTicket(server, IdentityConstants.TwoFactorRememberMeScheme, remember.CookieNameValue);
+        Assert.Equal(3, initialRememberTicket.Properties.Items.Count);
+        Assert.False(initialRememberTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
 
         timeProvider.Advance(TimeSpan.FromMinutes(31));
         var afterValidation = await SendAsync(server, "http://example.com/me", login.CookieNameValue);
         Assert.NotNull(afterValidation.CookieNameValue);
         var afterValidationTicket = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, afterValidation.CookieNameValue);
         Assert.Equal(3, afterValidationTicket.Properties.Items.Count);
+        Assert.False(afterValidationTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+
+        var rememberAfterValidation = await SendAsync(server, "http://example.com/isTwoFactorRememebered", remember.CookieNameValue);
+        Assert.Equal(HttpStatusCode.OK, rememberAfterValidation.Response.StatusCode);
+        Assert.Null(rememberAfterValidation.SetCookie);
 
         timeProvider.Advance(TimeSpan.FromDays(8));
         var afterHalfLife = await SendAsync(server, "http://example.com/me", afterValidation.CookieNameValue);
         Assert.NotNull(afterHalfLife.CookieNameValue);
         var afterHalfLifeTicket = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, afterHalfLife.CookieNameValue);
         Assert.Equal(3, afterHalfLifeTicket.Properties.Items.Count);
+        Assert.False(afterHalfLifeTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+
+        var rememberAfterHalfLife = await SendAsync(server, "http://example.com/isTwoFactorRememebered", remember.CookieNameValue);
+        Assert.Equal(HttpStatusCode.OK, rememberAfterHalfLife.Response.StatusCode);
+        Assert.NotNull(rememberAfterHalfLife.CookieNameValue);
+        var rememberAfterHalfLifeTicket = UnprotectCookieTicket(server, IdentityConstants.TwoFactorRememberMeScheme, rememberAfterHalfLife.CookieNameValue);
+        Assert.Equal(3, rememberAfterHalfLifeTicket.Properties.Items.Count);
+        Assert.False(rememberAfterHalfLifeTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
     }
 
     [Theory]
