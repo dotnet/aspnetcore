@@ -8,6 +8,88 @@ namespace Microsoft.Extensions.Validation.Tests;
 public class ValidatableTypeInfoTests : ValidationTestBase
 {
     [Theory]
+    [InlineData(true, "")]
+    [InlineData(false, "")]
+    [InlineData(true, "request.Item")]
+    [InlineData(false, "request.Item")]
+    public async Task Validate_MemberlessErrors_UseCurrentPath(bool useAsync, string prefix)
+    {
+        var (provider, options) = GeneratedValidationTestHelpers.CreateValidationServices();
+        var typeInfo = GeneratedValidationTestHelpers.GetTypeInfo<GeneratedMemberlessItem>(options);
+        var context = GeneratedValidationTestHelpers.CreateContext(provider, options);
+        context.CurrentValidationPath = prefix;
+        var earlierError = new ValidationError
+        {
+            Name = "unrelated",
+            Path = "unrelated",
+            ErrorMessage = "earlier error",
+            Container = null
+        };
+        context.AddValidationError(earlierError);
+        var publishedErrors = context.ValidationErrors;
+        var item = new GeneratedMemberlessItem { Messages = ["first error", "first error", "second error"], IncludeMemberError = true };
+
+        await ValidateAsync(typeInfo, item, context, useAsync, default);
+
+        Assert.Same(publishedErrors, context.ValidationErrors);
+        Assert.Same(earlierError, Assert.Single(context.ValidationErrors!["unrelated"]));
+        Assert.Equal(3, context.ValidationErrors.Count);
+        var memberless = context.ValidationErrors[prefix];
+        Assert.Equal(item.Messages, memberless.Select(error => error.ErrorMessage));
+        Assert.All(memberless, error =>
+        {
+            Assert.Equal(string.Empty, error.Name);
+            Assert.Equal(prefix, error.Path);
+            Assert.Same(item, error.Container);
+        });
+        var memberPath = string.IsNullOrEmpty(prefix) ? "Messages" : $"{prefix}.Messages";
+        var memberError = Assert.Single(context.ValidationErrors[memberPath]);
+        Assert.Equal("Messages", memberError.Name);
+        Assert.Equal(memberPath, memberError.Path);
+        Assert.Equal("member error", memberError.ErrorMessage);
+        Assert.Same(item, memberError.Container);
+        Assert.Equal(prefix, context.CurrentValidationPath);
+        Assert.Equal(0, context.CurrentDepth);
+    }
+
+    [Theory]
+    [InlineData(true, "")]
+    [InlineData(false, "")]
+    [InlineData(true, "request")]
+    [InlineData(false, "request")]
+    public async Task Validate_MemberlessCollectionErrors_UseNestedElementPaths(bool useAsync, string prefix)
+    {
+        var (provider, options) = GeneratedValidationTestHelpers.CreateValidationServices();
+        var typeInfo = GeneratedValidationTestHelpers.GetTypeInfo<GeneratedMemberlessEnvelope>(options);
+        var context = GeneratedValidationTestHelpers.CreateContext(provider, options);
+        context.CurrentValidationPath = prefix;
+        var first = new GeneratedMemberlessItem { Messages = ["shared error", "first error"] };
+        var second = new GeneratedMemberlessItem { Messages = ["shared error", "second error"] };
+        var envelope = new GeneratedMemberlessEnvelope
+        {
+            Order = new() { Items = [new(), first, null, second] }
+        };
+        var path = string.IsNullOrEmpty(prefix) ? "Order.Items" : $"{prefix}.Order.Items";
+
+        await ValidateAsync(typeInfo, envelope, context, useAsync, default);
+
+        Assert.Equal(new[] { $"{path}[1]", $"{path}[3]" }, context.ValidationErrors!.Keys);
+        foreach (var (item, index) in new[] { (first, 1), (second, 3) })
+        {
+            var errors = context.ValidationErrors[$"{path}[{index}]"];
+            Assert.Equal(item.Messages, errors.Select(error => error.ErrorMessage));
+            Assert.All(errors, error =>
+            {
+                Assert.Equal(string.Empty, error.Name);
+                Assert.Equal($"{path}[{index}]", error.Path);
+                Assert.Same(item, error.Container);
+            });
+        }
+        Assert.Equal(prefix, context.CurrentValidationPath);
+        Assert.Equal(0, context.CurrentDepth);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Validate_ValidatesComplexType_WithNestedProperties(bool useAsync)
@@ -162,6 +244,37 @@ public class ValidatableTypeInfoTests : ValidationTestBase
         Assert.False(typeInfo.TryFindProperty("Missing", options, out var missing));
         Assert.Null(missing);
     }
+}
+
+[ValidatableType]
+public class GeneratedMemberlessItem : IValidatableObject
+{
+    public string[] Messages { get; set; } = [];
+    public bool IncludeMemberError { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        foreach (var message in Messages)
+        {
+            yield return new ValidationResult(message);
+        }
+        if (IncludeMemberError)
+        {
+            yield return new ValidationResult("member error", [nameof(Messages)]);
+        }
+    }
+}
+
+[ValidatableType]
+public class GeneratedMemberlessCollection
+{
+    public List<GeneratedMemberlessItem?> Items { get; set; } = [];
+}
+
+[ValidatableType]
+public class GeneratedMemberlessEnvelope
+{
+    public GeneratedMemberlessCollection? Order { get; set; }
 }
 
 [ValidatableType]

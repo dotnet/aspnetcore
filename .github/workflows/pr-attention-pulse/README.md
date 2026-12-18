@@ -4,19 +4,26 @@ The canonical [Pulse issue](https://github.com/dotnet/aspnetcore/issues/69328)
 publishes a report and the exact JSON file used to render it. When the combined
 JSON is small enough to fit within the issue body's size limit, it is embedded
 directly in the issue body, inside a collapsed `<details>` section in the
-`## Snapshot` section, as a fenced ` ```json ` code block that preserves the
-exact sanitized bytes for copy/paste. Consumers can reuse those results without
+`## Snapshot` section, as a fenced ` ```text ` code block (` ```json ` in
+older publications) that preserves the exact sanitized bytes for copy/paste.
+Consumers can reuse those results without
 collecting or classifying PRs again, and without any GitHub authentication or
 Actions API access, by reading that embedded block directly. The snapshot is
 **capped report results, not a full-queue export**. A filter over its rows can
 find only displayed candidates; no matching row does not establish that no
 matching PR exists.
 
+Successful scheduled and manually dispatched publications replace the issue
+body, so manual edits are temporary. Failed publication attempts leave the last
+accepted report in place. A validated GitHub login is preserved in its candidate
+author field even if it looks like a commit SHA; commit-like references remain
+prohibited elsewhere in the report outside the separately validated snapshot.
+
 The existing `pulse-publication-evidence` Actions artifact still contains
 exactly:
 
 - `pulse-input.json`: the combined, sanitized JSON, including its original bytes.
-- `pulse-body.md`: the canonical published Markdown body.
+- `pulse-body.md`: the published Markdown body without the appended gh-aw provenance suffix.
 
 The artifact remains available as **secondary audit evidence** (for example, to
 verify the published body/checksum out-of-band), but it is not required to
@@ -83,7 +90,7 @@ nonzero inventory out of the display.
 | `filter` | `name`, `description`, `coverage`, `selection`, `allRepositoryPullRequests`; the resolved scope, not a request to run another query. |
 | `census` | `openPullRequests`, `matched`, `labelOnly`, `pathOnly`, `labelAndPath`, `incidentalPathExcluded`, `unresolvedMergeable`, and `byBucket`. |
 | `caps` | `reviewNow`, `reviewNowPerAuthor`, `needsRescue`, `readyToMerge`: configured display limits, not promised row counts. |
-| `overflow` | `reviewNow`, `needsRescue`, `readyToMerge`: legacy inventory-minus-displayed counts for those buckets. They can include verification-needed, unassessed, or excluded candidates; they are not another list of PRs. |
+| `overflow` | `reviewNow`, `needsRescue`, `readyToMerge`: legacy source counts derived from the producer's `shownInDigest` selection. They are preserved for compatibility and can differ from the final Pulse main lists after discussion or compatibility projection. |
 | `discussion` | `candidateLimit`, `assessedCandidateCount`, `verificationNeededCount`, `unassessedReviewNowCount`: bounded review-candidate assessment coverage. |
 | `mergeDiscussion` | Independent merge assessment `candidateLimit`, `assessedCandidateCount`, `eligibleCount`, `verificationNeededCount`, `unassessedCandidateCount`, `excludedCandidateCount`, and display `verificationLimit`. |
 | `warnings` | Ordered display strings describing limitations; keep them visible rather than replacing them with a success indicator. |
@@ -99,6 +106,12 @@ together account for the prospective merge inventory.
 The snapshot omits the producer's full `items` universe, raw discussion text,
 community/personal inboxes, and other nonprojected data. Census, overflow, and
 caps do not make the omitted PR records recoverable.
+
+The human-facing Review now, Needs rescue, and Ready to merge sections compute
+their "Inventory candidates not shown in this list" counts from each inventory
+census minus the final displayed rows. Those counts can include
+verification-needed, unassessed, or excluded candidates; they are not a claim
+that every omitted candidate is actionable.
 
 ### Views, ranks, and items
 
@@ -223,12 +236,18 @@ JSON SHA-256: `<64 lower-case hex hash of exact file bytes>`.
 <details>
 <summary>Snapshot JSON (exact sanitized bytes)</summary>
 
-```json
+```text
 {"schemaVersion":"2.0.0", ...}
 ```
 
 </details>
 ````
+
+New snapshots serialize compact UTF-8 JSON with no trailing newline. The `text`
+fence prevents gh-aw from parsing and reserializing the JSON while formatting the
+issue body. The reader also accepts the `json` fence from older publications and
+verifies their original bytes, including any trailing newline. The evidence
+artifact stores the formatted issue body before gh-aw appends its provenance.
 
 When the combined JSON does not fit within the issue body size limit for that
 snapshot, the second `<details>` block instead reads:
@@ -251,8 +270,8 @@ The exact names and URL are part of the identity, not configurable alternatives.
 1. Read and capture the issue's whole `body` string once. Decode the API's JSON
    string, but do not trim, reformat, normalize newlines, or reconstruct Markdown.
 2. Validate the snapshot identity block and its run/attempt tuple, exactly as above.
-3. If the second `<details>` block contains a fenced ` ```json ` code block
-   (the embedded case), that fenced content **is** the exact sanitized
+3. If the second `<details>` block contains a fenced ` ```text ` code block
+   (or a legacy ` ```json ` code block), that fenced content **is** the exact sanitized
    `pulse-input.json` bytes: read it directly, hash it, and compare lowercase
    SHA-256 to the published checksum. Do not reformat, re-encode, or trim it
    before hashing. This is the primary retrieval path; it needs no GitHub
@@ -275,11 +294,13 @@ The exact names and URL are part of the identity, not configurable alternatives.
    property**. Name, creation time, or list position cannot select the attempt.
 3. Download each available candidate by artifact ID with
    `GET /repos/dotnet/aspnetcore/actions/artifacts/<artifact-id>/zip`. Read the
-   two expected files. Require `pulse-body.md` to equal the captured body using
-   ordinal string comparison. This also matches repository, run, attempt,
-   generation time, names, and producing-run URL in the body.
+   two expected files. If the captured body ends with the recognized gh-aw
+   provenance suffix, validate it against the snapshot identity and strip it.
+   Require `pulse-body.md` to equal the remaining body using ordinal string
+   comparison. This also matches repository, run, attempt, generation time,
+   names, and producing-run URL in the body.
 4. Hash the **exact `pulse-input.json` bytes before parsing**, including encoding,
-   whitespace, and trailing newline. Compare lowercase SHA-256 to the published
+   whitespace, and any trailing newline. Compare lowercase SHA-256 to the published
    checksum. Do not hash the ZIP or a reserialized object. A wrong-attempt body
    can accompany identical JSON bytes and therefore the same checksum.
 5. Require exactly one matching candidate. Reject zero matches and ambiguous
@@ -325,6 +346,19 @@ function Get-PublishedPulseSnapshot
     )
 
     $ErrorActionPreference = "Stop"
+    $publicationSuffixPattern = '(?s)(?<suffix>\n\n<!-- gh-aw-workflow-id: pr-attention-pulse -->\n\n' +
+        '<!-- gh-aw-agentic-workflow: ASP\.NET Core Scoped PR Attention Pulse(?:, engine: [^,\r\n]+, model: [^,\r\n]+)?, id: (?<agenticRun>[1-9][0-9]*), workflow_id: pr-attention-pulse, run: https://github\.com/dotnet/aspnetcore/actions/runs/\k<agenticRun> -->\n\n?' +
+        '<!-- gh-aw-execution: (?<provenance>\{[^\r\n]+\}) -->)\n?\z'
+    $publicationSuffix = [regex]::Match($PublishedBody, $publicationSuffixPattern)
+    $canonicalBody = if ($publicationSuffix.Success)
+    {
+        $PublishedBody.Substring(0, $publicationSuffix.Index)
+    }
+    else
+    {
+        $PublishedBody
+    }
+
     $headerPattern = '(?m)^## Snapshot\n\n' +
         'Snapshot generated: `(?<time>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{7}Z)`\. ' +
         '\[Producing workflow run\]\(https://github\.com/dotnet/aspnetcore/actions/runs/(?<run>[1-9][0-9]*)/attempts/(?<attempt>[1-9][0-9]*)\)\.\n' +
@@ -333,10 +367,10 @@ function Get-PublishedPulseSnapshot
         '<details>\n<summary>Snapshot identity</summary>\n\n' +
         'Repository: `dotnet/aspnetcore`; run ID: `\k<run>`; attempt: `\k<attempt>`\.\n' +
         'JSON SHA-256: `(?<hash>[0-9a-f]{64})`\.\n\n</details>'
-    $identity = [regex]::Match($PublishedBody, $headerPattern)
+    $identity = [regex]::Match($canonicalBody, $headerPattern)
     $time = [datetimeoffset]::MinValue
     if (-not $identity.Success -or
-        [regex]::Matches($PublishedBody, '(?m)^## Snapshot$').Count -ne 1 -or
+        [regex]::Matches($canonicalBody, '(?m)^## Snapshot$').Count -ne 1 -or
         -not [datetimeoffset]::TryParseExact(
             $identity.Groups["time"].Value, "yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'",
             [Globalization.CultureInfo]::InvariantCulture,
@@ -348,15 +382,26 @@ function Get-PublishedPulseSnapshot
     $runId = $identity.Groups["run"].Value
     $attempt = $identity.Groups["attempt"].Value
     $hash = $identity.Groups["hash"].Value
+    if ($publicationSuffix.Success)
+    {
+        $provenance = $publicationSuffix.Groups["provenance"].Value | ConvertFrom-Json -Depth 20
+        if ($publicationSuffix.Groups["agenticRun"].Value -cne $runId -or
+            [string]$provenance.repository -cne "dotnet/aspnetcore" -or
+            [string]$provenance.aw_workflow_id -cne "pr-attention-pulse" -or
+            [string]$provenance.run_id -cne $runId)
+        {
+            throw "Invalid published workflow provenance."
+        }
+    }
     $repositoryPath = "repos/dotnet/aspnetcore"
     $utf8 = [Text.UTF8Encoding]::new($false, $true)
-    $tail = $PublishedBody.Substring($identity.Index + $identity.Length)
+    $tail = $canonicalBody.Substring($identity.Index + $identity.Length)
 
     # The embedded fenced JSON block's backtick fence is at least three backticks and
     # widens automatically whenever the JSON contains a run of backticks, so it can
     # never be closed early by the embedded content; match whatever fence was used.
     $embeddedPattern = '\A\n\n<details>\n<summary>Snapshot JSON \(exact sanitized bytes\)</summary>\n\n' +
-        '(?<fence>`{3,})json\n' +
+        '(?<fence>`{3,})(?:json|text)\n' +
         '(?<json>[\s\S]*?)\n\k<fence>\n\n</details>\n?\z'
     $embedded = [regex]::Match($tail, $embeddedPattern)
     $fallbackTail = "`n`n<details>`n<summary>Snapshot JSON</summary>`n`n" +
@@ -517,7 +562,7 @@ function Get-PublishedPulseSnapshot
                     }
                 }
                 $body = $utf8.GetString($files["pulse-body.md"])
-                if (-not [string]::Equals($body, $PublishedBody, [StringComparison]::Ordinal))
+                if (-not [string]::Equals($body, $canonicalBody, [StringComparison]::Ordinal))
                 {
                     $rejections.Add("$($artifact.id): Published body/identity mismatch.")
                     continue

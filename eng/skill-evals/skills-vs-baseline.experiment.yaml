@@ -1,8 +1,9 @@
 name: skills-vs-baseline
 
-# Controlled A/B for every skill that ships a Vally eval: the same stimuli run with
+# Controlled A/B for skills: the same stimuli run with
 # no skill (baseline) and with that skill loaded (skilled). Only /environment/skills
-# varies. Each eng/skill-evals/<skill>/eval.vally.yaml is picked up automatically, and
+# varies.
+# Each eng/skill-evals/<skill>/eval.vally.yaml is picked up automatically, and
 # the skilled variant loads .github/skills/<skill> (via ${eval.parent}).
 #
 # NOTE: `vally experiment run` executes the agent in the current working directory, and
