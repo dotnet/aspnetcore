@@ -19,7 +19,7 @@ param(
     [string[]]$VallyPrefix = @(
         '--yes',
         '--registry=https://packagefeedproxy.microsoft.io/npm/',
-        '@microsoft/vally-cli@0.19.0'
+        '@microsoft/vally-cli@0.22.0'
     ),
 
     [Parameter(ValueFromRemainingArguments = $true)]
@@ -439,7 +439,14 @@ switch ($Action) {
             if ($newRunDirectories.Count -ne 1) {
                 throw "Expected one new Vally run directory under '$output'; found $($newRunDirectories.Count)."
             }
-            & (Join-Path $PSScriptRoot 'assert_results.ps1') -RunDirectory $newRunDirectories[0].FullName @assertOptions
+            # Vally 0.22 no longer includes a threshold in the plan snapshot.
+            $minimumPassRate = switch ($selectedSuite) {
+                { $_ -in 'review-public-api', 'validate-blazor-feature' } { 0.6 }
+                { $_ -in 'pr-attention-queue', 'port-components-platform-api' } { 0.8 }
+                default { 1.0 }
+            }
+            & (Join-Path $PSScriptRoot 'assert_results.ps1') -RunDirectory $newRunDirectories[0].FullName `
+                -MinimumPassRate $minimumPassRate @assertOptions
             if ($script:vallyExitCode -eq 1) {
                 Write-Warning "Vally exited with code 1 for '$selectedSuite'. Complete trials passed the applicable result-set checks."
             }

@@ -437,6 +437,7 @@ function Invoke-PinnedCollector
         New-Item -ItemType Directory -Force $validationRoot, $collectorOutputRoot | Out-Null
         $rawItem = [ordered]@{
             type = "update_issue"
+            output_id = "so_abcdefghijkl"
             issue_number = $script:DashboardIssueNumber
             operation = "replace"
             body = $Body
@@ -1420,6 +1421,7 @@ try
     $validOutput = Invoke-PinnedCollector -Body $postIngestionBody
     Assert-True ($validOutput.errors -is [array] -and $validOutput.errors.Count -eq 0) "The pinned collector must accept the canonical report without errors."
     Assert-True (@($validOutput.items).Count -eq 1) "The pinned collector must emit exactly one update item."
+    Assert-True ($validOutput.items[0].output_id -ceq "so_abcdefghijkl") "The pinned collector must preserve the safe-output identifier."
     Assert-True ([string]::Equals($validOutput.items[0].body, $postIngestionBody, [StringComparison]::Ordinal)) "The pinned collector must preserve the trusted-normalized body byte-for-byte."
     Invoke-PublicationValidator -Pulse $normal -AgentOutput $validOutput -ExpectedBody $postIngestionBody
     $publicationBodyPath = Join-Path $tempRoot "publication-body.md"
@@ -1466,6 +1468,48 @@ try
             -Pulse $legitimateTitlePulse `
             -AgentOutput (New-ValidAgentOutput -Body $legitimateTitleBody) `
             -ExpectedBody $legitimateTitleBody
+    }
+
+    $hexAuthor = "b84330808"
+    $hexCasesPath = Join-Path $tempRoot "hex-cases.json"
+    $hexCasesInput = Get-Content -Raw (Join-Path $fixtureRoot "normal-legacy.json") | ConvertFrom-Json -Depth 100
+    foreach ($candidate in $hexCasesInput.items | Where-Object { $_.number -in @(103, 104) })
+    {
+        $candidate.author = $hexAuthor
+    }
+
+    $rescueCandidate = $hexCasesInput.items | Where-Object { $_.number -eq 104 }
+    $rescueCandidate.title = "Investigate abc*def1"
+    $rescueCandidate.blockers = @("Inspect abc~def1")
+    $reviewCandidate = $hexCasesInput.items | Where-Object { $_.number -eq 103 }
+    $reviewCandidate.title = ("x" * 229) + " 123a4567899tail"
+    Write-JsonFile -Value $hexCasesInput -Path $hexCasesPath
+    $hexCasesPulse = Invoke-Sanitizer -SourcePath $hexCasesPath
+    $hexCasesBody = Invoke-PinnedOutputSanitizer -Content (Invoke-Renderer -Pulse $hexCasesPulse)
+    Assert-True ($hexCasesBody.Contains("| Investigate (reference removed) | $hexAuthor **Community** |")) "A Markdown-joined title token must be removed without changing the author cell."
+    Assert-True ($hexCasesBody.Contains("Inspect (reference removed)")) "A Markdown-joined blocker token must be removed."
+    Assert-True ($hexCasesBody.Contains(("x" * 229) + "...") -and -not $hexCasesBody.Contains("123a4567")) "Truncation must retain the safe prefix without exposing a commit-like token."
+    Assert-True ($hexCasesBody.Contains("; **Author:** $hexAuthor |")) "Discussion rows must also preserve the hex-like author verbatim."
+    Invoke-PublicationValidator -Pulse $hexCasesPulse -AgentOutput (Invoke-PinnedCollector -Body $hexCasesBody) -ExpectedBody $hexCasesBody
+
+    $hexReportBody = Remove-FixtureSnapshotBlock -Pulse $hexCasesPulse -Body $hexCasesBody
+    $hexSnapshotSuffix = $hexCasesBody.Substring($hexReportBody.Length)
+    Import-Module -Scope Local -Force (Join-Path $supportRoot "PRAttentionPulseContract.psm1")
+    $hexSnapshotContext = Get-FixtureSnapshotContext -Pulse $hexCasesPulse
+    $hexSnapshotJson = Get-FixtureSnapshotJson -Pulse $hexCasesPulse
+    foreach ($tamperedHexReport in @(
+        $hexReportBody.Replace("Investigate (reference removed)", "Investigate $hexAuthor"),
+        $hexReportBody.Replace("Inspect (reference removed)", "Inspect $hexAuthor"),
+        $hexReportBody.Replace("| $hexAuthor **Community** |", "| abcdef1 **Community** |"),
+        $hexReportBody.Replace("; **Author:** $hexAuthor |", "; **Author:** abcdef1 |")
+    ))
+    {
+        Assert-True ($tamperedHexReport -cne $hexReportBody) "The test must change a displayed cell."
+        $tamperedHexBody = $tamperedHexReport + $hexSnapshotSuffix
+        Assert-Throws {
+            Assert-PRAttentionPulseOutput -Pulse $hexCasesPulse -AgentOutput (New-ValidAgentOutput -Body $tamperedHexBody) `
+                -SnapshotContext $hexSnapshotContext -Json $hexSnapshotJson -ExpectedBody $tamperedHexBody -ExpectedIssueNumber $script:DashboardIssueNumber
+        } "The validator must reject commit references outside the candidate's exact author login." "The issue body contains prohibited content"
     }
 
     $safeCellPulses = [ordered]@{ "normal-legacy" = $normal }
@@ -1522,6 +1566,22 @@ try
     $wrongOperationCase = New-ValidAgentOutput -Body $normalBody
     $wrongOperationCase.items[0].operation = "REPLACE"
     Assert-Throws { Invoke-PublicationValidator -Pulse $normal -AgentOutput $wrongOperationCase -ExpectedBody $normalBody } "The publication boundary must reject alternate operation casing."
+
+    foreach ($invalidOutputId in @("", " ", 42, $null))
+    {
+        $invalidOutput = New-ValidAgentOutput -Body $normalBody
+        $invalidOutput.items[0] | Add-Member -NotePropertyName output_id -NotePropertyValue $invalidOutputId
+        Assert-Throws {
+            Invoke-PublicationValidator -Pulse $normal -AgentOutput $invalidOutput -ExpectedBody $normalBody
+        } "If present, output_id must be a non-empty string." "The output_id must be a non-empty string"
+    }
+
+    $extraProperty = New-ValidAgentOutput -Body $normalBody
+    $extraProperty.items[0] | Add-Member -NotePropertyName output_id -NotePropertyValue "so_abcdefghijkl"
+    $extraProperty.items[0] | Add-Member -NotePropertyName unexpected -NotePropertyValue "not permitted"
+    Assert-Throws {
+        Invoke-PublicationValidator -Pulse $normal -AgentOutput $extraProperty -ExpectedBody $normalBody
+    } "Allowing output_id must not allow other properties." "The update payload must contain only"
 
     $forbiddenMutation = New-ValidAgentOutput -Body $normalBody
     $forbiddenMutation.items[0] | Add-Member -NotePropertyName labels -NotePropertyValue @("bug")
