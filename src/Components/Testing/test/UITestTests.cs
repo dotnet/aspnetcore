@@ -569,7 +569,7 @@ public class UITestTests
             TestArguments = [true, Guid.NewGuid().ToString("N")],
             Outcome = TestOutcome.Failed,
             TestException = new InvalidOperationException("Failed."),
-            Complete = async completion => failure = await Assert.ThrowsAsync<ArgumentException>(() => completion.WriteFileAsync(name, "text")),
+            Complete = async completion => failure = await Assert.ThrowsAsync<ArgumentException>(() => completion.WriteFileAsync(name, "text", cancellationToken: TestContext.Current.CancellationToken)),
         };
         try
         {
@@ -579,6 +579,35 @@ public class UITestTests
             await ((IAsyncDisposable)test).DisposeAsync();
 
             Assert.StartsWith($"'{name}' isn't a file in the test's artifact directory.", failure.Message);
+        }
+        finally
+        {
+            DeleteDirectory(test.ArtifactDirectory);
+        }
+    }
+
+    [Fact]
+    public async Task WriteFileAsync_WithACanceledToken_DoesNotWriteTheFile()
+    {
+        OperationCanceledException failure = null;
+        var test = new TestUITest
+        {
+            TestMethod = s_dataDrivenTest,
+            TestArguments = [true, Guid.NewGuid().ToString("N")],
+            Outcome = TestOutcome.Failed,
+            TestException = new InvalidOperationException("Failed."),
+            Complete = async completion => failure = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => completion.WriteFileAsync("app.txt", "The app's log", cancellationToken: new CancellationToken(canceled: true))),
+        };
+        try
+        {
+            await TestFrameworkBinding.InitializeAsync(test);
+            await TestFrameworkBinding.CleanupAsync(test);
+
+            await ((IAsyncDisposable)test).DisposeAsync();
+
+            Assert.NotNull(failure);
+            Assert.False(File.Exists(Path.Combine(test.ArtifactDirectory, "app.txt")));
         }
         finally
         {

@@ -472,22 +472,6 @@ public static class BlazorReadinessExtensions
             return pending;
           }
 
-          // Blazor dispatches an event to the handlers that an interactive renderer added to the element and its
-          // ancestors, which it keeps in a property of each element.
-          function isInteractive(element) {
-            if (getReconnectionState()) {
-              return false;
-            }
-
-            for (let node = element; node; node = node.parentNode ?? node.host) {
-              if (Object.keys(node).some(key => key.startsWith('_blazorEvents_'))) {
-                return true;
-              }
-            }
-
-            return false;
-          }
-
           function describePendingWork() {
             const pending = getPendingWork() ?? [];
             const errorUi = document.getElementById('blazor-error-ui');
@@ -619,11 +603,6 @@ public static class BlazorReadinessExtensions
               const isEnabled = getHost() === 'webview' ? state.selectorRoots.size > 0 : state.isNavigationInterceptionEnabled;
               return isEnabled ? { status: 'ready' } : isTrackingFromStart ? null : { status: 'untracked' };
             }, timeoutMs, () => ({ status: 'timeout', pending: ['No interactive router handles the page\'s navigations.'] })),
-
-            waitUntilInteractive: (element, timeoutMs) => waitFor(
-              () => !element.isConnected ? { status: 'detached' } : isInteractive(element) ? { status: 'interactive' } : null,
-              timeoutMs,
-              timedOut),
 
             startNavigation: () => ({
               timeOrigin: performance.timeOrigin,
@@ -1114,53 +1093,6 @@ public static class BlazorReadinessExtensions
         if (GetStatus(result) != "ready")
         {
             throw await CreateExceptionAsync(page, result, $"No interactive router handled the page's navigations within {FormatTimeout(actualTimeout)}.").ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>
-    /// Waits until Blazor dispatches the events of the element that <paramref name="locator"/> finds: an interactive
-    /// component on the page has rendered it with an event handler on the element or one of its ancestors, and the
-    /// circuit, if the page has one, is connected.
-    /// </summary>
-    /// <remarks>
-    /// Use it when only part of the page has to be interactive, for example while another component still waits for
-    /// the WebAssembly runtime. The first interactive render can replace the element that the server rendered, so the
-    /// method finds the element again until it's interactive. It doesn't check whether the element is enabled. While
-    /// the circuit reconnects, no element is interactive.
-    /// </remarks>
-    /// <param name="locator">The locator of one element.</param>
-    /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
-    /// <exception cref="TimeoutException">The element isn't interactive in time.</exception>
-    public static async Task WaitForInteractiveAsync(this ILocator locator, TimeSpan? timeout = null)
-    {
-        ArgumentNullException.ThrowIfNull(locator);
-
-        await InstallAsync(locator.Page.Context).ConfigureAwait(false);
-        var actualTimeout = timeout ?? WaitTimeouts.Default;
-        var deadline = Stopwatch.GetTimestamp() + (long)(actualTimeout.TotalSeconds * Stopwatch.Frequency);
-        while (true)
-        {
-            var remaining = GetRemaining(deadline);
-            var result = await EvaluateUntilDoneAsync(
-                remaining => locator.EvaluateAsync<JsonElement>(
-                    $"(element, timeoutMs) => {HelperScript}.waitUntilInteractive(element, timeoutMs)",
-                    ToMilliseconds(remaining),
-                    new() { Timeout = (float)Math.Max(1, remaining.TotalMilliseconds) }),
-                remaining).ConfigureAwait(false);
-
-            switch (GetStatus(result))
-            {
-                case "interactive":
-                    return;
-                case "detached" when GetRemaining(deadline) > TimeSpan.Zero:
-                    // The interactive render replaced the element, so find it again.
-                    continue;
-                default:
-                    throw await CreateExceptionAsync(
-                        locator.Page,
-                        result,
-                        $"The element of {locator} wasn't interactive within {FormatTimeout(actualTimeout)}.").ConfigureAwait(false);
-            }
         }
     }
 
