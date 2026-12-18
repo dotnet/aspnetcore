@@ -1317,3 +1317,73 @@ stimuli:
             Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
             tool output, or intermediate reasoning.
             Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-42
+    tags:
+      pr: "70692"
+      cohort: tuning
+      label: "known-miss"
+      mergeBase: "a6110c23cfa4805ee95a6a00ee3812a1e9f1857f"
+      baseTip: "a6110c23cfa4805ee95a6a00ee3812a1e9f1857f"
+      fixCommit: "29fba92b1d98cf7efc8000151afe0c0a9280cb4a"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "5ecc6ac3c1da706d302d180572e8dea22c3da7d8"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative a6110c23cfa4805ee95a6a00ee3812a1e9f1857f 5ecc6ac3c1da706d302d180572e8dea22c3da7d8 --
+      Use a6110c23cfa4805ee95a6a00ee3812a1e9f1857f for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At Virtualize.ts scroll recalibration, identify that scrollActivity.ignoreNextScroll() is called before scrollElement.scrollTop = scrollTop + delta without checking whether scrollTop actually changed. When the assignment is clamped and scrollTop stays unchanged, no scroll event fires to clear the ignore flag, so a subsequent real programmatic scroll (such as End-anchor follow) is ignored. Flagging only smooth-scroll behavior without the clamped/unchanged no-op scroll path is not a catch."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-43
+    tags:
+      pr: "71079"
+      cohort: must-find
+      label: "must-find"
+      mergeBase: "4fd82414197c6d66fab13aacdd7f999ff1f508f9"
+      baseTip: "f5b1c4753df80c9774b04b69ff908e0360a5b223"
+      fixCommit: "bbb08c0719c3a915b22042c82a527f4007eccf79"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "6d3334f0fca49ff1a8df1b314a300347b0e2b2e0"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 4fd82414197c6d66fab13aacdd7f999ff1f508f9 6d3334f0fca49ff1a8df1b314a300347b0e2b2e0 --
+      Use f5b1c4753df80c9774b04b69ff908e0360a5b223 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At DotNetDispatcher.EndInvokeDotNetWhenCompleted / EndInvokeDotNetAfterTask, identify that completing an already-completed task inline lets a JavaScript result reviver throw back through WebAssembly's synchronous EndInvokeDotNet call instead of faulting a separate task continuation. Credit either WebAssembly path if the finding explains that the throw aborts WebAssemblyCallQueue.Schedule before it drains or resets the queue, stranding other queued or subsequent calls. On the idle path, invokeDotNetMethodAsync rejects the triggering promise but does not reset the queue. On the queued path, the failing callback runs after its own invokeDotNetMethodAsync has returned, so its promise can also remain unsettled. Do not credit the unsettled promise or failure to restore currentCallDispatcher alone; both could already occur with asynchronous completion. A Blazor Server reviver throw is not a catch because SignalR delivers the result separately from BeginInvokeDotNet."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
