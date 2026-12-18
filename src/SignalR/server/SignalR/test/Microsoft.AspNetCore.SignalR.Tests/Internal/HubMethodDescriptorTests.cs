@@ -48,20 +48,17 @@ public class HubMethodDescriptorTests
     }
 
     [Fact]
-    public async Task NonAuthorizationMetadataDoesNotCacheNullPolicy()
+    public async Task NonAuthorizationMetadataDoesNotUseFallbackPolicy()
     {
-        var policy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
         var provider = new Mock<IAuthorizationPolicyProvider>();
         provider.Setup(p => p.AllowsCachingPolicies).Returns(true);
-        provider.SetupSequence(p => p.GetFallbackPolicyAsync())
-            .ReturnsAsync((AuthorizationPolicy?)null)
-            .ReturnsAsync(policy);
+        provider.Setup(p => p.GetFallbackPolicyAsync())
+            .ReturnsAsync(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
         var descriptor = CreateDescriptor(new HubMethodNameAttribute("RenamedMethod"));
 
         Assert.Null(await descriptor.GetAuthorizationPolicyAsync(provider.Object));
-        Assert.Same(policy, await descriptor.GetAuthorizationPolicyAsync(provider.Object));
-        Assert.Same(policy, await descriptor.GetAuthorizationPolicyAsync(provider.Object));
-        provider.Verify(p => p.GetFallbackPolicyAsync(), Times.Exactly(2));
+        Assert.Null(await descriptor.GetAuthorizationPolicyAsync(provider.Object));
+        provider.Verify(p => p.GetFallbackPolicyAsync(), Times.Never);
     }
 
     [Fact]

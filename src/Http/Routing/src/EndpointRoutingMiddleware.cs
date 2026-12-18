@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Http;
@@ -199,7 +200,9 @@ internal sealed partial class EndpointRoutingMiddleware
         // This check should be kept in sync with the one in EndpointMiddleware
         if (!_routeOptions.SuppressCheckForUnhandledSecurityMetadata)
         {
-            if (AuthorizationMetadataHelper.HasAuthorizationMetadata(endpoint))
+            var (hasAuthorizationMetadata, _) =
+                AuthorizationMetadataHelper.GetAuthorizationMetadataPresence(endpoint.Metadata);
+            if (hasAuthorizationMetadata)
             {
                 ThrowCannotShortCircuitAnAuthRouteException(endpoint);
             }

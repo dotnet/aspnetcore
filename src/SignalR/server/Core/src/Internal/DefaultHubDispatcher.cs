@@ -770,8 +770,7 @@ internal sealed partial class DefaultHubDispatcher<[DynamicallyAccessedMembers(H
         object?[] hubMethodArguments,
         Hub hub)
     {
-        // If there is no authorization metadata we don't need to run auth
-        if (descriptor.AuthorizationMetadata.Count == 0)
+        if (descriptor.AllowsAnonymous || !descriptor.HasAuthorizationMetadata)
         {
             return TaskCache.True;
         }

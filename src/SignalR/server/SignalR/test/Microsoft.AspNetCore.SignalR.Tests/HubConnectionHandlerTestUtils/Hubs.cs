@@ -28,6 +28,11 @@ public sealed class NameIdentifierClaimRequirementAttribute : Attribute, IAuthor
     }
 }
 
+[AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
+public sealed class NonAuthorizationAttribute : Attribute
+{
+}
+
 public class MethodHub : TestHub
 {
     public Task GroupRemoveMethod(string groupName)
@@ -176,6 +181,22 @@ public class MethodHub : TestHub
 
     [Authorize("test")]
     public void MultiParamAuthMethod(string s1, string s2)
+    {
+    }
+
+    [AllowAnonymous]
+    public void AllowAnonymousMethod()
+    {
+    }
+
+    [Authorize("test")]
+    [AllowAnonymous]
+    public void AllowAnonymousMethodWithAuthorization()
+    {
+    }
+
+    [NonAuthorization]
+    public void MethodWithNonAuthorizationMetadata()
     {
     }
 

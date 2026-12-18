@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -36,7 +37,9 @@ internal sealed partial class EndpointMiddleware
             // This check should be kept in sync with the one in EndpointRoutingMiddleware
             if (!_routeOptions.SuppressCheckForUnhandledSecurityMetadata)
             {
-                if (AuthorizationMetadataHelper.HasAuthorizationMetadata(endpoint) &&
+                var (hasAuthorizationMetadata, _) =
+                    AuthorizationMetadataHelper.GetAuthorizationMetadataPresence(endpoint.Metadata);
+                if (hasAuthorizationMetadata &&
                     !httpContext.Items.ContainsKey(AuthorizationMiddlewareInvokedKey))
                 {
                     ThrowMissingAuthMiddlewareException(endpoint);

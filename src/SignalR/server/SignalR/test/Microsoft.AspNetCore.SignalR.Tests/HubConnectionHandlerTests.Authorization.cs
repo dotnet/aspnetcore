@@ -13,6 +13,31 @@ namespace Microsoft.AspNetCore.SignalR.Tests;
 
 public partial class HubConnectionHandlerTests
 {
+    [Theory]
+    [InlineData(nameof(MethodHub.AllowAnonymousMethod))]
+    [InlineData(nameof(MethodHub.AllowAnonymousMethodWithAuthorization))]
+    [InlineData(nameof(MethodHub.MethodWithNonAuthorizationMetadata))]
+    public async Task HubMethodMetadataThatDoesNotRequireAuthorizationDoesNotUseFallbackPolicy(string methodName)
+    {
+        using var log = StartVerifiableLog();
+        using var serviceProvider = (ServiceProvider)HubConnectionHandlerTestUtils.CreateServiceProvider(services =>
+        {
+            services.AddAuthorizationBuilder()
+                .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
+                .AddPolicy("test", policy => policy.RequireAuthenticatedUser());
+        }, LoggerFactory);
+        var handler = serviceProvider.GetRequiredService<HubConnectionHandler<MethodHub>>();
+        using var client = new TestClient();
+        var connectionTask = await client.ConnectAsync(handler).DefaultTimeout();
+
+        var invocation = await client.InvokeAsync(methodName).DefaultTimeout();
+
+        Assert.Null(invocation.Error);
+
+        client.Dispose();
+        await connectionTask.DefaultTimeout();
+    }
+
     [Fact]
     public async Task HubMethodAuthorizationUsesScopedServiceAndCurrentResourceOnEveryInvocation()
     {

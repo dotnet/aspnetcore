@@ -221,9 +221,11 @@ public class AuthorizeFilter : IAsyncAuthorizationFilter, IFilterFactory
         // were discovered on controllers and actions. To maintain compat with 2.x,
         // we'll check for the presence of IAllowAnonymous in endpoint metadata.
         var endpoint = context.HttpContext.GetEndpoint();
-        if (endpoint?.Metadata?.GetMetadata<IAllowAnonymous>() != null)
+        if (endpoint is not null)
         {
-            return true;
+            var (_, allowsAnonymous) =
+                AuthorizationMetadataHelper.GetAuthorizationMetadataPresence(endpoint.Metadata);
+            return allowsAnonymous;
         }
 
         return false;

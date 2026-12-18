@@ -18,6 +18,7 @@ public class AuthorizeRouteViewTest
     private readonly RouteView _authorizeRouteViewComponent;
     private readonly int _authorizeRouteViewComponentId;
     private readonly TestAuthorizationService _testAuthorizationService;
+    private readonly TestAuthorizationPolicyProvider _testAuthorizationPolicyProvider;
 
     public AuthorizeRouteViewTest()
     {
@@ -26,10 +27,11 @@ public class AuthorizeRouteViewTest
             new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity())));
 
         _testAuthorizationService = new TestAuthorizationService();
+        _testAuthorizationPolicyProvider = new TestAuthorizationPolicyProvider();
 
         var serviceCollection = new ServiceCollection();
         serviceCollection.AddSingleton<AuthenticationStateProvider>(_authenticationStateProvider);
-        serviceCollection.AddSingleton<IAuthorizationPolicyProvider, TestAuthorizationPolicyProvider>();
+        serviceCollection.AddSingleton<IAuthorizationPolicyProvider>(_testAuthorizationPolicyProvider);
         serviceCollection.AddSingleton<IAuthorizationService>(_testAuthorizationService);
         serviceCollection.AddSingleton<NavigationManager, TestNavigationManager>();
 
@@ -238,6 +240,8 @@ public class AuthorizeRouteViewTest
     public void WhenPageHasOnlyNonAuthorizationAttribute_SkipsAuthorization()
     {
         var routeData = new RouteData(typeof(TestPageWithNonAuthorizationAttribute), EmptyParametersDictionary);
+        _testAuthorizationPolicyProvider.SetFallbackPolicy(
+            new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
         // NextResult defaults to Failed, so if authorization were incorrectly run the page would be denied.
 
         _renderer.RenderRootComponent(_authorizeRouteViewComponentId, ParameterView.FromDictionary(new Dictionary<string, object>
