@@ -50,7 +50,7 @@ export class JSInitializer {
 
     function adjustPath(path: string): string {
       // Use URL constructor to properly resolve relative paths, avoiding issues with query parameters
-      // This is the same mechanism as for import dotnet.js in MonoPlatform.ts
+      // This is the same mechanism as for import dotnet.js in WasmPlatform.ts
       return new URL(path, document.baseURI).toString();
     }
 
