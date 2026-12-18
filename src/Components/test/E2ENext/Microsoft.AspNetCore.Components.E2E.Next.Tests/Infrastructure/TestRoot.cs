@@ -18,7 +18,10 @@ public sealed class TestRoot
     [AssemblyInitialize]
     public static void Init(TestContext context)
     {
-        context.WriteLine($"Running Components E2E tests with test configuration '{Configuration}'.");
+        // An invalid value fails the run here rather than every test.
+        context.WriteLine(
+            $"Running Components E2E tests with test configuration '{Configuration}', and unexpected errors as " +
+            $"'{UnexpectedErrorsSettings.Severity}' ({UnexpectedErrorsSettings.Variable}).");
 
         // Assertions wait for what the app does after an action, such as an interactive render, which can take longer
         // than Playwright's default of 5 seconds on a busy machine. 15 seconds is the default of Components.Testing's waits,

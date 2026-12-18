@@ -9,6 +9,7 @@ using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
+using Microsoft.Playwright;
 
 namespace Microsoft.AspNetCore.Components.Testing;
 
@@ -30,9 +31,15 @@ public sealed class AppInstance
     private readonly AppOutput _stderr = new();
     private readonly object _wholeOutputLock = new();
 
-    // Identifies the instance to the proxy, which routes the requests of the browser contexts with this value in their
-    // e2e-test-backend cookie to it.
-    internal string Id { get; } = Guid.NewGuid().ToString("N")[..8];
+    /// <summary>
+    /// Gets the identifier of the instance, which names its files among the artifacts of a failed test, such as
+    /// <c>{Name}-{Id}.stdout.log</c>.
+    /// </summary>
+    /// <remarks>
+    /// It also identifies the instance to the test proxy, which routes the requests of the browser contexts with this
+    /// value in their <c>e2e-test-backend</c> cookie to it.
+    /// </remarks>
+    public string Id { get; } = Guid.NewGuid().ToString("N")[..8];
 
     /// <summary>
     /// Gets the name of the app, as the test assembly's manifest names it.
@@ -61,33 +68,25 @@ public sealed class AppInstance
 
     internal string Key { get; }
 
-    // Whether the instance belongs to a single test (AppStartOptions.Dedicated), which stops it when it ends.
-    internal bool IsDedicated { get; init; }
+    /// <summary>
+    /// Gets whether the instance belongs to a single test (see <see cref="AppStartOptions.Dedicated"/>), which stops it
+    /// when it ends.
+    /// </summary>
+    public bool IsDedicated { get; internal init; }
 
     /// <summary>
-    /// Runs a full garbage collection in the app process and waits until the finalizers of the collected objects have run.
+    /// Makes a browser context that the test didn't create send its requests through the test proxy to this instance.
     /// </summary>
     /// <remarks>
-    /// Some outcomes only show when the runtime collects the app's objects. For example, when a task faults and nothing
-    /// observes its exception, the runtime reports the exception when it finalizes the task, and the server log records it
-    /// as an error. The runtime collects garbage whenever it decides to, so call this method to observe such outcomes
-    /// deterministically. It collects what is unreachable when the app handles the call, so call it once the operation
-    /// under test has finished. The app's background work and other tests leave garbage too, so to own what the
-    /// finalizers log, the test needs a dedicated instance (see <see cref="AppStartOptions.Dedicated"/>).
+    /// The browser contexts that the test creates reach their app already. Use this for a context outside of a test, such
+    /// as one that prepares state for the tests that share the instance. Its requests don't belong to a test.
     /// </remarks>
-    /// <param name="cancellationToken">Cancels the call.</param>
-    public async Task CollectGarbageAsync(CancellationToken cancellationToken = default)
+    /// <param name="context">The browser context.</param>
+    /// <returns>A task that completes when the context's requests reach the instance.</returns>
+    public Task RouteContextAsync(IBrowserContext context)
     {
-        using var response = await s_testInfrastructureClient
-            .PostAsync($"{DirectUrl}{TestInfrastructureStartupFilter.GarbageCollectionPath}", content: null, cancellationToken)
-            .ConfigureAwait(false);
-
-        if (response.StatusCode is not HttpStatusCode.NoContent)
-        {
-            throw new InvalidOperationException(
-                $"The app '{Name}' didn't collect garbage ({(int)response.StatusCode}). The test infrastructure does it only in apps " +
-                "that it starts with its startup hook, not in apps with a compiled (Native AOT) harness.");
-        }
+        ArgumentNullException.ThrowIfNull(context);
+        return context.AddTestCookiesAsync(this, testSession: null);
     }
 
     private static readonly HttpClient s_testInfrastructureClient = new();
@@ -291,25 +290,13 @@ public sealed class AppInstance
             sb.Append('|').Append(AppContextSwitchesVariable).Append('=').Append(FormatAppContextSwitches(options.AppContextSwitches));
         }
 
-        foreach (var (key, value) in GetServerLogLevelVariables(options).OrderBy(x => x.Key, StringComparer.Ordinal))
-        {
-            sb.Append('|').Append(key).Append('=').Append(value);
-        }
-
         if (options.Dedicated)
         {
-            sb.Append('|').Append(ServerLogRecorder.DedicatedTestSessionVariable).Append('=').Append(options.DedicatedTestSession);
+            sb.Append("|dedicated=").Append(options.DedicatedTestSession);
         }
 
         return sb.ToString();
     }
-
-    // AppStartOptions.ServerLogLevels as the configuration of the server log's logger provider, which the standard
-    // logging configuration applies to that provider only.
-    internal static IEnumerable<KeyValuePair<string, string>> GetServerLogLevelVariables(AppStartOptions options)
-        => options.ServerLogLevels.Select(entry => new KeyValuePair<string, string>(
-            $"Logging__{ServerLogProvider.Alias}__LogLevel__{entry.Key}",
-            entry.Value.ToString()));
 
     // AppStartOptions.Configuration as environment variables, which the app's default configuration reads.
     internal static IEnumerable<KeyValuePair<string, string>> GetConfigurationVariables(AppStartOptions options)
@@ -363,12 +350,6 @@ public sealed class AppInstance
             throw new InvalidOperationException(
                 "AppStartOptions.AppContextSwitches cannot be used with a compiled E2E harness. " +
                 "The switches are set by the startup hook in the managed test assembly, which a Native AOT app doesn't load.");
-        }
-
-        if (isCompiledHarness && options.ServerLogLevels.Count > 0)
-        {
-            throw new InvalidOperationException(
-                "AppStartOptions.ServerLogLevels cannot be used with a compiled E2E harness, which doesn't record the server log.");
         }
 
         // Build unified environment: infrastructure, then manifest, then options.
@@ -431,17 +412,6 @@ public sealed class AppInstance
         if (options.AppContextSwitches.Count > 0)
         {
             environment[AppContextSwitchesVariable] = FormatAppContextSwitches(options.AppContextSwitches);
-        }
-
-        foreach (var (key, value) in GetServerLogLevelVariables(options))
-        {
-            environment[key] = value;
-        }
-
-        if (options.Dedicated)
-        {
-            environment[ServerLogRecorder.DedicatedTestSessionVariable] = options.DedicatedTestSession
-                ?? throw new InvalidOperationException("A dedicated app instance needs the session of its test.");
         }
 
         if (isCompiledHarness)

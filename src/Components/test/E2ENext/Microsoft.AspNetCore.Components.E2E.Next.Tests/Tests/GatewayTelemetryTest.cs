@@ -15,7 +15,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // added its own forwarder to the gateway. The tests don't depend on the run's configuration, so they run once, in the
 // standalone configuration.
 [RequiresStandaloneWebAssembly]
-public partial class GatewayTelemetryTest : PageTest<BlazorE2E.GatewayHost.Program>
+public partial class GatewayTelemetryTest : BlazorPageTest<BlazorE2E.GatewayHost.Program>
 {
     // The OpenTelemetry SDK exports in batches, every 5 seconds by default.
     private static readonly TimeSpan s_exportTimeout = TimeSpan.FromSeconds(30);

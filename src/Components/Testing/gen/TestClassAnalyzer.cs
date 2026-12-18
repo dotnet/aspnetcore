@@ -127,7 +127,7 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
 
         var isBound = classModel.IsBound(type);
         var initializeHint = InheritsFrom(type, types.ContextTest)
-            ? "Override ConfigureContextAsync to prepare each browser context, or override InitializeCoreAsync and call base.InitializeCoreAsync() first"
+            ? "Override OnContextCreatedAsync to prepare each browser context, or override InitializeCoreAsync and call base.InitializeCoreAsync() first"
             : "Override InitializeCoreAsync, and call base.InitializeCoreAsync() first";
         foreach (var method in type.GetMembers().OfType<IMethodSymbol>())
         {
@@ -262,15 +262,11 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
     private static SpecialType[]? GetExpectedValueTypes(INamedTypeSymbol attributeClass, KnownTypes types)
         => SymbolEqualityComparer.Default.Equals(attributeClass, types.AppContextSwitchAttribute)
             ? [SpecialType.System_Boolean]
-            : SymbolEqualityComparer.Default.Equals(attributeClass, types.BlazorStartOptionAttribute)
-                ? [SpecialType.System_Boolean, SpecialType.System_Int32, SpecialType.System_Double, SpecialType.System_String]
-                : null;
+            : null;
 
     private static string GetKeyword(SpecialType type) => type switch
     {
         SpecialType.System_Boolean => "bool",
-        SpecialType.System_Int32 => "int",
-        SpecialType.System_Double => "double",
         _ => "string",
     };
 
@@ -330,9 +326,8 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
             ContextTestOfTApp = contextTestOfTApp;
             TestOptionAttribute = testOptionAttribute;
             AppContextSwitchAttribute = Get(compilation, "AppContextSwitchAttribute");
-            BlazorStartOptionAttribute = Get(compilation, "BlazorStartOptionAttribute");
-            AppOptionAttributes = GetAll(compilation, "AppConfigurationAttribute", "AppContextSwitchAttribute", "AppEnvironmentAttribute", "ServerLogLevelAttribute", "DedicatedAppAttribute");
-            ValueOptionAttributes = GetAll(compilation, "AppConfigurationAttribute", "AppContextSwitchAttribute", "BlazorStartOptionAttribute");
+            AppOptionAttributes = GetAll(compilation, "AppConfigurationAttribute", "AppContextSwitchAttribute", "AppEnvironmentAttribute", "DedicatedAppAttribute");
+            ValueOptionAttributes = GetAll(compilation, "AppConfigurationAttribute", "AppContextSwitchAttribute");
             TestMethodAttribute = compilation.GetTypeByMetadataName("Microsoft.VisualStudio.TestTools.UnitTesting.TestMethodAttribute");
             TestInitializeAttribute = compilation.GetTypeByMetadataName("Microsoft.VisualStudio.TestTools.UnitTesting.TestInitializeAttribute");
             TestCleanupAttribute = compilation.GetTypeByMetadataName("Microsoft.VisualStudio.TestTools.UnitTesting.TestCleanupAttribute");
@@ -347,8 +342,6 @@ internal sealed class TestClassAnalyzer : DiagnosticAnalyzer
         public INamedTypeSymbol TestOptionAttribute { get; }
 
         public INamedTypeSymbol? AppContextSwitchAttribute { get; }
-
-        public INamedTypeSymbol? BlazorStartOptionAttribute { get; }
 
         // The options for the app process that the library declares. Options that tests declare apply code, which can
         // set any option, so the test infrastructure checks them when the test runs.

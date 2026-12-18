@@ -6,7 +6,6 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Components.Testing;
 
@@ -61,29 +60,13 @@ public sealed class AppStartOptions
     public IDictionary<string, bool> AppContextSwitches { get; } = new Dictionary<string, bool>(StringComparer.Ordinal);
 
     /// <summary>
-    /// The minimum levels of the entries that the app records for <see cref="ServerLog"/>, by log category. The key
-    /// <c>Default</c> applies to every category without its own level.
-    /// </summary>
-    /// <remarks>
-    /// Without levels here, the server log records what the app's general log levels allow, usually
-    /// <see cref="LogLevel.Information"/> and above. Raise the level of a category to observe its debug events, for
-    /// example <c>ServerLogLevels["Microsoft.AspNetCore.Components.Server"] = LogLevel.Debug</c>. The levels only affect
-    /// the server log, not the app's other logging. A compiled (Native AOT) harness doesn't support this option.
-    /// </remarks>
-    public IDictionary<string, LogLevel> ServerLogLevels { get; } = new Dictionary<string, LogLevel>(StringComparer.Ordinal);
-
-    /// <summary>
     /// Gets or sets whether the test gets an instance of the app that no other test uses. The instance starts for the
     /// test and stops when the test ends.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Use a dedicated instance for a test that observes the app process as a whole: what the app logs outside of the
-    /// test's requests, such as in background work or finalizers, or what happens when the app collects garbage (see
-    /// <see cref="AppInstance.CollectGarbageAsync(CancellationToken)"/>). Everything that a dedicated instance logs
-    /// belongs to its test, so the test's <see cref="ServerLog"/> contains it, and the check for unexpected errors at the
-    /// end of the test covers it. That check runs after a garbage collection, so its result doesn't depend on when the
-    /// runtime collects garbage.
+    /// Use a dedicated instance for a test that observes the app process as a whole, such as what the app does outside
+    /// of the test's requests, in background work or finalizers. Everything that the instance does is for the test.
     /// </para>
     /// <para>
     /// Each dedicated instance costs an app start, so shared instances are the default.
@@ -91,8 +74,7 @@ public sealed class AppStartOptions
     /// </remarks>
     public bool Dedicated { get; set; }
 
-    // The test session that a dedicated instance attributes everything it logs to. Part of the deduplication key, so
-    // that each test gets its own instance.
+    // The test session of a dedicated instance. Part of the deduplication key, so that each test gets its own instance.
     internal string? DedicatedTestSession { get; set; }
 
     /// <summary>
@@ -204,7 +186,7 @@ public sealed class AppStartOptions
 
     internal bool IsEmpty
         => EnvironmentVariables.Count == 0 && EnvironmentName is null && Configuration.Count == 0 && AppContextSwitches.Count == 0 &&
-            ServerLogLevels.Count == 0 && !Dedicated && _serviceOverrides.Count == 0 &&
+            !Dedicated && _serviceOverrides.Count == 0 &&
             StartupTimeout == s_defaultStartupTimeout;
 
     // Copies the options that other sets, replacing values with the same key. The service overrides of other come after
@@ -231,11 +213,6 @@ public sealed class AppStartOptions
             AppContextSwitches[name] = isEnabled;
         }
 
-        foreach (var (category, level) in other.ServerLogLevels)
-        {
-            ServerLogLevels[category] = level;
-        }
-
         Dedicated |= other.Dedicated;
         DedicatedTestSession ??= other.DedicatedTestSession;
         foreach (var serviceOverride in other._serviceOverrides)
@@ -256,7 +233,6 @@ public sealed class AppStartOptions
             .Concat(EnvironmentName is not null ? ["app environment"] : [])
             .Concat(Configuration.Keys.Select(key => $"app configuration value '{key}'"))
             .Concat(AppContextSwitches.Keys.Select(name => $"AppContext switch '{name}'"))
-            .Concat(ServerLogLevels.Keys.Select(category => $"server log level of '{category}'"))
             .Concat(Dedicated ? ["dedicated app"] : [])
             .Concat(StartupTimeout != s_defaultStartupTimeout ? ["startup timeout"] : []);
 
@@ -272,9 +248,6 @@ public sealed class AppStartOptions
             .Concat(AppContextSwitches
                 .OrderBy(entry => entry.Key, StringComparer.Ordinal)
                 .Select(entry => $"AppContext switch {entry.Key}={(entry.Value ? "true" : "false")}"))
-            .Concat(ServerLogLevels
-                .OrderBy(entry => entry.Key, StringComparer.Ordinal)
-                .Select(entry => $"server log level {entry.Key}={entry.Value}"))
             .Concat(Dedicated ? ["dedicated app"] : [])
             .Concat(_serviceOverrides.Select(serviceOverride => $"service override {serviceOverride.MethodName}")));
 

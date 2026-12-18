@@ -20,7 +20,7 @@ public class TestClassAnalyzerTests
     [InlineData("public partial class Outer { public partial class Tests : PageTest { [TestMethod] public void Test() { } } }")]
     [InlineData("public abstract class Base<TApp> : PageTest<TApp> { [TestMethod] public void Test() { } } public partial class Tests : Base<App> { }")]    [InlineData("public partial class Tests : PageTest<App> { [AppConfiguration(\"Key\", \"value\")] [DedicatedApp] [TestMethod] public void Test() { } }")]
     [InlineData("[AppConfiguration(\"Key\", \"value\")] public abstract class Base<TApp> : PageTest<TApp> { } public partial class Tests : Base<App> { [TestMethod] public void Test() { } }")]
-    [InlineData("[BlazorStartOption(\"ssr.disableDomPreservation\", true)] public partial class Tests : PageTest { [TestMethod] public void Test() { } }")]
+    [InlineData("public sealed class MarkerAttribute : TestOptionAttribute { public override void Apply(TestOptions options, UITestCase testCase) { } } [Marker] public partial class Tests : PageTest { [TestMethod] public void Test() { } }")]
     [InlineData("public partial class Tests : PageTest<App> { [TestMethod] [AppContextSwitch(\"Switch\", FromParameter = nameof(isEnabled))] public void Test(bool isEnabled) { } }")]
     [InlineData("[AppConfiguration(\"Key\", FromParameter = \"mode\")] public partial class Tests : PageTest<App> { [TestMethod] public void A(string mode) { } [TestMethod] public void B(int mode) { } }")]
     [InlineData("[AppEnvironment(\"Testing\")] public partial class Tests : PageTest<App> { [TestMethod] public void Test() { } }")]
@@ -64,8 +64,8 @@ public class TestClassAnalyzerTests
         "[AppEnvironment(\"Testing\")] public partial class Tests : PageTest { [TestMethod] public void Test() { } }",
         "E2E006", "[AppEnvironment] configures the test's app, but 'Tests' has no app")]
     [InlineData(
-        "[BlazorStartOption(\"ssr.disableDomPreservation\", true)] public partial class Tests : BrowserTest { [TestMethod] public void Test() { } }",
-        "E2E007", "[BlazorStartOption] has no effect on 'Tests'")]
+        "public sealed class MarkerAttribute : TestOptionAttribute { public override void Apply(TestOptions options, UITestCase testCase) { } } [Marker] public partial class Tests : BrowserTest { [TestMethod] public void Test() { } }",
+        "E2E007", "[Marker] has no effect on 'Tests'")]
     [InlineData(
         "public partial class Tests : PageTest<App> { [TestMethod] [AppContextSwitch(\"Switch\", FromParameter = \"enabled\")] public void Test(bool isEnabled) { } }",
         "E2E008", "[AppContextSwitch] takes its value from parameter 'enabled', but test method 'Test' has no parameter")]
@@ -82,8 +82,8 @@ public class TestClassAnalyzerTests
         "public partial class Tests : PageTest<App> { [TestMethod] [AppConfiguration(\"Key\", \"value\", FromParameter = nameof(value))] public void Test(string value) { } }",
         "E2E009", "[AppConfiguration] needs either a value or FromParameter, but not both")]
     [InlineData(
-        "[BlazorStartOption(\"ssr.disableDomPreservation\")] public partial class Tests : PageTest { [TestMethod] public void Test() { } }",
-        "E2E009", "[BlazorStartOption] needs either a value or FromParameter, but not both")]
+        "[AppConfiguration(\"Key\")] public partial class Tests : PageTest<App> { [TestMethod] public void Test() { } }",
+        "E2E009", "[AppConfiguration] needs either a value or FromParameter, but not both")]
     [InlineData(
         "public partial class Tests : PageTest<App> { [TestMethod] [AppContextSwitch(\"Switch\", FromParameter = nameof(mode))] public void Test(string mode) { } }",
         "E2E010", "[AppContextSwitch] needs a bool value, but parameter 'mode' of test method 'Test' is a string")]

@@ -13,7 +13,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // once.
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
-public partial class RemoteAuthenticationTest : PageTest<BlazorE2E.RemoteAuthApp.Program>
+public partial class RemoteAuthenticationTest : BlazorPageTest<BlazorE2E.RemoteAuthApp.Program>
 {
     [TestMethod]
     public async Task ConcurrentMsalInitialization_UsesSingleInitializedClient()

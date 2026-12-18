@@ -17,7 +17,7 @@ public class TestSessionForwardingHandlerTests
     {
         var request = await SendAsync(url, session: "test-session");
 
-        Assert.Equal("test-session", Assert.Single(request.Headers.GetValues(ServerLogRecorder.SessionHeader)));
+        Assert.Equal("test-session", Assert.Single(request.Headers.GetValues(TestSessionContext.SessionHeader)));
     }
 
     [Fact]
@@ -25,7 +25,7 @@ public class TestSessionForwardingHandlerTests
     {
         var request = await SendAsync("https://example.com/api", session: "test-session");
 
-        Assert.False(request.Headers.Contains(ServerLogRecorder.SessionHeader));
+        Assert.False(request.Headers.Contains(TestSessionContext.SessionHeader));
     }
 
     [Fact]
@@ -33,7 +33,7 @@ public class TestSessionForwardingHandlerTests
     {
         var request = await SendAsync("http://localhost:5000/api", session: null);
 
-        Assert.False(request.Headers.Contains(ServerLogRecorder.SessionHeader));
+        Assert.False(request.Headers.Contains(TestSessionContext.SessionHeader));
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public class TestSessionForwardingHandlerTests
     {
         var request = await SendAsync("http://localhost:5000/api", session: "test-session", existingSession: "other-session");
 
-        Assert.Equal("other-session", Assert.Single(request.Headers.GetValues(ServerLogRecorder.SessionHeader)));
+        Assert.Equal("other-session", Assert.Single(request.Headers.GetValues(TestSessionContext.SessionHeader)));
     }
 
     private static async Task<HttpRequestMessage> SendAsync(string url, string session, string existingSession = null)
@@ -51,7 +51,7 @@ public class TestSessionForwardingHandlerTests
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         if (existingSession is not null)
         {
-            request.Headers.Add(ServerLogRecorder.SessionHeader, existingSession);
+            request.Headers.Add(TestSessionContext.SessionHeader, existingSession);
         }
 
         TestSessionContext.CurrentSession = session;

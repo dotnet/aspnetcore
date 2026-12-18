@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using Microsoft.AspNetCore.Components.Testing;
-using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
@@ -16,21 +15,12 @@ public partial class GatewayAppTests : PageTest<GatewayTestApp.App>
     [TestMethod]
     public async Task ServesTheAppThroughTheGateway()
     {
-        await Page.GotoAndWaitForBlazorReadyAsync("/");
+        await Page.GotoAsync("/");
 
         await Expect(Page.Locator("h1")).ToHaveTextAsync("Hello from a standalone app");
-        await Page.GetByRole(AriaRole.Button, new() { Name = "Click me" }).ClickAsync();
+        var button = Page.GetByRole(AriaRole.Button, new() { Name = "Click me" });
+        await button.WaitForInteractiveAsync();
+        await button.ClickAsync();
         await Expect(Page.Locator("#count")).ToHaveTextAsync("1");
-    }
-
-    // 'dotnet run' gives the gateway development logging filters, which leave out the requests that it handles.
-    [TestMethod]
-    [ServerLogLevel("Microsoft.AspNetCore.Hosting", LogLevel.Information)]
-    public async Task RecordsTheGatewaysServerLog()
-    {
-        await Page.GotoAndWaitForBlazorReadyAsync("/");
-
-        var entry = await ServerLog.WaitForEntryAsync("Request finished");
-        Assert.IsTrue(entry.IsFromTest);
     }
 }

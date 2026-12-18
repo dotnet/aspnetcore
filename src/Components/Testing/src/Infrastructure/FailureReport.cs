@@ -7,14 +7,14 @@ using System.Text.Json;
 
 namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
-// The manifest of a failed test's artifacts (failure.json): which test failed and how, what it ran against, and which
-// files its directory contains. Tools and people can start from it instead of the test's whole output.
+// The manifest of the artifacts of a test that failed, or passed with warnings (failure.json): which test it is and how
+// it ended, what it ran against, and which files its directory contains. Tools and people can start from it instead of the test's whole output.
 internal sealed class FailureReport
 {
     internal const string FileName = "failure.json";
 
     // Increases when a change of the manifest's format could break its readers.
-    internal const int SchemaVersion = 1;
+    internal const int SchemaVersion = 4;
 
     public required string TestClass { get; init; }
 
@@ -31,8 +31,8 @@ internal sealed class FailureReport
 
     public required bool CleanupFailed { get; init; }
 
-    // The test's outcome, including its cleanup: a test that the cleanup checks failed, such as for unexpected errors,
-    // failed even when its method passed.
+    // The test's outcome, including its cleanup: a test that the cleanup checks failed, such as the checks of the test
+    // suite after the test, failed even when its method passed.
     public TestOutcome Outcome => CleanupFailed ? TestOutcome.Failed : TestMethodOutcome;
 
     public required DateTimeOffset StartedAt { get; init; }
@@ -43,14 +43,21 @@ internal sealed class FailureReport
 
     public Exception? CleanupError { get; init; }
 
-    public IReadOnlyList<string> UnexpectedErrors { get; init; } = [];
+    // What the checks of the test suite reported (see UITest.ReportFailure), in full.
+    public IReadOnlyList<string> ReportedFailures { get; init; } = [];
+
+    // What the checks of the test suite reported as warnings (see UITest.ReportWarning), in full.
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
+    // The kinds that the test gave its artifacts (see UITest.AddArtifact), by path.
+    public IReadOnlyDictionary<string, string> ArtifactKinds { get; init; } = new Dictionary<string, string>();
 
     public List<(string Name, string Id, string Url, bool Dedicated)> Apps { get; } = new();
 
     // Where the test ran, such as the browser and its version.
     public SortedDictionary<string, string> Environment { get; } = new(StringComparer.Ordinal);
 
-    // What the test suite adds (see UITest.AddFailureDetails).
+    // What the test suite adds (see TestCompletion.Details).
     public SortedDictionary<string, string> Details { get; } = new(StringComparer.Ordinal);
 
     public List<TimelineEvent> Timeline { get; } = new();
@@ -88,11 +95,17 @@ internal sealed class FailureReport
             writer.WriteNumber("durationSeconds", Math.Round((EndedAt - StartedAt).TotalSeconds, 3));
             WriteException(writer, "error", Error);
             WriteException(writer, "cleanupError", CleanupError);
-
-            writer.WriteStartArray("unexpectedErrors");
-            foreach (var report in UnexpectedErrors)
+            writer.WriteStartArray("reportedFailures");
+            foreach (var failure in ReportedFailures)
             {
-                writer.WriteStringValue(report);
+                writer.WriteStringValue(failure);
+            }
+
+            writer.WriteEndArray();
+            writer.WriteStartArray("warnings");
+            foreach (var warning in Warnings)
+            {
+                writer.WriteStringValue(warning);
             }
 
             writer.WriteEndArray();
@@ -117,7 +130,7 @@ internal sealed class FailureReport
             {
                 writer.WriteStartObject();
                 writer.WriteString("path", Path.GetRelativePath(directory, path).Replace('\\', '/'));
-                writer.WriteString("kind", GetArtifactKind(path));
+                writer.WriteString("kind", ArtifactKinds.TryGetValue(path, out var kind) ? kind : GetArtifactKind(path));
                 writer.WriteEndObject();
             }
 
@@ -128,6 +141,7 @@ internal sealed class FailureReport
         return buffer.WrittenSpan.ToArray();
     }
 
+    // The kind of an artifact that the test infrastructure saves, by its file name.
     internal static string GetArtifactKind(string path)
     {
         var name = Path.GetFileName(path);
@@ -136,12 +150,10 @@ internal sealed class FailureReport
             FileName => "manifest",
             TestTimeline.FileName => "timeline",
             TracingSession.TraceFileName => "playwright-trace",
-            BrowserTest.ConsoleFileName => "browser-console",
             _ when name.EndsWith(".webm", StringComparison.Ordinal) => "video",
             _ when name.EndsWith(".stdout.log", StringComparison.Ordinal) => "app-stdout",
             _ when name.EndsWith(".stderr.log", StringComparison.Ordinal) => "app-stderr",
             _ when name.EndsWith(".startup.log", StringComparison.Ordinal) => "app-startup-failure",
-            _ when name.EndsWith(".server-log.txt", StringComparison.Ordinal) => "server-log",
             _ => "file",
         };
     }

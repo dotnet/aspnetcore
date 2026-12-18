@@ -188,9 +188,19 @@ public class UITestTests
     }
 
     [Fact]
+    public async Task GetFailureToReport_KeepsTheFrameworksMessageForAnotherFailureOfTheCleanup()
+    {
+        var test = new TestUITest { FailCleanup = true };
+        await TestFrameworkBinding.InitializeAsync(test);
+        var cleanupFailure = await Assert.ThrowsAsync<InvalidOperationException>(() => TestFrameworkBinding.CleanupAsync(test));
+
+        Assert.Null(TestFrameworkBinding.GetFailureToReport(new Exception("TestCleanup method threw exception.", cleanupFailure)));
+    }
+
+    [Fact]
     public void GetFailureToReport_KeepsOtherFailures()
     {
-        Assert.Null(TestFrameworkBinding.GetFailureToReport(new Exception("Test method threw exception:", new UnexpectedErrorsException("A check that the test called."))));
+        Assert.Null(TestFrameworkBinding.GetFailureToReport(new Exception("Test method threw exception:", new InvalidOperationException("A check that the test called."))));
         Assert.Null(TestFrameworkBinding.GetFailureToReport(new Exception("TestCleanup method threw exception.", new InvalidOperationException("Cleanup failed."))));
         Assert.Null(TestFrameworkBinding.GetFailureToReport(new InvalidOperationException("The test failed.")));
     }
@@ -224,7 +234,7 @@ public class UITestTests
     }
 
     [Fact]
-    public async Task GetFailureToReport_AddsTheUnexpectedErrorsToTheFailureOfTheTestMethod()
+    public async Task GetFailureToReport_AddsWhatTheBaseClassesAddToTheFailureOfTheTestMethod()
     {
         var error = new InvalidOperationException("The counter didn't increment.");
         var test = new TestUITest
@@ -248,10 +258,100 @@ public class UITestTests
                 "Test method TestUITest.Test threw exception: System.InvalidOperationException: The counter didn't increment.",
                 "",
                 "The browser also logged 1 unexpected error during the test:",
-                "The test's output has the errors in full."),
+                "The test's output has them in full."),
             failure?.Message);
         Assert.Equal("   at TestUITest.Test()", failure!.StackTrace);
-        Assert.Contains("[error] Boom, with its stack", ((ITestFrameworkBinding)test).Output.ToString());
+        Assert.Contains("The browser logged 1 unexpected error: [error] Boom, with its stack", ((ITestFrameworkBinding)test).Output.ToString());
+    }
+
+    [Fact]
+    public async Task ReportFailure_FailsATestWhoseMethodPassed_AndTheManifestListsIt()
+    {
+        var test = new TestUITest
+        {
+            TestMethod = s_dataDrivenTest,
+            TestArguments = [true, Guid.NewGuid().ToString("N")],
+            UnexpectedErrorReport = "The app logged 1 unexpected error for the test:",
+        };
+        try
+        {
+            await TestFrameworkBinding.InitializeAsync(test);
+            await Assert.ThrowsAnyAsync<Exception>(() => TestFrameworkBinding.CleanupAsync(test));
+
+            await ((IAsyncDisposable)test).DisposeAsync();
+
+            using var manifest = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(test.ArtifactDirectory, "failure.json")));
+            var root = manifest.RootElement;
+            Assert.Equal("Failed", root.GetProperty("outcome").GetString());
+            Assert.True(root.GetProperty("cleanupFailed").GetBoolean());
+            Assert.Equal("The app logged 1 unexpected error for the test:", Assert.Single(root.GetProperty("reportedFailures").EnumerateArray()).GetString());
+        }
+        finally
+        {
+            DeleteDirectory(test.ArtifactDirectory);
+        }
+    }
+
+    [Fact]
+    public async Task ReportWarning_KeepsATestWhoseMethodPassedPassing_WithItsArtifacts()
+    {
+        (bool Failed, bool KeepsArtifacts)? completed = null;
+        var test = new TestUITest
+        {
+            TestMethod = s_dataDrivenTest,
+            TestArguments = [true, Guid.NewGuid().ToString("N")],
+            UnexpectedErrorReport = "The app logged 1 unexpected error for the test:",
+            ReportsWarnings = true,
+            Complete = async completion =>
+            {
+                completed = (completion.Failed, completion.KeepsArtifacts);
+                await completion.WriteFileAsync("app.txt", "The app's log", "server-log");
+            },
+        };
+        try
+        {
+            await TestFrameworkBinding.InitializeAsync(test);
+            await TestFrameworkBinding.CleanupAsync(test);
+
+            await ((IAsyncDisposable)test).DisposeAsync();
+
+            Assert.Equal((false, true), completed);
+            Assert.Contains("Warning: The app logged 1 unexpected error for the test:", ((ITestFrameworkBinding)test).Output.ToString());
+            using var manifest = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(test.ArtifactDirectory, "failure.json")));
+            var root = manifest.RootElement;
+            Assert.Equal("Passed", root.GetProperty("outcome").GetString());
+            Assert.False(root.GetProperty("cleanupFailed").GetBoolean());
+            Assert.Empty(root.GetProperty("reportedFailures").EnumerateArray());
+            Assert.Equal("The app logged 1 unexpected error for the test:", Assert.Single(root.GetProperty("warnings").EnumerateArray()).GetString());
+            Assert.Contains(root.GetProperty("artifacts").EnumerateArray(), artifact => artifact.GetProperty("path").GetString() == "app.txt");
+            Assert.Contains("test  Warning: The app logged 1 unexpected error for the test:", File.ReadAllText(Path.Combine(test.ArtifactDirectory, "timeline.txt")));
+        }
+        finally
+        {
+            DeleteDirectory(test.ArtifactDirectory);
+        }
+    }
+
+    [Fact]
+    public async Task ReportWarning_EndsTheFailureMessageOfATestThatFailed()
+    {
+        var error = new InvalidOperationException("The counter didn't increment.");
+        var test = new TestUITest
+        {
+            Outcome = TestOutcome.Failed,
+            TestException = error,
+            UnexpectedErrorReport = "The browser logged 1 unexpected error: [error] Boom, with its stack",
+            UnexpectedErrorSummary = "The browser also logged 1 unexpected error during the test:",
+            ReportsWarnings = true,
+        };
+        await TestFrameworkBinding.InitializeAsync(test);
+        await TestFrameworkBinding.CleanupAsync(test);
+
+        var failure = TestFrameworkBinding.GetFailureToReport(new FrameworkFailure("Test method threw exception.", "   at TestUITest.Test()", error));
+
+        Assert.EndsWith(
+            string.Join(Environment.NewLine, "The browser also logged 1 unexpected error during the test:", "The test's output has them in full."),
+            failure?.Message);
     }
 
     [Fact]
@@ -393,6 +493,128 @@ public class UITestTests
         Assert.False(Directory.Exists(test.ArtifactDirectory));
     }
 
+    [Fact]
+    public async Task OnTestCompletedAsync_OfAFailedTest_AddsFilesAndEventsBeforeTheTestDisposesItsResources()
+    {
+        var steps = new List<string>();
+        var test = new TestUITest
+        {
+            TestMethod = s_dataDrivenTest,
+            TestArguments = [true, Guid.NewGuid().ToString("N")],
+            Outcome = TestOutcome.Failed,
+            TestException = new InvalidOperationException("The counter didn't increment."),
+            Complete = async completion =>
+            {
+                steps.Add("save");
+                completion.AddTimelineEvent("server:App", "Logged by the app", DateTimeOffset.UtcNow);
+                await completion.WriteFileAsync("logs/app.txt", "The app's log", "server-log");
+            },
+        };
+        try
+        {
+            await TestFrameworkBinding.InitializeAsync(test);
+            test.Register(new TestAsyncDisposable(() => steps.Add("dispose")));
+            await TestFrameworkBinding.CleanupAsync(test);
+
+            await ((IAsyncDisposable)test).DisposeAsync();
+
+            Assert.Equal(["save", "dispose"], steps);
+            var logPath = Path.Combine(test.ArtifactDirectory, "logs", "app.txt");
+            Assert.Equal("The app's log", File.ReadAllText(logPath));
+            Assert.Contains(logPath, test.ResultFiles);
+            using var manifest = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(test.ArtifactDirectory, "failure.json")));
+            var log = Assert.Single(manifest.RootElement.GetProperty("artifacts").EnumerateArray(), artifact => artifact.GetProperty("path").GetString() == "logs/app.txt");
+            Assert.Equal("server-log", log.GetProperty("kind").GetString());
+            Assert.Contains("server:App  Logged by the app", File.ReadAllText(Path.Combine(test.ArtifactDirectory, "timeline.txt")));
+        }
+        finally
+        {
+            DeleteDirectory(test.ArtifactDirectory);
+        }
+    }
+
+    [Fact]
+    public async Task OnTestCompletedAsync_OfAPassedTest_KeepsNothing()
+    {
+        (bool Failed, bool KeepsArtifacts)? completed = null;
+        var test = new TestUITest
+        {
+            TestMethod = s_dataDrivenTest,
+            TestArguments = [true, Guid.NewGuid().ToString("N")],
+            Complete = async completion =>
+            {
+                completed = (completion.Failed, completion.KeepsArtifacts);
+                completion.AddTimelineEvent("server:App", "Logged by the app", DateTimeOffset.UtcNow);
+                await completion.WriteFileAsync("app.txt", "The app's log");
+            },
+        };
+        await TestFrameworkBinding.InitializeAsync(test);
+        await TestFrameworkBinding.CleanupAsync(test);
+
+        await ((IAsyncDisposable)test).DisposeAsync();
+
+        Assert.Equal((false, false), completed);
+        Assert.False(Directory.Exists(test.ArtifactDirectory));
+    }
+
+    [Theory]
+    [InlineData("../outside.txt")]
+    [InlineData(".")]
+    public async Task WriteFileAsync_OutsideTheArtifactDirectory_FailsClearly(string name)
+    {
+        ArgumentException failure = null;
+        var test = new TestUITest
+        {
+            TestMethod = s_dataDrivenTest,
+            TestArguments = [true, Guid.NewGuid().ToString("N")],
+            Outcome = TestOutcome.Failed,
+            TestException = new InvalidOperationException("Failed."),
+            Complete = async completion => failure = await Assert.ThrowsAsync<ArgumentException>(() => completion.WriteFileAsync(name, "text", cancellationToken: TestContext.Current.CancellationToken)),
+        };
+        try
+        {
+            await TestFrameworkBinding.InitializeAsync(test);
+            await TestFrameworkBinding.CleanupAsync(test);
+
+            await ((IAsyncDisposable)test).DisposeAsync();
+
+            Assert.StartsWith($"'{name}' isn't a file in the test's artifact directory.", failure.Message);
+        }
+        finally
+        {
+            DeleteDirectory(test.ArtifactDirectory);
+        }
+    }
+
+    [Fact]
+    public async Task WriteFileAsync_WithACanceledToken_DoesNotWriteTheFile()
+    {
+        OperationCanceledException failure = null;
+        var test = new TestUITest
+        {
+            TestMethod = s_dataDrivenTest,
+            TestArguments = [true, Guid.NewGuid().ToString("N")],
+            Outcome = TestOutcome.Failed,
+            TestException = new InvalidOperationException("Failed."),
+            Complete = async completion => failure = await Assert.ThrowsAnyAsync<OperationCanceledException>(
+                () => completion.WriteFileAsync("app.txt", "The app's log", cancellationToken: new CancellationToken(canceled: true))),
+        };
+        try
+        {
+            await TestFrameworkBinding.InitializeAsync(test);
+            await TestFrameworkBinding.CleanupAsync(test);
+
+            await ((IAsyncDisposable)test).DisposeAsync();
+
+            Assert.NotNull(failure);
+            Assert.False(File.Exists(Path.Combine(test.ArtifactDirectory, "app.txt")));
+        }
+        finally
+        {
+            DeleteDirectory(test.ArtifactDirectory);
+        }
+    }
+
     private static readonly MethodInfo s_dataDrivenTest = typeof(TestUITest).GetMethod(nameof(TestUITest.DataDrivenTest))!;
 
     private static void DeleteDirectory(string directory)
@@ -419,7 +641,7 @@ public class UITestTests
 
         public bool ShouldSaveArtifacts => ArtifactManager.ShouldSaveArtifacts();
 
-        public string ArtifactDirectory => ArtifactManager.TestDirectory;
+        public Func<TestCompletion, Task> Complete { get; init; }
 
         public Dictionary<string, string> FailureDetails { get; } = [];
 
@@ -436,6 +658,9 @@ public class UITestTests
         public string UnexpectedErrorReport { get; init; }
 
         public string UnexpectedErrorSummary { get; init; }
+
+        // Whether the checks report the unexpected errors as warnings rather than failures.
+        public bool ReportsWarnings { get; init; }
 
         public MethodInfo TestMethod { get; init; } = typeof(TestUITest).GetMethod(nameof(PartlyTestMethod), [])!;
 
@@ -492,12 +717,14 @@ public class UITestTests
 
         public void AddResultFile(string path) => ResultFiles.Add(path);
 
-        protected override void AddFailureDetails(IDictionary<string, string> details)
+        protected override Task OnTestCompletedAsync(TestCompletion completion)
         {
             foreach (var (name, value) in FailureDetails)
             {
-                details[name] = value;
+                completion.Details[name] = value;
             }
+
+            return Complete?.Invoke(completion) ?? Task.CompletedTask;
         }
 
         protected internal override async Task InitializeCoreAsync()
@@ -510,6 +737,8 @@ public class UITestTests
             }
         }
 
+        // Checks what the test did, as the base classes of a test suite do: what it finds fails a test that passed, and
+        // ends the failure message of a test that failed.
         protected internal override async Task CleanupCoreAsync()
         {
             CleanupCount++;
@@ -518,16 +747,18 @@ public class UITestTests
             {
                 throw new InvalidOperationException("Cleanup failed.");
             }
-        }
 
-        internal override async Task CollectUnexpectedErrorsAsync(List<UnexpectedErrorsReport> reports)
-        {
             if (UnexpectedErrorReport is not null)
             {
-                reports.Add(new(UnexpectedErrorReport, UnexpectedErrorSummary ?? UnexpectedErrorReport));
+                if (ReportsWarnings)
+                {
+                    ReportWarning(UnexpectedErrorReport, UnexpectedErrorSummary);
+                }
+                else
+                {
+                    ReportFailure(UnexpectedErrorReport, UnexpectedErrorSummary);
+                }
             }
-
-            await base.CollectUnexpectedErrorsAsync(reports);
         }
     }
 

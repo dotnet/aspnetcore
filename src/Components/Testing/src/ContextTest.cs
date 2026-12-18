@@ -29,12 +29,6 @@ public abstract class ContextTest : BrowserTest
     public IBrowserContext Context => _context ?? throw NotStarted(nameof(Context));
 
     /// <summary>
-    /// The console of <see cref="Context"/>. The test fails if it logs an error that the test doesn't expect (see
-    /// <see cref="AllowErrorsAttribute"/>).
-    /// </summary>
-    public BrowserConsole BrowserConsole => Context.GetBrowserConsole();
-
-    /// <summary>
     /// Override to customize the <see cref="BrowserNewContextOptions"/> used to create <see cref="Context"/>, and the
     /// other contexts that <see cref="ContextTest{TApp}.NewAppContextAsync(BrowserNewContextOptions?)"/> creates
     /// without options. The default sets <see cref="BrowserNewContextOptions.Locale"/> to <c>en-US</c>, so the
@@ -71,13 +65,6 @@ public abstract class ContextTest : BrowserTest
     /// <returns>The context options.</returns>
     public virtual BrowserNewContextOptions ContextOptions() => new() { Locale = "en-US" };
 
-    /// <summary>
-    /// Override to prepare each browser context that the class creates before any page loads, for example with
-    /// <see cref="BlazorStartExtensions.ConfigureBlazorStartAsync(IBrowserContext, BlazorStartOptions)"/>.
-    /// </summary>
-    /// <param name="context">The new browser context.</param>
-    protected virtual Task ConfigureContextAsync(IBrowserContext context) => Task.CompletedTask;
-
     /// <summary>Creates the per-test <see cref="Context"/>.</summary>
     protected internal override async Task InitializeCoreAsync()
     {
@@ -88,19 +75,17 @@ public abstract class ContextTest : BrowserTest
     // For the members that exist once the test has started, which a [TestInitialize] method of a base class can't use.
     private protected static InvalidOperationException NotStarted(string member)
         => new($"{member} is available once the test has started. A [TestInitialize] method of a base class runs before that: " +
-            "override ConfigureContextAsync to prepare each browser context, or override InitializeCoreAsync and call " +
+            "override OnContextCreatedAsync to prepare each browser context, or override InitializeCoreAsync and call " +
             "base.InitializeCoreAsync() first.");
 
     private protected virtual async Task<IBrowserContext> CreateContextAsync()
     {
-        var options = ResolveOptionsWithoutApp(GetType(), TestCase);
-        var context = await NewContextAsync(ContextOptions()).ConfigureAwait(false);
-        await PrepareContextAsync(context, options.BlazorStart).ConfigureAwait(false);
-        return context;
+        ResolveOptionsWithoutApp(GetType(), TestCase);
+        return await NewContextAsync(ContextOptions()).ConfigureAwait(false);
     }
 
-    // A test without an app can declare options for its browser contexts, but not for an app. The assembly's app options
-    // are for its tests with an app.
+    // A test without an app can declare options for its test suite, but not for an app. The assembly's app options are
+    // for its tests with an app.
     internal static TestOptions ResolveOptionsWithoutApp(Type testClass, UITestCase testCase)
     {
         var options = TestOptions.Resolve(testClass, testCase, withAssemblyAppOptions: false);
@@ -112,17 +97,6 @@ public abstract class ContextTest : BrowserTest
         }
 
         return options;
-    }
-
-    // Applies what the test declared for its browser contexts, then the class's own preparation.
-    private protected async Task PrepareContextAsync(IBrowserContext context, BlazorStartOptions blazorStart)
-    {
-        if (!blazorStart.IsEmpty)
-        {
-            await context.ConfigureBlazorStartAsync(blazorStart).ConfigureAwait(false);
-        }
-
-        await ConfigureContextAsync(context).ConfigureAwait(false);
     }
 }
 
@@ -151,13 +125,7 @@ public abstract class ContextTest<TApp> : ContextTest
     /// <summary>The test's app.</summary>
     public AppInstance App => _app ?? throw NotStarted(nameof(App));
 
-    /// <summary>
-    /// What <see cref="App"/> logged for the test's requests and circuits. The test fails if the app logs an error for
-    /// the test that the test doesn't expect (see <see cref="AllowErrorsAttribute"/>).
-    /// </summary>
-    public ServerLog ServerLog => GetServerLog(App);
-
-    /// <summary>The options that the test's app and browser contexts started with.</summary>
+    /// <summary>The options that the test declared (see <see cref="TestOptionAttribute"/>).</summary>
     public TestOptions Options => _options ?? throw NotStarted(nameof(Options));
 
     /// <summary>
@@ -214,18 +182,15 @@ public abstract class ContextTest<TApp> : ContextTest
     /// </summary>
     /// <param name="options">The context options, or <see langword="null"/> for <see cref="ContextTest.ContextOptions"/>.</param>
     /// <returns>The browser context.</returns>
-    protected async Task<IBrowserContext> NewAppContextAsync(BrowserNewContextOptions? options = null)
-    {
-        var context = await NewAppContextAsync(App, options ?? ContextOptions()).ConfigureAwait(false);
-        await PrepareContextAsync(context, Options.BlazorStart).ConfigureAwait(false);
-        return context;
-    }
+    protected Task<IBrowserContext> NewAppContextAsync(BrowserNewContextOptions? options = null)
+        => NewAppContextAsync(App, options ?? ContextOptions());
 
     private protected override async Task<IBrowserContext> CreateContextAsync()
     {
-        _options = TestOptions.Resolve(GetType(), TestCase);
-        await ConfigureAppAsync(_options).ConfigureAwait(false);
-        _app = await StartAppAsync(_options.App, TestCancellation).ConfigureAwait(false);
+        // The test's browser contexts can read the options, so they're resolved first.
+        var options = _options = TestOptions.Resolve(GetType(), TestCase);
+        await ConfigureAppAsync(options).ConfigureAwait(false);
+        _app = await StartAppAsync(options.App, TestCancellation).ConfigureAwait(false);
         return await NewAppContextAsync().ConfigureAwait(false);
     }
 }

@@ -39,15 +39,13 @@ public abstract class PageTest : ContextTest
 /// </remarks>
 /// <example>
 /// <code>
-/// public partial class CounterTests : PageTest&lt;App&gt;
+/// public partial class HomePageTests : PageTest&lt;App&gt;
 /// {
 ///     [TestMethod]
-///     public async Task Increments()
+///     public async Task ShowsTheGreeting()
 ///     {
-///         await Page.GotoAsync("/counter");
-///         await Page.WaitForBlazorReadyAsync();
-///         await Page.GetByRole(AriaRole.Button, new() { Name = "Click me" }).ClickAsync();
-///         await Expect(Page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Current count: 1");
+///         await Page.GotoAsync("/");
+///         await Expect(Page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToHaveTextAsync("Hello, world!");
 ///     }
 /// }
 /// </code>

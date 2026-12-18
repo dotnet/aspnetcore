@@ -27,21 +27,24 @@ internal interface ITestArtifactManager
     void AddArtifacts(IReadOnlyList<string> paths);
 }
 
-// The artifacts of a test that a test framework binding runs: kept when the test method or its cleanup failed, in a
-// directory of the test case (see GetTestDirectoryName) under the artifact root (see TestArtifactDirectory), and
-// attached to the test's result.
+// The artifacts of a test that a test framework binding runs: kept when the test method or its cleanup failed, or when
+// the checks after the test reported a warning (UITest.ReportWarning), in a directory of the test case (see
+// GetTestDirectoryName) under the artifact root (see TestArtifactDirectory), and attached to the test's result.
 internal sealed class TestArtifacts(UITest test) : ITestArtifactManager
 {
     private readonly object _lock = new();
     private readonly Dictionary<string, int> _directoryCounts = new(StringComparer.Ordinal);
     private readonly List<string> _artifacts = new();
+    private readonly Dictionary<string, string> _kinds = new(StringComparer.Ordinal);
     private string? _testDirectory;
 
     public string TestDirectory => _testDirectory ??= TestArtifactDirectory.GetPath(GetTestDirectoryName(
         test.GetType(), test.Binding.TestMethod, test.Binding.TestDisplayName, test.Binding.TestArguments, test.Binding.TestAttempt));
 
-    public bool ShouldSaveArtifacts()
-        => test.CleanupFailed || test.Binding.Outcome is not (TestOutcome.Passed or TestOutcome.Skipped);
+    public bool ShouldSaveArtifacts() => TestFailed || test.HasWarnings;
+
+    // Whether the test failed, in its method or in its cleanup.
+    public bool TestFailed => test.CleanupFailed || test.Binding.Outcome is not (TestOutcome.Passed or TestOutcome.Skipped);
 
     public string CreateArtifactDirectory(string name)
     {
@@ -68,12 +71,35 @@ internal sealed class TestArtifacts(UITest test) : ITestArtifactManager
         }
     }
 
+    // Adds a file of the test, with what it contains for the readers of failure.json, if the test says.
+    public void AddArtifact(string path, string? kind)
+    {
+        if (kind is not null)
+        {
+            lock (_lock)
+            {
+                _kinds[path] = kind;
+            }
+        }
+
+        AddArtifacts([path]);
+    }
+
     // The files that the test has kept so far.
     public IReadOnlyList<string> GetArtifacts()
     {
         lock (_lock)
         {
             return _artifacts.ToArray();
+        }
+    }
+
+    // The kinds that the test gave its files, by path.
+    public IReadOnlyDictionary<string, string> GetArtifactKinds()
+    {
+        lock (_lock)
+        {
+            return new Dictionary<string, string>(_kinds, StringComparer.Ordinal);
         }
     }
 

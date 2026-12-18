@@ -14,14 +14,12 @@ namespace TestApp.E2E.Tests.Tests;
 public partial class SlimBuilderTests : BrowserTest
 {
     [TestMethod]
-    public async Task StartsTheApp_AndRecordsItsServerLog()
+    public async Task StartsTheApp()
     {
         var app = await StartAppAsync<SlimBuilderTestApp.Program>();
         var page = await OpenPageAsync(app);
 
         await Expect(page.Locator("#greeting")).ToHaveTextAsync("Hello, app!");
-        var entry = await GetServerLog(app).WaitForEntryAsync("Greeting app.");
-        Assert.IsTrue(entry.IsFromTest);
     }
 
     [TestMethod]

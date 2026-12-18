@@ -25,7 +25,7 @@ internal static class PlaywrightExtensions
         var cookies = new List<Cookie>();
         if (testSession is not null)
         {
-            cookies.Add(new() { Name = ServerLogRecorder.SessionCookie, Value = testSession, Url = "http://localhost", HttpOnly = true });
+            cookies.Add(new() { Name = TestSessionContext.SessionCookie, Value = testSession, Url = "http://localhost", HttpOnly = true });
         }
 
         if (app is not null)

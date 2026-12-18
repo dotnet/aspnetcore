@@ -24,7 +24,7 @@ public sealed class ScenarioEnvironmentAttribute(string environmentName) : TestO
         options.App.EnvironmentName = environmentName;
         if (TestRoot.Configuration.HostingModel is HostingModel.StandaloneWebAssembly)
         {
-            options.BlazorStart.Values["environment"] = JsonValue.Create(environmentName);
+            options.SetBlazorStartOption("environment", JsonValue.Create(environmentName));
         }
     }
 }

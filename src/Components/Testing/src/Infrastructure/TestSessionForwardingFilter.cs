@@ -56,9 +56,9 @@ internal sealed class TestSessionForwardingHandler : DelegatingHandler
     {
         if (session is not null &&
             request.RequestUri is { IsAbsoluteUri: true, IsLoopback: true } &&
-            !request.Headers.Contains(ServerLogRecorder.SessionHeader))
+            !request.Headers.Contains(TestSessionContext.SessionHeader))
         {
-            request.Headers.Add(ServerLogRecorder.SessionHeader, session);
+            request.Headers.Add(TestSessionContext.SessionHeader, session);
         }
     }
 }

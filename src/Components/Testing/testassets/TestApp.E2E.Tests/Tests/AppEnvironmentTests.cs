@@ -14,7 +14,7 @@ public partial class AppEnvironmentTests : PageTest<App>
     [TestMethod]
     public async Task App_RunsInTheEnvironmentThatTheClassDeclares()
     {
-        await Page.GotoAndWaitForBlazorReadyAsync("/static-info");
+        await Page.GotoAsync("/static-info");
 
         await Expect(Page.GetByText("Environment: Testing")).ToBeVisibleAsync();
     }
@@ -23,7 +23,7 @@ public partial class AppEnvironmentTests : PageTest<App>
     [AppEnvironment("Staging")]
     public async Task MethodEnvironment_OverridesTheClasses()
     {
-        await Page.GotoAndWaitForBlazorReadyAsync("/static-info");
+        await Page.GotoAsync("/static-info");
 
         await Expect(Page.GetByText("Environment: Staging")).ToBeVisibleAsync();
     }

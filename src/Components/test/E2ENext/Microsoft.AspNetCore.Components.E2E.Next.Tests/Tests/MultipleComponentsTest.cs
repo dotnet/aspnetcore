@@ -16,7 +16,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 [StartBlazorManually]
-public partial class MultipleComponentsTest : PageTest<BlazorE2E.ClassicHost.Program>
+public partial class MultipleComponentsTest : BlazorPageTest<BlazorE2E.ClassicHost.Program>
 {
     // Whether each root component that the page has a marker for is prerendered, in the order of the page: two in the
     // layout, nine in the page (the component that renders statically has no marker), and two in the layout again.

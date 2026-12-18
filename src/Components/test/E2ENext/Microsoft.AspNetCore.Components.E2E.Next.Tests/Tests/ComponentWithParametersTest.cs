@@ -11,7 +11,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 // helper. The test chooses its own render mode, so it runs once.
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
-public partial class ComponentWithParametersTest : PageTest<BlazorE2E.ClassicHost.Program>
+public partial class ComponentWithParametersTest : BlazorPageTest<BlazorE2E.ClassicHost.Program>
 {
     [TestMethod]
     public async Task PassingParametersToComponentsFromThePageWorks()

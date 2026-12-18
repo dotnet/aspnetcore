@@ -16,7 +16,8 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// <remarks>
 /// <para>
 /// One <see cref="IBrowser"/> is created per test assembly (lazily, on first use) and
-/// shared across every test. Browser type and launch options are configured using
+/// shared across every test. If it disconnects, for example because its process crashed, the next test launches a new
+/// one. Browser type and launch options are configured using
 /// Playwright's environment variables and runsettings support: for example,
 /// <c>BROWSER=firefox</c> chooses the browser, and <c>HEADED=1</c> shows its window.
 /// <c>PLAYWRIGHT_SLOWMO</c> sets the delay before each browser operation in milliseconds, for example
@@ -37,14 +38,11 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// </remarks>
 public abstract class BrowserTest : PlaywrightTest
 {
-    internal const string ConsoleFileName = "console.txt";
-
     private const string SlowMoVariable = "PLAYWRIGHT_SLOWMO";
 
     private static BrowserState? s_browserState;
     private static readonly SemaphoreSlim s_browserInitLock = new(1, 1);
 
-    private readonly List<BrowserConsole> _consoles = new();
     private readonly List<ContextArtifacts> _contextArtifacts = new();
 
     /// <summary>The shared <see cref="IBrowser"/>, which is initialized before each test.</summary>
@@ -56,11 +54,12 @@ public abstract class BrowserTest : PlaywrightTest
     /// <summary>Gets the configured browser type shared by all tests in the test assembly.</summary>
     public string BrowserName { get; private set; } = null!;
 
-    // Returns the shared IBrowser, creating it on first call. Initialization is serialized.
+    // Returns the shared IBrowser, creating it on first call, or again when it has disconnected. Initialization is
+    // serialized.
     internal async Task<IBrowser> EnsureBrowserAsync()
     {
         var state = s_browserState;
-        if (state is not null)
+        if (state is { Browser.IsConnected: true })
         {
             BrowserName = state.BrowserName;
             return state.Browser;
@@ -72,8 +71,17 @@ public abstract class BrowserTest : PlaywrightTest
         try
         {
             state = s_browserState;
-            if (state is null)
+            if (state is not { Browser.IsConnected: true })
             {
+                if (state is not null)
+                {
+                    // The browser's process exited, for example because it crashed. The tests that used it fail, but the
+                    // next ones get a new browser instead of failing too.
+                    var message = $"The shared browser ({state.BrowserName}) has disconnected, so the test launched a new one.";
+                    AddTimelineEvent("test", message);
+                    await Output.WriteLineAsync(message).ConfigureAwait(false);
+                }
+
                 PlaywrightSettingsProvider.LoadViaEnvIfNeeded();
                 var browserName = PlaywrightSettingsProvider.BrowserName;
                 var launchOptions = new BrowserTypeLaunchOptions(PlaywrightSettingsProvider.LaunchOptions);
@@ -99,8 +107,8 @@ public abstract class BrowserTest : PlaywrightTest
     }
 
     /// <summary>
-    /// Creates a new <see cref="IBrowserContext"/> on the shared browser. The test traces it, records its console, and
-    /// closes it when the test ends.
+    /// Creates a new <see cref="IBrowserContext"/> on the shared browser. The test traces it, prepares it with
+    /// <see cref="OnContextCreatedAsync(IBrowserContext)"/>, and closes it when the test ends.
     /// </summary>
     /// <param name="options">The context options, or <see langword="null"/> for the defaults.</param>
     /// <returns>The browser context.</returns>
@@ -113,8 +121,8 @@ public abstract class BrowserTest : PlaywrightTest
     /// <summary>
     /// Creates a new <see cref="IBrowserContext"/> whose requests reach <paramref name="app"/>, with the app's URL as
     /// <see cref="BrowserNewContextOptions.BaseURL"/> unless <paramref name="options"/> sets one, so the test navigates
-    /// with relative URLs. Like <see cref="NewContextAsync"/>, the test traces it, records its console, and closes it
-    /// when the test ends.
+    /// with relative URLs. Like <see cref="NewContextAsync"/>, the test traces it, prepares it, and closes it when the
+    /// test ends.
     /// </summary>
     /// <param name="app">An app that the test started.</param>
     /// <param name="options">The context options, or <see langword="null"/> for the defaults.</param>
@@ -141,11 +149,29 @@ public abstract class BrowserTest : PlaywrightTest
             "test",
             $"Created browser {contextName}{(options.BaseURL is { } baseUrl ? $" for {baseUrl}" : string.Empty)}.",
             tracedContext.Tracing.StartedAfter);
+        lock (_contextArtifacts)
+        {
+            _contextArtifacts.Add(new(directory, tracedContext.Tracing));
+        }
+
         await tracedContext.Context.AddTestCookiesAsync(app, TestSessionId).ConfigureAwait(false);
-        RecordBrowserConsole(tracedContext, directory);
-        await BlazorReadinessExtensions.InstallAsync(tracedContext.Context).ConfigureAwait(false);
+        await OnContextCreatedAsync(tracedContext.Context).ConfigureAwait(false);
         return tracedContext.Context;
     }
+
+    /// <summary>
+    /// Called when the test has created a browser context, before any page loads. Override to prepare the context, for
+    /// example with scripts that its pages run (<see cref="IBrowserContext.AddInitScriptAsync(string?, string?)"/>), or to
+    /// record what its pages do.
+    /// </summary>
+    /// <remarks>
+    /// The test calls it for every context that it creates with <see cref="NewContextAsync"/> or
+    /// <see cref="NewAppContextAsync(AppInstance, BrowserNewContextOptions?)"/>, including the contexts of
+    /// <see cref="ContextTest"/> and <see cref="PageTest"/>. Call the base implementation first.
+    /// </remarks>
+    /// <param name="context">The new browser context.</param>
+    /// <returns>A task that completes when the context is ready.</returns>
+    protected virtual Task OnContextCreatedAsync(IBrowserContext context) => Task.CompletedTask;
 
     /// <summary>Ensures the shared browser is initialized before the test runs.</summary>
     protected internal override async Task InitializeCoreAsync()
@@ -154,40 +180,12 @@ public abstract class BrowserTest : PlaywrightTest
         await EnsureBrowserAsync().ConfigureAwait(false);
     }
 
-    // Adds the errors that the consoles of the test's browser contexts logged and the test doesn't expect.
-    internal override async Task CollectUnexpectedErrorsAsync(List<UnexpectedErrorsReport> reports)
-    {
-        BrowserConsole[] consoles;
-        lock (_consoles)
-        {
-            consoles = _consoles.ToArray();
-        }
-
-        var errors = new List<BrowserConsoleMessage>();
-        foreach (var console in consoles)
-        {
-            // When the test method has failed, a page might not respond anymore, so only report what has arrived.
-            errors.AddRange(TestMethodPassed
-                ? await console.GetUnexpectedErrorsAsync().ConfigureAwait(false)
-                : console.GetReceivedUnexpectedErrors());
-        }
-
-        errors.RemoveAll(IsReportedByTheFailure);
-        if (errors.Count > 0)
-        {
-            reports.Add(BrowserConsole.CreateUnexpectedErrorsReport(errors));
-        }
-
-        await base.CollectUnexpectedErrorsAsync(reports).ConfigureAwait(false);
-    }
-
-    // Adds the browser, and the Playwright calls and the console messages of the test's browser contexts, to the report
-    // of a failed test.
+    // Adds the browser, and the Playwright calls of the test's browser contexts, to the report of a failed test.
     internal override void AddToFailureReport(FailureReport report)
     {
         report.Environment["browser"] = s_browserState is { } state ? $"{state.BrowserName} {state.Browser.Version}" : BrowserName;
         ContextArtifacts[] contexts;
-        lock (_consoles)
+        lock (_contextArtifacts)
         {
             contexts = _contextArtifacts.ToArray();
         }
@@ -195,12 +193,6 @@ public abstract class BrowserTest : PlaywrightTest
         foreach (var context in contexts)
         {
             var name = Path.GetFileName(context.Directory);
-            var consoleSource = "console" + name["context".Length..];
-            foreach (var message in context.Console.GetAllMessages())
-            {
-                report.Timeline.Add(new(message.ReceivedAt, consoleSource, message.ToString()));
-            }
-
             var trace = Path.Combine(context.Directory, TracingSession.TraceFileName);
             if (File.Exists(trace))
             {
@@ -216,32 +208,6 @@ public abstract class BrowserTest : PlaywrightTest
         }
 
         base.AddToFailureReport(report);
-    }
-
-    // Records the console of a context that the test created, with the errors that the test's attributes expect, so
-    // that the test can't miss an error and the console is saved in the context's artifact directory when the test fails.
-    private void RecordBrowserConsole(TracedContext tracedContext, string directory)
-    {
-        var console = tracedContext.Context.GetBrowserConsole();
-        foreach (var attribute in GetAllowErrorsAttributes())
-        {
-            if (attribute.Text is { } text)
-            {
-                console.AllowErrors(text);
-            }
-            else
-            {
-                console.AllowAllErrors();
-            }
-        }
-
-        lock (_consoles)
-        {
-            _consoles.Add(console);
-            _contextArtifacts.Add(new(directory, console, tracedContext.Tracing));
-        }
-
-        RegisterForDisposal(new BrowserConsoleArtifact(console, ArtifactManager, directory));
     }
 
     private static float? GetSlowMo()
@@ -260,24 +226,6 @@ public abstract class BrowserTest : PlaywrightTest
 
     private sealed record BrowserState(IBrowser Browser, string BrowserName);
 
-    // A browser context that the test created: its artifact directory, its console, and its trace.
-    private sealed record ContextArtifacts(string Directory, BrowserConsole Console, TracingSession Tracing);
-
-    // Saves everything that a context's console logged next to the context's trace when the test fails. It runs at
-    // disposal, once the test's outcome is final, like the trace.
-    private sealed class BrowserConsoleArtifact(BrowserConsole console, ITestArtifactManager artifactManager, string directory) : IAsyncDisposable
-    {
-        public async ValueTask DisposeAsync()
-        {
-            if (!artifactManager.ShouldSaveArtifacts())
-            {
-                return;
-            }
-
-            Directory.CreateDirectory(directory);
-            var path = Path.Combine(directory, ConsoleFileName);
-            await File.WriteAllTextAsync(path, console.FormatAll()).ConfigureAwait(false);
-            artifactManager.AddArtifacts([path]);
-        }
-    }
+    // A browser context that the test created: its artifact directory and its trace.
+    private sealed record ContextArtifacts(string Directory, TracingSession Tracing);
 }

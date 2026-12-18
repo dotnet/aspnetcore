@@ -20,20 +20,38 @@ public sealed class TestOptions
     /// <summary>What the test needs from the app process.</summary>
     public AppStartOptions App { get; } = new();
 
-    /// <summary>How the test's pages start Blazor.</summary>
-    public BlazorStartOptions BlazorStart { get; } = new();
+    /// <summary>
+    /// Options for the test's own infrastructure, such as its base classes, by key.
+    /// </summary>
+    /// <remarks>
+    /// Attributes that derive from <see cref="TestOptionAttribute"/> can set them, like the app options: a method's
+    /// attribute replaces the value of a class's attribute with the same key, which replaces an assembly's. The test
+    /// infrastructure doesn't read them; the test's base classes do, for example to configure each browser context in
+    /// <see cref="BrowserTest.OnContextCreatedAsync(Microsoft.Playwright.IBrowserContext)"/>.
+    /// </remarks>
+    public IDictionary<string, object?> Properties { get; } = new SortedDictionary<string, object?>(StringComparer.Ordinal);
 
     /// <inheritdoc/>
     public override string ToString()
-        => string.Join(", ", new[] { App.ToString(), BlazorStart.ToString() }.Where(text => text.Length > 0));
+        => string.Join(", ", new[] { App.ToString() }
+            .Concat(Properties.Select(entry => $"{entry.Key}={entry.Value}"))
+            .Where(text => text.Length > 0));
 
     internal void Override(TestOptions other)
     {
         App.Override(other.App);
-        BlazorStart.Override(other.BlazorStart);
+        OverrideProperties(other);
     }
 
-    internal IEnumerable<string> GetKeys() => App.GetKeys().Concat(BlazorStart.GetKeys());
+    private void OverrideProperties(TestOptions other)
+    {
+        foreach (var (key, value) in other.Properties)
+        {
+            Properties[key] = value;
+        }
+    }
+
+    internal IEnumerable<string> GetKeys() => App.GetKeys().Concat(Properties.Keys.Select(key => $"option '{key}'"));
 
     // The options that the attributes of the test's assembly, class and method declare. The class's options override the
     // assembly's, and the method's override the class's. One of them can't set the same option twice. A test without an
@@ -51,7 +69,7 @@ public sealed class TestOptions
         }
         else
         {
-            options.BlazorStart.Override(assemblyOptions.BlazorStart);
+            options.OverrideProperties(assemblyOptions);
         }
 
         options.Override(Collect(testClass.GetCustomAttributes<TestOptionAttribute>(inherit: true), testCase, testClass.Name));

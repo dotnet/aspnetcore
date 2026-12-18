@@ -12,7 +12,7 @@ namespace Microsoft.AspNetCore.Components.E2E.Next.Tests;
 [RequiresMixedRenderModes]
 [DependsOnConfiguration(ConfigurationDimensions.AutoRenderMode)]
 [StartBlazorManually]
-public partial class WebAssemblyPrerenderedTest : PageTest<BlazorE2E.ClassicHost.Program>
+public partial class WebAssemblyPrerenderedTest : BlazorPageTest<BlazorE2E.ClassicHost.Program>
 {
     [TestMethod]
     public async Task CanPrerenderAndAddHeadOutletRootComponent()

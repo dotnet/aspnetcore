@@ -19,7 +19,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// <para>
 /// The app's calls through <c>IHttpClientFactory</c> clients to other apps on this machine, such as a backend API that
 /// the test also started, carry the test too. So the test can hold the backend's code with
-/// <see cref="UITest.GetServerLock(AppInstance, string)"/>, and fails if the backend logs an error for it.
+/// <see cref="UITest.GetServerLock(AppInstance, string)"/>.
 /// </para>
 /// </remarks>
 /// <example>
@@ -36,6 +36,11 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// </example>
 public sealed class TestSessionContext
 {
+    // The cookie by which browser contexts identify their test, and the header by which an app's requests to other apps
+    // identify it (see TestSessionForwardingFilter).
+    internal const string SessionCookie = "e2e-test-session";
+    internal const string SessionHeader = "X-Test-Session";
+
     // The test of the request that the middleware handles, which flows to the circuits that the request carries.
     private static readonly AsyncLocal<string?> s_currentSession = new();
 

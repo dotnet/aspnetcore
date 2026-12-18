@@ -3,7 +3,6 @@
 
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 [assembly: AppConfiguration(Microsoft.AspNetCore.Components.Testing.Tests.TestOptionsTests.AssemblyKey, "assembly")]
 
@@ -21,7 +20,6 @@ public class TestOptionsTests
         Assert.Equal("method", options.App.Configuration[AssemblyKey]);
         Assert.Equal("class", options.App.Configuration["Class"]);
         Assert.True(options.App.AppContextSwitches["Switch"]);
-        Assert.Equal(LogLevel.Debug, options.App.ServerLogLevels["Category"]);
         Assert.True(options.App.Dedicated);
     }
 
@@ -63,12 +61,21 @@ public class TestOptionsTests
     }
 
     [Fact]
-    public void Resolve_BuildsNestedBlazorStartOptions()
+    public void Resolve_MethodPropertiesOverrideClassPropertiesWithTheSameKey()
     {
-        var options = Resolve<OptionsTests>(nameof(OptionsTests.StartsBlazor));
+        var options = Resolve<OptionsTests>(nameof(OptionsTests.SetsProperties));
 
-        Assert.Equal("""{"circuit":{"reconnectionOptions":{"maxRetries":3}},"ssr":{"disableDomPreservation":true}}""",
-            options.BlazorStart.ToJsonObject().ToJsonString());
+        Assert.Equal("method", options.Properties["Shared"]);
+        Assert.Equal("class", options.Properties["Class"]);
+        Assert.Contains("Shared=method", options.ToString());
+    }
+
+    [Fact]
+    public void Resolve_PropertySetTwiceOnTheSameMember_FailsClearly()
+    {
+        var exception = Assert.Throws<InvalidOperationException>(() => Resolve<OptionsTests>(nameof(OptionsTests.SetsAPropertyTwice)));
+
+        Assert.Equal("OptionsTests.SetsAPropertyTwice sets the option 'Twice' more than once.", exception.Message);
     }
 
     [Fact]
@@ -89,7 +96,7 @@ public class TestOptionsTests
             new UITestCase(typeof(OptionsWithoutAppTests).GetMethod(nameof(OptionsWithoutAppTests.StartsBlazor))!, []));
 
         Assert.True(options.App.IsEmpty);
-        Assert.False(options.BlazorStart.IsEmpty);
+        Assert.Equal("value", options.Properties["Browser"]);
     }
 
     private static TestOptions Resolve<TTest>(string methodName, params object[] arguments)
@@ -98,6 +105,8 @@ public class TestOptionsTests
     [AppConfiguration(AssemblyKey, "class")]
     [AppConfiguration("Class", "class")]
     [AppContextSwitch("Switch", false)]
+    [TestProperty("Shared", "class")]
+    [TestProperty("Class", "class")]
     [TestServices(nameof(UseClassServices))]
     [TestServices(nameof(UseSharedServices))]
     private sealed class OptionsTests
@@ -122,7 +131,6 @@ public class TestOptionsTests
 
         [AppConfiguration(AssemblyKey, "method")]
         [AppContextSwitch("Switch", true)]
-        [ServerLogLevel("Category", LogLevel.Debug)]
         [DedicatedApp]
         public void OverridesTheClass()
         {
@@ -144,9 +152,14 @@ public class TestOptionsTests
         {
         }
 
-        [BlazorStartOption("ssr.disableDomPreservation", true)]
-        [BlazorStartOption("circuit.reconnectionOptions.maxRetries", 3)]
-        public void StartsBlazor()
+        [TestProperty("Shared", "method")]
+        public void SetsProperties()
+        {
+        }
+
+        [TestProperty("Twice", "1")]
+        [TestProperty("Twice", "2")]
+        public void SetsAPropertyTwice()
         {
         }
     }
@@ -166,27 +179,19 @@ public class TestOptionsTests
         Assert.Equal("EnvironmentTests.SetsTheEnvironmentTwice sets the app environment more than once.", exception.Message);
     }
 
-    [Fact]
-    public void BlazorStart_StartManuallyIsKeptUntilALaterLevelSetsIt()
-    {
-        var options = new BlazorStartOptions();
-
-        options.Override(new() { StartManually = true });
-        options.Override(new());
-        Assert.True(options.StartManually);
-
-        options.Override(new() { StartManually = false });
-        Assert.False(options.StartManually);
-        Assert.Contains("manual Blazor start", options.GetKeys());
-        Assert.False(options.IsEmpty);
-    }
-
     // The recipe for options that are code: a custom attribute, here one that adds a static method of OptionsTests as
     // test services.
     private sealed class TestServicesAttribute(string methodName) : TestOptionAttribute
     {
         public override void Apply(TestOptions options, UITestCase testCase)
             => options.App.ConfigureTestServices(typeof(OptionsTests), methodName);
+    }
+
+    // An option for the test's own infrastructure, such as its base classes.
+    private sealed class TestPropertyAttribute(string key, string value) : TestOptionAttribute
+    {
+        public override void Apply(TestOptions options, UITestCase testCase)
+            => options.Properties[key] = value;
     }
 
     [AppEnvironment("Testing")]
@@ -210,7 +215,7 @@ public class TestOptionsTests
 
     private sealed class OptionsWithoutAppTests
     {
-        [BlazorStartOption("ssr.disableDomPreservation", true)]
+        [TestProperty("Browser", "value")]
         public void StartsBlazor()
         {
         }

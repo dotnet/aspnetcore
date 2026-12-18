@@ -9,9 +9,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.StaticWebAssets;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
@@ -31,15 +29,18 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 ///   <item>Readiness notification service that POSTs to the test harness when the app starts</item>
 ///   <item>Parent PID watcher for auto-termination on test crash</item>
 ///   <item><see cref="TestSessionContext"/>, the locks that tests hold on the app's code (see <see cref="ServerLock"/>), and the middleware that identifies the test of each request, before the middleware of the app's other startup filters</item>
-///   <item>The server log that tests read with <see cref="ServerLog"/>, which includes unobserved task exceptions</item>
 ///   <item>The static web assets of the app's build output in every environment, not only in Development</item>
 /// </list>
 /// <para>In every host, it applies:</para>
 /// <list type="bullet">
 ///   <item>Static method service overrides, in order (when <c>E2E_TEST_SERVICES_0_TYPE</c> + <c>E2E_TEST_SERVICES_0_METHOD</c>, and so on, are set)</item>
 ///   <item>The test's session on the app's <c>IHttpClientFactory</c> calls to other apps on this machine</item>
-///   <item>In apps that use authentication, the users that tests sign browser contexts in as (see <see cref="TestSignInExtensions"/>)</item>
 /// </list>
+/// <para>
+/// A test suite adds its own infrastructure to the apps with service overrides, for example in
+/// <see cref="UITest.OnAppStarting(AppStartOptions)"/>. They run after the infrastructure's, so their startup filters
+/// add middleware after the middleware that identifies the test, and can read it from <see cref="TestSessionContext"/>.
+/// </para>
 /// </remarks>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class TestHarness
@@ -77,12 +78,6 @@ public static class TestHarness
         {
             TestSessionForwarding.AddTo(services);
         }
-
-        // Tests can sign browser contexts in as users of apps that use authentication (see TestSignInExtensions).
-        if (TestSignIn.IsUsedBy(services))
-        {
-            TestSignIn.AddTo(services);
-        }
     }
 
     static void AddWebHostInfrastructure(IServiceCollection services, IWebHostEnvironment environment, IConfiguration configuration)
@@ -108,13 +103,6 @@ public static class TestHarness
         // The first startup filter adds the first middleware, so the middleware identifies the test of each request
         // before the middleware of the app's startup filters runs.
         services.Insert(0, ServiceDescriptor.Transient<IStartupFilter, TestInfrastructureStartupFilter>());
-
-        // The server log that tests read (see ServerLog). An app instance that is dedicated to a test attributes
-        // everything it logs to that test.
-        services.AddSingleton(_ => new ServerLogRecorder(
-            Environment.GetEnvironmentVariable(ServerLogRecorder.DedicatedTestSessionVariable)));
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<ILoggerProvider, ServerLogProvider>());
-        services.AddHostedService<UnobservedTaskExceptionLogger>();
     }
 
     // The service overrides that the env vars name, in order.

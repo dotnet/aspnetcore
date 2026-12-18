@@ -8,8 +8,7 @@ using TestApp.Components;
 
 namespace TestApp.E2E.Tests.Tests;
 
-// What the app logs outside of requests, such as the unobserved task exceptions that the runtime reports when it finalizes
-// faulted tasks, belongs to a test only if the app is dedicated to it.
+// Apps that only one test uses, so what the app does outside of requests belongs to that test.
 public partial class DedicatedAppTests : BrowserTest
 {
     [TestMethod]
@@ -20,41 +19,5 @@ public partial class DedicatedAppTests : BrowserTest
 
         Assert.AreNotSame(shared, dedicated);
         Assert.AreSame(dedicated, await StartAppAsync<App>(options => options.Dedicated = true));
-    }
-
-    [TestMethod]
-    public async Task DedicatedApp_UnobservedTaskExceptionsAreTheTests()
-    {
-        var server = await StartAppAsync<App>(options => options.Dedicated = true);
-        await LeakFaultedTaskAsync(server, "Leaked in a dedicated app");
-
-        await server.CollectGarbageAsync();
-
-        var error = await GetServerLog(server).WaitForErrorAsync("Leaked in a dedicated app");
-        Assert.AreEqual("UnobservedTaskException", error.EventId.Name);
-        Assert.IsTrue(error.IsFromTest);
-    }
-
-    [TestMethod]
-    public async Task SharedApp_UnobservedTaskExceptionsAreOnlyInTheAppScope()
-    {
-        var server = await StartAppAsync<App>();
-        await LeakFaultedTaskAsync(server, "Leaked in a shared app");
-
-        await server.CollectGarbageAsync();
-
-        var error = (await GetServerLog(server, ServerLogScope.App).GetEntriesAsync())
-            .Single(entry => entry.Exception?.Contains("Leaked in a shared app", StringComparison.Ordinal) == true);
-        Assert.AreEqual("UnobservedTaskException", error.EventId.Name);
-        Assert.IsFalse(error.IsFromTest);
-        await GetServerLog(server).AssertNoUnexpectedErrorsAsync();
-    }
-
-    private async Task LeakFaultedTaskAsync(AppInstance server, string message)
-    {
-        var context = await NewAppContextAsync(server);
-        var page = await context.NewPageAsync();
-        var response = await page.GotoAsync($"{server.Url}/leak-faulted-task?message={Uri.EscapeDataString(message)}");
-        Assert.IsTrue(response!.Ok);
     }
 }

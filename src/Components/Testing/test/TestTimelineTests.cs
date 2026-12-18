@@ -3,7 +3,6 @@
 
 using System.IO.Compression;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
-using Microsoft.Extensions.Logging;
 
 namespace Microsoft.AspNetCore.Components.Testing.Tests;
 
@@ -105,19 +104,6 @@ public class TestTimelineTests : IDisposable
                 "   +2.250  console-1   [error] Boom",
             ],
             lines.SkipWhile(line => line.Length > 0).Skip(1).Where(line => line.Length > 0));
-    }
-
-    [Theory]
-    [InlineData("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Information, true)]
-    [InlineData("Microsoft.AspNetCore.Routing.EndpointMiddleware", LogLevel.Information, false)]
-    [InlineData("Microsoft.AspNetCore.StaticAssets.StaticAssetsInvoker", LogLevel.Debug, false)]
-    [InlineData("Microsoft.AspNetCore.StaticAssets.StaticAssetsInvoker", LogLevel.Warning, true)]
-    [InlineData("Microsoft.AspNetCore.Routing.EndpointMiddlewareExtensions", LogLevel.Information, true)]
-    public void Lists_LeavesOutTheDetailsOfRequestsBelowWarnings(string category, LogLevel level, bool expected)
-    {
-        var entry = new ServerLogEntry(1, DateTimeOffset.UtcNow, level, category, default, "Message", exception: null, isFromTest: true, new Dictionary<string, string>());
-
-        Assert.Equal(expected, TestTimeline.Lists(entry));
     }
 
     public void Dispose()
