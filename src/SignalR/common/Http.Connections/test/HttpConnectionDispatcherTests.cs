@@ -3691,6 +3691,69 @@ public partial class HttpConnectionDispatcherTests : VerifiableLoggedTest
     }
 
     [Fact]
+    public async Task StatefulReconnectCompletesBackpressuredWriteToPreviousWebSocket()
+    {
+        using (StartVerifiableLog())
+        {
+            var manager = CreateConnectionManager(LoggerFactory);
+            var options = new HttpConnectionDispatcherOptions
+            {
+                AllowStatefulReconnects = true,
+                TransportMaxBufferSize = 4,
+            };
+            options.WebSockets.CloseTimeout = TimeSpan.FromMilliseconds(1);
+
+            var connection = manager.CreateConnection(options, negotiateVersion: 1, useStatefulReconnect: true);
+            connection.TransportType = HttpTransportType.WebSockets;
+
+            var dispatcher = CreateDispatcher(manager, LoggerFactory);
+            var services = new ServiceCollection();
+
+            var context = MakeRequest("/foo", connection, services);
+            SetTransport(context, HttpTransportType.WebSockets);
+
+            var builder = new ConnectionBuilder(services.BuildServiceProvider());
+            builder.UseConnectionHandler<ReconnectConnectionHandler>();
+            var app = builder.Build();
+
+            var initialWebSocketTask = dispatcher.ExecuteAsync(context, options, app);
+            var previousWriter = connection.Transport.Output;
+
+            var websocketFeature = (TestWebSocketConnectionFeature)context.Features.Get<IHttpWebSocketFeature>();
+            await websocketFeature.Accepted.DefaultTimeout();
+
+            websocketFeature.Client.SendAbort();
+            await initialWebSocketTask.DefaultTimeout();
+
+            var blockedWrite = previousWriter.WriteAsync(new byte[] { 1, 2, 3, 4, 5 }).AsTask();
+
+            context = MakeRequest("/foo", connection, services);
+            SetTransport(context, HttpTransportType.WebSockets);
+
+            var newWebSocketTask = dispatcher.ExecuteAsync(context, options, app);
+
+            try
+            {
+                var flushResult = await blockedWrite.DefaultTimeout();
+                Assert.True(flushResult.IsCompleted);
+
+                var message = new byte[] { 6, 7, 8 };
+                await connection.Application.Output.WriteAsync(message).DefaultTimeout();
+
+                websocketFeature = (TestWebSocketConnectionFeature)context.Features.Get<IHttpWebSocketFeature>();
+                await websocketFeature.Accepted.DefaultTimeout();
+                var webSocketMessage = await websocketFeature.Client.GetNextMessageAsync().DefaultTimeout();
+                Assert.Equal(message, webSocketMessage.Buffer);
+            }
+            finally
+            {
+                connection.Abort();
+                await newWebSocketTask.DefaultTimeout();
+            }
+        }
+    }
+
+    [Fact]
     public async Task DisableReconnectDisallowsReplacementConnection()
     {
         using (StartVerifiableLog())

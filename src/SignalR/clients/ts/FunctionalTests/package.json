@@ -6,7 +6,8 @@
   "main": "index.js",
   "dependencies": {
     "@microsoft/signalr": "*",
-    "@microsoft/signalr-protocol-msgpack": "*"
+    "@microsoft/signalr-protocol-msgpack": "*",
+    "terser": "^5.51.4"
   },
   "devDependencies": {
     "@babel/core": "^7.23.3",
@@ -24,9 +25,7 @@
     "jasmine-core": "^3.2.1",
     "karma": "^6.3.16",
     "karma-chrome-launcher": "^3.1.0",
-    "karma-edge-launcher": "^0.4.2",
     "karma-firefox-launcher": "^2.1.1",
-    "karma-ie-launcher": "^1.0.0",
     "karma-jasmine": "^4.0.1",
     "karma-junit-reporter": "^2.0.1",
     "karma-mocha-reporter": "^2.2.5",
@@ -52,9 +51,7 @@
     "integration-test": "tsc --noEmit && npm run integration-test:local",
     "integration-test:inner": "npm run build:inner && ts-node --project ./scripts/tsconfig.json ./scripts/run-tests.ts",
     "integration-test:local": "ts-node --project ./scripts/tsconfig.json ./scripts/run-tests.ts",
-    "integration-test:all": "ts-node --project ./scripts/tsconfig.json ./scripts/run-tests.ts --all-browsers",
-    "integration-test:sauce": "ts-node --project ./scripts/tsconfig.json ./scripts/run-tests.ts --sauce",
-    "sauce": "npm run integration-test:sauce"
+    "integration-test:all": "ts-node --project ./scripts/tsconfig.json ./scripts/run-tests.ts --all-browsers"
   },
   "overrides": {
     "lodash": ">=4.17.21",
