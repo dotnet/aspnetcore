@@ -263,11 +263,13 @@ function attachInteropInvoker(): void {
         assemblyNameOrDotNetObjectId,
         methodIdentifier,
         argsJson,
-        byteArrays,
+        byteArrays.data,
+        byteArrays.lengths,
       );
     },
     endInvokeJSFromDotNet: (asyncHandle, succeeded, serializedArgs): void => {
-      Blazor._internal.dotNetExports!.EndInvokeJS(serializedArgs, takeByteArraysToDotNet());
+      const byteArrays = takeByteArraysToDotNet();
+      Blazor._internal.dotNetExports!.EndInvokeJS(serializedArgs, byteArrays.data, byteArrays.lengths);
     },
     sendByteArray: (id: number, data: Uint8Array): void => {
       // Each serialization of a call's JSON numbers its byte arrays from 0.
@@ -277,13 +279,15 @@ function attachInteropInvoker(): void {
       byteArraysToDotNet!.push(data);
     },
     invokeDotNetFromJS: (assemblyName, methodIdentifier, dotNetObjectId, argsJson) => {
+      const byteArrays = takeByteArraysToDotNet();
       assertNotRenderingSharedMemoryBatch();
       return Blazor._internal.dotNetExports!.InvokeDotNet(
         assemblyName ? assemblyName : null,
         methodIdentifier,
         dotNetObjectId ?? 0,
         argsJson,
-        takeByteArraysToDotNet(),
+        byteArrays.data,
+        byteArrays.lengths,
       ) as string;
     },
   });
@@ -293,10 +297,33 @@ function attachInteropInvoker(): void {
 // of their ids. They are passed to .NET together with that call or result.
 let byteArraysToDotNet: Uint8Array[] | null = null;
 
-export function takeByteArraysToDotNet(): Uint8Array[] | null {
+export interface ByteArraysToDotNet {
+  // The byte arrays concatenated, or the only byte array.
+  data: Uint8Array | null;
+  lengths: number[] | null;
+}
+
+const noByteArraysToDotNet: ByteArraysToDotNet = { data: null, lengths: null };
+
+export function takeByteArraysToDotNet(): ByteArraysToDotNet {
   const byteArrays = byteArraysToDotNet;
   byteArraysToDotNet = null;
-  return byteArrays;
+  if (!byteArrays) {
+    return noByteArraysToDotNet;
+  }
+
+  if (byteArrays.length === 1) {
+    return { data: byteArrays[0], lengths: [byteArrays[0].length] };
+  }
+
+  const lengths = byteArrays.map(byteArray => byteArray.length);
+  const data = new Uint8Array(lengths.reduce((total, length) => total + length, 0));
+  let offset = 0;
+  for (const byteArray of byteArrays) {
+    data.set(byteArray, offset);
+    offset += byteArray.length;
+  }
+  return { data, lengths };
 }
 
 function assertNotRenderingSharedMemoryBatch(): void {

@@ -7,7 +7,9 @@
 @inject IJSRuntime JSRuntime
 
 <button id="btn-interop" @onclick="InvokeInteropAsync">Invoke interop!</button>
-<button id="btn-interop-bytearray-during-event" @onclick="InvokeDotNetWithByteArrayDuringEventAsync">Pass a byte array to .NET during an event</button>
+<button id="btn-interop-bytearray-during-event" @onclick="InvokeDotNetWithByteArrayDuringEventAsync">Pass byte arrays to .NET during an event</button>
+<button id="btn-interop-bytearrays-in-parallel" @onclick="InvokeJSWithByteArraysInParallelAsync">Pass byte arrays to JS in parallel</button>
+<p id="parallel-bytearray-results">@ParallelByteArrayResults</p>
 
 <div>
     <h1>Invocations</h1>
@@ -76,9 +78,21 @@
 
     public ElementReference element;
 
-    // The JS function calls back into .NET with a byte array while this event is still being dispatched.
+    // The JS function calls back into .NET with byte arrays while this event is still being dispatched.
     public async Task InvokeDotNetWithByteArrayDuringEventAsync()
         => await JSRuntime.InvokeVoidAsync("invokeDotNetWithByteArray");
+
+    public string ParallelByteArrayResults { get; set; }
+
+    // The JS calls complete in the reverse order of how they were started.
+    public async Task InvokeJSWithByteArraysInParallelAsync()
+    {
+        var first = JSRuntime.InvokeAsync<byte[][]>("roundTripAfterDelay", new[] { new byte[] { 1, 2 }, new byte[] { 3 } }, 300).AsTask();
+        var second = JSRuntime.InvokeAsync<byte[]>("roundTripAfterDelay", new byte[] { 4 }, 200).AsTask();
+        var third = JSRuntime.InvokeAsync<byte[]>("roundTripAfterDelay", new byte[] { 5, 6, 7 }, 100).AsTask();
+        await Task.WhenAll(first, second, third);
+        ParallelByteArrayResults = string.Join("|", first.Result.Append(second.Result).Append(third.Result).Select(a => string.Join(",", a)));
+    }
 
     public async Task InvokeInteropAsync()
     {

@@ -7,10 +7,8 @@ namespace WebAssembly.JSInterop;
 
 internal static partial class InternalCalls
 {
-    // Returns the result JSON, or [resultJson, byteArray0, byteArray1, ...] when the result references byte arrays.
     [JSImport("Blazor._internal.invokeJSJson", "blazor-internal")]
-    [return: JSMarshalAs<JSType.Any>]
-    public static partial object? InvokeJSJson(
+    public static partial string InvokeJSJson(
         string identifier,
         [JSMarshalAs<JSType.Number>] long targetInstanceId,
         int resultType,

@@ -59,7 +59,7 @@ export interface IBlazor {
     forceCloseConnection?: () => Promise<void>;
     InputFile?: typeof InputFile;
     NavigationLock: typeof NavigationLock;
-    invokeJSJson?: (identifier: string, targetInstanceId: number, resultType: number, argsJson: string, asyncHandle: number, callType: number) => string | (string | Uint8Array | null)[] | null;
+    invokeJSJson?: (identifier: string, targetInstanceId: number, resultType: number, argsJson: string, asyncHandle: number, callType: number) => string | null;
     endInvokeDotNetFromJS?: (callId: string, success: boolean, resultJsonOrErrorMessage: string) => void;
     receiveByteArray?: (id: number, data: Uint8Array) => void;
     getPersistedState?: () => string;
@@ -91,9 +91,10 @@ export interface IBlazor {
 
     // JSExport APIs
     dotNetExports?: {
-      InvokeDotNet: (assemblyName: string | null, methodIdentifier: string, dotNetObjectId: number, argsJson: string, byteArrays: Uint8Array[] | null) => string | null;
-      EndInvokeJS: (argsJson: string, byteArrays: Uint8Array[] | null) => void;
-      BeginInvokeDotNet: (callId: string | null, assemblyNameOrDotNetObjectId: string, methodIdentifier: string, argsJson: string, byteArrays: Uint8Array[] | null) => void;
+      InvokeDotNet: (assemblyName: string | null, methodIdentifier: string, dotNetObjectId: number, argsJson: string, byteArrays: Uint8Array | null, byteArrayLengths: number[] | null) => string | null;
+      EndInvokeJS: (argsJson: string, byteArrays: Uint8Array | null, byteArrayLengths: number[] | null) => void;
+      BeginInvokeDotNet: (callId: string | null, assemblyNameOrDotNetObjectId: string, methodIdentifier: string, argsJson: string, byteArrays: Uint8Array | null, byteArrayLengths: number[] | null) => void;
+      ReceiveJSResultByteArrays: (byteArrays: Uint8Array, byteArrayLengths: number[]) => void;
       UpdateRootComponentsCore: (operationsJson: string, appState: string) => void;
     }
 

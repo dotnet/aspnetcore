@@ -261,14 +261,17 @@ async function scheduleAfterStarted(operations: string, webAssemblyState: string
   Blazor._internal.updateRootComponents(operations, webAssemblyState);
 }
 
-function invokeJSJson(identifier: string, targetInstanceId: number, resultType: number, argsJson: string, asyncHandle: number, callType: number): string | (string | Uint8Array | null)[] | null {
+function invokeJSJson(identifier: string, targetInstanceId: number, resultType: number, argsJson: string, asyncHandle: number, callType: number): string | null {
   if (asyncHandle !== 0) {
     dispatcher.beginInvokeJSFromDotNet(asyncHandle, identifier, argsJson, resultType, targetInstanceId, callType);
     return null;
   } else {
     const resultJson = dispatcher.invokeJSFromDotNet(identifier, argsJson, resultType, targetInstanceId, callType);
     const resultByteArrays = takeByteArraysToDotNet();
-    return resultByteArrays ? [resultJson, ...resultByteArrays] : resultJson;
+    if (resultByteArrays.data) {
+      Blazor._internal.dotNetExports!.ReceiveJSResultByteArrays(resultByteArrays.data, resultByteArrays.lengths!);
+    }
+    return resultJson;
   }
 }
 

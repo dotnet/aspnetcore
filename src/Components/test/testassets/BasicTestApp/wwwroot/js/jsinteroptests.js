@@ -318,9 +318,17 @@ function roundTripByteArrayWrapperObject(byteArrayWrapperObject) {
 }
 
 function invokeDotNetWithByteArray() {
-  DotNet.invokeMethodAsync('BasicTestApp', 'RoundTripByteArrayAsync', new Uint8Array([1, 5, 7, 17])).then(
-    result => { window.byteArrayDuringEventResult = Array.from(result).join(','); },
+  Promise.all([
+    DotNet.invokeMethodAsync('BasicTestApp', 'RoundTripByteArrayAsync', new Uint8Array([1, 5, 7, 17])),
+    DotNet.invokeMethodAsync('BasicTestApp', 'RoundTripByteArraysAsync', [new Uint8Array([2, 4]), new Uint8Array([]), new Uint8Array([9])]),
+    DotNet.invokeMethodAsync('BasicTestApp', 'RoundTripByteArrayAsync', new Uint8Array([3])),
+  ]).then(
+    ([first, second, third]) => { window.byteArrayDuringEventResult = [first, ...second, third].map(a => Array.from(a).join(',')).join('|'); },
     error => { window.byteArrayDuringEventResult = String(error); });
+}
+
+function roundTripAfterDelay(value, delay) {
+  return new Promise(resolve => setTimeout(() => resolve(value), delay));
 }
 
 function jsToDotNetStreamReturnValueAsync() {
