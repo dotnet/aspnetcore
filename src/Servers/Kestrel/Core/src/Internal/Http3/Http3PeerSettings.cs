@@ -16,6 +16,16 @@ internal sealed class Http3PeerSettings
     public uint EnableWebTransport { get; internal set; } = DefaultEnableWebTransport;
     public uint H3Datagram { get; internal set; } = DefaultH3Datagram;
 
+    private readonly TaskCompletionSource _settingsReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // Completed once the peer SETTINGS frame has been processed, or if the control
+    // stream ends before it arrives. A request stream can be processed before the
+    // control stream delivers SETTINGS, so settings-dependent checks must wait for
+    // this instead of reading the protocol defaults above.
+    internal Task SettingsReceived => _settingsReceived.Task;
+
+    internal void MarkSettingsReceived() => _settingsReceived.TrySetResult();
+
     // Gets the settings that are different from the protocol defaults (as opposed to the server defaults).
     internal List<Http3PeerSetting> GetNonProtocolDefaults()
     {
