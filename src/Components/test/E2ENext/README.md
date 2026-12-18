@@ -140,7 +140,7 @@ The options apply to the app's .NET process, not to WebAssembly code in the brow
 
 ### Blazor start options
 
-`[BlazorStartOption("ssr.disableDomPreservation", true)]` makes the test's pages start Blazor with `Blazor.start({ ssr: { disableDomPreservation: true } })` instead of the default start. The path is relative to the options object of the app's Blazor script, and the value can be a bool, a number, or a string. The options apply to the test's browser context (`BlazorPageTest.ConfigureContextAsync`), so the hosts need no code for them, and tests with different start options share the app. The attribute keeps them in the test's `TestOptions.Properties`, so Components.Testing resolves them like its own options: method over class over assembly.
+`[BlazorStartOption("ssr.disableDomPreservation", true)]` makes the test's pages start Blazor with `Blazor.start({ ssr: { disableDomPreservation: true } })` instead of the default start. The path is relative to the options object of the app's Blazor script, and the value can be a bool, a number, or a string. The options apply to each browser context of the test when it's created (`Infrastructure/Blazor/BlazorStartFeature.cs`), so the hosts need no code for them, and tests with different start options share the app. The attribute keeps them in the test's `TestOptions.Properties`, so Components.Testing resolves them like its own options: method over class over assembly.
 
 The options depend on the Blazor script: `blazor.webassembly.js` ignores the `ssr` and `circuit` options of `blazor.web.js`, and `blazor.webview.js` ignores all options. Use conditions or `TestConfiguration` (for example `UsesEnhancedNavigation`) for what to expect in each configuration.
 
