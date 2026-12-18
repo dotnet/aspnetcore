@@ -23,6 +23,7 @@ internal sealed class HybridCacheViewStore : ICacheViewStore
         CacheStoreOptions options,
         CancellationToken cancellationToken)
     {
+        ValidateOptions(options);
         var hybridOptions = BuildHybridOptions(options);
 
         // HybridCache provides single-flight stampede protection: concurrent callers for one key coalesce
@@ -50,7 +51,7 @@ internal sealed class HybridCacheViewStore : ICacheViewStore
         }
     }
 
-    private static HybridCacheEntryOptions BuildHybridOptions(CacheStoreOptions options)
+    public void ValidateOptions(CacheStoreOptions options)
     {
         if (options.ExpiresSliding.HasValue)
         {
@@ -58,7 +59,10 @@ internal sealed class HybridCacheViewStore : ICacheViewStore
                 $"{nameof(CacheView)}.{nameof(CacheView.ExpiresSliding)} is not supported when the cache view store uses HybridCache. " +
                 $"Use {nameof(CacheView.ExpiresAfter)} or {nameof(CacheView.ExpiresOn)} for absolute expiration.");
         }
+    }
 
+    private static HybridCacheEntryOptions BuildHybridOptions(CacheStoreOptions options)
+    {
         var absolute = options.ExpiresOn.HasValue
             ? options.ExpiresOn.Value - DateTimeOffset.UtcNow
             : options.ExpiresAfter ?? RazorComponentsServiceOptions.DefaultCacheViewExpiration;

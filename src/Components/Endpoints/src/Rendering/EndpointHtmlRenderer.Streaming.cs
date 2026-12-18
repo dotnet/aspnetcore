@@ -298,7 +298,7 @@ internal partial class EndpointHtmlRenderer
                 }
                 finally
                 {
-                    GetCacheViewService().EndCapture(renderState, captureCompletedSuccessfully);
+                    CacheViewService.EndCapture(renderState, captureCompletedSuccessfully);
                 }
                 return;
             }
@@ -416,11 +416,6 @@ internal partial class EndpointHtmlRenderer
             .GetRequiredService<ILoggerFactory>()
             .CreateLogger(typeof(RenderFragmentSerializer).FullName!);
     }
-
-    private CacheViewService? _CacheViewService;
-
-    private CacheViewService GetCacheViewService()
-        => _CacheViewService ??= _httpContext.RequestServices.GetRequiredService<CacheViewService>();
 
     internal static bool IsProgressivelyEnhancedNavigation(HttpRequest request)
     {
