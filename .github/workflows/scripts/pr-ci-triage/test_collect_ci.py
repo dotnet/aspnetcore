@@ -131,6 +131,13 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(failure["error"], "eng/targets/Java.Common.targets(74,5): error : Exec FAILED: exit code 1 (attempt 2/2)")
         self.assertTrue(failure["details_url"].endswith("&view=logs&l=2525"))
 
+    def test_skips_when_pr_head_no_longer_matches_the_selected_check(self):
+        with patch("collect_ci.github", return_value=PR) as github:
+            result, reason = collect("7", "c" * 40)
+        self.assertIsNone(result)
+        self.assertIn("different head", reason)
+        github.assert_called_once_with("pulls/7")
+
     def test_ignores_checks_without_current_head_and_build_insights_identity(self):
         real = check(self.report)
         unrelated = [

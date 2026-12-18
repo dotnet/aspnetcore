@@ -194,7 +194,20 @@ def is_same_repository(pr):
     return bool(head_repo and not head_repo["fork"] and head_repo["id"] == pr["base"]["repo"]["id"])
 
 
-def collect(number):
+def latest_check(head):
+    pages = github(f"commits/{head}/check-runs?check_name=Build%20Insights&per_page=100", "--paginate", "--slurp")
+    return max(
+        (check for page in pages for check in page["check_runs"] if is_build_insights(check, head)),
+        key=lambda check: check["id"],
+        default=None,
+    )
+
+
+def is_failure(check):
+    return bool(check and check["status"] == "completed" and check["conclusion"] == "failure")
+
+
+def collect(number, expected_sha=""):
     """Return (evidence, None) for a red Build Insights report, or (None, reason) to skip."""
     if not re.fullmatch(r"[1-9][0-9]*", number):
         raise ValueError("pr_number must be a positive integer.")
@@ -206,13 +219,10 @@ def collect(number):
         return None, f"PR #{number} does not have a non-fork head in the same repository."
 
     head = pr["head"]["sha"]
-    pages = github(f"commits/{head}/check-runs?check_name=Build%20Insights&per_page=100", "--paginate", "--slurp")
-    check = max(
-        (check for page in pages for check in page["check_runs"] if is_build_insights(check, head)),
-        key=lambda check: check["id"],
-        default=None,
-    )
-    if not check or check["status"] != "completed" or check["conclusion"] != "failure":
+    if expected_sha and head != expected_sha:
+        return None, f"PR #{number} moved to a different head."
+    check = latest_check(head)
+    if not is_failure(check):
         return None, f"No completed Build Insights failure for {head}."
 
     for field in ("text", "summary"):
@@ -224,7 +234,7 @@ def collect(number):
 
 
 def main(number, destination):
-    evidence, reason = collect(number)
+    evidence, reason = collect(number, os.environ.get("EXPECTED_SHA", ""))
     if evidence is None:
         print(f"Skipping PR #{number}: {reason}")
         return
@@ -235,8 +245,6 @@ def main(number, destination):
     if output := os.environ.get("GITHUB_OUTPUT"):
         with open(output, "a", encoding="utf-8") as stream:
             stream.write(f"head_sha={evidence['pr']['head_sha']}\nbase_sha={evidence['pr']['base_sha']}\n")
-            actionable = any(not failure["known_issues"] for failure in evidence["failures"])
-            stream.write(f"actionable={'true' if actionable else 'false'}\n")
 
 
 if __name__ == "__main__":

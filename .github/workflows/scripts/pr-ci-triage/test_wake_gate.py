@@ -27,7 +27,9 @@ def comment(sha=SHA, login="github-actions[bot]"):
 class WakeGateTests(unittest.TestCase):
     def test_wakes_for_current_bot_bundle_and_prints_log_as_data(self):
         output = io.StringIO()
-        with patch("wake_gate.github", side_effect=[PR, [[], [comment()]], PR]), contextlib.redirect_stdout(output):
+        with patch("wake_gate.github", side_effect=[PR, [[], [comment()]], PR]), \
+                patch("wake_gate.latest_check", return_value={"status": "completed", "conclusion": "failure"}), \
+                contextlib.redirect_stdout(output):
             self.assertEqual(run(event()), WAKE)
         self.assertIn("  | ::error::from log\n", output.getvalue())
         self.assertIn("./eng/build.sh --restore --build --test", output.getvalue())
@@ -40,6 +42,11 @@ class WakeGateTests(unittest.TestCase):
     def test_does_not_wake_if_head_changes_while_reading_comments(self):
         updated = dict(PR, head=dict(PR["head"], sha="b" * 40))
         with patch("wake_gate.github", side_effect=[PR, [[comment()]], updated]):
+            self.assertEqual(run(event()), 0)
+
+    def test_does_not_wake_if_build_insights_turned_green_since_the_comment(self):
+        with patch("wake_gate.github", side_effect=[PR, [[comment()]], PR]), \
+                patch("wake_gate.latest_check", return_value={"status": "completed", "conclusion": "success"}):
             self.assertEqual(run(event()), 0)
 
     @patch.dict("os.environ", {"GITHUB_REPOSITORY": "dotnet/aspnetcore"})

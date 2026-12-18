@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from collect_ci import github, is_same_repository
+from collect_ci import github, is_failure, is_same_repository, latest_check
 from render_comment import MARKER, wake_marker
 
 
@@ -56,7 +56,7 @@ def run(event):
                 print("Could not remove the stale Build Insights label.")
         return 0
 
-    if bundle is None:
+    if bundle is None or not is_failure(latest_check(sha)):
         return 0
 
     print(f"Build Insights reported unmatched CI failures for PR #{number} at {sha}.")

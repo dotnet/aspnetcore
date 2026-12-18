@@ -16,6 +16,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
+      checks: read
       contents: read
       issues: write
       pull-requests: read
