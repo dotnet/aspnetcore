@@ -146,8 +146,15 @@ internal sealed class GenericWebHostBuilder : WebHostBuilderBase, ISupportsStart
 
                 foreach (var attribute in assembly.GetCustomAttributes<HostingStartupAttribute>())
                 {
-                    var hostingStartup = (IHostingStartup)Activator.CreateInstance(attribute.HostingStartupType)!;
-                    hostingStartup.Configure(_hostingStartupWebHostBuilder);
+                    try
+                    {
+                        var hostingStartup = (IHostingStartup)Activator.CreateInstance(attribute.HostingStartupType)!;
+                        hostingStartup.Configure(_hostingStartupWebHostBuilder);
+                    }
+                    catch (Exception ex)
+                    {
+                        exceptions.Add(new InvalidOperationException($"Startup assembly {assemblyName} failed to execute. See the inner exception for more details.", ex));
+                    }
                 }
             }
             catch (Exception ex)
