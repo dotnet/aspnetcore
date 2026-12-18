@@ -29,19 +29,25 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3
 
+$usePinnedCopilotRuntime = $false
 if (-not $PSBoundParameters.ContainsKey('Vally')) {
     $installedVally = if ($IsWindows) {
         Join-Path $PSScriptRoot 'evaluation-tools/node_modules/.bin/vally.cmd'
     } else {
         Join-Path $PSScriptRoot 'evaluation-tools/node_modules/.bin/vally'
     }
+    $installedSdkManifest = Join-Path $PSScriptRoot 'evaluation-tools/node_modules/@github/copilot-sdk/package.json'
     if (-not [string]::IsNullOrWhiteSpace($env:SKILL_EVAL_VALLY)) {
         $Vally = $env:SKILL_EVAL_VALLY
         if (-not $PSBoundParameters.ContainsKey('VallyPrefix')) {
             $VallyPrefix = @()
         }
     } elseif (Test-Path $installedVally -PathType Leaf) {
+        if ($Action -eq 'Run' -and -not (Test-Path $installedSdkManifest -PathType Leaf)) {
+            throw 'Run requires the pinned evaluation tools. Run npm ci --prefix eng/skill-evals/evaluation-tools first.'
+        }
         $Vally = $installedVally
+        $usePinnedCopilotRuntime = $Action -eq 'Run'
         if (-not $PSBoundParameters.ContainsKey('VallyPrefix')) {
             $VallyPrefix = @()
         }
@@ -56,6 +62,23 @@ $repoRoot = if ($Root) {
     (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 }
 $evalRoot = Join-Path $repoRoot 'eng/skill-evals'
+
+function Test-IsLink {
+    param([IO.FileSystemInfo]$Item)
+
+    return $null -ne $Item.LinkType -or (
+        ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0
+    )
+}
+
+function Assert-UnlinkedSuiteDirectory {
+    param([string]$Path)
+
+    if ((Test-Path -LiteralPath $Path) -and (Test-IsLink (Get-Item -LiteralPath $Path -Force))) {
+        throw "Suite directory '$Path' is a symlink or reparse point. Select a suite in a real directory."
+    }
+}
+
 if ($Suite) {
     if ($Suite -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$' -or $Suite.Contains('..')) {
         throw "Invalid suite name '$Suite'."
@@ -63,7 +86,9 @@ if ($Suite) {
     if ($Eval) {
         throw 'Specify either -Suite or -Eval, not both.'
     }
-    $Eval = Join-Path $evalRoot "$Suite/eval.vally.yaml"
+    $suiteDirectory = Join-Path $evalRoot $Suite
+    Assert-UnlinkedSuiteDirectory $suiteDirectory
+    $Eval = Join-Path $suiteDirectory 'eval.vally.yaml'
     if (-not (Test-Path $Eval -PathType Leaf)) {
         throw "Missing suite specification at '$Eval'."
     }
@@ -97,13 +122,52 @@ function Resolve-Eval {
     return (Resolve-Path $candidate).Path
 }
 
+function Get-EvalTreeDirectories {
+    param([string]$Root)
+
+    $excludedNodeModules = [IO.Path]::GetFullPath((Join-Path $evalRoot 'evaluation-tools/node_modules'))
+    $rootDirectory = Get-Item -LiteralPath $Root -Force
+    if (Test-IsLink $rootDirectory) {
+        $rootDirectory
+        return
+    }
+
+    $stack = [Collections.Generic.Stack[IO.DirectoryInfo]]::new()
+    $stack.Push($rootDirectory)
+    while ($stack.Count -gt 0) {
+        $current = $stack.Pop()
+        $current
+        foreach ($child in Get-ChildItem -LiteralPath $current.FullName -Directory) {
+            if ([IO.Path]::GetFullPath($child.FullName) -eq $excludedNodeModules) {
+                continue
+            }
+            if (Test-IsLink $child) {
+                $child
+            } else {
+                $stack.Push($child)
+            }
+        }
+    }
+}
+
+function Get-EvalTreeSpecs {
+    param([string]$Root)
+
+    return @(
+        Get-EvalTreeDirectories $Root |
+            Where-Object { -not (Test-IsLink $_) } |
+            ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -File -Filter '*.vally.yaml' } |
+            Sort-Object FullName
+    )
+}
+
 function Get-EvalSpecs {
     $resolvedEval = Resolve-Eval
     if ($resolvedEval) {
         return @($resolvedEval)
     }
     return @(
-        Get-ChildItem $evalRoot -Recurse -File -Filter '*.vally.yaml' |
+        Get-EvalTreeSpecs $evalRoot |
             ForEach-Object FullName
     )
 }
@@ -111,8 +175,28 @@ function Get-EvalSpecs {
 if ($Eval -and -not $Suite) {
     $resolvedSelection = Resolve-Eval
     $relativeSelection = [IO.Path]::GetRelativePath($evalRoot, $resolvedSelection).Replace('\', '/')
+    if ($relativeSelection -match '^(?!\.\./)([^/]+)/') {
+        Assert-UnlinkedSuiteDirectory (Join-Path $evalRoot $Matches[1])
+    }
     if ($relativeSelection -match '^[^/]+/eval\.vally\.yaml$') {
         $Suite = Split-Path (Split-Path $resolvedSelection -Parent) -Leaf
+    }
+}
+
+function Invoke-WithCopilotRuntime {
+    param([scriptblock]$ScriptBlock)
+
+    $previousConnection = $env:COPILOT_SDK_DEFAULT_CONNECTION
+    if (-not $usePinnedCopilotRuntime -or -not [string]::IsNullOrWhiteSpace($previousConnection)) {
+        & $ScriptBlock
+        return
+    }
+
+    try {
+        $env:COPILOT_SDK_DEFAULT_CONNECTION = 'stdio'
+        & $ScriptBlock
+    } finally {
+        $env:COPILOT_SDK_DEFAULT_CONNECTION = $previousConnection
     }
 }
 
@@ -143,10 +227,14 @@ function Invoke-Vally {
         $script:vallyInitialized = $true
     }
 
-    $global:LASTEXITCODE = 0
-    & $Vally @VallyPrefix @VallyArguments
-    $invocationSucceeded = $?
-    $invocationExitCode = $LASTEXITCODE
+    Invoke-WithCopilotRuntime {
+        $global:LASTEXITCODE = 0
+        & $Vally @VallyPrefix @VallyArguments
+        $script:lastVallySucceeded = $?
+        $script:lastVallyExitCode = $LASTEXITCODE
+    }
+    $invocationSucceeded = $script:lastVallySucceeded
+    $invocationExitCode = $script:lastVallyExitCode
     $script:vallyExitCode = $invocationExitCode
     if ($TolerateExitOne -and $invocationExitCode -eq 1) {
         return
@@ -218,14 +306,6 @@ function Get-TrackedFiles {
     )
 }
 
-function Test-IsLink {
-    param([IO.FileSystemInfo]$Item)
-
-    return $null -ne $Item.LinkType -or (
-        ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0
-    )
-}
-
 function Get-LayoutErrors {
     $errors = [Collections.Generic.List[string]]::new()
     if (-not (Test-Path $standardExperiment -PathType Leaf)) {
@@ -241,6 +321,7 @@ function Get-LayoutErrors {
             $Eval
         } else {
             Get-ChildItem $evalRoot -Directory -ErrorAction SilentlyContinue |
+                Where-Object { -not (Test-IsLink $_) } |
                 ForEach-Object { Join-Path $_.FullName 'eval.vally.yaml' } |
                 Where-Object { Test-Path $_ -PathType Leaf }
         }
@@ -268,22 +349,26 @@ function Get-LayoutErrors {
     }
 
     $tracked = Get-TrackedFiles
-    foreach ($spec in Get-ChildItem $layoutEvalRoot -Recurse -File -Filter '*.vally.yaml') {
+    foreach ($spec in Get-EvalTreeSpecs $layoutEvalRoot) {
         $relative = [IO.Path]::GetRelativePath($repoRoot, $spec.FullName).Replace('\', '/')
         if (-not $tracked.Contains($relative)) {
             $errors.Add("$relative is not tracked by git and will not exist in CI.")
         }
     }
 
-    foreach ($fixtures in Get-ChildItem $layoutEvalRoot -Recurse -Directory |
-        Where-Object Name -eq 'fixtures') {
+    foreach ($fixtures in Get-EvalTreeDirectories $layoutEvalRoot |
+        Where-Object { $_.FullName -ne $layoutEvalRoot -and $_.Name -eq 'fixtures' }) {
+        if (Test-IsLink $fixtures) {
+            $errors.Add("$($fixtures.FullName) is a symlink; eval fixtures must be self-contained.")
+            continue
+        }
         $items = @(Get-ChildItem $fixtures.FullName -Recurse -Force)
         $fixtureFiles = @($items | Where-Object { -not $_.PSIsContainer })
         if ($fixtureFiles.Count -eq 0) {
             $errors.Add("$($fixtures.FullName) is empty and cannot be represented in git.")
             continue
         }
-        foreach ($item in @($fixtures) + $items) {
+        foreach ($item in $items) {
             if (Test-IsLink $item) {
                 $errors.Add("$($item.FullName) is a symlink; eval fixtures must be self-contained.")
             }
@@ -352,14 +437,17 @@ switch ($Action) {
             if ($experimentOnlyOptions.Count -gt 0) {
                 throw "Options $($experimentOnlyOptions -join ', ') require -Suite or -Experiment."
             }
-            foreach ($directory in Get-ChildItem $evalRoot -Directory) {
-                if (Test-Path (Join-Path $directory.FullName 'eval.vally.yaml')) {
-                    $suiteOutput = Join-Path $output $directory.Name
-                    & $PSCommandPath Run -Root $repoRoot -Suite $directory.Name `
-                        -OutputDirectory $suiteOutput `
-                        -Vally $Vally -VallyPrefix $VallyPrefix @Arguments
-                    if (-not $? -or $LASTEXITCODE -ne 0) {
-                        throw "The '$($directory.Name)' suite run failed."
+            Invoke-WithCopilotRuntime {
+                foreach ($directory in Get-ChildItem $evalRoot -Directory |
+                    Where-Object { -not (Test-IsLink $_) }) {
+                    if (Test-Path (Join-Path $directory.FullName 'eval.vally.yaml')) {
+                        $suiteOutput = Join-Path $output $directory.Name
+                        & $PSCommandPath Run -Root $repoRoot -Suite $directory.Name `
+                            -OutputDirectory $suiteOutput `
+                            -Vally $Vally -VallyPrefix $VallyPrefix @Arguments
+                        if (-not $? -or $LASTEXITCODE -ne 0) {
+                            throw "The '$($directory.Name)' suite run failed."
+                        }
                     }
                 }
             }
