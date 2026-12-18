@@ -588,6 +588,55 @@ public class CircuitRegistryTest
         Assert.False(persistenceProvider.PersistCalled);
     }
 
+    [Fact]
+    public async Task WaitForPendingPauseAsync_StopsClientStateTransferAndWaitsForServerPersistence()
+    {
+        var circuitIdFactory = TestCircuitIdFactory.CreateTestFactory();
+        var (registry, persistenceProvider) = CreateRegistryWithProvider(circuitIdFactory);
+        var persisting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        persistenceProvider.Persisting = persisting.Task;
+
+        // A frozen client never answers the request to save the circuit state.
+        var clientStateTransferStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new Mock<ISingleClientProxy>();
+        client
+            .Setup(c => c.InvokeCoreAsync<bool>("JS.SavePersistedState", It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string method, object[] args, CancellationToken cancellationToken) =>
+            {
+                clientStateTransferStarted.TrySetResult();
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+                return true;
+            });
+
+        var scope = new ServiceCollection()
+            .AddSingleton(sp => new ComponentStatePersistenceManager(NullLoggerFactory.Instance.CreateLogger<ComponentStatePersistenceManager>(), sp))
+            .AddSingleton(sp => sp.GetRequiredService<ComponentStatePersistenceManager>().State)
+            .BuildServiceProvider()
+            .CreateAsyncScope();
+        var circuitHost = TestCircuitHost.Create(
+            circuitIdFactory.CreateCircuitId(),
+            scope,
+            clientProxy: new CircuitClientProxy(client.Object, "connection-A"));
+        registry.Register(circuitHost);
+
+        var pauseTask = registry.PauseCircuitAsync(circuitHost, "connection-A");
+        await clientStateTransferStarted.Task.DefaultTimeout();
+        Assert.False(persistenceProvider.PersistCalled);
+
+        var waitTask = registry.WaitForPendingPauseAsync(circuitHost.CircuitId, CancellationToken.None);
+
+        await persistenceProvider.PersistStarted.Task.DefaultTimeout();
+        Assert.False(persistenceProvider.PersistCancellation.IsCancellationRequested);
+        Assert.False(waitTask.IsCompleted);
+
+        persisting.SetResult();
+        await waitTask.DefaultTimeout();
+
+        Assert.True(persistenceProvider.AfterPersist.IsSet);
+        Assert.Empty(registry.PendingPauses);
+        await pauseTask.DefaultTimeout();
+    }
+
     private class TestCircuitRegistry : CircuitRegistry
     {
         public TestCircuitRegistry(
@@ -654,10 +703,14 @@ public class CircuitRegistryTest
         public Task Persisting { get; set; }
         public ManualResetEventSlim AfterPersist { get; set; } = new ManualResetEventSlim();
         public bool PersistCalled { get; internal set; }
+        public TaskCompletionSource PersistStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public CancellationToken PersistCancellation { get; private set; }
 
         public async Task PersistCircuitAsync(CircuitId circuitId, PersistedCircuitState persistedCircuitState, CancellationToken cancellation = default)
         {
             PersistCalled = true;
+            PersistCancellation = cancellation;
+            PersistStarted.TrySetResult();
             if (Persisting != null)
             {
                 await Persisting;

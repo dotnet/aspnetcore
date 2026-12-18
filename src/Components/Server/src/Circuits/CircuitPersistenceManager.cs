@@ -20,7 +20,7 @@ internal partial class CircuitPersistenceManager(
     ICircuitPersistenceProvider circuitPersistenceProvider,
     IDataProtectionProvider dataProtectionProvider)
 {
-    public async Task PauseCircuitAsync(CircuitHost circuit, bool saveStateToClient = false, CancellationToken cancellation = default)
+    public async Task PauseCircuitAsync(CircuitHost circuit, bool saveStateToClient = false, CancellationToken cancellation = default, CancellationToken clientStateTransferCancellation = default)
     {
         await circuit.Renderer.Dispatcher.InvokeAsync(async () =>
         {
@@ -35,7 +35,7 @@ internal partial class CircuitPersistenceManager(
 
             if (saveStateToClient)
             {
-                await SaveStateToClient(circuit, collector.PersistedCircuitState, cancellation);
+                await SaveStateToClient(circuit, collector.PersistedCircuitState, cancellation, clientStateTransferCancellation);
             }
             else
             {
@@ -47,10 +47,12 @@ internal partial class CircuitPersistenceManager(
         });
     }
 
-    internal async Task SaveStateToClient(CircuitHost circuit, PersistedCircuitState state, CancellationToken cancellation = default)
+    internal async Task SaveStateToClient(CircuitHost circuit, PersistedCircuitState state, CancellationToken cancellation = default, CancellationToken clientStateTransferCancellation = default)
     {
         var (rootComponents, applicationState) = await ToProtectedStateAsync(state);
-        if (!await circuit.SendPersistedStateToClient(rootComponents, applicationState, cancellation))
+        // Canceling the transfer to the client falls back to server-side persistence.
+        using var transferCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, clientStateTransferCancellation);
+        if (!await circuit.SendPersistedStateToClient(rootComponents, applicationState, transferCancellation.Token))
         {
             try
             {

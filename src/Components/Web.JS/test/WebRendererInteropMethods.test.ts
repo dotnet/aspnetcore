@@ -13,7 +13,7 @@ function createMockInteropMethods(label?: string): any {
   return {
     _label: label || 'mock',
     invokeMethodAsync: () => Promise.resolve(),
-    dispose: () => {},
+    dispose: () => { },
     serializeAsArg: () => ({ __dotNetObject: 1 }),
   };
 }
@@ -92,5 +92,91 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
     const result = await manager.reconnect();
     expect(result).toBe(false);
     expect(isRendererAttached(WebRendererId.Server)).toBe(false);
+
+    test('Concurrent resume() calls during gated ConnectCircuit wait for the same recovery result', async () => {
+      const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');
+      const manager: any = Object.create(CircuitManager.prototype);
+
+      const createTransitionState = (initial: boolean) => {
+        let current = initial;
+        let inProgress = false;
+        let resolveFn: ((v: boolean) => void) | undefined;
+        let promise = Promise.resolve(initial);
+        return {
+          isInprogress: () => inProgress,
+          lastValue: () => current,
+          currentProgress: () => promise,
+          reset: () => {
+            inProgress = true;
+            promise = new Promise<boolean>((resolve) => {
+              resolveFn = resolve;
+            });
+          },
+          complete: (val: boolean) => {
+            current = val;
+            inProgress = false;
+            resolveFn?.(val);
+          },
+          transitionTo: (val: boolean) => {
+            current = val;
+          },
+        };
+      };
+      manager._circuitId = 'test-circuit-id';
+      manager._logger = { log: () => { } };
+      manager._disconnectingState = createTransitionState(false);
+      manager._pausingState = createTransitionState(true);
+      manager._resumingState = createTransitionState(false);
+      manager._pauseUnconfirmed = true;
+      manager._options = {
+        circuitHandlers: [],
+        reconnectionHandler: { onConnectionUp: () => { } },
+      };
+      manager._componentManager = {};
+
+      let resolveConnectCircuit!: (value: boolean) => void;
+      const connectCircuitGate = new Promise<boolean>((resolve) => {
+        resolveConnectCircuit = resolve;
+      });
+      let connectCircuitCalls = 0;
+      let resumeCircuitCalls = 0;
+
+      manager._connection = { state: 'Disconnected' };
+      manager.startConnection = async () => ({
+        state: 'Connected',
+        invoke: async (method: string) => {
+          if (method === 'ConnectCircuit') {
+            connectCircuitCalls++;
+            return await connectCircuitGate;
+          }
+          if (method === 'ResumeCircuit') {
+            resumeCircuitCalls++;
+            return 'new-circuit-id';
+          }
+          return null;
+        },
+      });
+
+      // First resume() starts reconnect() and awaits gated ConnectCircuit.
+      const firstResume = manager.resume();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // Second resume() enters while ConnectCircuit is still pending.
+      // Even if _connection.state is now Connected, it must wait on _resumingState
+      // rather than returning true from reconnect()'s transport-connected fast path.
+      const secondResume = manager.resume();
+
+      expect(connectCircuitCalls).toBe(1);
+      expect(resumeCircuitCalls).toBe(0);
+
+      resolveConnectCircuit(true);
+      const [firstResult, secondResult] = await Promise.all([firstResume, secondResume]);
+
+      expect(firstResult).toBe(true);
+      expect(secondResult).toBe(true);
+      expect(connectCircuitCalls).toBe(1);
+      expect(resumeCircuitCalls).toBe(0);
+    });
   });
 });
