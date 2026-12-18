@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Microsoft.AspNetCore.Internal;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Infrastructure;
@@ -9,6 +10,26 @@ namespace Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Http;
 
 internal static class PathDecoder
 {
+    // Callers check for percent-encoding first; these are the paths DecodePath leaves unchanged.
+    public static bool TryGetUnmodifiedPath(ReadOnlySpan<char> path, string rawTarget, int queryLength, [NotNullWhen(true)] out string? result)
+    {
+        if (path.Contains("/.", StringComparison.Ordinal) ||
+            path.ContainsAnyExceptInRange((char)0x20, (char)0x7E))
+        {
+            result = null;
+            return false;
+        }
+
+        if (queryLength == 0)
+        {
+            result = rawTarget;
+            return true;
+        }
+
+        result = path.ToString();
+        return true;
+    }
+
     public static string DecodePath(Span<byte> path, bool pathEncoded, string rawTarget, int queryLength)
     {
         int pathLength;
