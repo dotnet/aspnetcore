@@ -229,18 +229,20 @@ internal partial class EndpointHtmlRenderer
 
     private static void HandleNotFoundAfterResponseStarted(TextWriter writer, HttpContext httpContext, string notFoundUrl)
     {
+        var protectedDestinationUrl = HtmlEncoder.Default.Encode(OpaqueRedirection.CreateProtectedRedirectionUrl(httpContext, notFoundUrl));
         writer.Write("<blazor-ssr><template type=\"not-found\"");
-        WriteResponseTemplate(writer, httpContext, notFoundUrl, useEnhancedNav: true);
+        WriteResponseTemplate(writer, httpContext, protectedDestinationUrl, useEnhancedNav: true);
     }
 
     private static void HandleNavigationAfterResponseStarted(TextWriter writer, HttpContext httpContext, string destinationUrl)
     {
+        var protectedDestinationUrl = HtmlEncoder.Default.Encode(OpaqueRedirection.CreateProtectedRedirectionUrl(httpContext, destinationUrl));
         writer.Write("<blazor-ssr><template type=\"redirection\"");
         bool useEnhancedNav = IsProgressivelyEnhancedNavigation(httpContext.Request);
-        WriteResponseTemplate(writer, httpContext, destinationUrl, useEnhancedNav);
+        WriteResponseTemplate(writer, httpContext, protectedDestinationUrl, useEnhancedNav);
     }
 
-    private static void WriteResponseTemplate(TextWriter writer, HttpContext httpContext, string destinationUrl, bool useEnhancedNav)
+    private static void WriteResponseTemplate(TextWriter writer, HttpContext httpContext, string protectedDestinationUrl, bool useEnhancedNav)
     {
         if (HttpMethods.IsPost(httpContext.Request.Method))
         {
@@ -253,7 +255,7 @@ internal partial class EndpointHtmlRenderer
         }
 
         writer.Write(">");
-        writer.Write(HtmlEncoder.Default.Encode(OpaqueRedirection.CreateProtectedRedirectionUrl(httpContext, destinationUrl)));
+        writer.Write(protectedDestinationUrl);
         writer.Write("</template><blazor-ssr-end></blazor-ssr-end></blazor-ssr>");
     }
 
