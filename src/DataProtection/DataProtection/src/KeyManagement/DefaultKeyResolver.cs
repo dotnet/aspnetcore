@@ -196,15 +196,27 @@ internal sealed class DefaultKeyResolver : IDefaultKeyResolver
         var maxCreationDate = now - _keyPropagationWindow;
         var unrevokedKeys = allKeys.Where(key => !key.IsRevoked);
         fallbackKey = (from key in (from key in unrevokedKeys
-                                    where !ReferenceEquals(key, preferredDefaultKey) || key.IsExpired(now) // Expired keys can still be used to unprotect payloads
+                                    where !ReferenceEquals(key, preferredDefaultKey)
                                     where key.CreationDate <= maxCreationDate
                                     orderby key.CreationDate descending
                                     select key).Concat(from key in unrevokedKeys
+                                                       where !ReferenceEquals(key, preferredDefaultKey)
                                                        where key.CreationDate > maxCreationDate
                                                        orderby key.CreationDate ascending
                                                        select key)
                        where CanCreateAuthenticatedEncryptor(key, ref decryptRetriesRemaining)
                        select key).FirstOrDefault();
+
+        // If no other viable fallback exists, an expired preferred key can still be used to
+        // unprotect existing payloads when automatic key generation is disabled.
+        if (fallbackKey is null
+            && preferredDefaultKey is not null
+            && !preferredDefaultKey.IsRevoked
+            && preferredDefaultKey.IsExpired(now)
+            && CanCreateAuthenticatedEncryptor(preferredDefaultKey, ref decryptRetriesRemaining))
+        {
+            fallbackKey = preferredDefaultKey;
+        }
 
         _logger.RepositoryContainsNoViableDefaultKey();
 
