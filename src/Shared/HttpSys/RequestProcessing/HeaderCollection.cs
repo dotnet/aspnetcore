@@ -80,7 +80,7 @@ internal sealed class HeaderCollection : IHeaderDictionary
             }
             else
             {
-                ValidateHeaderCharacters(key);
+                ValidateHeaderNameCharacters(key);
                 ValidateHeaderCharacters(value);
                 Store[key] = value;
             }
@@ -94,7 +94,7 @@ internal sealed class HeaderCollection : IHeaderDictionary
         {
             ValidateRestrictedTrailers(key);
             ThrowIfReadOnly();
-            ValidateHeaderCharacters(key);
+            ValidateHeaderNameCharacters(key);
             ValidateHeaderCharacters(value);
             Store[key] = value;
         }
@@ -166,7 +166,7 @@ internal sealed class HeaderCollection : IHeaderDictionary
     {
         ValidateRestrictedTrailers(item.Key);
         ThrowIfReadOnly();
-        ValidateHeaderCharacters(item.Key);
+        ValidateHeaderNameCharacters(item.Key);
         ValidateHeaderCharacters(item.Value);
         Store.Add(item);
     }
@@ -175,7 +175,7 @@ internal sealed class HeaderCollection : IHeaderDictionary
     {
         ValidateRestrictedTrailers(key);
         ThrowIfReadOnly();
-        ValidateHeaderCharacters(key);
+        ValidateHeaderNameCharacters(key);
         ValidateHeaderCharacters(value);
         Store.Add(key, value);
     }
@@ -184,7 +184,7 @@ internal sealed class HeaderCollection : IHeaderDictionary
     {
         ValidateRestrictedTrailers(key);
         ThrowIfReadOnly();
-        ValidateHeaderCharacters(key);
+        ValidateHeaderNameCharacters(key);
         ValidateHeaderCharacters(value);
         StringValues values;
         Store.TryGetValue(key, out values);
@@ -260,6 +260,26 @@ internal sealed class HeaderCollection : IHeaderDictionary
             }
             throw new InvalidOperationException("The response headers cannot be modified because the response has already started.");
         }
+    }
+
+    public static void ValidateHeaderNameCharacters(string headerName)
+    {
+        if (string.IsNullOrEmpty(headerName))
+        {
+            ThrowEmptyHeaderName();
+        }
+
+        var invalidIndex = HttpCharacters.IndexOfInvalidTokenChar(headerName);
+        if (invalidIndex >= 0)
+        {
+            Throw(headerName, invalidIndex);
+        }
+
+        static void ThrowEmptyHeaderName()
+            => throw new InvalidOperationException("Header name cannot be null or empty.");
+
+        static void Throw(string headerName, int invalidIndex)
+            => throw new InvalidOperationException(string.Format(CultureInfo.CurrentCulture, "Invalid non-ASCII or control character in header: 0x{0:X4}", (ushort)headerName[invalidIndex]));
     }
 
     public static void ValidateHeaderCharacters(StringValues headerValues)
