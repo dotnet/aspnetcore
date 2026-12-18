@@ -35,48 +35,30 @@ public sealed class SocketConnectionContextFactory : IDisposable
 
         _options = options;
         _logger = logger;
-        _settingsCount = _options.IOQueueCount;
+        var useIOQueue = _options.IOQueueCount > 0;
+        _settingsCount = useIOQueue ? _options.IOQueueCount : IOQueue.DefaultCount;
 
         var maxReadBufferSize = _options.MaxReadBufferSize ?? 0;
         var maxWriteBufferSize = _options.MaxWriteBufferSize ?? 0;
         var applicationScheduler = options.UnsafePreferInlineScheduling ? PipeScheduler.Inline : PipeScheduler.ThreadPool;
 
-        if (_settingsCount > 0)
-        {
-            _settings = new QueueSettings[_settingsCount];
+        _settings = new QueueSettings[_settingsCount];
 
-            for (var i = 0; i < _settingsCount; i++)
-            {
-                var memoryPool = _options.MemoryPoolFactory.Create(SocketConnectionFactoryOptions.MemoryPoolOptions);
-                var transportScheduler = options.UnsafePreferInlineScheduling ? PipeScheduler.Inline : new IOQueue();
-
-                _settings[i] = new QueueSettings()
-                {
-                    Scheduler = transportScheduler,
-                    InputOptions = new PipeOptions(memoryPool, applicationScheduler, transportScheduler, maxReadBufferSize, maxReadBufferSize / 2, useSynchronizationContext: false),
-                    OutputOptions = new PipeOptions(memoryPool, transportScheduler, applicationScheduler, maxWriteBufferSize, maxWriteBufferSize / 2, useSynchronizationContext: false),
-                    SocketSenderPool = new SocketSenderPool(PipeScheduler.Inline),
-                    MemoryPool = memoryPool,
-                };
-            }
-        }
-        else
+        for (var i = 0; i < _settingsCount; i++)
         {
             var memoryPool = _options.MemoryPoolFactory.Create(SocketConnectionFactoryOptions.MemoryPoolOptions);
-            var transportScheduler = options.UnsafePreferInlineScheduling ? PipeScheduler.Inline : PipeScheduler.ThreadPool;
+            var transportScheduler = options.UnsafePreferInlineScheduling
+                ? PipeScheduler.Inline
+                : useIOQueue ? new IOQueue() : PipeScheduler.ThreadPool;
 
-            _settings =
-            [
-                new QueueSettings()
-                {
-                    Scheduler = transportScheduler,
-                    InputOptions = new PipeOptions(memoryPool, applicationScheduler, transportScheduler, maxReadBufferSize, maxReadBufferSize / 2, useSynchronizationContext: false),
-                    OutputOptions = new PipeOptions(memoryPool, transportScheduler, applicationScheduler, maxWriteBufferSize, maxWriteBufferSize / 2, useSynchronizationContext: false),
-                    SocketSenderPool = new SocketSenderPool(PipeScheduler.Inline),
-                    MemoryPool = memoryPool,
-                }
-            ];
-            _settingsCount = 1;
+            _settings[i] = new QueueSettings()
+            {
+                Scheduler = transportScheduler,
+                InputOptions = new PipeOptions(memoryPool, applicationScheduler, transportScheduler, maxReadBufferSize, maxReadBufferSize / 2, useSynchronizationContext: false),
+                OutputOptions = new PipeOptions(memoryPool, transportScheduler, applicationScheduler, maxWriteBufferSize, maxWriteBufferSize / 2, useSynchronizationContext: false),
+                SocketSenderPool = new SocketSenderPool(PipeScheduler.Inline),
+                MemoryPool = memoryPool,
+            };
         }
     }
 
