@@ -25,6 +25,8 @@ public class HttpHubConnectionBuilder {
     private Action1<OkHttpClient.Builder> configureBuilder;
     private long serverTimeout = HubConnection.DEFAULT_SERVER_TIMEOUT;
     private long keepAliveInterval = HubConnection.DEFAULT_KEEP_ALIVE_INTERVAL;
+    // null when automatic authentication refresh is disabled
+    private Long refreshBeforeExpiration;
 
     HttpHubConnectionBuilder(String url) {
         this.url = url;
@@ -165,12 +167,42 @@ public class HttpHubConnectionBuilder {
     }
 
     /**
+     * Enables automatic authentication refresh for the {@link HubConnection}, 5 minutes before the access token expires.
+     * See {@link #withAuthenticationRefresh(long)}.
+     *
+     * @return This instance of the HttpHubConnectionBuilder.
+     */
+    public HttpHubConnectionBuilder withAuthenticationRefresh() {
+        return withAuthenticationRefresh(HubConnection.DEFAULT_REFRESH_BEFORE_EXPIRATION);
+    }
+
+    /**
+     * Enables automatic authentication refresh for the {@link HubConnection}. Before the access token expires, the connection gets a new
+     * token from the access token provider and sends it to the server, without reconnecting.
+     * This requires a server that has authentication refresh enabled and that reports the token lifetime.
+     * <p>
+     * If the token lifetime is less than twice the given duration, the refresh happens halfway through the token lifetime instead.
+     *
+     * @param refreshBeforeExpirationInMilliseconds How long before the token expires (specified in milliseconds) the refresh should happen.
+     * @return This instance of the HttpHubConnectionBuilder.
+     */
+    public HttpHubConnectionBuilder withAuthenticationRefresh(long refreshBeforeExpirationInMilliseconds) {
+        if (refreshBeforeExpirationInMilliseconds < 0) {
+            throw new IllegalArgumentException("refreshBeforeExpirationInMilliseconds must be greater than or equal to 0.");
+        }
+
+        this.refreshBeforeExpiration = refreshBeforeExpirationInMilliseconds;
+        return this;
+    }
+
+    /**
      * Builds a new instance of {@link HubConnection}.
      *
      * @return A new instance of {@link HubConnection}.
      */
     public HubConnection build() {
         return new HubConnection(url, transport, skipNegotiate, httpClient, protocol, accessTokenProvider,
-            handshakeResponseTimeout, headers, transportEnum, configureBuilder, serverTimeout, keepAliveInterval);
+            handshakeResponseTimeout, headers, transportEnum, configureBuilder, serverTimeout, keepAliveInterval,
+            refreshBeforeExpiration);
     }
 }
