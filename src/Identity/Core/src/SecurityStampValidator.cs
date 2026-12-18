@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Globalization;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -136,13 +137,13 @@ public class SecurityStampValidator<TUser> : ISecurityStampValidator where TUser
     public virtual async Task ValidateAsync(CookieValidatePrincipalContext context)
     {
         var currentUtc = TimeProvider.GetUtcNow();
-        var issuedUtc = context.Properties.IssuedUtc;
+        var lastValidatedUtc = SecurityStampValidator.GetLastValidatedUtc(context.Properties);
 
         // Only validate if enough time has elapsed
-        var validate = (issuedUtc == null);
-        if (issuedUtc != null)
+        var validate = lastValidatedUtc is null;
+        if (lastValidatedUtc is not null)
         {
-            var timeElapsed = currentUtc.Subtract(issuedUtc.Value);
+            var timeElapsed = currentUtc.Subtract(lastValidatedUtc.Value);
             validate = timeElapsed > Options.ValidationInterval;
         }
         if (validate)
@@ -151,6 +152,16 @@ public class SecurityStampValidator<TUser> : ISecurityStampValidator where TUser
             if (user != null)
             {
                 await SecurityStampVerified(user, context);
+
+                // A null principal (for example, OnRefreshingPrincipal rejected it) means the refresh did not
+                // complete, so keep ".lv" and validate again on the next request.
+                if (context.Principal is not null)
+                {
+                    // The renewed cookie gets a fresh IssuedUtc (via ShouldRenew or an in-flight sliding renewal),
+                    // so drop ".lv" and let IssuedUtc be the validation baseline again. This lives here, not in
+                    // SecurityStampVerified, because overrides such as TwoFactorSecurityStampValidator skip base.
+                    context.Properties.Items.Remove(SecurityStampValidator.LastValidatedKey);
+                }
             }
             else
             {
@@ -165,6 +176,15 @@ public class SecurityStampValidator<TUser> : ISecurityStampValidator where TUser
                 }
             }
         }
+        else if (context.SlidingExpirationRenewed
+            && Options.ValidationInterval > TimeSpan.Zero
+            && Options.ValidationInterval != TimeSpan.MaxValue
+            && context.Properties.IssuedUtc is { } issuedUtc)
+        {
+            context.Properties.Items.TryAdd(
+                SecurityStampValidator.LastValidatedKey,
+                issuedUtc.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
+        }
     }
 }
 
@@ -174,6 +194,28 @@ public class SecurityStampValidator<TUser> : ISecurityStampValidator where TUser
 /// </summary>
 public static class SecurityStampValidator
 {
+    internal const string LastValidatedKey = ".lv";
+    private static readonly long MinUnixSeconds = DateTimeOffset.MinValue.ToUnixTimeSeconds();
+    private static readonly long MaxUnixSeconds = DateTimeOffset.MaxValue.ToUnixTimeSeconds();
+
+    internal static DateTimeOffset? GetLastValidatedUtc(AuthenticationProperties properties)
+    {
+        if (properties.Items.TryGetValue(LastValidatedKey, out var raw))
+        {
+            if (raw is not null
+                && long.TryParse(raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var unixSeconds)
+                && unixSeconds >= MinUnixSeconds
+                && unixSeconds <= MaxUnixSeconds)
+            {
+                return DateTimeOffset.FromUnixTimeSeconds(unixSeconds);
+            }
+
+            return null;
+        }
+
+        return properties.IssuedUtc;
+    }
+
     /// <summary>
     /// Validates a principal against a user's stored security stamp.
     /// </summary>
