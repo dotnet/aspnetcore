@@ -10,7 +10,7 @@ import { WebAssemblyComponentDescriptor, discoverComponents, discoverWebAssembly
 import * as DotNet from './JSInterop/Microsoft.JSInterop';
 import { InitialRootComponentsList } from './Services/InitialRootComponentsList';
 import { JSEventRegistry } from './Services/JSEventRegistry';
-import { printErr } from './Platform/Mono/MonoPlatform';
+import { printErr } from './Platform/WasmPlatform';
 
 type BlazorWebAssemblyStartOptions = Partial<WebAssemblyStartOptions> & { webAssembly?: Partial<WebAssemblyStartOptions> };
 

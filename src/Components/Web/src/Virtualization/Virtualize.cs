@@ -1093,7 +1093,9 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
                 var newFirstItem = Items!.ElementAtOrDefault(_itemsBefore);
                 // Use EqualityComparer<TItem>.Default so this works for value-type TItem;
                 // ReferenceEquals would always return false due to boxing.
-                if (newFirstItem != null && !EqualityComparer<TItem>.Default.Equals(_previousFirstLoadedItem, newFirstItem))
+                if (newFirstItem != null
+                    && !EqualityComparer<TItem>.Default.Equals(_previousFirstLoadedItem, newFirstItem)
+                    && IsPreviousLoadedItemAtShiftedIndex(countDelta, Items!, 0, Items!.Count, EqualityComparer<TItem>.Default))
                 {
                     result = await AdjustForPrependAsync(countDelta, result.TotalItemCount, cancellationToken);
                 }
@@ -1167,7 +1169,7 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
             _loadedItems = result.Items;
             _loadedItemsStartIndex = _itemsBefore;
 
-            // For DefaultItemsProvider, capture the first loaded item so we can detect
+            // For DefaultItemsProvider, capture the first and last loaded items so we can detect
             // prepends via EqualityComparer<TItem>.Default (works for both reference and
             // value types — see comment on the comparison above).
             // For custom providers, _previousFirstLoadedItem is set during BuildRenderTree
@@ -1176,6 +1178,11 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
             {
                 _previousFirstLoadedItem = Items != null && _itemsBefore < Items.Count
                     ? Items.ElementAtOrDefault(_itemsBefore)
+                    : default;
+                _previousFirstLoadedItemIndex = _itemsBefore;
+                _previousLastLoadedItemIndex = Math.Min(_itemsBefore + _visibleItemCapacity, result.TotalItemCount) - 1;
+                _previousLastLoadedItem = _previousLastLoadedItemIndex >= _itemsBefore
+                    ? Items!.ElementAtOrDefault(_previousLastLoadedItemIndex)
                     : default;
             }
 
@@ -1256,6 +1263,7 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
         CancellationToken cancellationToken)
     {
         var wasAtTop = _itemsBefore == 0;
+        var unshiftedResult = result;
         var adjustedItemsBefore = Math.Min(
             _itemsBefore + countDelta,
             Math.Max(0, result.TotalItemCount - _visibleItemCapacity));
@@ -1281,6 +1289,13 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
 
         cancellationToken.ThrowIfCancellationRequested();
 
+        var shiftedItems = result.Items as IReadOnlyList<TItem> ?? result.Items.ToList();
+        result = new ItemsProviderResult<TItem>(shiftedItems, result.TotalItemCount);
+        if (!IsPreviousLoadedItemAtShiftedIndex(countDelta, shiftedItems, adjustedItemsBefore, shiftedItems.Count, ItemComparer))
+        {
+            return unshiftedResult;
+        }
+
         if (_jsInterop is not null)
         {
             await _jsInterop.RestoreAnchorAsync(onNextMutation: true);
@@ -1292,6 +1307,22 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
         _pendingAnchorRestore = true;
         _deferAnchorRestoreClear = !wasAtTop;
         return result;
+    }
+
+    private bool IsPreviousLoadedItemAtShiftedIndex(
+        int countDelta,
+        IEnumerable<TItem> items,
+        int itemsStartIndex,
+        int itemCount,
+        IEqualityComparer<TItem> comparer)
+    {
+        return IsAtShiftedIndex(_previousFirstLoadedItem, _previousFirstLoadedItemIndex) || IsAtShiftedIndex(_previousLastLoadedItem, _previousLastLoadedItemIndex);
+
+        bool IsAtShiftedIndex(TItem? previousItem, int previousItemIndex)
+        {
+            var offset = previousItemIndex + countDelta - itemsStartIndex;
+            return previousItem is not null && offset >= 0 && offset < itemCount && comparer.Equals(previousItem, items.ElementAt(offset));
+        }
     }
 
     // Items appended at the bottom while viewport is near the end.
