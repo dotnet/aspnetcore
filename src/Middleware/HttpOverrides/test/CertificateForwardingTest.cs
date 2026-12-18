@@ -276,4 +276,54 @@ public class CertificateForwardingTests
 
         Assert.Equal(IntPtr.Zero, forwardedCertificate.Handle);
     }
+
+    [Fact]
+    public async Task VerifyCustomConverterCanReuseCertificateAcrossRequests()
+    {
+        using var certificate = X509CertificateLoader.LoadCertificate(Certificates.SelfSignedValidWithNoEku.RawData);
+        var thumbprint = certificate.Thumbprint;
+
+        using var host = new HostBuilder()
+            .ConfigureWebHost(webHostBuilder =>
+            {
+                webHostBuilder
+                .UseTestServer()
+                .ConfigureServices(services =>
+                {
+                    services.AddCertificateForwarding(options => options.HeaderConverter = _ => certificate);
+                })
+                .Configure(app =>
+                {
+                    app.UseCertificateForwarding();
+                    app.Run(context =>
+                    {
+                        var forwardedCertificate = context.Connection.ClientCertificate;
+                        Assert.Same(certificate, forwardedCertificate);
+                        Assert.Equal(thumbprint, forwardedCertificate.Thumbprint);
+                        return Task.CompletedTask;
+                    });
+                });
+            }).Build();
+
+        await host.StartAsync();
+        var server = host.GetTestServer();
+
+        for (var request = 0; request < 2; request++)
+        {
+            var requestCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await server.SendAsync(context =>
+            {
+                context.Request.Headers["X-Client-Cert"] = "cached-certificate";
+                // Register before the middleware so this runs after any disposal callback.
+                context.Response.OnCompleted(() =>
+                {
+                    requestCompleted.SetResult();
+                    return Task.CompletedTask;
+                });
+            });
+            await requestCompleted.Task.DefaultTimeout();
+        }
+
+        Assert.Equal(thumbprint, certificate.Thumbprint);
+    }
 }
