@@ -24,6 +24,8 @@ const defaultCssClassNames: CssClassNames = {
   summaryValid: 'validation-summary-valid',
 };
 
+const clientSummaryEntryAttribute = 'data-valmsg-client';
+
 /**
  * Manages visual feedback for validation: CSS classes on inputs, message element
  * content, ARIA attributes for accessibility, and the validation summary.
@@ -135,7 +137,7 @@ export class ErrorDisplay {
     }
   }
 
-  updateSummary(form: HTMLFormElement, errors?: Map<string, string>): void {
+  updateSummary(form: HTMLFormElement, errors?: Map<string, string>, preserveServerMessages = false): void {
     // TODO: Support multiple summary elements?
     // TODO: Support summary elements outside the form?
     // The summary element is the <ul> itself (ValidationSummary renders data-valmsg-summary on it).
@@ -144,12 +146,15 @@ export class ErrorDisplay {
       return;
     }
 
-    // Clear existing summary messages.
-    while (summaryElement.firstChild) {
-      summaryElement.removeChild(summaryElement.firstChild);
+    // Server DOM merges remove this client-only attribute, including when reusing an existing li.
+    // Reconciliation removes only our entries; validation itself replaces the whole summary.
+    for (const child of Array.from(summaryElement.childNodes)) {
+      if (!preserveServerMessages || (child instanceof Element && child.hasAttribute(clientSummaryEntryAttribute))) {
+        summaryElement.removeChild(child);
+      }
     }
 
-    if (!errors || errors.size === 0) {
+    if ((!errors || errors.size === 0) && summaryElement.childElementCount === 0) {
       // Set summary to valid state if there are no errors and hide it so the empty list stays
       // out of the layout. Toggle the hidden attribute (not inline style) to stay CSP-safe.
       removeClasses(summaryElement, this.cssClasses.summaryError);
@@ -159,11 +164,18 @@ export class ErrorDisplay {
       // Add non-duplicate error messages to the summary. Mirror the server-rendered
       // ValidationSummary markup (<li class="validation-message">) so client- and
       // server-produced summaries are styled identically.
-      const uniqueErrorMessages = new Set<string>(errors.values());
+      const uniqueErrorMessages = new Set<string>(errors?.values());
+      if (preserveServerMessages) {
+        for (const child of Array.from(summaryElement.children)) {
+          uniqueErrorMessages.delete(child.textContent || '');
+        }
+      }
+
       for (const errorMessage of uniqueErrorMessages) {
         const li = document.createElement('li');
         li.className = 'validation-message';
         li.textContent = errorMessage;
+        li.setAttribute(clientSummaryEntryAttribute, '');
         summaryElement.appendChild(li);
       }
 
