@@ -28,7 +28,6 @@ The shared source repository contains later base tips for other cases.
 set -euo pipefail
 npm ci --prefix eng/skill-evals/evaluation-tools
 vally="$PWD/eng/skill-evals/evaluation-tools/node_modules/.bin/vally"
-export COPILOT_CLI_PATH="$PWD/eng/skill-evals/evaluation-tools/node_modules/@github/copilot/npm-loader.js"
 export COPILOT_SDK_DEFAULT_CONNECTION=stdio
 spec=eng/skill-evals/code-review/corpus-replay.vally.yaml
 
@@ -130,12 +129,10 @@ COPILOT_HOME="$(mktemp -d)" "$vally" experiment run \
 ```
 
 For another corpus case, copy its stimulus unchanged into a one-case
-`.vally.yaml` with the corpus defaults. Keep an explicit `defaults.judge_model`
-whenever a spec uses a `prompt` grader: the pinned Copilot CLI rejects Vally's
-fallback `gpt-5.6-terra` judge model. Pair it with an `.experiment.yaml`
+`.vally.yaml` with the corpus defaults. Pair it with an `.experiment.yaml`
 like `replay-63144.experiment.yaml`, pointing it at the one-case spec and
-overlaying the changed file only in `after`. Vally experiment filtering
-selects eval files (`--eval-filter`), not individual stimuli or tags.
+overlaying the changed file only in `after`. In Vally 0.22.0, use
+`--eval-filter` to select an eval file in `experiment run`.
 
 Copilot automatically loads repository-wide `.github/copilot-instructions.md`
 and root `AGENTS.md` when present. It discovers repository skill metadata,

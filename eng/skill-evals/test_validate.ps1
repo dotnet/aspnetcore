@@ -131,6 +131,21 @@ try {
         Set-Content "$pkgFixtures/sample.json" '{}'
         Set-Content "$pkgFixtures/sample.vally.yaml" 'name: ignored'
     } '' $false
+    $linkType = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
+    Invoke-Case 'linked suite is not discovered' {
+        param($root)
+        $externalSuite = Join-Path $root 'external-suite'
+        New-Item -ItemType Directory -Path $externalSuite | Out-Null
+        Set-Content (Join-Path $externalSuite 'eval.vally.yaml') 'name: external-suite'
+        New-Item -ItemType $linkType -Path "$root/eng/skill-evals/linked-suite" -Target $externalSuite | Out-Null
+    } '' $false
+    Invoke-Case 'linked fixture directory is rejected' {
+        param($root)
+        $externalFixtures = Join-Path $root 'external-fixtures'
+        New-Item -ItemType Directory -Path $externalFixtures | Out-Null
+        New-Item -ItemType Directory -Path "$root/eng/skill-evals/widget/another" | Out-Null
+        New-Item -ItemType $linkType -Path "$root/eng/skill-evals/widget/another/fixtures" -Target $externalFixtures | Out-Null
+    } 'is a symlink'
     Invoke-Case 'untracked eval spec' {
         param($root)
         Set-Content "$root/eng/skill-evals/widget/specialized.vally.yaml" 'name: specialized'

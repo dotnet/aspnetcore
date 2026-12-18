@@ -29,27 +29,25 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3
 
-$defaultCopilotCliPath = $null
+$usePinnedCopilotRuntime = $false
 if (-not $PSBoundParameters.ContainsKey('Vally')) {
     $installedVally = if ($IsWindows) {
         Join-Path $PSScriptRoot 'evaluation-tools/node_modules/.bin/vally.cmd'
     } else {
         Join-Path $PSScriptRoot 'evaluation-tools/node_modules/.bin/vally'
     }
-    $installedCopilot = Join-Path $PSScriptRoot 'evaluation-tools/node_modules/@github/copilot/npm-loader.js'
+    $installedSdkManifest = Join-Path $PSScriptRoot 'evaluation-tools/node_modules/@github/copilot-sdk/package.json'
     if (-not [string]::IsNullOrWhiteSpace($env:SKILL_EVAL_VALLY)) {
         $Vally = $env:SKILL_EVAL_VALLY
         if (-not $PSBoundParameters.ContainsKey('VallyPrefix')) {
             $VallyPrefix = @()
         }
     } elseif (Test-Path $installedVally -PathType Leaf) {
-        if ($Action -eq 'Run' -and -not (Test-Path $installedCopilot -PathType Leaf)) {
+        if ($Action -eq 'Run' -and -not (Test-Path $installedSdkManifest -PathType Leaf)) {
             throw 'Run requires the pinned evaluation tools. Run npm ci --prefix eng/skill-evals/evaluation-tools first.'
         }
         $Vally = $installedVally
-        if ($Action -eq 'Run') {
-            $defaultCopilotCliPath = $installedCopilot
-        }
+        $usePinnedCopilotRuntime = $Action -eq 'Run'
         if (-not $PSBoundParameters.ContainsKey('VallyPrefix')) {
             $VallyPrefix = @()
         }
@@ -109,13 +107,24 @@ function Get-EvalTreeDirectories {
     param([string]$Root)
 
     $excludedNodeModules = [IO.Path]::GetFullPath((Join-Path $evalRoot 'evaluation-tools/node_modules'))
+    $rootDirectory = Get-Item -LiteralPath $Root -Force
+    if (Test-IsLink $rootDirectory) {
+        $rootDirectory
+        return
+    }
+
     $stack = [Collections.Generic.Stack[IO.DirectoryInfo]]::new()
-    $stack.Push((Get-Item -LiteralPath $Root -Force))
+    $stack.Push($rootDirectory)
     while ($stack.Count -gt 0) {
         $current = $stack.Pop()
         $current
-        foreach ($child in Get-ChildItem -LiteralPath $current.FullName -Directory -ErrorAction SilentlyContinue) {
-            if ([IO.Path]::GetFullPath($child.FullName) -ne $excludedNodeModules) {
+        foreach ($child in Get-ChildItem -LiteralPath $current.FullName -Directory) {
+            if ([IO.Path]::GetFullPath($child.FullName) -eq $excludedNodeModules) {
+                continue
+            }
+            if (Test-IsLink $child) {
+                $child
+            } else {
                 $stack.Push($child)
             }
         }
@@ -127,6 +136,7 @@ function Get-EvalTreeSpecs {
 
     return @(
         Get-EvalTreeDirectories $Root |
+            Where-Object { -not (Test-IsLink $_) } |
             ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -File -Filter '*.vally.yaml' } |
             Sort-Object FullName
     )
@@ -154,34 +164,17 @@ if ($Eval -and -not $Suite) {
 function Invoke-WithCopilotRuntime {
     param([scriptblock]$ScriptBlock)
 
-    if (-not $defaultCopilotCliPath) {
+    $previousConnection = $env:COPILOT_SDK_DEFAULT_CONNECTION
+    if (-not $usePinnedCopilotRuntime -or -not [string]::IsNullOrWhiteSpace($previousConnection)) {
         & $ScriptBlock
         return
     }
 
-    $previousCliPath = [Environment]::GetEnvironmentVariable('COPILOT_CLI_PATH')
-    $hadPreviousCliPath = Test-Path Env:COPILOT_CLI_PATH
-    $previousConnection = [Environment]::GetEnvironmentVariable('COPILOT_SDK_DEFAULT_CONNECTION')
-    $hadPreviousConnection = Test-Path Env:COPILOT_SDK_DEFAULT_CONNECTION
     try {
-        if ([string]::IsNullOrWhiteSpace($env:COPILOT_CLI_PATH)) {
-            $env:COPILOT_CLI_PATH = $defaultCopilotCliPath
-        }
-        if ([string]::IsNullOrWhiteSpace($env:COPILOT_SDK_DEFAULT_CONNECTION)) {
-            $env:COPILOT_SDK_DEFAULT_CONNECTION = 'stdio'
-        }
+        $env:COPILOT_SDK_DEFAULT_CONNECTION = 'stdio'
         & $ScriptBlock
     } finally {
-        if ($hadPreviousCliPath) {
-            $env:COPILOT_CLI_PATH = $previousCliPath
-        } else {
-            Remove-Item Env:COPILOT_CLI_PATH -ErrorAction SilentlyContinue
-        }
-        if ($hadPreviousConnection) {
-            $env:COPILOT_SDK_DEFAULT_CONNECTION = $previousConnection
-        } else {
-            Remove-Item Env:COPILOT_SDK_DEFAULT_CONNECTION -ErrorAction SilentlyContinue
-        }
+        $env:COPILOT_SDK_DEFAULT_CONNECTION = $previousConnection
     }
 }
 
@@ -314,6 +307,7 @@ function Get-LayoutErrors {
             $Eval
         } else {
             Get-ChildItem $evalRoot -Directory -ErrorAction SilentlyContinue |
+                Where-Object { -not (Test-IsLink $_) } |
                 ForEach-Object { Join-Path $_.FullName 'eval.vally.yaml' } |
                 Where-Object { Test-Path $_ -PathType Leaf }
         }
@@ -350,13 +344,17 @@ function Get-LayoutErrors {
 
     foreach ($fixtures in Get-EvalTreeDirectories $layoutEvalRoot |
         Where-Object { $_.FullName -ne $layoutEvalRoot -and $_.Name -eq 'fixtures' }) {
+        if (Test-IsLink $fixtures) {
+            $errors.Add("$($fixtures.FullName) is a symlink; eval fixtures must be self-contained.")
+            continue
+        }
         $items = @(Get-ChildItem $fixtures.FullName -Recurse -Force)
         $fixtureFiles = @($items | Where-Object { -not $_.PSIsContainer })
         if ($fixtureFiles.Count -eq 0) {
             $errors.Add("$($fixtures.FullName) is empty and cannot be represented in git.")
             continue
         }
-        foreach ($item in @($fixtures) + $items) {
+        foreach ($item in $items) {
             if (Test-IsLink $item) {
                 $errors.Add("$($item.FullName) is a symlink; eval fixtures must be self-contained.")
             }
