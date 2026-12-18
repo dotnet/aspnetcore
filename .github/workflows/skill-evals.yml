@@ -5,6 +5,7 @@ on:
     types: [created]
   pull_request:
     paths:
+      - '.github/copilot-instructions.md'
       - '.github/skills/**'
       - '.github/workflows/pull-request-review.md'
       - 'eng/skill-evals/**'
@@ -13,6 +14,7 @@ on:
     branches:
       - main
     paths:
+      - '.github/copilot-instructions.md'
       - '.github/skills/**'
       - '.github/workflows/pull-request-review.md'
       - 'eng/skill-evals/**'

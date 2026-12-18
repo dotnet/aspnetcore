@@ -68,12 +68,27 @@ not apply score thresholds. An explicit `--require-pass` preserves Vally's
 nonzero verdict even when the repository checker would not apply a threshold.
 The hosted workflow uses the runner's result-set checks and does not repeat them.
 
+### Public API governance
+
+The public API governance suite checks repository policy guidance and
+`api-review` skill activation. It does not file GitHub issues. Run it explicitly
+from the repository root; the hosted model-bearing workflow does not select it.
+
+```powershell
+# Model-free schema and lint checks
+./eng/skill-evals/run.ps1 Lint -Eval eng/skill-evals/copilot-instructions/public-api-governance.vally.yaml
+
+# Local model run; --require-pass makes a failed verdict exit nonzero
+npm ci --prefix eng/skill-evals/evaluation-tools
+./eng/skill-evals/run.ps1 Run -Eval eng/skill-evals/copilot-instructions/public-api-governance.vally.yaml --require-pass
+```
+
 ## Hosted entry point
 
 `.github/workflows/skill-evals.yml` runs `Validate` automatically when pull
-requests or pushes to `main` change runtime skills, eval assets, or the workflow
-itself. Validation parses and dry-runs both the standard and smoke experiments
-without invoking a model or judge.
+requests or pushes to `main` change `.github/copilot-instructions.md`, runtime
+skills, eval assets, or the workflow itself. Validation parses and dry-runs
+both the standard and smoke experiments without invoking a model or judge.
 
 Maintainers can also dispatch `Validate`, `Test`, or `Lint` manually. The
 model-bearing `Run` action requires selecting one standard skill and defaults to

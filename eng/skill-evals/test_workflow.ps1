@@ -5,6 +5,13 @@ Set-StrictMode -Version 3
 
 $workflowPath = Join-Path $PSScriptRoot '../../.github/workflows/skill-evals.yml'
 $workflow = Get-Content $workflowPath -Raw
+foreach ($event in @('pull_request', 'push')) {
+    $eventConfig = [regex]::Match($workflow, "(?ms)^  ${event}:\r?\n(?<config>.*?)(?=^  \S|\z)")
+    if ($eventConfig.Groups['config'].Value -notmatch "(?m)^    paths:\r?\n(?:^      - [^\r\n]*\r?\n)*?^      - '\.github/copilot-instructions\.md'\r?$") {
+        throw "The $event path filter does not include .github/copilot-instructions.md for validation."
+    }
+}
+
 $runStep = [regex]::Match(
     $workflow,
     '(?ms)^      - name: Run skill eval\r?\n.*?^        run: \|\r?\n(?<script>.*?)(?=^      - name:)'
