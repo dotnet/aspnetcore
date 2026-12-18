@@ -1,0 +1,85 @@
+name: PR CI Triage
+run-name: "PR CI Triage #${{ inputs.pr_number }}"
+
+# Summarizes the Build Insights check for a pull request in one deterministic comment.
+# Manual while we decide between check completion, a maintainer command, and polling.
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to triage
+        required: true
+        type: number
+
+permissions: {}
+
+concurrency:
+  group: pr-ci-triage-${{ inputs.pr_number }}
+  cancel-in-progress: true
+
+jobs:
+  collect:
+    if: ${{ github.repository == 'dotnet/aspnetcore' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      checks: read
+      contents: read
+      pull-requests: read
+    outputs:
+      head_sha: ${{ steps.collect.outputs.head_sha }}
+      base_sha: ${{ steps.collect.outputs.base_sha }}
+    steps:
+      # Checks out trusted scripts from the default branch only; PR code is never fetched or run.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/workflows/scripts/pr-ci-triage
+      - name: Collect Build Insights evidence and render the comment
+        id: collect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: python3 -B .github/workflows/scripts/pr-ci-triage/collect_ci.py "$PR_NUMBER" "$RUNNER_TEMP/pr-ci-triage"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.collect.outputs.head_sha != ''
+        with:
+          name: pr-ci-triage
+          path: ${{ runner.temp }}/pr-ci-triage/
+          if-no-files-found: error
+          retention-days: 7
+
+  comment:
+    needs: collect
+    if: needs.collect.outputs.head_sha != ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pr-ci-triage
+          path: ${{ runner.temp }}/pr-ci-triage
+      - name: Create or update the triage comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          HEAD_SHA: ${{ needs.collect.outputs.head_sha }}
+          BASE_SHA: ${{ needs.collect.outputs.base_sha }}
+          BODY: ${{ runner.temp }}/pr-ci-triage/comment.md
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '[.state, .head.sha, .base.sha] | join(" ")')
+          if [[ "$current" != "open $HEAD_SHA $BASE_SHA" ]]; then
+            echo "::error::The pull request closed or its commits changed. Dispatch triage again for the current PR."
+            exit 1
+          fi
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- pr-ci-triage -->"))) | .id')
+          existing=${ids%%$'\n'*}
+          if [[ -n "$existing" ]]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$existing" -F "body=@$BODY" --jq .html_url
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F "body=@$BODY" --jq .html_url
+          fi
