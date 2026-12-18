@@ -1,12 +1,18 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Diagnostics;
+using System.Net.Http;
+using System.Reflection;
+using System.Text.Json;
+using System.Xml.Linq;
 using Components.TestServer.RazorComponents;
 using Microsoft.AspNetCore.Components.E2ETest;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure.ServerFixtures;
 using Microsoft.AspNetCore.Components.E2ETests.ServerExecutionTests;
 using Microsoft.AspNetCore.E2ETesting;
+using Microsoft.AspNetCore.Internal;
 using OpenQA.Selenium;
 using TestServer;
 using Xunit.Abstractions;
@@ -522,6 +528,250 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
 
         Browser.Click(By.Id("stop-streaming-link"));
 
+        AssertBrowserLogDoesNotContainErrors();
+    }
+
+    [Fact]
+    public async Task HotReloadFromRazorEditUpdatesPermanentContentWithoutResettingUnkeyedCounter()
+    {
+        var testServerDirectory = ServerFixture.FindSampleOrTestSitePath(typeof(RazorComponentEndpointsStartup<App>).Assembly.FullName!);
+        var repoRoot = Path.GetFullPath(Path.Combine(testServerDirectory, "..", "..", "..", "..", ".."));
+        var sampleDirectory = Path.Combine(repoRoot, "src", "Components", "Samples", "BlazorWebAppPerPage");
+        var projectName = $"HotReloadReview_{Guid.NewGuid():N}";
+        var projectDirectory = Path.Combine(repoRoot, "artifacts", "tmp", "Samples", projectName);
+        Directory.CreateDirectory(projectDirectory);
+
+        try
+        {
+            foreach (var sourceFile in Directory.EnumerateFiles(sampleDirectory, "*", SearchOption.AllDirectories))
+            {
+                var destination = Path.Combine(projectDirectory, Path.GetRelativePath(sampleDirectory, sourceFile));
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(sourceFile, destination);
+            }
+
+            foreach (var buildFile in new[] { "Directory.Build.props", "Directory.Build.targets" })
+            {
+                var buildConfiguration = new XDocument(new XElement("Project",
+                    new XElement("Import", new XAttribute("Project", Path.Combine(repoRoot, "src", "Components", buildFile)))));
+                if (buildFile == "Directory.Build.targets")
+                {
+                    buildConfiguration.Root!.Add(new XElement("ItemGroup",
+                        new XElement("ProjectReference", new XAttribute("Update", "@(ProjectReference)"), new XAttribute("Watch", "false"))));
+                }
+                buildConfiguration.Save(Path.Combine(projectDirectory, buildFile));
+            }
+
+            var originalProject = Path.Combine(projectDirectory, "BlazorWebAppPerPage.csproj");
+            var project = XDocument.Load(originalProject);
+            project.Root!.Element("PropertyGroup")!.Add(
+                new XElement("RootNamespace", "BlazorWebAppPerPage"),
+                new XElement("Optimize", "false"),
+                new XElement("EnableHotReloadInRuntimeConfigDevFile", "true"));
+            project.Descendants("ProjectReference")
+                .Where(reference => reference.Attribute("Include")!.Value.EndsWith("BlazorWebAppPerPage.Client.csproj", StringComparison.Ordinal))
+                .Remove();
+            var projectPath = Path.Combine(projectDirectory, $"{projectName}.csproj");
+            project.Save(projectPath);
+            File.Delete(originalProject);
+            await File.WriteAllTextAsync(Path.Combine(projectDirectory, "Program.cs"), """
+                // Licensed to the .NET Foundation under one or more agreements.
+                // The .NET Foundation licenses this file to you under the MIT license.
+
+                using BlazorWebAppPerPage.Components;
+
+                var builder = WebApplication.CreateBuilder(args);
+                builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+                var app = builder.Build();
+                app.UseAntiforgery();
+                app.MapStaticAssets();
+                app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
+                app.Run();
+                """);
+            await File.WriteAllTextAsync(Path.Combine(projectDirectory, "Components", "_Imports.razor"), """
+                @using Microsoft.AspNetCore.Components
+                @using Microsoft.AspNetCore.Components.Routing
+                @using Microsoft.AspNetCore.Components.Web
+                @using static Microsoft.AspNetCore.Components.Web.RenderMode
+                @using BlazorWebAppPerPage.Components
+                @using BlazorWebAppPerPage.Components.Layout
+                """);
+            await File.WriteAllTextAsync(Path.Combine(projectDirectory, "Components", "Routes.razor"), """
+                <Router AppAssembly="typeof(Program).Assembly">
+                    <Found Context="routeData">
+                        <RouteView RouteData="routeData" />
+                    </Found>
+                </Router>
+                """);
+            await File.WriteAllTextAsync(Path.Combine(projectDirectory, "Components", "App.razor"), """
+                <!DOCTYPE html>
+                <html>
+                <head><base href="/" /></head>
+                <body>
+                    <Routes />
+                    <script src="@Assets["_framework/blazor.web.js"]" autostart="false"></script>
+                    <script>Blazor.start({ ssr: { disableDomPreservation: true } });</script>
+                </body>
+                </html>
+                """);
+            var pagePath = Path.Combine(projectDirectory, "Components", "Pages", "HotReloadReview.razor");
+            var pageSource = """
+                @page "/hot-reload-review"
+                @page "/hot-reload-review-static"
+                @inject NavigationManager Navigation
+
+                <h1 id="hot-reload-heading">Version 1</h1>
+                <div id="hot-reload-permanent" data-permanent class="version-1">Version 1</div>
+                @if (!Navigation.Uri.EndsWith("-static", StringComparison.Ordinal))
+                {
+                    <HotReloadReviewCounter RequestId="@Guid.NewGuid().ToString()" @rendermode="InteractiveServer" />
+                }
+                """;
+            await File.WriteAllTextAsync(pagePath, pageSource);
+            await File.WriteAllTextAsync(Path.Combine(projectDirectory, "Components", "Pages", "HotReloadReviewCounter.razor"), """
+                <p id="hot-reload-request">@RequestId</p>
+                <p id="hot-reload-count">@_count</p>
+                <p id="hot-reload-interactive">@RendererInfo.IsInteractive</p>
+                <button id="hot-reload-increment" @onclick="() => _count++">Increment</button>
+                @code {
+                    [Parameter] public string RequestId { get; set; } = "";
+                    private int _count;
+                }
+                """);
+
+            var dotnet = Path.Combine(repoRoot, ".dotnet", OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet");
+            var configuration = typeof(InteractivityTest).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()!.Configuration;
+            using (var build = ProcessEx.Run(Output, repoRoot, dotnet,
+                $"build \"{projectPath}\" --configuration \"{configuration}\" --disable-build-servers --property:BuildProjectReferences=false --property:UseIisNativeAssets=false --property:UseSharedCompilation=false"))
+            {
+                build.WaitForExit(assertSuccess: true);
+            }
+            using var watcher = ProcessEx.Run(Output, repoRoot, dotnet,
+                $"watch --project \"{projectPath}\" --non-interactive --verbose run --configuration \"{configuration}\" --no-launch-profile --no-build --no-restore --property:BuildProjectReferences=false --property:UseIisNativeAssets=false",
+                new Dictionary<string, string>
+                {
+                    ["ASPNETCORE_ENVIRONMENT"] = "Development",
+                    ["ASPNETCORE_URLS"] = "http://127.0.0.1:0",
+                    ["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0",
+                    ["DOTNET_CLI_UI_LANGUAGE"] = "en-US",
+                    ["DOTNET_WATCH_SUPPRESS_LAUNCH_BROWSER"] = "1",
+                    ["MSBUILDDISABLENODEREUSE"] = "1",
+                });
+            var startupTimer = Stopwatch.StartNew();
+            while (startupTimer.Elapsed < TimeSpan.FromMinutes(5) && !watcher.HasExited &&
+                !watcher.Output.Contains("Now listening on: ", StringComparison.Ordinal) &&
+                !watcher.Error.Contains("Build failed", StringComparison.OrdinalIgnoreCase))
+            {
+                await Task.Delay(100);
+            }
+            Assert.True(watcher.Output.Contains("Now listening on: ", StringComparison.Ordinal), watcher.Output + watcher.Error);
+            var listeningLine = watcher.Output.Split(Environment.NewLine).First(line => line.Contains("Now listening on: ", StringComparison.Ordinal));
+            var address = listeningLine[(listeningLine.IndexOf("Now listening on: ", StringComparison.Ordinal) + "Now listening on: ".Length)..].Trim();
+            Browser.Navigate().GoToUrl($"{address}/hot-reload-review");
+            Browser.Equal("True", () => Browser.FindElement(By.Id("hot-reload-interactive")).Text);
+            Browser.Click(By.Id("hot-reload-increment"));
+            Browser.Equal("1", () => Browser.FindElement(By.Id("hot-reload-count")).Text);
+            var originalDocument = Browser.FindElement(By.TagName("html"));
+            var originalCounter = Browser.FindElement(By.Id("hot-reload-count"));
+            var requestId = Browser.FindElement(By.Id("hot-reload-request")).Text;
+            Browser.True(() => (watcher.Output + watcher.Error).Contains("Connected to refresh server.", StringComparison.Ordinal));
+            var js = (IJavaScriptExecutor)Browser;
+            js.ExecuteScript("""
+                window.hotReloadToastObserved = false;
+                new MutationObserver(records => {
+                    for (const record of records) {
+                        for (const node of record.addedNodes) {
+                            if (node.id === 'dotnet-hotreload-toast' && node.shadowRoot?.querySelector('svg')) {
+                                window.hotReloadToastObserved = true;
+                            }
+                        }
+                    }
+                }).observe(document.body, { childList: true });
+                """);
+            Browser.Manage().Logs.GetLog(LogType.Browser);
+
+            await File.WriteAllTextAsync(pagePath, pageSource.Replace("Version 1", "Version 2").Replace("version-1", "version-2"));
+            Browser.True(() => Browser.FindElement(By.Id("hot-reload-heading")).Text == "Version 2", TimeSpan.FromMinutes(2));
+            Browser.True(() => (bool)js.ExecuteScript("return window.hotReloadToastObserved === true"));
+            Browser.Equal("1", () => Browser.FindElement(By.Id("hot-reload-count")).Text);
+            Browser.Equal(requestId, () => Browser.FindElement(By.Id("hot-reload-request")).Text);
+            Browser.Equal("Version 2", () => Browser.FindElement(By.Id("hot-reload-permanent")).Text);
+            Browser.Equal("version-2", () => Browser.FindElement(By.Id("hot-reload-permanent")).GetAttribute("class"));
+            Assert.Equal(originalDocument, Browser.FindElement(By.TagName("html")));
+            Assert.Equal(originalCounter, Browser.FindElement(By.Id("hot-reload-count")));
+            Browser.Click(By.Id("hot-reload-increment"));
+            Browser.Equal("2", () => Browser.FindElement(By.Id("hot-reload-count")).Text);
+            AssertBrowserLogDoesNotContainErrors();
+
+            Browser.Navigate().GoToUrl($"{address}/hot-reload-review-static");
+            Browser.Equal("Version 2", () => Browser.FindElement(By.Id("hot-reload-permanent")).Text);
+            Browser.Manage().Logs.GetLog(LogType.Browser);
+            await File.WriteAllTextAsync(pagePath, pageSource.Replace("Version 1", "Version 3").Replace("version-1", "version-3"));
+            Browser.True(() => Browser.FindElement(By.Id("hot-reload-heading")).Text == "Version 3", TimeSpan.FromMinutes(2));
+            Browser.Equal("Version 3", () => Browser.FindElement(By.Id("hot-reload-permanent")).Text);
+            AssertBrowserLogDoesNotContainErrors();
+            Assert.Contains("Updates applied.", watcher.Output + watcher.Error);
+            Assert.Equal(1, watcher.Output.Split("Now listening on: ", StringSplitOptions.None).Length - 1);
+        }
+        finally
+        {
+            Browser.Navigate().GoToUrl("about:blank");
+            Directory.Delete(projectDirectory, recursive: true);
+            foreach (var outputKind in new[] { "bin", "obj" })
+            {
+                var outputDirectory = Path.Combine(repoRoot, "artifacts", outputKind, projectName);
+                if (Directory.Exists(outputDirectory))
+                {
+                    Directory.Delete(outputDirectory, recursive: true);
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public async Task HotReloadPreservesInteractiveCounterThroughFinalStreamingUpdateWhenDomPreservationIsDisabled()
+    {
+        EnhancedNavigationTestUtil.SuppressEnhancedNavigation(this, true);
+        var initialState = Uri.EscapeDataString(JsonSerializer.Serialize(new
+        {
+            Counters = new[] { new { Id = 0, IncrementAmount = 1, RenderModeId = RenderModeId.ServerPrerendered } },
+            NextCounterId = 1,
+        }));
+        Navigate($"{ServerPathBase}/streaming-interactivity?ShouldStream=true&InitialState={initialState}");
+
+        Browser.Equal("Streaming", () => Browser.FindElement(By.Id("status")).Text);
+        var originalStatus = Browser.FindElement(By.Id("status"));
+        using var client = new HttpClient { BaseAddress = _serverFixture.RootUri };
+        using var initialCompletion = await client.GetAsync($"{ServerPathBase}/streaming-interactivity/end-response");
+        initialCompletion.EnsureSuccessStatusCode();
+        Browser.Equal("Not streaming", () => Browser.FindElement(By.Id("status")).Text);
+        Assert.NotEqual(originalStatus, Browser.FindElement(By.Id("status")));
+
+        Browser.Equal("True", () => Browser.FindElement(By.Id("is-interactive-0")).Text);
+        Browser.Click(By.Id("increment-0"));
+        Browser.Equal("1", () => Browser.FindElement(By.Id("count-0")).Text);
+        var originalDocument = Browser.FindElement(By.TagName("html"));
+        var js = (IJavaScriptExecutor)Browser;
+        Browser.Manage().Logs.GetLog(LogType.Browser);
+        js.ExecuteScript("""
+            window.hotReloadStreamingCompleted = false;
+            Blazor.addEventListener('enhancednavigationend', () => window.hotReloadStreamingCompleted = true);
+            Blazor._internal.hotReloadApplied();
+            """);
+
+        Browser.Equal("Streaming", () => Browser.FindElement(By.Id("status")).Text);
+        Browser.Equal("1", () => Browser.FindElement(By.Id("count-0")).Text);
+
+        using var hotReloadCompletion = await client.GetAsync($"{ServerPathBase}/streaming-interactivity/end-response");
+        hotReloadCompletion.EnsureSuccessStatusCode();
+        Browser.True(() => (bool)js.ExecuteScript("return window.hotReloadStreamingCompleted === true"));
+        Browser.Equal("Not streaming", () => Browser.FindElement(By.Id("status")).Text);
+        Browser.Equal("True", () => Browser.FindElement(By.Id("is-interactive-0")).Text);
+        Browser.Equal("1", () => Browser.FindElement(By.Id("count-0")).Text);
+        Assert.Equal(originalDocument, Browser.FindElement(By.TagName("html")));
+
+        Browser.Click(By.Id("increment-0"));
+        Browser.Equal("2", () => Browser.FindElement(By.Id("count-0")).Text);
         AssertBrowserLogDoesNotContainErrors();
     }
 

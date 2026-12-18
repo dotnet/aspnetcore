@@ -71,6 +71,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="$(RepoRoot)src\Components\Samples\BlazorWebAppPerPage\BlazorWebAppPerPage.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="$(RepoRoot)src\Components\test\testassets\Components.TestServer\Components.TestServer.csproj" />
     <ProjectReference Include="$(RepoRoot)src\Components\WebAssembly\testassets\HostedInAspNet.Client\HostedInAspNet.Client.csproj" />
     <ProjectReference Include="$(RepoRoot)src\Components\WebAssembly\testassets\HostedInAspNet.Server\HostedInAspNet.Server.csproj" />
