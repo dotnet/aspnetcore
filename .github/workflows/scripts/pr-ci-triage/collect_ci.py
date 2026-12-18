@@ -151,7 +151,7 @@ def build_evidence(pr, check, parsed):
             history=dict(status="not_reported" if item["kind"] == "test" else "not_applicable"),
         ))
 
-    output_length = len(check["output"].get("text") or "")
+    output_length = max(len(check["output"].get(field) or "") for field in ("text", "summary"))
     parsed_tests = len(parsed["tests"])
     return dict(
         schema_version=SCHEMA_VERSION,
@@ -180,6 +180,14 @@ def github(resource, *args):
     ))
 
 
+def is_build_insights(check, head):
+    return (
+        check["head_sha"] == head
+        and check["name"] == "Build Insights"
+        and check["app"]["slug"] == "build-insights"
+    )
+
+
 def collect(number):
     """Return (evidence, None) for a red Build Insights report, or (None, reason) to skip."""
     if not re.fullmatch(r"[1-9][0-9]*", number):
@@ -188,20 +196,26 @@ def collect(number):
     pr = github(f"pulls/{number}")
     if pr["state"] != "open":
         return None, f"PR #{number} is no longer open."
+    head_repo = pr["head"]["repo"]
+    if not head_repo or head_repo["fork"] or head_repo["id"] != pr["base"]["repo"]["id"]:
+        return None, f"PR #{number} does not have a non-fork head in the same repository."
+
     head = pr["head"]["sha"]
     pages = github(f"commits/{head}/check-runs?check_name=Build%20Insights&per_page=100", "--paginate", "--slurp")
     check = max(
-        (check for page in pages for check in page["check_runs"] if check["app"]["slug"] == "build-insights"),
+        (check for page in pages for check in page["check_runs"] if is_build_insights(check, head)),
         key=lambda check: check["id"],
         default=None,
     )
-    if not check or check["status"] != "completed" or check["conclusion"] == "success":
-        return None, f"Build Insights is missing, pending, or green for {head}."
+    if not check or check["status"] != "completed" or check["conclusion"] != "failure":
+        return None, f"No completed Build Insights failure for {head}."
 
-    parsed = parse_report(check["output"].get("text") or "")
-    if not (parsed["known"] or parsed["tests"] or parsed["builds"]):
-        return None, f"No recognized failure rows in {check['html_url']}."
-    return build_evidence(pr, check, parsed), None
+    for field in ("text", "summary"):
+        if report := check["output"].get(field):
+            parsed = parse_report(report)
+            if parsed["known"] or parsed["tests"] or parsed["builds"]:
+                return build_evidence(pr, check, parsed), None
+    return None, f"No recognized failure rows in {check['html_url']}."
 
 
 def main(number, destination):

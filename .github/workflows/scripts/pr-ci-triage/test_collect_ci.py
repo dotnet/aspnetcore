@@ -7,11 +7,14 @@ from unittest.mock import patch
 from collect_ci import CHECK_OUTPUT_NEAR_LIMIT, build_evidence, collect, parse_report
 
 
-PR = {"number": 7, "state": "open", "head": {"sha": "a" * 40}, "base": {"sha": "b" * 40}}
+REPO = {"id": 17620347, "fork": False}
+PR = {"number": 7, "state": "open", "head": {"sha": "a" * 40, "repo": REPO},
+      "base": {"sha": "b" * 40, "repo": REPO}}
 
 
 def check(text, conclusion="failure"):
-    return {"app": {"slug": "build-insights"}, "id": 1, "status": "completed", "conclusion": conclusion,
+    return {"app": {"slug": "build-insights"}, "name": "Build Insights", "head_sha": PR["head"]["sha"],
+            "id": 1, "status": "completed", "conclusion": conclusion,
             "output": {"text": text}, "html_url": "https://github.com/dotnet/aspnetcore/runs/1"}
 
 
@@ -106,6 +109,57 @@ class BuildEvidenceTests(unittest.TestCase):
 
 
 class CollectTests(unittest.TestCase):
+    report = """
+    </details>
+    <details open>
+    <summary><h2>Build Failures</h2></summary>
+    <h4><a href="https://dev.azure.com/dnceng-public/project/_build/results?buildId=1738212">aspnetcore-ci</a> / <a href="https://dev.azure.com/dnceng-public/project/_build/results?buildId=1738212&amp;view=logs&amp;l=2525">Platform tests / Test: macOS / Run build.sh</a></h4>
+    <ul>
+    :x:eng/targets/Java.Common.targets&#40;74,5&#41;: error : Exec FAILED: exit code 1 &#40;attempt 2/2&#41;
+    </ul>
+    </details>
+    """
+
+    def test_reads_report_in_summary_when_text_has_no_failure_rows(self):
+        run = check("> [!TIP] No details here")
+        run["output"]["summary"] = self.report
+        with patch("collect_ci.github", side_effect=[PR, [{"check_runs": [run]}]]):
+            result, reason = collect("7")
+        self.assertIsNone(reason)
+        failure, = result["failures"]
+        self.assertEqual(failure["name"], "aspnetcore-ci / Platform tests / Test: macOS / Run build.sh")
+        self.assertEqual(failure["error"], "eng/targets/Java.Common.targets(74,5): error : Exec FAILED: exit code 1 (attempt 2/2)")
+        self.assertTrue(failure["details_url"].endswith("&view=logs&l=2525"))
+
+    def test_ignores_checks_without_current_head_and_build_insights_identity(self):
+        real = check(self.report)
+        unrelated = [
+            dict(real, id=2, head_sha="c" * 40, conclusion="success"),
+            dict(real, id=3, name="Helix Queue Insights (preview)", conclusion="success"),
+            dict(real, id=4, app={"slug": "github-actions"}, conclusion="success"),
+        ]
+        with patch("collect_ci.github", side_effect=[PR, [{"check_runs": [real, *unrelated]}]]):
+            result, reason = collect("7")
+        self.assertIsNone(reason)
+        self.assertEqual(len(result["failures"]), 1)
+
+    def test_skips_latest_non_failure_even_if_earlier_check_failed(self):
+        for conclusion in ("neutral", "cancelled"):
+            with self.subTest(conclusion=conclusion):
+                runs = [check(self.report), dict(check(self.report, conclusion), id=2)]
+                with patch("collect_ci.github", side_effect=[PR, [{"check_runs": runs}]]):
+                    result, reason = collect("7")
+                self.assertIsNone(result)
+                self.assertIn("failure", reason)
+
+    def test_rejects_an_independent_head_repository_before_reading_checks(self):
+        pr = dict(PR, head=dict(PR["head"], repo={"id": 123, "fork": False}))
+        with patch("collect_ci.github", side_effect=[pr, [{"check_runs": [check(self.report)]}]]) as github:
+            result, reason = collect("7")
+        self.assertIsNone(result)
+        self.assertIn("same repository", reason)
+        github.assert_called_once_with("pulls/7")
+
     def test_skips_green_and_unparseable_reports(self):
         for check_run in (check("<h2>Test Failures (1 tests failed)</h2>", conclusion="success"), check("No analyzable details")):
             with patch("collect_ci.github", side_effect=[PR, [{"check_runs": [check_run]}]]):
