@@ -516,6 +516,7 @@ describe("HttpConnection", () => {
 
     it("can stop a starting connection", async () => {
         await VerifyLogger.run(async (logger) => {
+            const log = jest.spyOn(logger, "log");
             const stoppingPromise = new PromiseSource();
             const startingPromise = new PromiseSource();
             const options: IHttpConnectionOptions = {
@@ -539,14 +540,36 @@ describe("HttpConnection", () => {
 
             await stopPromise;
 
-            try {
-                await startPromise
-            } catch (e) {
-                expect(e).toBeInstanceOf(AbortError);
-                expect((e as AbortError).message).toBe("The connection was stopped during negotiation.");
-            }
-        },
-        "Failed to start the connection: Error: The connection was stopped during negotiation.");
+            await expect(startPromise).rejects.toBeInstanceOf(AbortError);
+            await expect(startPromise).rejects.toThrow("The connection was stopped during negotiation.");
+            expect(log).toHaveBeenCalledWith(LogLevel.Debug, "Failed to start the connection: Error: The connection was stopped during negotiation.");
+        });
+    });
+
+    it("logs at debug when stopped while the WebSocket is opening", async () => {
+        await VerifyLogger.run(async (logger) => {
+            const log = jest.spyOn(logger, "log");
+            const connection = new HttpConnection("http://tempuri.org", {
+                WebSocket: TestWebSocket,
+                httpClient: new TestHttpClient().on("POST", () => defaultNegotiateResponse),
+                logger,
+                transport: HttpTransportType.WebSockets,
+            });
+            TestWebSocket.webSocketSet = new PromiseSource();
+
+            const startPromise = connection.start(TransferFormat.Text);
+            const startRejected = expect(startPromise).rejects.toThrow("Failed to start the HttpConnection before stop() was called.");
+            await TestWebSocket.webSocketSet;
+            await TestWebSocket.webSocket.openSet;
+            const stopPromise = connection.stop();
+            TestWebSocket.webSocket.onopen(new TestEvent());
+
+            await stopPromise;
+            await startRejected;
+            await expect(startPromise).rejects.toBeInstanceOf(AbortError);
+            expect(log).toHaveBeenCalledWith(LogLevel.Debug, "Failed to start the HttpConnection before stop() was called.");
+            expect(log).not.toHaveBeenCalledWith(LogLevel.Error, "Failed to start the HttpConnection before stop() was called.");
+        });
     });
 
     it("cannot send with an un-started connection", async () => {
@@ -574,6 +597,7 @@ describe("HttpConnection", () => {
 
     it("cannot be started if negotiate returns non 200 response", async () => {
         await VerifyLogger.run(async (logger) => {
+            const log = jest.spyOn(logger, "log");
             const options: IHttpConnectionOptions = {
                 ...commonOptions,
                 httpClient: new TestHttpClient()
@@ -586,6 +610,7 @@ describe("HttpConnection", () => {
             await expect(connection.start(TransferFormat.Text))
                 .rejects
                 .toThrow("Unexpected status code returned from negotiate '999'");
+            expect(log).toHaveBeenCalledWith(LogLevel.Error, "Failed to start the connection: Error: Unexpected status code returned from negotiate '999'");
         },
         "Failed to start the connection: Error: Unexpected status code returned from negotiate '999'");
     });
@@ -663,6 +688,51 @@ describe("HttpConnection", () => {
         "Failed to start the transport 'ServerSentEvents': Error: Don't allow ServerSentEvents.",
         "Failed to start the connection: Error: Unable to connect to the server with any of the available transports. Error: WebSockets failed: Error: Don't allow Websockets. " +
         "Error: ServerSentEvents failed: Error: Don't allow ServerSentEvents. LongPolling failed: Error: 'LongPolling' is disabled by the client.");
+    });
+
+    it("does not start a fallback transport if stopped during re-negotiate", async () => {
+        await VerifyLogger.run(async (loggerImpl) => {
+            let negotiateCount = 0;
+            const fallbackNegotiationStarted = new PromiseSource();
+            const fallbackNegotiationResponse = new PromiseSource<INegotiateResponse>();
+            const httpClient = new TestHttpClient()
+                .on("POST", () => {
+                    negotiateCount++;
+                    if (negotiateCount === 2) {
+                        fallbackNegotiationStarted.resolve();
+                        return fallbackNegotiationResponse.promise;
+                    }
+                    return defaultNegotiateResponse;
+                })
+                .on("GET", () => new HttpResponse(200))
+                .on("DELETE", () => new HttpResponse(202));
+            const options: IHttpConnectionOptions = {
+                WebSocket: TestWebSocket,
+                ...commonOptions,
+                httpClient,
+                logger: loggerImpl,
+                transport: HttpTransportType.WebSockets | HttpTransportType.LongPolling,
+            };
+
+            TestWebSocket.webSocketSet = new PromiseSource();
+
+            const connection = new HttpConnection("http://tempuri.org", options);
+            const startPromise = connection.start(TransferFormat.Text);
+
+            await TestWebSocket.webSocketSet;
+            await TestWebSocket.webSocket.closeSet;
+            TestWebSocket.webSocket.onclose(new TestEvent());
+            await fallbackNegotiationStarted;
+
+            const stopPromise = connection.stop();
+            fallbackNegotiationResponse.resolve(defaultNegotiateResponse);
+
+            await stopPromise;
+            await expect(startPromise).rejects.toBeInstanceOf(AbortError);
+            expect(negotiateCount).toBe(2);
+            expect(httpClient.sentRequests.filter((request) => request.method === "GET")).toHaveLength(0);
+        },
+        /^Failed to start the transport 'WebSockets': Error: WebSocket failed to connect\./);
     });
 
     it("failed re-negotiate fails start", async () => {
