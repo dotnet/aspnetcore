@@ -3,7 +3,7 @@
 
 import unittest
 
-from render_comment import MARKER, MAX_ROWS, render
+from render_comment import MARKER, MAX_ROWS, render, wake_marker
 
 
 def failure(name, **overrides):
@@ -32,12 +32,18 @@ class RenderTests(unittest.TestCase):
             failure("KnownTest", known_issues=[{"title": "Tracker", "url": "https://github.com/dotnet/aspnetcore/issues/1"}]),
         ]))
 
-        self.assertTrue(body.startswith(MARKER + "\n### CI triage\n"))
+        self.assertTrue(body.startswith(f"{MARKER}\n{wake_marker(evidence([])['pr']['head_sha'])}\n### CI triage\n"))
         self.assertIn("for `0123456`: 1 without a matched issue, 1 matched to a known issue.", body)
         self.assertIn("| `New\\|Test` (aspnetcore-ci) | Test | `Expected: 1` | [2.9%](https://dev.azure.com/h) |", body)
         self.assertIn("[Tracker](https://github.com/dotnet/aspnetcore/issues/1)", body)
         self.assertNotIn("#### Data limits", body)
         self.assertNotIn("Likely", body)
+
+    def test_excludes_wake_marker_if_all_failures_match_known_issues(self):
+        body = render(evidence([failure("KnownTest", known_issues=[
+            {"title": "Tracker", "url": "https://github.com/dotnet/aspnetcore/issues/1"},
+        ])]))
+        self.assertTrue(body.startswith(MARKER + "\n### CI triage\n"))
 
     def test_discloses_missing_and_truncated_data(self):
         failures = [failure(f"Test{index}") for index in range(MAX_ROWS + 2)]

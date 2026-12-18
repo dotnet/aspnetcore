@@ -188,6 +188,11 @@ def is_build_insights(check, head):
     )
 
 
+def is_same_repository(pr):
+    head_repo = pr["head"]["repo"]
+    return bool(head_repo and not head_repo["fork"] and head_repo["id"] == pr["base"]["repo"]["id"])
+
+
 def collect(number):
     """Return (evidence, None) for a red Build Insights report, or (None, reason) to skip."""
     if not re.fullmatch(r"[1-9][0-9]*", number):
@@ -196,8 +201,7 @@ def collect(number):
     pr = github(f"pulls/{number}")
     if pr["state"] != "open":
         return None, f"PR #{number} is no longer open."
-    head_repo = pr["head"]["repo"]
-    if not head_repo or head_repo["fork"] or head_repo["id"] != pr["base"]["repo"]["id"]:
+    if not is_same_repository(pr):
         return None, f"PR #{number} does not have a non-fork head in the same repository."
 
     head = pr["head"]["sha"]

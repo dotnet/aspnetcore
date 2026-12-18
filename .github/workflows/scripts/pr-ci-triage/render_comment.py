@@ -20,6 +20,10 @@ FOOTER = (
 )
 
 
+def wake_marker(head_sha):
+    return f"<!-- bi-ci-failure head_sha={head_sha} -->"
+
+
 def cell(value):
     value = " ".join((value or "").split())
     return value.replace("|", "\\|")
@@ -102,6 +106,7 @@ def render(evidence):
 
     lines = [
         MARKER,
+        *([wake_marker(evidence["pr"]["head_sha"])] if unmatched else []),
         "### CI triage",
         "",
         f"{link('Build Insights', evidence['source']['url'])} for `{evidence['pr']['head_sha'][:7]}`: "
