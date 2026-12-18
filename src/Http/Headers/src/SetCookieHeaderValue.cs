@@ -543,12 +543,13 @@ public class SetCookieHeaderValue
                     return offset - startIndex;
                 }
                 // We don't want to include comma, because date may contain it (eg. Sun, 06 Nov...)
+                var dateStart = offset;
                 var dateString = ReadToSemicolonOrEnd(input, ref offset, includeComma: false);
                 DateTimeOffset expirationDate;
                 if (!HttpRuleParser.TryStringToDate(dateString, out expirationDate))
                 {
                     // Invalid expiration date, abort
-                    return offset - startIndex;
+                    return dateStart - startIndex;
                 }
                 result.Expires = expirationDate;
             }

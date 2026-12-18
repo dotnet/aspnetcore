@@ -476,14 +476,27 @@ public class SetCookieHeaderValueTest
         Assert.Equal(new[] { new SetCookieHeaderValue("valid", "value") }, result);
     }
 
-    [Fact]
-    public void SetCookieHeaderValue_ParseList_InvalidAttributeRecoversFollowingValue()
+    [Theory]
+    [InlineData("name=value; max-age=invalid, valid=value")]
+    [InlineData("name=value; expires=invalid, valid=value")]
+    [InlineData("name=value; expires=Sun, 06 Nov 1994 08:49:37 ZZZ, valid=value")]
+    public void SetCookieHeaderValue_ParseList_InvalidAttributeRecoversFollowingValue(string input)
     {
-        var input = "name=value; max-age=invalid, valid=value";
-
         var result = SetCookieHeaderValue.ParseList(new[] { input });
 
         Assert.Equal(new[] { new SetCookieHeaderValue("valid", "value") }, result);
+    }
+
+    [Theory]
+    [InlineData("name=value; max-age=invalid, valid=value")]
+    [InlineData("name=value; expires=invalid, valid=value")]
+    [InlineData("name=value; expires=Sun, 06 Nov 1994 08:49:37 ZZZ, valid=value")]
+    public void SetCookieHeaderValue_TryParseList_InvalidAttributeRecoversFollowingValue(string input)
+    {
+        var result = SetCookieHeaderValue.TryParseList(new[] { input }, out var parsedValues);
+
+        Assert.True(result);
+        Assert.Equal(new[] { new SetCookieHeaderValue("valid", "value") }, parsedValues);
     }
 
     [Theory]
