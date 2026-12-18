@@ -206,7 +206,7 @@ internal sealed partial class HttpConnectionDispatcher
             && connection.HasNegotiatedUser
             && !connection.IsUserAssociatedWithConnection(newPrincipal))
         {
-            LogUserChanged(connection.User, newPrincipal);
+            LogUserChanged(connection.UserForLogging, newPrincipal);
             await WriteRefreshErrorAsync(context, StatusCodes.Status403Forbidden, "user_changed");
             return;
         }
@@ -223,7 +223,7 @@ internal sealed partial class HttpConnectionDispatcher
         if (updateResult == HttpConnectionContext.UserUpdateResult.Rejected)
         {
             // The connection-level authentication refresh policy rejected the update.
-            LogUserChanged(connection.User, newPrincipal);
+            LogUserChanged(connection.UserForLogging, newPrincipal);
             await WriteRefreshErrorAsync(context, StatusCodes.Status403Forbidden, "user_changed");
             return;
         }
@@ -241,7 +241,7 @@ internal sealed partial class HttpConnectionDispatcher
         if (updateResult != HttpConnectionContext.UserUpdateResult.Updated
             && !connection.IsUserAssociatedWithConnection(newPrincipal))
         {
-            LogUserChanged(connection.User, newPrincipal);
+            LogUserChanged(connection.UserForLogging, newPrincipal);
             await WriteRefreshErrorAsync(context, StatusCodes.Status403Forbidden, "user_changed");
             return;
         }
@@ -907,7 +907,7 @@ internal sealed partial class HttpConnectionDispatcher
                         replacementHttpContext: isStatefulReconnect ? context : null);
                     if (updateResult == HttpConnectionContext.UserUpdateResult.Rejected)
                     {
-                        await WriteUserChangedResponseAsync(connection.User, newPrincipal, context);
+                        await WriteUserChangedResponseAsync(connection.UserForLogging, newPrincipal, context);
                         return false;
                     }
                     else if (updateResult == HttpConnectionContext.UserUpdateResult.AdditionalPolicyRejected)
@@ -1159,7 +1159,7 @@ internal sealed partial class HttpConnectionDispatcher
             return false;
         }
 
-        await WriteUserChangedResponseAsync(connection.User, context.User, context);
+        await WriteUserChangedResponseAsync(connection.UserForLogging, context.User, context);
         return true;
     }
 
@@ -1175,7 +1175,35 @@ internal sealed partial class HttpConnectionDispatcher
     {
         var originalIdentity = originalUser is null ? null : UserIdentitySnapshot.GetUserIdentityKey(originalUser);
         var newIdentity = UserIdentitySnapshot.GetUserIdentityKey(newUser);
-        Log.UserNameChangedRejected(_logger, originalIdentity?.Value, newIdentity?.Value);
+        if (originalIdentity is { } previous && newIdentity is { } current
+            && previous.Value == current.Value && previous.Issuer != current.Issuer)
+        {
+            Log.UserNameChangedRejected(_logger,
+                $"{previous.Value} (issuer: {previous.Issuer})",
+                $"{current.Value} (issuer: {current.Issuer})");
+            return;
+        }
+
+        if (originalIdentity is { } previousClaim && newIdentity is { } currentClaim
+            && previousClaim.Value == currentClaim.Value && previousClaim.Type != currentClaim.Type)
+        {
+            Log.UserNameChangedRejected(_logger,
+                $"{previousClaim.Value} (claim type: {previousClaim.Type})",
+                $"{currentClaim.Value} (claim type: {currentClaim.Type})");
+            return;
+        }
+
+        if (originalIdentity is null && newIdentity is null
+            && originalUser?.Identities.Any(identity => identity.IsAuthenticated) is true
+            && newUser.Identities.Any(identity => identity.IsAuthenticated))
+        {
+            Log.FallbackUserIdentityChangedRejected(_logger);
+            return;
+        }
+
+        Log.UserNameChangedRejected(_logger,
+            originalIdentity?.Value ?? (originalUser?.Identities.Any(identity => identity.IsAuthenticated) is true ? "(authenticated)" : null),
+            newIdentity?.Value ?? (newUser.Identities.Any(identity => identity.IsAuthenticated) ? "(authenticated)" : null));
     }
 
     private async Task<HttpConnectionContext?> GetConnectionAsync(HttpContext context, HttpConnectionEndpointMetadata? endpointMetadata)

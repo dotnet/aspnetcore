@@ -192,6 +192,8 @@ internal sealed partial class HttpConnectionContext : ConnectionContext,
 
     public ClaimsPrincipal? User { get; set; }
 
+    internal ClaimsPrincipal? UserForLogging => User ?? _negotiatedUser;
+
     public bool HasInherentKeepAlive { get; set; }
 
     public override IDictionary<object, object?> Items
