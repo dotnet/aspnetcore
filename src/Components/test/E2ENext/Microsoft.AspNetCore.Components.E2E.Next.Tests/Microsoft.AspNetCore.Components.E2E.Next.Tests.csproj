@@ -61,6 +61,20 @@
     <HelixPreCommand Condition="'$(IsWindowsHelixQueue)' != 'true'" Include="export PLAYWRIGHT_TRACE_SNAPSHOTS=off" />
   </ItemGroup>
 
+  <!--
+    The tests run in Chromium's headless shell, so the Helix machines install only it, and the Windows machines don't
+    enable Media Foundation, which none of the browsers' binaries import, and which can take minutes on a machine that
+    doesn't have it. The log says whether the machine has it, for the tests that play videos.
+  -->
+  <PropertyGroup>
+    <TestDependsOnMediaFoundation>false</TestDependsOnMediaFoundation>
+  </PropertyGroup>
+  <ItemGroup>
+    <HelixPreCommand Condition="'$(IsWindowsHelixQueue)' == 'true'" Include="set %22PLAYWRIGHT_INSTALL_ARGUMENTS=chromium --only-shell%22" />
+    <HelixPreCommand Condition="'$(IsWindowsHelixQueue)' != 'true'" Include="export PLAYWRIGHT_INSTALL_ARGUMENTS=%22chromium --only-shell%22" />
+    <HelixPreCommand Condition="'$(IsWindowsHelixQueue)' == 'true'" Include="if exist %25SystemRoot%25\System32\mfplat.dll (echo Media Foundation: installed) else (echo Media Foundation: not installed)" />
+  </ItemGroup>
+
   <!-- No test is quarantined (see the README), so the runs of quarantined tests skip the project. -->
   <PropertyGroup Condition="'$(RunQuarantinedTests)' == 'true'">
     <ExcludeFromBuild>true</ExcludeFromBuild>

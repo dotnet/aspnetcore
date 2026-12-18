@@ -66,8 +66,8 @@ public sealed class GenerateE2EMatrix : Microsoft.Build.Utilities.Task
     public ITaskItem[] Configurations { get; set; }
 
     /// <summary>
-    /// The parts of the configurations (see <see cref="PartMinutes"/>): the configuration's metadata, with the filter of
-    /// the part's tests.
+    /// The parts of the configurations (see <see cref="PartMinutes"/>), longest first: the configuration's metadata, with
+    /// the filter of the part's tests.
     /// </summary>
     [Output]
     public ITaskItem[] Parts { get; set; }
@@ -127,7 +127,12 @@ public sealed class GenerateE2EMatrix : Microsoft.Build.Utilities.Task
 
         Configurations = included.Select(configuration => configuration.ToTaskItem()).ToArray();
 
-        var parts = SplitIntoParts(included, tests);
+        // Longest first: Helix starts the work items in order as machines become free, so the ones that wait for a
+        // machine are the short ones.
+        var parts = SplitIntoParts(included, tests)
+            .OrderByDescending(part => part.EstimatedMinutes)
+            .ThenBy(part => part.Name, StringComparer.Ordinal)
+            .ToList();
         if (parts.Count > included.Count)
         {
             LogParts(parts);

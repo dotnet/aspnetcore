@@ -39,7 +39,7 @@ public sealed class E2EConfigurationAttribute(string name) : Attribute
 
     /// <summary>
     /// The approximate time that a test takes in this configuration, in seconds, which the generator uses to balance the
-    /// configurations across CI shards.
+    /// configurations across CI shards, and to split the long configurations into Helix work items and order them.
     /// </summary>
     public double EstimatedSecondsPerTest { get; set; } = 0.3;
 }
