@@ -281,6 +281,11 @@ export enum JSCallResultType {
    * Represents the ability to dispatch calls from JavaScript to a .NET runtime.
    */
 export interface DotNetCallDispatcher {
+  // Allows a runtime to defer async calls before argument serialization, which can itself call into .NET.
+  // May throw only before accepting the callback; accepted callbacks must be invoked exactly once.
+  /** @internal */
+  scheduleAsyncInvocation?(callback: () => void): void;
+
   /**
      * Optional. If implemented, invoked by the runtime to perform a synchronous call to a .NET method.
      *
@@ -318,6 +323,10 @@ export interface DotNetCallDispatcher {
      * @param data The byte array being transferred for eventual revival.
      */
   sendByteArray(id: number, data: Uint8Array): void;
+
+  // Allows a runtime to order byte-array transfers with asynchronous .NET invocations and completions.
+  /** @internal */
+  sendByteArrayAsync?(id: number, data: Uint8Array): void;
 }
 
 /**
@@ -430,7 +439,7 @@ class CallDispatcher implements ICallDispatcher {
           asyncHandle,
           true,
           createJSCallResult(result, resultType),
-        ]);
+        ], true);
         // On success, dispatch result back to .NET
         this._dotNetCallDispatcher.endInvokeJSFromDotNet(asyncHandle, true, serializedResult);
       }
@@ -497,11 +506,23 @@ class CallDispatcher implements ICallDispatcher {
       this._pendingAsyncCalls[asyncCallId] = { resolve, reject };
     });
 
+    const invoke = () => {
+      try {
+        const argsJson = stringifyArgs(this, args, true);
+        this._dotNetCallDispatcher.beginInvokeDotNetFromJS(asyncCallId, assemblyName, methodIdentifier, dotNetObjectId, argsJson);
+      } catch (ex) {
+        // Synchronous failure
+        this.completePendingCall(asyncCallId, false, ex);
+      }
+    };
+
     try {
-      const argsJson = stringifyArgs(this, args);
-      this._dotNetCallDispatcher.beginInvokeDotNetFromJS(asyncCallId, assemblyName, methodIdentifier, dotNetObjectId, argsJson);
+      if (this._dotNetCallDispatcher.scheduleAsyncInvocation) {
+        this._dotNetCallDispatcher.scheduleAsyncInvocation(invoke);
+      } else {
+        invoke();
+      }
     } catch (ex) {
-      // Synchronous failure
       this.completePendingCall(asyncCallId, false, ex);
     }
 
@@ -814,10 +835,10 @@ function createJSCallResult(returnValue: any, resultType: JSCallResultType) {
 }
 
 let nextByteArrayIndex = 0;
-function stringifyArgs(callDispatcher: CallDispatcher, args: any[] | null) {
+function stringifyArgs(callDispatcher: CallDispatcher, args: any[] | null, async = false) {
   nextByteArrayIndex = 0;
   currentCallDispatcher = callDispatcher;
-  const result = JSON.stringify(args, argReplacer);
+  const result = JSON.stringify(args, (key, value) => argReplacer(key, value, async));
   currentCallDispatcher = undefined;
   return result;
 }
@@ -832,7 +853,7 @@ function getCaptureIdFromElement(element: Element): string | null {
   return null;
 }
 
-function argReplacer(key: string, value: any) {
+function argReplacer(key: string, value: any, async: boolean) {
   if (value instanceof Element) {
     return { [dotNetElementRefKey]: getCaptureIdFromElement(value) };
   }
@@ -840,7 +861,11 @@ function argReplacer(key: string, value: any) {
     return value.serializeAsArg();
   } else if (value instanceof Uint8Array) {
     const dotNetCallDispatcher = currentCallDispatcher!.getDotNetCallDispatcher();
-    dotNetCallDispatcher!.sendByteArray(nextByteArrayIndex, value);
+    if (async && dotNetCallDispatcher.sendByteArrayAsync) {
+      dotNetCallDispatcher.sendByteArrayAsync(nextByteArrayIndex, value);
+    } else {
+      dotNetCallDispatcher!.sendByteArray(nextByteArrayIndex, value);
+    }
     const jsonValue = { [byteArrayRefKey]: nextByteArrayIndex };
     nextByteArrayIndex++;
     return jsonValue;

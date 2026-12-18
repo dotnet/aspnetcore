@@ -823,10 +823,27 @@ public class DotNetDispatcherTest
         Assert.Equal("\"done\"", jsRuntime.LastCompletionResult.ResultJson);
     }
 
+    [Fact]
+    public void BeginInvoke_SnapshotsReusedByteArrayResults()
+    {
+        var jsRuntime = new TestJSRuntime();
+        DotNetDispatcher.BeginInvokeDotNet(
+            jsRuntime,
+            new DotNetInvocationInfo(thisAssemblyName, nameof(CompletedClass.ReusedByteArrayMethod), default, "123"),
+            default);
+
+        Assert.True(jsRuntime.LastCompletionResult.Success);
+        Assert.Equal("[{\"__byte[]\":1},{\"__byte[]\":2}]", jsRuntime.LastCompletionResult.ResultJson);
+        Assert.Collection(jsRuntime.SentByteArrays,
+            item => Assert.Equal(new byte[] { 1 }, item.Data),
+            item => Assert.Equal(new byte[] { 2 }, item.Data));
+    }
+
     [Theory]
+    [InlineData(nameof(CompletedClass.UnserializableMethod))]
     [InlineData(nameof(CompletedClass.CompletedUnserializableTaskMethod))]
     [InlineData(nameof(CompletedClass.PendingUnserializableTaskMethod))]
-    public async Task BeginInvoke_ReportsTaskResultSerializationFailure(string methodIdentifier)
+    public async Task BeginInvoke_ReportsResultSerializationFailure(string methodIdentifier)
     {
         var jsRuntime = new TestJSRuntime();
         CompletedClass.PendingResultSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -843,6 +860,7 @@ public class DotNetDispatcherTest
         Assert.Equal(callId, jsRuntime.LastCompletionCallId);
         Assert.False(jsRuntime.LastCompletionResult.Success);
         Assert.IsType<InvalidTimeZoneException>(jsRuntime.LastCompletionResult.Exception);
+        Assert.Empty(jsRuntime.SentByteArrays);
     }
 
     [Fact]
@@ -1163,12 +1181,24 @@ public class DotNetDispatcherTest
     public class CompletedClass
     {
         [JSInvokable]
+        public static IEnumerable<byte[]> ReusedByteArrayMethod()
+        {
+            var bytes = new byte[] { 1 };
+            yield return bytes;
+            bytes[0] = 2;
+            yield return bytes;
+        }
+
+        [JSInvokable]
         public static Task<string> CompletedTaskMethod() => Task.FromResult("done");
 
         [JSInvokable]
         public static ValueTask<string> CompletedValueTaskMethod() => ValueTask.FromResult("done");
 
         public static TaskCompletionSource PendingResultSignal { get; set; } = new();
+
+        [JSInvokable]
+        public static UnserializableResult UnserializableMethod() => new UnserializableResult();
 
         [JSInvokable]
         public static Task<UnserializableResult> CompletedUnserializableTaskMethod() => Task.FromResult(new UnserializableResult());
@@ -1182,6 +1212,9 @@ public class DotNetDispatcherTest
 
         public class UnserializableResult
         {
+            [System.Text.Json.Serialization.JsonPropertyOrder(-1)]
+            public byte[] Bytes => [1, 5, 7];
+
             public string Value => throw new InvalidTimeZoneException();
         }
     }
@@ -1226,6 +1259,12 @@ public class DotNetDispatcherTest
 
         public string LastCompletionCallId { get; private set; }
         public DotNetInvocationResult LastCompletionResult { get; private set; }
+        public List<(int Id, byte[] Data)> SentByteArrays { get; } = new();
+
+        protected internal override void SendByteArray(int id, byte[] data)
+        {
+            SentByteArrays.Add((id, data));
+        }
 
         protected override void BeginInvokeJS(in JSInvocationInfo invocationInfo)
         {

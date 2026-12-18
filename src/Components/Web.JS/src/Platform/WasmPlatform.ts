@@ -246,6 +246,7 @@ function getArrayDataPointer<T>(array: System_Array<T>): number {
 
 function attachInteropInvoker(): void {
   dispatcher = DotNet.attachDispatcher({
+    scheduleAsyncInvocation: invokeAfterSharedMemoryRender,
     beginInvokeDotNetFromJS: (callId: number, assemblyName: string | null, methodIdentifier: string, dotNetObjectId: any | null, argsJson: string): void => {
       assertNotRenderingSharedMemoryBatch();
       if (!dotNetObjectId && !assemblyName) {
@@ -269,6 +270,9 @@ function attachInteropInvoker(): void {
     },
     sendByteArray: (id: number, data: Uint8Array): void => {
       Blazor._internal.dotNetExports!.ReceiveByteArrayFromJS(id, data);
+    },
+    sendByteArrayAsync: (id: number, data: Uint8Array): void => {
+      Blazor._internal.dotNetExports!.ReceiveByteArrayFromJSAsync(id, data);
     },
     invokeDotNetFromJS: (assemblyName, methodIdentifier, dotNetObjectId, argsJson) => {
       assertNotRenderingSharedMemoryBatch();
