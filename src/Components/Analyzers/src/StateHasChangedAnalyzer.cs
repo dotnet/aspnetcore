@@ -28,161 +28,166 @@ public sealed class StateHasChangedAnalyzer : DiagnosticAnalyzer
         context.EnableConcurrentExecution();
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
 
-        context.RegisterSymbolStartAction(context =>
+        context.RegisterCompilationStartAction(compilationContext =>
         {
-            if (!ComponentSymbols.TryCreate(context.Compilation, out var symbols))
+            if (!ComponentSymbols.TryCreate(compilationContext.Compilation, out var symbols))
             {
                 // Types we need are not defined.
                 return;
             }
 
-            if (symbols.ComponentBaseType is null)
+            var componentBaseType = symbols.ComponentBaseType;
+            if (componentBaseType is null)
             {
                 // ComponentBase availability guard.
                 return;
             }
 
-            var type = (INamedTypeSymbol)context.Symbol;
-            if (!ComponentFacts.IsComponentBase(symbols, type))
-            {
-                // only applies to ComponentBase derived types.
-                return;
-            }
+            var eventCallbackFactoryType = compilationContext.Compilation.GetTypeByMetadataName(EventCallbackFactoryTypeName);
 
-            var eventCallbackFactoryType = context.Compilation.GetTypeByMetadataName(EventCallbackFactoryTypeName);
-            var eventHandlerMethods = new ConcurrentDictionary<IMethodSymbol, byte>(SymbolEqualityComparer.Default);
-            var redundantCallLocationsByMethod = new ConcurrentDictionary<IMethodSymbol, ImmutableArray<Location>>(SymbolEqualityComparer.Default);
-
-            // collect event handler methods
-            context.RegisterOperationAction(operationContext =>
+            compilationContext.RegisterSymbolStartAction(context =>
             {
-                if (eventCallbackFactoryType is null)
+                var type = (INamedTypeSymbol)context.Symbol;
+                if (!ComponentFacts.IsComponentBase(symbols, type))
                 {
+                    // only applies to ComponentBase derived types.
                     return;
                 }
 
-                var invocation = (IInvocationOperation)operationContext.Operation;
-                if (!SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, eventCallbackFactoryType))
-                {
-                    return;
-                }
+                var eventHandlerMethods = new ConcurrentDictionary<IMethodSymbol, byte>(SymbolEqualityComparer.Default);
+                var redundantCallLocationsByMethod = new ConcurrentDictionary<IMethodSymbol, ImmutableArray<Location>>(SymbolEqualityComparer.Default);
 
-                foreach (var argument in invocation.Arguments)
+                // collect event handler methods
+                context.RegisterOperationAction(operationContext =>
                 {
-                    var method = TryGetMethodFromOperation(argument.Value);
-                    if (method is not null)
+                    if (eventCallbackFactoryType is null)
                     {
-                        eventHandlerMethods.TryAdd(method, 0);
-                    }
-                }
-            }, OperationKind.Invocation);
-
-            // collect unnecessary StateHasChanged calls
-            context.RegisterSyntaxNodeAction(syntaxContext =>
-            {
-                var methodDeclaration = (MethodDeclarationSyntax)syntaxContext.Node;
-
-                if (syntaxContext.SemanticModel.GetDeclaredSymbol(methodDeclaration) is not IMethodSymbol methodSymbol)
-                {
-                    return;
-                }
-
-                var body = methodDeclaration.Body;
-                if (body is null)
-                {
-                    // Handle expression-bodied methods like: void OnInitialized() => StateHasChanged();
-                    var expressionBody = methodDeclaration.ExpressionBody;
-                    if (expressionBody is not null &&
-                        expressionBody.Expression is InvocationExpressionSyntax expressionBodyInvocation &&
-                        IsStateHasChangedCall(syntaxContext.SemanticModel, expressionBodyInvocation))
-                    {
-                        var expressionBodyCallLocations = new Dictionary<int, Location>();
-                        AddCallLocation(expressionBodyCallLocations, expressionBodyInvocation);
-                        redundantCallLocationsByMethod.TryAdd(methodSymbol, expressionBodyCallLocations.Values.ToImmutableArray());
+                        return;
                     }
 
-                    return;
-                }
-
-                var suspensionStart = int.MaxValue;
-                var suspensionEnd = int.MinValue;
-                foreach (var node in body.DescendantNodes(static node => !IsNestedFunctionLike(node)))
-                {
-                    if (TryGetSuspensionSpan(node, out var suspension))
+                    var invocation = (IInvocationOperation)operationContext.Operation;
+                    if (!SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, eventCallbackFactoryType))
                     {
-                        if (suspension.Start < suspensionStart)
-                        {
-                            suspensionStart = suspension.Start;
-                        }
+                        return;
+                    }
 
-                        if (suspension.End > suspensionEnd)
+                    foreach (var argument in invocation.Arguments)
+                    {
+                        var method = TryGetMethodFromOperation(argument.Value);
+                        if (method is not null)
                         {
-                            suspensionEnd = suspension.End;
+                            eventHandlerMethods.TryAdd(method, 0);
                         }
                     }
-                }
+                }, OperationKind.Invocation);
 
-                var stateCalls = body.DescendantNodes(static node => !IsNestedFunctionLike(node)).OfType<InvocationExpressionSyntax>()
-                    .Where(invocation => IsStateHasChangedCall(syntaxContext.SemanticModel, invocation))
-                    .OrderBy(invocation => invocation.SpanStart)
-                    .ToList();
-                if (stateCalls.Count == 0)
+                // collect unnecessary StateHasChanged calls
+                context.RegisterSyntaxNodeAction(syntaxContext =>
                 {
-                    // no call, no problems.
-                    return;
-                }
+                    var methodDeclaration = (MethodDeclarationSyntax)syntaxContext.Node;
 
-                var callLocations = new Dictionary<int, Location>();
-                if (suspensionStart > suspensionEnd)
-                {
-                    // no awaits, all calls are potentially redundant
-                    foreach (var stateCall in stateCalls)
+                    if (syntaxContext.SemanticModel.GetDeclaredSymbol(methodDeclaration) is not IMethodSymbol methodSymbol)
                     {
-                        AddCallLocation(callLocations, stateCall);
+                        return;
                     }
-                }
-                else
-                {
-                    foreach (var stateCall in stateCalls)
+
+                    var body = methodDeclaration.Body;
+                    if (body is null)
                     {
-                        if (stateCall.SpanStart < suspensionStart || stateCall.SpanStart > suspensionEnd)
+                        // Handle expression-bodied methods like: void OnInitialized() => StateHasChanged();
+                        var expressionBody = methodDeclaration.ExpressionBody;
+                        if (expressionBody is not null &&
+                            expressionBody.Expression is InvocationExpressionSyntax expressionBodyInvocation &&
+                            IsStateHasChangedCall(syntaxContext.SemanticModel, expressionBodyInvocation, componentBaseType))
                         {
-                            // any calls before the first await or after the last one are redundant, because ComponentBase calls StateHasChanged afterwards.
+                            var expressionBodyCallLocations = new Dictionary<int, Location>();
+                            AddCallLocation(expressionBodyCallLocations, expressionBodyInvocation);
+                            redundantCallLocationsByMethod.TryAdd(methodSymbol, expressionBodyCallLocations.Values.ToImmutableArray());
+                        }
+
+                        return;
+                    }
+
+                    var suspensionStart = int.MaxValue;
+                    var suspensionEnd = int.MinValue;
+                    foreach (var node in body.DescendantNodes(static node => !IsNestedFunctionLike(node)))
+                    {
+                        if (TryGetSuspensionSpan(node, out var suspension))
+                        {
+                            if (suspension.Start < suspensionStart)
+                            {
+                                suspensionStart = suspension.Start;
+                            }
+
+                            if (suspension.End > suspensionEnd)
+                            {
+                                suspensionEnd = suspension.End;
+                            }
+                        }
+                    }
+
+                    var stateCalls = body.DescendantNodes(static node => !IsNestedFunctionLike(node)).OfType<InvocationExpressionSyntax>()
+                        .Where(invocation => IsStateHasChangedCall(syntaxContext.SemanticModel, invocation, componentBaseType))
+                        .OrderBy(invocation => invocation.SpanStart)
+                        .ToList();
+                    if (stateCalls.Count == 0)
+                    {
+                        // no call, no problems.
+                        return;
+                    }
+
+                    var callLocations = new Dictionary<int, Location>();
+                    if (suspensionStart > suspensionEnd)
+                    {
+                        // no awaits, all calls are potentially redundant
+                        foreach (var stateCall in stateCalls)
+                        {
                             AddCallLocation(callLocations, stateCall);
                         }
                     }
-                }
-
-                if (callLocations.Count == 0)
-                {
-                    return;
-                }
-
-                redundantCallLocationsByMethod.TryAdd(methodSymbol, callLocations.Values.ToImmutableArray());
-            }, Microsoft.CodeAnalysis.CSharp.SyntaxKind.MethodDeclaration);
-
-            context.RegisterSymbolEndAction(endContext =>
-            {
-                foreach (var methodAndLocations in redundantCallLocationsByMethod)
-                {
-                    var method = methodAndLocations.Key;
-                    var locations = methodAndLocations.Value;
-
-                    if (!IsTargetMethod(method, eventHandlerMethods))
+                    else
                     {
-                        continue;
+                        foreach (var stateCall in stateCalls)
+                        {
+                            if (stateCall.SpanStart < suspensionStart || stateCall.SpanStart > suspensionEnd)
+                            {
+                                // any calls before the first await or after the last one are redundant, because ComponentBase calls StateHasChanged afterwards.
+                                AddCallLocation(callLocations, stateCall);
+                            }
+                        }
                     }
 
-                    foreach (var location in locations)
+                    if (callLocations.Count == 0)
                     {
-                        endContext.ReportDiagnostic(Diagnostic.Create(
-                            DiagnosticDescriptors.UnnecessaryStateHasChangedCall,
-                            location,
-                            method.Name));
+                        return;
                     }
-                }
-            });
-        }, SymbolKind.NamedType);
+
+                    redundantCallLocationsByMethod.TryAdd(methodSymbol, callLocations.Values.ToImmutableArray());
+                }, Microsoft.CodeAnalysis.CSharp.SyntaxKind.MethodDeclaration);
+
+                context.RegisterSymbolEndAction(endContext =>
+                {
+                    foreach (var methodAndLocations in redundantCallLocationsByMethod)
+                    {
+                        var method = methodAndLocations.Key;
+                        var locations = methodAndLocations.Value;
+
+                        if (!IsTargetMethod(method, eventHandlerMethods))
+                        {
+                            continue;
+                        }
+
+                        foreach (var location in locations)
+                        {
+                            endContext.ReportDiagnostic(Diagnostic.Create(
+                                DiagnosticDescriptors.UnnecessaryStateHasChangedCall,
+                                location,
+                                method.Name));
+                        }
+                    }
+                });
+            }, SymbolKind.NamedType);
+        });
     }
 
     // Targets of this analyzer are lifecycle methods (OnInitialized, OnParametersSet) and event handlers
@@ -208,13 +213,13 @@ public sealed class StateHasChangedAnalyzer : DiagnosticAnalyzer
             method.Name is "OnInitialized" or "OnInitializedAsync" or "OnParametersSet" or "OnParametersSetAsync";
     }
 
-    private static bool IsStateHasChangedCall(SemanticModel semanticModel, InvocationExpressionSyntax invocation)
+    private static bool IsStateHasChangedCall(SemanticModel semanticModel, InvocationExpressionSyntax invocation, INamedTypeSymbol componentBaseType)
     {
         return semanticModel.GetSymbolInfo(invocation).Symbol is IMethodSymbol method &&
             method.MethodKind == MethodKind.Ordinary &&
             method.Parameters.Length == 0 &&
             method.Name == "StateHasChanged" &&
-            method.ContainingType.ToDisplayString() == ComponentsApi.ComponentBase.FullTypeName;
+            SymbolEqualityComparer.Default.Equals(method.ContainingType, componentBaseType);
     }
 
     private static void AddCallLocation(Dictionary<int, Location> callLocations, InvocationExpressionSyntax stateCall)
