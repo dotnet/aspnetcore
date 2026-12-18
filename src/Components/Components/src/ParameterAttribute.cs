@@ -28,6 +28,14 @@ public sealed class ParameterAttribute : Attribute
     /// can be used with <see cref="RenderTreeBuilder.AddMultipleAttributes(int, System.Collections.Generic.IEnumerable{System.Collections.Generic.KeyValuePair{string, System.Object}})"/>
     /// such as <see cref="Dictionary{String, Object}"/>.
     /// </para>
+    /// <para>
+    /// When a subsequent parent parameter update supplies no unmatched values, and does not
+    /// explicitly supply this parameter, automatically captured values are replaced with the value
+    /// the property held before capture. The original value can be <see langword="null"/>.
+    /// For properties without a getter, an empty dictionary is assigned instead.
+    /// This also applies when the parent supplies no parameters. Internal lifecycle-only calls
+    /// do not independently trigger restoration.
+    /// </para>
     /// </remarks>
     public bool CaptureUnmatchedValues { get; set; }
 }
