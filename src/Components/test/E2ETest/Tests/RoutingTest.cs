@@ -1182,8 +1182,8 @@ public class RoutingTest : ServerTestBase<ToggleExecutionModeServerFixture<Progr
             const enableNavigationPrompt = navigationLock.enableNavigationPrompt;
             const disableNavigationPrompt = navigationLock.disableNavigationPrompt;
             window.getNavigationLockCount = () => registeredLocks.size;
-            navigationLock.enableNavigationPrompt = id => {
-                enableNavigationPrompt(id);
+            navigationLock.enableNavigationPrompt = (id, rendererName) => {
+                enableNavigationPrompt(id, rendererName);
                 registeredLocks.add(id);
             };
             navigationLock.disableNavigationPrompt = id => {

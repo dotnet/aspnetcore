@@ -30,6 +30,8 @@ internal partial class RemoteRenderer : WebRenderer
     internal readonly ConcurrentQueue<UnacknowledgedRenderBatch> _unacknowledgedRenderBatches = new ConcurrentQueue<UnacknowledgedRenderBatch>();
     private readonly Lock _unacknowledgedRenderBatchesLock = new();
     private long _nextRenderId = 1;
+    private long _lastAcknowledgedRenderId = 1;
+    private readonly Queue<(long BatchId, TaskCompletionSource Completion)> _renderAcknowledgementWaiters = new();
     private bool _disposing;
 
     // Reused for every batch of this renderer. Batches are serialized one at a time on the renderer's
@@ -157,7 +159,24 @@ internal partial class RemoteRenderer : WebRenderer
             entry.CompletionSource.TrySetCanceled();
             _ = entry.RetireAsync(this);
         }
+        while (_renderAcknowledgementWaiters.TryDequeue(out var waiter))
+        {
+            waiter.Completion.TrySetCanceled();
+        }
         base.Dispose(true);
+    }
+
+    internal async Task WaitForRenderAcknowledgementsAsync()
+    {
+        Dispatcher.AssertAccess();
+        while (_nextRenderId > _lastAcknowledgedRenderId)
+        {
+            var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _renderAcknowledgementWaiters.Enqueue((_nextRenderId, completion));
+
+            // Acknowledgements can release backpressure and produce further queued renders.
+            await completion.Task;
+        }
     }
 
     /// <inheritdoc />
@@ -355,6 +374,21 @@ internal partial class RemoteRenderer : WebRenderer
                 if (!_disposing)
                 {
                     ProcessPendingRender();
+                    // Display completion has already queued the synchronous OnAfterRender callbacks
+                    // ahead of this dispatcher work item, including navigation-prompt registration.
+                    _lastAcknowledgedRenderId = lastBatchId;
+                    while (_renderAcknowledgementWaiters.TryPeek(out var waiter) && waiter.BatchId <= lastBatchId)
+                    {
+                        _renderAcknowledgementWaiters.Dequeue();
+                        if (errorMessageOrNull is null)
+                        {
+                            waiter.Completion.TrySetResult();
+                        }
+                        else
+                        {
+                            waiter.Completion.TrySetException(new InvalidOperationException(errorMessageOrNull));
+                        }
+                    }
                 }
             });
         }
