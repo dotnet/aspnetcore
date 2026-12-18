@@ -121,7 +121,7 @@ try
         throw "The combined sanitized Pulse envelope exceeds the configured size limit."
     }
 
-    [IO.File]::WriteAllText($OutputPath, $json + "`n", [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText($OutputPath, $json, [Text.UTF8Encoding]::new($false))
 }
 finally
 {

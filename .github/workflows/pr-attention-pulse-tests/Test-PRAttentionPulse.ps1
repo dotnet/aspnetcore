@@ -73,7 +73,7 @@ function Get-FixtureSnapshotContext
         if (-not $fixturePath)
         {
             $fixturePath = Join-Path ([IO.Path]::GetTempPath()) "pulse-context-$([guid]::NewGuid().ToString('N')).json"
-            Write-JsonFile -Value $Pulse -Path $fixturePath
+            [IO.File]::WriteAllText($fixturePath, (Get-FixtureSnapshotJson -Pulse $Pulse), [Text.UTF8Encoding]::new($false))
         }
         Import-Module -Scope Local (Join-Path $supportRoot "PRAttentionPulseContract.psm1")
 
@@ -98,9 +98,7 @@ function Get-FixtureSnapshotJson
         return [IO.File]::ReadAllText($InputPath)
     }
 
-    # Match Write-JsonFile's exact text so it agrees with the hash Get-FixtureSnapshotContext computes.
-    $json = $Pulse | ConvertTo-Json -Depth 100 -EscapeHandling EscapeNonAscii
-    return $json.Replace("`r`n", "`n") + "`n"
+    return ($Pulse | ConvertTo-Json -Depth 100 -Compress -EscapeHandling EscapeNonAscii)
 }
 
 function Remove-FixtureSnapshotBlock
@@ -200,7 +198,7 @@ function Invoke-Renderer
     $contextPath = "$outputPath.context.json"
     try
     {
-        Write-JsonFile -Value $Pulse -Path $inputPath
+        [IO.File]::WriteAllText($inputPath, (Get-FixtureSnapshotJson -Pulse $Pulse), [Text.UTF8Encoding]::new($false))
         & $rendererPath -InputPath $inputPath -OutputPath $outputPath -SnapshotContextPath $contextPath @script:PulseSnapshotFixture
         return Get-Content -Raw $outputPath
     }
@@ -231,7 +229,7 @@ function Invoke-PublicationValidator
             $ExpectedBody = Invoke-PinnedOutputSanitizer -Content (Invoke-Renderer -Pulse $Pulse)
         }
 
-        Write-JsonFile -Value $Pulse -Path $pulsePath
+        [IO.File]::WriteAllText($pulsePath, (Get-FixtureSnapshotJson -Pulse $Pulse), [Text.UTF8Encoding]::new($false))
         Write-JsonFile -Value (Get-FixtureSnapshotContext -InputPath $pulsePath) -Path $contextPath
         [IO.File]::WriteAllText($bodyPath, $ExpectedBody, [Text.UTF8Encoding]::new($false))
         if ($PSBoundParameters.ContainsKey("AgentOutputJson"))
@@ -439,6 +437,7 @@ function Invoke-PinnedCollector
         New-Item -ItemType Directory -Force $validationRoot, $collectorOutputRoot | Out-Null
         $rawItem = [ordered]@{
             type = "update_issue"
+            output_id = "so_abcdefghijkl"
             issue_number = $script:DashboardIssueNumber
             operation = "replace"
             body = $Body
@@ -1422,6 +1421,7 @@ try
     $validOutput = Invoke-PinnedCollector -Body $postIngestionBody
     Assert-True ($validOutput.errors -is [array] -and $validOutput.errors.Count -eq 0) "The pinned collector must accept the canonical report without errors."
     Assert-True (@($validOutput.items).Count -eq 1) "The pinned collector must emit exactly one update item."
+    Assert-True ($validOutput.items[0].output_id -ceq "so_abcdefghijkl") "The pinned collector must preserve the safe-output identifier."
     Assert-True ([string]::Equals($validOutput.items[0].body, $postIngestionBody, [StringComparison]::Ordinal)) "The pinned collector must preserve the trusted-normalized body byte-for-byte."
     Invoke-PublicationValidator -Pulse $normal -AgentOutput $validOutput -ExpectedBody $postIngestionBody
     $publicationBodyPath = Join-Path $tempRoot "publication-body.md"
@@ -1468,6 +1468,48 @@ try
             -Pulse $legitimateTitlePulse `
             -AgentOutput (New-ValidAgentOutput -Body $legitimateTitleBody) `
             -ExpectedBody $legitimateTitleBody
+    }
+
+    $hexAuthor = "b84330808"
+    $hexCasesPath = Join-Path $tempRoot "hex-cases.json"
+    $hexCasesInput = Get-Content -Raw (Join-Path $fixtureRoot "normal-legacy.json") | ConvertFrom-Json -Depth 100
+    foreach ($candidate in $hexCasesInput.items | Where-Object { $_.number -in @(103, 104) })
+    {
+        $candidate.author = $hexAuthor
+    }
+
+    $rescueCandidate = $hexCasesInput.items | Where-Object { $_.number -eq 104 }
+    $rescueCandidate.title = "Investigate abc*def1"
+    $rescueCandidate.blockers = @("Inspect abc~def1")
+    $reviewCandidate = $hexCasesInput.items | Where-Object { $_.number -eq 103 }
+    $reviewCandidate.title = ("x" * 229) + " 123a4567899tail"
+    Write-JsonFile -Value $hexCasesInput -Path $hexCasesPath
+    $hexCasesPulse = Invoke-Sanitizer -SourcePath $hexCasesPath
+    $hexCasesBody = Invoke-PinnedOutputSanitizer -Content (Invoke-Renderer -Pulse $hexCasesPulse)
+    Assert-True ($hexCasesBody.Contains("| Investigate (reference removed) | $hexAuthor **Community** |")) "A Markdown-joined title token must be removed without changing the author cell."
+    Assert-True ($hexCasesBody.Contains("Inspect (reference removed)")) "A Markdown-joined blocker token must be removed."
+    Assert-True ($hexCasesBody.Contains(("x" * 229) + "...") -and -not $hexCasesBody.Contains("123a4567")) "Truncation must retain the safe prefix without exposing a commit-like token."
+    Assert-True ($hexCasesBody.Contains("; **Author:** $hexAuthor |")) "Discussion rows must also preserve the hex-like author verbatim."
+    Invoke-PublicationValidator -Pulse $hexCasesPulse -AgentOutput (Invoke-PinnedCollector -Body $hexCasesBody) -ExpectedBody $hexCasesBody
+
+    $hexReportBody = Remove-FixtureSnapshotBlock -Pulse $hexCasesPulse -Body $hexCasesBody
+    $hexSnapshotSuffix = $hexCasesBody.Substring($hexReportBody.Length)
+    Import-Module -Scope Local -Force (Join-Path $supportRoot "PRAttentionPulseContract.psm1")
+    $hexSnapshotContext = Get-FixtureSnapshotContext -Pulse $hexCasesPulse
+    $hexSnapshotJson = Get-FixtureSnapshotJson -Pulse $hexCasesPulse
+    foreach ($tamperedHexReport in @(
+        $hexReportBody.Replace("Investigate (reference removed)", "Investigate $hexAuthor"),
+        $hexReportBody.Replace("Inspect (reference removed)", "Inspect $hexAuthor"),
+        $hexReportBody.Replace("| $hexAuthor **Community** |", "| abcdef1 **Community** |"),
+        $hexReportBody.Replace("; **Author:** $hexAuthor |", "; **Author:** abcdef1 |")
+    ))
+    {
+        Assert-True ($tamperedHexReport -cne $hexReportBody) "The test must change a displayed cell."
+        $tamperedHexBody = $tamperedHexReport + $hexSnapshotSuffix
+        Assert-Throws {
+            Assert-PRAttentionPulseOutput -Pulse $hexCasesPulse -AgentOutput (New-ValidAgentOutput -Body $tamperedHexBody) `
+                -SnapshotContext $hexSnapshotContext -Json $hexSnapshotJson -ExpectedBody $tamperedHexBody -ExpectedIssueNumber $script:DashboardIssueNumber
+        } "The validator must reject commit references outside the candidate's exact author login." "The issue body contains prohibited content"
     }
 
     $safeCellPulses = [ordered]@{ "normal-legacy" = $normal }
@@ -1524,6 +1566,22 @@ try
     $wrongOperationCase = New-ValidAgentOutput -Body $normalBody
     $wrongOperationCase.items[0].operation = "REPLACE"
     Assert-Throws { Invoke-PublicationValidator -Pulse $normal -AgentOutput $wrongOperationCase -ExpectedBody $normalBody } "The publication boundary must reject alternate operation casing."
+
+    foreach ($invalidOutputId in @("", " ", 42, $null))
+    {
+        $invalidOutput = New-ValidAgentOutput -Body $normalBody
+        $invalidOutput.items[0] | Add-Member -NotePropertyName output_id -NotePropertyValue $invalidOutputId
+        Assert-Throws {
+            Invoke-PublicationValidator -Pulse $normal -AgentOutput $invalidOutput -ExpectedBody $normalBody
+        } "If present, output_id must be a non-empty string." "The output_id must be a non-empty string"
+    }
+
+    $extraProperty = New-ValidAgentOutput -Body $normalBody
+    $extraProperty.items[0] | Add-Member -NotePropertyName output_id -NotePropertyValue "so_abcdefghijkl"
+    $extraProperty.items[0] | Add-Member -NotePropertyName unexpected -NotePropertyValue "not permitted"
+    Assert-Throws {
+        Invoke-PublicationValidator -Pulse $normal -AgentOutput $extraProperty -ExpectedBody $normalBody
+    } "Allowing output_id must not allow other properties." "The update payload must contain only"
 
     $forbiddenMutation = New-ValidAgentOutput -Body $normalBody
     $forbiddenMutation.items[0] | Add-Member -NotePropertyName labels -NotePropertyValue @("bug")
@@ -1619,16 +1677,16 @@ try
     foreach ($line in $awfConfigLines)
     {
         $normalizedLine = $line.Replace("\", "")
-        Assert-True ($normalizedLine.Contains("v0.28.57")) "Every inference stage must use the reviewed AWF v0.28.57 runtime."
+        Assert-True ($normalizedLine.Contains("v0.29.23")) "Every inference stage must use the gh-aw v1.4.8 AWF v0.29.23 runtime."
     }
     $mainConfigLine = $awfConfigLines[0].Replace("\", "")
     $detectorConfigLine = $awfConfigLines[1].Replace("\", "")
     Assert-True ($mainConfigLine.Contains('"allowedModels":["gpt-5.6-sol"]')) "The main inference stage must enforce the singleton model allowlist."
-    Assert-True (-not $detectorConfigLine.Contains('"allowedModels"')) "The detector must rely on its explicit COPILOT_MODEL pin rather than duplicate the main API proxy allowlist."
+    Assert-True ($detectorConfigLine.Contains('"allowedModels":["gpt-5.6-sol"]')) "Detection must enforce the singleton model allowlist."
     Assert-True ($mainConfigLine.Contains('"enableTokenSteering":false')) "Main-agent token steering must be explicitly disabled."
     Assert-True ($mainConfigLine.Contains('"modelFallback":{"enabled":false}')) "Main-agent model fallback must be explicitly disabled."
-    Assert-True (-not $detectorConfigLine.Contains("enableTokenSteering")) "Detector token steering must be absent, which is false in AWF."
-    Assert-True (-not $detectorConfigLine.Contains("maxAiCredits")) "Detector credit budgeting must be absent to keep token steering disabled."
+    Assert-True ($detectorConfigLine.Contains('"enableTokenSteering":false')) "Detector token steering must be explicitly disabled."
+    Assert-True ($detectorConfigLine.Contains('"maxAiCredits":${GH_AW_MAX_AI_CREDITS}')) "The detector must use the generated credit budget, which defaults to unlimited."
     Assert-True (-not $detectorConfigLine.Contains("modelFallback")) "Detector fallback is enforced behaviorally by the singleton post-rewrite model policy, not a literal field."
     Assert-True (-not $lock.Contains("GH_AW_EVALS_MODEL")) "No evaluation inference stage may be introduced."
     Assert-True (-not $lock.Contains("name: Preserve canonical Pulse body on publication")) "Publication must retain the workflow identity required by gh-aw execution provenance."
