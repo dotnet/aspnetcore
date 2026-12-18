@@ -235,6 +235,8 @@ def main(number, destination):
     if output := os.environ.get("GITHUB_OUTPUT"):
         with open(output, "a", encoding="utf-8") as stream:
             stream.write(f"head_sha={evidence['pr']['head_sha']}\nbase_sha={evidence['pr']['base_sha']}\n")
+            actionable = any(not failure["known_issues"] for failure in evidence["failures"])
+            stream.write(f"actionable={'true' if actionable else 'false'}\n")
 
 
 if __name__ == "__main__":
