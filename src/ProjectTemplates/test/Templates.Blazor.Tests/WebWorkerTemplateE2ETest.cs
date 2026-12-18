@@ -57,6 +57,47 @@ public class WebWorkerTemplateE2ETest(ProjectFactoryFixture projectFactory) : Bl
 
     [Theory]
     [InlineData(BrowserKind.Chromium)]
+    public Task WebWorkerTemplate_DefaultWorkerCanInvokeAppExport(BrowserKind browserKind)
+        => TestAppExportAsync(browserKind, includeWorkerExports: true);
+
+    [Theory]
+    [InlineData(BrowserKind.Chromium)]
+    public Task WebWorkerTemplate_DefaultWorkerCanInvokeAppExportWithoutLibraryExports(BrowserKind browserKind)
+        => TestAppExportAsync(browserKind, includeWorkerExports: false);
+
+    private async Task TestAppExportAsync(BrowserKind browserKind, bool includeWorkerExports)
+    {
+        if (!BrowserManager.IsAvailable(browserKind))
+        {
+            EnsureBrowserAvailable(browserKind);
+            return;
+        }
+
+        var hostExportsPath = Path.Combine(_sharedHostProject.TemplateOutputDir, "TestAppMethods.cs");
+        File.Copy(Path.Combine(TestAssetsPath, "TestAppMethods.cs"), hostExportsPath);
+        try
+        {
+            await using var testRun = await SetupWorkerLibAndBuild(_sharedHostProject, includeWorkerExports);
+            using var aspNetProcess = _sharedHostProject.StartBuiltProjectAsync();
+            await aspNetProcess.AssertStatusCode("/", HttpStatusCode.OK, "text/html");
+
+            await using var browser = await BrowserManager.GetBrowserInstance(browserKind, BrowserContextInfo);
+            var page = await browser.NewPageAsync();
+            await page.GotoAsync(aspNetProcess.ListeningUri.AbsoluteUri + "webworker-test", new() { WaitUntil = WaitUntilState.NetworkIdle });
+            await page.ClickAsync("#btn-init");
+            await WaitForWorkerInit(page);
+
+            await page.ClickAsync("#btn-app-add");
+            await WaitForElementText(page, "#app-add-result", "8", timeout: 30000);
+        }
+        finally
+        {
+            File.Delete(hostExportsPath);
+        }
+    }
+
+    [Theory]
+    [InlineData(BrowserKind.Chromium)]
     public async Task WebWorkerTemplate_HandlesErrors(BrowserKind browserKind)
     {
         await using var testRun = await SetupWorkerLibAndBuild(_sharedHostProject);
@@ -118,7 +159,7 @@ public class WebWorkerTemplateE2ETest(ProjectFactoryFixture projectFactory) : Bl
         return new WorkerLibTestRun(workerLibDir, hostProject, Output);
     }
 
-    private async Task<WorkerLibTestRun> SetupWorkerLibAndBuild(Project hostProject)
+    private async Task<WorkerLibTestRun> SetupWorkerLibAndBuild(Project hostProject, bool includeWorkerExports = true)
     {
         var parentDir = Path.GetDirectoryName(hostProject.TemplateOutputDir);
         var workerLibDir = Path.Combine(parentDir, "WorkerLib");
@@ -129,7 +170,7 @@ public class WebWorkerTemplateE2ETest(ProjectFactoryFixture projectFactory) : Bl
         }
         Directory.CreateDirectory(workerLibDir);
 
-        await CreateWebWorkerLibrary(workerLibDir);
+        await CreateWebWorkerLibrary(workerLibDir, includeWorkerExports);
         await AddWorkerLibReferenceAsync(hostProject);
         await hostProject.RunDotNetBuildAsync();
 
@@ -158,7 +199,7 @@ public class WebWorkerTemplateE2ETest(ProjectFactoryFixture projectFactory) : Bl
         }
     }
 
-    private async Task CreateWebWorkerLibrary(string workerLibDir)
+    private async Task CreateWebWorkerLibrary(string workerLibDir, bool includeWorkerExports = true)
     {
         var hiveArg = $"--debug:disable-sdk-templates --debug:custom-hive \"{TemplatePackageInstaller.CustomHivePath}\"";
         var args = $"new blazorwebworker {hiveArg} -n WorkerLib -o \"{workerLibDir}\"";
@@ -172,7 +213,14 @@ public class WebWorkerTemplateE2ETest(ProjectFactoryFixture projectFactory) : Bl
         await result.Exited;
         Assert.True(result.ExitCode == 0, $"Failed to create blazorwebworker template: {result.Output}\n{result.Error}");
 
-        CopyWorkerMethods(workerLibDir);
+        if (includeWorkerExports)
+        {
+            CopyWorkerMethods(workerLibDir);
+        }
+        else
+        {
+            File.Delete(Path.Combine(workerLibDir, "WorkerMethods.cs"));
+        }
 
         using var restoreResult= ProcessEx.Run(
             Output,
@@ -192,7 +240,11 @@ public class WebWorkerTemplateE2ETest(ProjectFactoryFixture projectFactory) : Bl
         var settings = @"
   <PropertyGroup>
     <BlazorWebAssemblyLoadAllGlobalizationData>true</BlazorWebAssemblyLoadAllGlobalizationData>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <ItemGroup>
+    <SupportedPlatform Include=""browser"" />
+  </ItemGroup>
 ";
         content = content.Replace("</Project>", settings + "</Project>");
         File.WriteAllText(csprojPath, content);
@@ -367,6 +419,13 @@ public class WebWorkerTemplateE2ETest(ProjectFactoryFixture projectFactory) : Bl
 
         await page.ClickAsync("#btn-error");
         await WaitForElementText(page, "#error-result", "Caught expected error", timeout: 30000);
+
+        await page.ClickAsync("#btn-missing");
+        await WaitForElementText(
+            page,
+            "#missing-result",
+            "Caught expected missing method",
+            timeout: 30000);
 
         await page.ClickAsync("#btn-dispose");
         await WaitForElementText(page, "#dispose-status", "Disposed");

@@ -29,7 +29,8 @@ class DotnetWebWorkerClient {
 
         const dotnetJsUrl = DotnetWebWorkerClient.#resolveDotnetJsUrl();
         const assemblyName = options?.assemblyName ?? null;
-        worker.postMessage({ type: 'init', dotnetJsUrl, assemblyName });
+        const useMainAssemblyFallback = options?.useMainAssemblyFallback ?? false;
+        worker.postMessage({ type: 'init', dotnetJsUrl, assemblyName, useMainAssemblyFallback });
 
         return withTimeout(initWorker, initTimeoutMs, 'Worker initialization timed out').then(() => {
             const client = new DotnetWebWorkerClient(worker);

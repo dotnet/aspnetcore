@@ -23,6 +23,11 @@
     </div>
 
     <div>
+        <button id="btn-app-add" @onclick="TestAppAdd" disabled="@(!IsReady)">Test App Add</button>
+        <span id="app-add-result">@AppAddResult</span>
+    </div>
+
+    <div>
         <button id="btn-echo" @onclick="TestEcho" disabled="@(!IsReady)">Test Echo</button>
         <span id="echo-result">@EchoResult</span>
     </div>
@@ -30,6 +35,11 @@
     <div>
         <button id="btn-error" @onclick="TestError" disabled="@(!IsReady)">Test Error</button>
         <span id="error-result">@ErrorResult</span>
+    </div>
+
+    <div>
+        <button id="btn-missing" @onclick="TestMissing" disabled="@(!IsReady)">Test Missing</button>
+        <span id="missing-result">@MissingResult</span>
     </div>
 
     <div>
@@ -42,8 +52,10 @@
     private WebWorkerClient? Worker;
     private string InitStatus = "Not initialized";
     private string AddResult = "";
+    private string AppAddResult = "";
     private string EchoResult = "";
     private string ErrorResult = "";
+    private string MissingResult = "";
     private string DisposeStatus = "";
 
     private bool IsReady => Worker != null && DisposeStatus != "Disposed";
@@ -91,6 +103,19 @@
         }
     }
 
+    private async Task TestAppAdd()
+    {
+        try
+        {
+            var result = await Worker!.InvokeAsync<int>("TestAppExports.TestAppMethods.Add", [5, 3]);
+            AppAddResult = result.ToString();
+        }
+        catch (InvalidOperationException ex)
+        {
+            AppAddResult = $"Error: {ex.Message}";
+        }
+    }
+
     private async Task TestError()
     {
         try
@@ -101,6 +126,23 @@
         catch (Exception ex)
         {
             ErrorResult = ex.Message.Contains("Test exception") ? "Caught expected error" : $"Wrong error: {ex.Message}";
+        }
+    }
+
+    private async Task TestMissing()
+    {
+        try
+        {
+            await Worker!.InvokeAsync<string>("TestWorkerExports.TestWorkerMethods.Missing", []);
+            MissingResult = "No error thrown";
+        }
+        catch (InvalidOperationException ex)
+        {
+            MissingResult = ex.Message.Contains(
+                "Method not found: TestWorkerExports.TestWorkerMethods.Missing",
+                StringComparison.Ordinal)
+                ? "Caught expected missing method"
+                : $"Wrong error: {ex.Message}";
         }
     }
 
