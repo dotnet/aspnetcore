@@ -20,6 +20,16 @@ public sealed class EditContext
     private readonly Dictionary<FieldIdentifier, FieldState> _fieldStates = new Dictionary<FieldIdentifier, FieldState>();
     private bool _isFormValidationFaulted;
     private bool _isFormValidationPending;
+    private static readonly ValidationStateChangedEventArgs _validArgs =
+        new ValidationStateChangedEventArgs(true);
+
+    private static readonly ValidationStateChangedEventArgs _invalidArgs =
+        new ValidationStateChangedEventArgs(false);
+
+    private bool ComputeIsValid()
+    {
+        return !_isFormValidationFaulted && !GetValidationMessages().Any();
+    }
 
     /// <summary>
     /// Constructs an instance of <see cref="EditContext"/>.
@@ -85,6 +95,17 @@ public sealed class EditContext
     public bool ShouldUseFieldIdentifiers { get; set; } = !OperatingSystem.IsBrowser();
 
     /// <summary>
+    /// Gets a value indicating whether the <see cref="EditContext"/> is currently valid.
+    /// </summary>
+    /// <remarks>
+    /// Reflects the current validation messages and form-level validation fault without performing validation.
+    /// This value can be <see langword="true"/> while validation is pending and does not indicate that
+    /// validation has completed. Check <see cref="IsValidationPending()"/> before treating it as a completed
+    /// form validation result, for example when enabling a submit button.
+    /// </remarks>
+    public bool IsFormValid => ComputeIsValid();
+
+    /// <summary>
     /// Signals that the value for the specified field has changed.
     /// </summary>
     /// <param name="fieldIdentifier">Identifies the field whose value has been changed.</param>
@@ -99,7 +120,8 @@ public sealed class EditContext
     /// </summary>
     public void NotifyValidationStateChanged()
     {
-        OnValidationStateChanged?.Invoke(this, ValidationStateChangedEventArgs.Empty);
+        var isValid = ComputeIsValid();
+        OnValidationStateChanged?.Invoke(this, isValid ? _validArgs : _invalidArgs);
     }
 
     /// <summary>
@@ -237,11 +259,17 @@ public sealed class EditContext
     [Obsolete("Validate is obsolete. Use ValidateAsync instead.")]
     public bool Validate()
     {
+        var wasFormValidationFaulted = _isFormValidationFaulted;
+
         // Sync pass: args.IsAsync is false, so AddAsyncValidator throws. A handler exception propagates.
         OnValidationRequested?.Invoke(this, new ValidationRequestedEventArgs());
 
-        // A clean sync pass produced no infrastructure fault.
-        _isFormValidationFaulted = false;
+        if (wasFormValidationFaulted)
+        {
+            // Only a completed validation pass clears the previous form-level fault.
+            _isFormValidationFaulted = false;
+            NotifyValidationStateChanged();
+        }
 
         return !GetValidationMessages().Any();
     }
