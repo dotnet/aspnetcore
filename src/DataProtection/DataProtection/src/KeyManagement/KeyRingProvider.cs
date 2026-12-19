@@ -96,7 +96,8 @@ internal sealed class KeyRingProvider : ICacheableKeyRingProvider, IKeyRingProvi
         // added if all else fails.
         if (keyJustAdded != null)
         {
-            var keyToUse = defaultKey ?? defaultKeyPolicy.FallbackKey ?? keyJustAdded;
+            var keyToUse = defaultKey
+                ?? (defaultKeyPolicy.FallbackKey is { } fallback && !fallback.IsExpired(now) ? fallback : keyJustAdded);
             return CreateCacheableKeyRingCoreStep2(now, cacheExpirationToken, keyToUse, allKeys);
         }
 

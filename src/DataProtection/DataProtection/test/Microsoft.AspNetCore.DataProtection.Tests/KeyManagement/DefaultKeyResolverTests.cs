@@ -208,6 +208,134 @@ public class DefaultKeyResolverTests
     }
 
     [Fact]
+    public void ResolveDefaultKeyPolicy_FallbackKey_UsesExpiredPreferredKeyWhenItIsTheOnlyKey()
+    {
+        // Arrange
+        var resolver = CreateDefaultKeyResolver();
+        var expiredKey = CreateKey("1999-01-01 00:00:00Z", "2000-01-04 00:00:00Z", creationDate: "1999-01-01 00:00:00Z");
+
+        // Act
+        var resolution = resolver.ResolveDefaultKeyPolicy("2000-01-05 00:00:00Z", expiredKey);
+
+        // Assert
+        Assert.Null(resolution.DefaultKey);
+        Assert.Same(expiredKey, resolution.FallbackKey);
+        Assert.True(resolution.ShouldGenerateNewKey);
+    }
+
+    [Fact]
+    public void ResolveDefaultKeyPolicy_FallbackKey_PrefersValidFallbackOverExpiredPreferredKey()
+    {
+        // Arrange
+        var resolver = CreateDefaultKeyResolver();
+        var now = ParseDateTimeOffset("2010-01-01 00:00:00Z");
+        var validFallback = CreateKey(
+            now.AddDays(-90),
+            now.AddDays(30),
+            creationDate: now.AddDays(-180));
+        var expiredPreferred = CreateKey(
+            now.AddDays(-60),
+            now.AddDays(-1),
+            creationDate: now.AddDays(-60));
+
+        // Act
+        var resolution = resolver.ResolveDefaultKeyPolicy(now, [validFallback, expiredPreferred]);
+
+        // Assert
+        Assert.Null(resolution.DefaultKey);
+        Assert.Same(validFallback, resolution.FallbackKey);
+        Assert.True(resolution.ShouldGenerateNewKey);
+    }
+
+    [Fact]
+    public void ResolveDefaultKeyPolicy_FallbackKey_UsesOlderExpiredKeyBeforeExpiredPreferredKey()
+    {
+        // Arrange
+        var resolver = CreateDefaultKeyResolver();
+        var now = ParseDateTimeOffset("2010-01-01 00:00:00Z");
+        var olderExpired = CreateKey(
+            now.AddDays(-180),
+            now.AddDays(-60),
+            creationDate: now.AddDays(-180));
+        var newerExpired = CreateKey(
+            now.AddDays(-120),
+            now.AddDays(-30),
+            creationDate: now.AddDays(-120),
+            createEncryptorThrows: true);
+
+        // Act
+        var resolution = resolver.ResolveDefaultKeyPolicy(now, [olderExpired, newerExpired]);
+
+        // Assert
+        Assert.Null(resolution.DefaultKey);
+        Assert.Same(olderExpired, resolution.FallbackKey);
+        Assert.True(resolution.ShouldGenerateNewKey);
+    }
+
+    [Fact]
+    public void ResolveDefaultKeyPolicy_TwoExpiredKeys_OlderFallbackRetriesWithoutProbingNewerPreferred()
+    {
+        // Arrange
+        var options = Options.Create(new KeyManagementOptions()
+        {
+            MaximumTotalDefaultKeyResolverRetries = 1,
+            DefaultKeyResolverRetryDelay = TimeSpan.Zero,
+        });
+        var resolver = new DefaultKeyResolver(options, NullLoggerFactory.Instance);
+        var now = ParseDateTimeOffset("2010-01-01 00:00:00Z");
+
+        var mockEncryptor = new Mock<IAuthenticatedEncryptor>();
+        var mockDescriptor = new Mock<IAuthenticatedEncryptorDescriptor>();
+        var mockEncryptorFactory = new Mock<IAuthenticatedEncryptorFactory>();
+        mockEncryptorFactory
+            .Setup(o => o.CreateEncryptorInstance(It.IsAny<Key>()))
+            .Returns<Key>(key =>
+            {
+                _ = key.Descriptor;
+                return mockEncryptor.Object;
+            });
+
+        var olderDescriptorFactoryCalls = 0;
+        var newerDescriptorFactoryCalls = 0;
+        var olderExpired = new Key(
+            Guid.NewGuid(),
+            now.AddDays(-180),
+            now.AddDays(-180),
+            now.AddDays(-60),
+            encryptorFactories: [mockEncryptorFactory.Object],
+            descriptorFactory: () =>
+            {
+                olderDescriptorFactoryCalls++;
+                if (olderDescriptorFactoryCalls == 1)
+                {
+                    throw new InvalidOperationException("Transient decryption failure");
+                }
+                return mockDescriptor.Object;
+            });
+        var newerExpired = new Key(
+            Guid.NewGuid(),
+            now.AddDays(-120),
+            now.AddDays(-120),
+            now.AddDays(-30),
+            encryptorFactories: [mockEncryptorFactory.Object],
+            descriptorFactory: () =>
+            {
+                newerDescriptorFactoryCalls++;
+                return mockDescriptor.Object;
+            });
+
+        // Act
+        var resolution = resolver.ResolveDefaultKeyPolicy(now, [olderExpired, newerExpired]);
+
+        // Assert
+        Assert.Null(resolution.DefaultKey);
+        Assert.Same(olderExpired, resolution.FallbackKey);
+        Assert.True(resolution.ShouldGenerateNewKey);
+        Assert.Equal(2, olderDescriptorFactoryCalls);
+        Assert.Equal(0, newerDescriptorFactoryCalls);
+    }
+
+    [Fact]
     public void ResolveDefaultKeyPolicy_FallbackKey_SelectsLatestBeforePriorPropagationWindow_IgnoresFailures()
     {
         // Arrange
