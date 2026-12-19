@@ -271,7 +271,7 @@ function domNodeComparer(a: Node, b: Node): UpdateCost {
     return UpdateCost.Infinite;
   }
 
-  if (isLogicalElement(a) !== isLogicalElement(b)) {
+  if (isLogicalElement(a) !== isLogicalElement(b) && !canBecomeLogicalElement(a, b)) {
     // We cannot merge logical elements with non-logical elements.
     return UpdateCost.Infinite;
   }
@@ -325,6 +325,14 @@ function domNodeComparer(a: Node, b: Node): UpdateCost {
       // For anything else we know nothing, so the risk-averse choice is to say we can't retain or update the old value
       return UpdateCost.Infinite;
   }
+}
+
+// An existing plain element can be merged with a logical one because synchronizeDomContentCore upgrades it,
+// as component discovery does for the parent of a prerendered component marker. This keeps elements such as
+// <head> and its stylesheets in place when the new content hosts an interactive component. The reverse stays
+// unsupported: an existing logical element can host a root component whose content the renderer manages.
+function canBecomeLogicalElement(existingNode: Node, newNode: Node): boolean {
+  return existingNode.nodeType === Node.ELEMENT_NODE && !isLogicalElement(existingNode) && isLogicalElement(newNode);
 }
 
 function upgradeComponentCommentsToLogicalRootComments(root: Node): ComponentDescriptor[] {
