@@ -6,7 +6,7 @@ Our JavaScript client functional tests run in Jest for Node.js and [Jasmine](htt
 
 ### From the repository root
 
-1. Activate the repository SDK: `. ./activate.ps1` on Windows or `source activate.sh` on macOS/Linux.
+1. Install the repository SDK if you haven't already (`./restore.cmd` on Windows or `./restore.sh` on macOS/Linux), then activate it: `. ./activate.ps1` on Windows or `source activate.sh` on macOS/Linux.
 2. Run `npm ci`.
 3. Run `npm run build -w @microsoft/signalr` and `npm run build -w @microsoft/signalr-protocol-msgpack`.
 4. Run `npm run integration-test`.
@@ -24,7 +24,7 @@ Browser JUnit results are written to `artifacts/log/<platform>.functionaltest.ju
 
 ### Iterating
 
-After the initial build, run `npm run integration-test:inner` in `src/SignalR/clients/ts/FunctionalTests` to rebuild only the browser assets and run the suites. Run `npm run integration-test:local` there to reuse the existing builds. Rebuild any changed SignalR client libraries or .NET server code before running either command.
+After the initial build, run `npm run integration-test:inner` in `src/SignalR/clients/ts/FunctionalTests` to rebuild the browser assets (including copying rebuilt SignalR client libraries into `wwwroot`) and run the suites. If you change `@microsoft/signalr` or `@microsoft/signalr-protocol-msgpack`, rebuild those workspaces first and then run `npm run integration-test:inner` (or `npm run build` before `npm run integration-test:local` or `npm run integration-test:all`). Run `npm run integration-test:local` there to reuse the existing `wwwroot` assets and .NET server build, and run `dotnet build SignalR.Client.FunctionalTestApp.csproj` first if you changed .NET server code.
 
 ## Running tests manually in a browser
 
