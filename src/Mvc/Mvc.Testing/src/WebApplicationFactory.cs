@@ -44,6 +44,7 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
     private Uri? _webHostAddress;
     private readonly List<HttpClient> _clients = new();
     private readonly List<WebApplicationFactory<TEntryPoint>> _derivedFactories = new();
+    private WebApplicationFactory<TEntryPoint>? _parent;
 
     /// <summary>
     /// <para>
@@ -127,7 +128,16 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
     /// by further customizing the <see cref="IWebHostBuilder"/> when calling
     /// <see cref="WebApplicationFactory{TEntryPoint}.WithWebHostBuilder(Action{IWebHostBuilder})"/>.
     /// </summary>
-    public IReadOnlyList<WebApplicationFactory<TEntryPoint>> Factories => _derivedFactories.AsReadOnly();
+    public IReadOnlyList<WebApplicationFactory<TEntryPoint>> Factories
+    {
+        get
+        {
+            lock (_derivedFactories)
+            {
+                return _derivedFactories.ToArray();
+            }
+        }
+    }
 
     /// <summary>
     /// Gets the <see cref="WebApplicationFactoryClientOptions"/> used by <see cref="CreateClient()"/>.
@@ -147,7 +157,7 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
 
     internal virtual WebApplicationFactory<TEntryPoint> WithWebHostBuilderCore(Action<IWebHostBuilder> configuration)
     {
-        var factory = new DelegatedWebApplicationFactory(
+        WebApplicationFactory<TEntryPoint> factory = new DelegatedWebApplicationFactory(
             ClientOptions,
 #pragma warning disable ASPDEPR008 // Type or member is obsolete
             CreateServer,
@@ -164,7 +174,12 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
                 configuration(builder);
             });
 
-        _derivedFactories.Add(factory);
+        factory._parent = this;
+
+        lock (_derivedFactories)
+        {
+            _derivedFactories.Add(factory);
+        }
 
         return factory;
     }
@@ -889,7 +904,13 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
             client.Dispose();
         }
 
-        foreach (var factory in _derivedFactories)
+        WebApplicationFactory<TEntryPoint>[] derived;
+        lock (_derivedFactories)
+        {
+            derived = _derivedFactories.ToArray();
+        }
+
+        foreach (var factory in derived)
         {
             await ((IAsyncDisposable)factory).DisposeAsync().ConfigureAwait(false);
         }
@@ -902,11 +923,26 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
             _host?.Dispose();
         }
 
+        RemoveFromParent();
+
         _disposedAsync = true;
 
         Dispose(disposing: true);
 
         GC.SuppressFinalize(this);
+    }
+
+    private void RemoveFromParent()
+    {
+        var parent = _parent;
+        _parent = null;
+        if (parent is not null)
+        {
+            lock (parent._derivedFactories)
+            {
+                parent._derivedFactories.Remove(this);
+            }
+        }
     }
 
     private sealed class DelegatedWebApplicationFactory : WebApplicationFactory<TEntryPoint>
