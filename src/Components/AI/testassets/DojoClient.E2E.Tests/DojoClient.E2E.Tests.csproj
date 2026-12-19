@@ -10,6 +10,8 @@
     <TestRunnerName>Microsoft.Testing.Platform</TestRunnerName>
     <TestCaptureOutput>false</TestCaptureOutput>
     <TestDependsOnPlaywright>true</TestDependsOnPlaywright>
+    <!-- The tests don't play audio or video, so the Windows Helix machines don't need Media Foundation. -->
+    <TestDependsOnMediaFoundation>false</TestDependsOnMediaFoundation>
     <TestRunnerAdditionalArguments>--timeout 15m --maximum-failed-tests 25 --minimum-expected-tests 1 --filter "TestCategory!=Quarantined"</TestRunnerAdditionalArguments>
     <IsPackable>false</IsPackable>
     <!-- NETSDK1023: SDK warns about explicit MSTest.TestAdapter PackageReference; we want the
