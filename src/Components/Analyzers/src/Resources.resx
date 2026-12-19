@@ -219,6 +219,15 @@
   <data name="VirtualizeItemsProviderRequiresItemComparer_Title" xml:space="preserve">
     <value>Virtualize with ItemsProvider requires ItemComparer</value>
   </data>
+  <data name="VirtualizeSpacerElementIsInvalid_Description" xml:space="preserve">
+    <value>A spacer element rendered by Virtualize is invalid inside some HTML elements. Set SpacerElement to an element permitted by the parent.</value>
+  </data>
+  <data name="VirtualizeSpacerElementIsInvalid_Format" xml:space="preserve">
+    <value>Virtualize inside '{0}' cannot use spacer element '{1}'. Use {2} instead.</value>
+  </data>
+  <data name="VirtualizeSpacerElementIsInvalid_Title" xml:space="preserve">
+    <value>Virtualize uses an invalid spacer element</value>
+  </data>
   <data name="UnnecessaryStateHasChangedCall_Description" xml:space="preserve">
     <value>StateHasChanged is unnecessary in synchronous component lifecycle methods or event handlers. In async lifecycle methods or event handlers, it is unnecessary before the first await and after the final await because ComponentBase already schedules renders at those points.</value>
   </data>
@@ -290,5 +299,14 @@
   </data>
   <data name="ComponentHasDisposeAsyncWithoutIAsyncDisposable_Title" xml:space="preserve">
     <value>Component has 'DisposeAsync()' but does not implement 'IAsyncDisposable'</value>
+  </data>
+  <data name="RazorComponentResultParameterDoesNotExist_Description" xml:space="preserve">
+    <value>Parameters passed to RazorComponentResult&lt;TComponent&gt; are matched by name to [Parameter] properties on the component when it renders. Supplying a name that does not correspond to a component parameter throws an InvalidOperationException at runtime.</value>
+  </data>
+  <data name="RazorComponentResultParameterDoesNotExist_Format" xml:space="preserve">
+    <value>Component '{0}' does not have a [Parameter] property matching the name '{1}'.</value>
+  </data>
+  <data name="RazorComponentResultParameterDoesNotExist_Title" xml:space="preserve">
+    <value>RazorComponentResult parameter does not match a component parameter</value>
   </data>
 </root>

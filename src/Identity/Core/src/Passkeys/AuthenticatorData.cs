@@ -124,7 +124,7 @@ internal sealed class AuthenticatorData
         ReadOnlyMemory<byte>? extensions = default;
         if (flags.HasFlag(AuthenticatorDataFlags.HasExtensionData))
         {
-            var reader = new CborReader(bytes[offset..]);
+            var reader = new CborReader(bytes[offset..], CborConformanceMode.Ctap2Canonical);
             extensions = reader.ReadEncodedValue();
             offset += extensions.Value.Length;
         }

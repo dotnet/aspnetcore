@@ -4,14 +4,16 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.Tracing;
+using System.Globalization;
 using System.Reflection;
 using Xunit;
 
 namespace Microsoft.AspNetCore.InternalTesting.Tracing;
 
 /// <summary>
-/// Validates that <see cref="EventSource"/>-derived classes have consistent
-/// <see cref="EventAttribute.EventId"/> values and <c>WriteEvent</c> call arguments.
+/// Validates that <see cref="EventSource"/>-derived classes have unique
+/// <see cref="EventAttribute.EventId"/> values, valid message format strings,
+/// and a valid manifest.
 /// This catches drift caused by bad merge resolution or missed updates that would
 /// otherwise surface only as runtime errors.
 /// </summary>
@@ -27,13 +29,12 @@ public static class EventSourceValidator
     /// <summary>
     /// Validates all <c>[Event]</c>-attributed methods on the given <see cref="EventSource"/>-derived type.
     /// <para>
-    /// Uses <see cref="EventSource.GenerateManifest(Type, string, EventManifestOptions)"/> with
-    /// <see cref="EventManifestOptions.Strict"/> to perform IL-level validation that the integer
-    /// argument passed to each <c>WriteEvent</c> call matches the <c>[Event(id)]</c> attribute
-    /// on the calling method. This is the same validation the .NET runtime itself uses.
+    /// Validates the manifest using <see cref="EventSource.GenerateManifest(Type, string, EventManifestOptions)"/>
+    /// with <see cref="EventManifestOptions.Strict"/>.
     /// </para>
     /// <para>
-    /// Additionally checks for duplicate <see cref="EventAttribute.EventId"/> values across methods.
+    /// Additionally checks for duplicate <see cref="EventAttribute.EventId"/> values across methods
+    /// and validates that message format strings reference existing parameters.
     /// </para>
     /// </summary>
     /// <param name="eventSourceType">A type that derives from <see cref="EventSource"/>.</param>
@@ -50,7 +51,6 @@ public static class EventSourceValidator
 
         var errors = new List<string>();
 
-        // Check for duplicate Event IDs across methods.
         var seenIds = new Dictionary<int, string>();
         var methods = eventSourceType.GetMethods(
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly);
@@ -63,6 +63,7 @@ public static class EventSourceValidator
                 continue;
             }
 
+            // Check for duplicate Event IDs across methods.
             if (seenIds.TryGetValue(eventAttr.EventId, out var existingMethod))
             {
                 errors.Add(
@@ -72,13 +73,21 @@ public static class EventSourceValidator
             {
                 seenIds[eventAttr.EventId] = method.Name;
             }
+
+            // Check message format syntax and placeholder indices using one dummy argument per parameter.
+            if (eventAttr.Message is not null)
+            {
+                try
+                {
+                    string.Format(CultureInfo.InvariantCulture, eventAttr.Message, new object[method.GetParameters().Length]);
+                }
+                catch (FormatException ex)
+                {
+                    errors.Add($"Invalid message format for event {eventAttr.EventId} ('{method.Name}'): {ex.Message}");
+                }
+            }
         }
 
-        // Use GenerateManifest with Strict mode to validate that each method's
-        // WriteEvent(id, ...) call uses an ID that matches its [Event(id)] attribute.
-        // Internally this uses GetHelperCallFirstArg to IL-inspect the method body
-        // and extract the integer constant passed to WriteEvent — the same validation
-        // the .NET runtime performs when constructing an EventSource.
         try
         {
             var manifest = EventSource.GenerateManifest(
@@ -99,7 +108,7 @@ public static class EventSourceValidator
         if (errors.Count > 0)
         {
             Assert.Fail(
-                $"EventSource '{eventSourceType.FullName}' has event ID validation error(s):" +
+                $"EventSource '{eventSourceType.FullName}' has validation error(s):" +
                 Environment.NewLine + string.Join(Environment.NewLine, errors));
         }
     }
