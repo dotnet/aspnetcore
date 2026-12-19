@@ -262,7 +262,7 @@ public class ServerSentEventsResultTests
         }
     }
 
-        [Fact]
+    [Fact]
     public async Task ExecuteAsync_FlowsRequestAbortedToGeneratorEnumeratorCancellationToken()
     {
         // Arrange
