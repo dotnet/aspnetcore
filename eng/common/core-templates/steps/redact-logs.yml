@@ -1,0 +1,58 @@
+parameters:
+  # Directory containing binlogs to redact (searched recursively). Binlogs are redacted in place.
+  logsPath: '$(System.DefaultWorkingDirectory)/artifacts/log'
+  # Additional secrets to redact, one per line. Lines starting with '# ' are comments.
+  tokensFilePath: '$(System.DefaultWorkingDirectory)/eng/BinlogSecretsRedactionFile.txt'
+
+steps:
+- task: PowerShell@2
+  displayName: Redact binlogs
+  inputs:
+    targetType: inline
+    script: |
+      $redactScript = '$(System.DefaultWorkingDirectory)/eng/common/redact-logs.ps1'
+      $logsPath = '${{ parameters.logsPath }}'
+      if (!(Test-Path -LiteralPath $logsPath -PathType Container)) {
+        Write-Host "No binlogs found under '$logsPath'. Nothing to redact."
+        exit 0
+      }
+      $binlog = Get-ChildItem -Path $logsPath -Filter '*.binlog' -Recurse -File -ErrorAction Stop | Select-Object -First 1
+      if (!$binlog) {
+        Write-Host "No binlogs found under '$logsPath'. Nothing to redact."
+        exit 0
+      }
+      if (!(Test-Path -LiteralPath $redactScript)) {
+        Write-Error "Binlogs exist under '$logsPath', but redaction script '$redactScript' is not available."
+        exit 1
+      }
+      & $redactScript -InputPath $logsPath -TokensFilePath '${{ parameters.tokensFilePath }}'
+      if ($LASTEXITCODE -ne 0) {
+        exit $LASTEXITCODE
+      }
+  continueOnError: true
+  condition: and(always(), eq(variables['Agent.OS'], 'Windows_NT'))
+
+- bash: |
+    redact_script='$(System.DefaultWorkingDirectory)/eng/common/redact-logs.sh'
+    logs_path='${{ parameters.logsPath }}'
+    if [[ ! -d "$logs_path" ]]; then
+      echo "No binlogs found under '$logs_path'. Nothing to redact."
+      exit 0
+    fi
+    binlog=$(find -H "$logs_path" -type f -name '*.binlog' -print -quit) || exit 1
+    if [[ -z "$binlog" ]]; then
+      echo "No binlogs found under '$logs_path'. Nothing to redact."
+      exit 0
+    fi
+    if [[ ! -f "$redact_script" ]]; then
+      echo "Binlogs exist under '$logs_path', but redaction script '$redact_script' is not available." >&2
+      exit 1
+    fi
+    bash "$redact_script" --input "$logs_path" --tokens-file '${{ parameters.tokensFilePath }}'
+    result=$?
+    if [[ $result -ne 0 ]]; then
+      exit "$result"
+    fi
+  displayName: Redact binlogs
+  continueOnError: true
+  condition: and(always(), ne(variables['Agent.OS'], 'Windows_NT'))

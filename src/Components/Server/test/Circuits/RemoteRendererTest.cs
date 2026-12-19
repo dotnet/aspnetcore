@@ -1,12 +1,17 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Buffers;
 using System.Globalization;
+using System.IO.Pipelines;
+using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Server;
+using Microsoft.AspNetCore.Components.Server.BlazorPack;
 using Microsoft.AspNetCore.Components.Server.Circuits;
+using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.AspNetCore.SignalR;
@@ -22,6 +27,9 @@ namespace Microsoft.AspNetCore.Components.Web.Rendering;
 public class RemoteRendererTest
 {
     private const int MaxInteractiveServerRootComponentCount = 3;
+    private const int TransportPauseThreshold = 1024;
+    private const string QueuedBatchText = "first-circuit-second-batch";
+    private const string OtherCircuitText = "other-circuit-data";
 
     private readonly IDataProtectionProvider _ephemeralDataProtectionProvider = new EphemeralDataProtectionProvider();
 
@@ -430,6 +438,170 @@ public class RemoteRendererTest
     }
 
     [Fact]
+    public async Task QueuedRenderBatch_DoesNotContainAnotherCircuitsData_WhenRendererIsDisposed()
+    {
+        await using var connection = await TestConnection.CreateAsync();
+        var renderer = GetRemoteRenderer(CreateServiceProvider(), connection.ClientProxy);
+        var otherCircuitComponent = AddRootComponent(GetRemoteRenderer(CreateServiceProvider()), OtherCircuitText);
+
+        // The first batch is larger than the transport buffer, so its flush waits for the client.
+        // SignalR queues the second batch without serializing it.
+        AddRootComponent(renderer, new string('a', 4 * TransportPauseThreshold)).TriggerRender();
+        AddRootComponent(renderer, LongText(QueuedBatchText)).TriggerRender();
+
+        await renderer.Dispatcher.InvokeAsync(() =>
+        {
+            // The circuit is torn down while its connection is open, for example when the client asks the server to close it.
+            renderer.Dispose();
+
+            // Another circuit renders on the same thread.
+            otherCircuitComponent.TriggerRender();
+        });
+
+        connection.SendSentinel();
+        var received = await connection.ReadUntilAsync(text => text.Contains(TestConnection.SentinelMethod));
+
+        Assert.DoesNotContain(OtherCircuitText, received);
+
+        // Dispose cancels the queued send, but SignalR can still send it. Either way the client receives the batch intact or not at all.
+        var queuedBatchCount = CountOccurrences(received, QueuedBatchText);
+        Assert.InRange(queuedBatchCount, 0, 1);
+        Assert.Equal(queuedBatchCount, CountOccurrences(received, LongText(QueuedBatchText)));
+    }
+
+    [Fact]
+    public async Task QueuedResendOfRenderBatch_DoesNotContainAnotherCircuitsData_WhenBatchIsAcknowledged()
+    {
+        await using var connection = await TestConnection.CreateAsync();
+        var renderer = GetRemoteRenderer(CreateServiceProvider(), connection.ClientProxy);
+        var otherCircuitComponent = AddRootComponent(GetRemoteRenderer(CreateServiceProvider()), OtherCircuitText);
+
+        // Batch 2 waits in its flush and batch 3 is queued.
+        AddRootComponent(renderer, new string('a', 4 * TransportPauseThreshold)).TriggerRender();
+        AddRootComponent(renderer, LongText(QueuedBatchText)).TriggerRender();
+
+        // Resend the unacknowledged batches, as when the client calls ConnectCircuit again on the same connection.
+        // The resends are queued behind the original sends.
+        _ = renderer.Dispatcher.InvokeAsync(renderer.ProcessBufferedRenderBatches);
+
+        // The client reads the original batches 2 and 3 and the resent batch 2, whose flush waits again.
+        // The resent batch 3 stays queued.
+        await connection.ReadUntilAsync(text => CountOccurrences(text, "JS.RenderBatch") == 3, consume: false);
+
+        // The client applied batches 2 and 3 from the original sends and acknowledges them.
+        // SignalR processes the acknowledgement on a hub thread, outside the renderer's dispatcher.
+        _ = renderer.OnRenderCompletedAsync(3, errorMessageOrNull: null);
+        Assert.Empty(renderer._unacknowledgedRenderBatches);
+
+        // Another circuit renders on the same thread.
+        otherCircuitComponent.TriggerRender();
+
+        connection.SendSentinel();
+        var received = await connection.ReadUntilAsync(text => text.Contains(TestConnection.SentinelMethod));
+
+        Assert.DoesNotContain(OtherCircuitText, received);
+
+        // The client already received the original batch 3. The acknowledgement cancels the queued resend,
+        // but SignalR can still send it. Either way the client receives the resend intact or not at all.
+        var queuedBatchCount = CountOccurrences(received, QueuedBatchText);
+        Assert.InRange(queuedBatchCount, 1, 2);
+        Assert.Equal(queuedBatchCount, CountOccurrences(received, LongText(QueuedBatchText)));
+    }
+
+    // Retiring a batch cancels its sends, and depending on timing SignalR then skips them. So the tests above don't reliably
+    // catch a buffer that goes back to the pool too early. This test controls the sends to check when the buffer goes back.
+    // Reconnection can resend a batch while an earlier send of it is still pending, so retirement must wait for every send.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RenderBatch_RetirementWaitsForEverySendBeforeReturningBuffer(bool dispose)
+    {
+        var sends = new[] { new TaskCompletionSource(), new TaskCompletionSource() };
+        var tokens = new List<CancellationToken>();
+        var proxy = new Mock<ISingleClientProxy>();
+        proxy.Setup(client => client.SendCoreAsync("JS.RenderBatch", It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Returns((string method, object[] args, CancellationToken token) =>
+            {
+                tokens.Add(token);
+                return sends[tokens.Count - 1].Task;
+            });
+        var renderer = GetRemoteRenderer(CreateServiceProvider(), new CircuitClientProxy(proxy.Object, "connection"));
+        var pool = new TrackingArrayPool();
+        var batch = EnqueueBatch(renderer, pool, batchId: 2);
+
+        // The initial send and a resend are both pending.
+        var initialSend = renderer.ProcessBufferedRenderBatches();
+        var resend = renderer.ProcessBufferedRenderBatches();
+        Assert.Equal(2, tokens.Count);
+
+        if (dispose)
+        {
+            await renderer.Dispatcher.InvokeAsync(renderer.Dispose);
+        }
+        else
+        {
+            await renderer.OnRenderCompletedAsync(2, errorMessageOrNull: null);
+        }
+
+        Assert.Equal(0, pool.ReturnCount);
+        Assert.Empty(renderer._unacknowledgedRenderBatches);
+        Assert.Equal(dispose, batch.CompletionSource.Task.IsCanceled);
+        Assert.Equal(!dispose, batch.CompletionSource.Task.IsCompletedSuccessfully);
+        Assert.All(tokens, token => Assert.True(token.IsCancellationRequested));
+
+        // A resend that read the queue before the batch was removed starts no send.
+        await batch.SendAsync(renderer);
+        Assert.Equal(2, tokens.Count);
+
+        sends[1].SetResult();
+        await resend.DefaultTimeout();
+        Assert.Equal(0, pool.ReturnCount);
+
+        sends[0].SetResult();
+        await initialSend.DefaultTimeout();
+        await pool.AllReturned.Task.DefaultTimeout();
+    }
+
+    // Callbacks registered on a send's cancellation token can throw, for example in a custom HubLifetimeManager.
+    // Retirement must still wait for the sends before it returns the buffers, and retire every batch.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RenderBatch_RetirementWaitsForSends_WhenCancellationCallbackThrows(bool dispose)
+    {
+        var send = new TaskCompletionSource();
+        var proxy = new Mock<ISingleClientProxy>();
+        proxy.Setup(client => client.SendCoreAsync("JS.RenderBatch", It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Returns((string method, object[] args, CancellationToken token) =>
+            {
+                token.Register(() => throw new InvalidOperationException("A cancellation callback failed."));
+                return send.Task;
+            });
+        var renderer = GetRemoteRenderer(CreateServiceProvider(), new CircuitClientProxy(proxy.Object, "connection"));
+        var pool = new TrackingArrayPool(expectedReturns: 2);
+        var batches = new[] { EnqueueBatch(renderer, pool, batchId: 2), EnqueueBatch(renderer, pool, batchId: 3) };
+        var sending = renderer.ProcessBufferedRenderBatches();
+
+        if (dispose)
+        {
+            await renderer.Dispatcher.InvokeAsync(renderer.Dispose);
+        }
+        else
+        {
+            await renderer.OnRenderCompletedAsync(3, errorMessageOrNull: null);
+        }
+
+        Assert.Equal(0, pool.ReturnCount);
+        send.SetResult();
+        await sending.DefaultTimeout();
+        await pool.AllReturned.Task.DefaultTimeout();
+
+        Assert.Equal(2, pool.ReturnCount);
+        Assert.All(batches, batch => Assert.Equal(dispose, batch.CompletionSource.Task.IsCanceled));
+        Assert.All(batches, batch => Assert.Equal(!dispose, batch.CompletionSource.Task.IsCompletedSuccessfully));
+    }
+
+    [Fact]
     public async Task WebRootComponentManager_AddRootComponentAsync_Throws_IfMaxInteractiveServerComponentCountIsExceeded()
     {
         // Arrange
@@ -698,6 +870,37 @@ public class RemoteRendererTest
             parameterValues.AsReadOnly());
     }
 
+    private static TestComponent AddRootComponent(TestRemoteRenderer renderer, string text)
+    {
+        var component = new TestComponent(builder => builder.AddContent(0, text));
+        renderer.AssignRootComponentId(component);
+        return component;
+    }
+
+    // Long enough that the queued batch is larger than the other circuit's batch,
+    // so the other circuit's data falls within the bytes the queued send reads.
+    private static string LongText(string marker) => marker + new string('b', 256);
+
+    private static int CountOccurrences(string text, string value)
+    {
+        var count = 0;
+        for (var index = text.IndexOf(value, StringComparison.Ordinal); index >= 0; index = text.IndexOf(value, index + value.Length, StringComparison.Ordinal))
+        {
+            count++;
+        }
+
+        return count;
+    }
+
+    private static RemoteRenderer.UnacknowledgedRenderBatch EnqueueBatch(TestRemoteRenderer renderer, ArrayPool<byte> pool, long batchId)
+    {
+        var data = new ArrayBuilder<byte>(minCapacity: 16, pool);
+        data.Append(42);
+        var batch = new RemoteRenderer.UnacknowledgedRenderBatch(batchId, data, new TaskCompletionSource(), Microsoft.Extensions.Internal.ValueStopwatch.StartNew());
+        renderer._unacknowledgedRenderBatches.Enqueue(batch);
+        return batch;
+    }
+
     private class TestRemoteRenderer : RemoteRenderer
     {
         public TestRemoteRenderer(IServiceProvider serviceProvider, ILoggerFactory loggerFactory, CircuitOptions options, CircuitClientProxy client, IServerComponentDeserializer serverComponentDeserializer, ILogger logger)
@@ -811,6 +1014,118 @@ public class RemoteRendererTest
         public void TriggerRender()
         {
             Component.TriggerRender();
+        }
+    }
+
+    // A real SignalR connection whose transport is a pipe that stops accepting writes while more than TransportPauseThreshold bytes
+    // wait to be read by the client. While a flush waits, SignalR queues later messages and serializes them only once the client
+    // reads, after RemoteRenderer's send call returned.
+    private sealed class TestConnection : IAsyncDisposable
+    {
+        public const string SentinelMethod = "Test.Sentinel";
+        private const string ConnectionId = "test-connection";
+
+        private readonly Pipe _transportOutput = new(new PipeOptions(
+            pauseWriterThreshold: TransportPauseThreshold,
+            resumeWriterThreshold: TransportPauseThreshold / 2,
+            useSynchronizationContext: false));
+        private readonly Pipe _transportInput = new(new PipeOptions(useSynchronizationContext: false));
+        private readonly DefaultHubLifetimeManager<ComponentHub> _lifetimeManager = new(NullLogger<DefaultHubLifetimeManager<ComponentHub>>.Instance);
+        private readonly StringBuilder _consumedText = new();
+        private HubConnectionContext _connection;
+
+        public CircuitClientProxy ClientProxy { get; private set; }
+
+        public static async Task<TestConnection> CreateAsync()
+        {
+            var testConnection = new TestConnection();
+            var connectionContext = new DefaultConnectionContext(
+                ConnectionId,
+                new DuplexPipe(testConnection._transportInput.Reader, testConnection._transportOutput.Writer),
+                new DuplexPipe(testConnection._transportOutput.Reader, testConnection._transportInput.Writer));
+
+            testConnection._connection = new HubConnectionContext(connectionContext, new HubConnectionContextOptions(), NullLoggerFactory.Instance)
+            {
+                Protocol = new BlazorPackHubProtocol(),
+            };
+
+            await testConnection._lifetimeManager.OnConnectedAsync(testConnection._connection);
+            testConnection.ClientProxy = new CircuitClientProxy(new SingleClientProxy(testConnection._lifetimeManager, ConnectionId), ConnectionId);
+            return testConnection;
+        }
+
+        // Queued behind every message sent before it, so reading it means all earlier messages were written.
+        public void SendSentinel() => _ = _lifetimeManager.SendConnectionAsync(ConnectionId, SentinelMethod, []);
+
+        // Reads what the client receives until the condition holds for everything read so far.
+        // With consume: false the last read is left in the transport, so a flush waiting for it keeps waiting.
+        public async Task<string> ReadUntilAsync(Func<string, bool> condition, bool consume = true)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            while (true)
+            {
+                var result = await _transportOutput.Reader.ReadAsync(timeout.Token);
+                var bufferText = Encoding.Latin1.GetString(result.Buffer);
+                var text = _consumedText + bufferText;
+
+                if (condition(text) && !consume)
+                {
+                    _transportOutput.Reader.AdvanceTo(result.Buffer.Start);
+                    return text;
+                }
+
+                _consumedText.Append(bufferText);
+                _transportOutput.Reader.AdvanceTo(result.Buffer.End);
+
+                if (condition(text))
+                {
+                    return text;
+                }
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _connection.Abort();
+            await _lifetimeManager.OnDisconnectedAsync(_connection);
+            _transportOutput.Reader.Complete();
+            _transportInput.Writer.Complete();
+        }
+    }
+
+    // Same as SignalR's internal SingleClientProxy, which ComponentHub gets from Clients.Caller.
+    private sealed class SingleClientProxy(HubLifetimeManager<ComponentHub> lifetimeManager, string connectionId) : ISingleClientProxy
+    {
+        public Task SendCoreAsync(string method, object[] args, CancellationToken cancellationToken = default)
+            => lifetimeManager.SendConnectionAsync(connectionId, method, args, cancellationToken);
+
+        public Task<T> InvokeCoreAsync<T>(string method, object[] args, CancellationToken cancellationToken = default)
+            => lifetimeManager.InvokeConnectionAsync<T>(connectionId, method, args, cancellationToken);
+    }
+
+    private sealed class DuplexPipe(PipeReader input, PipeWriter output) : IDuplexPipe
+    {
+        public PipeReader Input { get; } = input;
+
+        public PipeWriter Output { get; } = output;
+    }
+
+    private sealed class TrackingArrayPool(int expectedReturns = 1) : ArrayPool<byte>
+    {
+        private int _returnCount;
+
+        public int ReturnCount => Volatile.Read(ref _returnCount);
+
+        public TaskCompletionSource AllReturned { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override byte[] Rent(int minimumLength) => new byte[minimumLength];
+
+        public override void Return(byte[] array, bool clearArray = false)
+        {
+            if (Interlocked.Increment(ref _returnCount) == expectedReturns)
+            {
+                AllReturned.TrySetResult();
+            }
         }
     }
 }
