@@ -35,7 +35,7 @@
     "clean": "rimraf ./wwwroot/dist ./obj/js",
     "build": "npm run build:inner",
     "build:inner": "npm run build:lint && npm run build:webpack",
-    "build:lint": "eslint . --ext .ts",
+    "build:lint": "eslint ./ts",
     "build:webpack": "webpack-cli",
     "preintegration-test": "npm run build && dotnet build SignalR.Client.FunctionalTestApp.csproj",
     "integration-test": "tsc --noEmit && npm run integration-test:local",

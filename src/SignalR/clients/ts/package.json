@@ -4,19 +4,17 @@
   "description": "Common dependencies used during dev time. DO NOT PUBLISH",
   "private": true,
   "scripts": {
-    "lint-signalr": "eslint -c ./signalr/tests/.eslintrc.js --ext .ts ./signalr/tests ",
-    "lint-signalr-msgpack": "eslint -c ./signalr-protocol-msgpack/tests/.eslintrc.js --ext .ts ./signalr-protocol-msgpack/tests ",
+    "lint-signalr": "eslint ./signalr/tests",
+    "lint-signalr-msgpack": "eslint ./signalr-protocol-msgpack/tests",
     "pretest": "npm run lint-signalr & npm run lint-signalr-msgpack",
     "test": "jest --config ./jest.config.js",
     "coverage": "jest --config ./jest.config.js --coverage"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/jest": "^30.0.0",
     "@types/node": "^14.14.31",
-    "@typescript-eslint/eslint-plugin": "^5.56.0",
-    "@typescript-eslint/parser": "^5.56.0",
-    "eslint": "^8.16.0",
-    "eslint-plugin-jsdoc": "^44.2.3",
+    "eslint": "^10.16.0",
     "inspectpack": "^4.6.1",
     "jest": "^30.5.2",
     "jest-junit": "^13.0.0",
@@ -27,6 +25,7 @@
     "ts-jest": "^29.0.5",
     "ts-loader": "^8.0.17",
     "typescript": "^4.9.5",
+    "typescript-eslint": "^8.75.0",
     "webpack": "^5.94.0",
     "webpack-cli": "^4.9.2"
   },
