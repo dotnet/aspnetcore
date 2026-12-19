@@ -36,17 +36,7 @@ public class RazorComponentEndpointsStartup<TRootComponent>
     public void ConfigureServices(IServiceCollection services)
     {
         var enableUrlNavigation = !Configuration.GetValue<bool>("DisableUrlDrivenNavigation");
-        AppContext.SetSwitch("Microsoft.AspNetCore.Components.QuickGrid.EnableUrlBasedQuickGridNavigationAndSorting", enableUrlNavigation);
-
-        // Also update the cached field in QuickGridFeatureFlags, since it captures the AppContext
-        // switch value once at static initialization and won't see subsequent AppContext changes.
-        // This write at fixture creation is only safe because the E2E suite runs serially
-        // (parallelizeAssembly/parallelizeTestCollections are false); enabling parallelization would
-        // let servers needing opposite values race on this process-global field and reintroduce #66883.
-        var featureFlagsType = typeof(Microsoft.AspNetCore.Components.QuickGrid.QuickGrid<>).Assembly
-            .GetType("Microsoft.AspNetCore.Components.QuickGrid.QuickGridFeatureFlags");
-        featureFlagsType?.GetField("s_enableUrlBasedQuickGridNavigationAndSorting", BindingFlags.Static | BindingFlags.NonPublic)
-            ?.SetValue(null, enableUrlNavigation);
+        TestFeatureSwitches.SetUrlBasedQuickGridNavigationAndSorting(enableUrlNavigation);
 
         if (Configuration.GetValue<bool>("EnableCultureTesting"))
         {
@@ -273,6 +263,27 @@ public class RazorComponentEndpointsStartup<TRootComponent>
                 .AddInteractiveWebAssemblyRenderMode(options => options.PathPrefix = "/WasmMinimal")
                 .WithBrowserOptions(config =>
                 {
+                    config.LogLevel = Configuration.GetValue<Microsoft.Extensions.Logging.LogLevel?>("BrowserConfigurationLogLevel");
+                    config.StaticServer.PreserveDom = Configuration.GetValue<bool?>("BrowserConfigurationPreserveDom");
+                    if (Configuration.GetValue<double?>("BrowserConfigurationCircuitInactivityTimeoutMs") is { } inactivityTimeout)
+                    {
+                        config.StaticServer.CircuitInactivityTimeout = TimeSpan.FromMilliseconds(inactivityTimeout);
+                    }
+                    config.InteractiveServer.ReconnectionMaxRetries = Configuration.GetValue<int?>("BrowserConfigurationReconnectionMaxRetries");
+                    if (Configuration.GetValue<double?>("BrowserConfigurationReconnectionRetryIntervalMs") is { } retryInterval)
+                    {
+                        config.InteractiveServer.ReconnectionRetryInterval = TimeSpan.FromMilliseconds(retryInterval);
+                    }
+                    config.InteractiveWebAssembly.ApplicationCulture = Configuration["BrowserConfigurationApplicationCulture"];
+                    if (config.InteractiveWebAssembly.ApplicationCulture is not null)
+                    {
+                        config.InteractiveWebAssembly.EnvironmentVariables["BROWSER_CONFIGURATION_USE_APPLICATION_CULTURE"] = "true";
+                    }
+                    var environmentName = Configuration["BrowserConfigurationEnvironmentName"];
+                    if (environmentName is not null)
+                    {
+                        config.InteractiveWebAssembly.EnvironmentName = environmentName;
+                    }
                     config.InteractiveWebAssembly.EnvironmentVariables["MY_TEST_VAR"] = "test-value-from-server";
                     config.InteractiveWebAssembly.EnvironmentVariables["ANOTHER_TEST_VAR"] = "another-test-value";
                     if (string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_E2E_OUT_OF_PROCESS_RENDERER"), "true", StringComparison.OrdinalIgnoreCase)
@@ -369,6 +380,11 @@ public class RazorComponentEndpointsStartup<TRootComponent>
         // Used in the redirection to non-Blazor endpoints tests
         endpoints.MapGet("redirect/nonblazor/get", PerformRedirection);
         endpoints.MapPost("redirect/nonblazor/post", PerformRedirection);
+
+        endpoints.MapGet("globally-interactive/startup-redirect", (HttpContext context) =>
+        {
+            context.Response.Redirect($"{context.Request.PathBase}/globally-interactive/startup/Counter");
+        });
 
         // Used when testing enhanced navigation to non-Blazor endpoints
         endpoints.Map("/nav/non-blazor-html-response", async (HttpResponse response) =>

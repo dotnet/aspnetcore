@@ -42,6 +42,18 @@ internal sealed class Http3Connection : IHttp3StreamLifetimeHandler, IRequestPro
     private readonly IProtocolErrorCodeFeature _errorCodeFeature;
     private readonly Dictionary<long, WebTransportSession>? _webtransportSessions;
 
+    // Internal for testing.
+    internal int WebTransportSessionCount
+    {
+        get
+        {
+            lock (_webtransportSessions!)
+            {
+                return _webtransportSessions.Count;
+            }
+        }
+    }
+
     private long _highestOpenedRequestStreamId = DefaultHighestOpenedRequestStreamId;
     private bool _aborted;
     private int _gracefulCloseInitiator;
@@ -171,15 +183,15 @@ internal sealed class Http3Connection : IHttp3StreamLifetimeHandler, IRequestPro
 
         if (_webtransportSessions is not null)
         {
-            foreach (var session in _webtransportSessions)
+            foreach (var session in GetWebTransportSessions())
             {
                 if (ex.InnerException is not null)
                 {
-                    session.Value.Abort(new ConnectionAbortedException(ex.Message, ex.InnerException), errorCode);
+                    session.Abort(new ConnectionAbortedException(ex.Message, ex.InnerException), errorCode);
                 }
                 else
                 {
-                    session.Value.Abort(new ConnectionAbortedException(ex.Message), errorCode);
+                    session.Abort(new ConnectionAbortedException(ex.Message), errorCode);
                 }
             }
         }
@@ -535,7 +547,7 @@ internal sealed class Http3Connection : IHttp3StreamLifetimeHandler, IRequestPro
 
                 if (_webtransportSessions is not null)
                 {
-                    foreach (var session in _webtransportSessions.Values)
+                    foreach (var session in GetWebTransportSessions())
                     {
                         session.OnClientConnectionClosed();
                     }
@@ -647,7 +659,7 @@ internal sealed class Http3Connection : IHttp3StreamLifetimeHandler, IRequestPro
             if (!_webtransportSessions.TryGetValue(correspondingSession, out var session))
             {
                 stream.Abort(new ConnectionAbortedException(CoreStrings.ReceivedLooseWebTransportStream));
-                throw new Http3StreamErrorException(CoreStrings.ReceivedLooseWebTransportStream, Http3ErrorCode.StreamCreationError);
+                return;
             }
 
             stream.Context.WebTransportSession = session;
@@ -908,12 +920,51 @@ internal sealed class Http3Connection : IHttp3StreamLifetimeHandler, IRequestPro
         Abort(new ConnectionAbortedException(CoreStrings.BadRequest_RequestHeadersTimeout), ConnectionEndReason.RequestHeadersTimeout);
     }
 
+    /// <summary>
+    /// Called from the global heartbeat loop (fast lookup and decision)
+    /// only when the aggregate connection read rate falls below the limit.
+    /// Reset only individually slow streams, not the connection.
+    /// Dispatch aborts off the heartbeat thread.
+    /// </summary>
     public void HandleReadDataRateTimeout()
     {
-        Debug.Assert(Limits.MinRequestBodyDataRate != null);
+        var limiter = TimeoutControl.RequestBodyDataRateLimiter;
+        Debug.Assert(limiter is not null);
+        var streamIds = limiter.CollectTimedOutStreamIds();
 
-        Log.RequestBodyMinimumDataRateNotSatisfied(ConnectionId, null, Limits.MinRequestBodyDataRate.BytesPerSecond);
-        Abort(new ConnectionAbortedException(CoreStrings.BadRequest_RequestBodyTimeout), ConnectionEndReason.MinRequestBodyDataRate);
+        if (streamIds.Count > 0)
+        {
+            ThreadPool.UnsafeQueueUserWorkItem(static state =>
+            {
+                try
+                {
+                    state.Connection.ProcessReadDataRateTimeouts(state.StreamIds);
+                }
+                catch (Exception ex)
+                {
+                    state.Connection.Log.RequestProcessingError(state.Connection.ConnectionId, ex);
+                    state.Connection.Abort(new ConnectionAbortedException(CoreStrings.Http3ConnectionFaulted, ex), ConnectionEndReason.OtherError);
+                }
+            }, (Connection: this, StreamIds: streamIds), preferLocal: false);
+        }
+    }
+
+    private void ProcessReadDataRateTimeouts(IReadOnlyList<long> streamIds)
+    {
+        // Keep lookup and abort under the lifetime lock so the stream cannot be removed and pooled between them.
+        lock (_streams)
+        {
+            foreach (var streamId in streamIds)
+            {
+                if (_streams.TryGetValue(streamId, out var stream))
+                {
+                    Debug.Assert(stream.IsRequestStream);
+                    Debug.Assert(Limits.MinRequestBodyDataRate is not null);
+                    Log.RequestBodyMinimumDataRateNotSatisfied(ConnectionId, stream.TraceIdentifier, Limits.MinRequestBodyDataRate.BytesPerSecond);
+                    stream.Abort(new ConnectionAbortedException(CoreStrings.BadRequest_RequestBodyTimeout), Http3ErrorCode.RequestCancelled);
+                }
+            }
+        }
     }
 
     public void OnInputOrOutputCompleted()
@@ -937,6 +988,28 @@ internal sealed class Http3Connection : IHttp3StreamLifetimeHandler, IRequestPro
             _webtransportSessions[http3Stream.StreamId] = session;
         }
         return session;
+    }
+
+    internal void RemoveWebTransportSession(WebTransportSession session)
+    {
+        lock (_webtransportSessions!)
+        {
+            if (_webtransportSessions.TryGetValue(session.SessionId, out var existingSession) &&
+                ReferenceEquals(existingSession, session))
+            {
+                _webtransportSessions.Remove(session.SessionId);
+            }
+        }
+    }
+
+    private WebTransportSession[] GetWebTransportSessions()
+    {
+        lock (_webtransportSessions!)
+        {
+            var sessions = new WebTransportSession[_webtransportSessions.Count];
+            _webtransportSessions.Values.CopyTo(sessions, 0);
+            return sessions;
+        }
     }
 
     private static class GracefulCloseInitiator
