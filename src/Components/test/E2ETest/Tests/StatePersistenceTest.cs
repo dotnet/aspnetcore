@@ -385,9 +385,12 @@ public class StatePersistenceTest : StatePersistenceTestBase
         const string streaming = "WebAssemblyStreaming";
         const string renderMode = nameof(InteractiveWebAssemblyRenderMode);
 
+        // The streaming context uses PageLoadStrategy.None, so wait for the page before using its storage.
+        Navigate($"subdir/persistent-state/page-no-components?render-mode={mode}&streaming-id={streaming}&suppress-autostart");
+        Browser.Exists(By.Id("call-blazor-start"));
+
         // The WebAssembly resources stay blocked until both navigations have completed, so the runtime
         // cannot read any persisted state before then.
-        Navigate($"subdir/persistent-state/page-no-components?render-mode={mode}&streaming-id={streaming}&suppress-autostart");
         BlockWebAssemblyResourceLoad();
         Browser.Click(By.Id("call-blazor-start"));
 
