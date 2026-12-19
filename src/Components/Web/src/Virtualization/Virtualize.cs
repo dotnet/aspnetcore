@@ -62,6 +62,8 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
 
     private CancellationTokenSource? _currentScrollCts;
 
+    private int? _currentScrollTargetIndex;
+
     private TaskCompletionSource? _nextRenderTcs;
 
     private readonly InitialIndexState _initialIndex = new();
@@ -272,6 +274,7 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
 
         var ourCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _currentScrollCts = ourCts;
+        _currentScrollTargetIndex = itemIndex;
         var token = ourCts.Token;
         ViewportFillDirection? fillDirection = null;
 
@@ -302,6 +305,7 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
             if (ReferenceEquals(_currentScrollCts, ourCts))
             {
                 _currentScrollCts = null;
+                _currentScrollTargetIndex = null;
             }
             ourCts.Dispose();
         }
@@ -311,13 +315,8 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
 
     private bool MoveWindowToContain(int itemIndex)
     {
-        var clamped = ClampToItemRange(itemIndex);
         var capacity = _visibleItemCapacity > 0 ? _visibleItemCapacity : OverscanCount * 2 + 1;
-        var desiredItemsBefore = Math.Max(0, clamped - OverscanCount);
-        if (_itemCount > 0 && desiredItemsBefore + capacity > _itemCount)
-        {
-            desiredItemsBefore = Math.Max(0, _itemCount - capacity);
-        }
+        var desiredItemsBefore = GetWindowStartContaining(itemIndex, _itemCount, capacity);
 
         var windowChanged = desiredItemsBefore != _itemsBefore;
         if (_visibleItemCapacity <= 0)
@@ -333,6 +332,18 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
 
         var alreadyLoadedForWindow = _loadedItems is not null && _loadedItemsStartIndex == _itemsBefore;
         return windowChanged || !alreadyLoadedForWindow;
+    }
+
+    private int GetWindowStartContaining(int itemIndex, int itemCount, int capacity)
+    {
+        var clamped = ClampToItemRange(itemIndex, itemCount);
+        var desiredItemsBefore = Math.Max(0, clamped - OverscanCount);
+        if (itemCount > 0 && desiredItemsBefore + capacity > itemCount)
+        {
+            desiredItemsBefore = Math.Max(0, itemCount - capacity);
+        }
+
+        return desiredItemsBefore;
     }
 
     private async Task EnsureRenderCommittedAsync(bool refetchRequired, CancellationToken token)
@@ -361,7 +372,7 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
     private async ValueTask<ViewportFillDirection?> AlignToTargetAsync(int itemIndex, CancellationToken token)
     {
         // Re-clamp in case _itemCount shifted during the fetch.
-        var localIndex = ClampToItemRange(itemIndex) - _itemsBefore;
+        var localIndex = ClampToItemRange(itemIndex, _itemCount) - _itemsBefore;
         if (localIndex < 0 || localIndex >= _visibleItemCapacity || _lastRenderedItemCount == 0)
         {
             // Window doesn't contain the target (e.g., empty provider result) — bail cleanly.
@@ -377,9 +388,9 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
         return fillDirection;
     }
 
-    private int ClampToItemRange(int requested)
+    private static int ClampToItemRange(int requested, int itemCount)
     {
-        if (_itemCount <= 0)
+        if (itemCount <= 0)
         {
             return Math.Max(0, requested);
         }
@@ -387,9 +398,9 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
         {
             return 0;
         }
-        if (requested >= _itemCount)
+        if (requested >= itemCount)
         {
-            return _itemCount - 1;
+            return itemCount - 1;
         }
         return requested;
     }
@@ -679,6 +690,7 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
         {
             _currentScrollCts.Cancel();
             _currentScrollCts = null;
+            _currentScrollTargetIndex = null;
             _refreshCts?.Cancel();
         }
     }
@@ -1041,17 +1053,58 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
 
         try
         {
+            var requestedStartIndex = request.StartIndex;
             var result = await _itemsProvider(request);
+            var itemCapacity = _visibleItemCapacity > 0 ? _visibleItemCapacity : OverscanCount * 2 + 1;
+            var windowWasAdjusted = false;
+            var windowCorrectionRequestCount = 0;
+            const int maxTailCorrectionRequests = 2;
 
-            // InitialItemIndex out-of-range or TotalItemCount shrank between fetches: re-clamp
-            if (!cancellationToken.IsCancellationRequested
-                && result.TotalItemCount > 0
-                && _itemsBefore >= result.TotalItemCount)
+            while (!cancellationToken.IsCancellationRequested && result.TotalItemCount > 0)
             {
-                _itemCount = result.TotalItemCount;
-                MoveWindowToContain(_itemsBefore);
-                request = new ItemsProviderRequest(_itemsBefore, _visibleItemCapacity, cancellationToken);
+                var startIndexIsOutOfRange = requestedStartIndex >= result.TotalItemCount;
+                var viewportItemCapacity = Math.Max(
+                    1,
+                    itemCapacity - (int)Math.Min(itemCapacity, (long)OverscanCount * 2));
+                var viewportWouldBeUnderfilled = result.TotalItemCount < _itemCount
+                    && requestedStartIndex > result.TotalItemCount - viewportItemCapacity;
+                if (!startIndexIsOutOfRange && !viewportWouldBeUnderfilled)
+                {
+                    break;
+                }
+
+                // Allow two tail corrections, then at most one fallback request.
+                var isFallbackCorrection = windowCorrectionRequestCount >= maxTailCorrectionRequests;
+                var adjustedStartIndex = !isFallbackCorrection
+                    ? startIndexIsOutOfRange
+                        ? GetWindowStartContaining(requestedStartIndex, result.TotalItemCount, itemCapacity)
+                        : Math.Max(0, result.TotalItemCount - itemCapacity)
+                    : _currentScrollTargetIndex is int targetIndex
+                        ? GetWindowStartContaining(targetIndex, result.TotalItemCount, itemCapacity)
+                        : 0;
+                if (adjustedStartIndex >= requestedStartIndex)
+                {
+                    break;
+                }
+
+                request = new ItemsProviderRequest(adjustedStartIndex, itemCapacity, cancellationToken);
                 result = await _itemsProvider(request);
+                cancellationToken.ThrowIfCancellationRequested();
+                requestedStartIndex = adjustedStartIndex;
+                windowWasAdjusted = true;
+                windowCorrectionRequestCount++;
+                if (isFallbackCorrection)
+                {
+                    if (result.TotalItemCount > 0 && requestedStartIndex >= result.TotalItemCount)
+                    {
+                        // The list shrank past the fallback window. Index zero is valid for any nonempty list.
+                        request = new ItemsProviderRequest(0, itemCapacity, cancellationToken);
+                        result = await _itemsProvider(request);
+                        requestedStartIndex = request.StartIndex;
+                    }
+
+                    break;
+                }
             }
 
             // Only apply the result if the task was not canceled.
@@ -1059,6 +1112,16 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
             {
                 return;
             }
+
+            if (windowWasAdjusted && _visibleItemCapacity <= 0)
+            {
+                _visibleItemCapacity = itemCapacity;
+            }
+            if (requestedStartIndex != _itemsBefore)
+            {
+                _skipNextDistributionRefresh = false;
+            }
+            _itemsBefore = requestedStartIndex;
 
             var previousItemCount = _itemCount;
             var countDelta = result.TotalItemCount - previousItemCount;

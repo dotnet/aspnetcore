@@ -1,0 +1,43 @@
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+
+<button id="prepend-item" @onclick="PrependAsync">Prepend item</button>
+<button id="remove-source-a" @onclick="RemoveSourceAAsync">Remove source A</button>
+<button id="shrink-to-50" @onclick="ShrinkTo50Async">Shrink to 50 items</button>
+
+<div id="shrink-scroller" style="height: 600px; overflow-y: auto;">
+    <Virtualize @ref="_virtualize" ItemsProvider="GetItems" ItemComparer="EqualityComparer<Item>.Default"
+                ItemSize="20" OverscanCount="100" AnchorMode="VirtualizeAnchorMode.End" Context="item">
+        <div class="shrink-row" style="height: 20px;">@item.Source @item.Number</div>
+    </Virtualize>
+</div>
+
+@code {
+    private Virtualize<Item> _virtualize;
+
+    private readonly List<Item> _items = Enumerable.Range(0, 250)
+        .Select(i => i % 12 == 0 ? new Item("B", i / 12 + 1) : new Item("A", i - i / 12))
+        .ToList();
+
+    private ValueTask<ItemsProviderResult<Item>> GetItems(ItemsProviderRequest request)
+        => ValueTask.FromResult(new ItemsProviderResult<Item>(_items.Skip(request.StartIndex).Take(request.Count), _items.Count));
+
+    private async Task PrependAsync()
+    {
+        _items.Insert(0, new Item("B", 0));
+        await _virtualize.RefreshDataAsync();
+    }
+
+    private async Task RemoveSourceAAsync()
+    {
+        _items.RemoveAll(item => item.Source == "A");
+        await _virtualize.RefreshDataAsync();
+    }
+
+    private async Task ShrinkTo50Async()
+    {
+        _items.RemoveRange(50, _items.Count - 50);
+        await _virtualize.RefreshDataAsync();
+    }
+
+    private sealed record Item(string Source, int Number);
+}
