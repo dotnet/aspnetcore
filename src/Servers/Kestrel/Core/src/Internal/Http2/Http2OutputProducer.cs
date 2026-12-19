@@ -363,7 +363,8 @@ internal sealed class Http2OutputProducer : IHttpOutputProducer, IHttpOutputAbor
         {
             ThrowIfSuffixSentOrCompleted();
 
-            if (_completeScheduled)
+            if (_completeScheduled ||
+                ((_unobservedState | _currentState) & State.FlushHeaders) != 0)
             {
                 return default;
             }
