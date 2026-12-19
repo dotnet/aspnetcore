@@ -104,6 +104,7 @@ public class RewriteTokenizerTest
     [Theory]
     [InlineData(@"RewriteCond %{REQUEST_URI} ^/(\d+)$", @"^/(\d+)$")]
     [InlineData(@"RewriteCond %{REQUEST_URI} !^/(\d+)$", @"!^/(\d+)$")]
+    [InlineData(@"RewriteCond %{QUERY_STRING} !!=\d+", @"!!=\d+")]
     public void Tokenize_RewriteCondRegex_KeepsRegexEscapes(string rule, string expected)
     {
         var tokens = Tokenizer.Tokenize(rule);
@@ -115,6 +116,7 @@ public class RewriteTokenizerTest
     [InlineData(@"RewriteRule ^/old$ /foo\.bar", "/foo.bar")]
     [InlineData(@"RewriteRule ^/old$ /foo\x2Ebar", "/foo.bar")]
     [InlineData(@"RewriteCond %{REQUEST_URI} =/foo\.bar", "=/foo.bar")]
+    [InlineData(@"RewriteCond %{QUERY_STRING} !=foo\.bar", "!=foo.bar")]
     public void Tokenize_NonRegexOperands_KeepLegacyUnescaping(string rule, string expected)
     {
         var tokens = Tokenizer.Tokenize(rule);
