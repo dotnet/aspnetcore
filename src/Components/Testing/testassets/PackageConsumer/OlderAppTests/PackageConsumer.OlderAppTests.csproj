@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A test project whose E2E app targets an older .NET. Its build is expected to fail with the Components.Testing
+    .NET version error, which PackageIntegrationTests checks in the build log.
+  -->
+  <PropertyGroup>
+    <TargetFramework>$(PackageConsumerTargetFramework)</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.Testing" Version="$(PackageConsumerVersion)" />
+
+    <ProjectReference Include="..\OlderApp\PackageConsumer.OlderApp.csproj">
+      <E2EApp>true</E2EApp>
+    </ProjectReference>
+  </ItemGroup>
+
+</Project>

@@ -18,11 +18,14 @@ public class PackageIntegrationTests
 {
     private const string GeneratorEntry = "analyzers/dotnet/cs/Microsoft.AspNetCore.Components.Testing.Generators.dll";
     private const string TaskEntry = "tasks/netstandard2.0/Microsoft.AspNetCore.Components.Testing.Tasks.dll";
-    private const string PropsEntry = "buildTransitive/net10.0/Microsoft.AspNetCore.Components.Testing.props";
-    private const string TargetsEntry = "buildTransitive/net10.0/Microsoft.AspNetCore.Components.Testing.targets";
     private const string NativeAotGeneratorEntry = "tools/netstandard2.0/Microsoft.AspNetCore.Components.Testing.NativeAot.dll";
-    private const string NativeAotPropsEntry = "buildTransitive/net10.0/Microsoft.AspNetCore.Components.Testing.NativeAot.props";
-    private const string NativeAotTargetsEntry = "buildTransitive/net10.0/Microsoft.AspNetCore.Components.Testing.NativeAot.targets";
+
+    // The build files are in the folder of the library's .NET version, so NuGet rejects test projects and apps on an
+    // older one. The package consumer targets the same version.
+    private static string PropsEntry => $"buildTransitive/{TestData.TargetFramework}/Microsoft.AspNetCore.Components.Testing.props";
+    private static string TargetsEntry => $"buildTransitive/{TestData.TargetFramework}/Microsoft.AspNetCore.Components.Testing.targets";
+    private static string NativeAotPropsEntry => $"buildTransitive/{TestData.TargetFramework}/Microsoft.AspNetCore.Components.Testing.NativeAot.props";
+    private static string NativeAotTargetsEntry => $"buildTransitive/{TestData.TargetFramework}/Microsoft.AspNetCore.Components.Testing.NativeAot.targets";
 
     public static bool HasPackageBuildOutputs => File.Exists(TestData.PackagePath);
 
@@ -80,6 +83,17 @@ public class PackageIntegrationTests
         Assert.Equal(
             Path.GetFullPath(Path.Combine(TestData.ConsumerRoot, "App")),
             Path.GetFullPath(entry.WorkingDirectory));
+    }
+
+    [Fact(Skip = "Package build outputs are not available in the published test payload.", SkipUnless = nameof(HasPackageBuildOutputs))]
+    public void PackageConsumer_Build_FailsWhenAnAppTargetsAnOlderDotNet()
+    {
+        var buildLog = File.ReadAllText(TestData.OlderAppBuildLogPath);
+
+        Assert.Contains(
+            $"E2E app 'PackageConsumer.OlderApp' targets {TestData.OlderTargetFramework}, but this test project targets {TestData.TargetFramework}. " +
+            "Components.Testing, the test project and the apps it tests must target the same .NET version.",
+            buildLog);
     }
 
     [Fact(Skip = "Package build outputs are not available in the published test payload.", SkipUnless = nameof(HasPackageBuildOutputs))]
@@ -321,6 +335,10 @@ public class PackageIntegrationTests
         public static string ConsumerRoot => GetMetadata("PackageConsumerRoot");
 
         public static string TargetFramework => GetMetadata("PackageConsumerTargetFramework");
+
+        public static string OlderTargetFramework => GetMetadata("PackageConsumerOlderTargetFramework");
+
+        public static string OlderAppBuildLogPath => GetMetadata("PackageConsumerOlderAppBuildLog");
 
         public static string Configuration => GetMetadata("PackageConsumerConfiguration");
 
