@@ -97,6 +97,24 @@ internal sealed class Tokenizer
         return tokens;
     }
 
+    // The RewriteRule pattern and the RewriteCond pattern are regexes. Everything else keeps the old unescaping.
+    private static bool IsRegexOperand(IList<string> tokens, int index, string token)
+    {
+        if (tokens[0] == "RewriteRule")
+        {
+            return index == 1;
+        }
+
+        if (tokens[0] == "RewriteCond" && index == 2)
+        {
+            // Parser consumes at most one leading '!' as negation.
+            var operand = token.StartsWith('!') ? token[1..] : token;
+            // =, <, >, -x are string/file operators, not regexes.
+            return operand is not ['=' or '<' or '>' or '-', ..];
+        }
+        return false;
+    }
+
     // Need to remove leading and trailing slashes if they exist.
     // This is on start-up, so more forgivening towards substrings/ new strings
     // If this is a perf/memory problem, discuss later.
@@ -106,7 +124,23 @@ internal sealed class Tokenizer
         {
             var token = tokens[i];
             var trimmed = token.Trim('\"');
-            tokens[i] = Regex.Unescape(trimmed);
+
+            if (tokens[0] == "RewriteCond" && i == 2)
+            {
+                var hasBang = trimmed.StartsWith('!');
+                var rest = hasBang ? trimmed[1..] : trimmed;
+                if (rest is ['\\', '=' or '<' or '>' or '-', ..])
+                {
+                    trimmed = (hasBang ? "!" : "") + rest[1..];
+                    tokens[i] = Regex.Unescape(trimmed);
+                    continue;
+                }
+            }
+
+            tokens[i] = IsRegexOperand(tokens, i, trimmed)
+                // Keep \d, \w, \s intact; unescape only what the tokenizer itself treats as escapes (\\, \", \<space>).
+                ? Regex.Replace(trimmed, @"\\([\\ ""])", "$1")
+                : Regex.Unescape(trimmed);
         }
     }
 }
