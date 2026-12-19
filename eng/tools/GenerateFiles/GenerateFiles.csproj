@@ -20,7 +20,8 @@
         MicrosoftNETCoreAppRefVersion=$(MicrosoftNETCoreAppRefVersion);
         LibNetHostAppPackVersion=$(BundledNETCoreAppPackageVersion);
         SupportedRuntimeIdentifiers=$([MSBuild]::Escape($(SupportedRuntimeIdentifiers)));
-        ArtifactsShippingPackagesDir=$(ArtifactsShippingPackagesDir)
+        ArtifactsShippingPackagesDir=$(ArtifactsShippingPackagesDir);
+        EFCoreToolsMSBuildFrameworkVersion=$(_EFCoreToolsMSBuildFrameworkVersion)
       </_TemplateProperties>
     </PropertyGroup>
 

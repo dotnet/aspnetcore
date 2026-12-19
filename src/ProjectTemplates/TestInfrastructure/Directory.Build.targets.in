@@ -17,9 +17,4 @@
     <PackageReference Update="Microsoft.AspNetCore.Components.WebAssembly.DevServer"
                       Version="[${MicrosoftAspNetCoreComponentsWebAssemblyDevServerVersion}]" />
   </ItemGroup>
-
-  <ItemGroup Condition="'${EFCoreToolsMSBuildFrameworkVersion}' != '' and
-      @(PackageReference->AnyHaveMetadataValue('Identity', 'Microsoft.EntityFrameworkCore.Design'))">
-    <PackageReference Include="Microsoft.Build.Framework" Version="[${EFCoreToolsMSBuildFrameworkVersion}]" PrivateAssets="All" />
-  </ItemGroup>
 </Project>

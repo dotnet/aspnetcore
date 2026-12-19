@@ -17,7 +17,7 @@
        Limit the workaround to in-repo validation while that feed and EF Core version are in use. -->
   <PropertyGroup Condition="'$(DotNetBuildSourceOnly)' != 'true' and
       '$(MicrosoftEntityFrameworkCoreDesignPackageVersion)' == '10.0.17' and
-      ('$(IsSampleProject)' == 'true' or '$(IsTestAssetProject)' == 'true' or '$(TestTemplateCreationFolder)' != '') and
+      ('$(IsSampleProject)' == 'true' or '$(IsTestAssetProject)' == 'true' or '$(MSBuildProjectName)' == 'GenerateFiles') and
       $([System.IO.File]::ReadAllText('$(RepoRoot)NuGet.config').Contains('darc-pub-dotnet-dotnet-4ddcb1cd'))">
     <_EFCoreToolsMSBuildFrameworkVersion>18.0.41</_EFCoreToolsMSBuildFrameworkVersion>
   </PropertyGroup>
