@@ -56,12 +56,21 @@ th ::deep .col-options-button {
     right: 0;
 }
 
+table.col-resize {
+    table-layout: fixed;
+}
+
 .col-width-draghandle {
     position: absolute;
     top: 0;
     bottom: 0;
-    right: 0rem;
-    cursor: ew-resize;
+    inset-inline-end: 0;
+    width: 0.75rem;
+    cursor: col-resize;
+    transition: opacity 80ms linear;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
 }
 
     .col-width-draghandle:after {
