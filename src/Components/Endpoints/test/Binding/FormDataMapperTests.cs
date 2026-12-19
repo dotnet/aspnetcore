@@ -309,6 +309,38 @@ public class FormDataMapperTests
 #nullable disable
 
     [Fact]
+    public void Deserialize_Array_EmptyMultiSelectMarker_BindsNestedEmptyArray()
+    {
+        var data = new Dictionary<string, StringValues>()
+        {
+            ["value.Values.__InputSelect"] = "true"
+        };
+        var options = new FormDataMapperOptions();
+        using var reader = CreateFormDataReader(data, CultureInfo.InvariantCulture);
+        reader.PushPrefix("value");
+
+        var result = FormDataMapper.Map<MultiSelectModel>(reader, options);
+
+        Assert.NotNull(result);
+        Assert.NotNull(result.Values);
+        Assert.Empty(result.Values);
+
+        data["value.Values"] = new StringValues(new[] { "", "Tokyo" });
+        using var selectedReader = CreateFormDataReader(data, CultureInfo.InvariantCulture);
+        selectedReader.PushPrefix("value");
+        Assert.Equal(new[] { "", "Tokyo" }, FormDataMapper.Map<MultiSelectModel>(selectedReader, options).Values);
+
+        using var missingReader = CreateFormDataReader(new(), CultureInfo.InvariantCulture);
+        missingReader.PushPrefix("value");
+        Assert.Null(FormDataMapper.Map<string[]>(missingReader, options));
+    }
+
+    private sealed class MultiSelectModel
+    {
+        public string[] Values { get; set; }
+    }
+
+    [Fact]
     public void Deserialize_Collections_NoElements_ReturnsNull()
     {
         // Arrange
