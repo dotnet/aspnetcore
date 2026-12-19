@@ -32,6 +32,11 @@ public class FormPipeReader
     // Used for other encodings
     private readonly byte[]? _otherEqualEncoding;
     private readonly byte[]? _otherAndEncoding;
+    // For fixed-width multi-byte encodings (UTF-16/UTF-32), a delimiter byte
+    // pattern can also occur split across two adjacent characters. Delimiter
+    // matches must therefore start on a character boundary, i.e. at an offset
+    // that is a multiple of this value. 1 means no alignment is required.
+    private readonly int _delimiterAlignment = 1;
 
     private readonly PipeReader _pipeReader;
     private readonly Encoding _encoding;
@@ -65,6 +70,63 @@ public class FormPipeReader
         {
             _otherEqualEncoding = _encoding.GetBytes("=");
             _otherAndEncoding = _encoding.GetBytes("&");
+            _delimiterAlignment = GetDelimiterAlignment();
+        }
+    }
+
+    // Returns the number of bytes per character when the encoding is fixed-width
+    // and its delimiters span multiple bytes (e.g. 2 for UTF-16, 4 for UTF-32),
+    // or 1 when no delimiter alignment needs to be enforced.
+    private int GetDelimiterAlignment()
+    {
+        var delimiterLength = _otherAndEncoding!.Length;
+        if (delimiterLength <= 1)
+        {
+            return 1;
+        }
+
+        // A fixed-width encoding encodes every character to the same number of
+        // bytes. Probe characters from across the BMP; if any of them encodes to
+        // a different length, the encoding is variable-width and a fixed
+        // alignment cannot be assumed.
+        if (_encoding.CodePage is not (1200 or 1201 or 12000 or 12001))
+        {
+            return 1;
+        }
+
+        if (_encoding.GetByteCount("aZ09\u2605\u0100\u20AC\u4E2D\uD7FF\uE000") != 10 * delimiterLength)
+        {
+            return 1;
+        }
+
+        return delimiterLength;
+    }
+
+    // A delimiter match is only real when it starts on a character boundary.
+    // The span or sequence being searched always starts on such a boundary,
+    // because parsing only ever consumes whole key=value pairs and delimiters.
+    private bool IsDelimiterAligned(long offset) => offset % _delimiterAlignment == 0;
+
+    // Finds the next delimiter match at or after searchStart that starts on a
+    // character boundary. The encoded delimiter byte pattern can also occur
+    // split across two adjacent characters, so such matches are skipped.
+    private int FindAlignedDelimiter(ReadOnlySpan<byte> span, ReadOnlySpan<byte> delimiter, int searchStart)
+    {
+        while (true)
+        {
+            var relative = span[searchStart..].IndexOf(delimiter);
+            if (relative < 0)
+            {
+                return -1;
+            }
+
+            var candidate = relative + searchStart;
+            if (IsDelimiterAligned(candidate))
+            {
+                return candidate;
+            }
+
+            searchStart = candidate + 1;
         }
     }
 
@@ -168,8 +230,7 @@ public class FormPipeReader
             // Find the end of the key=value pair.
             // Start the search from the scannedLength to avoid rescanning bytes we already scanned
             var searchStart = (int)Math.Min(scannedLength, span.Length);
-            var ampersandRelative = span[searchStart..].IndexOf(andDelimiter);
-            var ampersand = ampersandRelative == -1 ? -1 : ampersandRelative + searchStart;
+            var ampersand = FindAlignedDelimiter(span, andDelimiter, searchStart);
             ReadOnlySpan<byte> keyValuePair;
             int equals;
             var foundAmpersand = ampersand != -1;
@@ -206,7 +267,7 @@ public class FormPipeReader
                 scannedLength = 0;
             }
 
-            equals = keyValuePair.IndexOf(equalsDelimiter);
+            equals = FindAlignedDelimiter(keyValuePair, equalsDelimiter, 0);
 
             if (equals == -1)
             {
@@ -269,7 +330,26 @@ public class FormPipeReader
         // Those bytes are still unconsumed, so on the final block they must be parsed as the last pair.
         while (!sequenceReader.End || (isFinalBlock && consumedBytes < sequenceReader.Length))
         {
-            if (!sequenceReader.TryReadTo(out keyValuePair, andDelimiter))
+            // Find the next '&' delimiter that starts on a character boundary.
+            // The encoded '&' byte pattern can also occur split across two
+            // adjacent characters (e.g. UTF-16/UTF-32), so such matches are
+            // skipped. No real delimiter can start inside the bytes of a
+            // skipped match, so resuming the search past it is safe.
+            var foundDelimiter = false;
+            while (sequenceReader.TryReadTo(out keyValuePair, andDelimiter))
+            {
+                var delimiterStart = sequenceReader.Consumed - andDelimiter.Length;
+                if (IsDelimiterAligned(delimiterStart))
+                {
+                    foundDelimiter = true;
+                    // TryReadTo returned the bytes before the delimiter relative
+                    // to the reader's position; reconstruct the full pair
+                    // [consumed..'&') from the last consumed position.
+                    keyValuePair = buffer.Slice(consumed, delimiterStart - consumedBytes);
+                    break;
+                }
+            }
+            if (!foundDelimiter)
             {
                 if (!isFinalBlock)
                 {
@@ -289,15 +369,8 @@ public class FormPipeReader
                 keyValuePair = buffer.Slice(consumed);
                 sequenceReader.Advance(sequenceReader.Remaining);
             }
-            else if (resumeSkipped > 0)
-            {
-                // TryReadTo only returned [resumeSkipped..'&'). Reconstruct the full pair
-                // [consumed..'&') by prepending the already-scanned prefix.
-                keyValuePair = buffer.Slice(consumed, resumeSkipped + keyValuePair.Length);
-            }
 
             scannedLength = 0;
-            resumeSkipped = 0;
 
             if (keyValuePair.IsSingleSegment)
             {
@@ -312,7 +385,19 @@ public class FormPipeReader
             var keyValueReader = new SequenceReader<byte>(keyValuePair);
             ReadOnlySequence<byte> value;
 
-            if (keyValueReader.TryReadTo(out ReadOnlySequence<byte> key, equalsDelimiter))
+            ReadOnlySequence<byte> key;
+            var foundEquals = false;
+            while (keyValueReader.TryReadTo(out key, equalsDelimiter))
+            {
+                // Only a match that starts on a character boundary is a real '='.
+                if (IsDelimiterAligned(keyValueReader.Consumed - equalsDelimiter.Length))
+                {
+                    foundEquals = true;
+                    key = keyValuePair.Slice(0, keyValueReader.Consumed - equalsDelimiter.Length);
+                    break;
+                }
+            }
+            if (foundEquals)
             {
                 if (key.Length > KeyLengthLimit)
                 {
