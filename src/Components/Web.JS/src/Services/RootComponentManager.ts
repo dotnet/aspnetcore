@@ -8,5 +8,6 @@ export interface RootComponentManager<InitialComponentsDescriptorType> {
   onAfterRenderBatch?(browserRendererId: number): void;
   onAfterUpdateRootComponents?(batchId: number): void;
   onComponentReload?(browserRendererId: number): void;
+  canPauseCircuit?(): boolean;
   resolveRootComponent(ssrComponentId: number): ComponentDescriptor;
 }

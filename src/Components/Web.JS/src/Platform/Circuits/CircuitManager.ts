@@ -329,6 +329,10 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     if (externalSignal?.aborted) {
       return false;
     }
+    if (this._componentManager.canPauseCircuit?.() === false) {
+      this._logger.log(LogLevel.Trace, 'Skipping circuit pause because the page is loading or has no interactive server roots in the document.');
+      return false;
+    }
     if (!(await this.pause())) {
       this._logger.log(LogLevel.Information, 'Pause attempt to the circuit was rejected by the server. This may indicate that the associated state is no longer available on the server.');
       return false;
