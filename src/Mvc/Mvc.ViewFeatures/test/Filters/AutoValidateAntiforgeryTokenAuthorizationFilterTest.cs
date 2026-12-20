@@ -70,6 +70,64 @@ public class AutoValidateAntiforgeryTokenAuthorizationFilterTest
         antiforgery.Verify(a => a.ValidateRequestAsync(It.IsAny<HttpContext>()), Times.Never());
     }
 
+    [Theory]
+    [InlineData("GET")]
+    [InlineData("QUERY")]
+    public async Task Filter_ValidatesAntiforgery_WhenSafeMethodNotAcceptedByEndpoint(string safeMethod)
+    {
+        // Arrange
+        var antiforgery = new Mock<IAntiforgery>(MockBehavior.Strict);
+        antiforgery
+            .Setup(a => a.ValidateRequestAsync(It.IsAny<HttpContext>()))
+            .Returns(Task.FromResult(0))
+            .Verifiable();
+
+        var filter = new AutoValidateAntiforgeryTokenAuthorizationFilter(antiforgery.Object, NullLoggerFactory.Instance);
+
+        var actionContext = new ActionContext(new DefaultHttpContext(), new RouteData(), new ActionDescriptor());
+        actionContext.HttpContext.Request.Method = safeMethod;
+        actionContext.HttpContext.SetEndpoint(new Endpoint(
+            requestDelegate: null,
+            new EndpointMetadataCollection(new HttpMethodMetadata(new[] { "POST" })),
+            displayName: "POST endpoint"));
+
+        var context = new AuthorizationFilterContext(actionContext, new[] { filter });
+
+        // Act
+        await filter.OnAuthorizationAsync(context);
+
+        // Assert
+        antiforgery.Verify(a => a.ValidateRequestAsync(It.IsAny<HttpContext>()), Times.Once());
+    }
+
+    [Fact]
+    public async Task Filter_SkipsAntiforgeryVerification_WhenSafeMethodAcceptedByEndpoint()
+    {
+        // Arrange
+        var antiforgery = new Mock<IAntiforgery>(MockBehavior.Strict);
+        antiforgery
+            .Setup(a => a.ValidateRequestAsync(It.IsAny<HttpContext>()))
+            .Returns(Task.FromResult(0))
+            .Verifiable();
+
+        var filter = new AutoValidateAntiforgeryTokenAuthorizationFilter(antiforgery.Object, NullLoggerFactory.Instance);
+
+        var actionContext = new ActionContext(new DefaultHttpContext(), new RouteData(), new ActionDescriptor());
+        actionContext.HttpContext.Request.Method = "GET";
+        actionContext.HttpContext.SetEndpoint(new Endpoint(
+            requestDelegate: null,
+            new EndpointMetadataCollection(new HttpMethodMetadata(new[] { "GET", "POST" })),
+            displayName: "GET and POST endpoint"));
+
+        var context = new AuthorizationFilterContext(actionContext, new[] { filter });
+
+        // Act
+        await filter.OnAuthorizationAsync(context);
+
+        // Assert
+        antiforgery.Verify(a => a.ValidateRequestAsync(It.IsAny<HttpContext>()), Times.Never());
+    }
+
     [Fact]
     public async Task Filter_SkipsAntiforgeryVerification_WhenOverridden()
     {
