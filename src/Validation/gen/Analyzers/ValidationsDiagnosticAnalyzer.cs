@@ -66,6 +66,27 @@ internal sealed class ValidationsDiagnosticAnalyzer : DiagnosticAnalyzer
         helpLinkUri: GetHelpLinkUri("ASP0036"),
         WellKnownDiagnosticTags.CompilationEnd);
 
+    internal static readonly DiagnosticDescriptor ValidatableFieldIsNotValidated = new(
+        "ASP0039",
+        "Validatable field or its type on a [ValidatableType] is not validated",
+        "The field '{0}' on the [ValidatableType] '{1}' declares validation but the validation source generator only validates properties, so it is silently skipped",
+        Usage,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: null,
+        helpLinkUri: GetHelpLinkUri("ASP0039"));
+
+    internal static readonly DiagnosticDescriptor ValidatableFieldIsNotValidatedCompilationEnd = new(
+        "ASP0040",
+        "Validatable field or its type on an endpoint parameter type is not validated",
+        "The field '{0}' on the endpoint parameter type '{1}' declares validation but the validation source generator only validates properties, so it is silently skipped",
+        Usage,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: null,
+        helpLinkUri: GetHelpLinkUri("ASP0040"),
+        WellKnownDiagnosticTags.CompilationEnd);
+
     internal static readonly DiagnosticDescriptor ValidatableTypeIsUsedWithoutAddValidation = new(
         "ASP0038",
         "[ValidatableType] should not be used without a call to 'AddValidation'",
@@ -83,6 +104,8 @@ internal sealed class ValidationsDiagnosticAnalyzer : DiagnosticAnalyzer
         EndpointParameterTypeIsNotAccessible,
         ValidatablePropertyIsNotAccessible,
         ValidatablePropertyIsNotAccessibleCompilationEnd,
+        ValidatableFieldIsNotValidated,
+        ValidatableFieldIsNotValidatedCompilationEnd,
         ValidatableTypeIsUsedWithoutAddValidation,
     ];
 
@@ -133,6 +156,29 @@ internal sealed class ValidationsDiagnosticAnalyzer : DiagnosticAnalyzer
                     isCalledFromCompilationEnd ? ValidatablePropertyIsNotAccessibleCompilationEnd : ValidatablePropertyIsNotAccessible,
                     property.Locations.FirstOrDefault(),
                     property.Name,
+                    currentType.ToDisplayString()));
+            }
+        }
+
+        foreach (var field in currentType.GetMembers().OfType<IFieldSymbol>())
+        {
+            if (field.IsImplicitlyDeclared ||
+                field.IsStatic ||
+                field.IsConst ||
+                field.Type.HasAttribute(skipValidationAttributeSymbol) ||
+                field.IsJsonIgnoredField(jsonIgnoreAttributeSymbol))
+            {
+                continue;
+            }
+
+            if (!field.DeclaringSyntaxReferences.IsEmpty &&
+                (ValidationsGenerator.HasValidationAttributes(field, wellKnownTypes) ||
+                TypeHasValidation(field.Type.UnwrapType(), wellKnownTypes)))
+            {
+                reportDiagnostic(Diagnostic.Create(
+                    isCalledFromCompilationEnd ? ValidatableFieldIsNotValidatedCompilationEnd : ValidatableFieldIsNotValidated,
+                    field.Locations.FirstOrDefault(),
+                    field.Name,
                     currentType.ToDisplayString()));
             }
         }

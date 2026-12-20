@@ -200,12 +200,23 @@ internal static class ITypeSymbolExtensions
     /// <param name="property">The property to check.</param>
     /// <param name="jsonIgnoreAttributeSymbol">The symbol representing the [JsonIgnore] attribute.</param>
     internal static bool IsJsonIgnoredProperty(this IPropertySymbol property, INamedTypeSymbol jsonIgnoreAttributeSymbol)
+        => IsJsonIgnored(property, jsonIgnoreAttributeSymbol);
+
+    /// <summary>
+    /// Checks if the field is marked with [JsonIgnore] attribute with a condition that affects deserialization.
+    /// </summary>
+    /// <param name="field">The field to check.</param>
+    /// <param name="jsonIgnoreAttributeSymbol">The symbol representing the [JsonIgnore] attribute.</param>
+    internal static bool IsJsonIgnoredField(this IFieldSymbol field, INamedTypeSymbol jsonIgnoreAttributeSymbol)
+        => IsJsonIgnored(field, jsonIgnoreAttributeSymbol);
+
+    private static bool IsJsonIgnored(ISymbol symbol, INamedTypeSymbol jsonIgnoreAttributeSymbol)
     {
         // JsonIgnoreCondition enum values from System.Text.Json.Serialization
         const int JsonIgnoreCondition_Always = 1;      // Property is always ignored
         const int JsonIgnoreCondition_WhenReading = 5; // Property is ignored during deserialization
 
-        foreach (var attr in property.GetAttributes())
+        foreach (var attr in symbol.GetAttributes())
         {
             if (attr.AttributeClass is not null &&
                 SymbolEqualityComparer.Default.Equals(attr.AttributeClass, jsonIgnoreAttributeSymbol))

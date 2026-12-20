@@ -646,4 +646,94 @@ app.Run();
         var diagnostics = await GetAnalyzerDiagnosticsAsync(source, additionalReferences: [externalReference]);
         Assert.Empty(diagnostics);
     }
+
+    [Fact]
+    public async Task ReportsJsonIncludedFieldWithValidationAttribute_OnValidatableType()
+    {
+        var source = AnalyzerPreamble + """
+#nullable enable
+
+[ValidatableType]
+public class ModelWithJsonIncludedField
+{
+    [System.Text.Json.Serialization.JsonInclude]
+    [AllowedValues("user")]
+    public string Role = "user";
+}
+""";
+        var diagnostics = await GetAnalyzerDiagnosticsAsync(source);
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal("ASP0039", diagnostic.Id);
+        var message = diagnostic.GetMessage(CultureInfo.InvariantCulture);
+        Assert.Contains("Role", message);
+        Assert.Contains("ModelWithJsonIncludedField", message);
+    }
+
+    [Fact]
+    public async Task ReportsJsonIncludedFieldWithValidationAttribute_ViaEndpointParameter()
+    {
+        var source = """
+#nullable enable
+
+using System;
+using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Validation;
+using Microsoft.Extensions.DependencyInjection;
+
+var builder = WebApplication.CreateBuilder();
+builder.Services.AddValidation();
+var app = builder.Build();
+app.MapPost("/api", (ModelWithJsonIncludedField model) => Results.Ok());
+app.Run();
+
+public sealed class ModelWithJsonIncludedField
+{
+    [JsonInclude]
+    [AllowedValues("user")]
+    public string Role = "user";
+}
+""";
+        var diagnostics = await GetAnalyzerDiagnosticsAsync(source);
+        var diagnostic = Assert.Single(diagnostics);
+        Assert.Equal("ASP0040", diagnostic.Id);
+        Assert.Contains("Role", diagnostic.GetMessage(CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public async Task DoesNotReportFieldWithoutValidationAttribute()
+    {
+        var source = AnalyzerPreamble + """
+#nullable enable
+
+[ValidatableType]
+public class ModelWithPlainFields
+{
+    public string? Name;
+    [Required] public static string? StaticName;
+}
+""";
+        var diagnostics = await GetAnalyzerDiagnosticsAsync(source);
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public async Task DoesNotReportJsonIgnoredFieldWithValidationAttribute()
+    {
+        var source = AnalyzerPreamble + """
+#nullable enable
+
+[ValidatableType]
+public class ModelWithIgnoredField
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    [Required]
+    public string? Name;
+}
+""";
+        var diagnostics = await GetAnalyzerDiagnosticsAsync(source);
+        Assert.Empty(diagnostics);
+    }
 }
