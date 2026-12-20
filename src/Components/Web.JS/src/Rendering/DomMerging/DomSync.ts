@@ -327,12 +327,16 @@ function domNodeComparer(a: Node, b: Node): UpdateCost {
   }
 }
 
-// An existing plain element can be merged with a logical one because synchronizeDomContentCore upgrades it,
-// as component discovery does for the parent of a prerendered component marker. This keeps elements such as
-// <head> and its stylesheets in place when the new content hosts an interactive component. The reverse stays
-// unsupported: an existing logical element can host a root component whose content the renderer manages.
+// An existing plain <head> can be merged with a logical one because synchronizeDomContentCore upgrades it,
+// as component discovery does for the parent of a prerendered component marker. This keeps its stylesheets in
+// place when the new <head> hosts an interactive HeadOutlet. Other elements are still replaced: the upgrade makes
+// every descendant logical, so a descendant hosting a root component (Blazor.rootComponents.add) would be matched
+// and lose its renderer-managed content, and it leaves metadata comments such as the persisted component state
+// out of the merge. <head> hosts no such root and the state comments are emitted at the end of the response.
+// The reverse stays unsupported: an existing logical element can host a root component whose content the
+// renderer manages.
 function canBecomeLogicalElement(existingNode: Node, newNode: Node): boolean {
-  return existingNode.nodeType === Node.ELEMENT_NODE && !isLogicalElement(existingNode) && isLogicalElement(newNode);
+  return existingNode instanceof HTMLHeadElement && !isLogicalElement(existingNode) && isLogicalElement(newNode);
 }
 
 function upgradeComponentCommentsToLogicalRootComments(root: Node): ComponentDescriptor[] {
