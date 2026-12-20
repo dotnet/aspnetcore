@@ -643,6 +643,27 @@ describe('DomSync', () => {
     expect(discoverServerPersistedState(destination)).toBe('c3RhdGU=');
   });
 
+  test('should preserve data permanent content when an interactive element of the same tag is inserted before it', () => {
+    // Arrange
+    const destination = makeExistingContent(`<section><div data-permanent="widget">preserved</div></section>`);
+    const newContent = makeNewContent(
+      `<section>` +
+      `<!--Blazor:{"type":"server","prerenderId":"banner","key":{"locationHash":"banner","formattedComponentKey":""},"sequence":0,"descriptor":"banner"}-->` +
+      `<p>Banner</p>` +
+      `<!--Blazor:{"prerenderId":"banner"}-->` +
+      `</section>` +
+      `<section><div data-permanent="widget">other content</div></section>`);
+    const parent = destination.startExclusive.parentNode as Element;
+    const permanentElement = parent.querySelector('[data-permanent]')!;
+
+    // Act
+    synchronizeDomContent(destination, newContent);
+
+    // Assert
+    expect(parent.querySelector('[data-permanent]')).toBe(permanentElement);
+    expect(permanentElement.textContent).toBe('preserved');
+  });
+
   test('should preserve content in elements marked as data permanent', () => {
     // Arrange
     const destination = makeExistingContent(`<div>not preserved</div><div data-permanent>preserved</div><div>also not preserved</div>`);
