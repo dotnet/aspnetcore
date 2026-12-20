@@ -15,7 +15,7 @@
     "@babel/preset-typescript": "^7.23.3",
     "@types/debug": "0.0.30",
     "@types/jasmine": "^2.8.8",
-    "@types/node": "^9.6.28",
+    "@types/node": "^14.14.31",
     "babel-jest": "^30.5.2",
     "debug": "^3.1.0",
     "es6-promise": "^4.2.4",
