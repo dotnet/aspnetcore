@@ -94,4 +94,105 @@ public class OpenApiRefreshTests : OpenApiTestBase
         Assert.Equal(firstWriteTime, secondWriteTime);
         Assert.Equal(Content, await File.ReadAllTextAsync(expectedJsonPath));
     }
+
+    [Fact]
+    public async Task OpenApi_Refresh_RejectsAbsoluteIncludeOutsideProject()
+    {
+        var project = CreateBasicProject(withOpenApi: false);
+        var outsidePath = Path.Combine(Path.GetTempPath(), $"openapi-refresh-{Guid.NewGuid():N}.json");
+        await AddOpenApiReferenceAsync(project.Project.Path, outsidePath, FakeOpenApiUrl);
+
+        try
+        {
+            var app = GetApplication();
+            var run = app.Execute(new[] { "refresh", FakeOpenApiUrl });
+
+            Assert.Equal(1, run);
+            Assert.False(File.Exists(outsidePath));
+            Assert.Contains("must resolve to a file within the project directory", _error.ToString());
+        }
+        finally
+        {
+            File.Delete(outsidePath);
+        }
+    }
+
+    [Fact]
+    public async Task OpenApi_Refresh_RejectsParentRelativeIncludeOutsideProject()
+    {
+        var project = CreateBasicProject(withOpenApi: false);
+        var outsideName = $"openapi-refresh-{Guid.NewGuid():N}.json";
+        var outsidePath = Path.Combine(_tempDir.Root, "..", outsideName);
+        await AddOpenApiReferenceAsync(project.Project.Path, $"../{outsideName}", FakeOpenApiUrl);
+
+        try
+        {
+            var app = GetApplication();
+            var run = app.Execute(new[] { "refresh", FakeOpenApiUrl });
+
+            Assert.Equal(1, run);
+            Assert.False(File.Exists(outsidePath));
+            Assert.Contains("must resolve to a file within the project directory", _error.ToString());
+        }
+        finally
+        {
+            File.Delete(outsidePath);
+        }
+    }
+
+    [Fact]
+    public async Task OpenApi_Refresh_RejectsSymbolicLinkOutsideProject()
+    {
+        var project = CreateBasicProject(withOpenApi: false);
+        var outsidePath = Path.Combine(Path.GetTempPath(), $"openapi-refresh-{Guid.NewGuid():N}.json");
+        var linkPath = Path.Combine(_tempDir.Root, "openapi-link.json");
+
+        await File.WriteAllTextAsync(outsidePath, "original");
+        try
+        {
+            try
+            {
+                File.CreateSymbolicLink(linkPath, outsidePath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+            {
+                return;
+            }
+
+            await AddOpenApiReferenceAsync(project.Project.Path, "openapi-link.json", FakeOpenApiUrl);
+            var app = GetApplication();
+            var run = app.Execute(new[] { "refresh", FakeOpenApiUrl });
+
+            Assert.Equal(1, run);
+            Assert.Equal("original", await File.ReadAllTextAsync(outsidePath));
+            Assert.Contains("must not resolve through a symbolic link", _error.ToString());
+        }
+        finally
+        {
+            File.Delete(outsidePath);
+        }
+    }
+
+    [Fact]
+    public async Task OpenApi_Refresh_AllowsAbsoluteIncludeInsideProject()
+    {
+        var project = CreateBasicProject(withOpenApi: false);
+        var expectedJsonPath = Path.Combine(_tempDir.Root, "inside.json");
+        await AddOpenApiReferenceAsync(project.Project.Path, expectedJsonPath, FakeOpenApiUrl);
+
+        var app = GetApplication();
+        var run = app.Execute(new[] { "refresh", FakeOpenApiUrl });
+
+        AssertNoErrors(run);
+        Assert.Equal(Content, await File.ReadAllTextAsync(expectedJsonPath), ignoreLineEndingDifferences: true);
+    }
+
+    private static async Task AddOpenApiReferenceAsync(string projectPath, string include, string sourceUrl)
+    {
+        var projectContent = await File.ReadAllTextAsync(projectPath);
+        projectContent = projectContent.Replace(
+            "<ItemGroup>",
+            $"<ItemGroup>{Environment.NewLine}    <OpenApiReference Include=\"{include}\" SourceUrl=\"{sourceUrl}\" />");
+        await File.WriteAllTextAsync(projectPath, projectContent);
+    }
 }

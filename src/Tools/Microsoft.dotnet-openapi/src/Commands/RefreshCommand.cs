@@ -31,9 +31,66 @@ internal sealed class RefreshCommand : BaseCommand
         var projectFile = ResolveProjectFile(ProjectFileOption);
         var sourceFile = _sourceFileArg.Value;
         var destination = FindReferenceFromUrl(projectFile, sourceFile);
+        destination = GetContainedDestination(projectFile, destination);
         await DownloadToFileAsync(sourceFile, destination, overwrite: true);
 
         return 0;
+    }
+
+    private static string GetContainedDestination(FileInfo projectFile, string referencePath)
+    {
+        var projectDirectory = Path.GetFullPath(projectFile.DirectoryName);
+        var fullPath = Path.GetFullPath(referencePath, projectDirectory);
+
+        if (!IsPathWithinDirectory(fullPath, projectDirectory))
+        {
+            throw new ArgumentException($"The OpenAPI reference '{referencePath}' must resolve to a file within the project directory '{projectDirectory}'.");
+        }
+
+        // Reject symbolic links that redirect the write outside the project directory.
+        var currentPath = projectDirectory;
+        var segments = Path.GetRelativePath(projectDirectory, fullPath)
+            .Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
+
+        for (var i = 0; i < segments.Length; i++)
+        {
+            currentPath = Path.Combine(currentPath, segments[i]);
+            FileSystemInfo pathInfo = i == segments.Length - 1
+                ? new FileInfo(currentPath)
+                : new DirectoryInfo(currentPath);
+
+            if (pathInfo.LinkTarget is null)
+            {
+                continue;
+            }
+
+            FileSystemInfo? resolvedTarget;
+            try
+            {
+                resolvedTarget = pathInfo.ResolveLinkTarget(returnFinalTarget: true);
+            }
+            catch (IOException)
+            {
+                resolvedTarget = null;
+            }
+
+            if (resolvedTarget is null || !IsPathWithinDirectory(Path.GetFullPath(resolvedTarget.FullName), projectDirectory))
+            {
+                throw new ArgumentException($"The OpenAPI reference '{referencePath}' must not resolve through a symbolic link outside the project directory '{projectDirectory}'.");
+            }
+        }
+
+        return fullPath;
+    }
+
+    private static bool IsPathWithinDirectory(string path, string directory)
+    {
+        var relativePath = Path.GetRelativePath(directory, path);
+        return relativePath != "." &&
+            relativePath != ".." &&
+            !relativePath.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) &&
+            !relativePath.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal) &&
+            !Path.IsPathRooted(relativePath);
     }
 
     private static string FindReferenceFromUrl(FileInfo projectFile, string url)
