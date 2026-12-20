@@ -86,6 +86,29 @@ public class InitCommandTests : IClassFixture<UserSecretsTestFixture>
     }
 
     [Fact]
+    public void DoesNotExecuteProjectTargets()
+    {
+        const string SecretId = "DoesNotExecuteProjectTargets";
+        var projectDir = _fixture.CreateProject(SecretId);
+        var marker = Path.Combine(projectDir, "target-ran.txt");
+
+        File.WriteAllText(
+            Path.Combine(projectDir, "Directory.Build.targets"),
+            """
+            <Project>
+              <Target Name="WriteMarker" BeforeTargets="_ExtractUserSecretsMetadata">
+                <WriteLinesToFile File="$(MSBuildProjectDirectory)/target-ran.txt" Lines="ran" />
+              </Target>
+            </Project>
+            """);
+
+        var idResolver = new ProjectIdResolver(MakeCommandContext().Reporter, projectDir);
+
+        Assert.Equal(SecretId, idResolver.Resolve(null, null));
+        Assert.False(File.Exists(marker));
+    }
+
+    [Fact]
     public void DoesNotAddXmlDeclarationToProject()
     {
         var projectDir = _fixture.CreateProject(null);

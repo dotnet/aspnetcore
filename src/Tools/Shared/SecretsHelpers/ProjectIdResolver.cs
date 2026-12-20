@@ -3,9 +3,7 @@
 
 using System;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.IO;
-using System.Linq;
 using Microsoft.AspNetCore.Tools;
 using Microsoft.Extensions.CommandLineUtils;
 using Microsoft.Extensions.Tools.Internal;
@@ -18,14 +16,12 @@ internal sealed class ProjectIdResolver
 {
     private const string DefaultConfig = "Debug";
     private readonly IReporter _reporter;
-    private readonly string _targetsFile;
     private readonly string _workingDirectory;
 
     public ProjectIdResolver(IReporter reporter, string workingDirectory)
     {
         _workingDirectory = workingDirectory;
         _reporter = reporter;
-        _targetsFile = FindTargetsFile();
     }
 
     public string Resolve(string project, string configuration)
@@ -66,13 +62,12 @@ internal sealed class ProjectIdResolver
                     {
                         "build",
                         projectFile,
+                        "--nologo",
+                        "--disable-build-servers",
                         "--no-restore",
-                        "/t:_ExtractUserSecretsMetadata", // defined in SecretManager.targets
-                        "/p:_UserSecretsMetadataFile=" + outputFile,
+                        "-getProperty=UserSecretsId",
+                        "-getResultOutputFile=" + outputFile,
                         "/p:Configuration=" + configuration,
-                        "/p:CustomAfterMicrosoftCommonTargets=" + _targetsFile,
-                        "/p:CustomAfterMicrosoftCommonCrossTargetingTargets=" + _targetsFile,
-                        "-verbosity:detailed",
                     }
             };
 
@@ -180,39 +175,6 @@ internal sealed class ProjectIdResolver
 
     private static void DisableBuildServerReuse(ProcessStartInfo psi) =>
         psi.Environment["MSBUILDDISABLENODEREUSE"] = "1";
-
-    [UnconditionalSuppressMessage(
-        "SingleFile",
-        "IL3000:Avoid accessing Assembly file path when publishing as a single file",
-        Justification = "Assembly.Location is used only as a fallback path and ignored when empty.")]
-    private string FindTargetsFile()
-    {
-        List<string> searchPaths =
-        [
-            Path.Combine(AppContext.BaseDirectory, "assets"),
-            AppContext.BaseDirectory,
-        ];
-
-        var assemblyLocation = typeof(ProjectIdResolver).Assembly.Location;
-        if (!string.IsNullOrEmpty(assemblyLocation))
-        {
-            var assemblyDir = Path.GetDirectoryName(assemblyLocation);
-            if (!string.IsNullOrEmpty(assemblyDir))
-            {
-                // Preserve search order from previous versions before the check of the assembly location value was added.
-                searchPaths.Insert(1, Path.Combine(assemblyDir, "assets"));
-                searchPaths.Add(assemblyDir);
-            }
-        }
-
-        var targetPath = searchPaths.Select(p => Path.Combine(p, "SecretManager.targets")).FirstOrDefault(File.Exists);
-        if (targetPath is null)
-        {
-            _reporter.Error("Fatal error: could not find SecretManager.targets");
-            return null;
-        }
-        return targetPath;
-    }
 
     private static void TryDelete(string file)
     {
