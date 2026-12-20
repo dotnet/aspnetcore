@@ -10,7 +10,6 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Microsoft.AspNetCore.InternalTesting;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Microsoft.AspNetCore.Certificates.Generation.Tests;
 

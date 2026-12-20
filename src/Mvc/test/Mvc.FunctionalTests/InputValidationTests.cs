@@ -7,7 +7,7 @@ using System.Reflection;
 using Microsoft.AspNetCore.InternalTesting;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Mvc.FunctionalTests;
 

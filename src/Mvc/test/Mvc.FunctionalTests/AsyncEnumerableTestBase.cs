@@ -8,7 +8,7 @@ using System.Text.Json;
 using System.Xml.Linq;
 using FormatterWebSite;
 using Microsoft.AspNetCore.InternalTesting;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Mvc.FunctionalTests;
 

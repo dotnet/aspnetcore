@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.E2ETesting;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Support.UI;
 using TestServer;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Components.E2ETest.ServerExecutionTests;
 

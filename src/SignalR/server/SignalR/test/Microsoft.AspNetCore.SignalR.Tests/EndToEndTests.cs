@@ -25,10 +25,13 @@ using HttpConnectionOptions = Microsoft.AspNetCore.Http.Connections.Client.HttpC
 
 namespace Microsoft.AspNetCore.SignalR.Tests;
 
+// This type has no [CollectionDefinition], so xUnit.net never creates the fixture.
+#pragma warning disable xUnit1056 // Fixture must have a single public non-static constructor
 public class EndToEndTestsCollection : ICollectionFixture<InProcessTestServer<Startup>>
 {
     public const string Name = nameof(EndToEndTestsCollection);
 }
+#pragma warning restore xUnit1056
 
 [Collection(EndToEndTestsCollection.Name)]
 public class EndToEndTests : FunctionalTestBase

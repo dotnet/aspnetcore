@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Mvc.Formatters.Xml;
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.Extensions.Logging;
 using System.Reflection;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Mvc.FunctionalTests;
 

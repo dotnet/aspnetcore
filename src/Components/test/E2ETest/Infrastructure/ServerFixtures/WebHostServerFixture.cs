@@ -34,9 +34,7 @@ public abstract class WebHostServerFixture : ServerFixture, IAsyncDisposable, IA
     }
 
     protected abstract IHost CreateWebHost();
-    Task IAsyncLifetime.InitializeAsync() => Task.CompletedTask;
-
-    Task IAsyncLifetime.DisposeAsync() => DisposeCore().AsTask();
+    ValueTask IAsyncLifetime.InitializeAsync() => default;
 
     ValueTask IAsyncDisposable.DisposeAsync() => DisposeCore();
 

@@ -94,6 +94,15 @@
     <RestoreDisableParallel>true</RestoreDisableParallel>
   </PropertyGroup>
 
+  <!-- xUnit.net v3 test projects run on Microsoft.Testing.Platform. The MSTest projects under testassets configure MTP themselves. -->
+  <PropertyGroup Condition=" '$(IsUnitTestProject)' == 'true' AND '$(IsTestAssetProject)' != 'true' ">
+    <IsXunitTestProject>true</IsXunitTestProject>
+    <OutputType>Exe</OutputType>
+    <TestRunnerName>Microsoft.Testing.Platform</TestRunnerName>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <ExcludeMicrosoftNetTestSdk>true</ExcludeMicrosoftNetTestSdk>
+  </PropertyGroup>
+
   <Import Project="eng\QuarantinedTests.BeforeArcade.props" />
   <Import Project="Sdk.props" Sdk="Microsoft.DotNet.Arcade.Sdk" />
   <Import Project="eng\QuarantinedTests.AfterArcade.props" />
@@ -115,7 +124,7 @@
     <IncludeSymbols>true</IncludeSymbols>
 
     <DefaultNetFxTargetFramework>net462</DefaultNetFxTargetFramework>
-    <!-- Current xunit.runner.visualstudio supports net472+/net8.0+ only. So we can't use net462 -->
+    <!-- xUnit.net v3 supports net472+/net8.0+ only. So we can't use net462 -->
     <DefaultNetFxTargetFramework Condition="'$(IsTestProject)'=='true'">net472</DefaultNetFxTargetFramework>
   </PropertyGroup>
 
@@ -143,6 +152,11 @@
 
     <!-- Preserve the existing analyzer baseline when transitive pinning promotes xunit.analyzers. -->
     <NoWarn>$(NoWarn);xUnit1053;xUnit2030;xUnit2031</NoWarn>
+
+    <!-- Preserve the analyzer baseline after the xUnit.net v3 migration. xUnit1051 and xUnit1069 recommend flowing
+         TestContext.Current.CancellationToken into test code; adopting them is a separate behavioral change. xUnit1073
+         flags pre-existing unused [CollectionDefinition] attributes that xUnit.net v2 also ignored. -->
+    <NoWarn>$(NoWarn);xUnit1051;xUnit1069;xUnit1073</NoWarn>
 
     <NoWarn Condition="'$(_DevBuild)' == 'true'">$(NoWarn);NU3027</NoWarn>
   </PropertyGroup>

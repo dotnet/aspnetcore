@@ -3,7 +3,6 @@
 
 using Microsoft.AspNetCore.InternalTesting;
 
-[UsesVerify]
 public sealed class OpenApiDocumentLocalizationTests(LocalizedSampleAppFixture fixture) : IClassFixture<LocalizedSampleAppFixture>
 {
     [Fact]

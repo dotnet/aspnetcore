@@ -60,6 +60,23 @@
     <Using Include="Xunit" Condition=" $(IsTestProject) " />
   </ItemGroup>
 
+  <!-- Xunit.TestContext (xUnit.net v3) and Microsoft.AspNetCore.InternalTesting.TestContext share a name. Prefer the
+       InternalTesting type, which ITestMethodLifecycle implementations use; refer to the xUnit.net type as Xunit.TestContext. -->
+  <ItemGroup Condition=" $(IsTestProject) AND '@(ProjectReference->AnyHaveMetadataValue('Filename', 'Microsoft.AspNetCore.InternalTesting'))' == 'true' ">
+    <Using Include="Microsoft.AspNetCore.InternalTesting.TestContext" Alias="TestContext" />
+  </ItemGroup>
+
+  <PropertyGroup Condition=" '$(IsXunitTestProject)' == 'true' AND '$(TargetFrameworkIdentifier)' == '.NETFramework' AND '$(ApplicationManifest)' == '' ">
+    <ApplicationManifest>$(RepoRoot)eng\testing\NetFrameworkTestApp.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <!-- Run .NET test applications with the repo-local dotnet host, which has the shared frameworks being built. The
+       app host would otherwise resolve a machine-wide dotnet installation. -->
+  <PropertyGroup Condition=" '$(IsXunitTestProject)' == 'true' AND '$(TargetFrameworkIdentifier)' == '.NETCoreApp' AND '$(RunCommand)' == '' AND '$(DotNetTool)' != '' ">
+    <RunCommand>$(DotNetTool)</RunCommand>
+    <RunArguments Condition=" '$(RunArguments)' == '' ">exec &quot;$(TargetPath)&quot;</RunArguments>
+  </PropertyGroup>
+
   <ItemGroup Condition=" '$(DotNetBuildSourceOnly)' != 'true' AND $(AddPublicApiAnalyzers) ">
     <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" ExcludeAssets="Compile" PrivateAssets="All" />
   </ItemGroup>

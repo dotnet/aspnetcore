@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Components.E2ETest.Infrastructure.ServerFixtures;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure;
 using Microsoft.AspNetCore.E2ETesting;
 using TestServer;
-using Xunit.Abstractions;
+using Xunit;
 using OpenQA.Selenium;
 using Components.TestServer.RazorComponents;
 

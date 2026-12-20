@@ -49,14 +49,14 @@ public class RepalceCultureAttributeTest
         var replaceCulture = new ReplaceCultureAttribute(culture, uiCulture);
 
         // Act
-        replaceCulture.Before(methodUnderTest: null);
+        replaceCulture.Before(methodUnderTest: null, test: null);
 
         // Assert
         Assert.Equal(new CultureInfo(culture), CultureInfo.CurrentCulture);
         Assert.Equal(new CultureInfo(uiCulture), CultureInfo.CurrentUICulture);
 
         // Act
-        replaceCulture.After(methodUnderTest: null);
+        replaceCulture.After(methodUnderTest: null, test: null);
 
         // Assert
         Assert.Equal(originalCulture, CultureInfo.CurrentCulture);

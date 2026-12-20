@@ -199,21 +199,18 @@
     <SystemReactiveLinqVersion>5.0.0</SystemReactiveLinqVersion>
     <SwashbuckleAspNetCoreVersion>6.6.2</SwashbuckleAspNetCoreVersion>
     <VerifySourceGeneratorsVersion>2.2.0</VerifySourceGeneratorsVersion>
-    <VerifyXunitVersion>19.14.0</VerifyXunitVersion>
-    <XunitAbstractionsVersion>2.0.3</XunitAbstractionsVersion>
-    <XunitAnalyzersVersion>1.27.0</XunitAnalyzersVersion>
-    <XunitVersion>2.9.2</XunitVersion>
-    <XunitAssertVersion>$(XunitVersion)</XunitAssertVersion>
-    <XunitExtensibilityCoreVersion>$(XunitVersion)</XunitExtensibilityCoreVersion>
-    <XunitExtensibilityExecutionVersion>$(XunitVersion)</XunitExtensibilityExecutionVersion>
-    <XUnitRunnerVisualStudioVersion>3.1.3</XUnitRunnerVisualStudioVersion>
-    <!-- xUnit v3 packages (used by Components.Testing library unit tests) -->
-    <XunitV3Version>3.2.2</XunitV3Version>
+    <VerifyXunitV3Version>32.0.0</VerifyXunitV3Version>
+    <XunitAnalyzersVersion>2.4.0</XunitAnalyzersVersion>
+    <!-- xUnit.net v3 packages. Test projects run on Microsoft.Testing.Platform (MTP v2). -->
+    <XunitV3Version>4.0.4</XunitV3Version>
+    <XunitV3AssertVersion>$(XunitV3Version)</XunitV3AssertVersion>
     <XunitV3ExtensibilityCoreVersion>$(XunitV3Version)</XunitV3ExtensibilityCoreVersion>
+    <!-- Microsoft.Testing.Platform version used by xunit.v3.mtp-v2. Also used by Arcade's Microsoft.Testing.Platform test runner. -->
+    <MicrosoftTestingPlatformVersion>2.5.3</MicrosoftTestingPlatformVersion>
     <!-- MSTest + MTP packages (used by Components.Testing E2E infrastructure) -->
     <MSTestVersion>4.2.3</MSTestVersion>
     <MSTestTestFrameworkVersion>$(MSTestVersion)</MSTestTestFrameworkVersion>
-    <MicrosoftTestingExtensionsTrxReportVersion>2.2.3</MicrosoftTestingExtensionsTrxReportVersion>
+    <MicrosoftTestingExtensionsTrxReportVersion>$(MicrosoftTestingPlatformVersion)</MicrosoftTestingExtensionsTrxReportVersion>
     <!-- Components.Testing dependencies -->
     <YarpReverseProxyVersion>2.3.0</YarpReverseProxyVersion>
     <MicrosoftDataSqlClientVersion>8.0.0</MicrosoftDataSqlClientVersion>

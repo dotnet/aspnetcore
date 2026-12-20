@@ -249,17 +249,16 @@ are expressed as central `<PackageVersion>` items.
         <PackageVersion Include="Swashbuckle.AspNetCore" Version="$(SwashbuckleAspNetCoreVersion)" />
         <PackageVersion Include="System.Reactive.Linq" Version="$(SystemReactiveLinqVersion)" />
         <PackageVersion Include="Verify.SourceGenerators" Version="$(VerifySourceGeneratorsVersion)" />
-        <PackageVersion Include="Verify.Xunit" Version="$(VerifyXunitVersion)" />
-        <PackageVersion Include="xunit.abstractions" Version="$(xunitabstractionsVersion)" />
+        <PackageVersion Include="Verify.XunitV3" Version="$(VerifyXunitV3Version)" />
         <PackageVersion Include="xunit.analyzers" Version="$(xunitanalyzersVersion)" />
-        <PackageVersion Include="xunit.assert" Version="$(xunitassertVersion)" />
-        <PackageVersion Include="xunit.extensibility.core" Version="$(xunitextensibilitycoreVersion)" />
-        <PackageVersion Include="xunit.extensibility.execution" Version="$(xunitextensibilityexecutionVersion)" />
-        <PackageVersion Include="xunit.v3" Version="$(xunitv3Version)" />
+        <PackageVersion Include="xunit.v3.assert" Version="$(xunitv3assertVersion)" />
         <PackageVersion Include="xunit.v3.extensibility.core" Version="$(xunitv3extensibilitycoreVersion)" />
+        <PackageVersion Include="xunit.v3.mtp-v2" Version="$(xunitv3Version)" />
         <!-- Components.Testing (MSTest on MTP + Playwright + YARP) -->
         <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="$(MicrosoftExtensionsServiceDiscoveryVersion)" />
         <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery.Yarp" Version="$(MicrosoftExtensionsServiceDiscoveryYarpVersion)" />
+        <PackageVersion Include="Microsoft.Testing.Extensions.CrashDump" Version="$(MicrosoftTestingPlatformVersion)" />
+        <PackageVersion Include="Microsoft.Testing.Extensions.HangDump" Version="$(MicrosoftTestingPlatformVersion)" />
         <PackageVersion Include="Microsoft.Testing.Extensions.TrxReport" Version="$(MicrosoftTestingExtensionsTrxReportVersion)" />
         <PackageVersion Include="MSTest.TestFramework" Version="$(MSTestTestFrameworkVersion)" />
         <PackageVersion Include="Yarp.ReverseProxy" Version="$(YarpReverseProxyVersion)" />
@@ -324,7 +323,6 @@ are expressed as central `<PackageVersion>` items.
         <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="2.1.1.1" />
         <PackageVersion Include="Pomelo.EntityFrameworkCore.MySql" Version="2.1.1" />
         <PackageVersion Include="System.CommandLine" Version="2.0.0-beta1.20158.1" />
-        <PackageVersion Include="XunitXml.TestLogger" Version="2.1.26" />
       </ItemGroup>
     </When>
   </Choose>

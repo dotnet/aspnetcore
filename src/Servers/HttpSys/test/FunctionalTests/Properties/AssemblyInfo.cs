@@ -6,4 +6,4 @@ using Xunit;
 
 [assembly: OSSkipCondition(OperatingSystems.MacOSX)]
 [assembly: OSSkipCondition(OperatingSystems.Linux)]
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
+[assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]

@@ -12,6 +12,14 @@
     <Compile Include="$(SharedSourceRoot)test\SuccessfulTests.cs" LinkBase="SharedTests" Visible="false" />
   </ItemGroup>
 
+  <!-- PrivateAssets prevents projects that reference a test project (such as benchmarks) from becoming test applications. -->
+  <ItemGroup Condition=" '$(IsXunitTestProject)' == 'true' ">
+    <PackageReference Include="xunit.v3.mtp-v2" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Testing.Extensions.CrashDump" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Testing.Extensions.HangDump" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" PrivateAssets="all" />
+  </ItemGroup>
+
   <Import Project="$(RepoRoot)src\Testing\src\build\Microsoft.AspNetCore.InternalTesting.props" Condition=" $(IsTestProject) " />
 
   <ItemDefinitionGroup Condition=" $(IsTestProject) ">

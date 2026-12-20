@@ -44,8 +44,8 @@ public class HtmlHelperPasswordTest
             var data = new TheoryData<ViewDataDictionary<PasswordModel>, object>();
             foreach (var items in HtmlAttributeData)
             {
-                data.Add(viewData, items);
-                data.Add(nullModelViewData, items);
+                data.Add(viewData, items.Data);
+                data.Add(nullModelViewData, items.Data);
             }
 
             return data;

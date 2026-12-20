@@ -19,8 +19,8 @@ public class AnalyzerAssert
             if (actualLinePosition.Line + 1 != expected.Line)
             {
                 throw EqualException.ForMismatchedValues(
-                    expected,
-                    actual,
+                    expected.ToString(),
+                    actual.ToString(),
                     $"Expected diagnostic to be on line \"{expected.Line}\" was actually on line \"{actualLinePosition.Line + 1}\"");
             }
         }
@@ -31,8 +31,8 @@ public class AnalyzerAssert
             if (actualLinePosition.Character + 1 != expected.Column)
             {
                 throw EqualException.ForMismatchedValues(
-                    expected,
-                    actual,
+                    expected.ToString(),
+                    actual.ToString(),
                     $"Expected diagnostic to start at column \"{expected.Column}\" was actually on column \"{actualLinePosition.Character + 1}\"");
             }
         }

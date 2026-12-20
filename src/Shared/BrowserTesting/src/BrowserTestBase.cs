@@ -11,7 +11,6 @@ using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Playwright;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Microsoft.AspNetCore.BrowserTesting;
 
@@ -28,7 +27,7 @@ public class BrowserTestBase : LoggedTest, IAsyncLifetime
 
     public BrowserTestBase(ITestOutputHelper output = null) : base(output) { }
 
-    protected override async Task InitializeCoreAsync(TestContext context)
+    protected override async Task InitializeCoreAsync(Microsoft.AspNetCore.InternalTesting.TestContext context)
     {
         BrowserManager = await BrowserManager.CreateAsync(_config, LoggerFactory);
         BrowserContextInfo = new ContextInformation(LoggerFactory);
@@ -69,6 +68,10 @@ public class BrowserTestBase : LoggedTest, IAsyncLifetime
     }
 
     public virtual Task DisposeAsync() => BrowserManager?.DisposeAsync();
+
+    ValueTask IAsyncLifetime.InitializeAsync() => new(InitializeAsync());
+
+    ValueTask IAsyncDisposable.DisposeAsync() => new(DisposeAsync() ?? Task.CompletedTask);
 
     private ITestOutputHelper _output;
     public ITestOutputHelper Output

@@ -12,7 +12,6 @@ using Microsoft.Extensions.Configuration.UserSecrets;
 using Microsoft.Extensions.Configuration.UserSecrets.Tests;
 using Microsoft.Extensions.Tools.Internal;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Microsoft.Extensions.SecretManager.Tools.Tests;
 

@@ -7,6 +7,9 @@
     ],
     "errorMessage": "The .NET SDK could not be found, run ./restore.cmd or ./restore.sh first."
   },
+  "test": {
+    "runner": "Microsoft.Testing.Platform"
+  },
   "tools": {
     "dotnet": "12.0.100-alpha.1.26615.101",
     "runtimes": {

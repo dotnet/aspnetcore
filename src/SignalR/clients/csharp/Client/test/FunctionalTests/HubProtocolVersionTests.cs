@@ -24,10 +24,13 @@ using Xunit;
 
 namespace Microsoft.AspNetCore.SignalR.Client.FunctionalTests;
 
+// This type has no [CollectionDefinition], so xUnit.net never creates the fixture.
+#pragma warning disable xUnit1056 // Fixture must have a single public non-static constructor
 public class HubProtocolVersionTestsCollection : ICollectionFixture<InProcessTestServer<VersionStartup>>
 {
     public const string Name = nameof(HubProtocolVersionTestsCollection);
 }
+#pragma warning restore xUnit1056
 
 [Collection(HubProtocolVersionTestsCollection.Name)]
 public class HubProtocolVersionTests : FunctionalTestBase

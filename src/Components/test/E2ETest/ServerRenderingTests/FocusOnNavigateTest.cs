@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Components.E2ETest.Infrastructure.ServerFixtures;
 using Microsoft.AspNetCore.E2ETesting;
 using OpenQA.Selenium;
 using TestServer;
-using Xunit.Abstractions;
+using Xunit;
 using StreamRenderedComponent = Components.TestServer.RazorComponents.Pages.FocusOnNavigate.StreamRendered;
 
 namespace Microsoft.AspNetCore.Components.E2ETests.ServerRenderingTests;

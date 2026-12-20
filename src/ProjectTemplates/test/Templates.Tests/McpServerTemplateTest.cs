@@ -3,7 +3,7 @@
 
 using Microsoft.AspNetCore.InternalTesting;
 using Templates.Test.Helpers;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Templates.Test;
 

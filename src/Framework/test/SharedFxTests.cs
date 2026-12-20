@@ -8,7 +8,7 @@ using System.Reflection.PortableExecutable;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.InternalTesting;
 using Newtonsoft.Json.Linq;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore;
 

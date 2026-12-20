@@ -13,7 +13,7 @@ using Microsoft.Extensions.CommandLineUtils;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Playwright;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Templates.Test.Helpers;
 
