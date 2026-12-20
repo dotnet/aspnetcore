@@ -602,6 +602,29 @@ describe('DomSync', () => {
     expect(rootComponentElement.textContent).toBe('Rendered interactively');
   });
 
+  test('should not merge a plain head with a logical one when it contains an interactive root component', () => {
+    const destination = new DOMParser().parseFromString(
+      `<!DOCTYPE html>` +
+      `<html><head><title>Rendered interactively</title></head><body></body></html>`, 'text/html');
+    const originalHead = destination.head;
+    const rootComponentElement = destination.querySelector('title')!;
+    const renderedContent = rootComponentElement.firstChild;
+    markAsInteractiveRootComponentElement(toLogicalElement(rootComponentElement, true), true);
+    const newContent = new DOMParser().parseFromString(
+      `<!DOCTYPE html>` +
+      `<html><head><title></title>` +
+      `<!--Blazor:{"type":"server","prerenderId":"head","key":{"locationHash":"head","formattedComponentKey":""},"sequence":0,"descriptor":"head"}-->` +
+      `<meta name="description" content="Prerendered">` +
+      `<!--Blazor:{"prerenderId":"head"}-->` +
+      `</head><body></body></html>`, 'text/html');
+
+    synchronizeDomContent(destination, newContent);
+
+    expect(destination.head).not.toBe(originalHead);
+    expect(rootComponentElement.firstChild).toBe(renderedContent);
+    expect(rootComponentElement.textContent).toBe('Rendered interactively');
+  });
+
   test('should keep the persisted component state when only the new body hosts an interactive component', () => {
     const destination = new DOMParser().parseFromString(
       `<!DOCTYPE html>` +
