@@ -144,6 +144,30 @@ public class BufferedReadStreamTests
         Assert.Equal("", stream.ReadLine(lengthLimit: 100));
     }
 
+    // Each distance is more than int.MaxValue. With 16 bytes buffered, 2 GB and 3 GB back cast to a
+    // negative int, and 4 GB back casts to 16, so all three looked like a seek within the buffer.
+    [Theory]
+    [InlineData(1L << 31)]
+    [InlineData(3L << 30)]
+    [InlineData(1L << 32)]
+    public void Position_SetBackwardMoreThanIntMaxValue_MovesToRequestedPosition(long distance)
+    {
+        const long target = 100;
+        var stream = new BufferedReadStream(new PatternStream(length: 5L << 30), bufferSize: 16, new ExactSizeArrayPool());
+        stream.Position = target + distance;
+        Assert.True(stream.EnsureBuffered(16));
+
+        stream.Position = target;
+
+        Assert.Equal(target, stream.Position);
+        var read = new byte[4];
+        Assert.Equal(read.Length, stream.Read(read, 0, read.Length));
+        for (var i = 0; i < read.Length; i++)
+        {
+            Assert.Equal(PatternStream.ByteAt(target + i), read[i]);
+        }
+    }
+
     private static BufferedReadStream MakeStream(string text, int bufferSize)
     {
         return new BufferedReadStream(new MemoryStream(Encoding.UTF8.GetBytes(text)), bufferSize);
@@ -162,5 +186,47 @@ public class BufferedReadStreamTests
         public override void Return(byte[] array, bool clearArray = false)
         {
         }
+    }
+
+    // A seekable stream whose byte at each position is computed from the position, so a test can seek
+    // across more than int.MaxValue bytes without allocating them. 251 is prime, so positions a power
+    // of two apart hold different bytes.
+    private sealed class PatternStream : Stream
+    {
+        private readonly long _length;
+
+        public PatternStream(long length)
+        {
+            _length = length;
+        }
+
+        public static byte ByteAt(long position) => (byte)(position % 251);
+
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => _length;
+        public override long Position { get; set; }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+        {
+            var count = (int)Math.Clamp(_length - Position, 0, buffer.Length);
+            for (var i = 0; i < count; i++)
+            {
+                buffer[i] = ByteAt(Position + i);
+            }
+            Position += count;
+            return count;
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }
