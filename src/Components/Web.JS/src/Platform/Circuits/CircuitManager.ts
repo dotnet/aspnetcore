@@ -20,6 +20,8 @@ import { showErrorNotification } from '../../BootErrors';
 import { attachWebRendererInterop, detachWebRendererInterop, isRendererAttached } from '../../Rendering/WebRendererInteropMethods';
 import { sendJSDataStream } from './CircuitStreamingInterop';
 
+const interopCompletionPageHideGracePeriodMilliseconds = 250;
+
 export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private readonly _componentManager: RootComponentManager<ServerComponentDescriptor>;
@@ -49,6 +51,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
   private _disposePromise?: Promise<void>;
 
   private _disposed = false;
+
+  private _documentIsUnloading = false;
 
   private _pausingState = new CircuitState<boolean>('pausing', false, false);
 
@@ -511,11 +515,25 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   // Implements DotNet.DotNetCallDispatcher
   public endInvokeJSFromDotNet(asyncHandle: number, succeeded: boolean, argsJson: any): void {
+    if (this._documentIsUnloading) {
+      return;
+    }
+
     this.throwIfDispatchingWhenDisposed();
     if (asyncHandle !== 0) {
       this.changeActivity(-1);
     }
-    this._connection!.send('EndInvokeJSFromDotNet', asyncHandle, succeeded, argsJson);
+    this._connection!.send('EndInvokeJSFromDotNet', asyncHandle, succeeded, argsJson)
+      .catch((error: unknown) => {
+        // A browser can reject the send before dispatching pagehide. Give the document a short
+        // grace period to leave before reporting the failure. A later pagehide can also suppress
+        // a failure unrelated to navigation; it confirms departure, not the cause of the failure.
+        setTimeout(() => {
+          if (!this._documentIsUnloading) {
+            this._logger.log(LogLevel.Error, `Failed to send the JS interop result: ${String(error)}`);
+          }
+        }, interopCompletionPageHideGracePeriodMilliseconds);
+      });
   }
 
   // Implements DotNet.DotNetCallDispatcher
@@ -615,6 +633,11 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   public isDisposedOrDisposing(): boolean {
     return this._disposePromise !== undefined;
+  }
+
+  public onPageHide(event: PageTransitionEvent): void {
+    this._documentIsUnloading = !event.persisted;
+    this.sendDisconnectBeacon();
   }
 
   public sendDisconnectBeacon() {
