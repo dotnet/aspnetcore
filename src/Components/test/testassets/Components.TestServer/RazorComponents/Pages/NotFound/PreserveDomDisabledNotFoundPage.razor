@@ -1,0 +1,9 @@
+@page "/render-preserve-dom-disabled-not-found-page"
+
+<ConfigureBrowser Options="@_disableDomOptions" />
+
+<h3 id="test-info">Not Found page with DOM preservation disabled</h3>
+
+@code {
+    private static readonly BrowserOptions _disableDomOptions = new() { StaticServer = { PreserveDom = false } };
+}
