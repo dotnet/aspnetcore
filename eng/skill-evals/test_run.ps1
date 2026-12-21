@@ -50,6 +50,17 @@ function Read-Invocations {
     return $invocations
 }
 
+function Get-ExpectedSuiteCount {
+    param([string]$Root)
+
+    return @(Get-ChildItem (Join-Path $Root 'eng/skill-evals') -Directory |
+        Where-Object {
+            $null -eq $_.LinkType -and
+                ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0 -and
+                (Test-Path (Join-Path $_.FullName 'eval.vally.yaml'))
+        }).Count
+}
+
 New-Item -ItemType Directory -Path $testRoot | Out-Null
 try {
     @'
@@ -353,6 +364,12 @@ if ($env:SKILL_EVAL_FAKE_EXIT_CODE) {
         } else {
             Write-Host 'AllSuiteRunSkipsLinkedSuite passed.'
         }
+        $expectedSuiteCount = Get-ExpectedSuiteCount $allOptionsRoot
+        if ($expectedSuiteCount -ne 2) {
+            $linkedSuiteFailures.Add("AllSuiteCountSkipsLinkedSuite expected 2 real suites; got: $expectedSuiteCount")
+        } else {
+            Write-Host 'AllSuiteCountSkipsLinkedSuite passed.'
+        }
     } finally {
         Remove-Item -LiteralPath $linkedSuitePath -Force
     }
@@ -466,8 +483,7 @@ if ($env:SKILL_EVAL_FAKE_EXIT_CODE) {
     Remove-Item $record
     & $runner Run -Vally $fakeVally -VallyPrefix @() -OutputDirectory (Join-Path $testRoot 'all-results')
     $allRuns = @(Read-Invocations | Where-Object { $_.Arguments[0] -in @('experiment', 'eval') })
-    $suiteCount = @(Get-ChildItem (Join-Path $repoRoot 'eng/skill-evals') -Directory |
-        Where-Object { Test-Path (Join-Path $_.FullName 'eval.vally.yaml') }).Count
+    $suiteCount = Get-ExpectedSuiteCount $repoRoot
     Assert-True ($allRuns.Count -eq $suiteCount) 'Default run omitted a standard suite.'
 
     foreach ($invalidSuite in @('../outside', '..', 'missing-suite')) {
