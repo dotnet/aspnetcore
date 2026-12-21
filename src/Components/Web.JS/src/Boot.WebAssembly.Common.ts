@@ -1,8 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-/* eslint-disable @stylistic/array-element-newline */
-/* eslint-disable @typescript-eslint/no-non-null-assertion */
 import { Blazor } from './GlobalExports';
 import * as Environment from './Environment';
 import { wasmPlatform, dispatcher, getInitializer, invokeAfterSharedMemoryRender, withSharedMemoryRender } from './Platform/WasmPlatform';
@@ -15,7 +13,6 @@ import { addDispatchEventMiddleware } from './Rendering/WebRendererInteropMethod
 import { WebAssemblyComponentDescriptor, WebAssemblyServerOptions, discoverWebAssemblyPersistedState } from './Services/ComponentDescriptorDiscovery';
 import { receiveDotNetDataStream } from './StreamingInterop';
 import { WebAssemblyComponentAttacher } from './Platform/WebAssemblyComponentAttacher';
-import * as DotNet from './JSInterop/Microsoft.JSInterop';
 import { LoaderConfig } from '@microsoft/dotnet-runtime';
 import { RootComponentManager } from './Services/RootComponentManager';
 import { WebRendererId } from './Rendering/WebRendererId';
@@ -82,7 +79,6 @@ export function startWebAssembly(components: RootComponentManager<WebAssemblyCom
 
 async function startCore(components: RootComponentManager<WebAssemblyComponentDescriptor>, options: WebAssemblyServerOptions | undefined, resolve, _) {
   if (inAuthRedirectIframe()) {
-    // eslint-disable-next-line @typescript-eslint/no-empty-function
     await new Promise(() => { }); // See inAuthRedirectIframe for explanation
   }
 
@@ -175,7 +171,7 @@ async function startCore(components: RootComponentManager<WebAssemblyComponentDe
     await platformLoadPromise;
     await platform.start();
   } catch (ex) {
-    throw new Error(`Failed to start platform. Reason: ${ex}`);
+    throw new Error(`Failed to start platform. Reason: ${ex}`, { cause: ex });
   }
 
   // Start up the application

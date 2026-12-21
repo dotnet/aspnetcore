@@ -4,9 +4,7 @@
   "description": "Common dependencies used during dev time. DO NOT PUBLISH",
   "private": true,
   "scripts": {
-    "lint-signalr": "eslint ./signalr/tests",
-    "lint-signalr-msgpack": "eslint ./signalr-protocol-msgpack/tests",
-    "pretest": "npm run lint-signalr & npm run lint-signalr-msgpack",
+    "lint": "eslint ./signalr ./signalr-protocol-msgpack",
     "test": "jest --config ./jest.config.js",
     "coverage": "jest --config ./jest.config.js --coverage"
   },

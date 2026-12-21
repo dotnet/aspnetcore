@@ -24,7 +24,7 @@ export interface Platform {
 
 export type PlatformApi = {
   invokeLibraryInitializers(functionName: string, args: unknown[]): Promise<void>;
-}
+};
 
 // We don't actually instantiate any of these at runtime. For perf it's preferable to
 // use the original 'number' instances without any boxing. The definitions are just
