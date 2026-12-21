@@ -32,18 +32,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CHECKOUT_OUTCOME: ${{ steps.checkout.outcome }}
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+          DOTNET_NOLOGO: '1'
         run: |
           if [[ "$CHECKOUT_OUTCOME" != "success" ]]; then
             echo "::warning::Could not load the trusted PR base. No Build Insights failure was signaled."
             exit 0
           fi
-          gate=.github/workflows/scripts/pr-ci-triage/wake_gate.py
-          if [[ ! -f "$gate" ]]; then
+          script_dir=.github/workflows/scripts/pr-ci-triage
+          if [[ ! -f "$script_dir/wake_gate.cs" ]]; then
             echo "The PR base does not contain the Build Insights gate yet."
             exit 0
           fi
+          cd "$script_dir"
           status=0
-          python3 -B "$gate" || status=$?
+          dotnet run wake_gate.cs || status=$?
           if [[ "$status" == "42" ]]; then
             exit 1
           elif [[ "$status" != "0" ]]; then

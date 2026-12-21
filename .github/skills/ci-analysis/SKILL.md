@@ -23,3 +23,5 @@ The observer needs to be on the repository's default branch. The gate loads its 
 - Use **PR CI Triage** → **Run workflow** with a PR number for an on-demand report. Set `dry_run` to collect an artifact without posting a comment or applying a label.
 - GitHub suppresses `check_run` workflow delivery on some heads associated with Actions. Set `BI_TRIAGE_POLL_ENABLED=true` to scan the 12 most recently updated open PRs twice an hour. This pilot is bounded, not an exhaustive queue.
 - To generate a PR workflow failure, create the `bi-ci-failure` label and configure `BI_TRIAGE_APP_ID` and `BI_TRIAGE_PRIVATE_KEY` for an installed GitHub App with Issues write access. Select `wake_agent_merge` for dispatches or set `BI_TRIAGE_WAKE_ENABLED=true` for automatic runs. Without the App or opt-in, the observer only posts the triage comment.
+
+The workflow scripts are file-based C# apps. Run their fixtures with `dotnet run test_pr_ci_triage.cs` from `.github/workflows/scripts/pr-ci-triage` so the SDK uses that directory's `global.json`.

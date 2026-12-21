@@ -24,6 +24,10 @@ on:
 
 permissions: {}
 
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
 jobs:
   select:
     if: >-
@@ -47,9 +51,10 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/workflows/scripts/pr-ci-triage
       - id: select
+        working-directory: .github/workflows/scripts/pr-ci-triage
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B .github/workflows/scripts/pr-ci-triage/select_prs.py
+        run: dotnet run select_prs.cs
 
   collect:
     needs: select
@@ -74,12 +79,13 @@ jobs:
           sparse-checkout: .github/workflows/scripts/pr-ci-triage
       - name: Collect Build Insights evidence and render the comment
         id: collect
+        working-directory: .github/workflows/scripts/pr-ci-triage
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ matrix.pr.number }}
           EXPECTED_SHA: ${{ matrix.pr.sha }}
         run: |
-          python3 -B .github/workflows/scripts/pr-ci-triage/collect_ci.py "$PR_NUMBER" "$RUNNER_TEMP/pr-ci-triage"
+          dotnet run collect_ci.cs -- "$PR_NUMBER" "$RUNNER_TEMP/pr-ci-triage"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.collect.outputs.head_sha != ''
         with:
