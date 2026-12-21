@@ -306,7 +306,10 @@ internal sealed class Http3Connection : IHttp3StreamLifetimeHandler, IRequestPro
                     {
                         if (stream.IsRequestStream)
                         {
-                            stream.Abort(new ConnectionAbortedException(CoreStrings.BadRequest_RequestHeadersTimeout), Http3ErrorCode.RequestRejected);
+                            // Trailers arrive after the request was dispatched to the app, so it may have been processed.
+                            // RFC 9114 4.1.1: H3_REQUEST_REJECTED MUST NOT be used for partially or fully processed requests.
+                            var errorCode = stream.IsReceivingTrailerHeaders ? Http3ErrorCode.RequestCancelled : Http3ErrorCode.RequestRejected;
+                            stream.Abort(new ConnectionAbortedException(CoreStrings.BadRequest_RequestHeadersTimeout), errorCode);
                         }
                         else
                         {

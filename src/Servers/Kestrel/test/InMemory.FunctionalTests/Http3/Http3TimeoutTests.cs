@@ -1100,8 +1100,9 @@ public class Http3TimeoutTests : Http3TestBase
 
         Http3Api.TriggerTick(TimeSpan.FromTicks(1));
 
+        // The request was already dispatched to the app, so it must not be reported as rejected (safe to retry).
         await requestStream.WaitForStreamErrorAsync(
-            Http3ErrorCode.RequestRejected,
+            Http3ErrorCode.RequestCancelled,
             AssertExpectedErrorMessages,
             CoreStrings.BadRequest_RequestHeadersTimeout);
     }

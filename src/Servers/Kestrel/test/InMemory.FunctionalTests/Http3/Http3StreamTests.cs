@@ -2158,6 +2158,33 @@ public class Http3StreamTests : Http3TestBase
         await requestStream.ExpectReceiveEndOfStream();
     }
 
+    [Fact]
+    public async Task RequestTrailers_OverLimitx2_StreamErrorIsNotRequestRejected()
+    {
+        var headers = new[]
+        {
+            new KeyValuePair<string, string>(InternalHeaderNames.Method, "POST"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+        };
+        // > 32kb * 2 to exceed graceful handling limit
+        var trailers = Enumerable.Range(0, 17)
+            .Select(i => new KeyValuePair<string, string>("t" + i, _4kHeaderValue))
+            .ToArray();
+        var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async c =>
+        {
+            await c.Request.Body.DrainAsync(default);
+        }, headers, endStream: false);
+        await requestStream.SendDataAsync(Encoding.UTF8.GetBytes("Hello world"));
+        await requestStream.SendHeadersAsync(trailers, endStream: true);
+
+        // The request was already dispatched to the app, so it must not be reported as rejected (safe to retry).
+        await requestStream.WaitForStreamErrorAsync(
+            Http3ErrorCode.RequestCancelled,
+            AssertExpectedErrorMessages,
+            CoreStrings.BadRequest_HeadersExceedMaxTotalSize);
+    }
+
     [Theory]
     [InlineData("\r")]
     [InlineData("\n")]
