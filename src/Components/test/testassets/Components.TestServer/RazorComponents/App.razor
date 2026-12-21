@@ -90,6 +90,10 @@
         {
             NotFoundPageType = typeof(CustomNotFoundPage);
         }
+        else if (string.Equals(UseCustomNotFoundPage, "preserve-dom-disabled", StringComparison.OrdinalIgnoreCase))
+        {
+            NotFoundPageType = typeof(Components.TestServer.RazorComponents.Pages.NotFound.PreserveDomDisabledNotFoundPage);
+        }
         else
         {
             NotFoundPageType = null;
