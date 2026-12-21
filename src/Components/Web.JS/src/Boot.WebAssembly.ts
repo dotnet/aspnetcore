@@ -1,7 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-/* eslint-disable array-element-newline */
+/* eslint-disable @stylistic/array-element-newline */
 import { Blazor } from './GlobalExports';
 import { shouldAutoStart } from './BootCommon';
 import { WebAssemblyStartOptions } from './Platform/WebAssemblyStartOptions';
@@ -10,7 +10,7 @@ import { WebAssemblyComponentDescriptor, discoverComponents, discoverWebAssembly
 import * as DotNet from './JSInterop/Microsoft.JSInterop';
 import { InitialRootComponentsList } from './Services/InitialRootComponentsList';
 import { JSEventRegistry } from './Services/JSEventRegistry';
-import { printErr } from './Platform/Mono/MonoPlatform';
+import { printErr } from './Platform/WasmPlatform';
 
 type BlazorWebAssemblyStartOptions = Partial<WebAssemblyStartOptions> & { webAssembly?: Partial<WebAssemblyStartOptions> };
 

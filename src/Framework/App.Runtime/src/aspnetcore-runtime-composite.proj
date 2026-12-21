@@ -52,7 +52,7 @@
     <MakeDir Directories="$(OutputPath)" />
 
     <!-- Extract the dotnet-runtime archive -->
-    <Exec Command="tar -xzf $(DotNetRuntimeArchive) -C $(OutputPath)" />
+    <Untar SourceFiles="$(DotNetRuntimeArchive)" DestinationFolder="$(OutputPath)" />
 
     <MSBuild Projects="@(ProjectReference)"
               Targets="PublishToDisk"

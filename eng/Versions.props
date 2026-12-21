@@ -118,6 +118,8 @@
     <Analyzer_MicrosoftCodeAnalysisCSharpVersion_LatestVS>$(MicrosoftCodeAnalysisVersion_LatestVS)</Analyzer_MicrosoftCodeAnalysisCSharpVersion_LatestVS>
     <Analyzer_MicrosoftCodeAnalysisCSharpWorkspacesVersion_LatestVS>$(MicrosoftCodeAnalysisVersion_LatestVS)</Analyzer_MicrosoftCodeAnalysisCSharpWorkspacesVersion_LatestVS>
     <Analyzer_MicrosoftCodeAnalysisFeaturesExternalAccessVersion_LatestVS>$(MicrosoftCodeAnalysisVersion_LatestVS)</Analyzer_MicrosoftCodeAnalysisFeaturesExternalAccessVersion_LatestVS>
+    <!-- Roslyn's Features packages depend on a vulnerable System.Text.Json version. -->
+    <Analyzer_SystemTextJsonVersion>10.0.16</Analyzer_SystemTextJsonVersion>
     <MicrosoftCodeAnalysisPublicApiAnalyzersVersion>3.3.3</MicrosoftCodeAnalysisPublicApiAnalyzersVersion>
     <MicrosoftCodeAnalysisCSharpAnalyzerTestingVersion>1.1.2</MicrosoftCodeAnalysisCSharpAnalyzerTestingVersion>
     <MicrosoftCodeAnalysisCSharpCodeFixTestingVersion>1.1.2</MicrosoftCodeAnalysisCSharpCodeFixTestingVersion>
@@ -214,8 +216,8 @@
     <MicrosoftTestingExtensionsTrxReportVersion>2.2.3</MicrosoftTestingExtensionsTrxReportVersion>
     <!-- Components.Testing dependencies -->
     <YarpReverseProxyVersion>2.3.0</YarpReverseProxyVersion>
-    <MicrosoftDataSqlClientVersion>8.0.0-preview1.26313.4</MicrosoftDataSqlClientVersion>
-    <MicrosoftDataSqlClientExtensionsAzureVersion>8.0.0-preview1.26313.4</MicrosoftDataSqlClientExtensionsAzureVersion>
+    <MicrosoftDataSqlClientVersion>8.0.0</MicrosoftDataSqlClientVersion>
+    <MicrosoftDataSqlClientExtensionsAzureVersion>8.0.0</MicrosoftDataSqlClientExtensionsAzureVersion>
     <MicrosoftOpenApiVersion>[3.11.0,4.0.0)</MicrosoftOpenApiVersion>
     <MicrosoftOpenApiYamlReaderVersion>[3.11.0,4.0.0)</MicrosoftOpenApiYamlReaderVersion>
     <!-- Components.AI dependencies (Microsoft.Extensions.AI) -->
