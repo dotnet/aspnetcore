@@ -21,7 +21,7 @@ internal sealed class ApacheModRewriteRule : IRule
     public void ApplyRule(RewriteContext context)
     {
         // 1. Figure out which section of the string to match for the initial rule.
-        var initMatchRes = InitialMatch.Evaluate(context.HttpContext.Request.Path, context);
+        var initMatchRes = InitialMatch.Evaluate(UrlNormalizer.EscapePath(context.HttpContext.Request.Path), context);
 
         if (!initMatchRes.Success)
         {

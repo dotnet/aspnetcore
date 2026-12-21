@@ -38,6 +38,65 @@ public class ModRewriteMiddlewareTest
     }
 
     [Theory]
+    [InlineData("RewriteRule ^/test/(.*) /other/$1 [L]", "/test/%252e%252e/secret", "/other/%2e%2e/secret", "")]
+    [InlineData("RewriteRule ^/test/(.*) /other/$1 [L]", "/test/%255C/secret", "/other/%5C/secret", "")]
+    [InlineData("RewriteRule ^/test/(.*) /other/$1 [L]", "/test/%253F?q=1", "/other/%3F", "?q=1")]
+    [InlineData("RewriteRule ^/test/(.*) /other/$1 [L]", "/test/%25252e", "/other/%252e", "")]
+    [InlineData("RewriteRule ^/test/(.*) /other/$1 [L]", "/test/%2F/secret", "/other/%2F/secret", "")]
+    [InlineData("RewriteRule ^/test/(.*) /other/$1 [L]", "/test/a%20b", "/other/a b", "")]
+    [InlineData("RewriteRule ^/test/(.*) /other/$1 [L]", "/test/a%2Fb/%252e%252e", "/other/a%2Fb/%2e%2e", "")]
+    [InlineData("RewriteRule ^/test/(.*) http://internal/other/$1 [L]", "/test/%252e%252e/secret", "/other/%2e%2e/secret", "")]
+    [InlineData("RewriteRule ^/test/a%2Fb$ /matched [L]", "/test/a%2Fb", "/matched", "")]
+    [InlineData("RewriteCond $1 (.*)\nRewriteRule ^/test/(.*) /other/%1 [L]", "/test/%252e%252e/secret", "/other/%2e%2e/secret", "")]
+    public async Task Invoke_RewriteDoesNotDecodePathTwice(string rules, string requestPath, string expectedPath, string expectedQuery)
+    {
+        var options = new RewriteOptions().AddApacheModRewrite(new StringReader(rules));
+        using var host = new HostBuilder()
+            .ConfigureWebHost(webHostBuilder =>
+            {
+                webHostBuilder
+                .UseTestServer()
+                .Configure(app =>
+                {
+                    app.UseRewriter(options);
+                    app.Run(context => context.Response.WriteAsync(context.Request.Path.Value + "\n" + context.Request.QueryString.Value));
+                });
+            }).Build();
+
+        await host.StartAsync();
+
+        var server = host.GetTestServer();
+
+        var response = (await server.CreateClient().GetStringAsync(requestPath)).Split('\n');
+
+        Assert.Equal(expectedPath, response[0]);
+        Assert.Equal(expectedQuery, response[1]);
+    }
+
+    [Theory]
+    [InlineData("/test/%2541", "/other/%2541")]
+    [InlineData("/test/%252e%252e/secret", "/other/%252e%252e/secret")]
+    public async Task Invoke_RedirectEmitsLiteralPercentInBackReferenceEscaped(string requestPath, string expectedLocation)
+    {
+        var options = new RewriteOptions().AddApacheModRewrite(new StringReader("RewriteRule ^/test/(.*) /other/$1 [R=302,L]"));
+        using var host = new HostBuilder()
+            .ConfigureWebHost(webHostBuilder =>
+            {
+                webHostBuilder
+                .UseTestServer()
+                .Configure(app => app.UseRewriter(options));
+            }).Build();
+
+        await host.StartAsync();
+
+        var server = host.GetTestServer();
+
+        var response = await server.CreateClient().GetAsync(requestPath);
+
+        Assert.Equal(expectedLocation, response.Headers.Location.OriginalString);
+    }
+
+    [Theory]
     [InlineData("/legacy//example.com")]
     [InlineData("/legacy///example.com")]
     [InlineData(@"/legacy/\example.com")]

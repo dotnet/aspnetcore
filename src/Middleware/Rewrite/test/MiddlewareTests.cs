@@ -43,6 +43,97 @@ public class MiddlewareTests
         Assert.Equal("http://example.com/foo", response);
     }
 
+    [Theory]
+    [InlineData("other/$1", "test/%252e%252e/secret", "/other/%2e%2e/secret", "")]
+    [InlineData("other/$1", "test/%255C/secret", "/other/%5C/secret", "")]
+    [InlineData("other/$1", "test/%253F?q=1", "/other/%3F", "?q=1")]
+    [InlineData("other/$1", "test/%25252e", "/other/%252e", "")]
+    [InlineData("other/$1", "test/%2F/secret", "/other/%2F/secret", "")]
+    [InlineData("other/$1", "test/a%20b", "/other/a b", "")]
+    [InlineData("other/a%20b/$1", "test/x", "/other/a b/x", "")]
+    [InlineData("other/$1?p=$1", "test/%253F", "/other/%3F", "?p=%253F")]
+    [InlineData("http://internal/other/$1", "test/%252e%252e/secret", "/other/%2e%2e/secret", "")]
+    [InlineData("other/$1", "test/a%2Fb/%252e%252e", "/other/a%2Fb/%2e%2e", "")]
+    public async Task CheckRewritePath_DoesNotDecodePathTwice(string replacement, string requestPath, string expectedPath, string expectedQuery)
+    {
+        var options = new RewriteOptions().AddRewrite("^test/(.*)", replacement, skipRemainingRules: true);
+        using var host = new HostBuilder()
+            .ConfigureWebHost(webHostBuilder =>
+            {
+                webHostBuilder
+                .UseTestServer()
+                .Configure(app =>
+                {
+                    app.UseRewriter(options);
+                    app.Run(context => context.Response.WriteAsync(context.Request.Path.Value + "\n" + context.Request.QueryString.Value));
+                });
+            }).Build();
+
+        await host.StartAsync();
+
+        var server = host.GetTestServer();
+
+        var response = (await server.CreateClient().GetStringAsync(requestPath)).Split('\n');
+
+        Assert.Equal(expectedPath, response[0]);
+        Assert.Equal(expectedQuery, response[1]);
+    }
+
+    [Theory]
+    [InlineData("^files/(.*)", "/download?path=$1", "?path=a%2Fb", "a/b")]
+    [InlineData("^files/a%2Fb$", "/download?path=matched", "?path=matched", "matched")]
+    public async Task CheckRewritePath_LeavesEncodedSlashUnescaped(string pattern, string replacement, string expectedQueryString, string expectedQueryValue)
+    {
+        var options = new RewriteOptions().AddRewrite(pattern, replacement, skipRemainingRules: true);
+        using var host = new HostBuilder()
+            .ConfigureWebHost(webHostBuilder =>
+            {
+                webHostBuilder
+                .UseTestServer()
+                .Configure(app =>
+                {
+                    app.UseRewriter(options);
+                    app.Run(context => context.Response.WriteAsync(
+                        context.Request.Path.Value + "\n" + context.Request.QueryString.Value + "\n" + context.Request.Query["path"]));
+                });
+            }).Build();
+
+        await host.StartAsync();
+
+        var server = host.GetTestServer();
+
+        var response = (await server.CreateClient().GetStringAsync("files/a%2Fb")).Split('\n');
+
+        Assert.Equal("/download", response[0]);
+        Assert.Equal(expectedQueryString, response[1]);
+        Assert.Equal(expectedQueryValue, response[2]);
+    }
+
+    [Theory]
+    [InlineData("/a%2fb")]
+    [InlineData("/a%%2Fb")]
+    [InlineData("/a%2F2e")]
+    [InlineData("/a%2%2F")]
+    [InlineData("/a%2")]
+    [InlineData("/a%")]
+    [InlineData("/a%252F")]
+    [InlineData("/%2e%2e/%5C")]
+    [InlineData("/%C3%A9")]
+    [InlineData("/a b/c")]
+    [InlineData("/a%2Fb%2F")]
+    public void EscapePath_RoundTripsThroughFromUriComponent(string value)
+    {
+        var path = new PathString(value);
+
+        var escaped = UrlNormalizer.EscapePath(path);
+
+        Assert.Equal(value, PathString.FromUriComponent(escaped).Value);
+        if (!value.Replace("%2F", "").Replace("%2f", "").Contains('%'))
+        {
+            Assert.Equal(path.ToUriComponent(), escaped);
+        }
+    }
+
     [Fact]
     public async Task CheckRewritePathWithSkipRemaining()
     {
