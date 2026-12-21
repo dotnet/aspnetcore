@@ -85,7 +85,8 @@ public abstract class RevalidatingServerAuthenticationStateProvider
                         if (delay > TimeSpan.Zero)
                         {
                             var remaining = delay - Stopwatch.GetElapsedTime(_lastValidationTimestamp);
-                            delay = remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+                            // A zero delay completes synchronously, which would revalidate inside the current state change.
+                            delay = remaining > TimeSpan.FromMilliseconds(1) ? remaining : TimeSpan.FromMilliseconds(1);
                         }
 
                         await Task.Delay(delay, cancellationToken);
