@@ -1,12 +1,14 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
 import { ChildProcess, exec, spawn } from "child_process";
 import { EOL } from "os";
 import { Readable } from "stream";
 
-import * as _fs from "fs";
+import * as fs from "fs";
 import * as path from "path";
-import { promisify } from "util";
 
-import * as karma from "karma";
+import { runBrowserTests } from "./run-browser-tests";
 
 import * as _debug from "debug";
 
@@ -15,17 +17,7 @@ const debug = _debug("signalr-functional-tests:run");
 const ARTIFACTS_DIR = path.resolve(__dirname, "..", "..", "..", "..", "..", "..", "artifacts");
 const LOGS_DIR = path.resolve(ARTIFACTS_DIR, "log");
 
-// Promisify things from fs we want to use.
-const fs = {
-    createWriteStream: _fs.createWriteStream,
-    exists: promisify(_fs.exists),
-    mkdir: promisify(_fs.mkdir),
-    readFile: promisify(_fs.readFile),
-};
-
-if (!_fs.existsSync(LOGS_DIR)) {
-    _fs.mkdirSync(LOGS_DIR);
-}
+fs.mkdirSync(LOGS_DIR, { recursive: true });
 
 process.on("unhandledRejection", (reason) => {
     console.error(`Unhandled promise rejection: ${reason}`);
@@ -99,7 +91,6 @@ function waitForMatches(command: string, process: ChildProcess, regex: RegExp, m
 let configuration = process.env['npm_config_configuration'] || "Debug";
 let spec: string;
 let allBrowsers = false;
-let noColor = false;
 let skipNode = false;
 
 for (let i = 2; i < process.argv.length; i += 1) {
@@ -127,26 +118,7 @@ for (let i = 2; i < process.argv.length; i += 1) {
         case "--all-browsers":
             allBrowsers = true;
             break;
-        case "--no-color":
-            noColor = true;
-            break;
     }
-}
-
-const configFile = path.resolve(__dirname, "karma.local.conf.js");
-debug(`Loading Karma config file: ${configFile}`);
-
-// Gross but it works
-process.env.ASPNETCORE_SIGNALR_TEST_ALL_BROWSERS = allBrowsers ? "true" : null;
-const config = (karma as any).config.parseConfig(configFile);
-
-function runKarma(karmaConfig) {
-    return new Promise<number>((resolve, reject) => {
-        const server = new karma.Server(karmaConfig, (exitCode: number) => {
-            resolve(exitCode);
-        });
-        server.start();
-    });
 }
 
 function runJest(httpsUrl: string, httpUrl: string) {
@@ -226,45 +198,12 @@ function runJest(httpsUrl: string, httpUrl: string) {
 
         debug(`Functional Test Server has started at ${httpsUrl} and ${httpUrl}`);
 
-        // Start karma server
-        const conf = {
-            ...config,
-            singleRun: true,
-        };
-
-        // Set output directory for console log
-        if (!await fs.exists(ARTIFACTS_DIR)) {
-            await fs.mkdir(ARTIFACTS_DIR);
-        }
-        if (!await fs.exists(LOGS_DIR)) {
-            await fs.mkdir(LOGS_DIR);
-        }
-        conf.browserConsoleLogOptions.path = path.resolve(LOGS_DIR, `browserlogs.console.log`);
-
-        if (noColor) {
-            conf.colors = false;
-        }
-
-        debug(`Using SignalR Servers: ${httpsUrl} (https) and ${httpUrl} (http)`);
-
-        // Pass server URL to tests
-        conf.client.args = ["--server", `${httpsUrl};${httpUrl}`];
-        debug(`Passing client args: ${conf.client.args.join(" ")}`);
-
         const jestExit = await runJest(httpsUrl, httpUrl);
-
-        // Check if we got any browsers
-        let karmaExit;
-        if (config.browsers.length === 0) {
-            console.log("Unable to locate any suitable browsers. Skipping browser functional tests.");
-        } else {
-            karmaExit = (await runKarma(conf));
-            console.log(`karma exit code: ${karmaExit}`);
-        }
-
+        const browserExit = await runBrowserTests(httpsUrl, httpUrl, LOGS_DIR, allBrowsers);
         console.log(`jest exit code: ${jestExit}`);
+        console.log(`browser exit code: ${browserExit}`);
 
-        process.exit(jestExit !== 0 ? jestExit : karmaExit);
+        process.exit(jestExit !== 0 ? jestExit : browserExit);
     } catch (e) {
         console.error(e);
         process.exit(1);
