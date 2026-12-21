@@ -2,8 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-/* eslint-disable @typescript-eslint/no-non-null-assertion */
-/* eslint-disable no-prototype-builtins */
 import * as DotNet from '../JSInterop/Microsoft.JSInterop';
 import { showErrorNotification } from '../BootErrors';
 import { Platform, System_Array, Pointer, System_Object, PlatformApi } from './Platform';

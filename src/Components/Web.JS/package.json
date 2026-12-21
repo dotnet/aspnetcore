@@ -11,7 +11,7 @@
   "scripts": {
     "clean": "rimraf ./dist/Debug ./dist/Release",
     "prebuild": "npm run clean",
-    "lint": "eslint ./src",
+    "lint": "eslint ./src ./test",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:debug": "node --nolazy --inspect-brk ./node_modules/jest/bin/jest.js --runInBand --colors --verbose",
