@@ -166,15 +166,17 @@ public class FormWithParentBindingContextTest : ServerTestBase<BasicTestAppServe
     }
 
     [Fact]
-    public void NamedFormShowsMappingFailureForAbstractMember()
+    public void NamedFormShowsMappingErrorInValidationSummary()
     {
-        Navigate($"{ServerPathBase}/forms/abstract-member");
+        Navigate($"{ServerPathBase}/forms/named-form-bound-primitive-parameter-validator");
 
-        Browser.Exists(By.Id("name")).SendKeys("Alice");
-        Browser.Click(By.Id("submit"));
+        var input = Browser.Exists(By.CssSelector("form input[name='Model.Parameter']"));
+        input.Clear();
+        input.SendKeys("abc");
+        Browser.Click(By.Id("send"));
 
-        var error = Browser.Exists(By.CssSelector(".validation-errors .validation-message"));
-        Assert.StartsWith("The submitted form could not be mapped to the model.", error.Text);
+        Browser.Equal("The value 'abc' is not valid for 'Parameter'.", () =>
+            Browser.FindElement(By.CssSelector("form ul.validation-errors li.validation-message")).Text);
     }
 
     [Theory]
