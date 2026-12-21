@@ -392,8 +392,9 @@ if [ "$ci" != true ] && [ -z "${CI:-}" ] && [ -z "${TF_BUILD:-}" ] && [ -z "${GI
     local_dotnet_dir="$DIR/../.dotnet"
     if [ ! -e "$local_dotnet_dir" ] && [ ! -L "$local_dotnet_dir" ]; then
         mkdir -p "$ASPNETCORE_SHARED_DOTNET_DIR"
-        ln -s "$ASPNETCORE_SHARED_DOTNET_DIR" "$local_dotnet_dir"
-        printf "\033[0;95mLinked %s -> %s (via ASPNETCORE_SHARED_DOTNET_DIR)\033[0m\n" "$local_dotnet_dir" "$ASPNETCORE_SHARED_DOTNET_DIR"
+        shared_dotnet_dir="$(cd "$ASPNETCORE_SHARED_DOTNET_DIR" && pwd)"
+        ln -s "$shared_dotnet_dir" "$local_dotnet_dir"
+        printf "\033[0;95mLinked %s -> %s (via ASPNETCORE_SHARED_DOTNET_DIR)\033[0m\n" "$local_dotnet_dir" "$shared_dotnet_dir"
     fi
 fi
 

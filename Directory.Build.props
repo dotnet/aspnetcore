@@ -342,8 +342,4 @@
     <MSBuildCacheIgnoredInputPatterns>$(MSBuildCacheIgnoredInputPatterns);*.SdkResolver.*.proj</MSBuildCacheIgnoredInputPatterns>
     <MSBuildCacheIgnoredOutputPatterns>$(MSBuildCacheIgnoredOutputPatterns);*.assets.cache;*assemblyreference.cache;*.FileListAbsolute.txt;*.CoreCompileInputs.cache;*.GeneratedMSBuildEditorConfig.editorconfig;*.GenerateResource.cache</MSBuildCacheIgnoredOutputPatterns>
   </PropertyGroup>
-
-  <ItemGroup Condition="'$(_UseSharedBuildCache)' == 'true'">
-    <PackageReference Include="Microsoft.MSBuildCache.Local" PrivateAssets="all" ExcludeAssets="runtime" />
-  </ItemGroup>
 </Project>

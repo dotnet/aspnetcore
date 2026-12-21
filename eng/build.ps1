@@ -375,9 +375,9 @@ $isLocalBuild = (-not $CI) -and (-not $env:CI) -and (-not $env:TF_BUILD) -and (-
 if ($isLocalBuild -and $env:ASPNETCORE_SHARED_DOTNET_DIR) {
     $localDotNetDir = Join-Path (Split-Path $PSScriptRoot -Parent) ".dotnet"
     if (-not (Test-Path $localDotNetDir)) {
-        New-Item -ItemType Directory -Force -Path $env:ASPNETCORE_SHARED_DOTNET_DIR | Out-Null
-        New-Item -ItemType Junction -Path $localDotNetDir -Target $env:ASPNETCORE_SHARED_DOTNET_DIR | Out-Null
-        Write-Host -f Magenta "Linked $localDotNetDir -> $($env:ASPNETCORE_SHARED_DOTNET_DIR) (via ASPNETCORE_SHARED_DOTNET_DIR)"
+        $sharedDotNetDir = (New-Item -ItemType Directory -Force -Path $env:ASPNETCORE_SHARED_DOTNET_DIR).FullName
+        New-Item -ItemType Junction -Path $localDotNetDir -Target $sharedDotNetDir | Out-Null
+        Write-Host -f Magenta "Linked $localDotNetDir -> $sharedDotNetDir (via ASPNETCORE_SHARED_DOTNET_DIR)"
     }
 }
 
