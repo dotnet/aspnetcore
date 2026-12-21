@@ -20,6 +20,10 @@ public class DefaultHubLifetimeManager<THub> : HubLifetimeManager<THub> where TH
     // Connections by the user identifier they had when they connected, so sending to a user does not scan
     // every connection. Connections without a user identifier are not indexed.
     private readonly HubGroupList _users = new HubGroupList();
+    // Serializes changes to _users; sends read it without the lock. HubGroupList compares an entry's connection
+    // lists by count, so concurrent changes to one user can replace a recreated entry: a connection added while
+    // the user's last connection disconnects could be lost from the index while it stays connected.
+    private readonly object _usersLock = new();
     private readonly ILogger _logger;
     private readonly ClientResultsManager _clientResultsManager = new();
     private ulong _lastInvocationId;
@@ -323,7 +327,10 @@ public class DefaultHubLifetimeManager<THub> : HubLifetimeManager<THub> where TH
         if (userId is not null)
         {
             connection.IndexedUserIdentifier = userId;
-            _users.Add(connection, userId);
+            lock (_usersLock)
+            {
+                _users.Add(connection, userId);
+            }
         }
 
         return Task.CompletedTask;
@@ -343,7 +350,10 @@ public class DefaultHubLifetimeManager<THub> : HubLifetimeManager<THub> where TH
 
         if (connection.IndexedUserIdentifier is { } userId)
         {
-            _users.Remove(connection.ConnectionId, userId);
+            lock (_usersLock)
+            {
+                _users.Remove(connection.ConnectionId, userId);
+            }
         }
 
         _connections.Remove(connection);
@@ -423,8 +433,10 @@ public class DefaultHubLifetimeManager<THub> : HubLifetimeManager<THub> where TH
     public override Task SendUsersAsync(IReadOnlyList<string> userIds, string methodName, object?[] args, CancellationToken cancellationToken = default)
     {
         // As in SendConnectionsAsync, large lists keep the scan to bound deduplication costs; so do lists
-        // containing null, which matches the connections without a user identifier (not indexed).
-        if (userIds.Count > 16 || ContainsNull(userIds))
+        // containing null, which matches the connections without a user identifier (not indexed). Other
+        // collection types also keep the scan: Contains uses their own comparer (e.g. the keys of a
+        // case-insensitive dictionary), while the index compares user identifiers ordinally.
+        if (userIds.Count > 16 || !(userIds is string[] || userIds.GetType() == typeof(List<string>)) || ContainsNull(userIds))
         {
             return SendToAllConnections(methodName, args, (connection, state) => ((IReadOnlyList<string>)state!).Contains(connection.UserIdentifier), userIds, cancellationToken);
         }

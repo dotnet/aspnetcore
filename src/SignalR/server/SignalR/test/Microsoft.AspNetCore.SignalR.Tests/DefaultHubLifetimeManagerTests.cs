@@ -270,12 +270,101 @@ public class DefaultHubLifetimeManagerTests : HubLifetimeManagerTestsBase<Hub>
         await manager.SendUserAsync("a", "Hello", ["World"]).DefaultTimeout();
         Assert.Null(client1.TryRead());
 
-        // Disconnecting removes the connection from the user it was indexed under.
+        // Disconnecting removes the connection from the user it was indexed under. Restoring the identifier
+        // afterwards makes a connection left behind in the index match the send again, so it would be written.
         await manager.OnDisconnectedAsync(connection1).DefaultTimeout();
+        connection1.UserIdentifier = "a";
         await manager.OnConnectedAsync(HubConnectionContextUtils.Create(client2.Connection, userIdentifier: "a")).DefaultTimeout();
         await manager.SendUserAsync("a", "Hello", ["World"]).DefaultTimeout();
         Assert.Null(client1.TryRead());
         AssertSingleHello(client2);
+    }
+
+    [Theory]
+    [InlineData(16)]
+    [InlineData(17)]
+    public async Task SendUsersAsyncUsesTheComparerOfTheUserIdCollection(int targetCount)
+    {
+        // The keys of a case-insensitive dictionary contain "alice" when they hold "ALICE", so the send reaches
+        // alice, as the scan with Enumerable.Contains does, whatever the number of user IDs.
+        using var alice = new TestClient();
+        var manager = CreateNewHubLifetimeManager();
+        await manager.OnConnectedAsync(HubConnectionContextUtils.Create(alice.Connection, userIdentifier: "alice")).DefaultTimeout();
+
+        var userIds = new OrderedDictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["ALICE"] = 0 };
+        for (var i = 1; i < targetCount; i++)
+        {
+            userIds[$"other{i}"] = i;
+        }
+
+        await manager.SendUsersAsync(userIds.Keys, "Hello", ["World"]).DefaultTimeout();
+        AssertSingleHello(alice);
+    }
+
+    [Fact]
+    public async Task SendUserAsyncReachesConnectionsThatConnectWhileTheLastOneDisconnects()
+    {
+        // A user's last connection disconnects (emptying and removing the user's entry) while two new
+        // connections of the same user connect. Both new connections must receive messages for the user.
+        const int rounds = 20_000;
+        var manager = CreateNewHubLifetimeManager();
+        using var start = new Barrier(4);
+        using var done = new Barrier(4);
+        HubConnectionContext leaving = null, joining1 = null, joining2 = null;
+        var stop = false;
+
+        Task Worker(Func<Task> step) => Task.Factory.StartNew(() =>
+        {
+            while (true)
+            {
+                start.SignalAndWait();
+                if (Volatile.Read(ref stop))
+                {
+                    return;
+                }
+
+                step().GetAwaiter().GetResult();
+                done.SignalAndWait();
+            }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+        var workers = new[]
+        {
+            Worker(() => manager.OnDisconnectedAsync(leaving)),
+            Worker(() => manager.OnConnectedAsync(joining1)),
+            Worker(() => manager.OnConnectedAsync(joining2)),
+        };
+
+        try
+        {
+            for (var round = 0; round < rounds; round++)
+            {
+                using var leavingClient = new TestClient();
+                using var client1 = new TestClient();
+                using var client2 = new TestClient();
+                leaving = HubConnectionContextUtils.Create(leavingClient.Connection, userIdentifier: "user");
+                joining1 = HubConnectionContextUtils.Create(client1.Connection, userIdentifier: "user");
+                joining2 = HubConnectionContextUtils.Create(client2.Connection, userIdentifier: "user");
+                await manager.OnConnectedAsync(leaving).DefaultTimeout();
+
+                start.SignalAndWait();
+                done.SignalAndWait();
+
+                await manager.SendUserAsync("user", "Hello", ["World"]).DefaultTimeout();
+                Assert.Null(leavingClient.TryRead());
+                AssertSingleHello(client1);
+                AssertSingleHello(client2);
+
+                await manager.OnDisconnectedAsync(joining1).DefaultTimeout();
+                await manager.OnDisconnectedAsync(joining2).DefaultTimeout();
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref stop, true);
+            start.SignalAndWait();
+            await Task.WhenAll(workers).DefaultTimeout();
+        }
     }
 
     [Theory]
