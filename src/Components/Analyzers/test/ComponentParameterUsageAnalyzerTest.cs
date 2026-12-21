@@ -346,7 +346,7 @@ public class ComponentParameterUsageAnalyzerTest : DiagnosticVerifier
                 _testNonComponent.TestProperty = ""Hello World"";
             }}
         }}
-        class NotAComponent
+        sealed class NotAComponent
         {{
             [Parameter] public string TestProperty {{ get; set; }}
         }}

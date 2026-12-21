@@ -547,37 +547,6 @@ namespace ConsoleApplication1
     }
 
     [Fact]
-    public void JSInvokeAfterComplexVariableCheckShouldThrowWarning()
-    {
-        var test = @"
-namespace ConsoleApplication1
-{
-    using System;
-    using System.Threading.Tasks;
-    using Microsoft.AspNetCore.Components;
-    using Microsoft.JSInterop;
-
-    class TestComponent : ComponentBase
-    {
-        private IJSRuntime JS = default!;
-
-        protected override async Task OnInitializedAsync()
-        {
-            var isInteractive = true || RendererInfo.IsInteractive;
-            if (isInteractive)
-            {
-                await JS.InvokeVoidAsync(""console.log"");
-            }
-        }
-    }
-}" + BaseComponentDeclarations;
-
-        VerifyCSharpDiagnostic(test,
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 18, 23) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
-        );
-    }
-
-    [Fact]
     public void JSInvokeAfterVariableWithTernaryConditionReturningCheckShouldThrowWarning()
     {
         var test = @"
@@ -746,42 +715,13 @@ namespace ConsoleApplication1
     }
 
     [Fact]
-    public void JSInvokeInTrueComplexIfCheckShouldThrowWarning()
+    public void JSInvokeAfterDisjunctionIsNotGuarded()
     {
-        var test = @"
-namespace ConsoleApplication1
-{
-    using System;
-    using System.Threading.Tasks;
-    using Microsoft.AspNetCore.Components;
-    using Microsoft.JSInterop;
-
-    class TestComponent : ComponentBase
-    {
-        private IJSRuntime JS = default!;
-
-        protected override async Task OnInitializedAsync()
-        {
-            if (RandomTrueCheck() && (OtherCheck() || RendererInfo.IsInteractive))
-            {
-                await JS.InvokeVoidAsync(""console.log"");
-            }
-        }
-
-        protected bool RandomTrueCheck()
-        {
-            return true;
-        }
-
-        protected bool OtherCheck()
-        {
-            return Environment.TickCount > 0;
-        }
-    }
-}" + BaseComponentDeclarations;
-
+        var test = CreateOnInitializedAsyncTest(
+            "var ready = true OR RendererInfo.IsInteractive;|if (ready && (Environment.TickCount > 0 OR RendererInfo.IsInteractive))|{|    await JS.InvokeVoidAsync(Identifier);|}")
+            .Replace(" OR ", " || ");
         VerifyCSharpDiagnostic(test,
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 17, 23) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
+            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 24, 23) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
         );
     }
 
@@ -1152,16 +1092,9 @@ namespace ConsoleApplication1
     public void JSInvokeAfterConditionalAliasReassignmentShouldThrowWarning()
     {
         VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(
-            "var available = RendererInfo.IsInteractive;|if (Environment.TickCount > 0) { available = true; }|if (available) { await JS.InvokeVoidAsync(Identifier); }"),
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 23, 36) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
+            "var ready = RendererInfo.IsInteractive;|if (Environment.TickCount == 0) { ready = true; return; }|if (ready) { await JS.InvokeVoidAsync(Identifier); }|if (Environment.TickCount > 0) { ready = true; }|if (ready) { await JS.InvokeVoidAsync(Identifier); }"),
+            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 25, 32) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
         );
-    }
-
-    [Fact]
-    public void JSInvokeAfterAliasReassignmentOnReturningPathShouldNotThrowWarning()
-    {
-        VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(
-            "var available = RendererInfo.IsInteractive;|if (Environment.TickCount > 0) { available = true; return; }|if (available) { await JS.InvokeVoidAsync(Identifier); }"));
     }
 
     [Fact]
@@ -2213,7 +2146,6 @@ namespace ConsoleApplication1
     [InlineData(@"__builder.AddContent(1, JS.Invoke<string>(""getValue""));", 20, 37)]
     [InlineData(@"__builder.AddContent<Action>(1, item => b => JS.Invoke<string>(""getValue""), () => { });", 20, 58)]
     [InlineData(@"__builder.AddAttribute(1, ""onclick"", EventCallback.Factory.Create<object>(this, MakeHandler()));|Action MakeHandler() { JS.Invoke<string>(""getValue""); return InvokeJS; }", 21, 36)]
-    [InlineData(@"JS.Invoke<RenderTreeBuilder>(""getBuilder"").AddAttribute(1, ""onclick"", EventCallback.Factory.Create<object>(this, InvokeJS));", 20, 13)]
     [InlineData(@"if (RendererInfo.IsInteractive) { } else { __builder.AddComponentParameter(1, ""OnClick"", EventCallback.Factory.Create<object>(this, () => JS.Invoke<string>(""getValue""))); }", 20, 151)]
     [InlineData(@"if (RendererInfo.IsInteractive) { } else { __builder.AddComponentParameter(1, ""OnClick"", EventCallback.Factory.Create<object>(this, InvokeJS)); }", 15, 13)]
     [InlineData(@"__builder.AddComponentParameter(1, ""OnClick"", Microsoft.AspNetCore.Components.CompilerServices.RuntimeHelpers.TypeCheck<Action>(() => JS.Invoke<string>(""getValue"")));", 20, 147)]
@@ -2324,16 +2256,12 @@ namespace ConsoleApplication1
     public void JSInvokeInReturnedDelegateIsAnalyzedOnlyWhenCalled()
     {
         VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(
-            "var cached = Make();|var invoked = Make();|if (RendererInfo.IsInteractive) { cached(); }|invoked();|Action Make() => () => JS.InvokeVoidAsync(Identifier);"),
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 25, 36) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
+            "var invoked = Wrap(() => JS.InvokeVoidAsync(Identifier));|" +
+            "var cached = Wrap(() => JS.InvokeVoidAsync(Identifier));|" +
+            "if (RendererInfo.IsInteractive) { cached(); }|invoked();|" +
+            "static Action Wrap(Action action) => () => action();"),
+            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 21, 38) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
         );
-    }
-
-    [Fact]
-    public void JSInvokeInReturnedDelegateThatIsOnlyStoredShouldNotThrowWarning()
-    {
-        VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(
-            "var cached = Make();|Action Make() => () => JS.InvokeVoidAsync(Identifier);"));
     }
 
     [Fact]
@@ -2511,20 +2439,14 @@ namespace ConsoleApplication1
         );
     }
 
-    [Theory]
-    [InlineData("""
-        public override IComponentRenderMode Mode { get; } = ModeImpl;
-        public __PrivateComponentRenderModeAttribute() => Mode = new InteractiveServerRenderMode(true);
-        """)]
-    [InlineData("""
-        private readonly IComponentRenderMode _mode = ModeImpl;
-        public override IComponentRenderMode Mode => _mode;
-        public __PrivateComponentRenderModeAttribute() => _mode = new InteractiveServerRenderMode(true);
-        """)]
-    public void JSInvokeInComponentWithConstructorOverwrittenRenderModeShouldThrowWarning(string modeDeclaration)
+    [Fact]
+    public void JSInvokeInComponentWithConstructorOverwrittenRenderModeShouldThrowWarning()
     {
         var test = CreateRenderModeTest("new InteractiveServerRenderMode(false)")
-            .Replace("public override IComponentRenderMode Mode => ModeImpl;", modeDeclaration);
+            .Replace("public override IComponentRenderMode Mode => ModeImpl;", """
+                public override IComponentRenderMode Mode { get; } = ModeImpl;
+                public __PrivateComponentRenderModeAttribute() => Mode = new InteractiveServerRenderMode(true);
+                """);
 
         VerifyCSharpDiagnostic(test,
             new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 23, 19) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }

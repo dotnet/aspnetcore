@@ -18,6 +18,7 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
 {
     private const int MaxNestedMethodDepth = 2;
     private const string RenderFragmentMetadataName = ComponentsApi.AssemblyName + ".RenderFragment";
+    private const string TemplatedRenderFragmentMetadataName = RenderFragmentMetadataName + "`1";
     private static readonly string[] JSInteropParts = new[] { "JSInterop", "Microsoft", };
 
     // Types in Microsoft.JSInterop whose methods call into JavaScript. Other JSInterop APIs, such as DotNetObjectReference, do not.
@@ -92,6 +93,10 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
                 {
                     RenderFragmentMetadataName,
                     context.Compilation.GetTypeByMetadataName(RenderFragmentMetadataName)
+                },
+                {
+                    TemplatedRenderFragmentMetadataName,
+                    context.Compilation.GetTypeByMetadataName(TemplatedRenderFragmentMetadataName)
                 }
             };
 
@@ -191,20 +196,14 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
                 AnalyzeOperationsTree(objectCreation.Initializer, state);
             }
         }
-        else if (operation is IEventAssignmentOperation eventAssignment)
-        {
-            AnalyzeOperationsTree(eventAssignment.EventReference, state);
-            AnalyzeOperationsTree(eventAssignment.HandlerValue, state);
-        }
         else if (operation is ILocalFunctionOperation || operation is IAnonymousFunctionOperation)
         {
             // Local function and lambda bodies run only when invoked, so they are analyzed where they are invoked, not where they are declared.
             return;
         }
-        else if (operation is IReturnOperation { ReturnedValue: { } returnedValue })
+        else if (operation is IReturnOperation { ReturnedValue: { } returnedValue } && state.ReturnedDelegates is { } returnedDelegates)
         {
-            var delegates = AnalyzeValue(returnedValue, state);
-            state.ReturnedDelegates?.AddRange(delegates);
+            AnalyzeReturn(returnedValue, state, returnedDelegates);
         }
         else
         {
@@ -272,12 +271,12 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static ImmutableArray<IOperation> AnalyzeCondition(IConditionalOperation condition, JSInteropAnalyzerState state)
+    private static void AnalyzeCondition(IConditionalOperation condition, JSInteropAnalyzerState state)
     {
         AnalyzeOperationsTree(condition.Condition, state);
 
-        var trueState = AnalyzeBranch(condition.WhenTrue, negated: false, out var trueDelegates);
-        var falseState = AnalyzeBranch(condition.WhenFalse, negated: true, out var falseDelegates);
+        var trueState = AnalyzeBranch(condition.WhenTrue, negated: false);
+        var falseState = AnalyzeBranch(condition.WhenFalse, negated: true);
 
         if (trueState is not null && falseState is not null)
         {
@@ -291,11 +290,8 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
             state.IsInteractiveChecked = completingState.IsInteractiveChecked;
         }
 
-        return trueDelegates.AddRange(falseDelegates);
-
-        JSInteropAnalyzerState? AnalyzeBranch(IOperation? branch, bool negated, out ImmutableArray<IOperation> delegates)
+        JSInteropAnalyzerState? AnalyzeBranch(IOperation? branch, bool negated)
         {
-            delegates = ImmutableArray<IOperation>.Empty;
             if (condition.Condition.ConstantValue is { HasValue: true, Value: bool constant } && constant == negated)
             {
                 return null;
@@ -308,7 +304,7 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
                 return branchState;
             }
 
-            delegates = AnalyzeValue(branch, branchState);
+            AnalyzeOperationsTree(branch, branchState);
             return ConditionBlockReturnsOnIsInteractive(branch) ? null : branchState;
         }
     }
@@ -542,14 +538,14 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    private static ImmutableArray<IOperation> AnalyzeInvocation(IInvocationOperation invocation, JSInteropAnalyzerState state)
+    private static ImmutableArray<DelegateValue> AnalyzeInvocation(IInvocationOperation invocation, JSInteropAnalyzerState state)
     {
+        var receiverDelegates = invocation.Instance is not null ? AnalyzeValue(invocation.Instance, state) : ImmutableArray<DelegateValue>.Empty;
         if (TryAnalyzeRenderTreeCallbackRegistration(invocation, state))
         {
-            return ImmutableArray<IOperation>.Empty;
+            return ImmutableArray<DelegateValue>.Empty;
         }
 
-        // Any other invocation, including RenderTreeBuilder calls without a callback, is analyzed as part of the normal flow.
         if (!state.IsInteractiveChecked && IsJSInteropInvocation(invocation))
         {
             state.BlockContext.ReportDiagnostic(Diagnostic.Create(
@@ -558,11 +554,8 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
                     invocation.TargetMethod.Name));
         }
 
-        var receiverDelegates = invocation.Instance is not null ? AnalyzeValue(invocation.Instance, state) : ImmutableArray<IOperation>.Empty;
-
-        bool argsInvokedImmediately = IsImmediateDelegateInvoker(invocation.TargetMethod, state);
         var delegates = AnalyzeArguments(invocation.Arguments, state);
-        if (argsInvokedImmediately)
+        if (IsImmediateDelegateInvoker(invocation.TargetMethod, state))
         {
             if (delegates is not null)
             {
@@ -578,14 +571,14 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
                 }
             }
 
-            return ImmutableArray<IOperation>.Empty;
+            return ImmutableArray<DelegateValue>.Empty;
         }
 
         if (invocation.TargetMethod.MethodKind == MethodKind.DelegateInvoke)
         {
             if (invocation.Instance is IConditionalAccessInstanceOperation)
             {
-                receiverDelegates = FindStoredDelegates(GetInvokedDelegate(invocation), state);
+                receiverDelegates = FindStoredDelegates(GetConditionalAccessReceiver(invocation), state);
             }
 
             return AnalyzeInvokedDelegates(receiverDelegates, state);
@@ -598,23 +591,23 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
             return AnalyzeMethodReference(invocation.TargetMethod, state, delegates);
         }
 
-        return ImmutableArray<IOperation>.Empty;
+        return ImmutableArray<DelegateValue>.Empty;
     }
 
     /// <summary>
     /// Analyze argument evaluation and collect delegate arguments separately from their execution.
     /// </summary>
-    private static Dictionary<ISymbol, ImmutableArray<IOperation>>? AnalyzeArguments(ImmutableArray<IArgumentOperation> arguments, JSInteropAnalyzerState state)
+    private static Dictionary<ISymbol, ImmutableArray<DelegateValue>>? AnalyzeArguments(ImmutableArray<IArgumentOperation> arguments, JSInteropAnalyzerState state)
     {
-        Dictionary<ISymbol, ImmutableArray<IOperation>>? delegates = null;
+        Dictionary<ISymbol, ImmutableArray<DelegateValue>>? delegates = null;
         foreach (var argument in arguments)
         {
             var parameter = argument.Parameter;
-            ImmutableArray<IOperation> argumentDelegates;
+            ImmutableArray<DelegateValue> argumentDelegates;
             if (argument.ArgumentKind == ArgumentKind.ParamArray
                 && argument.Value is IArrayCreationOperation { Initializer: { } paramsInitializer })
             {
-                argumentDelegates = ImmutableArray<IOperation>.Empty;
+                argumentDelegates = ImmutableArray<DelegateValue>.Empty;
                 foreach (var element in paramsInitializer.ElementValues)
                 {
                     argumentDelegates = argumentDelegates.AddRange(AnalyzeValue(element, state));
@@ -658,14 +651,9 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
         return parameterType?.TypeKind == TypeKind.Delegate;
     }
 
-    private static ImmutableArray<IOperation> AnalyzeValue(IOperation value, JSInteropAnalyzerState state)
+    private static ImmutableArray<DelegateValue> AnalyzeValue(IOperation value, JSInteropAnalyzerState state)
     {
-        while (value is IConversionOperation conversion)
-        {
-            // Dig through conversion to see if the base is a delegate creation wrapped in a conversion.
-            value = conversion.Operand;
-        }
-
+        value = UnwrapConversion(value);
         if (value is IDelegateCreationOperation { Target: var target })
         {
             if (target is IMethodReferenceOperation { Instance: { } receiver })
@@ -673,7 +661,7 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
                 AnalyzeOperationsTree(receiver, state);
             }
 
-            return ImmutableArray.Create(target);
+            return ImmutableArray.Create(new DelegateValue(target));
         }
 
         if (value is IInvocationOperation invocation)
@@ -681,13 +669,50 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
             return AnalyzeInvocation(invocation, state);
         }
 
-        if (value is IConditionalOperation conditional)
-        {
-            return AnalyzeCondition(conditional, state);
-        }
-
         AnalyzeOperationsTree(value, state);
         return FindStoredDelegates(value, state);
+    }
+
+    private static void AnalyzeReturn(IOperation value, JSInteropAnalyzerState state, List<DelegateValue> returnedDelegates)
+    {
+        var delegates = AnalyzeValue(value, state);
+        if (delegates.IsEmpty)
+        {
+            return;
+        }
+
+        // Keep bindings from the frame that is exiting, not from scopes that are still live at invocation.
+        ImmutableDictionary<ISymbol, ImmutableArray<DelegateValue>>.Builder? captures = null;
+        foreach (var binding in state.StoredDelegates)
+        {
+            if (SymbolEqualityComparer.Default.Equals(binding.Key.ContainingSymbol, state.InvokedMethod))
+            {
+                captures ??= ImmutableDictionary.CreateBuilder<ISymbol, ImmutableArray<DelegateValue>>(SymbolEqualityComparer.Default);
+                captures.Add(binding.Key, binding.Value);
+            }
+        }
+
+        if (captures is null)
+        {
+            returnedDelegates.AddRange(delegates);
+            return;
+        }
+
+        var bindings = captures.ToImmutable();
+        foreach (var callback in delegates)
+        {
+            returnedDelegates.Add(new DelegateValue(callback.Target, callback.Captures is null ? bindings : bindings.SetItems(callback.Captures)));
+        }
+    }
+
+    private static IOperation UnwrapConversion(IOperation value)
+    {
+        while (value is IConversionOperation conversion)
+        {
+            value = conversion.Operand;
+        }
+
+        return value;
     }
 
     private static ISymbol? GetReferencedLocalOrParameter(IOperation? operation)
@@ -700,21 +725,16 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
         };
     }
 
-    private static ImmutableArray<IOperation> FindStoredDelegates(IOperation? value, JSInteropAnalyzerState state)
+    private static ImmutableArray<DelegateValue> FindStoredDelegates(IOperation? value, JSInteropAnalyzerState state)
     {
         return GetReferencedLocalOrParameter(value) is ISymbol delegateVariable
             && state.StoredDelegates.TryGetValue(delegateVariable, out var delegates)
             ? delegates
-            : ImmutableArray<IOperation>.Empty;
+            : ImmutableArray<DelegateValue>.Empty;
     }
 
-    private static IOperation? GetInvokedDelegate(IInvocationOperation invocation)
+    private static IOperation? GetConditionalAccessReceiver(IInvocationOperation invocation)
     {
-        if (invocation.Instance is not IConditionalAccessInstanceOperation)
-        {
-            return invocation.Instance;
-        }
-
         for (var parent = invocation.Parent; parent is not null; parent = parent.Parent)
         {
             if (parent is IConditionalAccessOperation conditionalAccess)
@@ -726,26 +746,26 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
         return null;
     }
 
-    private static ImmutableArray<IOperation> AnalyzeInvokedDelegates(
-        ImmutableArray<IOperation> invokedDelegates, JSInteropAnalyzerState state, bool isRenderTreeCallback = false)
+    private static ImmutableArray<DelegateValue> AnalyzeInvokedDelegates(
+        ImmutableArray<DelegateValue> invokedDelegates, JSInteropAnalyzerState state, bool isRenderTreeCallback = false)
     {
         if (state.CurrentDepth >= MaxNestedMethodDepth)
         {
-            return ImmutableArray<IOperation>.Empty;
+            return ImmutableArray<DelegateValue>.Empty;
         }
 
-        var returned = ImmutableArray<IOperation>.Empty;
+        var returned = ImmutableArray<DelegateValue>.Empty;
         foreach (var invokedDelegate in invokedDelegates)
         {
-            if (invokedDelegate is IAnonymousFunctionOperation anonymousFunction)
+            if (invokedDelegate.Target is IAnonymousFunctionOperation anonymousFunction)
             {
-                var clonedState = state.CloneForInvocation(anonymousFunction.Symbol, incrementDepth: !isRenderTreeCallback);
+                var clonedState = state.CloneForInvocation(anonymousFunction.Symbol, invokedDelegate.Captures, incrementDepth: !isRenderTreeCallback);
                 AnalyzeOperationsTree(anonymousFunction.Body, clonedState);
                 returned = returned.AddRange(clonedState.GetReturnedDelegates());
             }
-            else if (invokedDelegate is IMethodReferenceOperation methodReference)
+            else if (invokedDelegate.Target is IMethodReferenceOperation methodReference)
             {
-                returned = returned.AddRange(AnalyzeMethodReference(methodReference.Method, state));
+                returned = returned.AddRange(AnalyzeMethodReference(methodReference.Method, state, invokedDelegate.Captures));
             }
         }
 
@@ -765,10 +785,10 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
         return state.BlockContext.Compilation.GetSemanticModel(syntaxTree);
     }
 
-    private static ImmutableArray<IOperation> AnalyzeMethodReference(
-        IMethodSymbol methodSymbol, JSInteropAnalyzerState state, Dictionary<ISymbol, ImmutableArray<IOperation>>? delegateArguments = null)
+    private static ImmutableArray<DelegateValue> AnalyzeMethodReference(
+        IMethodSymbol methodSymbol, JSInteropAnalyzerState state, IReadOnlyDictionary<ISymbol, ImmutableArray<DelegateValue>>? delegateArguments = null)
     {
-        var returned = ImmutableArray<IOperation>.Empty;
+        var returned = ImmutableArray<DelegateValue>.Empty;
         foreach (var syntaxRef in methodSymbol.DeclaringSyntaxReferences)
         {
             if (!state.BlockContext.Compilation.ContainsSyntaxTree(syntaxRef.SyntaxTree))
@@ -789,15 +809,7 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
             {
                 continue;
             }
-            var clonedState = state.CloneForInvocation(methodSymbol);
-            if (delegateArguments is not null)
-            {
-                foreach (var delegateToStore in delegateArguments)
-                {
-                    clonedState.StoredDelegates[delegateToStore.Key] = delegateToStore.Value;
-                }
-            }
-
+            var clonedState = state.CloneForInvocation(methodSymbol, delegateArguments);
             AnalyzeOperationsTree(methodOperation, clonedState);
             returned = returned.AddRange(clonedState.GetReturnedDelegates());
         }
@@ -819,14 +831,9 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
             return false;
         }
 
-        if (invocation.Instance is not null)
-        {
-            AnalyzeOperationsTree(invocation.Instance, state);
-        }
-
         IOperation? name = null;
         IOperation? value = null;
-        var callbacks = ImmutableArray<IOperation>.Empty;
+        var callbacks = ImmutableArray<DelegateValue>.Empty;
         foreach (var argument in invocation.Arguments)
         {
             var argumentDelegates = AnalyzeValue(argument.Value, state);
@@ -846,21 +853,23 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
             return true;
         }
 
-        if (callbacks.IsEmpty && FindRegisteredCallback(value, state) is { } callback)
+        var valueType = UnwrapConversion(value).Type as INamedTypeSymbol;
+        var isTemplatedFragment = valueType is not null
+            && SymbolEqualityComparer.Default.Equals(valueType.OriginalDefinition, state.AvailableTypes[TemplatedRenderFragmentMetadataName]);
+        var registeredCallback = FindRegisteredCallback(value, state);
+        if (registeredCallback is not null)
         {
-            callbacks = ImmutableArray.Create(callback);
+            callbacks = ImmutableArray.Create(new DelegateValue(registeredCallback));
+        }
+        else if (!isTemplatedFragment && (valueType is null || !SymbolEqualityComparer.Default.Equals(valueType, state.AvailableTypes[RenderFragmentMetadataName])))
+        {
+            return true;
         }
 
-        var returned = AnalyzeInvokedDelegates(callbacks, state, isRenderTreeCallback: true);
-        while (value is IConversionOperation conversion)
+        var returned = AnalyzeInvokedDelegates(callbacks, state, isRenderTreeCallback: registeredCallback is not null);
+        if (isTemplatedFragment)
         {
-            value = conversion.Operand;
-        }
-
-        if (!returned.IsEmpty && value.Type is INamedTypeSymbol { DelegateInvokeMethod.ReturnType: { } returnType }
-            && SymbolEqualityComparer.Default.Equals(returnType, state.AvailableTypes[RenderFragmentMetadataName]))
-        {
-            AnalyzeInvokedDelegates(returned, state, isRenderTreeCallback: true);
+            AnalyzeInvokedDelegates(returned, state, isRenderTreeCallback: registeredCallback is not null);
         }
 
         return true;
@@ -935,6 +944,12 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
         return null;
     }
 
+    private readonly struct DelegateValue(IOperation target, ImmutableDictionary<ISymbol, ImmutableArray<DelegateValue>>? captures = null)
+    {
+        public IOperation Target { get; } = target;
+        public ImmutableDictionary<ISymbol, ImmutableArray<DelegateValue>>? Captures { get; } = captures;
+    }
+
     private class JSInteropAnalyzerState
     {
         public int CurrentDepth { get; set; }
@@ -946,8 +961,9 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
         public HashSet<ILocalSymbol> SymbolChecks { get; set; } = new HashSet<ILocalSymbol>();
 
         // Delegates held by locals or parameters, keyed by the variable, analyzed where the variable is invoked.
-        public Dictionary<ISymbol, ImmutableArray<IOperation>> StoredDelegates { get; private set; } = new(SymbolEqualityComparer.Default);
-        public List<IOperation>? ReturnedDelegates { get; private set; }
+        public Dictionary<ISymbol, ImmutableArray<DelegateValue>> StoredDelegates { get; private set; } = new(SymbolEqualityComparer.Default);
+        public List<DelegateValue>? ReturnedDelegates { get; private set; }
+        public IMethodSymbol? InvokedMethod { get; private set; }
 
         public JSInteropAnalyzerState(OperationBlockAnalysisContext blockContext, Dictionary<string, INamedTypeSymbol?> availableTypes, Dictionary<INamedTypeSymbol, string[]?> immediateDelegateInvokers)
         {
@@ -964,11 +980,13 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
                 IsInteractiveChecked = this.IsInteractiveChecked,
                 SymbolChecks = new (this.SymbolChecks),
                 StoredDelegates = new (this.StoredDelegates, SymbolEqualityComparer.Default),
-                ReturnedDelegates = this.ReturnedDelegates
+                ReturnedDelegates = this.ReturnedDelegates,
+                InvokedMethod = this.InvokedMethod
             };
         }
 
-        public JSInteropAnalyzerState CloneForInvocation(IMethodSymbol method, bool incrementDepth = true)
+        public JSInteropAnalyzerState CloneForInvocation(
+            IMethodSymbol method, IReadOnlyDictionary<ISymbol, ImmutableArray<DelegateValue>>? bindings, bool incrementDepth = true)
         {
             var state = Clone();
             if (incrementDepth)
@@ -976,12 +994,21 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
                 state.CurrentDepth++;
             }
 
+            if (bindings is not null)
+            {
+                foreach (var binding in bindings)
+                {
+                    state.StoredDelegates[binding.Key] = binding.Value;
+                }
+            }
+
             state.ReturnedDelegates = method.ReturnType.TypeKind == TypeKind.Delegate ? new() : null;
+            state.InvokedMethod = method.OriginalDefinition;
             return state;
         }
 
-        public ImmutableArray<IOperation> GetReturnedDelegates() =>
-            ReturnedDelegates is null ? ImmutableArray<IOperation>.Empty : ImmutableArray.CreateRange(ReturnedDelegates);
+        public ImmutableArray<DelegateValue> GetReturnedDelegates() =>
+            ReturnedDelegates is null ? ImmutableArray<DelegateValue>.Empty : ImmutableArray.CreateRange(ReturnedDelegates);
 
         public void UpdateIsInteractiveChecked(bool value)
         {
