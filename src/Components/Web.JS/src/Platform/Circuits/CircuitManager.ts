@@ -20,8 +20,6 @@ import { showErrorNotification } from '../../BootErrors';
 import { attachWebRendererInterop, detachWebRendererInterop, isRendererAttached } from '../../Rendering/WebRendererInteropMethods';
 import { sendJSDataStream } from './CircuitStreamingInterop';
 
-const interopCompletionPageHideGracePeriodMilliseconds = 250;
-
 export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private readonly _componentManager: RootComponentManager<ServerComponentDescriptor>;
@@ -524,16 +522,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this.changeActivity(-1);
     }
     this._connection!.send('EndInvokeJSFromDotNet', asyncHandle, succeeded, argsJson)
-      .catch((error: unknown) => {
-        // A browser can reject the send before dispatching pagehide. Give the document a short
-        // grace period to leave before reporting the failure. A later pagehide can also suppress
-        // a failure unrelated to navigation; it confirms departure, not the cause of the failure.
-        setTimeout(() => {
-          if (!this._documentIsUnloading) {
-            this._logger.log(LogLevel.Error, `Failed to send the JS interop result: ${String(error)}`);
-          }
-        }, interopCompletionPageHideGracePeriodMilliseconds);
-      });
+      .catch((error: unknown) => this._logger.log(LogLevel.Error, `Failed to send the JS interop result: ${String(error)}`));
   }
 
   // Implements DotNet.DotNetCallDispatcher
