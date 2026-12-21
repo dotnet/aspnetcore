@@ -165,6 +165,18 @@ public class FormWithParentBindingContextTest : ServerTestBase<BasicTestAppServe
         Assert.Equal("0", text);
     }
 
+    [Fact]
+    public void NamedFormShowsMappingFailureForAbstractMember()
+    {
+        Navigate($"{ServerPathBase}/forms/abstract-member");
+
+        Browser.Exists(By.Id("name")).SendKeys("Alice");
+        Browser.Click(By.Id("submit"));
+
+        var error = Browser.Exists(By.CssSelector(".validation-errors .validation-message"));
+        Assert.StartsWith("The submitted form could not be mapped to the model.", error.Text);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

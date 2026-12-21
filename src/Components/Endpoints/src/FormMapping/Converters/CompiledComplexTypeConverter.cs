@@ -22,7 +22,14 @@ internal class CompiledComplexTypeConverter<T>(CompiledComplexTypeConverter<T>.C
         }
         catch (Exception ex)
         {
-            context.AddMappingError(ex, null);
+            if (context.ErrorHandler is null)
+            {
+                context.AddMappingError(ex, null);
+            }
+            else
+            {
+                context.AddMappingError($"The submitted form could not be mapped to the model. {ex.Message}", null);
+            }
             return false;
         }
     }

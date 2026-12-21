@@ -12,6 +12,7 @@ internal class FormMappingValidator : ComponentBase, IDisposable
     private EditContext? _originalEditContext;
 
     [Parameter] public EditContext? CurrentEditContext { get; set; }
+    [Parameter] public string? FormName { get; set; }
 
     [CascadingParameter] internal FormMappingContext? MappingContext { get; set; }
 
@@ -29,7 +30,7 @@ internal class FormMappingValidator : ComponentBase, IDisposable
             return;
         }
 
-        _subscriptions = CurrentEditContext.EnableFormMappingContextExtensions(MappingContext);
+        _subscriptions = CurrentEditContext.EnableFormMappingContextExtensions(MappingContext, FormName);
         _originalEditContext = CurrentEditContext;
     }
 

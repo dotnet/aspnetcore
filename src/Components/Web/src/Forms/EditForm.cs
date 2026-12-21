@@ -189,9 +189,10 @@ public class EditForm : ComponentBase
 
         builder.OpenComponent<FormMappingValidator>(1);
         builder.AddComponentParameter(2, nameof(FormMappingValidator.CurrentEditContext), EditContext);
+        builder.AddComponentParameter(3, nameof(FormMappingValidator.FormName), FormName);
         builder.CloseComponent();
 
-        builder.OpenComponent<AntiforgeryToken>(3);
+        builder.OpenComponent<AntiforgeryToken>(4);
         builder.CloseComponent();
 
         builder.CloseRegion();
