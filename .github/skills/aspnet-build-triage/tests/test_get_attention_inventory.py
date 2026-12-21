@@ -164,6 +164,14 @@ class DotnetDotnetManagedTests(unittest.TestCase):
         self.assertFalse(cg.managed_by_dotnet_dotnet("Newtonsoft.Json", "12.0.3", deps))
 
 
+class NuGetActionTests(unittest.TestCase):
+    def test_identity_model_packages_are_excluded_from_updates(self):
+        cg = inv.component_governance
+        for package in ("Microsoft.IdentityModel.Tokens", "System.IdentityModel.Tokens.Jwt"):
+            self.assertEqual(cg.nuget_action(package, "8.19.2", set()), cg.IDENTITY_MODEL_ACTION)
+        self.assertIn("dependency-update PR", cg.nuget_action("Newtonsoft.Json", "12.0.3", set()))
+
+
 class AdminElevationTests(unittest.TestCase):
     def test_only_aspnetcore_release_branches_require_elevation(self):
         self.assertTrue(inv.requires_admin_elevation(make_pr(base="release/10.0")))
