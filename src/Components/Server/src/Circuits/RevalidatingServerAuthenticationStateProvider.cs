@@ -81,8 +81,14 @@ public abstract class RevalidatingServerAuthenticationStateProvider
 
                     try
                     {
-                        var delay = RevalidationInterval - Stopwatch.GetElapsedTime(_lastValidationTimestamp);
-                        await Task.Delay(delay > TimeSpan.Zero ? delay : TimeSpan.Zero, cancellationToken);
+                        var delay = RevalidationInterval;
+                        if (delay > TimeSpan.Zero)
+                        {
+                            var remaining = delay - Stopwatch.GetElapsedTime(_lastValidationTimestamp);
+                            delay = remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+                        }
+
+                        await Task.Delay(delay, cancellationToken);
                         isValid = await ValidateAuthenticationStateAsync(authenticationState, cancellationToken);
                         _lastValidationTimestamp = Stopwatch.GetTimestamp();
                     }
