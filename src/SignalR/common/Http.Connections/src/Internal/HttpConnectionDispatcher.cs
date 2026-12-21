@@ -206,7 +206,7 @@ internal sealed partial class HttpConnectionDispatcher
             && connection.HasNegotiatedUser
             && !connection.IsUserAssociatedWithConnection(newPrincipal))
         {
-            LogUserChanged(connection.UserForLogging, newPrincipal);
+            LogUserChanged(connection, newPrincipal);
             await WriteRefreshErrorAsync(context, StatusCodes.Status403Forbidden, "user_changed");
             return;
         }
@@ -223,7 +223,7 @@ internal sealed partial class HttpConnectionDispatcher
         if (updateResult == HttpConnectionContext.UserUpdateResult.Rejected)
         {
             // The connection-level authentication refresh policy rejected the update.
-            LogUserChanged(connection.UserForLogging, newPrincipal);
+            LogUserChanged(connection, newPrincipal);
             await WriteRefreshErrorAsync(context, StatusCodes.Status403Forbidden, "user_changed");
             return;
         }
@@ -241,7 +241,7 @@ internal sealed partial class HttpConnectionDispatcher
         if (updateResult != HttpConnectionContext.UserUpdateResult.Updated
             && !connection.IsUserAssociatedWithConnection(newPrincipal))
         {
-            LogUserChanged(connection.UserForLogging, newPrincipal);
+            LogUserChanged(connection, newPrincipal);
             await WriteRefreshErrorAsync(context, StatusCodes.Status403Forbidden, "user_changed");
             return;
         }
@@ -907,7 +907,7 @@ internal sealed partial class HttpConnectionDispatcher
                         replacementHttpContext: isStatefulReconnect ? context : null);
                     if (updateResult == HttpConnectionContext.UserUpdateResult.Rejected)
                     {
-                        await WriteUserChangedResponseAsync(connection.UserForLogging, newPrincipal, context);
+                        await WriteUserChangedResponseAsync(connection, newPrincipal, context);
                         return false;
                     }
                     else if (updateResult == HttpConnectionContext.UserUpdateResult.AdditionalPolicyRejected)
@@ -1159,20 +1159,27 @@ internal sealed partial class HttpConnectionDispatcher
             return false;
         }
 
-        await WriteUserChangedResponseAsync(connection.UserForLogging, context.User, context);
+        await WriteUserChangedResponseAsync(connection, context.User, context);
         return true;
     }
 
-    private async Task WriteUserChangedResponseAsync(ClaimsPrincipal? originalUser, ClaimsPrincipal newUser, HttpContext context)
+    private async Task WriteUserChangedResponseAsync(HttpConnectionContext connection, ClaimsPrincipal newUser, HttpContext context)
     {
-        LogUserChanged(originalUser, newUser);
+        LogUserChanged(connection, newUser);
         context.Response.ContentType = "text/plain";
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         await context.Response.WriteAsync("The user associated with this connection changed.");
     }
 
-    private void LogUserChanged(ClaimsPrincipal? originalUser, ClaimsPrincipal newUser)
+    private void LogUserChanged(HttpConnectionContext connection, ClaimsPrincipal newUser)
     {
+        if (connection.IsUserAssociatedWithConnection(newUser))
+        {
+            Log.AuthenticationRefreshRejectedByCallback(_logger, connection.ConnectionId);
+            return;
+        }
+
+        var originalUser = connection.UserForLogging;
         var originalIdentity = originalUser is null ? null : UserIdentitySnapshot.GetUserIdentityKey(originalUser);
         var newIdentity = UserIdentitySnapshot.GetUserIdentityKey(newUser);
         if (originalIdentity is { } previous && newIdentity is { } current

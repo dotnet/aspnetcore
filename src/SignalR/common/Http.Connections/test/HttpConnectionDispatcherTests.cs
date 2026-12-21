@@ -377,7 +377,8 @@ public partial class HttpConnectionDispatcherTests : VerifiableLoggedTest
             MakeUserWithClaim("employeeId", "2"),
             StatusCodes.Status403Forbidden);
 
-        var log = Assert.Single(TestSink.Writes, write => write.EventId.Name == "FallbackUserIdentityChangedRejected");
+        var log = Assert.Single(TestSink.Writes, write => write.EventId.Name == "UserNameChangedRejected");
+        Assert.Equal(20, log.EventId.Id);
         Assert.Equal(
             "Rejecting the request because the authenticated fallback identities differ for an existing connection.",
             log.Message);
