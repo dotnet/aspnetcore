@@ -321,12 +321,13 @@
     <!-- Skip stamping the git commit SHA into local builds so committing does not invalidate every project. -->
     <SkipLocalCommitStamp Condition="'$(SkipLocalCommitStamp)' == ''">true</SkipLocalCommitStamp>
     <IncludeSourceRevisionInInformationalVersion Condition="'$(SkipLocalCommitStamp)' == 'true'">false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceLink Condition="'$(SkipLocalCommitStamp)' == 'true'">false</EnableSourceLink>
 
     <!-- Use hard links instead of copying referenced assemblies across local project builds when supported by the filesystem. -->
     <CreateHardLinksForCopyLocalIfPossible Condition="'$(CreateHardLinksForCopyLocalIfPossible)' == ''">true</CreateHardLinksForCopyLocalIfPossible>
 
-    <!-- Opt-in local cross-worktree build cache via ASPNETCORE_SHARED_BUILD_CACHE. -->
-    <_UseSharedBuildCache Condition="'$(ASPNETCORE_SHARED_BUILD_CACHE)' != '' and '$(MSBuildProjectName)' != 'GenerateFiles' and '$(MSBuildProjectExtension)' == '.csproj'">true</_UseSharedBuildCache>
+    <!-- Opt-in local cross-worktree build cache via ASPNETCORE_SHARED_BUILD_CACHE (Windows only; MSBuildCache requires Windows /reportfileaccesses). -->
+    <_UseSharedBuildCache Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(ASPNETCORE_SHARED_BUILD_CACHE)' != '' and '$(MSBuildProjectName)' != 'GenerateFiles' and '$(MSBuildProjectExtension)' == '.csproj'">true</_UseSharedBuildCache>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(_UseSharedBuildCache)' == 'true'">
