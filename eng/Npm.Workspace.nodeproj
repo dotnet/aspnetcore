@@ -183,6 +183,16 @@
       ConsoleToMsBuild="true"
       YieldDuringToolExecution="true"
       />
+
+    <!-- Lint every workspace that has a 'lint' script. This runs after the build because type-aware lint rules
+         resolve types from the built workspace packages. -->
+    <Exec
+      Command="node $(MSBuildThisFileDirectory)scripts/npm/build-workspaces.mjs --script lint"
+      Condition="'$(DotNetBuild)' != 'true'"
+      WorkingDirectory="$(MSBuildThisFileDirectory).."
+      ConsoleToMsBuild="true"
+      YieldDuringToolExecution="true"
+      />
   </Target>
 
   <Target Name="_Test" BeforeTargets="Test">
