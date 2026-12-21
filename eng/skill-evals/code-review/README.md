@@ -1,180 +1,159 @@
-# Code review regression corpus
+# Code-review regression corpus
 
-This public corpus is a **manual regression check** for `/review` and its upgrades.
-It is separate from the `eval.vally.yaml` smoke test. Losing catches or adding
-control findings warrants investigation. A higher score on known cases is
-weak evidence of improvement. This runner reports results, not a merge verdict.
-Set comparison thresholds only after collecting a baseline with this setup.
+[`corpus-replay.vally.yaml`](corpus-replay.vally.yaml) is the canonical 40-case
+corpus and its native Vally replay. It reviews the pinned merge-base-to-head
+diff in a fresh checkout of each historical PR, using the files and guidance at
+that head. The reviewer does not receive the rubric in its prompt; the built-in
+prompt grader evaluates completed must-find and tuning reviews afterwards.
 
-Only a quarterly fresh batch measures quality. Harvest 10 to 15 new bug cases
-from merged PRs where `/review` had not run when the maintainer commented.
-Do not look at `/review` output while selecting cases. Add about five fresh
-clean PRs; a person reads any findings on those controls. Stage the batch in
-a local copy of `cases.json` and score it once before anyone reads the misses.
-Then add it to the public corpus. Label each case `fresh batch` or
-`added for a rule`; the runner reports them separately.
+This is not hosted `/review` and is not comparable to the old runner's
+candidate-guidance overlay or historical scores. It does not enforce the old
+read-only Git tool policy or produce the old harness's anchor, finding churn,
+and per-profile guidance reports. The separate [`eval.vally.yaml`](eval.vally.yaml)
+smoke test is unchanged. The corpus does not run in CI.
 
-One batch is a rough reading. With 10 to 15 bug cases run once, the catch
-rate is uncertain by 20 percentage points or more. Look at the trend over
-three or four batches.
+## Prepare and run
 
-The corpus never runs automatically. A person starts every paid run. CI runs
-only model-free harness checks.
+Use Git, Node.js 22.15 or later, and a dedicated, disposable environment
+with no unrelated files or credentials. A Vally local worktree is not a
+sandbox; the Copilot SDK executor approves tool calls. Supply only a dedicated
+Copilot credential via `COPILOT_GITHUB_TOKEN` for model-bearing commands.
 
-## Run locally
-
-Use an unprivileged user on Linux or WSL with the checkout and run directory on
-the Linux filesystem. Use a full clone (no `--depth` or `--filter`), Git, and
-Node.js 22 or later. No .NET SDK or build is needed.
-The commands below start at the checkout root:
+From the repository root, install the locked evaluation tools and fetch the
+exact commits into a standalone, fully hydrated local source. Do not use a
+shallow clone, a blob filter, or a more recent PR head if a pin is missing.
+The shared source repository contains later base tips for other cases.
 
 ```bash
-export VALLY_TOOLS="$PWD/eng/skill-evals/evaluation-tools"
-npm ci --prefix "$VALLY_TOOLS"
+set -euo pipefail
+npm ci --prefix eng/skill-evals/evaluation-tools
+vally="$PWD/eng/skill-evals/evaluation-tools/node_modules/.bin/vally"
+spec=eng/skill-evals/code-review/corpus-replay.vally.yaml
 
-runner=eng/skill-evals/code-review/run.mjs
-scratch=$(mktemp -d "$HOME/code-review-eval.XXXXXXXX")
-export COPILOT_CLI_PATH="$VALLY_TOOLS/node_modules/@github/copilot-linux-$(node -p 'process.arch')/copilot"
-export COPILOT_SDK_DEFAULT_CONNECTION=stdio
-"$COPILOT_CLI_PATH" --version
+REPLAY_REPO=$(mktemp -d)
+git init --quiet "$REPLAY_REPO"
+refs=()
+pins=$(node - "$spec" <<'JS'
+const fs = require('node:fs');
+const yaml = require('./eng/skill-evals/evaluation-tools/node_modules/yaml');
+const { stimuli } = yaml.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const pins = new Set(stimuli.flatMap(({ agent_environment, tags }) =>
+  [agent_environment.git.ref, tags.mergeBase, tags.baseTip]));
+if (!pins.size || [...pins].some(pin => !/^[0-9a-f]{40}$/.test(pin))) {
+  throw new Error('The corpus contains missing or invalid Git pins.');
+}
+console.log([...pins].sort().join('\n'));
+JS
+)
+while IFS= read -r sha; do
+  refs+=("$sha:refs/replay/$sha")
+done <<< "$pins"
+git -C "$REPLAY_REPO" fetch --no-tags https://github.com/dotnet/aspnetcore.git "${refs[@]}"
+
+results=$(mktemp -d)
+replay=(--backend local --workers 1 --max-retries 0
+        --param "ASPNETCORE_REPLAY_REPO=$REPLAY_REPO")
+"$vally" lint --strict -e "$spec"
 ```
 
-Provide Copilot authentication through the environment (`COPILOT_GITHUB_TOKEN`
-or `GH_TOKEN`). Reviewer and judge sessions use isolated CLI homes; do not
-copy account credentials into a run directory. The analysis instructions live
-in [`caller-prompt.md`](caller-prompt.md). The runner reads only the model
-setting, CLI pin, and per-trial timeout from the hosted `/review` workflow.
-The offline executor does not enforce the hosted turn cap. Edits to the hosted
-prompt do not change the offline prompt. Both use a
-checkout pinned to the PR head and compare the pinned
-merge base to that head. The eval loads the trusted review skill explicitly and
-uses a read-only Git tool instead of unrestricted shell access. It does not
-read PR descriptions or feedback, call subagents, or publish to GitHub.
-Before the CLI starts, hosted `/review` restores `.github` and the root
-`AGENTS.md` from the base snapshot or removes them if absent from the base.
-The eval does not stage that snapshot: it disables automatic custom
-instructions and reads case-specific instructions explicitly from the frozen
-Git revisions. It measures `SKILL.md` under the current caller prompt, not
-the effect of loaded repository guidance (`copilot-instructions.md`,
-`AGENTS.md`, or other skills).
-
-Select up to 20 explicit case IDs to check the setup or score a fresh batch.
-Each case gets one trial by default. Use `--runs N` (1 to 10) to repeat
-explicit cases. Do not combine it with `--full`:
+Set the credential in your environment, then choose a run. Every `eval` below
+uses a model; lint does not.
 
 ```bash
-node "$runner" prepare "$scratch/sample" case-01 case-04
-node "$runner" review "$scratch/sample"
-node "$runner" collect "$scratch/sample"
-node "$runner" judge "$scratch/sample"
-node "$runner" score "$scratch/sample"
+# One case.
+"$vally" eval -e "$spec" "${replay[@]}" --tag pr=63144 --tag cohort=must-find \
+  --runs 1 --output-dir "$results/single"
+
+# One-pass baseline: 23 must-find cases and 11 controls.
+"$vally" eval -e "$spec" "${replay[@]}" --tag cohort=must-find,control \
+  --runs 1 --output-dir "$results/baseline"
+
+# Repeated regression run: 69 must-find trials and 11 control trials.
+"$vally" eval -e "$spec" "${replay[@]}" --tag cohort=must-find \
+  --runs 3 --output-dir "$results/must-find"
+"$vally" eval -e "$spec" "${replay[@]}" --tag cohort=control \
+  --runs 1 --output-dir "$results/control"
 ```
 
-`prepare` does not use a model. It retrieves any missing pinned commits from
-the public repository, checks the recorded merge bases, and creates a detached
-worktree per case. The worktrees share a scratch Git object store. Preparation
-keeps refs to all three pins per case and copies their snapshots into the
-scratch store. The donor is not needed after preparation. `REVIEW_OBJECT_STORE`
-can point to a trusted local Git directory or bare object store with the pins
-already available. With a reduced cache, the runner uses the recorded merge
-base rather than recomputing it from incomplete history. Preparation fails if
-the pins are unavailable; do not substitute a newer PR head. Historical
-`diffSha256` values record how Run A rendered its patches; this runner reads the
-diff directly from the pinned commits instead of comparing their rendered bytes.
-The pinned base tips are comparison inputs, not a claim that each was the
-actual base tip at the time of the historical review.
+Always select a cohort. `--runs` applies to each selected stimulus. The four
+known misses (`case-37`, `case-38`, `case-40`, `case-41`) are for tuning only;
+use `--tag cohort=tuning` separately. Cases tagged `excluded` are retained for
+historical reference, not for scoring.
 
-`review` is the paid Vally stage. It runs against each prepared checkout in
-place. The model receives the trusted skill and the committed caller prompt, not
-the corpus manifest or rubrics. The Git tool can show the pinned diff, list
-changed paths, and list directory entries or read and search tracked files at
-the head, base tip, or merge base. Reads return source line numbers. Reads,
-diffs, and literal searches accept `startLine` and `endLine` and report where
-to resume a capped page. Searches include two context lines. An overly broad
-search returns a capped page and asks for a narrower query or path.
-The executor checks the effective tool
-allowlist, and the collector checks the native trace for successful skill
-loading and no subagents. Treat archived code as evidence only; never execute it.
+## Read the results
 
-`collect` reads the saved Vally results and native traces without spending
-credits. It writes one row per planned trial to `trials.json`, including
-blocked, incomplete, malformed, missing, or invalid results. These count as
-neither confirmed misses nor clean control results. A failed trial does not
-erase the rest of the run. Collect even if `review` exits nonzero.
-An inline finding must point to an added or context line in a RIGHT-side hunk
-of the frozen diff. The hosted prompt forbids unchanged lines, but this eval
-accepts right-side context lines. Collection treats invalid line anchors on changed paths
-as summary-only. It drops inline findings on paths outside the diff before
-judging. Both count toward `anchorErrors` on affected trials. Existing
-summary-only findings do not count as anchor errors.
+Keep the native `results.jsonl` and the per-trial `events.jsonl` transcripts.
+The uncalibrated default judge uses the same model as the reviewer
+(`gpt-6.2-sol`), so verify borderline grades against each trial's
+`trajectory.output` in `results.jsonl`. A failed, incomplete, or unjudged
+run is not a confirmed miss. Vally counts errored or timed-out trials
+(`status: error`) as failures in the pass rate, so check `status` in `results.jsonl`.
 
-`judge` is paid only when findings need semantic matching. The version 1 judge
-sees only one review's findings and the corresponding rubrics, not the
-source or case ID. Only publishable entries in `newFindings` can count as
-catches. Unresolved candidates do not count because `/review` never posts them.
-The judge measures catches, not precision: it cannot tell whether
-an unmatched finding is valid, wrong, or noise.
-If a judge trial fails, rerun `judge` on the same directory to fill missing
-receipts. If a review fails, prepare a new run for the affected case IDs.
-Recorded reviewer and judge usage are reported separately. Missing usage
-does not invalidate a review or receipt, but makes the cost total partial.
-`score` is free. It uses `trials.json` and saved judge receipts to write
-`summary.json`. It prints the number of completed and planned trials,
-unfinished trial IDs and reasons, catches by case, and control finding text.
-The summary also records status counts and anchor errors. Missing usable
-judge receipts make `score` exit nonzero. Scoring does not need the checkouts.
-Blocked, incomplete, malformed, missing, failed, and unjudged trials are
-unfinished. They count as neither misses nor clean control results.
-Collection, judging, and scoring
-use the prepared review profile, so you can replay saved output after hosted
-settings change. Use the harness revision that prepared the run.
+The 11 controls have no grader: read any findings against the pinned source.
+An ungraded control is not a scored pass. Use the same pins, model, guidance
+and grader settings for baseline comparisons.
 
-## Run the full corpus
+Each stimulus records the original label, cohort, PR number, pins, and any
+verified fix commit in the spec. Historical `diffSha256` values record the old
+renderer's output and are not validation gates. Update the pinned diff command
+and the provenance tags together when changing a case.
 
-Use the full corpus before changing the skill, model, CLI, or review method.
-It runs the 23 must-find cases three times each and the 11 controls once each.
-Neither full nor explicit selection runs the two excluded cases. Use a disk
-with room for the worktrees and the retained Git snapshots.
+## Before/after guidance experiments
+
+These are separate from the native corpus replay above. Each experiment
+reviews one pinned PR diff twice, using the same prompt and model. The `before`
+arm reads the historical Components instructions. The `after` arm adds the
+globalization bullet directly to `.github/instructions/components.instructions.md`,
+which the prompt reads; [#71161](https://github.com/dotnet/aspnetcore/pull/71161)
+added it to `docs/BlazorComponentsGuidance.md`.
+
+Use the locked Vally from the setup above. For each experiment, set
+`REPLAY_REPO_63144` or `REPLAY_REPO_70629` to an absolute path to a disposable
+full ASP.NET Core clone containing that spec's pinned head, merge base, and
+base tip. Both commands use a model. The local backend is not a sandbox;
+provide only a dedicated Copilot credential. Vally creates its own
+empty Copilot config home by default. Keep the host-config opt-out unset;
+the fresh `COPILOT_HOME` below also avoids passing a personal profile.
 
 ```bash
-node "$runner" prepare "$scratch/full" --full
-node "$runner" review "$scratch/full"
-node "$runner" collect "$scratch/full"
-node "$runner" judge "$scratch/full"
-node "$runner" score "$scratch/full"
+unset EVALUATE_USE_HOST_COPILOT_HOME COPILOT_HOME_SETTINGS_JSON
+
+COPILOT_HOME="$(mktemp -d)" "$vally" experiment run \
+  eng/skill-evals/code-review/replay-63144.experiment.yaml --backend local \
+  --param "ASPNETCORE_REPLAY_REPO=$REPLAY_REPO_63144" --output-dir "$results/63144"
+
+COPILOT_HOME="$(mktemp -d)" "$vally" experiment run \
+  eng/skill-evals/code-review/replay-70629.experiment.yaml --backend local \
+  --param "ASPNETCORE_REPLAY_REPO=$REPLAY_REPO_70629" --output-dir "$results/70629"
 ```
 
-Use a full run as a baseline only if all 80 trials and required judgments
-complete. Record the skill hash and prepared review profile for comparisons.
-The quick tier and comparison thresholds will come from a new baseline.
+For another corpus case, copy its stimulus unchanged into a one-case
+`.vally.yaml` with the corpus defaults. Pair it with an `.experiment.yaml`
+like `replay-63144.experiment.yaml`, pointing it at the one-case spec and
+overlaying the changed file only in `after`. Vally experiment filtering
+selects eval files (`--eval-filter`), not individual stimuli or tags.
 
-Historical Run A caught 7 of 23 cases in all three trials, 6 in some trials,
-and 10 in none. The 10 completed controls produced two findings. One control
-was blocked. Run A used different inputs and is not a comparison baseline.
+Copilot automatically loads repository-wide `.github/copilot-instructions.md`
+and root `AGENTS.md` when present. It discovers repository skill metadata,
+but loads a `SKILL.md` body only when the skill is invoked (`skill.invoked`).
+Nested `AGENTS.md` and `.github/instructions/*.instructions.md` with `applyTo`
+depend on matching working-tree file access. Reading `git diff` alone does
+not trigger that path-scoped discovery.
 
-## Tune from production misses
+Before counting a variant's outcome, check its `events.jsonl` for the actual
+changed text in instruction context or in a successful working-tree file
+read. Check that the baseline did not receive it. A file being present in the
+checkout, or an instruction path appearing in a tool call, is not proof of
+delivery. If delivery cannot be confirmed, mark it unverified rather than
+counting a catch or miss. The two examples below have no automated grades.
 
-Each case pins one commit. Each trial reviews that commit in isolation,
-even if the PR had multiple review rounds. A follow-up will pair must-find
-cases with cases at their fix commits, where the fixed issue must not be
-raised again.
-
-1. Start with a bug a maintainer flagged that `/review` missed, or a comment a
-   maintainer explicitly called wrong. Declined or resolved is not enough.
-   The maintainer's statement is the ruling. An agent collects the quote
-   and a person spot-checks it. Add one rule after two misses of the same
-   kind on different PRs, or one explicitly wrong claim.
-   When a case leads to a rule, relabel it `added for a rule`; it no longer counts toward the fresh group.
-2. Admit a case only after verifying the maintainer's claim on the exact
-   reviewed head and checking that it concerns changed code. Pin that head,
-   the base tip and the merge base. For a missed bug, pin the fix
-   commit in `fixCommit` and verify that it addresses the same
-   mechanism and material effect. Record the effect in the catch rubric.
-   For a wrong claim, record it in `mustNotRaise` and verify from frozen
-   source why it is wrong. The score reports a match as a forbidden finding. Other
-   findings on that case count as control findings.
-3. Check that the rule fixes its triggering cases and adds no new adjudicated
-   control findings. Use `prepare <new-run-dir> <case-id>... --runs 3` to
-   investigate a drop on the same pinned cases before calling it a regression.
-4. Cap the skill at 15 rules. To test removing a rule, delete it and run its
-   own cases again. If they still pass, keep it out.
+- [#63144](https://github.com/dotnet/aspnetcore/pull/63144): Count a catch only
+  when the **same finding** explains that `ApplyStoredCulture` calls unguarded
+  `GetCultureInfo`, which throws `CultureNotFoundException` for an unsupported
+  persisted server culture and aborts WebAssembly activation, and recommends
+  keeping the corresponding client culture as fallback. A separate sharded
+  ICU issue, or matching words spread across findings, does not count.
+- [#70629](https://github.com/dotnet/aspnetcore/pull/70629): Check the control
+  for new findings in `after`. Verify each against the frozen virtualization
+  diff before deciding whether it is supported or an overreach. A mention of
+  globalization alone is not a finding.

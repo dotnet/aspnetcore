@@ -1,10 +1,12 @@
 ---
 runs-on: ubuntu-26.04
+model-routing: false
 if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.fork }}
 
 on:
   permissions: {}
-  schedule: every 1mo
+  schedule:
+    - cron: "0 0 1 * *"
   workflow_dispatch:
 
 description: >

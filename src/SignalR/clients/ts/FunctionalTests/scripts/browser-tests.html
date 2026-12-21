@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>SignalR browser functional tests</title>
+</head>
+<body>
+    <script>
+        const failures = [];
+        const specs = [];
+        // Chrome includes the message in the stack, but Firefox and WebKit don't.
+        const describeFailure = ({ message, stack }) => !stack ? message : stack.includes(message) ? stack : `${message}\n${stack}`;
+        const bootstrapError = (event) => {
+            failures.push(event.error instanceof Error ? describeFailure(event.error) : event.message || `Unable to load ${event.target.src}`);
+        };
+        window.addEventListener("error", bootstrapError, true);
+        window.signalRTestServerUrl = new URLSearchParams(location.search).get("server");
+    </script>
+    <script src="/lib/jasmine/jasmine.js"></script>
+    <script>
+        const jasmine = jasmineRequire.core(jasmineRequire);
+        const env = jasmine.getEnv();
+        Object.assign(window, jasmineRequire.interface(jasmine, env));
+        env.addReporter({
+            specDone({ description, fullName, status, duration, failedExpectations }) {
+                specs.push({ description, fullName, status, duration, failures: failedExpectations.map(describeFailure) });
+            },
+            suiteDone({ fullName, failedExpectations }) {
+                failures.push(...failedExpectations.map(failure => `${fullName}: ${describeFailure(failure)}`));
+            },
+            jasmineDone({ overallStatus, incompleteReason, totalTime, failedExpectations }) {
+                failures.push(...failedExpectations.map(describeFailure));
+                if (incompleteReason) {
+                    failures.push(incompleteReason);
+                }
+                window.signalRTestResults = { overallStatus, totalTime, specs, failures };
+            },
+        });
+    </script>
+    <script src="/lib/signalr/signalr.js"></script>
+    <script src="/lib/signalr/signalr-protocol-msgpack.js"></script>
+    <script src="/dist/signalr-functional-tests.js"></script>
+    <script>
+        window.removeEventListener("error", bootstrapError, true);
+        if (failures.length > 0) {
+            window.signalRTestResults = { overallStatus: "failed", totalTime: 0, specs, failures };
+        } else {
+            env.execute();
+        }
+    </script>
+</body>
+</html>
