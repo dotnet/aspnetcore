@@ -232,6 +232,8 @@
     <AGUIServerVersion>$(AGUIVersion)</AGUIServerVersion>
     <!-- Playwright CLI version -->
     <MicrosoftPlaywrightCLIVersion>1.2.3</MicrosoftPlaywrightCLIVersion>
+    <!-- Local opt-in cross-worktree MSBuildCache packages -->
+    <MicrosoftMSBuildCacheVersion>0.1.340-preview</MicrosoftMSBuildCacheVersion>
   </PropertyGroup>
 
 </Project>
