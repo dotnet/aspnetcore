@@ -11,7 +11,7 @@
   "scripts": {
     "clean": "rimraf ./dist/Debug ./dist/Release",
     "prebuild": "npm run clean",
-    "lint": "eslint -c ./src/.eslintrc.js --ext .ts ./src",
+    "lint": "eslint ./src",
     "test": "jest",
     "test:watch": "jest --watch",
     "test:debug": "node --nolazy --inspect-brk ./node_modules/jest/bin/jest.js --runInBand --colors --verbose",
@@ -23,18 +23,18 @@
     "@babel/core": "^7.23.6",
     "@babel/preset-env": "^7.23.6",
     "@babel/preset-typescript": "^7.23.3",
+    "@eslint/js": "^10.0.1",
     "@microsoft/dotnet-runtime": "*",
     "@microsoft/signalr": "*",
     "@microsoft/signalr-protocol-msgpack": "*",
+    "@stylistic/eslint-plugin": "^6.1.0",
     "@types/jsdom": "^16.2.14",
-    "@typescript-eslint/eslint-plugin": "^5.26.0",
-    "@typescript-eslint/parser": "^5.26.0",
-    "babel-jest": "^29.7.0",
-    "eslint": "^8.16.0",
-    "eslint-plugin-header": "^3.1.1",
-    "jest": "^29.7.0",
-    "jest-environment-jsdom": "^29.7.0",
-    "jest-junit": "^16.0.0"
+    "babel-jest": "^30.5.2",
+    "eslint": "^10.16.0",
+    "jest": "^30.5.2",
+    "jest-environment-jsdom": "^30.5.2",
+    "jest-junit": "^16.0.0",
+    "typescript-eslint": "^8.75.0"
   },
   "resolutions": {
     "tough-cookie": ">=4.1.3"
