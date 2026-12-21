@@ -10,7 +10,7 @@ import { hasLoadedWebAssemblyPlatform, hasStartedLoadingWebAssemblyPlatform, has
 import { LoaderConfig } from '@microsoft/dotnet-runtime';
 import { RootComponentManager } from './RootComponentManager';
 import { getRendererer } from '../Rendering/Renderer';
-import { isPageLoading } from './NavigationEnhancement';
+import { isPageLoading, isRootComponentActivationAllowed } from './NavigationEnhancement';
 import { markAsInteractiveRootComponentElement, setClearContentOnRootComponentRerender, setShouldPreserveContentOnInteractiveComponentDisposal } from '../Rendering/BrowserRenderer';
 import { LogicalElement } from '../Rendering/LogicalElements';
 import { JSEventRegistry } from './JSEventRegistry';
@@ -401,9 +401,9 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
     if (isDescriptorInDocument(component.descriptor)) {
       if (component.assignedRendererId === undefined) {
         // We haven't added this component for interactivity yet.
-        if (isPageLoading()) {
-          // We don't add new components while the page is loading or while
-          // enhanced navigation is underway.
+        if (isPageLoading() || !isRootComponentActivationAllowed()) {
+          // We don't add new components while the page is loading, enhanced navigation is underway,
+          // or a failed navigation may have left an incomplete document.
           return null;
         }
 

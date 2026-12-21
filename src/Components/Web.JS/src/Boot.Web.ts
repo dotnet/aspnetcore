@@ -85,8 +85,10 @@ function boot(options?: Partial<WebStartOptions>) : Promise<void> {
       resetScrollIfNeeded(ScrollResetSchedule.AfterDocumentUpdate);
       jsEventRegistry.dispatchEvent('enhancedload', {});
     },
-    enhancedNavigationCompleted() {
-      rootComponentManager.onEnhancedNavigationCompleted();
+    enhancedNavigationCompleted(allowRootComponentActivation) {
+      if (allowRootComponentActivation) {
+        rootComponentManager.onEnhancedNavigationCompleted();
+      }
       jsEventRegistry.dispatchEvent('enhancednavigationend', {});
     },
   };
