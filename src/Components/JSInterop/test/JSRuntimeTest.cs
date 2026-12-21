@@ -138,6 +138,32 @@ public class JSRuntimeTest
     }
 
     [Fact]
+    public async Task InvokeAsync_BoundsTrackingForCanceledReferenceCallsWithoutReplies()
+    {
+        var runtime = new TestJSRuntime();
+        IJSRuntime jsRuntime = runtime;
+        for (var i = 0; i <= JSRuntime.MaxAbandonedReferenceCalls; i++)
+        {
+            using var cts = new CancellationTokenSource();
+            var call = jsRuntime.InvokeAsync<IJSObjectReference>("createObject", cts.Token, Array.Empty<object>()).AsTask();
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call.WaitAsync(TimeSpan.FromSeconds(3)));
+        }
+
+        var invocations = runtime.BeginInvokeCalls.ToArray();
+
+        var oldestReply = new Utf8JsonReader(Encoding.UTF8.GetBytes("{\"__jsObjectId\":7}"));
+        Assert.False(runtime.EndInvokeJS(invocations[0].AsyncHandle, succeeded: true, ref oldestReply));
+        Assert.Equal(invocations.Length, runtime.BeginInvokeCalls.Count);
+
+        var newestReply = new Utf8JsonReader(Encoding.UTF8.GetBytes("{\"__jsObjectId\":8}"));
+        Assert.False(runtime.EndInvokeJS(invocations[^1].AsyncHandle, succeeded: true, ref newestReply));
+        var release = Assert.Single(runtime.BeginInvokeCalls.Skip(invocations.Length));
+        Assert.Equal("DotNet.disposeJSObjectReferenceById", release.Identifier);
+        Assert.Equal("[8]", release.ArgsJson);
+    }
+
+    [Fact]
     public void InvokeAsync_CompletesSuccessfullyBeforeTimeout()
     {
         // Arrange

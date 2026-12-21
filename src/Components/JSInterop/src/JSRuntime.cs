@@ -18,12 +18,16 @@ public abstract partial class JSRuntime : IJSRuntime, IDisposable
 {
     internal const long WindowObjectId = 0;
 
+    // Bounds tracking for canceled reference calls whose JS promise never settles. A reply for an evicted
+    // call is ignored without releasing its reference, as it was before canceled calls were tracked.
+    internal const int MaxAbandonedReferenceCalls = 1000;
+
     private long _nextObjectReferenceId; // Initial value of 0 signals no object, but we increment prior to assignment. The first tracked object should have id 1
     private long _nextPendingTaskId = 1; // Start at 1 because zero signals "no response needed"
     private readonly ConcurrentDictionary<long, IPendingAsyncCall> _pendingTasks = new();
     private readonly ConcurrentDictionary<long, IDotNetObjectReference> _trackedRefsById = new();
     private readonly ConcurrentDictionary<long, CancellationTokenRegistration> _cancellationRegistrations = new();
-    private readonly ConcurrentDictionary<long, JSCallResultType> _abandonedReferenceCalls = new();
+    private readonly AbandonedReferenceCalls _abandonedReferenceCalls = new(MaxAbandonedReferenceCalls);
 
     internal readonly ArrayBuilder<byte[]> ByteArraysToBeRevived = new();
 
@@ -209,7 +213,7 @@ public abstract partial class JSRuntime : IJSRuntime, IDisposable
         var returnsReference = resultType is JSCallResultType.JSObjectReference or JSCallResultType.JSStreamReference;
         if (returnsReference)
         {
-            _abandonedReferenceCalls[taskId] = resultType;
+            _abandonedReferenceCalls.Add(taskId, resultType);
         }
 
         if (_pendingTasks.TryRemove(taskId, out _))
@@ -252,6 +256,48 @@ public abstract partial class JSRuntime : IJSRuntime, IDisposable
         catch (Exception)
         {
             // Releasing an abandoned reference is best effort because no caller can observe the failure.
+        }
+    }
+
+    private sealed class AbandonedReferenceCalls(int capacity)
+    {
+        private readonly Dictionary<long, LinkedListNode<(long TaskId, JSCallResultType ResultType)>> _callsById = new();
+        private readonly LinkedList<(long TaskId, JSCallResultType ResultType)> _callsInOrder = new();
+
+        public void Add(long taskId, JSCallResultType resultType)
+        {
+            lock (_callsById)
+            {
+                if (_callsById.ContainsKey(taskId))
+                {
+                    return;
+                }
+
+                if (_callsById.Count == capacity)
+                {
+                    var oldest = _callsInOrder.First!;
+                    _callsInOrder.RemoveFirst();
+                    _callsById.Remove(oldest.Value.TaskId);
+                }
+
+                _callsById[taskId] = _callsInOrder.AddLast((taskId, resultType));
+            }
+        }
+
+        public bool TryRemove(long taskId, out JSCallResultType resultType)
+        {
+            lock (_callsById)
+            {
+                if (_callsById.Remove(taskId, out var node))
+                {
+                    _callsInOrder.Remove(node);
+                    resultType = node.Value.ResultType;
+                    return true;
+                }
+            }
+
+            resultType = default;
+            return false;
         }
     }
 
