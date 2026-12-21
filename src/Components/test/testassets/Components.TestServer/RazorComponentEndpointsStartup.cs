@@ -397,6 +397,11 @@ public class RazorComponentEndpointsStartup<TRootComponent>
         endpoints.MapPost("redirect/nonblazor/post", PerformRedirection);
         endpoints.MapPost("nav/truncated-post", ([FromForm] string redirectUrl) => Results.Redirect(redirectUrl));
 
+        endpoints.MapGet("globally-interactive/startup-redirect", (HttpContext context) =>
+        {
+            context.Response.Redirect($"{context.Request.PathBase}/globally-interactive/startup/Counter");
+        });
+
         // Used when testing enhanced navigation to non-Blazor endpoints
         endpoints.MapGet("/nav/callback-error", async (HttpContext context, bool framed) =>
         {
