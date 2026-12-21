@@ -3,7 +3,9 @@
 
 using System;
 using System.Buffers;
+using System.Collections.Generic;
 using System.IO.Pipelines;
+using System.Text;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
@@ -176,7 +178,40 @@ public class Http1OutputProducerTests : IDisposable
 
         output.Dispose();
 
-        Assert.Equal(1, memoryPool.FirstOwner.DisposeCount);
+        var owner = Assert.Single(memoryPool.Owners);
+        Assert.Equal(1, owner.DisposeCount);
+    }
+
+    [Fact]
+    public async Task WriteAfterRentingNewSegmentThrows_PreservesPreviouslyWrittenData()
+    {
+        using var memoryPool = new ThrowOnSecondRentMemoryPool();
+        var output = CreateOutputProducer(memoryPool: memoryPool);
+
+        "first"u8.CopyTo(output.GetSpan(5));
+        output.Advance(5);
+
+        Assert.Throws<OutOfMemoryException>(() => { output.GetMemory(memoryPool.MaxBufferSize); });
+
+        // This would fit in the first segment, but that segment is already completed so it must not be reused.
+        "second"u8.CopyTo(output.GetSpan(6));
+        output.Advance(6);
+
+        output.WriteResponseHeaders(200, "OK", new HttpResponseHeaders(), ResponseBodyMode.ContentLength, appComplete: false);
+        await output.FlushAsync();
+
+        var result = await output.Pipe.Reader.ReadAsync();
+        var response = Encoding.ASCII.GetString(result.Buffer.ToArray());
+        output.Pipe.Reader.AdvanceTo(result.Buffer.End);
+
+        Assert.EndsWith("\r\n\r\nfirstsecond", response);
+
+        output.Dispose();
+        output.Pipe.Writer.Complete();
+        output.Pipe.Reader.Complete();
+
+        Assert.Equal(2, memoryPool.Owners.Count);
+        Assert.All(memoryPool.Owners, owner => Assert.Equal(1, owner.DisposeCount));
     }
 
     [Fact]
@@ -289,19 +324,22 @@ public class Http1OutputProducerTests : IDisposable
 
     private sealed class ThrowOnSecondRentMemoryPool : MemoryPool<byte>
     {
+        private int _rentCount;
+
         public override int MaxBufferSize => 4096;
 
-        public TrackingMemoryOwner FirstOwner { get; private set; }
+        public List<TrackingMemoryOwner> Owners { get; } = [];
 
         public override IMemoryOwner<byte> Rent(int minBufferSize = -1)
         {
-            if (FirstOwner is not null)
+            if (++_rentCount == 2)
             {
                 throw new OutOfMemoryException();
             }
 
-            FirstOwner = new TrackingMemoryOwner(MaxBufferSize);
-            return FirstOwner;
+            var owner = new TrackingMemoryOwner(MaxBufferSize);
+            Owners.Add(owner);
+            return owner;
         }
 
         protected override void Dispose(bool disposing)
