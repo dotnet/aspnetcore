@@ -353,7 +353,7 @@ describe("HubConnectionBuilder", () => {
         }
 
         const retryContextFinal = {
-            previousRetryCount: retryCount++,
+            previousRetryCount: retryCount,
             elapsedMilliseconds: 0,
             retryReason: new Error(),
         };
@@ -378,7 +378,7 @@ describe("HubConnectionBuilder", () => {
         }
 
         const retryContextFinal = {
-            previousRetryCount: retryCount++,
+            previousRetryCount: retryCount,
             elapsedMilliseconds: 0,
             retryReason: new Error(),
         };
