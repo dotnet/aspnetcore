@@ -139,7 +139,6 @@ public class TempDataSessionStorageTest : ServerTestBase<BasicTestAppServerSiteF
     }
 
     [Fact]
-    [QuarantinedTest("https://github.com/dotnet/aspnetcore/issues/69996")]
     public void TempDataPersistWithoutAccessing()
     {
         Navigate($"{ServerPathBase}/tempdata");

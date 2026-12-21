@@ -18,6 +18,32 @@ assert.match(workflowSource, /bash:\s*true/);
 assert.match(workflowSource, /edit:\s*false/);
 assert.doesNotMatch(workflowSource, /memory:\s*8g/);
 assert.match(workflowSource, /  roles: \[admin, maintainer, write\]/);
+assert.match(workflowSource, /slash_command:\s+name: review\s+events: \[pull_request_comment\]/);
+assert.match(workflowLock, /GH_AW_ALLOWED_BOTS: "github-actions\[bot\]"/);
+const commentAdmission = `(contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) || github.actor == 'github-actions[bot]')`;
+const preActivationIf = workflowLock.match(/^  pre_activation:\s*\r?\n    name: pre_activation\r?\n    if: (".*")/m)?.[1];
+assert.ok(preActivationIf, 'The compiled pre-activation condition must be defined');
+assert.ok(JSON.parse(preActivationIf).includes(`(github.event_name != 'issue_comment' || ${commentAdmission.slice(1)}`),
+  'Review concurrency must mirror the compiled pre-activation author-association and bot check');
+for (const workflow of [workflowSource, workflowLock]) {
+  const concurrency = workflow.match(/^concurrency:\r?\n((?:^ {2,}.*\r?\n)+)/m)?.[1];
+  assert.ok(concurrency, 'Workflow-level concurrency must be defined');
+  assert.match(concurrency, /cancel-in-progress: false/);
+  const group = concurrency.replace(/\s+/g, ' ');
+  const body = 'github.event.comment.body';
+  const command = [
+    `${body} == '/review'`,
+    `startsWith(${body}, '/review ')`,
+    `startsWith(${body}, fromJSON('"/review\\n"'))`,
+    `startsWith(${body}, fromJSON('"/review\\r"'))`,
+  ].join(' || ');
+  const expected = [
+    "(github.event_name == 'workflow_dispatch' && inputs.pr_number && format('pr-{0}', inputs.pr_number))",
+    `(github.event_name == 'issue_comment' && github.event.issue.pull_request && ${commentAdmission} && (${command}) && format('pr-{0}', github.event.issue.number))`,
+    "format('run-{0}', github.run_id)",
+  ].join(' || ');
+  assert.ok(group.includes(expected), `Dispatch and admitted /review comments must share a PR group; other comments must use a run group:\n${group}`);
+}
 assert.doesNotMatch(workflowSource, /user-rate-limit/);
 assert.match(workflowSource, /network:\r?\n  allowed:\r?\n    - defaults\r?\n    - github\r?\n    - node/);
 assert.doesNotMatch(workflowSource, /builds\.dotnet\.microsoft\.com|pkgs\.dev\.azure\.com|playwright/);
@@ -55,6 +81,108 @@ assert.doesNotMatch(workflowLock, /The PR head moved or closed after review; saf
 for (const job of ['verify_live_head', 'safe_outputs']) {
   const definition = workflowLock.match(new RegExp(`^  ${job}:\\r?\\n([\\s\\S]*?)(?=^  \\w+:|(?![\\s\\S]))`, 'm'))?.[1];
   assert.match(definition, /^    permissions:\r?\n(?:^ {6}[^\r\n]+\r?\n)*?^      contents: read\r?$/m);
+}
+
+const executeFreeze = async (workflow, eventName, payload, headRepo = 'dotnet/aspnetcore') => {
+  const script = workflow.match(
+    /name: Freeze the triggering pull request head\r?\n[\s\S]*?script: \|\r?\n((?: {12}[^\r\n]*\r?\n|\r?\n)+)/)?.[1];
+  assert.ok(script, 'The freeze script must be extractable');
+  const repo = { owner: 'dotnet', repo: 'aspnetcore' };
+  const [head, base, mergeBase] = ['a', 'b', 'c'].map(value => value.repeat(40));
+  const calls = [];
+  const outputs = {};
+  const failures = [];
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  await new AsyncFunction('github', 'context', 'core', script)({
+    rest: {
+      pulls: { get: async args => {
+        calls.push('pull');
+        assert.deepEqual(args, { ...repo, pull_number: 42 });
+        return { data: {
+          number: 42, state: 'open', head: { sha: head, repo: { full_name: headRepo } },
+          base: { ref: 'main', repo: { full_name: 'dotnet/aspnetcore' } }, user: { login: 'author' },
+        } };
+      } },
+      git: { getRef: async () => ({ data: { object: { sha: base } } }) },
+      repos: {
+        compareCommits: async () => ({ data: {
+          base_commit: { sha: base }, merge_base_commit: { sha: mergeBase },
+        } }),
+      },
+    },
+  }, { eventName, payload, repo }, {
+    setFailed: reason => failures.push(reason),
+    setOutput: (key, value) => { outputs[key] = value; },
+  });
+  return { calls, failures, outputs };
+};
+for (const workflow of [workflowSource, workflowLock]) {
+  const dispatch = { inputs: { pr_number: '42' } };
+  const frozen = await executeFreeze(workflow, 'workflow_dispatch', dispatch);
+  assert.deepEqual(frozen.calls, ['pull']);
+  assert.deepEqual(frozen.failures, []);
+  assert.deepEqual(frozen.outputs, {
+    pr_number: '42', head_sha: 'a'.repeat(40), base_tip: 'b'.repeat(40), merge_base: 'c'.repeat(40), base_ref: 'main',
+  });
+  const slash = await executeFreeze(workflow, 'issue_comment',
+    { issue: { number: 42, pull_request: {} } }, 'contributor/aspnetcore');
+  assert.deepEqual(slash, { calls: ['pull'], failures: [], outputs: frozen.outputs });
+  assert.deepEqual(await executeFreeze(workflow, 'workflow_dispatch', dispatch, 'contributor/aspnetcore'), slash);
+  for (const inputs of [{}, { pr_number: '4.2' }, { pr_number: '42', aw_context: '{}' }]) {
+    const invalid = await executeFreeze(workflow, 'workflow_dispatch', { inputs });
+    assert.deepEqual(invalid.calls, []);
+    assert.equal(invalid.failures.length, 1);
+    assert.deepEqual(invalid.outputs, {});
+  }
+}
+
+const checkoutScript = workflowSource.match(
+  /name: Check out the frozen dispatched pull request[\s\S]*?run: \|\r?\n((?: {6}[^\r\n]*\r?\n|\r?\n)+)/)?.[1];
+assert.ok(checkoutScript, 'The dispatch checkout script must be extractable');
+const checkoutFixture = fs.mkdtempSync(path.join(os.tmpdir(), 'review-dispatch-'));
+try {
+  const git = (...args) => {
+    const result = spawnSync('git', args, { cwd: checkoutFixture, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  git('init', '--quiet');
+  git('config', 'user.name', 'Review fixture');
+  git('config', 'user.email', 'review@example.invalid');
+  fs.mkdirSync(path.join(checkoutFixture, '.github'));
+  fs.writeFileSync(path.join(checkoutFixture, '.github', 'instructions.md'), 'trusted');
+  git('add', '.');
+  git('-c', 'commit.gpgsign=false', 'commit', '-qm', 'Trusted workflow revision');
+  const trusted = git('rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(checkoutFixture, '.github', 'instructions.md'), 'reviewed');
+  fs.writeFileSync(path.join(checkoutFixture, '.github', 'injected.md'), 'PR-only config');
+  fs.writeFileSync(path.join(checkoutFixture, 'AGENTS.md'), 'PR-only instructions');
+  fs.writeFileSync(path.join(checkoutFixture, 'product.txt'), 'PR product change');
+  git('add', '.');
+  git('-c', 'commit.gpgsign=false', 'commit', '-qm', 'Fixture pull request');
+  const head = git('rev-parse', 'HEAD');
+  git('update-ref', 'refs/pull/42/head', head);
+  git('remote', 'add', 'origin', '.');
+  git('checkout', '--quiet', '--detach', trusted);
+  fs.writeFileSync(path.join(checkoutFixture, '.github', 'instructions.md'), 'prepared by activation');
+
+  const checkout = expected => spawnSync('bash', ['-s'], {
+    cwd: checkoutFixture, encoding: 'utf8', input: checkoutScript.replace(/\r\n/g, '\n'),
+    env: { ...process.env, GITHUB_SHA: trusted, REVIEW_PR: '42', REVIEW_HEAD: expected, REVIEW_BASE: trusted },
+  });
+  const moved = checkout(trusted);
+  assert.equal(moved.status, 1, moved.error?.message ?? moved.stderr);
+  assert.match(moved.stdout, /dispatched pull request moved/);
+  assert.equal(git('rev-parse', 'HEAD'), trusted);
+  const checkedOut = checkout(head);
+  assert.equal(checkedOut.status, 0, checkedOut.error?.message ?? checkedOut.stderr);
+  assert.equal(git('rev-parse', 'HEAD'), head);
+  assert.equal(fs.readFileSync(path.join(checkoutFixture, '.github', 'instructions.md'), 'utf8'), 'trusted');
+  assert.equal(fs.existsSync(path.join(checkoutFixture, '.github', 'injected.md')), false);
+  assert.equal(fs.existsSync(path.join(checkoutFixture, 'AGENTS.md')), false);
+  assert.equal(fs.readFileSync(path.join(checkoutFixture, 'product.txt'), 'utf8'), 'PR product change');
+} finally {
+  fs.rmSync(checkoutFixture, { recursive: true, force: true });
 }
 
 const executeGuard = async (workflow, position, comparison) => {
@@ -125,6 +253,7 @@ assert.match(runtimeCommand, /--allow-tool safeoutputs\b/);
 const checkoutOrder = [
   'name: Checkout PR branch',
   'name: Restore agent config folders from base branch',
+  'name: Check out the frozen dispatched pull request',
   'name: Check the checkout matches the frozen pins',
   'name: Clean credentials',
   runtimeCommand,
@@ -177,7 +306,7 @@ const cases = [
   ['read before skill completion', [skill, view, loaded, noop], null],
   ['publication before skill start', [comment, skill, loaded, review], /before any safe-output call/],
   ['publication before skill completion', [skill, comment, loaded, review], /before any safe-output call/],
-  ['missing-tool call before skill completion', [skill, start('safeoutputs-missing_tool', '10'), loaded, noop],
+  ['missing-tool call before skill completion', [skill, start('safeoutputs-report_missing_tool', '10'), loaded, noop],
     /before any safe-output call/],
   ['skill completion before start', [loaded, skill, noop], /must successfully invoke the code-review skill/],
   ['repeated skill', [skill, loaded, start('skill', '10', { skill: 'code-review' }), noop], null],
@@ -186,8 +315,13 @@ const cases = [
     /must successfully invoke the code-review skill/],
   ['duplicated skill completion', [skill, loaded, loaded, noop], /must successfully invoke the code-review skill/],
   ['no native publication', [skill, loaded, view], /No native safe-output publication call/],
-  ['only missing-tool', [skill, loaded, start('safeoutputs-missing_tool', '10')],
+  ['only missing-tool', [skill, loaded, start('safeoutputs-report_missing_tool', '10')],
     /No native safe-output publication call/],
+  ['missing data is a publication call', [skill, loaded, start('safeoutputs-report_missing_data', '10')], null],
+  ...['missing_data', 'missing_tool'].map(tool => [
+    `obsolete ${tool} is not a publication call`, [skill, loaded, start(`safeoutputs-${tool}`, '10')],
+    /No native safe-output publication call/,
+  ]),
 ];
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'single-review-transcript-'));

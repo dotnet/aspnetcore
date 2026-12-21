@@ -126,7 +126,8 @@ function Invoke-SnapshotValidation
         [object]$Publication,
         [object]$AgentOutput,
         [string]$ExpectedFailure,
-        [hashtable]$ExpectedContext = @{}
+        [hashtable]$ExpectedContext = @{},
+        [switch]$PreparePublicationEvidence
     )
 
     $expected = @{
@@ -152,7 +153,8 @@ function Invoke-SnapshotValidation
     $messages = @(& pwsh -NoProfile -File $validatorPath `
         -AgentOutputPath $Publication.AgentOutputPath -PulseInputPath $Publication.InputPath `
         -ExpectedBodyPath $Publication.BodyPath -SnapshotContextPath $Publication.ContextPath `
-        -SanitizerModulePath $collectorSanitizerPath -ExpectedIssueNumber 69328 @expected 2>&1)
+        -SanitizerModulePath $collectorSanitizerPath -ExpectedIssueNumber 69328 `
+        -PreparePublicationEvidence:$PreparePublicationEvidence @expected 2>&1)
     $exitCode = $LASTEXITCODE
     $messageText = [regex]::Replace(
         (($messages -join " ") -replace "$([char]27)\[[0-9;]*[A-Za-z]", ""),
@@ -173,9 +175,13 @@ function Invoke-SnapshotValidation
     else
     {
         Assert-True ($exitCode -eq 0) "The real private validator failed: $($messages -join ' ')"
-        Assert-True ($retained.items.Count -eq 1 -and $retained.items[0].body -ceq [IO.File]::ReadAllText($Publication.BodyPath)) "Validation must retain exactly the canonical replacement."
+        Assert-True ($retained.items.Count -eq 1 -and $retained.items[0].body -ceq $AgentOutput.items[0].body) "Validation must retain exactly the canonical replacement."
+        if (-not $PreparePublicationEvidence)
+        {
+            Assert-True ($retained.items[0].body -ceq [IO.File]::ReadAllText($Publication.BodyPath)) "Validation must preserve the canonical body when not preparing evidence."
+        }
     }
-    Assert-True (-not (Test-Path "$($Publication.BodyPath).rendered") -and -not (Test-Path "$($Publication.BodyPath).normalized")) "Validation must clean its temporary renderings."
+    Assert-True (-not (Test-Path "$($Publication.BodyPath).rendered") -and -not (Test-Path "$($Publication.BodyPath).normalized") -and -not (Test-Path "$($Publication.BodyPath).published")) "Validation must clean its temporary renderings."
 }
 
 New-Item -ItemType Directory -Path $tempRoot | Out-Null
@@ -226,7 +232,7 @@ try
             {
                 Assert-True ($body.Contains($text, [StringComparison]::Ordinal)) "The canonical snapshot lost '$text'."
             }
-            $jsonMatch = [regex]::Match($body, '(?s)<summary>Snapshot JSON \(exact sanitized bytes\)</summary>\n\n(?<fence>`{3,})json\n(?<json>.*?)\n\k<fence>\n\n</details>')
+            $jsonMatch = [regex]::Match($body, '(?s)<summary>Snapshot JSON \(exact sanitized bytes\)</summary>\n\n(?<fence>`{3,})text\n(?<json>.*?)\n\k<fence>\n\n</details>')
             Assert-True $jsonMatch.Success "The small combined snapshot must embed the exact JSON in a collapsed section."
             $rawJson = [IO.File]::ReadAllText($inputPath)
             Assert-True ($jsonMatch.Groups["json"].Value -ceq $rawJson) "The embedded JSON must be the exact sanitized combined bytes, not a reformatted or truncated copy."
@@ -283,6 +289,7 @@ try
             -InputPath $unicodeFixturePath -Now $queueSnapshot -OutputFormat Json > $repositoryQueuePath
         Assert-True $? "The real repository-wide queue producer must accept the Unicode-title fixture."
         $unicodeRepository = Invoke-Sanitizer -SourcePath $repositoryQueuePath -Scope repository-wide
+        $unicodeBlazor.source | Add-Member fixtureBackticks '```'
 
         $unicodeInputPath = Join-Path $tempRoot "unicode-pulse-input.json"
         Write-SnapshotCombinedInput -Areas @($unicodeBlazor, $unicodeRepository) -OutputPath $unicodeInputPath
@@ -291,7 +298,7 @@ try
         $pulseInputBytes = [IO.File]::ReadAllBytes($publication.InputPath)
         $pulseInput = $pulseInputJson | ConvertFrom-Json -Depth 100
         Assert-True ($pulseInputJson -notmatch "[^\x00-\x7F]") "Combined snapshot JSON must escape Unicode to remain stable through pinned sanitization."
-        Assert-True ($pulseInputBytes[-1] -eq 10 -and $pulseInputBytes[-2] -ne 13) "Combined snapshot JSON must end with LF on every platform."
+        Assert-True ($pulseInputBytes[-1] -eq [byte][char]'}') "Combined snapshot JSON must end at the closing brace, without a trailing newline."
         $publishedTitles = @(
             foreach ($area in $pulseInput.areas)
             {
@@ -306,14 +313,15 @@ try
         Assert-True ($publishedTitles -ccontains $unicodeTitle) "Escaped JSON must preserve the selected PR title when parsed."
 
         $body = [IO.File]::ReadAllText($publication.BodyPath)
+        Assert-True ($body.Contains('````text' + "`n", [StringComparison]::Ordinal)) "A run of three backticks in JSON must widen the literal fence."
         $collected = Invoke-PinnedCollector -Body $body
-        Invoke-SnapshotValidation -Publication $publication -AgentOutput $collected
         $publishedBodyPath = Join-Path $tempRoot "unicode-published-body.md"
         & node (Join-Path $testRoot "Test-PulseIssueUpdate.cjs") `
             $collectorJsRoot $lockPath $publication.BodyPath "" $publishedBodyPath
         Assert-True ($LASTEXITCODE -eq 0) "The pinned issue handler must publish the sanitizer-stable embedded Unicode snapshot."
+        Invoke-SnapshotValidation -Publication $publication -AgentOutput $collected -PreparePublicationEvidence
         & pwsh -NoProfile -File (Join-Path $testRoot "Test-PulseSnapshotRetrieval.ps1") `
-            -PulseInputPath $publication.InputPath -PublishedBodyPath $publishedBodyPath
+            -PulseInputPath $publication.InputPath -PublishedBodyPath $publishedBodyPath -EvidenceBodyPath $publication.BodyPath
         Assert-True ($LASTEXITCODE -eq 0) "The documented consumer must retrieve and verify the sanitizer-stable embedded Unicode snapshot."
     }
     $publicationA = $publications.complete
@@ -624,12 +632,12 @@ try
             $areas[0].source.warnings = @("x")
             $path = Join-Path $tempRoot "limit-$size.json"
             Write-SnapshotCombinedInput -Areas $areas -OutputPath $path
-            $baseSize = [Text.Encoding]::UTF8.GetByteCount([IO.File]::ReadAllText($path).TrimEnd("`r", "`n"))
+            $baseSize = (Get-Item -LiteralPath $path).Length
             $areas[0].source.warnings = @("x" * ($size - $baseSize + 1))
             if ($size -eq 131072)
             {
                 Write-SnapshotCombinedInput -Areas $areas -OutputPath $path
-                Assert-True ([Text.Encoding]::UTF8.GetByteCount([IO.File]::ReadAllText($path).TrimEnd("`r", "`n")) -eq $size) "Exercise the actual combined JSON byte threshold, excluding its existing final newline."
+                Assert-True ((Get-Item -LiteralPath $path).Length -eq $size) "The exact combined JSON file must fit the byte limit."
             }
             else
             {
@@ -647,14 +655,29 @@ try
         & node (Join-Path $testRoot "Test-PulseIssueUpdate.cjs") $collectorJsRoot $lockPath $publicationA.BodyPath $manifestPath
         Assert-True ($LASTEXITCODE -eq 0) "The real pinned dispatcher and issue handler must atomically replace or retain the whole report and reference."
     }
-    Invoke-SnapshotCase "Retrieval/documented-consumer" {
-        $publishedBodyPath = Join-Path $tempRoot "published-body.md"
-        & node (Join-Path $testRoot "Test-PulseIssueUpdate.cjs") `
-            $collectorJsRoot $lockPath $publicationA.BodyPath "" $publishedBodyPath
-        Assert-True ($LASTEXITCODE -eq 0) "The pinned issue handler must emit the published body used by the documented consumer."
-        & pwsh -NoProfile -File (Join-Path $testRoot "Test-PulseSnapshotRetrieval.ps1") `
-            -PulseInputPath $publicationA.InputPath -PublishedBodyPath $publishedBodyPath
-        Assert-True ($LASTEXITCODE -eq 0) "The documented published-reference retrieval algorithm must pass every local API/ZIP fixture."
+    foreach ($embedded in @($true, $false))
+    {
+        Invoke-SnapshotCase "Retrieval/documented-consumer/$embedded" {
+            $inputPath = $publicationA.InputPath
+            if (-not $embedded)
+            {
+                $inputPath = Join-Path $tempRoot "fallback-input.json"
+                $areas = $scenarios.complete | ConvertTo-Json -Depth 100 | ConvertFrom-Json -Depth 100
+                $areas[0].source | Add-Member fixturePadding ("x" * 65000)
+                Write-SnapshotCombinedInput -Areas $areas -OutputPath $inputPath
+            }
+            $publication = New-SnapshotPublication -Name "retrieval-$embedded" -InputPath $inputPath
+            $body = [IO.File]::ReadAllText($publication.BodyPath)
+            Assert-True ($body.Contains("<summary>Snapshot JSON (exact sanitized bytes)</summary>") -eq $embedded) "The real renderer must select the intended retrieval path."
+            $publishedBodyPath = Join-Path $tempRoot "published-body-$embedded.md"
+            & node (Join-Path $testRoot "Test-PulseIssueUpdate.cjs") `
+                $collectorJsRoot $lockPath $publication.BodyPath "" $publishedBodyPath
+            Assert-True ($LASTEXITCODE -eq 0) "The pinned issue handler must emit the published body used by the documented consumer."
+            Invoke-SnapshotValidation -Publication $publication -AgentOutput (Invoke-PinnedCollector -Body $body) -PreparePublicationEvidence
+            & pwsh -NoProfile -File (Join-Path $testRoot "Test-PulseSnapshotRetrieval.ps1") `
+                -PulseInputPath $publication.InputPath -PublishedBodyPath $publishedBodyPath -EvidenceBodyPath $publication.BodyPath
+            Assert-True ($LASTEXITCODE -eq 0) "The documented consumer must verify the exact published snapshot and available evidence."
+        }
     }
     Assert-True ($results.Count -gt 0) "No snapshot cases matched '$CasePattern'."
     Assert-True (@($results | Where-Object outcome -CEQ "FAIL").Count -eq 0) "Snapshot cases failed; inspect each named outcome above."

@@ -9,12 +9,353 @@ using Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Http3;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Infrastructure;
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Moq;
 
 namespace Microsoft.AspNetCore.Server.Kestrel.Core.Tests;
 
 public class Http3TimeoutTests : Http3TestBase
 {
+    [Fact]
+    public async Task ReadRate_TimeoutAbortsStreamOffHeartbeatThread()
+    {
+        _serviceContext.ServerOptions.Limits.MinRequestBodyDataRate = new MinDataRate(100, TimeSpan.FromSeconds(2.5));
+        using var heartbeatActive = new ThreadLocal<bool>();
+        var abortedFromHeartbeat = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        void OnMessageLogged(WriteContext context)
+        {
+            if (context.EventId.Name == "Http3StreamAbort")
+            {
+                abortedFromHeartbeat.TrySetResult(heartbeatActive.Value);
+            }
+        }
+
+        await Http3Api.InitializeConnectionAsync(_readRateApplication);
+        await (await Http3Api.GetInboundControlStream()).ExpectSettingsAsync();
+        Http3Api.OutboundControlStream = await Http3Api.CreateControlStream();
+        var stream = await StartReadRateStreamAsync(0);
+
+        TestSink.MessageLogged += OnMessageLogged;
+        try
+        {
+            heartbeatActive.Value = true;
+            try
+            {
+                Http3Api.AdvanceTime(TimeSpan.FromSeconds(3));
+            }
+            finally
+            {
+                heartbeatActive.Value = false;
+            }
+
+            Assert.False(await abortedFromHeartbeat.Task.DefaultTimeout());
+            await stream.WaitForStreamErrorAsync(Http3ErrorCode.RequestCancelled);
+            await VerifyReadRateConnectionRemainsUsableAsync();
+            _mockTimeoutHandler.Verify(h => h.OnTimeout(TimeoutReason.ReadDataRate), Times.Once);
+            _mockTimeoutHandler.VerifyNoOtherCalls();
+        }
+        finally
+        {
+            TestSink.MessageLogged -= OnMessageLogged;
+        }
+    }
+
+    [Fact]
+    public async Task ReadRate_StreamRecycledAfterCollection_TimeoutDoesNotAbortNewRequest()
+    {
+        _serviceContext.ServerOptions.Limits.MinRequestBodyDataRate = new MinDataRate(100, TimeSpan.FromSeconds(2.5));
+        var collected = new TaskCompletionSource<IReadOnlyList<long>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseCollection = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var realLimiter = Http3Api._timeoutControl.RequestBodyDataRateLimiter;
+        var interceptedLimiter = new Mock<IRequestBodyDataRateLimiter>();
+        interceptedLimiter.Setup(l => l.CollectTimedOutStreamIds()).Returns(() =>
+        {
+            var streamIds = realLimiter.CollectTimedOutStreamIds();
+            collected.SetResult(streamIds);
+            releaseCollection.Task.DefaultTimeout().GetAwaiter().GetResult();
+            return streamIds;
+        });
+        var timeoutControl = new Mock<Http2TestBase.MockTimeoutControlBase>(Http3Api._timeoutControl) { CallBase = true };
+        timeoutControl.SetupGet(c => c.RequestBodyDataRateLimiter).Returns(interceptedLimiter.Object);
+
+        await Http3Api.InitializeConnectionAsync(async context =>
+        {
+            await _readRateApplication(context);
+            Assert.False(context.RequestAborted.IsCancellationRequested);
+        }, timeoutControl: timeoutControl.Object);
+        await (await Http3Api.GetInboundControlStream()).ExpectSettingsAsync();
+        Http3Api.OutboundControlStream = await Http3Api.CreateControlStream();
+
+        var first = await StartReadRateStreamAsync(0);
+        var original = Http3Api.Connection._streams[first.StreamId];
+        var sentinel = await StartReadRateStreamAsync(0);
+        Http3Api.AdvanceTime(TimeSpan.FromSeconds(2));
+
+        // Hold the real collector's result while the selected stream completes and is reused.
+        var heartbeat = Task.Run(() => Http3Api.AdvanceTime(Heartbeat.Interval));
+        try
+        {
+            Assert.Equal(new long[] { first.StreamId, sentinel.StreamId }, await collected.Task.DefaultTimeout());
+            await first.SendDataAsync(Array.Empty<byte>(), endStream: true);
+            await first.ExpectReceiveEndOfStream();
+            await first.OnDisposedTask.DefaultTimeout();
+
+            var next = await StartReadRateStreamAsync(0);
+            Assert.NotEqual(first.StreamId, next.StreamId);
+            Assert.Same(first.StreamContext, next.StreamContext);
+            Assert.Same(original, Http3Api.Connection._streams[next.StreamId]);
+            Assert.Equal(next.StreamId, original.StreamId);
+
+            releaseCollection.SetResult();
+            await heartbeat.DefaultTimeout();
+
+            // The sentinel reset proves the worker processed the stale ID while the new request is still active.
+            await sentinel.WaitForStreamErrorAsync(Http3ErrorCode.RequestCancelled);
+            await next.SendDataAsync(Array.Empty<byte>(), endStream: true);
+            await next.ExpectReceiveEndOfStream();
+            await next.OnDisposedTask.DefaultTimeout();
+            Assert.Equal(-1, next.Error);
+            Assert.Null(next.AbortReadException);
+            Assert.Null(next.AbortWriteException);
+            Assert.Null(Http3Api.Connection.MetricsContext.ConnectionEndReason);
+            _mockTimeoutHandler.Verify(h => h.OnTimeout(TimeoutReason.ReadDataRate), Times.Once);
+            _mockTimeoutHandler.VerifyNoOtherCalls();
+        }
+        finally
+        {
+            releaseCollection.TrySetResult();
+            await heartbeat.DefaultTimeout();
+        }
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(10)]
+    [InlineData(100)]
+    public async Task ReadRate_StreamsUploadInBatches_AggregateProgressPreventsResets(int streamCount)
+    {
+        _serviceContext.ServerOptions.Limits.MinRequestBodyDataRate = new MinDataRate(100, TimeSpan.FromSeconds(2.5));
+        var batch = new byte[600];
+        await Http3Api.InitializeConnectionAsync(async context =>
+        {
+            var buffer = new byte[batch.Length];
+            var read = context.Request.Body.ReadExactlyAsync(buffer);
+            await context.Response.Body.WriteAsync(new byte[1]);
+            await read;
+
+            var end = context.Request.Body.ReadAsync(buffer);
+            await context.Response.Body.WriteAsync(new byte[1]);
+            Assert.Equal(0, await end);
+        });
+        await (await Http3Api.GetInboundControlStream()).ExpectSettingsAsync();
+        Http3Api.OutboundControlStream = await Http3Api.CreateControlStream();
+
+        var streams = new List<Http3RequestStream>();
+        for (var i = 0; i < streamCount; i++)
+        {
+            var stream = await Http3Api.CreateRequestStream(ReadRateRequestHeaders(batch.Length), endStream: false);
+            await stream.ExpectHeadersAsync();
+            await stream.ExpectDataAsync();
+            streams.Add(stream);
+        }
+
+        foreach (var stream in streams)
+        {
+            await stream.SendDataAsync(batch, endStream: false);
+            await stream.ExpectDataAsync();
+            Http3Api.AdvanceTime(TimeSpan.FromSeconds(3));
+        }
+
+        foreach (var stream in streams)
+        {
+            await stream.SendDataAsync(Array.Empty<byte>(), endStream: true);
+            await stream.ExpectReceiveEndOfStream();
+        }
+
+        _mockTimeoutHandler.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public async Task ReadRate_AggregateTimeout_ResetsSlowStreamsButPreservesRunningRequest(int slowStreamCount)
+    {
+        _serviceContext.ServerOptions.Limits.MinRequestBodyDataRate = new MinDataRate(100, TimeSpan.FromSeconds(2.5));
+        var completeUnrelatedRequest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await Http3Api.InitializeConnectionAsync(async context =>
+        {
+            if (context.Request.Path == "/unrelated")
+            {
+                await context.Response.Body.WriteAsync(new byte[1]);
+                await completeUnrelatedRequest.Task;
+                Assert.False(context.RequestAborted.IsCancellationRequested);
+                await context.Response.Body.WriteAsync(new byte[1]);
+            }
+            else
+            {
+                await _readRateApplication(context);
+            }
+        });
+        await (await Http3Api.GetInboundControlStream()).ExpectSettingsAsync();
+        Http3Api.OutboundControlStream = await Http3Api.CreateControlStream();
+
+        try
+        {
+            var streams = new List<Http3RequestStream>();
+            for (var i = 0; i < slowStreamCount; i++)
+            {
+                var stream = await StartReadRateStreamAsync(600);
+                streams.Add(stream);
+            }
+
+            var unrelatedHeaders = ReadRateRequestHeaders(0)
+                .Select(header => header.Key == ":path" ? new KeyValuePair<string, string>(header.Key, "/unrelated") : header);
+            var unrelated = await Http3Api.CreateRequestStream(unrelatedHeaders, endStream: true);
+            await unrelated.ExpectHeadersAsync();
+            await unrelated.ExpectDataAsync();
+
+            Http3Api.AdvanceTime(TimeSpan.FromSeconds((slowStreamCount * 6) - 0.5));
+            _mockTimeoutHandler.VerifyNoOtherCalls();
+            Http3Api.AdvanceTime(TimeSpan.FromSeconds(1));
+
+            foreach (var stream in streams)
+            {
+                await stream.WaitForStreamErrorAsync(Http3ErrorCode.RequestCancelled);
+            }
+
+            completeUnrelatedRequest.SetResult();
+            await unrelated.ExpectDataAsync();
+            await unrelated.ExpectReceiveEndOfStream();
+            await VerifyReadRateConnectionRemainsUsableAsync();
+            _mockTimeoutHandler.Verify(h => h.OnTimeout(TimeoutReason.ReadDataRate), Times.Once);
+            _mockTimeoutHandler.VerifyNoOtherCalls();
+        }
+        finally
+        {
+            completeUnrelatedRequest.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task ReadRate_CompletedStreamCreditSurvives_NewStreamDoesNotRestartAggregateGracePeriod()
+    {
+        _serviceContext.ServerOptions.Limits.MinRequestBodyDataRate = new MinDataRate(100, TimeSpan.FromSeconds(2.5));
+        await Http3Api.InitializeConnectionAsync(_readRateApplication);
+        await (await Http3Api.GetInboundControlStream()).ExpectSettingsAsync();
+        Http3Api.OutboundControlStream = await Http3Api.CreateControlStream();
+
+        var first = await StartReadRateStreamAsync(0);
+        var completed = await StartReadRateStreamAsync(600);
+        await completed.SendDataAsync(Array.Empty<byte>(), endStream: true);
+        await completed.ExpectReceiveEndOfStream();
+        await completed.OnDisposedTask.DefaultTimeout();
+
+        Http3Api.AdvanceTime(TimeSpan.FromSeconds(5.5));
+        _mockTimeoutHandler.VerifyNoOtherCalls();
+        var recent = await StartReadRateStreamAsync(0);
+        Http3Api.AdvanceTime(TimeSpan.FromSeconds(1));
+
+        await first.WaitForStreamErrorAsync(Http3ErrorCode.RequestCancelled);
+        await recent.SendDataAsync(Array.Empty<byte>(), endStream: true);
+        await recent.ExpectReceiveEndOfStream();
+        await VerifyReadRateConnectionRemainsUsableAsync();
+    }
+
+    [Fact]
+    public async Task ReadRate_AggregateTimeoutWithOnlyNewStreamWithinGracePeriod_DoesNotResetStream()
+    {
+        _serviceContext.ServerOptions.Limits.MinRequestBodyDataRate = new MinDataRate(100, TimeSpan.FromSeconds(2.5));
+        await Http3Api.InitializeConnectionAsync(_readRateApplication);
+        await (await Http3Api.GetInboundControlStream()).ExpectSettingsAsync();
+        Http3Api.OutboundControlStream = await Http3Api.CreateControlStream();
+
+        var first = await StartReadRateStreamAsync(600);
+        Http3Api.AdvanceTime(TimeSpan.FromSeconds(5.5));
+        _mockTimeoutHandler.VerifyNoOtherCalls();
+        var recent = await StartReadRateStreamAsync(0);
+        await first.SendDataAsync(Array.Empty<byte>(), endStream: true);
+        await first.ExpectReceiveEndOfStream();
+        await first.OnDisposedTask.DefaultTimeout();
+
+        Http3Api.AdvanceTime(TimeSpan.FromSeconds(1));
+        Assert.Null(Http3Api.Connection.MetricsContext.ConnectionEndReason);
+        Assert.Equal(-1, recent.Error);
+        await recent.SendDataAsync(Array.Empty<byte>(), endStream: true);
+        await recent.ExpectReceiveEndOfStream();
+        await VerifyReadRateConnectionRemainsUsableAsync();
+    }
+
+    [Fact]
+    public async Task ReadRate_ApplicationPausesReading_PreservesCreditAndExcludesPausedTime()
+    {
+        _serviceContext.ServerOptions.Limits.MinRequestBodyDataRate = new MinDataRate(100, TimeSpan.FromSeconds(2.5));
+        var readingStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumeReading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await Http3Api.InitializeConnectionAsync(async context =>
+        {
+            var buffer = new byte[600];
+            var initialRead = context.Request.Body.ReadExactlyAsync(buffer);
+            readingStarted.SetResult();
+            await initialRead;
+            await context.Response.Body.WriteAsync(new byte[1]);
+            await resumeReading.Task;
+
+            var read = context.Request.Body.ReadAsync(buffer);
+            await context.Response.Body.WriteAsync(new byte[1]);
+            await read;
+        });
+        await (await Http3Api.GetInboundControlStream()).ExpectSettingsAsync();
+        Http3Api.OutboundControlStream = await Http3Api.CreateControlStream();
+
+        try
+        {
+            var stream = await Http3Api.CreateRequestStream(ReadRateRequestHeaders(600), endStream: false);
+            await readingStarted.Task.DefaultTimeout();
+            await stream.SendDataAsync(new byte[600], endStream: false);
+            await stream.ExpectHeadersAsync();
+            await stream.ExpectDataAsync();
+            Http3Api.AdvanceTime(Heartbeat.Interval);
+            Http3Api.AdvanceTime(TimeSpan.FromSeconds(30));
+            _mockTimeoutHandler.VerifyNoOtherCalls();
+
+            resumeReading.SetResult();
+            await stream.ExpectDataAsync();
+            Http3Api.AdvanceTime(TimeSpan.FromSeconds(4.5));
+            _mockTimeoutHandler.VerifyNoOtherCalls();
+
+            Http3Api.AdvanceTime(TimeSpan.FromSeconds(1));
+            await stream.WaitForStreamErrorAsync(Http3ErrorCode.RequestCancelled);
+            Assert.Null(Http3Api.Connection.MetricsContext.ConnectionEndReason);
+        }
+        finally
+        {
+            resumeReading.TrySetResult();
+        }
+    }
+
+    private async Task<Http3RequestStream> StartReadRateStreamAsync(int bytes)
+    {
+        var stream = await Http3Api.CreateRequestStream(ReadRateRequestHeaders(bytes), endStream: false);
+        if (bytes > 0)
+        {
+            await stream.SendDataAsync(new byte[bytes], endStream: false);
+        }
+        await stream.ExpectHeadersAsync();
+        await stream.ExpectDataAsync();
+
+        return stream;
+    }
+
+    private async Task VerifyReadRateConnectionRemainsUsableAsync()
+    {
+        var stream = await Http3Api.CreateRequestStream(ReadRateRequestHeaders(0), endStream: true);
+        await stream.ExpectHeadersAsync();
+        await stream.ExpectDataAsync();
+        await stream.ExpectReceiveEndOfStream();
+        Assert.Null(Http3Api.Connection.MetricsContext.ConnectionEndReason);
+    }
+
     [Fact]
     public async Task KeepAliveTimeout_ControlStreamNotReceived_ConnectionClosed()
     {
@@ -333,7 +674,7 @@ public class Http3TimeoutTests : Http3TestBase
     }
 
     [Fact]
-    public async Task DATA_Received_TooSlowlyOnSmallRead_AbortsConnectionAfterGracePeriod()
+    public async Task DATA_Received_TooSlowlyOnSmallRead_AbortsStreamAfterGracePeriod()
     {
         var limits = _serviceContext.ServerOptions.Limits;
 
@@ -364,12 +705,8 @@ public class Http3TimeoutTests : Http3TestBase
 
         _mockTimeoutHandler.Verify(h => h.OnTimeout(TimeoutReason.ReadDataRate), Times.Once);
 
-        await Http3Api.WaitForConnectionErrorAsync<ConnectionAbortedException>(
-            ignoreNonGoAwayFrames: false,
-            expectedLastStreamId: 4,
-            Http3ErrorCode.InternalError,
-            null);
-        MetricsAssert.Equal(ConnectionEndReason.MinRequestBodyDataRate, Http3Api.ConnectionTags);
+        await requestStream.WaitForStreamErrorAsync(Http3ErrorCode.RequestCancelled);
+        await VerifyReadRateConnectionRemainsUsableAsync();
 
         _mockTimeoutHandler.VerifyNoOtherCalls();
     }
@@ -527,7 +864,7 @@ public class Http3TimeoutTests : Http3TestBase
     }
 
     [Fact]
-    public async Task DATA_Received_TooSlowlyOnLargeRead_AbortsConnectionAfterRateTimeout()
+    public async Task DATA_Received_TooSlowlyOnLargeRead_AbortsStreamAfterRateTimeout()
     {
         var limits = _serviceContext.ServerOptions.Limits;
 
@@ -562,18 +899,14 @@ public class Http3TimeoutTests : Http3TestBase
 
         _mockTimeoutHandler.Verify(h => h.OnTimeout(TimeoutReason.ReadDataRate), Times.Once);
 
-        await Http3Api.WaitForConnectionErrorAsync<ConnectionAbortedException>(
-            ignoreNonGoAwayFrames: false,
-            expectedLastStreamId: null,
-            Http3ErrorCode.InternalError,
-            null);
-        MetricsAssert.Equal(ConnectionEndReason.MinRequestBodyDataRate, Http3Api.ConnectionTags);
+        await requestStream.WaitForStreamErrorAsync(Http3ErrorCode.RequestCancelled);
+        await VerifyReadRateConnectionRemainsUsableAsync();
 
         _mockTimeoutHandler.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task DATA_Received_TooSlowlyOnMultipleStreams_AbortsConnectionAfterAdditiveRateTimeout()
+    public async Task DATA_Received_TooSlowlyOnMultipleStreams_AbortsStreamsAfterAdditiveRateTimeout()
     {
         var limits = _serviceContext.ServerOptions.Limits;
 
@@ -617,18 +950,15 @@ public class Http3TimeoutTests : Http3TestBase
 
         _mockTimeoutHandler.Verify(h => h.OnTimeout(TimeoutReason.ReadDataRate), Times.Once);
 
-        await Http3Api.WaitForConnectionErrorAsync<ConnectionAbortedException>(
-            ignoreNonGoAwayFrames: false,
-            expectedLastStreamId: null,
-            Http3ErrorCode.InternalError,
-            null);
-        MetricsAssert.Equal(ConnectionEndReason.MinRequestBodyDataRate, Http3Api.ConnectionTags);
+        await requestStream1.WaitForStreamErrorAsync(Http3ErrorCode.RequestCancelled);
+        await requestStream2.WaitForStreamErrorAsync(Http3ErrorCode.RequestCancelled);
+        await VerifyReadRateConnectionRemainsUsableAsync();
 
         _mockTimeoutHandler.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task DATA_Received_TooSlowlyOnSecondStream_AbortsConnectionAfterNonAdditiveRateTimeout()
+    public async Task DATA_Received_TooSlowlyOnSecondStream_AbortsStreamAfterNonAdditiveRateTimeout()
     {
         var limits = _serviceContext.ServerOptions.Limits;
 
@@ -673,12 +1003,8 @@ public class Http3TimeoutTests : Http3TestBase
 
         _mockTimeoutHandler.Verify(h => h.OnTimeout(TimeoutReason.ReadDataRate), Times.Once);
 
-        await Http3Api.WaitForConnectionErrorAsync<ConnectionAbortedException>(
-            ignoreNonGoAwayFrames: false,
-            expectedLastStreamId: null,
-            Http3ErrorCode.InternalError,
-            null);
-        MetricsAssert.Equal(ConnectionEndReason.MinRequestBodyDataRate, Http3Api.ConnectionTags);
+        await requestStream2.WaitForStreamErrorAsync(Http3ErrorCode.RequestCancelled);
+        await VerifyReadRateConnectionRemainsUsableAsync();
 
         _mockTimeoutHandler.VerifyNoOtherCalls();
     }

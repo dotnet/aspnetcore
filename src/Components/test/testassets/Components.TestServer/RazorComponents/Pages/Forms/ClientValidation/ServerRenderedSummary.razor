@@ -1,0 +1,53 @@
+@page "/forms/client-validation/server-rendered-summary"
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Components.Forms
+
+<h2 id="page-title">Server-rendered validation summary</h2>
+
+<style>
+    .validation-message { color: red; }
+    .validation-summary-errors { color: red; }
+    .validation-summary-valid { display: none; }
+</style>
+
+<p id="post-state">@(Posted ? "posted" : "get")</p>
+
+<EditForm Model="Form" FormName="server-rendered-summary" method="post">
+    <DataAnnotationsValidator />
+    <ValidationSummary />
+
+    <div>
+        <label for="email">Email</label>
+        <InputText id="email" @bind-Value="Form!.Email" />
+        <ValidationMessage For="() => Form!.Email" />
+    </div>
+
+    <button type="submit" id="submit">Submit</button>
+</EditForm>
+
+@code {
+    [SupplyParameterFromForm] private ServerRenderedSummaryModel? Form { get; set; }
+
+    private bool Posted { get; set; }
+
+    protected override void OnInitialized()
+    {
+        Posted = Form is not null;
+        Form ??= new ServerRenderedSummaryModel();
+    }
+
+    public class ServerRenderedSummaryModel : IValidatableObject
+    {
+        [Required(ErrorMessage = "Email is required.")]
+        public string? Email { get; set; }
+
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
+            if (string.Equals(Email, "taken@example.com", StringComparison.OrdinalIgnoreCase))
+            {
+                // A model-level message: only the server produces it, so the summary is its only display.
+                yield return new ValidationResult("That email address is already registered.");
+            }
+        }
+    }
+}
