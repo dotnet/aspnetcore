@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Diagnostics;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.Internal;
@@ -17,6 +18,7 @@ public abstract class RevalidatingServerAuthenticationStateProvider
 {
     private readonly ILogger _logger;
     private CancellationTokenSource _loopCancellationTokenSource = new CancellationTokenSource();
+    private long _lastValidationTimestamp;
 
     /// <summary>
     /// Constructs an instance of <see cref="RevalidatingServerAuthenticationStateProvider"/>.
@@ -64,14 +66,21 @@ public abstract class RevalidatingServerAuthenticationStateProvider
             var authenticationState = await authenticationStateTask;
             if (SecurityHelper.IsAuthenticated(authenticationState.User))
             {
+                if (_lastValidationTimestamp == 0)
+                {
+                    _lastValidationTimestamp = Stopwatch.GetTimestamp();
+                }
+
                 while (!cancellationToken.IsCancellationRequested)
                 {
                     bool isValid;
 
                     try
                     {
-                        await Task.Delay(RevalidationInterval, cancellationToken);
+                        var delay = RevalidationInterval - Stopwatch.GetElapsedTime(_lastValidationTimestamp);
+                        await Task.Delay(delay > TimeSpan.Zero ? delay : TimeSpan.Zero, cancellationToken);
                         isValid = await ValidateAuthenticationStateAsync(authenticationState, cancellationToken);
+                        _lastValidationTimestamp = Stopwatch.GetTimestamp();
                     }
                     catch (TaskCanceledException tce)
                     {
@@ -91,6 +100,10 @@ public abstract class RevalidatingServerAuthenticationStateProvider
                         break;
                     }
                 }
+            }
+            else
+            {
+                _lastValidationTimestamp = 0;
             }
         }
         catch (Exception ex)
