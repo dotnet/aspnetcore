@@ -226,6 +226,14 @@ While it's typically better to use the project-specific build scripts, the repo-
 | `.\eng\build.cmd -test -projects .\src\Framework\test\Microsoft.AspNetCore.App.UnitTests.csproj` | Run all the unit tests in the `Microsoft.AspNetCore.App.UnitTests` project.                                                             |
 | `.\eng\build.cmd -noBuildNative -noBuildManaged`                                                 | Builds the repo and skips native and managed projects, a quicker alternative to `./restore.cmd`. Must be run from the root of the repo. |
 
+### Local worktree caching (optional)
+
+For local developer builds (automatically disabled in CI, official, source-only, and design-time builds):
+
+- Local builds skip stamping the git commit SHA into assemblies (`SkipLocalCommitStamp=true` by default; pass `/p:SkipLocalCommitStamp=false` to re-enable) and enable MSBuild hard links (`CreateHardLinksForCopy*IfPossible=true`) so committing a 1-line edit does not trigger a full rebuild.
+- Set `ASPNETCORE_SHARED_DOTNET_DIR` (for example, `D:\code\aspnetcore-dotnet`) to share a single `.dotnet` SDK directory across multiple git worktrees via a junction/symlink created by `eng/build.ps1` / `eng/build.sh` and recognized by `activate.ps1` / `activate.sh`.
+- Set `ASPNETCORE_SHARED_BUILD_CACHE` (for example, `D:\code\artifacts\aspnetcore-cache`) to opt into [Microsoft.MSBuildCache.Local](https://github.com/microsoft/MSBuildCache) cross-worktree caching. After restoring with `ASPNETCORE_SHARED_BUILD_CACHE` set, build projects or solutions with static graph and file access reporting enabled (e.g., `msbuild <project.csproj> /m /graph /reportfileaccesses` or `dotnet build <project.csproj> -graph -reportfileaccesses`). Each worktree keeps its own isolated `artifacts/` directory populated from the shared cache.
+
 ### Native tool ABI test
 
 The Linux x64 package-build jobs run an ABI canary after the build completes for pull request builds only.
