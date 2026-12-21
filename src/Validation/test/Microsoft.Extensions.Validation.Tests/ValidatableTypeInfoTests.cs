@@ -11,6 +11,109 @@ namespace Microsoft.Extensions.Validation.Tests;
 
 public class ValidatableTypeInfoTests
 {
+    [Theory]
+    [InlineData("")]
+    [InlineData("request")]
+    public async Task Validate_MemberlessCollectionErrors_UseNestedElementKeysAndPreserveContext(string prefix)
+    {
+        var itemType = new TestValidatableTypeInfo(typeof(MemberlessItem), []);
+        var collectionType = new TestValidatableTypeInfo(typeof(MemberlessCollection),
+            [CreatePropertyInfo(typeof(MemberlessCollection), typeof(List<MemberlessItem?>), "Items", "Items", [])]);
+        var envelopeType = new TestValidatableTypeInfo(typeof(MemberlessEnvelope),
+            [CreatePropertyInfo(typeof(MemberlessEnvelope), typeof(MemberlessCollection), "Order", "Order", [])]);
+        var first = new MemberlessItem(["first error"]);
+        var second = new MemberlessItem(["second error"]);
+        var envelope = new MemberlessEnvelope
+        {
+            Order = new MemberlessCollection { Items = [new MemberlessItem([]), first, null, second] }
+        };
+        var context = new ValidateContext
+        {
+            ValidationContext = new ValidationContext(envelope),
+            ValidationOptions = new TestValidationOptions(new()
+            {
+                [typeof(MemberlessItem)] = itemType,
+                [typeof(MemberlessCollection)] = collectionType,
+                [typeof(MemberlessEnvelope)] = envelopeType
+            }),
+            CurrentValidationPath = prefix
+        };
+        var paths = new[]
+        {
+            string.IsNullOrEmpty(prefix) ? "Order.Items[1]" : $"{prefix}.Order.Items[1]",
+            string.IsNullOrEmpty(prefix) ? "Order.Items[3]" : $"{prefix}.Order.Items[3]"
+        };
+        List<ValidationErrorContext> callbacks = [];
+        context.OnValidationError += error =>
+        {
+            Assert.Equal(paths[callbacks.Count], context.CurrentValidationPath);
+            Assert.Contains(Assert.Single(error.Errors), context.ValidationErrors![error.Path]);
+            callbacks.Add(error);
+        };
+
+        await envelopeType.ValidateAsync(envelope, context, default);
+
+        Assert.Equal(prefix, context.CurrentValidationPath);
+        Assert.Equal(0, context.CurrentDepth);
+        Assert.Equal(paths, context.ValidationErrors!.Keys);
+        Assert.Equal(new[] { "first error" }, context.ValidationErrors[paths[0]]);
+        Assert.Equal(new[] { "second error" }, context.ValidationErrors[paths[1]]);
+        Assert.Collection(callbacks,
+            error =>
+            {
+                Assert.Equal(string.Empty, error.Name);
+                Assert.Equal(paths[0], error.Path);
+                Assert.Equal(new[] { "first error" }, error.Errors);
+                Assert.Same(first, error.Container);
+            },
+            error =>
+            {
+                Assert.Equal(string.Empty, error.Name);
+                Assert.Equal(paths[1], error.Path);
+                Assert.Equal(new[] { "second error" }, error.Errors);
+                Assert.Same(second, error.Container);
+            });
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("request.Item")]
+    public async Task Validate_MemberlessErrors_UseCurrentPathAndPreservePublishedDictionary(string prefix)
+    {
+        var item = new MemberlessItem(["first error", "first error", "second error"]);
+        var type = new TestValidatableTypeInfo(typeof(MemberlessItem), []);
+        var earlierErrors = new[] { "earlier error" };
+        var publishedErrors = new Dictionary<string, string[]> { ["unrelated"] = earlierErrors };
+        var context = new ValidateContext
+        {
+            ValidationContext = new ValidationContext(item),
+            ValidationOptions = new ValidationOptions(),
+            CurrentValidationPath = prefix,
+            ValidationErrors = publishedErrors
+        };
+        List<ValidationErrorContext> callbacks = [];
+        context.OnValidationError += error =>
+        {
+            Assert.Same(publishedErrors, context.ValidationErrors);
+            Assert.Equal(prefix, error.Path);
+            Assert.Equal(string.Empty, error.Name);
+            Assert.Same(item, error.Container);
+            Assert.Contains(Assert.Single(error.Errors), publishedErrors[prefix]);
+            callbacks.Add(error);
+        };
+
+        await type.ValidateAsync(item, context, default);
+
+        Assert.Same(publishedErrors, context.ValidationErrors);
+        Assert.Same(earlierErrors, publishedErrors["unrelated"]);
+        Assert.Equal(2, publishedErrors.Count);
+        Assert.Equal(new[] { "first error", "second error" }, publishedErrors[prefix]);
+        Assert.Equal(new[] { "first error", "first error", "second error" },
+            callbacks.Select(error => Assert.Single(error.Errors)));
+        Assert.Equal(prefix, context.CurrentValidationPath);
+        Assert.Equal(0, context.CurrentDepth);
+    }
+
     [Fact]
     public async Task Validate_ValidatesComplexType_WithNestedProperties()
     {
@@ -646,6 +749,23 @@ public class ValidatableTypeInfoTests
         var propertyAttributeError = Assert.Single(context.ValidationErrors);
         Assert.Equal("Value", propertyAttributeError.Key);
         Assert.Equal("Property attribute error", propertyAttributeError.Value.Single());
+    }
+
+    private sealed class MemberlessEnvelope
+    {
+        public MemberlessCollection Order { get; set; } = new();
+    }
+
+    private sealed class MemberlessCollection
+    {
+        public List<MemberlessItem?> Items { get; set; } = [];
+    }
+
+    private sealed class MemberlessItem(string[] messages) : IValidatableObject
+    {
+        private readonly ValidationResult[] _results = messages.Select(message => new ValidationResult(message)).ToArray();
+
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) => _results;
     }
 
     // Returns no member names to validate https://github.com/dotnet/aspnetcore/issues/61739

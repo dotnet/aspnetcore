@@ -898,12 +898,51 @@ internal sealed class Http3Connection : IHttp3StreamLifetimeHandler, IRequestPro
         Abort(new ConnectionAbortedException(CoreStrings.BadRequest_RequestHeadersTimeout), ConnectionEndReason.RequestHeadersTimeout);
     }
 
+    /// <summary>
+    /// Called from the global heartbeat loop (fast lookup and decision)
+    /// only when the aggregate connection read rate falls below the limit.
+    /// Reset only individually slow streams, not the connection.
+    /// Dispatch aborts off the heartbeat thread.
+    /// </summary>
     public void HandleReadDataRateTimeout()
     {
-        Debug.Assert(Limits.MinRequestBodyDataRate != null);
+        var limiter = TimeoutControl.RequestBodyDataRateLimiter;
+        Debug.Assert(limiter is not null);
+        var streamIds = limiter.CollectTimedOutStreamIds();
 
-        Log.RequestBodyMinimumDataRateNotSatisfied(ConnectionId, null, Limits.MinRequestBodyDataRate.BytesPerSecond);
-        Abort(new ConnectionAbortedException(CoreStrings.BadRequest_RequestBodyTimeout), ConnectionEndReason.MinRequestBodyDataRate);
+        if (streamIds.Count > 0)
+        {
+            ThreadPool.UnsafeQueueUserWorkItem(static state =>
+            {
+                try
+                {
+                    state.Connection.ProcessReadDataRateTimeouts(state.StreamIds);
+                }
+                catch (Exception ex)
+                {
+                    state.Connection.Log.RequestProcessingError(state.Connection.ConnectionId, ex);
+                    state.Connection.Abort(new ConnectionAbortedException(CoreStrings.Http3ConnectionFaulted, ex), ConnectionEndReason.OtherError);
+                }
+            }, (Connection: this, StreamIds: streamIds), preferLocal: false);
+        }
+    }
+
+    private void ProcessReadDataRateTimeouts(IReadOnlyList<long> streamIds)
+    {
+        // Keep lookup and abort under the lifetime lock so the stream cannot be removed and pooled between them.
+        lock (_streams)
+        {
+            foreach (var streamId in streamIds)
+            {
+                if (_streams.TryGetValue(streamId, out var stream))
+                {
+                    Debug.Assert(stream.IsRequestStream);
+                    Debug.Assert(Limits.MinRequestBodyDataRate is not null);
+                    Log.RequestBodyMinimumDataRateNotSatisfied(ConnectionId, stream.TraceIdentifier, Limits.MinRequestBodyDataRate.BytesPerSecond);
+                    stream.Abort(new ConnectionAbortedException(CoreStrings.BadRequest_RequestBodyTimeout), Http3ErrorCode.RequestCancelled);
+                }
+            }
+        }
     }
 
     public void OnInputOrOutputCompleted()

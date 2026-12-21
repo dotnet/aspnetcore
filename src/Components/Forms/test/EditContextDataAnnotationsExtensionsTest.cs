@@ -2,13 +2,99 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.ComponentModel.DataAnnotations;
+using System.Reflection;
 using Microsoft.AspNetCore.Components.Test.Helpers;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Validation;
 
 namespace Microsoft.AspNetCore.Components.Forms;
 
 public class EditContextDataAnnotationsExtensionsTest
 {
     private static readonly IServiceProvider _serviceProvider = new TestServiceProvider();
+
+#pragma warning disable ASP0029 // Type is for evaluation purposes only and is subject to change or removal in future updates.
+    [Fact]
+    public void MemberlessCollectionErrors_AreAssociatedWithEachInvalidItem()
+    {
+        var first = new MemberlessItem { Message = "first error" };
+        var second = new MemberlessItem { Message = "second error" };
+        var model = new MemberlessCollection { Items = [first, null, second] };
+        var services = new ServiceCollection();
+        services.AddValidation(options => options.Resolvers.Add(new MemberlessCollectionResolver()));
+        using var serviceProvider = services.BuildServiceProvider();
+        var editContext = new EditContext(model);
+        using var subscription = editContext.EnableDataAnnotationsValidation(serviceProvider);
+        var firstField = new FieldIdentifier(first, string.Empty);
+        var secondField = new FieldIdentifier(second, string.Empty);
+
+        Assert.False(editContext.Validate());
+
+        Assert.Equal(new[] { "first error" }, editContext.GetValidationMessages(firstField));
+        Assert.Equal(new[] { "second error" }, editContext.GetValidationMessages(secondField));
+        Assert.Empty(editContext.GetValidationMessages(new FieldIdentifier(model, string.Empty)));
+
+        first.Message = "shared error";
+        second.Message = "shared error";
+
+        Assert.False(editContext.Validate());
+
+        Assert.Equal(new[] { "shared error" }, editContext.GetValidationMessages(firstField));
+        Assert.Equal(new[] { "shared error" }, editContext.GetValidationMessages(secondField));
+
+        first.Message = null;
+        second.Message = null;
+
+        Assert.True(editContext.Validate());
+        Assert.Empty(editContext.GetValidationMessages());
+    }
+
+    private sealed class MemberlessCollection
+    {
+        public List<MemberlessItem> Items { get; set; }
+    }
+
+    private sealed class MemberlessItem : IValidatableObject
+    {
+        public string Message { get; set; }
+
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
+            if (Message is not null)
+            {
+                yield return new ValidationResult(Message);
+            }
+        }
+    }
+
+    private sealed class MemberlessCollectionResolver : IValidatableInfoResolver
+    {
+        public bool TryGetValidatableTypeInfo(Type type, out IValidatableInfo validatableInfo)
+        {
+            validatableInfo = type == typeof(MemberlessCollection)
+                ? new MemberlessTypeInfo(type, [new MemberlessItemsPropertyInfo()])
+                : type == typeof(MemberlessItem) ? new MemberlessTypeInfo(type, []) : null;
+            return validatableInfo is not null;
+        }
+
+        public bool TryGetValidatableParameterInfo(ParameterInfo parameterInfo, out IValidatableInfo validatableInfo)
+        {
+            validatableInfo = null;
+            return false;
+        }
+    }
+
+    private sealed class MemberlessTypeInfo(Type type, ValidatablePropertyInfo[] members) : ValidatableTypeInfo(type, members)
+    {
+        protected override ValidationAttribute[] GetValidationAttributes() => [];
+    }
+
+    private sealed class MemberlessItemsPropertyInfo()
+        : ValidatablePropertyInfo(typeof(MemberlessCollection), typeof(List<MemberlessItem>), nameof(MemberlessCollection.Items), nameof(MemberlessCollection.Items))
+    {
+        protected override ValidationAttribute[] GetValidationAttributes() => [];
+    }
+#pragma warning restore ASP0029
 
     [Fact]
     public void CannotUseNullEditContext()

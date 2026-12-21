@@ -778,8 +778,6 @@ public class UserStore<TUser, TRole, TContext, [DynamicallyAccessedMembers(Dynam
             userPasskey = CreateUserPasskey(user, passkey);
             UserPasskeys.Add(userPasskey);
         }
-
-        await SaveChanges(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -795,13 +793,39 @@ public class UserStore<TUser, TRole, TContext, [DynamicallyAccessedMembers(Dynam
         ArgumentNullException.ThrowIfNull(user);
 
         var userId = user.Id;
-        var passkeys = await UserPasskeys
+
+        if (AppContextSwitches.InsecurePopulateFullPasskeyInfo)
+        {
+            return await UserPasskeys
+                .Where(p => p.UserId.Equals(userId))
+                .Select(p => p.ToUserPasskeyInfo())
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        return await UserPasskeys
             .Where(p => p.UserId.Equals(userId))
-            .Select(p => p.ToUserPasskeyInfo())
+            // Do NOT extract this to a helper.
+            // We want EF Core to know exactly what we want to extract from the entity.
+            // Otherwise, EF Core will extract the full data and this will be vulnerable to a DoS attack.
+            // That's exactly the reason why we have this code path not setting AttestationObject and ClientDataJson.
+            // And we have a compatibility AppContext switch to allow users to opt-in to the insecure behavior.
+            .Select(p => new UserPasskeyInfo(
+                p.CredentialId,
+                p.Data.PublicKey,
+                p.Data.CreatedAt,
+                p.Data.SignCount,
+                p.Data.Transports,
+                p.Data.IsUserVerified,
+                p.Data.IsBackupEligible,
+                p.Data.IsBackedUp,
+                attestationObject: null!,
+                clientDataJson: null!)
+            {
+                Name = p.Data.Name,
+            })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-
-        return passkeys;
     }
 
     /// <summary>
@@ -861,7 +885,6 @@ public class UserStore<TUser, TRole, TContext, [DynamicallyAccessedMembers(Dynam
         if (passkey != null)
         {
             UserPasskeys.Remove(passkey);
-            await SaveChanges(cancellationToken).ConfigureAwait(false);
         }
     }
 

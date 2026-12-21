@@ -457,6 +457,10 @@ REQUEST_NOTIFICATION_STATUS
         {
             FAILURE(HRESULT_FROM_WIN32(GetLastError()));
         }
+
+        // Startup failures drain through WebSocket callbacks, not the HTTP error path.
+        m_pWebSocket->Start();
+
         retVal = RQ_NOTIFICATION_PENDING;
         goto Finished;
     }
