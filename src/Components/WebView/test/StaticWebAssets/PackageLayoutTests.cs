@@ -167,14 +167,24 @@ public class PackageLayoutTests
         Assert.True(package.HasEntry("staticwebassets/_framework/blazor.webassembly.js.map"));
 
         using var manifest = package.ReadPackageAssetsManifest();
-        var js = Assert.Single(manifest.RootElement.GetProperty("Assets").EnumerateObject(),
+        var assets = manifest.RootElement.GetProperty("Assets").EnumerateObject();
+        var fingerprintedJs = Assert.Single(assets,
             asset => asset.Value.GetProperty("RelativePath").GetString() == "_framework/blazor.webassembly#[.{fingerprint}]!.js").Value;
-        var fingerprint = js.GetProperty("Fingerprint").GetString();
-        Assert.Equal($"staticwebassets/_framework/blazor.webassembly.{fingerprint}.js", js.GetProperty("Identity").GetString());
-        Assert.True(package.HasEntry(js.GetProperty("Identity").GetString()!));
-        Assert.Equal("Framework", js.GetProperty("SourceType").GetString());
+        var fingerprint = fingerprintedJs.GetProperty("Fingerprint").GetString();
+        Assert.Equal($"staticwebassets/_framework/blazor.webassembly.{fingerprint}.js", fingerprintedJs.GetProperty("Identity").GetString());
+        Assert.True(package.HasEntry(fingerprintedJs.GetProperty("Identity").GetString()!));
+        Assert.Equal("BlazorWebAssemblyFingerprint=enabled", fingerprintedJs.GetProperty("AssetGroups").GetString());
+        Assert.Equal("Framework", fingerprintedJs.GetProperty("SourceType").GetString());
         Assert.False(string.IsNullOrEmpty(fingerprint));
-        Assert.False(string.IsNullOrEmpty(js.GetProperty("Integrity").GetString()));
+        Assert.False(string.IsNullOrEmpty(fingerprintedJs.GetProperty("Integrity").GetString()));
+
+        var nonFingerprintingJs = Assert.Single(assets,
+            asset => asset.Value.GetProperty("RelativePath").GetString() == "_framework/blazor.webassembly#[.{fingerprint}]?.js").Value;
+        Assert.Equal("staticwebassets/_framework/blazor.webassembly.js", nonFingerprintingJs.GetProperty("Identity").GetString());
+        Assert.True(package.HasEntry(nonFingerprintingJs.GetProperty("Identity").GetString()!));
+        Assert.Equal(fingerprint, nonFingerprintingJs.GetProperty("Fingerprint").GetString());
+        Assert.Equal(fingerprintedJs.GetProperty("Integrity").GetString(), nonFingerprintingJs.GetProperty("Integrity").GetString());
+        Assert.Equal("BlazorWebAssemblyNoFingerprint=enabled", nonFingerprintingJs.GetProperty("AssetGroups").GetString());
 
         var sourceMap = GetAsset(manifest, "_framework/blazor.webassembly.js.map");
         Assert.Equal("_framework/blazor.webassembly.js#[.{fingerprint}]?.map", sourceMap.GetProperty("RelativePath").GetString());
