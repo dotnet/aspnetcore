@@ -4,11 +4,7 @@
   "private": true,
   "description": "Pinned command-line tools used by the skill evaluation workflow.",
   "dependencies": {
-    "@github/copilot": "1.0.103",
-    "@microsoft/vally-cli": "0.19.0"
-  },
-  "overrides": {
-    "@github/copilot": "1.0.103",
-    "zod": "^4.6.7"
+    "@github/copilot-sdk": "1.0.34",
+    "@microsoft/vally-cli": "0.22.0"
   }
 }

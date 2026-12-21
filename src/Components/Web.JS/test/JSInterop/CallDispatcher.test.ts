@@ -2,9 +2,12 @@ import { expect } from "@jest/globals";
 import * as DotNet from "../../src/JSInterop/Microsoft.JSInterop";
 
 const jsObjectId = "__jsObjectId";
+let lastDotNetCallId: number;
 let lastAsyncResult: null | { callId: number, succeeded: boolean, resultOrError: any } = null;
 const dotNetCallDispatcher: DotNet.DotNetCallDispatcher = {
-    beginInvokeDotNetFromJS: function (callId: number, assemblyName: string | null, methodIdentifier: string, dotNetObjectId: number | null, argsJson: string): void { },
+    beginInvokeDotNetFromJS: function (callId: number): void {
+        lastDotNetCallId = callId;
+    },
     sendByteArray: function (id: number, data: Uint8Array): void { },
     endInvokeJSFromDotNet: function (callId: number, succeeded: boolean, resultOrError: any): void {
         lastAsyncResult = { callId, succeeded, resultOrError };
@@ -14,6 +17,19 @@ const dispatcher: DotNet.ICallDispatcher = DotNet.attachDispatcher(dotNetCallDis
 const getObjectReferenceId = (obj: any) => DotNet.createJSObjectReference(obj)[jsObjectId];
 
 describe("CallDispatcher", () => {
+    test("DotNetCall: Async invocation rejects when result revival fails", async () => {
+        const reference = DotNet.createJSObjectReference({});
+        const resultJson = JSON.stringify(reference);
+        const successfulCall = dispatcher.invokeDotNetStaticMethodAsync("Assembly", "Method");
+        dispatcher.endInvokeDotNetFromJS(String(lastDotNetCallId), true, resultJson);
+        await expect(successfulCall).resolves.toBeDefined();
+
+        DotNet.disposeJSObjectReference(reference);
+        const failingCall = dispatcher.invokeDotNetStaticMethodAsync("Assembly", "Method");
+        expect(() => dispatcher.endInvokeDotNetFromJS(String(lastDotNetCallId), true, resultJson)).not.toThrow();
+        await expect(failingCall).rejects.toThrow("It may have been disposed.");
+    });
+
     test("FunctionCall: Function with no arguments is invoked and returns value", () => {
         const testFunc = () => 1;
         const objectId = getObjectReferenceId({ testFunc });
@@ -52,7 +68,7 @@ describe("CallDispatcher", () => {
             DotNet.JSCallResultType.Default,
             objectId,
             DotNet.JSCallType.FunctionCall
-        )).toThrowError("The value 'x' is not a function.");
+        )).toThrow("The value 'x' is not a function.");
     });
 
     test("FunctionCall: Function is invoked via async interop and returns value", () => {
@@ -101,7 +117,7 @@ describe("CallDispatcher", () => {
             DotNet.JSCallResultType.Default,
             objectId,
             DotNet.JSCallType.FunctionCall
-        )).toThrowError("Test error");
+        )).toThrow("Test error");
     });
 
     test("ConstructorCall: Constructor function is invoked and returns reference to new object", () => {
@@ -210,7 +226,7 @@ describe("CallDispatcher", () => {
             DotNet.JSCallResultType.Default,
             objectId,
             DotNet.JSCallType.GetValue
-        )).toThrowError("The property 'b' is not defined or is not readable.");
+        )).toThrow("The property 'b' is not defined or is not readable.");
     });
 
     test("GetValue: Object reference is retrieved", () => {
@@ -238,7 +254,7 @@ describe("CallDispatcher", () => {
             DotNet.JSCallResultType.Default,
             objectId,
             DotNet.JSCallType.GetValue
-        )).toThrowError("The property 'a' is not defined or is not readable");
+        )).toThrow("The property 'a' is not defined or is not readable");
     });
 
     test("SetValue: Simple property is updated", () => {
@@ -296,7 +312,7 @@ describe("CallDispatcher", () => {
             DotNet.JSCallResultType.JSVoidResult,
             objectId,
             DotNet.JSCallType.SetValue
-        )).toThrowError("The property 'a' is not writable.");
+        )).toThrow("The property 'a' is not writable.");
     });
 
     test("SetValue: Writing to non-writable data property throws", () => {
@@ -309,7 +325,7 @@ describe("CallDispatcher", () => {
             DotNet.JSCallResultType.JSVoidResult,
             objectId,
             DotNet.JSCallType.SetValue
-        )).toThrowError("The property 'a' is not writable.");
+        )).toThrow("The property 'a' is not writable.");
     });
 
     test("SetValue + GetValue: Updated primitive value is read", () => {

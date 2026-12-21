@@ -15,21 +15,15 @@ namespace Microsoft.AspNetCore.Components.E2ETests.Tests;
 
 // These tests are for Blazor Web implementation
 // For Blazor Server and Webassembly, check SaveStateTest.cs
-public class StatePersistenceTest : ServerTestBase<BasicTestAppServerSiteFixture<RazorComponentEndpointsStartup<App>>>
+public class StatePersistenceWebAssemblyStartupTest : StatePersistenceTestBase
 {
-    static int _nextStreamingIdContext;
-
-    public StatePersistenceTest(
+    public StatePersistenceWebAssemblyStartupTest(
         BrowserFixture browserFixture,
         BasicTestAppServerSiteFixture<RazorComponentEndpointsStartup<App>> serverFixture,
         ITestOutputHelper output)
         : base(browserFixture, serverFixture, output)
     {
     }
-
-    // Separate contexts to ensure that caches and other state don't interfere across tests.
-    public override Task InitializeAsync()
-        => InitializeAsync(BrowserFixture.StreamingContext + _nextStreamingIdContext++);
 
     [Fact]
     public void CanRestoreWebAssemblyStateAfterNavigatingDuringInitialRendering()
@@ -136,6 +130,19 @@ public class StatePersistenceTest : ServerTestBase<BasicTestAppServerSiteFixture
         Browser.Equal(expectedCountAfterClick, () => Browser.FindElement(By.Id("wasm-startup-count")).Text);
     }
 
+}
+
+// Keep the large theories in separate classes so their browser fixtures release sessions independently.
+public class StatePersistenceRenderTest : StatePersistenceTestBase
+{
+    public StatePersistenceRenderTest(
+        BrowserFixture browserFixture,
+        BasicTestAppServerSiteFixture<RazorComponentEndpointsStartup<App>> serverFixture,
+        ITestOutputHelper output)
+        : base(browserFixture, serverFixture, output)
+    {
+    }
+
     // Validates that we can use persisted state across server, webassembly, and auto modes, with and without
     // streaming rendering.
     // For streaming rendering, we validate that the state is captured and restored after streaming completes.
@@ -208,6 +215,17 @@ public class StatePersistenceTest : ServerTestBase<BasicTestAppServerSiteFixture
 
             RenderComponentsWithPersistentStateAndValidate(suppressEnhancedNavigation, mode, renderMode, streaming, interactiveRuntime: "wasm");
         }
+    }
+}
+
+public class StatePersistenceEnhancedNavigationTest : StatePersistenceTestBase
+{
+    public StatePersistenceEnhancedNavigationTest(
+        BrowserFixture browserFixture,
+        BasicTestAppServerSiteFixture<RazorComponentEndpointsStartup<App>> serverFixture,
+        ITestOutputHelper output)
+        : base(browserFixture, serverFixture, output)
+    {
     }
 
     // Validates that we can use persisted state across server, webassembly, and auto modes, with and without
@@ -354,6 +372,17 @@ public class StatePersistenceTest : ServerTestBase<BasicTestAppServerSiteFixture
 
         return;
     }
+}
+
+public class StatePersistenceTest : StatePersistenceTestBase
+{
+    public StatePersistenceTest(
+        BrowserFixture browserFixture,
+        BasicTestAppServerSiteFixture<RazorComponentEndpointsStartup<App>> serverFixture,
+        ITestOutputHelper output)
+        : base(browserFixture, serverFixture, output)
+    {
+    }
 
     [Theory]
     [InlineData((string)null)]
@@ -473,8 +502,25 @@ public class StatePersistenceTest : ServerTestBase<BasicTestAppServerSiteFixture
         Browser.Click(By.CssSelector("button.btn-primary"));
         Browser.Equal("Current count: 1", () => Browser.Exists(By.CssSelector("p[role='status']")).Text);
     }
+}
 
-    private void BlockWebAssemblyResourceLoad()
+public abstract class StatePersistenceTestBase : ServerTestBase<BasicTestAppServerSiteFixture<RazorComponentEndpointsStartup<App>>>
+{
+    private static int _nextStreamingIdContext;
+
+    protected StatePersistenceTestBase(
+        BrowserFixture browserFixture,
+        BasicTestAppServerSiteFixture<RazorComponentEndpointsStartup<App>> serverFixture,
+        ITestOutputHelper output)
+        : base(browserFixture, serverFixture, output)
+    {
+    }
+
+    // Separate contexts to ensure that caches and other state don't interfere across tests.
+    public override Task InitializeAsync()
+        => InitializeAsync(BrowserFixture.StreamingContext + _nextStreamingIdContext++);
+
+    protected void BlockWebAssemblyResourceLoad()
     {
         // Clear local storage so that the resource hash is not found
         ((IJavaScriptExecutor)Browser).ExecuteScript("localStorage.clear()");
@@ -485,13 +531,13 @@ public class StatePersistenceTest : ServerTestBase<BasicTestAppServerSiteFixture
         ((IJavaScriptExecutor)Browser).ExecuteScript("caches.keys().then(keys => keys.forEach(key => caches.delete(key)))");
     }
 
-    private void UnblockWebAssemblyResourceLoad()
+    protected void UnblockWebAssemblyResourceLoad()
     {
         ((IJavaScriptExecutor)Browser).ExecuteScript("window.unblockLoadBootResource()");
         Browser.Exists(By.Id("unblocked-wasm"));
     }
 
-    private void RenderComponentsWithPersistentStateAndValidate(
+    protected void RenderComponentsWithPersistentStateAndValidate(
         bool suppressEnhancedNavigation,
         string mode,
         Type renderMode,
@@ -585,7 +631,7 @@ public class StatePersistenceTest : ServerTestBase<BasicTestAppServerSiteFixture
         }
     }
 
-    private void AssertDeclarativePageState(
+    protected void AssertDeclarativePageState(
         string mode,
         string renderMode,
         bool interactive,
