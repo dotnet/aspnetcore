@@ -290,6 +290,7 @@ internal sealed partial class CacheViewService : IDisposable
 
         try
         {
+            // Requests for the same key share one render while the entry is created, so they wait for that render.
             var inflight = _store.GetOrCreateAsync(
                 state.Key,
                 async ct =>

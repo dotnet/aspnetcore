@@ -13,6 +13,10 @@ namespace Microsoft.AspNetCore.Components.Server;
 /// A base class for <see cref="AuthenticationStateProvider"/> services that receive an
 /// authentication state from the host environment, and revalidate it at regular intervals.
 /// </summary>
+/// <remarks>
+/// The circuit keeps the current user until the next revalidation returns <see langword="false"/>.
+/// Choose a <see cref="RevalidationInterval"/> that matches how quickly user changes must apply.
+/// </remarks>
 public abstract class RevalidatingServerAuthenticationStateProvider
     : ServerAuthenticationStateProvider, IDisposable
 {
