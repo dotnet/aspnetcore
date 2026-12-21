@@ -6,8 +6,7 @@
   "main": "index.js",
   "dependencies": {
     "@microsoft/signalr": "*",
-    "@microsoft/signalr-protocol-msgpack": "*",
-    "terser": "^5.51.4"
+    "@microsoft/signalr-protocol-msgpack": "*"
   },
   "devDependencies": {
     "@babel/core": "^7.23.3",
