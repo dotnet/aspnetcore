@@ -49,6 +49,14 @@
 // (comment_id,failure_mode,claim_type,owner,note) tagging why failures happened and whether the fix belongs in
 // repo_guidance, reviewer_product, or unclear; each run writes needs-failure-tags.csv for untagged failures.
 //
+// Known blind spots:
+//   - A comment that the author fixed in a different file can be misclassified, because follow-up commit
+//     matching only checks non-merge commits that touched the commented file.
+//   - A comment that the author explicitly deferred to a follow-up can be misclassified (for example,
+//     when deferral wording does not match DeferPatterns or is stated outside the review thread).
+//   - Report output alone is not review-quality evidence; verify findings against the PR diff and discussion
+//     (or supply hand labels via --labels).
+//
 // Usage:
 //   dotnet run .github/skills/code-review/scripts/review_feedback_report.cs -- \
 //     --since 2026-11-01T00:00:00Z --until 2026-12-01T00:00:00Z \
@@ -771,42 +779,50 @@ public static class ReviewFeedbackReport
     {
         lock (TokenLock)
         {
-            if (s_token is not null)
-            {
-                return s_token;
-            }
-
-            var envToken = Environment.GetEnvironmentVariable("GH_TOKEN")
-                ?? Environment.GetEnvironmentVariable("GITHUB_TOKEN");
-            if (!string.IsNullOrWhiteSpace(envToken))
-            {
-                s_token = envToken.Trim();
-                return s_token;
-            }
-
-            var startInfo = new ProcessStartInfo("gh", "auth token")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-            };
-            using var process = Process.Start(startInfo)
-                ?? throw new InvalidOperationException("Failed to start `gh auth token`.");
-            var stdout = process.StandardOutput.ReadToEnd();
-            var stderr = process.StandardError.ReadToEnd();
-            if (!process.WaitForExit(60_000))
-            {
-                process.Kill(entireProcessTree: true);
-                throw new TimeoutException("Timed out waiting for `gh auth token`.");
-            }
-            if (process.ExitCode != 0)
-            {
-                throw new InvalidOperationException($"`gh auth token` failed with exit code {process.ExitCode}: {stderr.Trim()}");
-            }
-
-            s_token = stdout.Trim();
-            return s_token;
+            return s_token ??= ResolveGitHubToken(Environment.GetEnvironmentVariable, ReadGhAuthTokenFromCli);
         }
+    }
+
+    public static string ResolveGitHubToken(Func<string, string?> getEnvironmentVariable, Func<string> readGhAuthToken)
+    {
+        var ghToken = getEnvironmentVariable("GH_TOKEN");
+        if (!string.IsNullOrWhiteSpace(ghToken))
+        {
+            return ghToken.Trim();
+        }
+
+        var githubToken = getEnvironmentVariable("GITHUB_TOKEN");
+        if (!string.IsNullOrWhiteSpace(githubToken))
+        {
+            return githubToken.Trim();
+        }
+
+        return readGhAuthToken().Trim();
+    }
+
+    private static string ReadGhAuthTokenFromCli()
+    {
+        var startInfo = new ProcessStartInfo("gh", "auth token")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        using var process = Process.Start(startInfo)
+            ?? throw new InvalidOperationException("Failed to start `gh auth token`.");
+        var stdout = process.StandardOutput.ReadToEnd();
+        var stderr = process.StandardError.ReadToEnd();
+        if (!process.WaitForExit(60_000))
+        {
+            process.Kill(entireProcessTree: true);
+            throw new TimeoutException("Timed out waiting for `gh auth token`.");
+        }
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"`gh auth token` failed with exit code {process.ExitCode}: {stderr.Trim()}");
+        }
+
+        return stdout.Trim();
     }
 
     public static string BuildGraphQlPayload(string query, Dictionary<string, object?> variables)
@@ -2734,6 +2750,14 @@ public static class ReviewFeedbackReport
               --labels <path>            CSV of hand labels (comment_id,label,note) that override phrase labels
               --failure-tags <path>      Append-only CSV of failure tags (comment_id,failure_mode,claim_type,owner,note)
               -h, --help                 Show this help message
+
+            Known blind spots:
+              - The report can misclassify a comment that the author fixed in a different file
+                (follow-up commit matching only checks commits touching the commented file).
+              - The report can misclassify a comment that the author explicitly deferred to a follow-up
+                (for example, when deferral wording does not match DeferPatterns or occurs outside the thread).
+              - Report output alone is not review-quality evidence; inspect the PR diff and discussion
+                (or supply hand labels via --labels).
             """);
     }
 

@@ -976,6 +976,82 @@ public static class ReviewFeedbackReportTests
         }
     }
 
+    private static Task TestEmptyGhTokenFallsBackToGitHubTokenAsync()
+    {
+        var cliCalls = 0;
+        var token = ReviewFeedbackReport.ResolveGitHubToken(
+            name => name switch
+            {
+                "GH_TOKEN" => "",
+                "GITHUB_TOKEN" => "  github-token-from-empty-gh  ",
+                _ => null,
+            },
+            () =>
+            {
+                cliCalls++;
+                return "cli-token";
+            });
+
+        AssertEqual(token, "github-token-from-empty-gh", "Empty GH_TOKEN should fall through to GITHUB_TOKEN");
+        AssertEqual(cliCalls, 0, "Empty GH_TOKEN with valid GITHUB_TOKEN should not invoke gh");
+        return Task.CompletedTask;
+    }
+
+    private static Task TestWhitespaceGhTokenFallsBackToGitHubTokenAsync()
+    {
+        var cliCalls = 0;
+        var token = ReviewFeedbackReport.ResolveGitHubToken(
+            name => name switch
+            {
+                "GH_TOKEN" => " \t\r\n ",
+                "GITHUB_TOKEN" => "github-token-from-ws-gh",
+                _ => null,
+            },
+            () =>
+            {
+                cliCalls++;
+                return "cli-token";
+            });
+
+        AssertEqual(token, "github-token-from-ws-gh", "Whitespace GH_TOKEN should fall through to GITHUB_TOKEN");
+        AssertEqual(cliCalls, 0, "Whitespace GH_TOKEN with valid GITHUB_TOKEN should not invoke gh");
+        return Task.CompletedTask;
+    }
+
+    private static Task TestGitHubTokenPrecedenceAndCliFallbackAsync()
+    {
+        var cliCalls = 0;
+        string ReadCli()
+        {
+            cliCalls++;
+            return "  cli-token\n";
+        }
+
+        var primaryGh = ReviewFeedbackReport.ResolveGitHubToken(
+            name => name switch
+            {
+                "GH_TOKEN" => " primary-gh-token ",
+                "GITHUB_TOKEN" => "secondary-github-token",
+                _ => null,
+            },
+            ReadCli);
+        AssertEqual(primaryGh, "primary-gh-token", "Non-whitespace GH_TOKEN should take precedence over GITHUB_TOKEN");
+        AssertEqual(cliCalls, 0, "Valid GH_TOKEN should not invoke gh");
+
+        var bothEmpty = ReviewFeedbackReport.ResolveGitHubToken(
+            name => name switch
+            {
+                "GH_TOKEN" => "",
+                "GITHUB_TOKEN" => "   ",
+                _ => null,
+            },
+            ReadCli);
+        AssertEqual(bothEmpty, "cli-token", "Empty/whitespace GH_TOKEN and GITHUB_TOKEN should fall back to gh auth token");
+        AssertEqual(cliCalls, 1, "Fallback should invoke gh auth token once");
+
+        return Task.CompletedTask;
+    }
+
     public static async Task<int> Main()
     {
         (string Name, Func<Task> Run)[] tests =
@@ -1000,6 +1076,9 @@ public static class ReviewFeedbackReportTests
             (nameof(TestHandLabelOverrideToNoSignalEnrichesFollowUpAsync), TestHandLabelOverrideToNoSignalEnrichesFollowUpAsync),
             (nameof(TestInputOutputPathCollisionIsRejectedWithoutWritingAsync), TestInputOutputPathCollisionIsRejectedWithoutWritingAsync),
             (nameof(TestSourceGeneratedJsonAndGraphQlPayloadAsync), TestSourceGeneratedJsonAndGraphQlPayloadAsync),
+            (nameof(TestEmptyGhTokenFallsBackToGitHubTokenAsync), TestEmptyGhTokenFallsBackToGitHubTokenAsync),
+            (nameof(TestWhitespaceGhTokenFallsBackToGitHubTokenAsync), TestWhitespaceGhTokenFallsBackToGitHubTokenAsync),
+            (nameof(TestGitHubTokenPrecedenceAndCliFallbackAsync), TestGitHubTokenPrecedenceAndCliFallbackAsync),
         ];
 
         var passed = 0;
