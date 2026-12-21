@@ -14,6 +14,7 @@
 
     <div>
         <button id="btn-init" @onclick="InitWorker">Initialize Worker</button>
+        <button id="btn-init-library" @onclick="InitLibraryWorker">Initialize WorkerLib Only</button>
         <span id="init-status">@InitStatus</span>
     </div>
 
@@ -60,14 +61,18 @@
 
     private bool IsReady => Worker != null && DisposeStatus != "Disposed";
 
-    private async Task InitWorker()
+    private Task InitWorker() => InitWorkerAsync(assemblyName: null);
+
+    private Task InitLibraryWorker() => InitWorkerAsync(assemblyName: "WorkerLib");
+
+    private async Task InitWorkerAsync(string? assemblyName)
     {
         try
         {
             InitStatus = "Initializing...";
             await Task.Yield();
 
-            Worker = await WebWorkerClient.CreateAsync(JSRuntime);
+            Worker = await WebWorkerClient.CreateAsync(JSRuntime, assemblyName: assemblyName);
             InitStatus = "Ready";
         }
         catch (Exception ex)
@@ -112,7 +117,11 @@
         }
         catch (InvalidOperationException ex)
         {
-            AppAddResult = $"Error: {ex.Message}";
+            AppAddResult = ex.Message.Contains(
+                "Method not found: TestAppExports.TestAppMethods.Add",
+                StringComparison.Ordinal)
+                ? "Caught expected missing app method"
+                : $"Wrong error: {ex.Message}";
         }
     }
 
