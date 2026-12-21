@@ -334,7 +334,8 @@ internal sealed class ComponentRenderModeFacts
     {
         if (declaration is VariableDeclaratorSyntax fieldDeclarator)
         {
-            return member is IFieldSymbol { IsReadOnly: true } || member is IFieldSymbol { IsConst: true }
+            return member is IFieldSymbol { IsConst: true }
+                || (member is IFieldSymbol { IsReadOnly: true } && !HasExplicitConstructor(member))
                 ? fieldDeclarator.Initializer?.Value
                 : null;
         }
@@ -363,12 +364,26 @@ internal sealed class ComponentRenderModeFacts
 
         if (getter.Body is null)
         {
-            // A get-only auto-property keeps its initializer value unless a constructor assigns it, which render mode attributes do not do.
-            return propertyDeclaration.Initializer?.Value;
+            return HasExplicitConstructor(member) ? null : propertyDeclaration.Initializer?.Value;
         }
 
         return getter.Body.Statements.Count == 1 && getter.Body.Statements[0] is ReturnStatementSyntax returnStatement
             ? returnStatement.Expression
             : null;
+    }
+
+    private static bool HasExplicitConstructor(ISymbol member)
+    {
+        // A constructor can overwrite a get-only auto-property or a read-only field.
+        var constructors = member.IsStatic ? member.ContainingType.StaticConstructors : member.ContainingType.InstanceConstructors;
+        foreach (var constructor in constructors)
+        {
+            if (!constructor.IsImplicitlyDeclared)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
