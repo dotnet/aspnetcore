@@ -15,9 +15,9 @@ internal static class EditContextFormMappingExtensions
         ArgumentNullException.ThrowIfNull(context, nameof(context));
         ArgumentNullException.ThrowIfNull(mappingContext, nameof(mappingContext));
 
-        context.Properties[_key] = mappingContext;
-
-        return new MappingContextEventSubscriptions(context, mappingContext, formName);
+        var subscriptions = new MappingContextEventSubscriptions(context, mappingContext, formName);
+        context.Properties[_key] = subscriptions;
+        return subscriptions;
     }
 
     public static string? GetAttemptedValue(this EditContext context, string fieldName)
@@ -25,9 +25,9 @@ internal static class EditContextFormMappingExtensions
         ArgumentNullException.ThrowIfNull(context, nameof(context));
         ArgumentNullException.ThrowIfNull(fieldName, nameof(fieldName));
 
-        if (context.Properties.TryGetValue(_key, out var result) && result is FormMappingContext mappingContext)
+        if (context.Properties.TryGetValue(_key, out var result) && result is MappingContextEventSubscriptions subscriptions)
         {
-            return mappingContext.GetAttemptedValue(fieldName);
+            return subscriptions.GetAttemptedValue(fieldName);
         }
 
         return null;
@@ -49,6 +49,10 @@ internal static class EditContextFormMappingExtensions
 
             _editContext.OnValidationRequested += OnValidationRequested;
         }
+
+        public string? GetAttemptedValue(string fieldName) =>
+            (string.IsNullOrEmpty(_formName) ? null : _mappingContext.GetAttemptedValue(_formName, fieldName))
+            ?? _mappingContext.GetAttemptedValue(fieldName);
 
         private void OnValidationRequested(object? sender, ValidationRequestedEventArgs e)
         {
@@ -93,6 +97,11 @@ internal static class EditContextFormMappingExtensions
 
         public void Dispose()
         {
+            if (_editContext.Properties.TryGetValue(_key, out var current) && ReferenceEquals(current, this))
+            {
+                _editContext.Properties.Remove(_key);
+            }
+
             _messages?.Clear();
             _editContext.OnValidationRequested -= OnValidationRequested;
             if (_hasmessages)

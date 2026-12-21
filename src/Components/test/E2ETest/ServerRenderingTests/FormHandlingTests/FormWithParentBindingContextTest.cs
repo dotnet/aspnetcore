@@ -177,6 +177,8 @@ public class FormWithParentBindingContextTest : ServerTestBase<BasicTestAppServe
 
         Browser.Equal("The value 'abc' is not valid for 'Parameter'.", () =>
             Browser.FindElement(By.CssSelector("form ul.validation-errors li.validation-message")).Text);
+        Browser.Equal("abc", () =>
+            Browser.FindElement(By.CssSelector("form input[name='Model.Parameter']")).GetDomProperty("value"));
     }
 
     [Theory]

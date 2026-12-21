@@ -10,6 +10,7 @@ internal class FormMappingValidator : ComponentBase, IDisposable
 {
     private IDisposable? _subscriptions;
     private EditContext? _originalEditContext;
+    private string? _subscribedFormName;
 
     [Parameter] public EditContext? CurrentEditContext { get; set; }
     [Parameter] public string? FormName { get; set; }
@@ -31,6 +32,7 @@ internal class FormMappingValidator : ComponentBase, IDisposable
         }
 
         _subscriptions = CurrentEditContext.EnableFormMappingContextExtensions(MappingContext, FormName);
+        _subscribedFormName = FormName;
         _originalEditContext = CurrentEditContext;
     }
 
@@ -48,6 +50,13 @@ internal class FormMappingValidator : ComponentBase, IDisposable
             // it's more understandable to have the same restriction.
             throw new InvalidOperationException($"{GetType()} does not support changing the " +
                 $"{nameof(EditContext)} dynamically.");
+        }
+
+        if (!string.Equals(_subscribedFormName, FormName, StringComparison.Ordinal))
+        {
+            _subscriptions?.Dispose();
+            _subscriptions = CurrentEditContext!.EnableFormMappingContextExtensions(MappingContext, FormName);
+            _subscribedFormName = FormName;
         }
     }
 
