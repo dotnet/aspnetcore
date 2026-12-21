@@ -185,12 +185,21 @@
       />
   </Target>
 
+  <PropertyGroup>
+    <NpmLintStampFile>$(IntermediateOutputPath)npm-lint.stamp</NpmLintStampFile>
+  </PropertyGroup>
+
   <!--
     Lint every workspace that has a 'lint' script. This runs after the build because type-aware lint rules resolve
-    types from the built workspace packages. It is a separate target without Inputs/Outputs so that it also runs when
-    Build is skipped as up to date; otherwise a build that failed only because of lint errors would pass when rerun.
+    types from the built workspace packages. It is separate from Build and tracks its own stamp file, which is only
+    updated after lint succeeds, so a build that failed only because of lint errors fails again when rerun.
   -->
-  <Target Name="Lint" AfterTargets="Build" Condition="'$(DotNetBuild)' != 'true'">
+  <Target
+    Name="Lint"
+    AfterTargets="Build"
+    Condition="'$(DotNetBuild)' != 'true'"
+    Inputs="@(NpmBuildInputFiles);$(NodeModulesMarkerFile)"
+    Outputs="$(NpmLintStampFile)">
     <Message Text="Linting NPM packages..." Importance="high" />
     <Exec
       Command="node $(MSBuildThisFileDirectory)scripts/npm/build-workspaces.mjs --script lint"
@@ -198,6 +207,8 @@
       ConsoleToMsBuild="true"
       YieldDuringToolExecution="true"
       />
+    <MakeDir Directories="$(IntermediateOutputPath)" Condition="!Exists('$(IntermediateOutputPath)')" />
+    <Touch Files="$(NpmLintStampFile)" AlwaysCreate="true" />
   </Target>
 
   <Target Name="_Test" BeforeTargets="Test">
