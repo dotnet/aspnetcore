@@ -813,13 +813,32 @@ function createJSCallResult(returnValue: any, resultType: JSCallResultType) {
   }
 }
 
-let nextByteArrayIndex = 0;
 function stringifyArgs(callDispatcher: CallDispatcher, args: any[] | null) {
-  nextByteArrayIndex = 0;
-  currentCallDispatcher = callDispatcher;
+  let byteArrays: Uint8Array[] | undefined;
   const result = JSON.stringify(args, argReplacer);
-  currentCallDispatcher = undefined;
+
+  if (byteArrays) {
+    const dotNetCallDispatcher = callDispatcher.getDotNetCallDispatcher();
+    for (let id = 0; id < byteArrays.length; id++) {
+      dotNetCallDispatcher.sendByteArray(id, byteArrays[id]);
+    }
+  }
+
   return result;
+
+  function argReplacer(key: string, value: any) {
+    if (value instanceof Element) {
+      return { [dotNetElementRefKey]: getCaptureIdFromElement(value) };
+    }
+    if (value instanceof DotNetObject) {
+      return value.serializeAsArg();
+    } else if (value instanceof Uint8Array) {
+      const id = (byteArrays ??= []).push(value) - 1;
+      return { [byteArrayRefKey]: id };
+    }
+
+    return value;
+  }
 }
 
 function getCaptureIdFromElement(element: Element): string | null {
@@ -830,21 +849,4 @@ function getCaptureIdFromElement(element: Element): string | null {
     }
   }
   return null;
-}
-
-function argReplacer(key: string, value: any) {
-  if (value instanceof Element) {
-    return { [dotNetElementRefKey]: getCaptureIdFromElement(value) };
-  }
-  if (value instanceof DotNetObject) {
-    return value.serializeAsArg();
-  } else if (value instanceof Uint8Array) {
-    const dotNetCallDispatcher = currentCallDispatcher!.getDotNetCallDispatcher();
-    dotNetCallDispatcher!.sendByteArray(nextByteArrayIndex, value);
-    const jsonValue = { [byteArrayRefKey]: nextByteArrayIndex };
-    nextByteArrayIndex++;
-    return jsonValue;
-  }
-
-  return value;
 }

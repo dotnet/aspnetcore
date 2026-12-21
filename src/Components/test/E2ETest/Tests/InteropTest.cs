@@ -235,6 +235,7 @@ public class InteropTest : ServerTestBase<ToggleExecutionModeServerFixture<Progr
         if (_serverFixture.ExecutionMode == ExecutionMode.Client)
         {
             AssertCanInvokeAfterResultReviverThrows();
+            AssertCanPassByteArraysFromNestedSerialization();
         }
     }
 
@@ -253,6 +254,30 @@ public class InteropTest : ServerTestBase<ToggleExecutionModeServerFixture<Progr
         Browser.Exists(By.Id("btn-interop-bytearrays-in-parallel")).Click();
 
         Browser.Equal("1,2|3|4|5,6,7", () => Browser.Exists(By.Id("parallel-bytearray-results")).Text);
+    }
+
+    private void AssertCanPassByteArraysFromNestedSerialization()
+    {
+        var js = (IJavaScriptExecutor)Browser;
+        var result = js.ExecuteAsyncScript("""
+            const done = arguments[arguments.length - 1];
+            let nested;
+            DotNet.invokeMethodAsync('BasicTestApp', 'RoundTripByteArraysAsync', [
+                new Uint8Array([1, 2]),
+                {
+                    toJSON() {
+                        nested = DotNet.invokeMethod('BasicTestApp', 'RoundTripByteArray', new Uint8Array([7]));
+                        return new Uint8Array([3, 4]);
+                    }
+                },
+                new Uint8Array([]),
+                new Uint8Array([5]),
+            ]).then(
+                outer => done(JSON.stringify([nested, ...outer].map(bytes => Array.from(bytes)))),
+                error => done(String(error)));
+            """);
+
+        Assert.Equal("[[7],[1,2],[3,4],[],[5]]", result);
     }
 
     private void AssertCanInvokeAfterResultReviverThrows()
