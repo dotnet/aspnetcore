@@ -64,9 +64,12 @@ public static class WebAssemblyAuthenticationServiceCollectionExtensions
         services.TryAddTransient<BaseAddressAuthorizationMessageHandler>();
         services.TryAddTransient<AuthorizationMessageHandler>();
 
-        services.TryAddScoped(sp =>
+        services.TryAddScoped<IAccessTokenProvider>(sp =>
         {
-            return (IAccessTokenProvider)sp.GetRequiredService<AuthenticationStateProvider>();
+            var provider = sp.GetRequiredService<AuthenticationStateProvider>();
+            return provider as IAccessTokenProvider ?? throw new InvalidCastException(
+                $"The registered {nameof(AuthenticationStateProvider)} '{provider.GetType().FullName}' does not implement {nameof(IAccessTokenProvider)}. " +
+                $"Register an {nameof(IAccessTokenProvider)} explicitly or use an {nameof(AuthenticationStateProvider)} that implements it.");
         });
 
         services.TryAddScoped<IRemoteAuthenticationPathsProvider, DefaultRemoteApplicationPathsProvider<TProviderOptions>>();

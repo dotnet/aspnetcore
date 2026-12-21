@@ -23,6 +23,21 @@ public class WebAssemblyAuthenticationServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public void ResolvingAuthorizationHandlerWithDeserializedAuthenticationStateExplainsMissingTokenProvider()
+    {
+        var builder = new WebAssemblyHostBuilder(new TestInternalJSImportMethods());
+        builder.Services.AddAuthenticationStateDeserialization();
+        builder.Services.AddOidcAuthentication(_ => { });
+        var host = builder.Build();
+
+        var exception = Assert.Throws<InvalidCastException>(
+            host.Services.GetRequiredService<BaseAddressAuthorizationMessageHandler>);
+
+        Assert.Contains(nameof(DeserializedAuthenticationStateProvider), exception.Message);
+        Assert.Contains($"Register an {nameof(IAccessTokenProvider)}", exception.Message);
+    }
+
+    [Fact]
     public void CanResolve_IRemoteAuthenticationService()
     {
         var builder = new WebAssemblyHostBuilder(new TestInternalJSImportMethods());
