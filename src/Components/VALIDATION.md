@@ -16,7 +16,7 @@
 - For a behavioral fix, reproduce the problem at the faithful boundary before attempting the fix. If faithful validation is impractical, state the observed boundary and limitation and do not call the behavioral claim verified.
 - Research the problem area using the microsoft docs, existing code, git history, and logging on the sample project.
   - Components and template files move. Resolve historical paths with `git log --follow --name-status` or `git ls-tree` before using `git show <commit>:<path>`.
-- Implement the fix or feature in the [sample project](#sample-projects) that matches the required render mode first.
+- First add the reproduction or feature scenario to the [sample project](#sample-projects) that matches the required render mode. Implement the actual fix or feature in product code, not in the sample.
 - Build the sample and exercise the new feature, or reproduce the behavioral failure, interactively in a real browser using Playwright.
 - For a browser regression or reproduced browser failure, reduce the reproduction to the smallest temporary JavaScript diagnostic probe and assertion that observes the same failure in that page. Keep the probe outside the production change; it is not permanent Jest or `.test.ts` coverage.
 - For that regression, repeat the unchanged browser scenario and probe a recorded, bounded number of times. Ten runs is a reasonable default confidence sample when repository evidence does not suggest another count, not proof across environments. Treat the issue as deterministic only when every run fails the same assertion for the same reason.
@@ -133,7 +133,7 @@ Playwright MCP is used for manual interactive validation of Components samples, 
 suite's E2E framework. Adding another Components E2E framework requires agreement from
 Components maintainers.
 
-Complete [initial setup and JavaScript asset checks](BUILD.md#efficient-build-strategy) before building and running tests:
+Before building and running tests, initialize submodules, run the repository restore, activate the repository-local .NET SDK, and [check that JavaScript assets are fresh](BUILD.md#2-check-that-javascript-assets-are-fresh). For this workflow, a successful [Components build](README.md#building-aspnet-core-components) satisfies the initial-build requirement even without `artifacts/agent-sentinel.txt`; a full repository build is not required. Then build the test project and its dependencies:
 
 ```bash
 # Build the E2E test project and its dependencies
