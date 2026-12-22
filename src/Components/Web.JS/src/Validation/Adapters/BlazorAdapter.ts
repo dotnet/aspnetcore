@@ -145,7 +145,7 @@ function defineBlazorClientValidationDataElement(
       form: HTMLFormElement,
       payloadText: string,
     ): ValidatableElement[] {
-      let formDescriptor: ClientValidationFormDescriptor | null = null;
+      let formDescriptor: ClientValidationFormDescriptor | null;
 
       try {
         formDescriptor = JSON.parse(payloadText || '{}');

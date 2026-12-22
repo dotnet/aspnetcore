@@ -3,7 +3,7 @@
 
 import { internalFunctions as navigationManagerFunctions } from '../../Services/NavigationManager';
 import { toLogicalRootCommentElement, LogicalElement, toLogicalElement } from '../../Rendering/LogicalElements';
-import { ServerComponentDescriptor, descriptorToMarker, discoverServerPersistedState } from '../../Services/ComponentDescriptorDiscovery';
+import { ServerComponentDescriptor, descriptorToMarker } from '../../Services/ComponentDescriptorDiscovery';
 import { HttpTransportType, HubConnection, HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr';
 import { getAndRemovePendingRootComponentContainer } from '../../Rendering/JSRootComponents';
 import { RootComponentManager } from '../../Services/RootComponentManager';
@@ -185,8 +185,14 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
           this.changeActivity(1);
           connection.stream('SendDotNetStreamToJS', streamId).subscribe({
             next: (chunk: Uint8Array) => controller.enqueue(chunk),
-            complete: () => { controller.close(); this.changeActivity(-1); },
-            error: (err) => { controller.error(err); this.changeActivity(-1); },
+            complete: () => {
+              controller.close();
+              this.changeActivity(-1);
+            },
+            error: (err) => {
+              controller.error(err);
+              this.changeActivity(-1);
+            },
           });
         },
       });
