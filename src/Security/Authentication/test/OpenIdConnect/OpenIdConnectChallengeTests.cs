@@ -733,6 +733,42 @@ public class OpenIdConnectChallengeTests
         Assert.Contains("client_secret", mockBackchannel.PushedParameters);
     }
 
+    [Theory]
+    [InlineData(PushedAuthorizationBehavior.UseIfAvailable, true, true)]
+    [InlineData(PushedAuthorizationBehavior.Require, true, true)]
+    [InlineData(PushedAuthorizationBehavior.UseIfAvailable, false, false)]
+    [InlineData(PushedAuthorizationBehavior.Disable, true, false)]
+    public async Task Challenge_WithPushedAuthorization_HttpEndpoint(PushedAuthorizationBehavior behavior, bool requireHttpsMetadata, bool expectRejected)
+    {
+        var mockBackchannel = new ParMockBackchannel();
+        var settings = new TestSettings(opt =>
+        {
+            opt.ClientId = "Test Id";
+            opt.ClientSecret = "secret";
+            opt.RequireHttpsMetadata = requireHttpsMetadata;
+            opt.PushedAuthorizationBehavior = behavior;
+            opt.Configuration = new OpenIdConnectConfiguration();
+            opt.Configuration.AuthorizationEndpoint = "https://testauthority/authorize";
+            opt.Configuration.PushedAuthorizationRequestEndpoint = "http://testauthority/par";
+        }, mockBackchannel);
+
+        var server = settings.CreateTestServer();
+
+        if (expectRejected)
+        {
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => server.SendAsync(ChallengeEndpoint));
+            Assert.Contains("pushed_authorization_request_endpoint", exception.Message);
+            Assert.Empty(mockBackchannel.PushedParameters);
+            return;
+        }
+
+        var transaction = await server.SendAsync(ChallengeEndpoint);
+        Assert.Equal(HttpStatusCode.Redirect, transaction.Response.StatusCode);
+        var pushed = behavior != PushedAuthorizationBehavior.Disable;
+        Assert.Equal(pushed, transaction.Response.Headers.Location.Query.Contains("request_uri=my_reference_value"));
+        Assert.Equal(pushed, mockBackchannel.PushedParameters.Count > 0);
+    }
+
     [Fact]
     public async Task Challenge_WithPushedAuthorization_RequiredByOptions_EndpointMissingInDiscovery()
     {
