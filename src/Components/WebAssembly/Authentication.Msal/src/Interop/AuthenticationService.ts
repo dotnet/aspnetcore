@@ -64,9 +64,9 @@ export class Logger {
     }
 
     log(level: LogLevel, message: string): void {
-        if ((level == LogLevel.Trace && this.trace) ||
-            (level == LogLevel.Debug && this.debug)) {
-            const levelString = level == LogLevel.Trace ? 'trce' : 'dbug';
+        if ((level === LogLevel.Trace && this.trace) ||
+            (level === LogLevel.Debug && this.debug)) {
+            const levelString = level === LogLevel.Trace ? 'trce' : 'dbug';
             console.debug(
                 // Logs in the following format to keep consistency with the way ASP.NET Core logs to the console while avoiding the
                 // additional overhead of passing the logger as a JSObjectReference
@@ -103,20 +103,24 @@ class MsalAuthorizeService implements AuthorizeService {
     private _redirectCallback: Promise<AuthenticationResult | null> | undefined;
 
     constructor(private readonly _settings: AuthorizeServiceConfiguration, private readonly _logger: Logger) {
-        if (this._settings.auth?.knownAuthorities?.length == 0) {
+        if (this._settings.auth?.knownAuthorities?.length === 0) {
             this._settings.auth.knownAuthorities = [new URL(this._settings.auth.authority!).hostname]
         }
 
         this._settings.system = this._settings.system || {};
 
         this._settings.system.navigationClient = {
-            async navigateInternal(url: string, options: Msal.NavigationOptions): Promise<boolean> {
+            // async so that errors are reported through the returned promise, as MSAL expects.
+            // eslint-disable-next-line require-await
+            async navigateInternal(url: string, _options: Msal.NavigationOptions): Promise<boolean> {
                 // We always replace the URL
                 _logger.log(LogLevel.Trace, `Navigating to ${url}`);
                 location.replace(url);
                 return false;
             },
-            async navigateExternal(url: string, options: Msal.NavigationOptions): Promise<boolean> {
+            // async so that errors are reported through the returned promise, as MSAL expects.
+            // eslint-disable-next-line require-await
+            async navigateExternal(url: string, _options: Msal.NavigationOptions): Promise<boolean> {
                 // We always replace the URL
                 _logger.log(LogLevel.Trace, `Navigating to ${url}`);
                 location.replace(url);
@@ -161,6 +165,8 @@ class MsalAuthorizeService implements AuthorizeService {
         return null;
     }
 
+    // async so that errors from MSAL (e.g. when it isn't initialized) are reported through the returned promise.
+    // eslint-disable-next-line require-await
     async getUser() {
         const account = this.getAccount();
         if (!account) {
@@ -265,9 +271,9 @@ class MsalAuthorizeService implements AuthorizeService {
         this.trace('signIn-Request', request);
         const loginMode = this._settings.loginMode.toLowerCase();
         if (loginMode === 'redirect') {
-            return this.signInWithRedirect(request as Msal.RedirectRequest);
+            return await this.signInWithRedirect(request as Msal.RedirectRequest);
         } else {
-            return this.signInWithPopup(request as Msal.PopupRequest);
+            return await this.signInWithPopup(request as Msal.PopupRequest);
         }
     }
 
@@ -301,7 +307,7 @@ class MsalAuthorizeService implements AuthorizeService {
         // completing sign in.
         try {
             this.debug('Completing sign-in redirect.');
-            var authenticationResult = await this._redirectCallback;
+            const authenticationResult = await this._redirectCallback;
             this.trace('completeSignIn-result', authenticationResult);
             if (authenticationResult) {
                 this.trace('completeSignIn-success', authenticationResult);
@@ -343,7 +349,7 @@ class MsalAuthorizeService implements AuthorizeService {
         this.trace('completeSignOut-request', url);
         try {
             this.debug('Completing sign-out redirect.');
-            var authenticationResult = await this._redirectCallback;
+            const authenticationResult = await this._redirectCallback;
             this.trace('completeSignOut-result', authenticationResult);
             if (authenticationResult) {
                 this.trace('completeSignOut-success', authenticationResult);
@@ -366,7 +372,7 @@ class MsalAuthorizeService implements AuthorizeService {
         return identifier;
     }
 
-    retrieveState<T>(url: string | null, providedState: string | null = null, isLogout: boolean = false): T | undefined {
+    retrieveState<T>(url: string | null, providedState: string | null = null, _isLogout: boolean = false): T | undefined {
         let stateFromUrl;
         // Parse the state key from the `search` query parameter in the URL if provided
         if (url) {
@@ -477,7 +483,7 @@ export class AuthenticationService {
                     throw error;
                 });
         }
-        return AuthenticationService._initialization;
+        return await AuthenticationService._initialization;
     }
 
     public static getUser() {
@@ -495,7 +501,7 @@ export class AuthenticationService {
     // url is not used in the msal.js implementation but we keep it here
     // as it is part of the default RemoteAuthenticationService contract implementation.
     // The unused parameter here just reflects that.
-    public static completeSignIn(url: string) {
+    public static completeSignIn(_url: string) {
         return AuthenticationService.instance.completeSignIn();
     }
 

@@ -119,13 +119,14 @@ export class BlazorCustomElement extends HTMLElement {
           default:
             throw new Error(`Invalid boolean value '${attributeValue}' for parameter '${parameterName}'`);
         }
-      case 'number':
+      case 'number': {
         const number = Number(attributeValue);
         if (Number.isNaN(number)) {
           throw new Error(`Invalid number value '${attributeValue}' for parameter '${parameterName}'`);
         } else {
           return number;
         }
+      }
       case 'boolean?':
         return attributeValue ? BlazorCustomElement.parseAttributeValue(attributeValue, 'boolean', parameterName) : null;
       case 'number?':

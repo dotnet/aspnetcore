@@ -3,7 +3,6 @@
 
 using System.Reflection;
 using System.Runtime.ExceptionServices;
-using Microsoft.AspNetCore.E2ETesting;
 
 namespace Microsoft.AspNetCore.Components.E2ETest.Infrastructure.ServerFixtures;
 
@@ -20,11 +19,6 @@ public abstract class ServerFixture : IDisposable
         _rootUriInitializer = new Lazy<Uri>(() =>
         {
             var uri = new Uri(StartAndGetRootUri());
-            if (E2ETestOptions.Instance.SauceTest)
-            {
-                uri = new UriBuilder(uri.Scheme, E2ETestOptions.Instance.Sauce.HostName, uri.Port).Uri;
-            }
-
             return uri;
         });
     }
