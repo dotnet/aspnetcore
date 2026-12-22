@@ -1,6 +1,7 @@
 ﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Globalization;
 using Microsoft.AspNetCore.Rewrite.PatternSegments;
 
 namespace Microsoft.AspNetCore.Rewrite.Tests.PatternSegments;
@@ -26,6 +27,32 @@ public class DateTimeSegmentTests
 
         // TODO testing dates is hard, could use moq
         // currently just assert that the segment doesn't throw.
+    }
+
+    [Theory]
+    [InlineData("TIME_MON")]
+    [InlineData("TIME_DAY")]
+    [InlineData("TIME_HOUR")]
+    [InlineData("TIME_MIN")]
+    [InlineData("TIME_SEC")]
+    public void DateTime_TwoDigitSegmentsAreZeroPadded(string input)
+    {
+        var segment = new DateTimeSegment(input);
+
+        var result = segment.Evaluate(null, null, null);
+
+        Assert.Matches(@"^\d{2}$", result);
+    }
+
+    [Fact]
+    public void DateTime_TimeSegmentUsesApacheFormat()
+    {
+        var segment = new DateTimeSegment("TIME");
+
+        var result = segment.Evaluate(null, null, null);
+
+        Assert.Matches(@"^\d{14}$", result);
+        DateTime.ParseExact(result!, "yyyyMMddHHmmss", CultureInfo.InvariantCulture);
     }
 
     [Theory]

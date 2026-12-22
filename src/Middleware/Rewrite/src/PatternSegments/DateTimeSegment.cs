@@ -49,19 +49,19 @@ internal sealed class DateTimeSegment : PatternSegment
             case DateTimePortion.Year:
                 return DateTimeOffset.UtcNow.Year.ToString(CultureInfo.InvariantCulture);
             case DateTimePortion.Month:
-                return DateTimeOffset.UtcNow.Month.ToString(CultureInfo.InvariantCulture);
+                return DateTimeOffset.UtcNow.Month.ToString("D2", CultureInfo.InvariantCulture);
             case DateTimePortion.Day:
-                return DateTimeOffset.UtcNow.Day.ToString(CultureInfo.InvariantCulture);
+                return DateTimeOffset.UtcNow.Day.ToString("D2", CultureInfo.InvariantCulture);
             case DateTimePortion.Hour:
-                return DateTimeOffset.UtcNow.Hour.ToString(CultureInfo.InvariantCulture);
+                return DateTimeOffset.UtcNow.Hour.ToString("D2", CultureInfo.InvariantCulture);
             case DateTimePortion.Minute:
-                return DateTimeOffset.UtcNow.Minute.ToString(CultureInfo.InvariantCulture);
+                return DateTimeOffset.UtcNow.Minute.ToString("D2", CultureInfo.InvariantCulture);
             case DateTimePortion.Second:
-                return DateTimeOffset.UtcNow.Second.ToString(CultureInfo.InvariantCulture);
+                return DateTimeOffset.UtcNow.Second.ToString("D2", CultureInfo.InvariantCulture);
             case DateTimePortion.DayOfWeek:
                 return ((int)DateTimeOffset.UtcNow.DayOfWeek).ToString(CultureInfo.InvariantCulture);
             case DateTimePortion.Time:
-                return DateTimeOffset.UtcNow.ToString(CultureInfo.InvariantCulture);
+                return DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
             default:
                 return string.Empty;
         }
