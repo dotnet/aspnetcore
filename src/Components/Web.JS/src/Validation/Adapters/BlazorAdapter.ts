@@ -205,7 +205,7 @@ function defineBlazorClientValidationDataElement(
       form: HTMLFormElement,
       payloadText: string,
     ): Map<ValidatableElement, string> {
-      let formDescriptor: ClientValidationFormDescriptor | null = null;
+      let formDescriptor: ClientValidationFormDescriptor | null;
 
       try {
         formDescriptor = JSON.parse(payloadText || '{}');

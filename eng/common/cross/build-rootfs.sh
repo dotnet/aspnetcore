@@ -187,7 +187,7 @@ while :; do
             __AlpineArch=loongarch64
             __QEMUArch=loongarch64
             __UbuntuArch=loong64
-            __LLDB_Package="liblldb-19-dev"
+            __LLDB_Package="liblldb-21-dev"
             ;;
         riscv64)
             __BuildArch=riscv64
@@ -528,7 +528,7 @@ ensureDownloadTool()
 }
 
 if [[ "$__CodeName" == "alpine" ]]; then
-    __ApkToolsVersion=3.0.9-r0
+    __ApkToolsVersion=3.0.12-r0
     __ApkToolsDir="$(mktemp -d)"
     __ApkKeysDir="$(mktemp -d)"
     arch="$(uname -m)"
@@ -545,9 +545,9 @@ if [[ "$__CodeName" == "alpine" ]]; then
     fi
 
     if [[ "$arch" == "x86_64" ]]; then
-        __ApkToolsSHA512SUM="c97f27bef2940bb6c23323bf9fe0f3c60932a3c676f1cea23d5f5664ee8be27f349bb0c905f5f3e1fe0b04cfd79d6e422829c49b12cacbce21b02d9b2d1fa083"
+        __ApkToolsSHA512SUM="ef8bfdd558abe0634518f7a9c353afc1cdfb3fd08f2fdbc9e7eec1b30ab0ef7e356981906ed358c05134bce8cd311cfd8a450261bc68969af5dbc7018b8b894c"
     elif [[ "$arch" == "aarch64" ]]; then
-        __ApkToolsSHA512SUM="121b77c2e1ac3c856e168c335d57887ab9716bf6b704e30309c37cf8d0935f72a1775aa6628ec1f73eeec0ca7282f4b40836887e62dac94063485b496ad460c9"
+        __ApkToolsSHA512SUM="bc5594224daa045cd9f0a278f14049d6e072b1b0a849928f21ba064c2ac5ba7a40cd61b8166a8e37061e84a065ffeef0830ccaab4e20b79905cc644245e8f1ab"
     else
         >&2 echo "ERROR: Unsupported apk-tools-static host architecture '$arch'."
         exit 1
