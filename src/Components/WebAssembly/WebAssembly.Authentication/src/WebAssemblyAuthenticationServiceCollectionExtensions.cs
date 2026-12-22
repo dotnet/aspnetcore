@@ -69,7 +69,8 @@ public static class WebAssemblyAuthenticationServiceCollectionExtensions
             var provider = sp.GetRequiredService<AuthenticationStateProvider>();
             return provider as IAccessTokenProvider ?? throw new InvalidCastException(
                 $"The registered {nameof(AuthenticationStateProvider)} '{provider.GetType().FullName}' does not implement {nameof(IAccessTokenProvider)}. " +
-                $"Register an {nameof(IAccessTokenProvider)} explicitly or use an {nameof(AuthenticationStateProvider)} that implements it.");
+                $"For authorization handlers, register an {nameof(IAccessTokenProvider)} explicitly or use an {nameof(AuthenticationStateProvider)} that implements it. " +
+                $"The default remote authentication service also requires the {nameof(AuthenticationStateProvider)} to implement {nameof(IRemoteAuthenticationService<TRemoteAuthenticationState>)}.");
         });
 
         services.TryAddScoped<IRemoteAuthenticationPathsProvider, DefaultRemoteApplicationPathsProvider<TProviderOptions>>();
