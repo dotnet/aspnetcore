@@ -41,13 +41,13 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
     manager._circuitId = 'test-circuit-id';
     manager._interopMethodsForReconnection = savedMethods;
     manager._connection = { state: 'Disconnected' };
-    manager.startConnection = async () => ({
+    manager.startConnection = () => Promise.resolve({
       state: 'Connected',
-      invoke: async (method: string) => {
+      invoke: (method: string) => {
         if (method === 'ConnectCircuit') {
-          return false; // Server rejects — circuit expired
+          return Promise.resolve(false); // Server rejects — circuit expired
         }
-        return null;
+        return Promise.resolve(null);
       },
     });
 
@@ -76,13 +76,13 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
     manager._circuitId = 'test-circuit-id';
     manager._interopMethodsForReconnection = undefined; // no saved methods
     manager._connection = { state: 'Disconnected' };
-    manager.startConnection = async () => ({
+    manager.startConnection = () => Promise.resolve({
       state: 'Connected',
-      invoke: async (method: string) => {
+      invoke: (method: string) => {
         if (method === 'ConnectCircuit') {
-          return false;
+          return Promise.resolve(false);
         }
-        return null;
+        return Promise.resolve(null);
       },
     });
 

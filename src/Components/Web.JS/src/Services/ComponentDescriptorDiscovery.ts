@@ -158,7 +158,7 @@ function getComponentComment(commentNodeIterator: ComponentCommentIterator, type
             return createAutoComponentComment(componentComment, candidateStart as Comment, candidateEnd);
         }
       } catch (error) {
-        throw new Error(`Found malformed component comment at ${candidateStart.textContent}`);
+        throw new Error(`Found malformed component comment at ${candidateStart.textContent}`, { cause: error });
       }
     } else {
       return;
@@ -387,7 +387,7 @@ type DescriptorData = {
 
 type ComponentEndMarker = {
   prerenderId: string;
-}
+};
 
 type ServerComponentMarker = {
   type: 'server';
@@ -405,12 +405,12 @@ type CommonMarkerData = {
   type: string;
   prerenderId?: string;
   key?: MarkerKey;
-}
+};
 
 type MarkerKey = {
   locationHash: string;
   formattedComponentKey?: string;
-}
+};
 
 type ServerMarkerData = {
   sequence: number;

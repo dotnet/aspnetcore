@@ -203,6 +203,10 @@
     </ItemGroup>
   </Target>
 
+  <ItemGroup Condition="'$(_UseSharedBuildCache)' == 'true' and '$(ManagePackageVersionsCentrally)' != 'false'">
+    <PackageReference Include="Microsoft.MSBuildCache.Local" PrivateAssets="all" ExcludeAssets="runtime" />
+  </ItemGroup>
+
   <Import Project="eng\Workarounds.targets" />
   <!-- This file is generated at build time and doesn't exist under Dependabot's un-built clone; skip it there (see eng/tools/DependabotDiscovery). -->
   <Import Project="artifacts\bin\GenerateFiles\Directory.Build.targets" Condition=" '$(MSBuildProjectName)' != 'GenerateFiles' AND '$(DEPENDABOT_NATIVE_HELPERS_PATH)' == '' " />

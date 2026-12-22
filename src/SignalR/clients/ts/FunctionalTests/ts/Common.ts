@@ -16,26 +16,14 @@ export let ENDPOINT_BASE_HTTPS_URL: string = "";
 // On slower CI machines, these tests sometimes take longer than 5s
 jasmine.DEFAULT_TIMEOUT_INTERVAL = DEFAULT_TIMEOUT_INTERVAL;
 
-if (typeof window !== "undefined" && (window as any).__karma__) {
-    const args = (window as any).__karma__.config.args as string[];
-    let httpsServer = "";
-    let httpServer = "";
-
-    for (let i = 0; i < args.length; i += 1) {
-        switch (args[i]) {
-            case "--server": {
-                i += 1;
-                const urls = args[i].split(";");
-                httpServer = urls[1];
-                httpsServer = urls[0];
-                break;
-            }
-        }
+declare global {
+    interface Window {
+        signalRTestServerUrl?: string;
     }
+}
 
-    // Running in Karma? Need to use an absolute URL
-    ENDPOINT_BASE_URL = httpServer;
-    ENDPOINT_BASE_HTTPS_URL = httpsServer;
+if (typeof window !== "undefined" && window.signalRTestServerUrl) {
+    [ENDPOINT_BASE_HTTPS_URL, ENDPOINT_BASE_URL] = window.signalRTestServerUrl.split(";");
 } else if (typeof document !== "undefined") {
     ENDPOINT_BASE_URL = `${document.location.protocol}//${document.location.host}`;
 } else if (process && process.env && process.env.SERVER_URL) {
