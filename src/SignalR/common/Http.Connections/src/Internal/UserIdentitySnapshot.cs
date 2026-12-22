@@ -217,6 +217,15 @@ internal sealed class UserIdentitySnapshot
     }
 
     /// <summary>
+    /// Gets the preferred identity key across all authenticated identities
+    /// for authentication refresh logging.
+    /// </summary>
+    public static (string Type, string Value, string Issuer)? GetUserIdentityKeyForAuthenticationRefresh(ClaimsPrincipal user)
+    {
+        return GetUserIdentityKeyAcrossAuthenticatedIdentities(user);
+    }
+
+    /// <summary>
     /// Determines whether two captured identities refer to the same user. Two principals that both lack an
     /// identifiable authenticated identity are considered to match, because neither is bound to a user.
     /// </summary>
