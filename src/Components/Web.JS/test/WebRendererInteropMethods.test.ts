@@ -142,7 +142,7 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
     let connectCircuitCalls = 0;
     let resumeCircuitCalls = 0;
     manager._connection = { state: 'Disconnected' };
-    manager.startConnection = async () => ({
+    manager.startConnection = () => Promise.resolve({
       state: 'Connected',
       invoke: async (method: string) => {
         if (method === 'ConnectCircuit') {

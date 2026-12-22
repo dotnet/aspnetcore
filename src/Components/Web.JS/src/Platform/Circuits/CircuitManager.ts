@@ -474,7 +474,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     const resumingPromise = this._resumingState.currentProgress();
 
     try {
-        if (this._pauseUnconfirmed) {
+      if (this._pauseUnconfirmed) {
         // If the server never received the pause request, it still retains the original circuit.
         this._logger.log(LogLevel.Trace, 'Pause was not confirmed. Attempting to reconnect to the original circuit...');
         if (await this.reconnect()) {
