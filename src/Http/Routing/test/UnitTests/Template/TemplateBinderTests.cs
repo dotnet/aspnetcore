@@ -679,6 +679,22 @@ public class TemplateBinderTests
             "/v1");
     }
 
+    [Theory]
+    [InlineData("//segment/rest", "/%2Fsegment/rest")]
+    [InlineData("//segment", "/%2Fsegment")]
+    [InlineData("/segment/rest", "/segment/rest")]
+    [InlineData("segment/rest", "/segment/rest")]
+    [InlineData("//", "/%2F")]
+    public void GetUrlWithRootCatchAllAndDoubleLeadingSlash(string value, string expected)
+    {
+        RunTest(
+            "{**p}",
+            null,
+            new RouteValueDictionary(new { p = value }),
+            new RouteValueDictionary(),
+            expected);
+    }
+
     [Fact]
     public void GetUrlWithLeadingTildeSlash()
     {
