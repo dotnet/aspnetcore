@@ -129,6 +129,12 @@
           ]
         },
         {
+          "condition": "(!UseServiceWorker)",
+          "exclude": [
+            "BlazorWebCSharp.1/wwwroot/service-worker.js"
+          ]
+        },
+        {
           "condition": "(!SampleContent)",
           "exclude": [
             "BlazorWebCSharp.1/Components/Pages/Auth.*",
@@ -548,7 +554,11 @@
       "datatype": "bool",
       "defaultValue": "false",
       "displayName": "_Progressive Web Application",
-      "description": "If specified, produces a Progressive Web Application (PWA) that can be installed."
+      "description": "If specified, produces a Progressive Web Application (PWA) that can be installed. Apps with global WebAssembly or Auto interactivity also support offline use."
+    },
+    "UseServiceWorker": {
+      "type": "computed",
+      "value": "(PWA && UseWebAssembly && InteractiveAtRoot)"
     }
   },
   "tags": {

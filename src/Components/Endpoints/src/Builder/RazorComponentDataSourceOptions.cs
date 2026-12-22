@@ -30,5 +30,7 @@ internal class RazorComponentDataSourceOptions
 
     public string? ManifestPath { get; set; }
 
+    public ServiceWorkerOptions? ServiceWorker { get; set; }
+
     internal ISet<IComponentRenderMode> ConfiguredRenderModes { get; } = new HashSet<IComponentRenderMode>(RenderModeComparer);
 }

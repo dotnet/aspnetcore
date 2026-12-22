@@ -47,6 +47,23 @@ internal class SSRRenderModeBoundary : IComponent
     {
         AssertRenderModeIsConfigured(httpContext, componentType, renderMode);
 
+        if (httpContext.GetEndpoint()?.Metadata.GetMetadata<AppShellMetadata>() is not null)
+        {
+            // A service worker serves the app shell for any URL when the server can't be reached, so content prerendered
+            // for the shell's own URL would be wrong, and Auto components must use WebAssembly, which works without the server.
+            renderMode = renderMode switch
+            {
+                InteractiveServerRenderMode => new InteractiveServerRenderMode(prerender: false),
+                InteractiveWebAssemblyRenderMode or InteractiveAutoRenderMode => new InteractiveWebAssemblyRenderMode(prerender: false),
+                _ => renderMode,
+            };
+
+            if (renderMode is InteractiveWebAssemblyRenderMode)
+            {
+                ServiceWorkerEndpoints.MarkWebAssemblyRootComponent(httpContext);
+            }
+        }
+
         _httpContext = httpContext;
         _componentType = componentType;
         RenderMode = renderMode;

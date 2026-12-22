@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 
 namespace Microsoft.AspNetCore.Builder;
 
@@ -242,6 +243,30 @@ public class RazorComponentsEndpointConventionBuilderExtensionsTest
         Assert.Equal(frameworkEndpoint, ((RouteEndpoint)webJSEndpoint).RoutePattern.RawText);
     }
 
+    [Theory]
+    [InlineData("Development", false)]
+    [InlineData("Production", true)]
+    public void WithServiceWorker_EnablesOfflineSupportOutsideDevelopment(string environment, bool expectedOfflineSupport)
+    {
+        var endpointBuilder = new TestEndpointRouteBuilder(environment);
+        var builder = CreateRazorComponentsAppBuilder(endpointBuilder);
+
+        builder.WithServiceWorker();
+
+        Assert.Equal(expectedOfflineSupport, builder.ServiceWorker.EnableOfflineSupport);
+    }
+
+    [Fact]
+    public void WithServiceWorker_AppliesConfiguredOptions()
+    {
+        var endpointBuilder = new TestEndpointRouteBuilder(Environments.Development);
+        var builder = CreateRazorComponentsAppBuilder(endpointBuilder);
+
+        builder.WithServiceWorker(options => options.EnableOfflineSupport = true);
+
+        Assert.True(builder.ServiceWorker.EnableOfflineSupport);
+    }
+
     private RazorComponentsEndpointConventionBuilder CreateRazorComponentsAppBuilder(IEndpointRouteBuilder endpointBuilder)
     {
         var builder = endpointBuilder.MapRazorComponents<App>();
@@ -261,18 +286,21 @@ public class RazorComponentsEndpointConventionBuilderExtensionsTest
     {
         private readonly ApplicationBuilder _applicationBuilder;
 
-        public TestEndpointRouteBuilder()
+        public TestEndpointRouteBuilder(string environmentName = "TestEnvironment")
         {
+            ServiceProvider = CreateServiceProvider(environmentName);
             _applicationBuilder = new ApplicationBuilder(ServiceProvider);
         }
 
-        public IServiceProvider ServiceProvider { get; } = CreateServiceProvider();
+        public IServiceProvider ServiceProvider { get; }
 
-        private static IServiceProvider CreateServiceProvider()
+        private static IServiceProvider CreateServiceProvider(string environmentName)
         {
             var collection = new ServiceCollection();
+            var environment = new TestWebHostEnvironment { EnvironmentName = environmentName };
             collection.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-            collection.AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment());
+            collection.AddSingleton<IWebHostEnvironment>(environment);
+            collection.AddSingleton<IHostEnvironment>(environment);
             collection.AddRazorComponents();
             return collection.BuildServiceProvider();
         }

@@ -124,7 +124,10 @@ public class Program
         #else
         app.MapRazorComponents<App>();
         #endif
-        #if (UseWebAssembly)
+        #if (UseServiceWorker)
+            .AddAdditionalAssemblies(typeof(Client._Imports).Assembly)
+            .WithServiceWorker();
+        #elif (UseWebAssembly)
             .AddAdditionalAssemblies(typeof(Client._Imports).Assembly);
         #endif
 

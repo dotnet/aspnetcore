@@ -18,7 +18,7 @@ namespace Microsoft.AspNetCore.Components.Endpoints;
 
 internal partial class ResourceCollectionUrlEndpoint
 {
-    internal static (ImportMapDefinition, string) MapResourceCollectionEndpoints(
+    internal static (ImportMapDefinition, string, string) MapResourceCollectionEndpoints(
         List<Endpoint> endpoints,
         string resourceCollectionUrlFormat,
         ResourceAssetCollection resourceCollection)
@@ -69,7 +69,7 @@ internal partial class ResourceCollectionUrlEndpoint
                 [$"./{fingerprintedGzResourceCollectionUrl}"] = integrity,
             });
 
-        return (importMapDefinition, $"./{fingerprintedResourceCollectionUrl}");
+        return (importMapDefinition, $"./{fingerprintedResourceCollectionUrl}", integrity);
     }
 
     private static string ComputeIntegrity(byte[] bytes)

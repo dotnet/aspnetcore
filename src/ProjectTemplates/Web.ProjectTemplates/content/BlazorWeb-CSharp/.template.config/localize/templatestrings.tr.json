@@ -41,7 +41,7 @@
   "symbols/LocalhostTld/displayName": "Uygulama URL'sinde .dev.localhost TLD'sini kullanın",
   "symbols/LocalhostTld/description": "Yerel geliştirme için uygulama URL'sinde proje adını .dev.localhost TLD ile birleştirip birleştirmeyeceğinizi seçin, örneğin https://myapp.dev.localhost:12345.",
   "symbols/PWA/displayName": "_Progressive Web Application",
-  "symbols/PWA/description": "If specified, produces a Progressive Web Application (PWA) that can be installed.",
+  "symbols/PWA/description": "If specified, produces a Progressive Web Application (PWA) that can be installed. Apps with global WebAssembly or Auto interactivity also support offline use.",
   "postActions/restore/description": "Bu projenin gerektirdiği NuGet paketlerini geri yükleyin.",
   "postActions/restore/manualInstructions/default/text": "'dotnet restore' çalıştır"
 }

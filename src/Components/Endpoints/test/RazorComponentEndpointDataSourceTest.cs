@@ -19,6 +19,7 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
+using Moq;
 
 namespace Microsoft.AspNetCore.Components.Endpoints;
 
@@ -102,6 +103,88 @@ public class RazorComponentEndpointDataSourceTest
         Assert.DoesNotContain(
             endpointDataSource.Endpoints,
             endpoint => ((RouteEndpoint)endpoint).RoutePattern.RawText == BrowserToolsHotReloadSettings.Path);
+    }
+
+    [Fact]
+    public async Task ServiceWorker_MapsAssetsManifestAndAppShellEndpoints()
+    {
+        var endpointDataSource = CreateDataSource<App>(CreateServices(typeof(WebassemblyEndpointProvider)), [RenderMode.InteractiveWebAssembly]);
+        endpointDataSource.Options.ServiceWorker = new ServiceWorkerOptions();
+
+        var endpoints = endpointDataSource.Endpoints.OfType<RouteEndpoint>().ToArray();
+
+        var appShell = Assert.Single(endpoints, endpoint => endpoint.RoutePattern.RawText == "_framework/app-shell");
+        Assert.Same(AppShellMetadata.Instance, appShell.Metadata.GetMetadata<AppShellMetadata>());
+        Assert.Equal(typeof(App), appShell.Metadata.GetMetadata<RootComponentMetadata>().Type);
+        var assetsManifest = Assert.Single(endpoints, endpoint => endpoint.RoutePattern.RawText == "service-worker-assets.js");
+
+        // The app shell response identifies the assets manifest version that it belongs to.
+        var assetsManifestContext = new DefaultHttpContext { Response = { Body = new MemoryStream() } };
+        await assetsManifest.RequestDelegate(assetsManifestContext);
+        var appShellContext = await RenderAppShellAsync(appShell, new TestSink(), ServiceWorkerEndpoints.MarkWebAssemblyRootComponent);
+
+        Assert.Equal(
+            assetsManifestContext.Response.Headers.ETag.ToString(),
+            $"\"{appShellContext.Response.Headers["Blazor-Service-Worker-Version"]}\"");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ServiceWorker_ThrowsWhenWebAssemblyRenderModeIsNotConfigured(bool configureServerRenderMode)
+    {
+        var endpointDataSource = configureServerRenderMode
+            ? CreateDataSource<App>(CreateServices(typeof(ServerEndpointProvider)), [RenderMode.InteractiveServer])
+            : CreateDataSource<App>();
+        endpointDataSource.Options.ServiceWorker = new ServiceWorkerOptions();
+
+        var exception = Assert.Throws<InvalidOperationException>(() => endpointDataSource.Endpoints);
+
+        Assert.Contains("'WithServiceWorker' requires the interactive WebAssembly render mode", exception.Message);
+        Assert.Contains("add a call to 'AddInteractiveWebAssemblyRenderMode'", exception.Message);
+    }
+
+    [Fact]
+    public async Task ServiceWorker_AppShellLogsWarningOnce_WhenItRendersNoWebAssemblyComponent()
+    {
+        var endpointDataSource = CreateDataSource<App>(CreateServices(typeof(WebassemblyEndpointProvider)), [RenderMode.InteractiveWebAssembly]);
+        endpointDataSource.Options.ServiceWorker = new ServiceWorkerOptions();
+        var appShell = endpointDataSource.Endpoints.OfType<RouteEndpoint>().Single(endpoint => endpoint.RoutePattern.RawText == "_framework/app-shell");
+        var sink = new TestSink();
+
+        // A WebAssembly component can run the app offline, and a redirect, for example to sign in, isn't an app shell.
+        await RenderAppShellAsync(appShell, sink, ServiceWorkerEndpoints.MarkWebAssemblyRootComponent);
+        await RenderAppShellAsync(appShell, sink, context => context.Response.StatusCode = StatusCodes.Status302Found);
+        Assert.Empty(sink.Writes);
+
+        await RenderAppShellAsync(appShell, sink, context => { });
+        await RenderAppShellAsync(appShell, sink, context => { });
+
+        var write = Assert.Single(sink.Writes);
+        Assert.Equal(LogLevel.Warning, write.LogLevel);
+        Assert.Equal("AppShellWithoutWebAssemblyRootComponent", write.EventId.Name);
+    }
+
+    private static async Task<HttpContext> RenderAppShellAsync(RouteEndpoint appShell, TestSink sink, Action<HttpContext> render)
+    {
+        var invoker = new Mock<IRazorComponentEndpointInvoker>();
+        invoker.Setup(i => i.Render(It.IsAny<HttpContext>())).Returns<HttpContext>(context =>
+        {
+            render(context);
+            return Task.CompletedTask;
+        });
+        var context = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection()
+                .AddSingleton(invoker.Object)
+                .AddSingleton<ILoggerFactory>(new TestLoggerFactory(sink, enabled: true))
+                .BuildServiceProvider(),
+        };
+
+        await appShell.RequestDelegate(context);
+
+        invoker.Verify(i => i.Render(context), Times.Once);
+        return context;
     }
 
     // renderModes, providers, components, expectedEndpoints

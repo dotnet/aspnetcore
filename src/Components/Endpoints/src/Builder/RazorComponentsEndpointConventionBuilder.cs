@@ -40,6 +40,8 @@ public sealed class RazorComponentsEndpointConventionBuilder : IEndpointConventi
 
     internal string? ManifestPath { get => _options.ManifestPath; set => _options.ManifestPath = value; }
 
+    internal ServiceWorkerOptions? ServiceWorker { get => _options.ServiceWorker; set => _options.ServiceWorker = value; }
+
     internal bool ResourceCollectionConventionRegistered { get; set; }
 
     internal IEndpointRouteBuilder EndpointRouteBuilder { get; }

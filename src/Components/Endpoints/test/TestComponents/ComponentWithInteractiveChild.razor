@@ -1,0 +1,6 @@
+@using Microsoft.AspNetCore.Components.Web
+<SimpleComponent @rendermode="ChildRenderMode" />
+
+@code {
+    [Parameter] public IComponentRenderMode ChildRenderMode { get; set; }
+}

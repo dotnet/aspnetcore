@@ -130,6 +130,62 @@ public class EndpointHtmlRendererTest
         Assert.DoesNotContain(httpContext.Items.Values, value => value is InvokedRenderModes);
     }
 
+    [Theory]
+    [InlineData("wasm")]
+    [InlineData("auto")]
+    public async Task RendersInteractiveComponentsWithWebAssemblyWithoutPrerendering_OnAppShellEndpoint(string renderMode)
+    {
+        IComponentRenderMode childRenderMode = renderMode switch
+        {
+            "wasm" => RenderMode.InteractiveWebAssembly,
+            "auto" => RenderMode.InteractiveAuto,
+            _ => throw new InvalidOperationException($"Unexpected render mode: {renderMode}"),
+        };
+        var httpContext = GetHttpContext();
+        httpContext.SetEndpoint(new Endpoint(
+            ctx => Task.CompletedTask,
+            new EndpointMetadataCollection(AppShellMetadata.Instance),
+            "App shell"));
+        var writer = new StringWriter();
+
+        var result = await renderer.PrerenderComponentAsync(
+            httpContext,
+            typeof(ComponentWithInteractiveChild),
+            null,
+            ParameterView.FromDictionary(new Dictionary<string, object> { [nameof(ComponentWithInteractiveChild.ChildRenderMode)] = childRenderMode }));
+        await renderer.Dispatcher.InvokeAsync(() => result.WriteTo(writer, HtmlEncoder.Default));
+        var content = writer.ToString();
+        content = AssertAndStripBrowserConfiguration(content);
+        Assert.DoesNotContain("Hello from SimpleComponent", content);
+        var match = Regex.Match(content, ComponentPattern);
+
+        Assert.True(match.Success);
+        var marker = JsonSerializer.Deserialize<ComponentMarker>(match.Groups[1].Value, ServerComponentSerializationSettings.JsonSerializationOptions);
+        Assert.Null(marker.PrerenderId);
+        Assert.Equal("webassembly", marker.Type);
+        Assert.Equal(typeof(SimpleComponent).FullName, marker.TypeName);
+        Assert.True(ServiceWorkerEndpoints.HasWebAssemblyRootComponent(httpContext));
+    }
+
+    [Fact]
+    public async Task DoesNotReportWebAssemblyRootComponent_ForServerComponentOnAppShellEndpoint()
+    {
+        var httpContext = GetHttpContext();
+        httpContext.SetEndpoint(new Endpoint(
+            ctx => Task.CompletedTask,
+            new EndpointMetadataCollection(AppShellMetadata.Instance),
+            "App shell"));
+
+        var result = await renderer.PrerenderComponentAsync(
+            httpContext,
+            typeof(ComponentWithInteractiveChild),
+            null,
+            ParameterView.FromDictionary(new Dictionary<string, object> { [nameof(ComponentWithInteractiveChild.ChildRenderMode)] = RenderMode.InteractiveServer }));
+        await renderer.Dispatcher.InvokeAsync(() => result.WriteTo(new StringWriter(), HtmlEncoder.Default));
+
+        Assert.False(ServiceWorkerEndpoints.HasWebAssemblyRootComponent(httpContext));
+    }
+
     [Fact]
     public async Task CanPreload_WebAssembly_ResourceAssets()
     {
