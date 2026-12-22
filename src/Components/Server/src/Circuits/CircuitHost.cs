@@ -28,6 +28,7 @@ internal partial class CircuitHost : IAsyncDisposable
     private readonly CircuitMetrics _circuitMetrics;
     private readonly CircuitActivitySource _circuitActivitySource;
     private Func<Func<Task>, Task> _dispatchInboundActivity;
+    private Task _pendingLocationChanged = Task.CompletedTask;
     private CircuitHandler[] _circuitHandlers;
     private bool _initialized;
     private bool _isFirstUpdate = true;
@@ -578,8 +579,13 @@ internal partial class CircuitHost : IAsyncDisposable
         AssertInitialized();
         AssertNotDisposed();
 
+        // Inbound activity handlers can yield before dispatch, so reserve notification order before invoking them.
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var previousNotification = Interlocked.Exchange(ref _pendingLocationChanged, completion.Task);
+
         try
         {
+            await previousNotification;
             await HandleInboundActivityAsync(() => Renderer.Dispatcher.InvokeAsync(() =>
             {
                 Log.LocationChange(_logger, uri, CircuitId);
@@ -612,6 +618,10 @@ internal partial class CircuitHost : IAsyncDisposable
             Log.LocationChangeFailed(_logger, uri, CircuitId, ex);
             await TryNotifyClientErrorAsync(Client, GetClientErrorMessage(ex, $"Location change to '{uri}' failed."));
             UnhandledException?.Invoke(this, new UnhandledExceptionEventArgs(ex, isTerminating: false));
+        }
+        finally
+        {
+            completion.SetResult();
         }
     }
 

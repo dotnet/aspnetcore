@@ -462,6 +462,50 @@ public class CircuitHostTest
     }
 
     [Fact]
+    public async Task OnLocationChangedAsync_PreservesOrderWhenInboundActivityIsDelayed()
+    {
+        var navigationManager = new RemoteNavigationManager(NullLogger<RemoteNavigationManager>.Instance);
+        navigationManager.Initialize("https://localhost/app/", "https://localhost/app/");
+        var releaseFirstNotification = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delayNextActivity = false;
+        var handler = new Mock<CircuitHandler>();
+        handler.Setup(h => h.CreateInboundActivityHandler(It.IsAny<Func<CircuitInboundActivityContext, Task>>()))
+            .Returns((Func<CircuitInboundActivityContext, Task> next) => async context =>
+            {
+                if (delayNextActivity)
+                {
+                    delayNextActivity = false;
+                    await releaseFirstNotification.Task;
+                }
+
+                await next(context);
+            });
+        await using var circuitHost = TestCircuitHost.Create(handlers: [handler.Object], navigationManager: navigationManager);
+        await circuitHost.InitializeAsync(
+            new ProtectedPrerenderComponentApplicationStore(_ephemeralDataProtectionProvider),
+            default, CancellationToken.None);
+        var locations = new List<(string Uri, string State, bool Intercepted)>();
+        navigationManager.LocationChanged += (_, args) =>
+            locations.Add((args.Location, args.HistoryEntryState, args.IsNavigationIntercepted));
+        var originalUri = "https://localhost/app/weather";
+        var redirectedUri = "https://localhost/app/account/login?ReturnUrl=%2Fapp%2Fweather";
+
+        delayNextActivity = true;
+        var originalNotification = circuitHost.OnLocationChangedAsync(originalUri, "original", intercepted: true);
+        var redirectedNotification = circuitHost.OnLocationChangedAsync(redirectedUri, "redirected", intercepted: true);
+        var redirectedNotificationCompletedEarly = redirectedNotification.IsCompleted;
+        releaseFirstNotification.SetResult();
+        await Task.WhenAll(originalNotification, redirectedNotification);
+
+        Assert.Equal(redirectedUri, navigationManager.Uri);
+        Assert.Equal("redirected", navigationManager.HistoryEntryState);
+        Assert.Equal(
+            [(originalUri, "original", true), (redirectedUri, "redirected", true)],
+            locations);
+        Assert.False(redirectedNotificationCompletedEarly);
+    }
+
+    [Fact]
     public async Task SendPersistedStateToClient_WithSuccessfulInvocation_ReturnsTrue()
     {
         // Arrange
