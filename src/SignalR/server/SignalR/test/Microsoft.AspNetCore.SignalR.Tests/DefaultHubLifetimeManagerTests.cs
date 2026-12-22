@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -312,6 +313,7 @@ public class DefaultHubLifetimeManagerTests : HubLifetimeManagerTestsBase<Hub>
         using var done = new Barrier(4);
         HubConnectionContext leaving = null, joining1 = null, joining2 = null;
         var stop = false;
+        var failures = new ConcurrentQueue<Exception>();
 
         Task Worker(Func<Task> step) => Task.Factory.StartNew(() =>
         {
@@ -323,7 +325,16 @@ public class DefaultHubLifetimeManagerTests : HubLifetimeManagerTestsBase<Hub>
                     return;
                 }
 
-                step().GetAwaiter().GetResult();
+                try
+                {
+                    step().GetAwaiter().GetResult();
+                }
+                catch (Exception ex)
+                {
+                    // Record the failure and keep taking part in the barriers, so the test fails instead of hanging.
+                    failures.Enqueue(ex);
+                }
+
                 done.SignalAndWait();
             }
         }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -349,6 +360,7 @@ public class DefaultHubLifetimeManagerTests : HubLifetimeManagerTestsBase<Hub>
 
                 start.SignalAndWait();
                 done.SignalAndWait();
+                Assert.Empty(failures);
 
                 await manager.SendUserAsync("user", "Hello", ["World"]).DefaultTimeout();
                 Assert.Null(leavingClient.TryRead());
@@ -407,8 +419,10 @@ public class DefaultHubLifetimeManagerTests : HubLifetimeManagerTestsBase<Hub>
         Assert.Null(anonymous.TryRead());
     }
 
-    [Fact]
-    public async Task SendUsersAsyncWithNullUserWritesToConnectionsWithoutUser()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SendUsersAsyncWithNullUserWritesToConnectionsWithoutUser(bool useList)
     {
         using var user = new TestClient();
         using var anonymous = new TestClient();
@@ -416,7 +430,9 @@ public class DefaultHubLifetimeManagerTests : HubLifetimeManagerTestsBase<Hub>
         await manager.OnConnectedAsync(HubConnectionContextUtils.Create(user.Connection, userIdentifier: "a")).DefaultTimeout();
         await manager.OnConnectedAsync(HubConnectionContextUtils.Create(anonymous.Connection)).DefaultTimeout();
 
-        await manager.SendUsersAsync(["a", null!], "Hello", ["World"]).DefaultTimeout();
+        // A string[] or List<string> takes the indexed path unless it contains null.
+        IReadOnlyList<string> targets = useList ? new List<string> { "a", null! } : new string[] { "a", null! };
+        await manager.SendUsersAsync(targets, "Hello", ["World"]).DefaultTimeout();
 
         AssertSingleHello(user);
         AssertSingleHello(anonymous);
