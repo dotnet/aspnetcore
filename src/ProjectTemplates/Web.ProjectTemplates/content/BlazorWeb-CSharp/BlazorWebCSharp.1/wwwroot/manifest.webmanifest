@@ -1,7 +1,6 @@
 {
   "name": "BlazorWebCSharp.1",
   "short_name": "BlazorWebCSharp.1",
-  "id": "./",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#ffffff",
