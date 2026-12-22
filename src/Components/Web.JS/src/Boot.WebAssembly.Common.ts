@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 import { Blazor } from './GlobalExports';
+import { showErrorNotification } from './BootErrors';
 import * as Environment from './Environment';
 import { wasmPlatform, dispatcher, getInitializer, invokeAfterSharedMemoryRender, printErr, withSharedMemoryRender } from './Platform/WasmPlatform';
 import { renderBatch, getRendererer, attachRootComponentToElement, attachRootComponentToLogicalElement } from './Rendering/Renderer';
@@ -195,6 +196,7 @@ async function startCore(components: RootComponentManager<WebAssemblyComponentDe
     if (startupSettled) {
       printErr(error);
     } else {
+      showErrorNotification();
       rejectEntryPointFailure(error);
     }
   }
