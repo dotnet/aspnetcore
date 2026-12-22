@@ -1,0 +1,23 @@
+@page "/interop-import-navigation"
+@using Microsoft.JSInterop
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inject IJSRuntime JS
+
+<button id="import-module" @onclick="ImportModuleAsync">Import module</button>
+
+@code {
+    [SupplyParameterFromQuery]
+    public string? Token { get; set; }
+
+    private async Task ImportModuleAsync()
+    {
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", $"./autopause-test/js-gate/{Token}");
+        }
+        catch (JSDisconnectedException)
+        {
+            // The test leaves the page before the import completes.
+        }
+    }
+}
