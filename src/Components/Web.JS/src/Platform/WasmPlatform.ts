@@ -34,13 +34,8 @@ export const wasmPlatform: Platform = {
     return configureRuntimeInstance();
   },
 
-  callEntryPoint: async function callEntryPoint(): Promise<any> {
-    try {
-      await runtime.runMain(runtime.getConfig().mainAssemblyName!, []);
-    } catch (error) {
-      console.error(error);
-      showErrorNotification();
-    }
+  callEntryPoint: async function callEntryPoint(): Promise<void> {
+    await runtime.runMain(runtime.getConfig().mainAssemblyName!, []);
   },
 
   getArrayEntryPtr: function getArrayEntryPtr<TPtr extends Pointer>(array: System_Array<TPtr>, index: number, itemSize: number): TPtr {

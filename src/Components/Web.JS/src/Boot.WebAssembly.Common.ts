@@ -3,13 +3,13 @@
 
 import { Blazor } from './GlobalExports';
 import * as Environment from './Environment';
-import { wasmPlatform, dispatcher, getInitializer, invokeAfterSharedMemoryRender, withSharedMemoryRender } from './Platform/WasmPlatform';
+import { wasmPlatform, dispatcher, getInitializer, invokeAfterSharedMemoryRender, printErr, withSharedMemoryRender } from './Platform/WasmPlatform';
 import { renderBatch, getRendererer, attachRootComponentToElement, attachRootComponentToLogicalElement } from './Rendering/Renderer';
 import { SharedMemoryRenderBatch } from './Rendering/RenderBatch/SharedMemoryRenderBatch';
 import { OutOfProcessRenderBatch } from './Rendering/RenderBatch/OutOfProcessRenderBatch';
 import { Pointer } from './Platform/Platform';
 import { WebAssemblyStartOptions } from './Platform/WebAssemblyStartOptions';
-import { addDispatchEventMiddleware } from './Rendering/WebRendererInteropMethods';
+import { addDispatchEventMiddleware, attachRendererIdResolver } from './Rendering/WebRendererInteropMethods';
 import { WebAssemblyComponentDescriptor, WebAssemblyServerOptions, discoverWebAssemblyPersistedState } from './Services/ComponentDescriptorDiscovery';
 import { receiveDotNetDataStream } from './StreamingInterop';
 import { WebAssemblyComponentAttacher } from './Platform/WebAssemblyComponentAttacher';
@@ -17,13 +17,13 @@ import { LoaderConfig } from '@microsoft/dotnet-runtime';
 import { RootComponentManager } from './Services/RootComponentManager';
 import { WebRendererId } from './Rendering/WebRendererId';
 
-let options: Partial<WebAssemblyStartOptions> | undefined;
 let platformLoadPromise: Promise<void> | undefined;
 let loadedWebAssemblyPlatform = false;
-let started = false;
 let firstUpdate = true;
 let waitForRootComponents = false;
 let startPromise: Promise<void> | undefined;
+let initialBatchId: number | undefined;
+let pendingRootUpdates: { operations: string; state: string }[] | undefined;
 
 let resolveBootConfigPromise: (value: LoaderConfig) => void;
 const bootConfigPromise = new Promise<LoaderConfig>(resolve => {
@@ -35,15 +35,17 @@ const initialUpdatePromise = new Promise<string>(resolve => {
   resolveInitialUpdatePromise = resolve;
 });
 
-export function resolveInitialUpdate(value: string): void {
+export function resolveInitialUpdate(value: string, batchId: number): void {
+  initialBatchId = batchId;
+  pendingRootUpdates = [];
   resolveInitialUpdatePromise(value);
   firstUpdate = false;
 }
 
-let resolveInitializersPromise: (value: void) => void;
-const initializersPromise = new Promise<void>(resolve => {
-  resolveInitializersPromise = resolve;
-});
+let optionsConfigured = false;
+const { promise: optionsPromise, resolve: resolveOptions } = Promise.withResolvers<
+  { options: Partial<WebAssemblyStartOptions> } | { error: unknown }
+>();
 
 export function isFirstUpdate() {
   return firstUpdate;
@@ -54,17 +56,11 @@ export function setWaitForRootComponents(): void {
 }
 
 export function setWebAssemblyOptions(initializersReady: Promise<Partial<WebAssemblyStartOptions>>) {
-  if (options) {
+  if (optionsConfigured) {
     throw new Error('WebAssembly options have already been configured.');
   }
-  setOptions(initializersReady);
-
-
-  async function setOptions(initializers: Promise<Partial<WebAssemblyStartOptions>>) {
-    const configuredOptions = await initializers;
-    options = configuredOptions;
-    resolveInitializersPromise();
-  }
+  optionsConfigured = true;
+  initializersReady.then(options => resolveOptions({ options }), error => resolveOptions({ error }));
 }
 
 export function startWebAssembly(components: RootComponentManager<WebAssemblyComponentDescriptor>, options: WebAssemblyServerOptions | undefined): Promise<void> {
@@ -72,12 +68,12 @@ export function startWebAssembly(components: RootComponentManager<WebAssemblyCom
     throw new Error('Blazor WebAssembly has already started.');
   }
 
-  startPromise = new Promise(startCore.bind(null, components, options));
+  startPromise = startCore(components, options);
 
   return startPromise;
 }
 
-async function startCore(components: RootComponentManager<WebAssemblyComponentDescriptor>, options: WebAssemblyServerOptions | undefined, resolve, _) {
+async function startCore(components: RootComponentManager<WebAssemblyComponentDescriptor>, options: WebAssemblyServerOptions | undefined): Promise<void> {
   if (inAuthRedirectIframe()) {
     await new Promise(() => { }); // See inAuthRedirectIframe for explanation
   }
@@ -155,8 +151,20 @@ async function startCore(components: RootComponentManager<WebAssemblyComponentDe
     Blazor._internal.dotNetExports?.UpdateRootComponentsCore(operations, webAssemblyState);
   };
 
-  Blazor._internal.endUpdateRootComponents = (batchId: number) =>
+  Blazor._internal.endUpdateRootComponents = (batchId: number) => {
     components.onAfterUpdateRootComponents?.(batchId);
+    if (batchId === initialBatchId) {
+      initialBatchId = undefined;
+      // The acknowledgement is a managed-to-JS call. Don't reenter the renderer on that stack.
+      queueMicrotask(() => {
+        const updates = pendingRootUpdates!;
+        pendingRootUpdates = undefined;
+        for (const { operations, state } of updates) {
+          updateWebAssemblyRootComponents(operations, state);
+        }
+      });
+    }
+  };
 
   Blazor._internal.attachRootComponentToElement = (selector, componentId, rendererId) => {
     const element = componentAttacher.resolveRegisteredElement(selector);
@@ -174,14 +182,34 @@ async function startCore(components: RootComponentManager<WebAssemblyComponentDe
     throw new Error(`Failed to start platform. Reason: ${ex}`, { cause: ex });
   }
 
-  // Start up the application
-  platform.callEntryPoint();
-  // At this point .NET has been initialized (and has yielded), we can't await the promise because it will
-  // only end when the app finishes running
-  const initializer = getInitializer();
-  initializer.invokeAfterStartedCallbacks(Blazor);
-  started = true;
-  resolve();
+  const { promise: attached, resolve: resolveAttached } = Promise.withResolvers<void>();
+  const { promise: entryPointFailure, reject: rejectEntryPointFailure } = Promise.withResolvers<never>();
+  let rendererAttached = false;
+  let startupSettled = false;
+  attachRendererIdResolver(WebRendererId.WebAssembly, () => {
+    rendererAttached = true;
+    resolveAttached();
+  }, Promise.race([attached, entryPointFailure]));
+
+  function reportEntryPointFailure(error: unknown) {
+    if (startupSettled) {
+      printErr(error);
+    } else {
+      rejectEntryPointFailure(error);
+    }
+  }
+
+  platform.callEntryPoint().then(() => {
+    if (!rendererAttached) {
+      reportEntryPointFailure(new Error('The WebAssembly entry point exited before the renderer attached.'));
+    }
+  }, reportEntryPointFailure);
+
+  try {
+    await Promise.race([getInitializer().invokeAfterStartedCallbacks(Blazor), entryPointFailure]);
+  } finally {
+    startupSettled = true;
+  }
 }
 
 export function hasStartedWebAssembly(): boolean {
@@ -189,20 +217,25 @@ export function hasStartedWebAssembly(): boolean {
 }
 
 export function waitForBootConfigLoaded(): Promise<LoaderConfig> {
-  return bootConfigPromise;
+  return platformLoadPromise
+    ? Promise.race([bootConfigPromise, platformLoadPromise.then(() => bootConfigPromise)])
+    : bootConfigPromise;
 }
 
 export function loadWebAssemblyPlatformIfNotStarted(serverOptions: WebAssemblyServerOptions | undefined, justDownload?: boolean): Promise<void> {
   platformLoadPromise ??= (async () => {
-    await initializersPromise;
-    const finalOptions = options ?? {};
+    const result = await optionsPromise;
+    if ('error' in result) {
+      throw result.error;
+    }
+    const finalOptions = result.options;
     if (!finalOptions.environment) {
       finalOptions.environment = serverOptions?.environmentName ?? undefined;
     }
     if (!finalOptions.applicationCulture) {
       finalOptions.applicationCulture = serverOptions?.applicationCulture;
     }
-    const existingConfig = options?.configureRuntime;
+    const existingConfig = finalOptions.configureRuntime;
     finalOptions.configureRuntime = (config) => {
       existingConfig?.(config);
       if (justDownload) {
@@ -240,21 +273,11 @@ export function updateWebAssemblyRootComponents(operations: string, webAssemblyS
     throw new Error('Blazor WebAssembly has not initialized.');
   }
 
-  if (!started) {
-    scheduleAfterStarted(operations, webAssemblyState);
+  if (pendingRootUpdates) {
+    pendingRootUpdates.push({ operations, state: webAssemblyState });
   } else {
     Blazor._internal.updateRootComponents(operations, webAssemblyState);
   }
-}
-
-async function scheduleAfterStarted(operations: string, webAssemblyState: string): Promise<void> {
-  await startPromise;
-
-  if (!Blazor._internal.updateRootComponents) {
-    throw new Error('Blazor WebAssembly has not initialized.');
-  }
-
-  Blazor._internal.updateRootComponents(operations, webAssemblyState);
 }
 
 function invokeJSJson(identifier: string, targetInstanceId: number, resultType: number, argsJson: string, asyncHandle: number, callType: number): string | null {
