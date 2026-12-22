@@ -10,6 +10,35 @@ namespace Microsoft.Extensions.Validation.Tests;
 public class AsyncValidationTests
 {
     [Fact]
+    public async Task IAsyncValidatableObject_MemberlessErrors_UseNestedElementPaths()
+    {
+        var (provider, options) = GeneratedValidationTestHelpers.CreateValidationServices();
+        var typeInfo = GeneratedValidationTestHelpers.GetTypeInfo<GeneratedAsyncMemberlessCollection>(options);
+        var context = GeneratedValidationTestHelpers.CreateContext(provider, options);
+        context.CurrentValidationPath = "request";
+        var first = new GeneratedAsyncMemberlessItem { Messages = ["shared error", "first error"] };
+        var second = new GeneratedAsyncMemberlessItem { Messages = ["shared error", "second error"] };
+        var collection = new GeneratedAsyncMemberlessCollection { Items = [first, null, second] };
+
+        await typeInfo.ValidateAsync(collection, context, default);
+
+        Assert.Equal(new[] { "request.Items[0]", "request.Items[2]" }, context.ValidationErrors!.Keys);
+        foreach (var (item, index) in new[] { (first, 0), (second, 2) })
+        {
+            var errors = context.ValidationErrors[$"request.Items[{index}]"];
+            Assert.Equal(item.Messages, errors.Select(error => error.ErrorMessage));
+            Assert.All(errors, error =>
+            {
+                Assert.Equal(string.Empty, error.Name);
+                Assert.Equal($"request.Items[{index}]", error.Path);
+                Assert.Same(item, error.Container);
+            });
+        }
+        Assert.Equal("request", context.CurrentValidationPath);
+        Assert.Equal(0, context.CurrentDepth);
+    }
+
+    [Fact]
     public async Task AsyncValidationAttribute_ValidatesAsynchronously_FailsWhenInvalid()
     {
         var (provider, options) = GeneratedValidationTestHelpers.CreateValidationServices();
@@ -552,6 +581,25 @@ public sealed class TrackingAsyncAttribute : AsyncValidationAttribute
         CallCount++;
         return ValidationResult.Success;
     }
+}
+
+[ValidatableType]
+public class GeneratedAsyncMemberlessItem : GeneratedMemberlessItem, IAsyncValidatableObject
+{
+    public async IAsyncEnumerable<ValidationResult> ValidateAsync(ValidationContext validationContext, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await Task.Yield();
+        foreach (var result in Validate(validationContext))
+        {
+            yield return result;
+        }
+    }
+}
+
+[ValidatableType]
+public class GeneratedAsyncMemberlessCollection
+{
+    public List<GeneratedAsyncMemberlessItem?> Items { get; set; } = [];
 }
 
 [ValidatableType]

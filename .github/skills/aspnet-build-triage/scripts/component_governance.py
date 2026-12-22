@@ -21,6 +21,9 @@ SDK_PACK = re.compile(
     r"|(runtime\.[^.]+\.)?Microsoft\.DotNet\.ILCompiler|Microsoft\.NET\.ILLink\.Tasks",
     re.IGNORECASE)
 MIRROR_PIPELINE = "https://dev.azure.com/dnceng/internal/_build?definitionId=931&_a=summary"
+# aspnet-build doesn't remediate IdentityModel alerts.
+IDENTITY_MODEL = re.compile(r"(Microsoft|System)\.IdentityModel\..+", re.IGNORECASE)
+IDENTITY_MODEL_ACTION = "Excluded; don't update IdentityModel packages"
 
 
 class SupportedVersions(HTMLParser):
@@ -157,6 +160,14 @@ def managed_by_dotnet_dotnet(package, version, dependencies):
     return dependencies is not None and (package.casefold(), version) in dependencies
 
 
+def nuget_action(package, version, dependencies):
+    if IDENTITY_MODEL.fullmatch(package):
+        return IDENTITY_MODEL_ACTION
+    if managed_by_dotnet_dotnet(package, version, dependencies):
+        return "Wait for the next dotnet/dotnet source update; don't update manually"
+    return "Open a dependency-update PR after checking quarantine and dotnet-public"
+
+
 def collect():
     errors = {}
     branches = ["main"]
@@ -204,11 +215,8 @@ def collect():
                 continue
             if ecosystem == "npm":
                 action = "Use update-npm-dependencies for a targeted fix"
-            elif ecosystem == "nuget" and managed_by_dotnet_dotnet(
-                    alert["componentName"], alert["componentVersion"], flowed.get(branch)):
-                action = "Wait for the next dotnet/dotnet source update; don't update manually"
             elif ecosystem == "nuget":
-                action = "Open a dependency-update PR after checking quarantine and dotnet-public"
+                action = nuget_action(alert["componentName"], alert["componentVersion"], flowed.get(branch))
             else:
                 action = "Confirm package ecosystem in Component Governance"
             items.append({
