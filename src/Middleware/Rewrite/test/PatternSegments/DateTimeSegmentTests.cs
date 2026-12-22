@@ -1,7 +1,6 @@
 ﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System.Globalization;
 using Microsoft.AspNetCore.Rewrite.PatternSegments;
 
 namespace Microsoft.AspNetCore.Rewrite.Tests.PatternSegments;
@@ -30,29 +29,21 @@ public class DateTimeSegmentTests
     }
 
     [Theory]
-    [InlineData("TIME_MON")]
-    [InlineData("TIME_DAY")]
-    [InlineData("TIME_HOUR")]
-    [InlineData("TIME_MIN")]
-    [InlineData("TIME_SEC")]
-    public void DateTime_TwoDigitSegmentsAreZeroPadded(string input)
+    [InlineData("TIME_YEAR", "2026")]
+    [InlineData("TIME_MON", "01")]
+    [InlineData("TIME_DAY", "02")]
+    [InlineData("TIME_HOUR", "03")]
+    [InlineData("TIME_MIN", "04")]
+    [InlineData("TIME_SEC", "05")]
+    [InlineData("TIME_WDAY", "5")]
+    [InlineData("TIME", "20260102030405")]
+    public void DateTime_UsesApacheFormat(string input, string expected)
     {
         var segment = new DateTimeSegment(input);
 
-        var result = segment.Evaluate(null, null, null);
+        var result = segment.Evaluate(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero));
 
-        Assert.Matches(@"^\d{2}$", result);
-    }
-
-    [Fact]
-    public void DateTime_TimeSegmentUsesApacheFormat()
-    {
-        var segment = new DateTimeSegment("TIME");
-
-        var result = segment.Evaluate(null, null, null);
-
-        Assert.Matches(@"^\d{14}$", result);
-        DateTime.ParseExact(result!, "yyyyMMddHHmmss", CultureInfo.InvariantCulture);
+        Assert.Equal(expected, result);
     }
 
     [Theory]
