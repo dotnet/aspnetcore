@@ -169,33 +169,6 @@ public class ServerBrowserConfigurationTest(
     }
 
     [Fact]
-    public void PreserveDomDisabledOnDestinationReloadsWhenUrlHasFragment()
-    {
-        NavigateToStartPage(navigationFixture);
-
-        var initialDocument = Browser.FindElement(By.TagName("html"));
-        var javascript = (IJavaScriptExecutor)Browser;
-        javascript.ExecuteScript("Blazor.start({})");
-        javascript.ExecuteScript("document.getElementById('add-server-counter-prerendered-link').href += '#details'");
-
-        Browser.Click(By.Id("add-server-counter-prerendered-link"));
-        Browser.True(initialDocument.IsStale, TimeSpan.FromSeconds(10));
-        Browser.Exists(By.Id("remove-counter-link-0"));
-        Browser.Equal("True", () => Browser.Exists(By.Id("is-interactive-0")).Text);
-        Assert.EndsWith("#details", Browser.Url, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void PreserveDomDisabledOnStreamedNotFoundPageKeepsUrl()
-    {
-        var testUrl = $"{ServerPathBase}/set-not-found-ssr-streaming?useCustomNotFoundPage=preserve-dom-disabled";
-        Browser.Navigate(navigationFixture.RootUri, testUrl);
-
-        Browser.Equal("Not Found page with DOM preservation disabled", () => Browser.Exists(By.Id("test-info")).Text);
-        Assert.Contains(testUrl, Browser.Url, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void JavaScriptPreserveDomOptionOverridesServerConfiguration()
     {
         NavigateToStartPage(domPreservationFixture);

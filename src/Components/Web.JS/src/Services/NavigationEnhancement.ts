@@ -325,7 +325,6 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
         const parsedHtml = new DOMParser().parseFromString(initialContent, 'text/html');
         navigationEnhancementCallbacks.beforeDomUpdate(parsedHtml);
         if (navigationEnhancementCallbacks.isDomPreservationDisabled()) {
-          // A full page load changes the URL, so use it only when this navigation can change the URL.
           if (isGetRequest && changeUrl) {
             retryEnhancedNavAsFullPageLoad(internalDestinationHref, /* warn */ false);
             return;
@@ -491,7 +490,6 @@ function retryEnhancedNavAsFullPageLoad(internalDestinationHref: string, warn = 
   if (warn) {
     console.warn(`Enhanced navigation failed for destination ${internalDestinationHref}. Falling back to full page load.`);
   }
-  // Add the '?' to the query, not after the fragment. Otherwise location.replace only changes the fragment and does not reload the page.
   const retryUrl = new URL(internalDestinationHref);
   retryUrl.search += '?';
   history.replaceState(null, '', retryUrl.href);
