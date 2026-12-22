@@ -18,12 +18,10 @@ namespace Microsoft.AspNetCore.Http.Connections.Internal;
 /// <see cref="ClaimsIdentity"/> would silently make it unauthenticated and discard its identity claims.
 /// </para>
 /// <para>
-/// Extraction follows the precedence used by antiforgery's <c>DefaultClaimUidExtractor</c>: the first
-/// authenticated identity carrying <c>sub</c>, <see cref="ClaimTypes.NameIdentifier"/>, or
-/// <see cref="ClaimTypes.Upn"/> wins. When no identity carries one of those, every authenticated claim is used
-/// instead, ordered so that claim ordering does not affect the result. When there are no authenticated claims,
-/// extraction follows <c>DefaultAntiforgeryTokenGenerator</c> and falls back to the first authenticated
-/// identity's nonempty <see cref="ClaimsIdentity.Name"/>.
+/// For connection ownership, the first authenticated identity with claims or a name is authoritative. Its first
+/// <c>sub</c>, <see cref="ClaimTypes.NameIdentifier"/>, or <see cref="ClaimTypes.Upn"/> claim wins. When it
+/// carries none of those, its claims are used instead, ordered so that claim ordering does not affect the result.
+/// When it has no claims, its nonempty <see cref="ClaimsIdentity.Name"/> is used.
 /// </para>
 /// </remarks>
 internal sealed class UserIdentitySnapshot
@@ -31,7 +29,7 @@ internal sealed class UserIdentitySnapshot
     private static readonly string[] _preferredClaimTypes = ["sub", ClaimTypes.NameIdentifier, ClaimTypes.Upn];
 
     private readonly (string Type, string Value, string Issuer)? _preferredClaim;
-    private readonly string[]? _allAuthenticatedClaims;
+    private readonly string[]? _authenticatedClaims;
     private readonly string? _name;
 
     private UserIdentitySnapshot((string Type, string Value, string Issuer) preferredClaim)
@@ -39,9 +37,9 @@ internal sealed class UserIdentitySnapshot
         _preferredClaim = preferredClaim;
     }
 
-    private UserIdentitySnapshot(string[] allAuthenticatedClaims)
+    private UserIdentitySnapshot(string[] authenticatedClaims)
     {
-        _allAuthenticatedClaims = allAuthenticatedClaims;
+        _authenticatedClaims = authenticatedClaims;
     }
 
     private UserIdentitySnapshot(string name)
@@ -51,7 +49,7 @@ internal sealed class UserIdentitySnapshot
 
     /// <summary>
     /// Captures <paramref name="user"/>'s identity, or <see langword="null"/> when the principal has no
-    /// authenticated claims or name to identify it by.
+    /// authenticated identity with claims or a name to identify it by.
     /// </summary>
     public static UserIdentitySnapshot? Capture(ClaimsPrincipal? user)
     {
@@ -60,7 +58,43 @@ internal sealed class UserIdentitySnapshot
             return null;
         }
 
-        if (GetUserIdentityKey(user) is { } preferredClaim)
+        var authenticatedIdentity = GetFirstAuthenticatedIdentity(user);
+        if (authenticatedIdentity is null)
+        {
+            return null;
+        }
+
+        if (GetUserIdentityKey(authenticatedIdentity) is { } preferredClaim)
+        {
+            return new UserIdentitySnapshot(preferredClaim);
+        }
+
+        List<Claim>? authenticatedClaims = null;
+        foreach (var claim in authenticatedIdentity.Claims)
+        {
+            (authenticatedClaims ??= []).Add(claim);
+        }
+
+        if (authenticatedClaims is null)
+        {
+            var name = authenticatedIdentity.Name;
+            return string.IsNullOrEmpty(name) ? null : new UserIdentitySnapshot(name);
+        }
+
+        return CreateClaimsSnapshot(authenticatedClaims);
+    }
+
+    /// <summary>
+    /// Captures a principal using the existing identity-selection behavior for authentication refresh.
+    /// </summary>
+    public static UserIdentitySnapshot? CaptureForAuthenticationRefresh(ClaimsPrincipal? user)
+    {
+        if (user is null)
+        {
+            return null;
+        }
+
+        if (GetUserIdentityKeyAcrossAuthenticatedIdentities(user) is { } preferredClaim)
         {
             return new UserIdentitySnapshot(preferredClaim);
         }
@@ -87,6 +121,11 @@ internal sealed class UserIdentitySnapshot
             return string.IsNullOrEmpty(name) ? null : new UserIdentitySnapshot(name);
         }
 
+        return CreateClaimsSnapshot(authenticatedClaims);
+    }
+
+    private static UserIdentitySnapshot CreateClaimsSnapshot(List<Claim> authenticatedClaims)
+    {
         authenticatedClaims.Sort(static (a, b) =>
         {
             var result = string.CompareOrdinal(a.Type, b.Type);
@@ -113,10 +152,16 @@ internal sealed class UserIdentitySnapshot
     }
 
     /// <summary>
-    /// Returns the preferred identity claim for <paramref name="user"/>, or <see langword="null"/> when no
-    /// authenticated identity carries one.
+    /// Returns the preferred identity claim from the first authenticated identity with claims or a name in
+    /// <paramref name="user"/>, or <see langword="null"/> when it carries none.
     /// </summary>
     public static (string Type, string Value, string Issuer)? GetUserIdentityKey(ClaimsPrincipal user)
+    {
+        var identity = GetFirstAuthenticatedIdentity(user);
+        return identity is null ? null : GetUserIdentityKey(identity);
+    }
+
+    private static ClaimsIdentity? GetFirstAuthenticatedIdentity(ClaimsPrincipal user)
     {
         foreach (var identity in user.Identities)
         {
@@ -125,13 +170,46 @@ internal sealed class UserIdentitySnapshot
                 continue;
             }
 
-            foreach (var claimType in _preferredClaimTypes)
+            foreach (var _ in identity.Claims)
             {
-                var claim = identity.FindFirst(claim => string.Equals(claim.Type, claimType, StringComparison.Ordinal));
-                if (claim is not null && !string.IsNullOrEmpty(claim.Value))
-                {
-                    return (claim.Type, claim.Value, claim.Issuer);
-                }
+                return identity;
+            }
+
+            if (!string.IsNullOrEmpty(identity.Name))
+            {
+                return identity;
+            }
+        }
+
+        return null;
+    }
+
+    private static (string Type, string Value, string Issuer)? GetUserIdentityKey(ClaimsIdentity identity)
+    {
+        foreach (var claimType in _preferredClaimTypes)
+        {
+            var claim = identity.FindFirst(claim => string.Equals(claim.Type, claimType, StringComparison.Ordinal));
+            if (claim is not null && !string.IsNullOrEmpty(claim.Value))
+            {
+                return (claim.Type, claim.Value, claim.Issuer);
+            }
+        }
+
+        return null;
+    }
+
+    private static (string Type, string Value, string Issuer)? GetUserIdentityKeyAcrossAuthenticatedIdentities(ClaimsPrincipal user)
+    {
+        foreach (var identity in user.Identities)
+        {
+            if (!identity.IsAuthenticated)
+            {
+                continue;
+            }
+
+            if (GetUserIdentityKey(identity) is { } identityKey)
+            {
+                return identityKey;
             }
         }
 
@@ -155,11 +233,11 @@ internal sealed class UserIdentitySnapshot
             return current._preferredClaim == incoming._preferredClaim;
         }
 
-        if (current._allAuthenticatedClaims is not null || incoming._allAuthenticatedClaims is not null)
+        if (current._authenticatedClaims is not null || incoming._authenticatedClaims is not null)
         {
-            return current._allAuthenticatedClaims is not null
-                && incoming._allAuthenticatedClaims is not null
-                && current._allAuthenticatedClaims.AsSpan().SequenceEqual(incoming._allAuthenticatedClaims);
+            return current._authenticatedClaims is not null
+                && incoming._authenticatedClaims is not null
+                && current._authenticatedClaims.AsSpan().SequenceEqual(incoming._authenticatedClaims);
         }
 
         var comparer = IsHttpUri(incoming._name) ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;

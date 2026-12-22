@@ -654,6 +654,100 @@ public partial class HttpConnectionDispatcherTests : VerifiableLoggedTest
         Assert.Equal((ClaimTypes.NameIdentifier, "primary-user", ClaimsIdentity.DefaultIssuer), identityKey);
     }
 
+    [Fact]
+    public void UserIdentityKeySkipsClaimlessAuthenticatedIdentity()
+    {
+        var user = new ClaimsPrincipal(
+        [
+            new ClaimsIdentity("SchemeA"),
+            new ClaimsIdentity([new Claim("sub", "user")], "SchemeB"),
+        ]);
+
+        Assert.Equal(("sub", "user", ClaimsIdentity.DefaultIssuer), UserIdentitySnapshot.GetUserIdentityKey(user));
+    }
+
+    [Theory]
+    [InlineData("sub")]
+    [InlineData(ClaimTypes.NameIdentifier)]
+    [InlineData(ClaimTypes.Upn)]
+    public async Task IsUserAssociatedWithConnectionUsesFirstAuthenticatedIdentity(string sharedClaimType)
+    {
+        var negotiatedUser = new ClaimsPrincipal(
+        [
+            new ClaimsIdentity([new Claim("employeeId", "user-a")], "Primary"),
+            new ClaimsIdentity([new Claim(sharedClaimType, "shared-user")], "Secondary"),
+        ]);
+        var incomingUser = new ClaimsPrincipal(
+        [
+            new ClaimsIdentity([new Claim("employeeId", "user-b")], "Primary"),
+            new ClaimsIdentity([new Claim(sharedClaimType, "shared-user")], "Secondary"),
+        ]);
+
+        var manager = CreateConnectionManager(LoggerFactory);
+        var connection = manager.CreateConnection(new HttpConnectionDispatcherOptions(), negotiatedUser);
+
+        Assert.False(connection.IsUserAssociatedWithConnection(incomingUser));
+
+        await connection.DisposeAsync();
+    }
+
+    [Theory]
+    [InlineData("sub")]
+    [InlineData(ClaimTypes.NameIdentifier)]
+    [InlineData(ClaimTypes.Upn)]
+    public async Task IsUserAssociatedWithConnectionUsesFirstAuthenticatedIdentityAfterUserAssociation(string sharedClaimType)
+    {
+        var currentUser = new ClaimsPrincipal(
+        [
+            new ClaimsIdentity([new Claim("employeeId", "user-a")], "Primary"),
+            new ClaimsIdentity([new Claim(sharedClaimType, "shared-user")], "Secondary"),
+        ]);
+        var incomingUser = new ClaimsPrincipal(
+        [
+            new ClaimsIdentity([new Claim("employeeId", "user-b")], "Primary"),
+            new ClaimsIdentity([new Claim(sharedClaimType, "shared-user")], "Secondary"),
+        ]);
+
+        var manager = CreateConnectionManager(LoggerFactory);
+        var connection = manager.CreateConnection(new HttpConnectionDispatcherOptions());
+        connection.User = currentUser;
+
+        Assert.False(connection.IsUserAssociatedWithConnection(incomingUser));
+
+        await connection.DisposeAsync();
+    }
+
+    [Fact]
+    public void UserIdentityKeyDoesNotUsePreferredClaimFromSecondaryIdentity()
+    {
+        var user = new ClaimsPrincipal(
+        [
+            new ClaimsIdentity([new Claim("employeeId", "primary-user")], "Primary"),
+            new ClaimsIdentity([new Claim("sub", "secondary-user")], "Secondary"),
+        ]);
+
+        Assert.Null(UserIdentitySnapshot.GetUserIdentityKey(user));
+    }
+
+    [Fact]
+    public void AuthenticationRefreshSnapshotPreservesPreferredClaimFromSecondaryIdentity()
+    {
+        var currentUser = new ClaimsPrincipal(
+        [
+            new ClaimsIdentity([new Claim("employeeId", "user-a")], "Primary"),
+            new ClaimsIdentity([new Claim("sub", "shared-user")], "Secondary"),
+        ]);
+        var incomingUser = new ClaimsPrincipal(
+        [
+            new ClaimsIdentity([new Claim("employeeId", "user-a")], "Primary"),
+            new ClaimsIdentity([new Claim("sub", "shared-user")], "Secondary"),
+        ]);
+
+        Assert.True(UserIdentitySnapshot.Matches(
+            UserIdentitySnapshot.CaptureForAuthenticationRefresh(currentUser),
+            UserIdentitySnapshot.CaptureForAuthenticationRefresh(incomingUser)));
+    }
+
     [Theory]
     [InlineData(HttpTransportType.LongPolling)]
     [InlineData(HttpTransportType.ServerSentEvents)]
