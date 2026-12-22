@@ -1,5 +1,6 @@
 ---
 runs-on: ubuntu-26.04
+if: ${{ github.event.repository.fork == false }}
 on:
   schedule: daily
   workflow_dispatch:
@@ -303,6 +304,7 @@ steps:
       Assert-PrivateValidatorRoot -Path $validatorRoot
       Copy-Item .github/workflows/pr-attention-pulse/PRAttentionPulseContract.psm1 $validatorRoot
       Copy-Item .github/workflows/pr-attention-pulse/Validate-PRAttentionPulseOutput.ps1 $validatorRoot
+      Copy-Item .github/workflows/pr-attention-pulse/Project-PulsePublication.cjs $validatorRoot
       Copy-Item .pr-attention-pulse/pulse-input.json $validatorRoot
       Copy-Item .pr-attention-pulse/pulse-body.md $validatorRoot
       Copy-Item .pr-attention-pulse/pulse-snapshot-context.json $validatorRoot
@@ -485,6 +487,7 @@ safe-outputs:
           -ExpectedRunId $env:PULSE_SNAPSHOT_RUN_ID `
           -ExpectedRunAttempt $env:PULSE_SNAPSHOT_RUN_ATTEMPT `
           -SanitizerModulePath $env:GH_AW_SANITIZER_MODULE_PATH `
+          -PreparePublicationEvidence `
           -ExpectedIssueNumber $dashboardIssueNumber
         if ($LASTEXITCODE -ne 0)
         {

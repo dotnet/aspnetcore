@@ -11,7 +11,6 @@ interface Registration {
 const registrations: Registration[] = [];
 
 class FakeFinalizationRegistry {
-  // eslint-disable-next-line no-empty-function
   constructor(private readonly cleanup: (heldValue: any) => void) {
   }
 

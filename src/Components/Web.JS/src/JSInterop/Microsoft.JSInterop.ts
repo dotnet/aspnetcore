@@ -1,10 +1,9 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-// eslint-disable-next-line spaced-comment
 /// <reference lib="es2021.weakref" />
 
-/* eslint-disable @typescript-eslint/ban-types, @typescript-eslint/no-unused-vars, no-case-declarations, no-prototype-builtins */
+/* eslint-disable @typescript-eslint/no-unsafe-function-type, @typescript-eslint/no-unused-vars, no-case-declarations, no-prototype-builtins */
 
 // This is a single-file self-contained module to avoid the need for a Webpack build
 
@@ -31,7 +30,7 @@ let defaultCallDispatcher: CallDispatcher | null | undefined;
 // Provides access to the "current" call dispatcher without having to flow it through nested function calls.
 let currentCallDispatcher: CallDispatcher | undefined;
 
-  type InvocationHandlerCache = Map<string, { [k in JSCallType]?: Function }>;
+type InvocationHandlerCache = Map<string, { [k in JSCallType]?: Function }>;
 
 class JSObject {
   // We cache resolved members. Note that this means we can return stale values if the object has been modified since then.
@@ -78,7 +77,7 @@ export enum JSCallType {
   FunctionCall = 1,
   ConstructorCall = 2,
   GetValue = 3,
-  SetValue = 4
+  SetValue = 4,
 }
 
 const windowJSObjectId = 0;
@@ -248,7 +247,7 @@ export function createJSObjectReference(jsObject: any): any {
    * @throws Error if the given value is not an Object or doesn't have a valid byteLength.
    */
 export function createJSStreamReference(streamReference: ArrayBuffer | ArrayBufferView | Blob | any): any {
-  let length = -1;
+  let length: number;
 
   // If we're given a raw Array Buffer, we interpret it as a `Uint8Array` as
   // ArrayBuffers' aren't directly readable.
@@ -276,6 +275,8 @@ export function createJSStreamReference(streamReference: ArrayBuffer | ArrayBuff
     const jsObjectReference = createJSObjectReference(streamReference);
     result[jsObjectIdKey] = jsObjectReference[jsObjectIdKey];
   } catch (error) {
+    // This file is also compiled for ES2019 (@microsoft/dotnet-js-interop), which doesn't support the Error 'cause' option.
+    // eslint-disable-next-line preserve-caught-error
     throw new Error(`Cannot create a JSStreamReference from the value '${streamReference}'.`);
   }
 
@@ -296,18 +297,21 @@ export function disposeJSObjectReference(jsObjectReference: any): void {
 }
 
 function parseJsonWithRevivers(callDispatcher: CallDispatcher, json: string | null): any {
+  const previousCallDispatcher = currentCallDispatcher;
   currentCallDispatcher = callDispatcher;
-  const result = json ? JSON.parse(json, (key, initialValue) => {
-    // Invoke each reviver in order, passing the output from the previous reviver,
-    // so that each one gets a chance to transform the value
+  try {
+    return json ? JSON.parse(json, (key, initialValue) => {
+      // Invoke each reviver in order, passing the output from the previous reviver,
+      // so that each one gets a chance to transform the value
 
-    return jsonRevivers.reduce(
-      (latestValue, reviver) => reviver(key, latestValue),
-      initialValue
-    );
-  }) : null;
-  currentCallDispatcher = undefined;
-  return result;
+      return jsonRevivers.reduce(
+        (latestValue, reviver) => reviver(key, latestValue),
+        initialValue
+      );
+    }) : null;
+  } finally {
+    currentCallDispatcher = previousCallDispatcher;
+  }
 }
 
 function getDefaultCallDispatcher(): CallDispatcher {
@@ -329,7 +333,6 @@ interface PendingAsyncCall<T> {
 /**
    * Represents the type of result expected from a JS interop call.
    */
-// eslint-disable-next-line no-shadow
 export enum JSCallResultType {
   Default = 0,
   JSObjectReference = 1,
@@ -472,7 +475,6 @@ class CallDispatcher implements ICallDispatcher {
   // The AbortSignals in each result sent to .NET, until .NET reports that it has read the result.
   private readonly _resultAbortSignals = new Map<number, Set<ObservedAbortSignal>>();
 
-  // eslint-disable-next-line no-empty-function
   constructor(private readonly _dotNetCallDispatcher: DotNetCallDispatcher) {
   }
 
@@ -654,9 +656,18 @@ class CallDispatcher implements ICallDispatcher {
     const callId = parseInt(asyncCallId, 10);
     // The reply proves .NET has read the call's ids, even if reviving the result below throws.
     this.endAbortSignalHolds(callId);
-    const resultOrError = success
-      ? parseJsonWithRevivers(this, resultJsonOrExceptionMessage)
-      : new Error(resultJsonOrExceptionMessage);
+    let resultOrError: unknown;
+    if (success) {
+      try {
+        resultOrError = parseJsonWithRevivers(this, resultJsonOrExceptionMessage);
+      } catch (error) {
+        success = false;
+        resultOrError = error;
+      }
+    } else {
+      resultOrError = new Error(resultJsonOrExceptionMessage);
+    }
+
     this.completePendingCall(callId, success, resultOrError);
   }
 
@@ -922,7 +933,6 @@ function isWritableProperty(obj: any, propName: string) {
 }
 
 export class DotNetObject {
-  // eslint-disable-next-line no-empty-function
   constructor(private readonly _id: number, private readonly _callDispatcher: CallDispatcher) {
   }
 
@@ -978,7 +988,6 @@ attachReviver(function reviveReference(key: any, value: any) {
 });
 
 class DotNetStream {
-  // eslint-disable-next-line no-empty-function
   constructor(private readonly _streamPromise: Promise<ReadableStream>) {
   }
 

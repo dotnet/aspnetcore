@@ -21,6 +21,8 @@ For these types to become usable in a particular runtime environment, such as Bl
 
 The JavaScript-side counterpart runs within a standard web browser environment, receives the invocations from .NET code, executes them, and sends back results in the format understood by the `JSRuntime` base class. This includes special handling for certain parameter types such as `ElementReference` and `DotNetObjectReference`. It also exposes JavaScript functions that can be used to issue calls from JavaScript to .NET.
 
+If decoding the result of an asynchronous JavaScript-to-.NET call fails in JavaScript, the invocation promise rejects with that error.
+
 Since `Microsoft.JSInterop.JS` is platform-independent, runtime environments such as Blazor Server or Blazor WebAssembly must initialize it by registering environment-specific callbacks that know how to dispatch invocations across their own communication channels.
 
 ## Experimental cancellation arguments

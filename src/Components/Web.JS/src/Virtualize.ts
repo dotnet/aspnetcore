@@ -68,11 +68,22 @@ function findClosestScrollContainer(element: HTMLElement | null): HTMLElement | 
 function getScaleFactor(spacerBefore: HTMLElement, spacerAfter: HTMLElement): number {
   const el = spacerBefore.offsetHeight > 0 ? spacerBefore
     : spacerAfter.offsetHeight > 0 ? spacerAfter
-    : null;
+      : null;
   if (!el) {
     return 1;
   }
-  const scale = el.getBoundingClientRect().height / el.offsetHeight;
+  const measuredHeight = el.getBoundingClientRect().height;
+  const offsetHeight = el.offsetHeight;
+  const declaredHeight = parseFloat(el.style.height);
+  // offsetHeight is rounded to whole pixels. For fractional row heights the ratio then
+  // drifts from 1 even without a zoom or transform, so use the fractional declared height
+  // when the spacer has one. A content-box padding or border makes the rendered box larger
+  // than the declared content height; fall back to the rendered box in that case.
+  const useDeclaredHeight = Number.isFinite(declaredHeight) && declaredHeight > 0 &&
+    Math.abs(declaredHeight - offsetHeight) <= 1;
+  const scale = useDeclaredHeight
+    ? measuredHeight / declaredHeight
+    : measuredHeight / offsetHeight;
   return (Number.isFinite(scale) && scale > 0) ? scale : 1;
 }
 
@@ -133,8 +144,8 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
   // Apply layout attributes before the MutationObserver starts catching changes.
   function applyLayoutAttrsBetweenSpacers(): void {
     for (let el: Element | null = spacerBefore;
-         el && el !== spacerAfter.nextElementSibling;
-         el = el.nextElementSibling) {
+      el && el !== spacerAfter.nextElementSibling;
+      el = el.nextElementSibling) {
       if (layoutAttrNames.some(a => el!.hasAttribute(a))) {
         applyLayoutAttrs(el as HTMLElement);
       }
@@ -260,6 +271,14 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
     ignoreNextScroll(): void {
       this._ignoreNextScroll = true;
     },
+    scrollBy(delta: number): void {
+      const previousScrollTop = scrollElement.scrollTop;
+      scrollElement.scrollTop += delta;
+      // A clamped scroll produces no event to consume the ignore flag.
+      if (scrollElement.scrollTop !== previousScrollTop) {
+        this.ignoreNextScroll();
+      }
+    },
     consumeIgnoreScroll(): boolean {
       if (!this._ignoreNextScroll) {
         return false;
@@ -298,9 +317,15 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
     bottomTracking.wasAtBottomLastRender = false;
   };
   const anchorModeIs = {
-    get none(): boolean { return anchorMode === 0; },
-    get beginning(): boolean { return (anchorMode & 1) !== 0; },
-    get end(): boolean { return (anchorMode & 2) !== 0; },
+    get none(): boolean {
+      return anchorMode === 0;
+    },
+    get beginning(): boolean {
+      return (anchorMode & 1) !== 0;
+    },
+    get end(): boolean {
+      return (anchorMode & 2) !== 0;
+    },
   };
   const isAtScrollTop = (): boolean => scrollElement.scrollTop < 1;
   // Pending scroll correction after redistribution changes spacer→item heights.
@@ -516,8 +541,7 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
         const containerTop = scrollContainer ? scrollContainer.getBoundingClientRect().top : 0;
         const delta = (el.getBoundingClientRect().top - containerTop) - scrollCorrectionOffset;
         if (Math.abs(delta) > 1) {
-          scrollElement.scrollTop += delta;
-          scrollActivity.ignoreNextScroll();
+          scrollActivity.scrollBy(delta);
         }
       }
     }
@@ -565,20 +589,16 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
     }
     const delta = newOffset - snapshot.anchorOffset;
 
-    // Save anchor for drift correction.
-    scrollActivity.source = ScrollSource.RestoreSnapshot;
-    scrollActivity.ignoreNextScroll();
-    if (Math.abs(delta) > 1) {
-      scrollCorrectionItemIndex = snapshot.anchorItemIndex;
-      pendingScrollCorrection = true;
-    }
-
     // End mode: only carry the at-bottom state forward if the viewport is actually at the bottom right now.
     // Don't rely on the cached wasAtBottomLastRender — it may be stale if the user scrolled away.
     const preserveWasAtBottom = anchorModeIs.end && isViewportAtBottom();
 
+    // Keep observer callbacks classified as a restore until a subsequent scroll.
+    scrollActivity.source = ScrollSource.RestoreSnapshot;
     if (Math.abs(delta) > 1) {
-      scrollElement.scrollTop += delta;
+      scrollCorrectionItemIndex = snapshot.anchorItemIndex;
+      pendingScrollCorrection = true;
+      scrollActivity.scrollBy(delta);
     }
 
     // Save anchor offset AFTER scrollTop adjustment for drift correction.
@@ -597,7 +617,9 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
   function startConvergenceObserving(direction: 'top' | 'bottom'): void {
     const alreadyConverging = convergence.isConverging();
     convergence[direction] = true;
-    if (alreadyConverging) return;
+    if (alreadyConverging) {
+      return;
+    }
     nativeAnchoring.suspend('convergence');
     for (let el = spacerBefore.nextElementSibling; el && el !== spacerAfter; el = el.nextElementSibling) {
       resizeObserver.observe(el);
@@ -606,7 +628,9 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
   }
 
   function stopConvergenceObserving(): void {
-    if (!convergence.isConverging()) return;
+    if (!convergence.isConverging()) {
+      return;
+    }
     convergence.top = false;
     convergence.bottom = false;
     for (const el of convergence.items) {
@@ -657,10 +681,63 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
     return ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', ' '].includes(key);
   }
 
+  function isEditableElement(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) {
+      return false;
+    }
+    if (target.isContentEditable) {
+      return true;
+    }
+    const tagName = target.tagName;
+    if (tagName === 'INPUT') {
+      const type = (target as HTMLInputElement).type;
+      return type !== 'button'
+        && type !== 'checkbox'
+        && type !== 'hidden'
+        && type !== 'image'
+        && type !== 'radio'
+        && type !== 'reset'
+        && type !== 'submit';
+    }
+    return tagName === 'TEXTAREA' || tagName === 'SELECT';
+  }
+
+  function isEditableTarget(e: KeyboardEvent): boolean {
+    // A keydown inside a shadow root is retargeted to the host at a document
+    // listener, so inspect the composed path. Use the first HTML element: its
+    // isContentEditable already accounts for an editable ancestor and for a
+    // contenteditable="false" island inside that ancestor.
+    const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
+    const target = path.find((node): node is HTMLElement => node instanceof HTMLElement);
+    return target !== undefined && isEditableElement(target);
+  }
+
   const keydownTarget: EventTarget = scrollContainer || document;
   function handleJumpKeys(e: Event): void {
     const ke = e as KeyboardEvent;
-    if (ke.key === 'End') {
+    if (isEditableTarget(ke)) {
+      return;
+    }
+    if (ke.key === 'End' || ke.key === 'Home') {
+      // Blazor's @onkeydown:preventDefault runs in its document-level delegate.
+      // Listen once on window, which runs after that delegate, and inspect the
+      // original event. If propagation stops first, clean the listener up on
+      // the next frame so the listener survives the current event.
+      const onKeydown = (event: KeyboardEvent) => {
+        window.removeEventListener('keydown', onKeydown);
+        if (event === ke && !ke.defaultPrevented) {
+          handleJumpKey(ke.key);
+        }
+      };
+      window.addEventListener('keydown', onKeydown, { once: true });
+      requestAnimationFrame(() => window.removeEventListener('keydown', onKeydown));
+    } else if (isUserScrollKey(ke.key)) {
+      handleUserScrollInput();
+    }
+  }
+
+  function handleJumpKey(key: string): void {
+    if (key === 'End') {
       interruptProgrammaticScroll();
       scrollActivity.source = ScrollSource.UserScroll;
       reobserveSpacers();
@@ -674,7 +751,7 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
       if (!convergence.bottom && spacerAfter.offsetHeight > 0) {
         startConvergenceObserving('bottom');
       }
-    } else if (ke.key === 'Home') {
+    } else if (key === 'Home') {
       interruptProgrammaticScroll();
       scrollActivity.source = ScrollSource.UserScroll;
       reobserveSpacers();
@@ -685,8 +762,6 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
       if (!convergence.top && spacerBefore.offsetHeight > 0) {
         startConvergenceObserving('top');
       }
-    } else if (isUserScrollKey(ke.key)) {
-      handleUserScrollInput();
     }
   }
 
@@ -718,9 +793,7 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
       return;
     }
 
-    const selfScrollInProgress = scrollActivity.source === ScrollSource.AlignToItem
-      || scrollActivity.source === ScrollSource.RestoreSnapshot;
-    if (selfScrollInProgress) {
+    if (scrollActivity.source === ScrollSource.AlignToItem) {
       return;
     }
     scrollActivity.source = ScrollSource.UserScroll;
@@ -742,7 +815,7 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
   subscribeToScroll();
 
   const { observersByDotNetObjectId, id } = getObserversMapEntry(dotNetHelper);
-  let pendingCallbacks: Map<Element, IntersectionObserverEntry> = new Map();
+  const pendingCallbacks: Map<Element, IntersectionObserverEntry> = new Map();
   let callbackTimeout: ReturnType<typeof setTimeout> | null = null;
   let pendingAlignLocalIndex: number | null = null;
 
@@ -887,7 +960,9 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
   };
 
   function flushPendingCallbacks(): void {
-    if (pendingCallbacks.size === 0) return;
+    if (pendingCallbacks.size === 0) {
+      return;
+    }
     const entries = Array.from(pendingCallbacks.values());
     pendingCallbacks.clear();
     processIntersectionEntries(entries);
@@ -913,7 +988,9 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
       }
       return;
     }
-    if (convergence.bottom) return;
+    if (convergence.bottom) {
+      return;
+    }
 
     // pendingJumpToEnd is user-initiated (End key) — always honor it.
     // Data-driven convergence only fires when End anchoring is enabled.
@@ -924,10 +1001,14 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
       return;
     }
 
-    if (!anchorModeIs.end && !userScrolled) return;
+    if (!anchorModeIs.end && !userScrolled) {
+      return;
+    }
 
     const atBottom = scrollElement.scrollTop + scrollElement.clientHeight >= scrollElement.scrollHeight - 1;
-    if (!atBottom) return;
+    if (!atBottom) {
+      return;
+    }
 
     startConvergenceObserving('bottom');
   }
@@ -939,7 +1020,9 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
       }
       return;
     }
-    if (convergence.top) return;
+    if (convergence.top) {
+      return;
+    }
 
     // pendingJumpToStart is user-initiated (Home key) — always honor it.
     // Data-driven convergence only fires when Beginning anchoring is enabled.
@@ -950,10 +1033,14 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
       return;
     }
 
-    if (!anchorModeIs.beginning) return;
+    if (!anchorModeIs.beginning) {
+      return;
+    }
 
     const atTop = isAtScrollTop();
-    if (!atTop) return;
+    if (!atTop) {
+      return;
+    }
 
     startConvergenceObserving('top');
   }
@@ -1146,7 +1233,7 @@ function isFollowingBottom(dotNetHelper: DotNet.DotNetObject): boolean {
   return observersByDotNetObjectId[id]?.isFollowingBottom?.() ?? false;
 }
 
-function getObserversMapEntry(dotNetHelper: DotNet.DotNetObject): { observersByDotNetObjectId: {[id: number]: any }, id: number } {
+function getObserversMapEntry(dotNetHelper: DotNet.DotNetObject): { observersByDotNetObjectId: { [id: number]: any }, id: number } {
   const dotNetHelperDispatcher = dotNetHelper['_callDispatcher'];
   const dotNetHelperId = dotNetHelper['_id'];
   dotNetHelperDispatcher[dispatcherObserversByDotNetIdPropname] ??= { };

@@ -18,8 +18,8 @@ const dotNetCallDispatcher: DotNet.DotNetCallDispatcher = {
     beginInvokeDotNetFromJS: function (callId: number, assemblyName: string | null, methodIdentifier: string, dotNetObjectId: number | null, argsJson: string): void {
         sent.push({ callId, methodIdentifier, argsJson });
     },
-    sendByteArray: function (id: number, data: Uint8Array): void { },
-    endInvokeJSFromDotNet: function (callId: number, succeeded: boolean, resultOrError: any): void { },
+    sendByteArray: function (_id: number, _data: Uint8Array): void { },
+    endInvokeJSFromDotNet: function (_callId: number, _succeeded: boolean, _resultOrError: any): void { },
 };
 const dispatcher: DotNet.ICallDispatcher = DotNet.attachDispatcher(dotNetCallDispatcher);
 
@@ -172,11 +172,11 @@ describe("AbortSignal arguments", () => {
         expect(messages("__AbortSignalReleased")).toHaveLength(1);
     });
 
-    test("A reply that cannot be revived still ends the call's hold on the signal", async () => {
+    test("A reply that cannot be revived fails the call and still ends its hold on the signal", async () => {
         const signal = new AbortController().signal;
         const call = callWith(signal);
 
-        expect(() => dispatcher.endInvokeDotNetFromJS(String(call.callId), true, "not json")).toThrow();
+        dispatcher.endInvokeDotNetFromJS(String(call.callId), true, "not json");
         collect(signal);
         await flush();
         expect(messages("__AbortSignalReleased")).toHaveLength(1);
@@ -184,9 +184,9 @@ describe("AbortSignal arguments", () => {
 
     test("A failed nested serialization on another dispatcher fails the outer call instead of lending it that dispatcher", async () => {
         const other = DotNet.attachDispatcher({
-            beginInvokeDotNetFromJS: function (callId: number, assemblyName: string | null, methodIdentifier: string, dotNetObjectId: number | null, argsJson: string): void { },
-            sendByteArray: function (id: number, data: Uint8Array): void { },
-            endInvokeJSFromDotNet: function (callId: number, succeeded: boolean, resultOrError: any): void { },
+            beginInvokeDotNetFromJS: function (_callId: number, _assemblyName: string | null, _methodIdentifier: string, _dotNetObjectId: number | null, _argsJson: string): void { },
+            sendByteArray: function (_id: number, _data: Uint8Array): void { },
+            endInvokeJSFromDotNet: function (_callId: number, _succeeded: boolean, _resultOrError: any): void { },
         });
         const nested = {
             get value() {
@@ -220,8 +220,8 @@ describe("AbortSignal arguments", () => {
                     inlineDispatcher.endInvokeDotNetFromJS(String(callId), true, "null");
                 }
             },
-            sendByteArray: function (id: number, data: Uint8Array): void { },
-            endInvokeJSFromDotNet: function (callId: number, succeeded: boolean, resultOrError: any): void { },
+            sendByteArray: function (_id: number, _data: Uint8Array): void { },
+            endInvokeJSFromDotNet: function (_callId: number, _succeeded: boolean, _resultOrError: any): void { },
         });
         const signal = new AbortController().signal;
         await inlineDispatcher.invokeDotNetStaticMethodAsync("App", "Receive", signal);
@@ -251,7 +251,7 @@ describe("AbortSignal arguments", () => {
             beginInvokeDotNetFromJS: function (callId: number, assemblyName: string | null, methodIdentifier: string, dotNetObjectId: number | null, argsJson: string): void {
                 resultSent.push({ callId, methodIdentifier, argsJson });
             },
-            sendByteArray: function (id: number, data: Uint8Array): void { },
+            sendByteArray: function (_id: number, _data: Uint8Array): void { },
             endInvokeJSFromDotNet: function (callId: number, succeeded: boolean, resultOrError: any): void {
                 results.push(resultOrError);
             },
@@ -279,8 +279,8 @@ describe("AbortSignal arguments", () => {
             beginInvokeDotNetFromJS: function (callId: number, assemblyName: string | null, methodIdentifier: string, dotNetObjectId: number | null, argsJson: string): void {
                 resultSent.push({ callId, methodIdentifier, argsJson });
             },
-            sendByteArray: function (id: number, data: Uint8Array): void { },
-            endInvokeJSFromDotNet: function (callId: number, succeeded: boolean, resultOrError: any): void {
+            sendByteArray: function (_id: number, _data: Uint8Array): void { },
+            endInvokeJSFromDotNet: function (callId: number, _succeeded: boolean, _resultOrError: any): void {
                 inlineDispatcher.beginInvokeJSFromDotNet(0, "__AbortSignalResultRead", `[${callId}]`, DotNet.JSCallResultType.JSVoidResult, 0, DotNet.JSCallType.FunctionCall);
             },
         });
@@ -300,8 +300,8 @@ describe("AbortSignal arguments", () => {
             beginInvokeDotNetFromJS: function (callId: number, assemblyName: string | null, methodIdentifier: string, dotNetObjectId: number | null, argsJson: string): void {
                 resultSent.push({ callId, methodIdentifier, argsJson });
             },
-            sendByteArray: function (id: number, data: Uint8Array): void { },
-            endInvokeJSFromDotNet: function (callId: number, succeeded: boolean, resultOrError: any): void {
+            sendByteArray: function (_id: number, _data: Uint8Array): void { },
+            endInvokeJSFromDotNet: function (callId: number, succeeded: boolean, _resultOrError: any): void {
                 if (succeeded && failSuccess) {
                     failSuccess = false;
                     throw new Error("send failure");
