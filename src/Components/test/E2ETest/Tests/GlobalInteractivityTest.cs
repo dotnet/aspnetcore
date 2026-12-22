@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Components.E2ETest.Infrastructure;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure.ServerFixtures;
 using Microsoft.AspNetCore.E2ETesting;
 using OpenQA.Selenium;
+using OpenQA.Selenium.Chrome;
 using TestServer;
 using Xunit.Abstractions;
 
@@ -20,6 +21,67 @@ public class GlobalInteractivityTest(
     ITestOutputHelper output)
     : ServerTestBase<BasicTestAppServerSiteFixture<RazorComponentEndpointsStartup<GlobalInteractivityApp>>>(browserFixture, serverFixture, output)
 {
+
+    [Fact]
+    public void ActivatesRootsWhileTheAfterStartedInitializerIsPending()
+    {
+        var browser = (ChromeDriver)Browser;
+        // The fixture starts Blazor in an inline script, before WebDriver can execute a script in the page.
+        var preload = (Dictionary<string, object>)browser.ExecuteCdpCommand("Page.addScriptToEvaluateOnNewDocument", new Dictionary<string, object>
+        {
+            ["source"] = """
+                Object.defineProperty(window, 'Blazor', {
+                    configurable: true,
+                    set(blazor) {
+                        Object.defineProperty(window, 'Blazor', { configurable: true, writable: true, value: blazor });
+                        Object.defineProperty(blazor, 'start', {
+                            configurable: true,
+                            set(start) {
+                                Object.defineProperty(blazor, 'start', {
+                                    configurable: true,
+                                    writable: true,
+                                    value(options) {
+                                        blazor.start = start;
+                                        options.webAssembly.initializers ??= { beforeStart: [], afterStarted: [] };
+                                        options.webAssembly.initializers.afterStarted.push(() => new Promise(resolve => {
+                                            window.webAssemblyStartup.releaseInitializer = () => {
+                                                window.webAssemblyStartup.initializerCompleted = true;
+                                                resolve();
+                                            };
+                                        }));
+                                        return start.call(this, options);
+                                    }
+                                });
+                            }
+                        });
+                    }
+                });
+                """,
+        });
+
+        try
+        {
+            Navigate($"{ServerPathBase}/globally-interactive/startup/Home?delay-webassembly-startup");
+            Browser.True(() => (bool)browser.ExecuteScript("return window.webAssemblyStartup?.waiting === true"));
+            Assert.False((bool)browser.ExecuteScript("return typeof window.webAssemblyStartup.releaseInitializer === 'function'"));
+
+            browser.ExecuteScript("window.webAssemblyStartup.release()");
+
+            Browser.True(() => (bool)browser.ExecuteScript("return typeof window.webAssemblyStartup.releaseInitializer === 'function'"));
+            Browser.Equal("interactive webassembly", () => Browser.Exists(By.Id("execution-mode")).Text);
+            Assert.False((bool)browser.ExecuteScript("return window.webAssemblyStartup.initializerCompleted === true"));
+
+            browser.ExecuteScript("window.webAssemblyStartup.releaseInitializer()");
+            Browser.True(() => (bool)browser.ExecuteScript("return window.webAssemblyStartup.initializerCompleted === true"));
+        }
+        finally
+        {
+            browser.ExecuteCdpCommand("Page.removeScriptToEvaluateOnNewDocument", new Dictionary<string, object>
+            {
+                ["identifier"] = preload["identifier"],
+            });
+        }
+    }
 
     [Fact]
     public void UsesCurrentLocationAfterWebAssemblyStartup()
