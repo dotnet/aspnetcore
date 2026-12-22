@@ -139,6 +139,25 @@ internal class RazorComponentEndpointDataSource<[DynamicallyAccessedMembers(Comp
             // Extract the endpoint collection from any of the endpoints
             var resourceCollection = endpoints.Count > 0 ? endpoints[^1].Metadata.GetMetadata<ResourceAssetCollection>() : null;
 
+            if (Options.ServiceWorker is { } serviceWorker)
+            {
+                var (assetsManifestEndpoint, assetsManifestVersion) = ServiceWorkerEndpoints.CreateAssetsManifestEndpoint(
+                    serviceWorker,
+                    resourceCollection,
+                    endpoints.Count > 0 ? endpoints[^1].Metadata.GetMetadata<ResourceCollectionUrlMetadata>() : null,
+                    context.Pages,
+                    typeof(TRootComponent).Assembly.ManifestModule.ModuleVersionId);
+                endpoints.Add(assetsManifestEndpoint);
+
+                _factory.AddEndpoints(
+                    endpoints,
+                    typeof(TRootComponent),
+                    ServiceWorkerEndpoints.AppShellPageInfo,
+                    [.. _conventions, ServiceWorkerEndpoints.CreateAppShellVersionConvention(assetsManifestVersion)],
+                    _finallyConventions,
+                    configuredRenderModesMetadata);
+            }
+
             ICollection<IComponentRenderMode> renderModes = Options.ConfiguredRenderModes;
             foreach (var renderMode in renderModes)
             {

@@ -3,7 +3,9 @@
 
 namespace Microsoft.AspNetCore.Components.Endpoints;
 
-internal class ResourceCollectionUrlMetadata(string url)
+internal class ResourceCollectionUrlMetadata(string url, string integrity)
 {
     public string Url { get; } = url;
+
+    public string Integrity { get; } = integrity;
 }

@@ -19,6 +19,7 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
+using Moq;
 
 namespace Microsoft.AspNetCore.Components.Endpoints;
 
@@ -102,6 +103,35 @@ public class RazorComponentEndpointDataSourceTest
         Assert.DoesNotContain(
             endpointDataSource.Endpoints,
             endpoint => ((RouteEndpoint)endpoint).RoutePattern.RawText == BrowserToolsHotReloadSettings.Path);
+    }
+
+    [Fact]
+    public async Task ServiceWorker_MapsAssetsManifestAndAppShellEndpoints()
+    {
+        var endpointDataSource = CreateDataSource<App>();
+        endpointDataSource.Options.ServiceWorker = new ServiceWorkerOptions();
+
+        var endpoints = endpointDataSource.Endpoints.OfType<RouteEndpoint>().ToArray();
+
+        var appShell = Assert.Single(endpoints, endpoint => endpoint.RoutePattern.RawText == "_framework/app-shell");
+        Assert.Same(AppShellMetadata.Instance, appShell.Metadata.GetMetadata<AppShellMetadata>());
+        Assert.Equal(typeof(App), appShell.Metadata.GetMetadata<RootComponentMetadata>().Type);
+        var assetsManifest = Assert.Single(endpoints, endpoint => endpoint.RoutePattern.RawText == "service-worker-assets.js");
+
+        // The app shell response identifies the assets manifest version that it belongs to.
+        var assetsManifestContext = new DefaultHttpContext { Response = { Body = new MemoryStream() } };
+        await assetsManifest.RequestDelegate(assetsManifestContext);
+        var invoker = new Mock<IRazorComponentEndpointInvoker>();
+        var appShellContext = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection().AddSingleton(invoker.Object).BuildServiceProvider(),
+        };
+        await appShell.RequestDelegate(appShellContext);
+
+        invoker.Verify(i => i.Render(appShellContext), Times.Once);
+        Assert.Equal(
+            assetsManifestContext.Response.Headers.ETag.ToString(),
+            $"\"{appShellContext.Response.Headers["Blazor-Service-Worker-Version"]}\"");
     }
 
     // renderModes, providers, components, expectedEndpoints

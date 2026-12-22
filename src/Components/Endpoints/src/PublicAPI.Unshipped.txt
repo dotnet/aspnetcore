@@ -1,1 +1,6 @@
 #nullable enable
+Microsoft.AspNetCore.Components.Endpoints.ServiceWorkerOptions
+Microsoft.AspNetCore.Components.Endpoints.ServiceWorkerOptions.EnableOfflineSupport.get -> bool
+Microsoft.AspNetCore.Components.Endpoints.ServiceWorkerOptions.EnableOfflineSupport.set -> void
+Microsoft.AspNetCore.Components.Endpoints.ServiceWorkerOptions.ServiceWorkerOptions() -> void
+static Microsoft.AspNetCore.Builder.RazorComponentsEndpointConventionBuilderExtensions.WithServiceWorker(this Microsoft.AspNetCore.Builder.RazorComponentsEndpointConventionBuilder! builder, System.Action<Microsoft.AspNetCore.Components.Endpoints.ServiceWorkerOptions!>? configureOptions = null) -> Microsoft.AspNetCore.Builder.RazorComponentsEndpointConventionBuilder!
