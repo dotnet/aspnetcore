@@ -10,13 +10,20 @@ on:
   slash_command:
     name: review
     events: [pull_request_comment]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Open pull request number to review
+        type: number
+        required: false
   roles: [admin, maintainer, write]
+  bots: ["github-actions[bot]"]
   reaction: none
   status-comment: false
   github-token: ${{ secrets.GITHUB_TOKEN }}
 
 description: >
-  Maintainer-invoked pull request review using the repository's code-review skill.
+  Pull request review requested by a maintainer or Actions relay using the repository's code-review skill.
   Validated findings are published in one COMMENT-only review with up to 20 inline
   comments, pinned to the reviewed commit. Findings are posted directly
   to the pull request; this is advisory, never a merge gate.
@@ -27,9 +34,23 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: pull-request-review-${{ github.repository }}-${{ github.event.issue.number || github.run_id }}
+  # Only reviews share a PR group; even a skipped comment run can replace a pending run.
+  # Keep comment admission in sync with gh-aw's generated pre_activation condition.
+  group: >-
+    pull-request-review-${{ github.repository }}-${{
+      (github.event_name == 'workflow_dispatch' && inputs.pr_number && format('pr-{0}', inputs.pr_number)) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+        (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) ||
+          github.actor == 'github-actions[bot]') &&
+        (github.event.comment.body == '/review' ||
+          startsWith(github.event.comment.body, '/review ') ||
+          startsWith(github.event.comment.body, fromJSON('"/review\n"')) ||
+          startsWith(github.event.comment.body, fromJSON('"/review\r"'))) &&
+        format('pr-{0}', github.event.issue.number)) ||
+      format('run-{0}', github.run_id)
+    }}
   cancel-in-progress: false
-  job-discriminator: ${{ github.event.issue.number || github.run_id }}
+  job-discriminator: ${{ github.event.issue.number || inputs.pr_number || github.run_id }}
 
 timeout-minutes: 45
 max-turns: 150
@@ -81,8 +102,8 @@ post-steps:
       const events = fs.readFileSync(sessionPath, 'utf8').trim().split(/\r?\n/).map(line => JSON.parse(line));
       const publicationTools = new Set([
         'safeoutputs-create_pull_request_review_comment', 'safeoutputs-submit_pull_request_review',
-        'safeoutputs-noop', 'safeoutputs-add_comment', 'safeoutputs-report_incomplete', 'safeoutputs-missing_data',
-        'safeoutputs-missing_tool',
+        'safeoutputs-noop', 'safeoutputs-add_comment', 'safeoutputs-report_incomplete', 'safeoutputs-report_missing_data',
+        'safeoutputs-report_missing_tool',
       ]);
       const starts = events.filter(event => event.type === 'tool.execution_start');
       const violations = [];
@@ -112,7 +133,7 @@ post-steps:
       }
 
       if (!starts.some(event => publicationTools.has(event.data?.toolName) &&
-          event.data.toolName !== 'safeoutputs-missing_tool')) {
+          event.data.toolName !== 'safeoutputs-report_missing_tool')) {
         violations.push('No native safe-output publication call was recorded.');
       }
 
@@ -138,13 +159,13 @@ safe-outputs:
   report-failure-as-issue: false
   noop:
     report-as-issue: false
-  missing-tool:
+  report-missing-tool:
     create-issue: false
-  missing-data:
+  report-missing-data:
     create-issue: false
   add-comment:
     max: 1
-    target: triggering
+    target: ${{ needs.freeze_pr_head.outputs.pr_number }}
     issues: false
     pull-requests: true
     discussions: false
@@ -159,11 +180,11 @@ safe-outputs:
   create-pull-request-review-comment:
     max: 20
     side: RIGHT
-    target: triggering
+    target: ${{ needs.freeze_pr_head.outputs.pr_number }}
     commit-id: ${{ needs.freeze_pr_head.outputs.head_sha }}
   submit-pull-request-review:
     max: 1
-    target: triggering
+    target: ${{ needs.freeze_pr_head.outputs.pr_number }}
     commit-id: ${{ needs.freeze_pr_head.outputs.head_sha }}
     allowed-events: [COMMENT]
     footer: always
@@ -210,10 +231,10 @@ safe-outputs:
             const supported = new Set([
               'add_comment',
               'create_pull_request_review_comment',
-              'missing_data',
-              'missing_tool',
               'noop',
               'report_incomplete',
+              'report_missing_data',
+              'report_missing_tool',
               'submit_pull_request_review',
             ]);
             if (output.items.some(item => !supported.has(item.type))) {
@@ -225,13 +246,13 @@ safe-outputs:
             const reviews = count('submit_pull_request_review');
             const noop = count('noop');
             const statusComments = output.items.filter(item => item.type === 'add_comment');
-            const publicationItems = output.items.filter(item => item.type !== 'missing_tool');
+            const publicationItems = output.items.filter(item => item.type !== 'report_missing_tool');
             const stoppedItems = publicationItems.some(item =>
-              ['report_incomplete', 'missing_data'].includes(item.type))
+              ['report_incomplete', 'report_missing_data'].includes(item.type))
               ? publicationItems
               : output.items;
             const incompleteItems = stoppedItems.filter(item =>
-              ['report_incomplete', 'missing_data', 'missing_tool'].includes(item.type));
+              ['report_incomplete', 'report_missing_data', 'report_missing_tool'].includes(item.type));
             const incompleteReason = incompleteItems.length === 1 &&
               typeof incompleteItems[0].reason === 'string'
               ? incompleteItems[0].reason
@@ -331,9 +352,18 @@ jobs:
           github-token: ${{ github.token }}
           script: |
             const repository = `${context.repo.owner}/${context.repo.repo}`;
-            const pullNumber = context.eventName === 'issue_comment' && context.payload.issue?.pull_request
+            const isDispatch = context.eventName === 'workflow_dispatch';
+            if (isDispatch && context.payload.inputs?.aw_context) {
+              core.setFailed('Dispatch the reviewer with pr_number, not aw_context.');
+              return;
+            }
+            const dispatchInput = context.payload.inputs?.pr_number;
+            let pullNumber = context.eventName === 'issue_comment' && context.payload.issue?.pull_request
               ? context.payload.issue.number
               : undefined;
+            if (isDispatch && /^[1-9]\d*$/.test(dispatchInput)) {
+              pullNumber = Number(dispatchInput);
+            }
             if (!Number.isSafeInteger(pullNumber) || pullNumber <= 0) {
               core.setFailed('The triggering event must identify a valid pull request number.');
               return;
@@ -477,6 +507,35 @@ jobs:
             }
 
 pre-agent-steps:
+  - name: Check out the frozen dispatched pull request
+    if: github.event_name == 'workflow_dispatch'
+    env:
+      REVIEW_PR: ${{ needs.freeze_pr_head.outputs.pr_number }}
+      REVIEW_HEAD: ${{ needs.freeze_pr_head.outputs.head_sha }}
+      REVIEW_BASE: ${{ needs.freeze_pr_head.outputs.base_tip }}
+    run: |
+      set -euo pipefail
+      if ! git cat-file -e "$REVIEW_BASE^{commit}"; then
+        git fetch --no-tags origin "$REVIEW_BASE"
+      fi
+      git fetch --no-tags origin "refs/pull/$REVIEW_PR/head"
+      fetched="$(git rev-parse FETCH_HEAD)"
+      if [ "$fetched" != "$REVIEW_HEAD" ]; then
+        echo "::error::The dispatched pull request moved after its head was frozen."
+        exit 1
+      fi
+      # Activation prepares local skills before this step, leaving tracked config dirty.
+      git restore --worktree -- .github
+      git -c core.hooksPath=/dev/null checkout --detach "$REVIEW_HEAD"
+
+      # Use configuration from the workflow revision, not the reviewed commit.
+      for config in .github .agents .copilot .claude .codex .gemini .mcp.json AGENTS.md CLAUDE.md GEMINI.md; do
+        rm -rf -- "$config"
+        if [ -n "$(git ls-tree "$GITHUB_SHA" -- "$config")" ]; then
+          git restore --source="$GITHUB_SHA" --worktree -- "$config"
+        fi
+      done
+
   - name: Check the checkout matches the frozen pins
     id: check_frozen_pins
     env:
@@ -518,8 +577,7 @@ engine:
 # ASP.NET Core Pull Request Review
 
 Maintainers invoke `/review` in the PR conversation, not an inline review comment.
-Inline invocation is intentionally unsupported. This workflow uses no privileged relay or
-fork-secret workaround.
+An Actions relay can dispatch the workflow with the number of any open PR in this repository.
 
 You are the hosted caller of the `code-review` skill. Review
 `${{ github.repository }}#${{ needs.freeze_pr_head.outputs.pr_number }}` at the trusted frozen
@@ -600,7 +658,7 @@ with no candidate, finding, file/line, or other partial review detail. Invoke `a
 exactly once with this body, substituting the structured status and the same reason:
 `Review not published (<STATUS>): <reason>\n\nNo partial findings were published.`
 Then invoke `report_incomplete` exactly once with the same reason. Only if that tool is
-not exposed, invoke `missing_data` exactly once with the same reason instead.
+not exposed, invoke `report_missing_data` exactly once with the same reason instead.
 Neither tool creates an issue. Do not partially publish findings.
 
 The trusted `verify_live_head` gate must pass before the safe-output job begins, and a
