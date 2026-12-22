@@ -739,7 +739,7 @@ public partial class HttpConnectionDispatcherTests : VerifiableLoggedTest
         ]);
         var incomingUser = new ClaimsPrincipal(
         [
-            new ClaimsIdentity([new Claim("employeeId", "user-a")], "Primary"),
+            new ClaimsIdentity([new Claim("employeeId", "user-b")], "Primary"),
             new ClaimsIdentity([new Claim("sub", "shared-user")], "Secondary"),
         ]);
 
