@@ -108,7 +108,7 @@ public class RazorComponentEndpointDataSourceTest
     [Fact]
     public async Task ServiceWorker_MapsAssetsManifestAndAppShellEndpoints()
     {
-        var endpointDataSource = CreateDataSource<App>();
+        var endpointDataSource = CreateDataSource<App>(CreateServices(typeof(WebassemblyEndpointProvider)), [RenderMode.InteractiveWebAssembly]);
         endpointDataSource.Options.ServiceWorker = new ServiceWorkerOptions();
 
         var endpoints = endpointDataSource.Endpoints.OfType<RouteEndpoint>().ToArray();
@@ -121,17 +121,70 @@ public class RazorComponentEndpointDataSourceTest
         // The app shell response identifies the assets manifest version that it belongs to.
         var assetsManifestContext = new DefaultHttpContext { Response = { Body = new MemoryStream() } };
         await assetsManifest.RequestDelegate(assetsManifestContext);
-        var invoker = new Mock<IRazorComponentEndpointInvoker>();
-        var appShellContext = new DefaultHttpContext
-        {
-            RequestServices = new ServiceCollection().AddSingleton(invoker.Object).BuildServiceProvider(),
-        };
-        await appShell.RequestDelegate(appShellContext);
+        var appShellContext = await RenderAppShellAsync(appShell, new TestSink(), ServiceWorkerEndpoints.MarkWebAssemblyRootComponent);
 
-        invoker.Verify(i => i.Render(appShellContext), Times.Once);
         Assert.Equal(
             assetsManifestContext.Response.Headers.ETag.ToString(),
             $"\"{appShellContext.Response.Headers["Blazor-Service-Worker-Version"]}\"");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ServiceWorker_ThrowsWhenWebAssemblyRenderModeIsNotConfigured(bool configureServerRenderMode)
+    {
+        var endpointDataSource = configureServerRenderMode
+            ? CreateDataSource<App>(CreateServices(typeof(ServerEndpointProvider)), [RenderMode.InteractiveServer])
+            : CreateDataSource<App>();
+        endpointDataSource.Options.ServiceWorker = new ServiceWorkerOptions();
+
+        var exception = Assert.Throws<InvalidOperationException>(() => endpointDataSource.Endpoints);
+
+        Assert.Contains("'WithServiceWorker' requires the interactive WebAssembly render mode", exception.Message);
+        Assert.Contains("add a call to 'AddInteractiveWebAssemblyRenderMode'", exception.Message);
+    }
+
+    [Fact]
+    public async Task ServiceWorker_AppShellLogsWarningOnce_WhenItRendersNoWebAssemblyComponent()
+    {
+        var endpointDataSource = CreateDataSource<App>(CreateServices(typeof(WebassemblyEndpointProvider)), [RenderMode.InteractiveWebAssembly]);
+        endpointDataSource.Options.ServiceWorker = new ServiceWorkerOptions();
+        var appShell = endpointDataSource.Endpoints.OfType<RouteEndpoint>().Single(endpoint => endpoint.RoutePattern.RawText == "_framework/app-shell");
+        var sink = new TestSink();
+
+        // A WebAssembly component can run the app offline, and a redirect, for example to sign in, isn't an app shell.
+        await RenderAppShellAsync(appShell, sink, ServiceWorkerEndpoints.MarkWebAssemblyRootComponent);
+        await RenderAppShellAsync(appShell, sink, context => context.Response.StatusCode = StatusCodes.Status302Found);
+        Assert.Empty(sink.Writes);
+
+        await RenderAppShellAsync(appShell, sink, context => { });
+        await RenderAppShellAsync(appShell, sink, context => { });
+
+        var write = Assert.Single(sink.Writes);
+        Assert.Equal(LogLevel.Warning, write.LogLevel);
+        Assert.Equal("AppShellWithoutWebAssemblyRootComponent", write.EventId.Name);
+    }
+
+    private static async Task<HttpContext> RenderAppShellAsync(RouteEndpoint appShell, TestSink sink, Action<HttpContext> render)
+    {
+        var invoker = new Mock<IRazorComponentEndpointInvoker>();
+        invoker.Setup(i => i.Render(It.IsAny<HttpContext>())).Returns<HttpContext>(context =>
+        {
+            render(context);
+            return Task.CompletedTask;
+        });
+        var context = new DefaultHttpContext
+        {
+            RequestServices = new ServiceCollection()
+                .AddSingleton(invoker.Object)
+                .AddSingleton<ILoggerFactory>(new TestLoggerFactory(sink, enabled: true))
+                .BuildServiceProvider(),
+        };
+
+        await appShell.RequestDelegate(context);
+
+        invoker.Verify(i => i.Render(context), Times.Once);
+        return context;
     }
 
     // renderModes, providers, components, expectedEndpoints

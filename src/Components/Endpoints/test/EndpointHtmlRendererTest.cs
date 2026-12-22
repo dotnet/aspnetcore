@@ -164,6 +164,26 @@ public class EndpointHtmlRendererTest
         Assert.Null(marker.PrerenderId);
         Assert.Equal("webassembly", marker.Type);
         Assert.Equal(typeof(SimpleComponent).FullName, marker.TypeName);
+        Assert.True(ServiceWorkerEndpoints.HasWebAssemblyRootComponent(httpContext));
+    }
+
+    [Fact]
+    public async Task DoesNotReportWebAssemblyRootComponent_ForServerComponentOnAppShellEndpoint()
+    {
+        var httpContext = GetHttpContext();
+        httpContext.SetEndpoint(new Endpoint(
+            ctx => Task.CompletedTask,
+            new EndpointMetadataCollection(AppShellMetadata.Instance),
+            "App shell"));
+
+        var result = await renderer.PrerenderComponentAsync(
+            httpContext,
+            typeof(ComponentWithInteractiveChild),
+            null,
+            ParameterView.FromDictionary(new Dictionary<string, object> { [nameof(ComponentWithInteractiveChild.ChildRenderMode)] = RenderMode.InteractiveServer }));
+        await renderer.Dispatcher.InvokeAsync(() => result.WriteTo(new StringWriter(), HtmlEncoder.Default));
+
+        Assert.False(ServiceWorkerEndpoints.HasWebAssemblyRootComponent(httpContext));
     }
 
     [Fact]

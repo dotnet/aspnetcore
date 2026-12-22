@@ -57,6 +57,11 @@ internal class SSRRenderModeBoundary : IComponent
                 InteractiveWebAssemblyRenderMode or InteractiveAutoRenderMode => new InteractiveWebAssemblyRenderMode(prerender: false),
                 _ => renderMode,
             };
+
+            if (renderMode is InteractiveWebAssemblyRenderMode)
+            {
+                ServiceWorkerEndpoints.MarkWebAssemblyRootComponent(httpContext);
+            }
         }
 
         _httpContext = httpContext;

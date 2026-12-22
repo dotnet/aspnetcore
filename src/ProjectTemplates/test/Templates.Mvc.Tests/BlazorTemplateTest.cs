@@ -55,10 +55,12 @@ public class BlazorTemplateTest : LoggedTest
     [SkipOnHelix("Cert failure, https://github.com/dotnet/aspnetcore/issues/28090", Queues = "All.OSX;" + HelixConstants.Windows10Arm64 + HelixConstants.DebianArm64)]
     public Task BlazorWebTemplate_EmptyPwa() => BlazorWebTemplate_Core([ArgConstants.Pwa, ArgConstants.Empty]);
 
-    [ConditionalFact]
+    [ConditionalTheory]
+    [InlineData(ArgConstants.WebAssemblyInteractivity)]
+    [InlineData(ArgConstants.AutoInteractivity)]
     [SkipOnHelix("Cert failure, https://github.com/dotnet/aspnetcore/issues/28090", Queues = "All.OSX;" + HelixConstants.Windows10Arm64 + HelixConstants.DebianArm64)]
-    public Task BlazorWebTemplate_GlobalAutoPwa_IndividualAuth()
-        => BlazorWebTemplate_Core([ArgConstants.IndividualAuth, ArgConstants.AutoInteractivity, ArgConstants.GlobalInteractivity, ArgConstants.Pwa]);
+    public Task BlazorWebTemplate_GlobalInteractivePwa_IndividualAuth(string interactivity)
+        => BlazorWebTemplate_Core([ArgConstants.IndividualAuth, interactivity, ArgConstants.GlobalInteractivity, ArgConstants.Pwa]);
 
     private async Task BlazorWebTemplate_Core(string[] args)
     {

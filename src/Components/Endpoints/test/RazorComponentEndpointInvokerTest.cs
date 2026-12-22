@@ -401,6 +401,45 @@ public class RazorComponentEndpointInvokerTest
     }
 
     [Fact]
+    public async Task Invoker_RendersAppShell_WhenTheRootComponentRendersRouterOnTheServer()
+    {
+        var services = new ServiceCollection().AddRazorComponents()
+                        .Services.AddAntiforgery()
+                        .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+                        .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
+                        .AddSingleton<IHostEnvironment>(sp => sp.GetRequiredService<IWebHostEnvironment>())
+                        .BuildServiceProvider();
+
+        var invoker = new RazorComponentEndpointInvoker(
+            new EndpointHtmlRenderer(services, NullLoggerFactory.Instance),
+            NullLogger<RazorComponentEndpointInvoker>.Instance);
+
+        // An app with per-page interactivity renders its router on the server.
+        var context = new DefaultHttpContext();
+        context.SetEndpoint(new RouteEndpoint(
+            ctx => Task.CompletedTask,
+            RoutePatternFactory.Parse(ServiceWorkerEndpoints.AppShellRoute),
+            0,
+            new EndpointMetadataCollection(
+                AppShellMetadata.Instance,
+                new ComponentTypeMetadata(typeof(AppShellPage)),
+                new RootComponentMetadata(typeof(StaticRouterRoot)),
+                new ConfiguredRenderModesMetadata(Array.Empty<IComponentRenderMode>())),
+            "App shell"));
+        context.Request.Method = "GET";
+        context.Request.Scheme = "https";
+        context.Request.Host = new HostString("localhost");
+        context.Request.Path = "/" + ServiceWorkerEndpoints.AppShellRoute;
+        context.Response.Body = new MemoryStream();
+        context.RequestServices = services;
+
+        await invoker.Render(context);
+
+        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+        Assert.False(ServiceWorkerEndpoints.HasWebAssemblyRootComponent(context));
+    }
+
+    [Fact]
     public async Task Invoker_PostReturns400_WhenAntiforgeryValidationFeatureIsInvalid()
     {
         var services = new ServiceCollection().AddRazorComponents()

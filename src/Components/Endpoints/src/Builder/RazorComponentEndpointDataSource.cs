@@ -141,6 +141,8 @@ internal class RazorComponentEndpointDataSource<[DynamicallyAccessedMembers(Comp
 
             if (Options.ServiceWorker is { } serviceWorker)
             {
+                ServiceWorkerEndpoints.AssertWebAssemblyRenderModeIsConfigured(Options.ConfiguredRenderModes);
+
                 var (assetsManifestEndpoint, assetsManifestVersion) = ServiceWorkerEndpoints.CreateAssetsManifestEndpoint(
                     serviceWorker,
                     resourceCollection,
@@ -153,7 +155,7 @@ internal class RazorComponentEndpointDataSource<[DynamicallyAccessedMembers(Comp
                     endpoints,
                     typeof(TRootComponent),
                     ServiceWorkerEndpoints.AppShellPageInfo,
-                    [.. _conventions, ServiceWorkerEndpoints.CreateAppShellVersionConvention(assetsManifestVersion)],
+                    [.. _conventions, ServiceWorkerEndpoints.CreateAppShellConvention(assetsManifestVersion)],
                     _finallyConventions,
                     configuredRenderModesMetadata);
             }

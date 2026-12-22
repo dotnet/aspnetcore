@@ -111,6 +111,12 @@ public static class RazorComponentsEndpointConventionBuilderExtensions
     /// the requested page in the browser. The script lists the routes of pages excluded from interactive routing, which
     /// can't be served by the app shell.
     /// </para>
+    /// <para>
+    /// The application must run in the browser when the server can't be reached. If the WebAssembly render mode isn't
+    /// configured with <c>AddInteractiveWebAssemblyRenderMode</c>, an <see cref="InvalidOperationException"/> is thrown when
+    /// the endpoints are created. If the app shell doesn't render any component with the WebAssembly or Auto render mode,
+    /// for example because the application uses per-page interactivity, a warning is logged the first time it's requested.
+    /// </para>
     /// </remarks>
     /// <example>
     /// <code>

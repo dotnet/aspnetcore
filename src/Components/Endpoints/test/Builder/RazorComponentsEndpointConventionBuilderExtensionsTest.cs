@@ -257,16 +257,13 @@ public class RazorComponentsEndpointConventionBuilderExtensionsTest
     }
 
     [Fact]
-    public void WithServiceWorker_MapsEndpointsAndAppliesConfiguredOptions()
+    public void WithServiceWorker_AppliesConfiguredOptions()
     {
         var endpointBuilder = new TestEndpointRouteBuilder(Environments.Development);
         var builder = CreateRazorComponentsAppBuilder(endpointBuilder);
 
         builder.WithServiceWorker(options => options.EnableOfflineSupport = true);
 
-        var endpoints = endpointBuilder.DataSources.Single().Endpoints.OfType<RouteEndpoint>().ToArray();
-        Assert.Single(endpoints, endpoint => endpoint.RoutePattern.RawText == "service-worker-assets.js");
-        Assert.Single(endpoints, endpoint => endpoint.RoutePattern.RawText == "_framework/app-shell");
         Assert.True(builder.ServiceWorker.EnableOfflineSupport);
     }
 
