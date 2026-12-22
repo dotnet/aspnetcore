@@ -126,7 +126,7 @@ function onPopState(state: PopStateEvent) {
     return;
   }
 
-  if (state.state == null && isSamePageWithHash(currentContentUrl, location.href)) {
+  if ((state.state === null || state.state === undefined) && isSamePageWithHash(currentContentUrl, location.href)) {
     currentContentUrl = location.href;
     return;
   }
@@ -173,7 +173,7 @@ function onDocumentSubmit(event: SubmitEvent) {
     event.preventDefault();
 
     const url = new URL(event.submitter?.getAttribute('formaction') || formElem.action, document.baseURI);
-    const fetchOptions: RequestInit = { method: method};
+    const fetchOptions: RequestInit = { method: method };
     const formData = new FormData(formElem);
 
     const submitterName = event.submitter?.getAttribute('name');
@@ -237,7 +237,8 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
   }, fetchOptions));
   let isNonRedirectedPostToADifferentUrlMessage: string | null = null;
   await getResponsePartsWithFraming(
-    responsePromise, abortSignal,
+    responsePromise,
+    abortSignal,
     (response, initialContent) => {
       const isGetRequest = !fetchOptions?.method || fetchOptions.method === 'get';
       const isSuccessResponse = response.status >= 200 && response.status < 300;

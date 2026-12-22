@@ -6,7 +6,10 @@ param(
     [Parameter(Mandatory = $true, ParameterSetName = 'Run')]
     [string]$RunDirectory,
 
-    [string]$Variant
+    [string]$Variant,
+
+    [ValidateRange(0.0, 1.0)]
+    [double]$MinimumPassRate = 1.0
 )
 
 $ErrorActionPreference = 'Stop'
@@ -38,7 +41,7 @@ if ($RunDirectory) {
 if (-not $RunDirectory -and $runDirectories.Count -gt 0 -and
     @($runDirectories | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'plan-snapshot.json') }).Count -eq 0) {
     foreach ($directory in $runDirectories) {
-        & $PSCommandPath -OutputDirectory $directory.FullName -Variant $Variant
+        & $PSCommandPath -OutputDirectory $directory.FullName -Variant $Variant -MinimumPassRate $MinimumPassRate
     }
     return
 }
@@ -62,12 +65,15 @@ foreach ($variant in $variants) {
     }
 
     $plan = $plans[0]
-    if (-not $plan.PSObject.Properties['threshold'] -or
-        ($plan.threshold -isnot [int] -and $plan.threshold -isnot [long] -and
-            $plan.threshold -isnot [double] -and $plan.threshold -isnot [decimal]) -or
-        -not [double]::IsFinite([double]$plan.threshold) -or
-        $plan.threshold -lt 0 -or $plan.threshold -gt 1) {
-        throw "The '$variant' plan has an invalid threshold."
+    $threshold = $MinimumPassRate
+    if ($plan.PSObject.Properties['threshold']) {
+        if (($plan.threshold -isnot [int] -and $plan.threshold -isnot [long] -and
+                $plan.threshold -isnot [double] -and $plan.threshold -isnot [decimal]) -or
+            -not [double]::IsFinite([double]$plan.threshold) -or
+            $plan.threshold -lt 0 -or $plan.threshold -gt 1) {
+            throw "The '$variant' plan has an invalid threshold."
+        }
+        $threshold = [double]$plan.threshold
     }
     $names = @($plan.plannedStimulusNames)
     if ($names.Count -lt 1 -or $names.Count -ne [int]$plan.plannedStimulusCount -or
@@ -161,8 +167,8 @@ foreach ($variant in $variants) {
         $caseScore = ($scoresByStimulus[$name] | Measure-Object -Average).Average
         Write-Host "$variant/$name score: $caseScore ($($plan.runs) complete trials)."
     }
-    if ($variant -ne 'baseline' -and $averageScore -lt [double]$plan.threshold) {
-        throw "The '$variant' score $averageScore is below threshold $($plan.threshold)."
+    if ($variant -ne 'baseline' -and $averageScore -lt $threshold) {
+        throw "The '$variant' score $averageScore is below threshold $threshold."
     }
 }
 

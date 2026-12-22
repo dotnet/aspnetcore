@@ -489,3 +489,18 @@ updates:
   schedule:
     interval: monthly
   target-branch: release/11.0
+
+# npm: security updates only. lockfile-only keeps Dependabot from editing package.json files;
+# fixes that need manifest changes are made manually, see .github/skills/update-npm-dependencies.
+- commit-message:
+    include: scope
+    prefix: "[main] "
+  directory: /
+  labels:
+  - area-infrastructure
+  open-pull-requests-limit: 0
+  package-ecosystem: npm
+  # Ignored for security updates.
+  schedule:
+    interval: monthly
+  versioning-strategy: lockfile-only
