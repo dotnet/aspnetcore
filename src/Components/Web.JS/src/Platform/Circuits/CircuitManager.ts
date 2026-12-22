@@ -432,6 +432,9 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
         }
       }
       this._pausingState.complete(paused);
+      if (paused) {
+        this._options.reconnectionHandler?.onConnectionPaused?.();
+      }
     } catch (error) {
       this._logger.log(LogLevel.Error, `Failed to pause the circuit: ${error}`);
       this._pausingState.fail(error);
@@ -450,16 +453,17 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       throw new Error('Circuit host not initialized.');
     }
 
+     if (this._pausingState.isInprogress()) {
+      this._logger.log(LogLevel.Trace, 'Waiting for the circuit to finish pausing...');
+      await this._pausingState.currentProgress();
+    }
+
     if (this._disconnectingState.isInprogress()) {
       // The handler might run before the `onclose` handler gets a chance to run.
       this._logger.log(LogLevel.Trace, 'Circuit is disconnecting, cannot resume.');
       await this._disconnectingState.currentProgress();
     }
 
-    if (this._pausingState.isInprogress()) {
-      this._logger.log(LogLevel.Trace, 'Waiting for the circuit to finish pausing...');
-      return false;
-    }
 
     if (!this._pausingState.lastValue()) {
       // If the circuit is not paused, we cannot resume it.

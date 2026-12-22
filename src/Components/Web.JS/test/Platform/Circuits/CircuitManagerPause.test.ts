@@ -70,16 +70,18 @@ describe('CircuitManager persisted state transfer', () => {
   }
 
   test('waits for server confirmation of persisted state before disconnecting', async () => {
-    invoke.mockResolvedValueOnce(true);
+    invoke.mockResolvedValueOnce(true);  // PauseCircuit
     const pausing = circuit.pause();
     await jest.advanceTimersByTimeAsync(0);
 
     expect(invoke).toHaveBeenCalledWith('PauseCircuit');
     expect(stop).not.toHaveBeenCalled();
-    expect(await circuit.resume()).toBe(false);
+    
+    // Set up the mock for resume BEFORE unblocking pause
+    invoke.mockResolvedValueOnce('resumed-circuit-id');  // ResumeCircuit
+    const earlyResume = circuit.resume();
 
     expect(receiveState()).toBe(true);
-    await jest.advanceTimersByTimeAsync(0);
     expect(stop).not.toHaveBeenCalled();
 
     completeStateTransfer();
@@ -87,13 +89,12 @@ describe('CircuitManager persisted state transfer', () => {
     expect(stop).toHaveBeenCalledTimes(1);
     expect(jest.getTimerCount()).toBe(0);
 
-    invoke.mockResolvedValueOnce('resumed-circuit-id');
-    expect(await circuit.resume()).toBe(true);
+    expect(await earlyResume).toBe(true);
     expect(invoke).toHaveBeenLastCalledWith(
       'ResumeCircuit', 'circuit-id', document.baseURI, location.href,
       'persisted-components', 'persisted-application-state');
 
-    invoke.mockResolvedValueOnce(true);
+    invoke.mockResolvedValueOnce(true);  // PauseCircuit
     const pausingAgain = circuit.pause();
     stop.mockClear();
     await jest.advanceTimersByTimeAsync(0);

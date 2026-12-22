@@ -53,6 +53,12 @@ export class DefaultReconnectionHandler implements ReconnectionHandler {
       this._currentReconnectionProcess = null;
     }
   }
+
+  onConnectionPaused?(): void {
+    if (this._currentReconnectionProcess) {
+      this._currentReconnectionProcess.markAsPaused();
+    }
+  }
 }
 
 class ReconnectionProcess {
@@ -92,6 +98,16 @@ class ReconnectionProcess {
   public dispose() {
     this.isDisposed = true;
     this.reconnectDisplay.hide();
+  }
+
+  public markAsPaused() {
+    if (this.isGracefulPause) {
+      this.reconnectDisplay.update({
+        type: 'pause',
+        remote: this.isRemote,
+        paused: true,
+      });
+    }
   }
 
   async attemptPeriodicReconnection(options: ReconnectionOptions) {
