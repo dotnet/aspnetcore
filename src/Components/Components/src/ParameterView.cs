@@ -31,13 +31,12 @@ public readonly struct ParameterView
     {
     }
 
-    private ParameterView(in ParameterViewLifetime lifetime, RenderTreeFrame[] frames, int ownerIndex, IReadOnlyList<CascadingParameterState> cascadingParameters, bool isDirectParameterUpdate = false)
+    private ParameterView(in ParameterViewLifetime lifetime, RenderTreeFrame[] frames, int ownerIndex, IReadOnlyList<CascadingParameterState> cascadingParameters)
     {
         _lifetime = lifetime;
         _frames = frames;
         _ownerIndex = ownerIndex;
         _cascadingParameters = cascadingParameters;
-        IsDirectParameterUpdate = isDirectParameterUpdate;
     }
 
     /// <summary>
@@ -46,11 +45,6 @@ public readonly struct ParameterView
     public static ParameterView Empty => _empty;
 
     internal ParameterViewLifetime Lifetime => _lifetime;
-
-    internal bool IsDirectParameterUpdate { get; }
-
-    internal ParameterView WithDirectParameterUpdate()
-        => new ParameterView(_lifetime, _frames, _ownerIndex, _cascadingParameters, isDirectParameterUpdate: true);
 
     /// <summary>
     /// Returns an enumerator that iterates through the <see cref="ParameterView"/>.
@@ -123,7 +117,7 @@ public readonly struct ParameterView
     {
         if (ReferenceEquals(_frames, _emptyFrames))
         {
-            return IsDirectParameterUpdate ? Empty.WithDirectParameterUpdate() : Empty;
+            return Empty;
         }
 
         var numEntries = GetEntryCount();
@@ -131,11 +125,11 @@ public readonly struct ParameterView
         cloneBuffer[0] = RenderTreeFrame.PlaceholderChildComponentWithSubtreeLength(1 + numEntries);
         _frames.AsSpan(1, numEntries).CopyTo(cloneBuffer.AsSpan(1));
 
-        return new ParameterView(Lifetime, cloneBuffer, _ownerIndex, Array.Empty<CascadingParameterState>(), IsDirectParameterUpdate);
+        return new ParameterView(Lifetime, cloneBuffer, _ownerIndex);
     }
 
     internal ParameterView WithCascadingParameters(IReadOnlyList<CascadingParameterState> cascadingParameters)
-        => new ParameterView(_lifetime, _frames, _ownerIndex, cascadingParameters, IsDirectParameterUpdate);
+        => new ParameterView(_lifetime, _frames, _ownerIndex, cascadingParameters);
 
     internal bool HasDirectParameter(string parameterName)
     {

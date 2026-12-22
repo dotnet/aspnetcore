@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Collections;
+using Microsoft.AspNetCore.Components.Reflection;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.DotNet.RemoteExecutor;
@@ -384,7 +385,7 @@ public partial class ParameterViewTest
         var parameters = new ParameterViewBuilder
         {
             { nameof(HasCaptureUnmatchedValuesProperty.StringProp), "hi" },
-        }.Build().WithDirectParameterUpdate();
+        }.Build();
         parameters.SetParameterProperties(target);
 
         Assert.Same(initialValue, target.CaptureUnmatchedValues);
@@ -399,7 +400,8 @@ public partial class ParameterViewTest
             Assert.Equal(value, target.CaptureUnmatchedValues["class"]);
         }
 
-        parameters.Clone().SetParameterProperties(target);
+        ComponentProperties.MarkDirectUpdate(target);
+        parameters.SetParameterProperties(target);
 
         Assert.Same(initialValue, target.CaptureUnmatchedValues);
         if (initialValueKind == 2)
@@ -432,12 +434,14 @@ public partial class ParameterViewTest
         var parameters = new ParameterViewBuilder
         {
             { nameof(HasCaptureUnmatchedValuesProperty.StringProp), "hi" },
-        }.Build().WithDirectParameterUpdate();
+        }.Build();
+        ComponentProperties.MarkDirectUpdate(target);
         parameters.SetParameterProperties(target);
 
         Assert.Same(explicitValue, target.CaptureUnmatchedValues);
 
         unmatchedParameters.SetParameterProperties(target);
+        ComponentProperties.MarkDirectUpdate(target);
         parameters.SetParameterProperties(target);
 
         Assert.Same(explicitValue, target.CaptureUnmatchedValues);

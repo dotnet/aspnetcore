@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Diagnostics;
+using Microsoft.AspNetCore.Components.Reflection;
 using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.Components.Sections;
 
@@ -191,8 +192,6 @@ public class ComponentState : IAsyncDisposable
             parameters.CaptureSnapshot(_latestDirectParametersSnapshot);
         }
 
-        // Distinguish parent deliveries, including empty ones, from internal lifecycle-only calls.
-        parameters = parameters.WithDirectParameterUpdate();
         if (_hasCascadingParameters)
         {
             parameters = parameters.WithCascadingParameters(_cascadingParameters);
@@ -203,7 +202,7 @@ public class ComponentState : IAsyncDisposable
         }
 
         _hasCompletedInitialParameterSupply = true;
-        SupplyCombinedParameters(parameters);
+        SupplyCombinedParameters(parameters, isDirectUpdate: true);
     }
 
     private void RefreshCascadingParameters()
@@ -269,7 +268,7 @@ public class ComponentState : IAsyncDisposable
     // This should not be called from anywhere except SetDirectParameters or NotifyCascadingValueChanged.
     // Those two methods know how to correctly combine both cascading and non-cascading parameters to supply
     // a consistent set to the recipient.
-    private void SupplyCombinedParameters(ParameterView directAndCascadingParameters)
+    private void SupplyCombinedParameters(ParameterView directAndCascadingParameters, bool isDirectUpdate = false)
     {
         var parametersStartTimestamp = ComponentsMetrics.IsSupported && _renderer.ComponentMetrics != null && _renderer.ComponentMetrics.IsParametersEnabled ? Stopwatch.GetTimestamp() : 0;
 
@@ -277,6 +276,11 @@ public class ComponentState : IAsyncDisposable
         Task setParametersAsyncTask;
         try
         {
+            if (isDirectUpdate)
+            {
+                ComponentProperties.MarkDirectUpdate(Component);
+            }
+
             setParametersAsyncTask = Component.SetParametersAsync(directAndCascadingParameters);
 
             // collect metrics

@@ -2240,6 +2240,41 @@ public class RendererTest
         Assert.Equal("class", edit.RemovedAttributeName);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RemovesUnmatchedAttributeWhenParentOmitsItAndComponentRebuildsParameterView(bool includeText)
+    {
+        var renderer = new TestRenderer();
+        var includeClass = true;
+        var parent = new TestComponent(builder =>
+        {
+            builder.OpenComponent<ComponentThatRebuildsParameterView>(0);
+            if (includeText)
+            {
+                builder.AddComponentParameter(1, nameof(ComponentThatRebuildsParameterView.Text), "Hello");
+            }
+            if (includeClass)
+            {
+                builder.AddComponentParameter(2, "class", "highlight");
+            }
+            builder.CloseComponent();
+        });
+        renderer.AssignRootComponentId(parent);
+        parent.TriggerRender();
+        var childFrame = renderer.Batches.Single().ReferenceFrames
+            .Single(frame => frame.FrameType == RenderTreeFrameType.Component);
+        var child = (ComponentThatRebuildsParameterView)childFrame.Component;
+        Assert.Equal("highlight", child.Attributes["class"]);
+
+        includeClass = false;
+        parent.TriggerRender();
+
+        Assert.Empty(child.Attributes);
+        var edit = Assert.Single(renderer.Batches[1].DiffsByComponentId[childFrame.ComponentId].Single().Edits);
+        Assert.Equal(RenderTreeEditType.RemoveAttribute, edit.Type);
+        Assert.Equal("class", edit.RemovedAttributeName);
+    }
     // This is a sanity check that diffs of "unmatched" values *just work* without any specialized
     // code in the renderer to handle it. All of the data that's used in the diff is contained in
     // the render tree, and the diff process does not need to inspect the state of the component.
@@ -5552,6 +5587,27 @@ public class RendererTest
         [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object> Attributes { get; set; } = new();
 
         [Parameter] public string Text { get; set; }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenElement(0, "strong");
+            foreach (var attribute in Attributes)
+            {
+                builder.AddAttribute(1, attribute.Key, attribute.Value);
+            }
+            builder.AddContent(2, Text);
+            builder.CloseElement();
+        }
+    }
+
+    private class ComponentThatRebuildsParameterView : AutoRenderComponent
+    {
+        [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object> Attributes { get; set; } = new();
+
+        [Parameter] public string Text { get; set; }
+
+        public override Task SetParametersAsync(ParameterView parameters)
+            => base.SetParametersAsync(ParameterView.FromDictionary(new Dictionary<string, object>(parameters.ToDictionary())));
 
         protected override void BuildRenderTree(RenderTreeBuilder builder)
         {

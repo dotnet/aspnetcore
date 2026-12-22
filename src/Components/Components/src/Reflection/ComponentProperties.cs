@@ -32,6 +32,18 @@ internal static class ComponentProperties
     // Remember pre-capture values without keeping component instances alive.
     private static readonly ConditionalWeakTable<object, CaptureUnmatchedValuesState> _capturedUnmatchedValues = new();
 
+    // Components that previously captured unmatched values and are now receiving a parent-driven update.
+    private static readonly ConditionalWeakTable<object, object> _pendingDirectUpdates = new();
+    private static readonly object _pendingDirectUpdate = new();
+
+    internal static void MarkDirectUpdate(object target)
+    {
+        if (_capturedUnmatchedValues.TryGetValue(target, out _))
+        {
+            _pendingDirectUpdates.AddOrUpdate(target, _pendingDirectUpdate);
+        }
+    }
+
     public static void ClearCache() => _cachedWritersByType.Clear();
 
     public static void SetProperties(in ParameterView parameters, object target)
@@ -102,6 +114,9 @@ internal static class ComponentProperties
         {
             // Logic with components with a CaptureUnmatchedValues parameter
             var isCaptureUnmatchedValuesParameterSetExplicitly = false;
+            // Only the first call is the parent's delivery; later lifecycle-only calls (such as InputBase's
+            // base.SetParametersAsync(ParameterView.Empty)) must not reset captured values.
+            var isPendingDirectUpdate = _pendingDirectUpdates.Remove(target);
             Dictionary<string, object>? unmatched = null;
             foreach (var parameter in parameters)
             {
@@ -185,7 +200,7 @@ internal static class ComponentProperties
             {
                 _capturedUnmatchedValues.Remove(target);
             }
-            else if (parameters.IsDirectParameterUpdate && !isCaptureUnmatchedValuesParameterSetExplicitly &&
+            else if (isPendingDirectUpdate && !isCaptureUnmatchedValuesParameterSetExplicitly &&
                 _capturedUnmatchedValues.TryGetValue(target, out var previousCapture))
             {
                 SetProperty(target, writers.CaptureUnmatchedValuesWriter, writers.CaptureUnmatchedValuesPropertyName!, previousCapture.OriginalValue!);
