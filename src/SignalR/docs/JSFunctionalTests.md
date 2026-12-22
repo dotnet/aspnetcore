@@ -26,16 +26,3 @@ The `npm test` command will take a while, because it will build the `clients\ts\
 7. `dotnet run`
 
 Copy-paste the URL that appears into the browser and the tests will run from the browser. They are easier to debug in the browser and you can use any browser you'd like.
-
-## Running tests on SauceLabs
-
-Prerequisite: You need a SauceLabs account. Running tests this way **will consume test minutes from your account** so be careful!
-
-You must set the `SAUCE_USERNAME` environment variable to your SauceLabs username and the `SAUCE_ACCESS_KEY` environment variable to your SauceLabs access key.
-
-**NOTE:** Running this will open a secure virtual network tunnel from your local machine to SauceLabs using the [Sauce Connect Proxy](https://wiki.saucelabs.com/display/DOCS/Sauce+Connect+Proxy).
-
-1. Start in the root of the repository
-2. `./build /t:Restore` (Windows) / `./build.sh /t:Restore` (macOS/Linux)
-3. `cd clients/ts/FunctionalTests`
-4. `npm run sauce`
