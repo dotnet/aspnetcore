@@ -59,8 +59,4 @@ public class E2ETestOptions
     public string ScreenShotsPath { get; set; }
 
     public double DefaultAfterFailureWaitTimeoutInSeconds { get; set; } = 10;
-
-    public bool SauceTest { get; set; }
-
-    public SauceOptions Sauce { get; set; }
 }
