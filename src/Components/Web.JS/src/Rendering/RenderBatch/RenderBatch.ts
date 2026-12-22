@@ -57,9 +57,9 @@ export interface RenderTreeFrameReader {
   attributeEventHandlerId(frame: RenderTreeFrame): number;
 }
 
-export interface ArrayRange<T> { ArrayRange__DO_NOT_IMPLEMENT: unknown }
-export interface ArrayBuilderSegment<T> { ArrayBuilderSegment__DO_NOT_IMPLEMENT: unknown }
-export interface ArrayValues<T> { ArrayValues__DO_NOT_IMPLEMENT: unknown }
+export interface ArrayRange<_T> { ArrayRange__DO_NOT_IMPLEMENT: unknown }
+export interface ArrayBuilderSegment<_T> { ArrayBuilderSegment__DO_NOT_IMPLEMENT: unknown }
+export interface ArrayValues<_T> { ArrayValues__DO_NOT_IMPLEMENT: unknown }
 
 export interface RenderTreeDiff { RenderTreeDiff__DO_NOT_IMPLEMENT: unknown }
 export interface RenderTreeFrame { RenderTreeFrame__DO_NOT_IMPLEMENT: unknown }

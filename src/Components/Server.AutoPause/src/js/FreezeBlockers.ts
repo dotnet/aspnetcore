@@ -35,7 +35,8 @@ export function isMediaPlaying(): boolean {
 }
 
 export function isPictureInPictureActive(): boolean {
-  return (document as Document & { pictureInPictureElement?: Element | null }).pictureInPictureElement != null;
+  const pictureInPictureElement = (document as Document & { pictureInPictureElement?: Element | null }).pictureInPictureElement;
+  return pictureInPictureElement !== null && pictureInPictureElement !== undefined;
 }
 
 export async function queryWebLockHeld(): Promise<boolean> {
