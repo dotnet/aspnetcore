@@ -1044,6 +1044,12 @@ internal partial class CircuitHost : IAsyncDisposable
                 rootComponents,
                 applicationState,
                 cancellationToken: cancellation);
+            if (succeeded)
+            {
+                // The client must not disconnect until the server has received its invocation result.
+                await Client.SendCoreAsync("JS.EndSavePersistedState", [], cancellation);
+            }
+
             return succeeded;
         }
         catch (Exception ex)

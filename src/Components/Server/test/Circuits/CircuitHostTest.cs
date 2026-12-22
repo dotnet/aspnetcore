@@ -465,13 +465,14 @@ public class CircuitHostTest
     public async Task SendPersistedStateToClient_WithSuccessfulInvocation_ReturnsTrue()
     {
         // Arrange
+        var acknowledgement = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var mockClientProxy = new Mock<ISingleClientProxy>();
         mockClientProxy
             .Setup(c => c.InvokeCoreAsync<bool>(
                 "JS.SavePersistedState",
                 It.IsAny<object[]>(),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+            .Returns(acknowledgement.Task);
 
         var client = new CircuitClientProxy(mockClientProxy.Object, "connection-id");
         var circuitHost = TestCircuitHost.Create(clientProxy: client);
@@ -481,7 +482,12 @@ public class CircuitHostTest
         var cancellationToken = new CancellationToken();
 
         // Act
-        var result = await circuitHost.SendPersistedStateToClient(rootComponents, applicationState, cancellationToken);
+        var sending = circuitHost.SendPersistedStateToClient(rootComponents, applicationState, cancellationToken);
+        mockClientProxy.Verify(
+            c => c.SendCoreAsync("JS.EndSavePersistedState", It.IsAny<object[]>(), cancellationToken),
+            Times.Never);
+        acknowledgement.SetResult(true);
+        var result = await sending;
 
         // Assert
         Assert.True(result);
@@ -492,6 +498,9 @@ public class CircuitHostTest
                                         args[1].Equals(rootComponents) &&
                                         args[2].Equals(applicationState)),
                 cancellationToken),
+            Times.Once);
+        mockClientProxy.Verify(
+            c => c.SendCoreAsync("JS.EndSavePersistedState", It.Is<object[]>(args => args.Length == 0), cancellationToken),
             Times.Once);
     }
 
@@ -519,6 +528,9 @@ public class CircuitHostTest
 
         // Assert
         Assert.False(result);
+        mockClientProxy.Verify(
+            c => c.SendCoreAsync("JS.EndSavePersistedState", It.IsAny<object[]>(), cancellationToken),
+            Times.Never);
     }
 
     [Fact]

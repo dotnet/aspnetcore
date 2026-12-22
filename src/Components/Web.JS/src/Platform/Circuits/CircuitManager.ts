@@ -58,6 +58,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _persistedCircuitState?: { components: string, applicationState: string };
 
+  private _resolvePersistedStateSaved?: () => void;
+
   private _isFirstRender = true;
 
   private _activeOperationCount = 0;
@@ -173,6 +175,10 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       return true;
     });
 
+    connection.on('JS.EndSavePersistedState', () => {
+      this._resolvePersistedStateSaved?.();
+    });
+
     connection.on('JS.BeginTransmitStream', (streamId: number) => {
       const readableStream = new ReadableStream({
         start: (controller) => {
@@ -211,6 +217,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
       this.handleConnectionDown();
       this.abortPauseDeferrals('connection closed');
+      this._resolvePersistedStateSaved?.();
 
       const pausingWasInProgress = this._pausingState.isInprogress();
       if (!pausingWasInProgress) {
@@ -394,6 +401,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
     this._pausingState.reset();
     const pausingPromise = this._pausingState.currentProgress();
+    const { promise: persistedStateSaved, resolve } = Promise.withResolvers<void>();
+    this._resolvePersistedStateSaved = resolve;
 
     try {
       this._logger.log(LogLevel.Trace, 'Pausing the circuit...');
@@ -405,10 +414,23 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       // Indicate to the server that we want to pause the circuit.
       // The server will initiate the pause on the circuit associated with the current connection.
       const paused = await this._connection!.invoke<boolean>('PauseCircuit')!;
+      if (paused) {
+        const timeoutId = setTimeout(() => {
+          this._logger.log(LogLevel.Trace, 'Timed out waiting for the server to confirm the circuit state transfer.');
+          resolve();
+        }, 30000);
+        try {
+          await persistedStateSaved;
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      }
       this._pausingState.complete(paused);
     } catch (error) {
       this._logger.log(LogLevel.Error, `Failed to pause the circuit: ${error}`);
       this._pausingState.fail(error);
+    } finally {
+      this._resolvePersistedStateSaved = undefined;
     }
 
     await this.disconnect();
