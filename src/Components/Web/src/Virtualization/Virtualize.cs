@@ -736,7 +736,8 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
                 break;
         }
 
-        CalculateItemDistribution(spacerSize, spacerSeparation, containerSize, out var itemsBefore, out var visibleItemCapacity, out var unusedItemCapacity);
+        CalculateItemDistribution(spacerSize, spacerSeparation, containerSize, out var itemsBefore, out var visibleItemCapacity, out var unusedItemCapacity,
+            useLastRenderedItemSize: true);
 
         if (_initialIndex.IsPositioning)
         {
@@ -925,12 +926,15 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
         float containerSize,
         out int itemsInSpacer,
         out int visibleItemCapacity,
-        out int unusedItemCapacity)
+        out int unusedItemCapacity,
+        bool useLastRenderedItemSize = false)
     {
         var hadNewMeasurements = AccumulateMeasurement(spacerSeparation);
         RecalibrateItemSize(spacerSeparation);
-        var spacerItemSize = GetEffectiveItemSize((AnchorMode & VirtualizeAnchorMode.End) != 0 ? _lastRenderedItemSize : GetItemHeight());
         var effectiveItemSize = GetEffectiveItemSize(GetItemHeight());
+        var spacerItemSize = useLastRenderedItemSize && (AnchorMode & VirtualizeAnchorMode.End) != 0
+            ? GetEffectiveItemSize(_lastRenderedItemSize)
+            : effectiveItemSize;
 
         // This AppContext data was added as a stopgap for .NET 8 and earlier, since it was added in a patch
         // where we couldn't add new public API. For backcompat we still support the AppContext setting, but
