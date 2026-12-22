@@ -833,6 +833,7 @@ public class BlazorWebTemplateTest(ProjectFactoryFixture projectFactory) : Blazo
 
     [Theory]
     [InlineData(BrowserKind.Chromium, "Server", false)]
+    [InlineData(BrowserKind.Chromium, "Auto", false)]
     [InlineData(BrowserKind.Chromium, "WebAssembly", true)]
     public async Task BlazorWebTemplate_Pwa_IsInstallable(BrowserKind browserKind, string interactivityOption, bool allInteractive)
     {

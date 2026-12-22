@@ -2809,6 +2809,64 @@
         "{ProjectName}/wwwroot/lib/bootstrap/dist/js/bootstrap.min.js.map"
       ],
       "AuthOption": "Individual"
+    },
+    "EmptyUseServerPwa": {
+      "Template": "blazor",
+      "Arguments": "new blazor --empty --pwa",
+      "Files": [
+        "appsettings.Development.json",
+        "appsettings.json",
+        "{ProjectName}.csproj",
+        "Program.cs",
+        "Components/App.razor",
+        "Components/Routes.razor",
+        "Components/_Imports.razor",
+        "Components/Layout/MainLayout.razor",
+        "Components/Layout/MainLayout.razor.css",
+        "Components/Layout/ReconnectModal.razor",
+        "Components/Layout/ReconnectModal.razor.css",
+        "Components/Layout/ReconnectModal.razor.js",
+        "Components/Pages/Error.razor",
+        "Components/Pages/Home.razor",
+        "Components/Pages/NotFound.razor",
+        "Properties/launchSettings.json",
+        "wwwroot/app.css",
+        "wwwroot/icon-192.png",
+        "wwwroot/icon-512.png",
+        "wwwroot/manifest.webmanifest"
+      ],
+      "AuthOption": "None"
+    },
+    "EmptyUseServerAndWebAssemblyPwa": {
+      "Template": "blazor",
+      "Arguments": "new blazor --interactivity auto --empty --pwa",
+      "Files": [
+        "{ProjectName}.sln",
+        "{ProjectName}/appsettings.Development.json",
+        "{ProjectName}/appsettings.json",
+        "{ProjectName}/{ProjectName}.csproj",
+        "{ProjectName}/Program.cs",
+        "{ProjectName}/Components/App.razor",
+        "{ProjectName}/Components/Routes.razor",
+        "{ProjectName}/Components/_Imports.razor",
+        "{ProjectName}/Components/Layout/MainLayout.razor",
+        "{ProjectName}/Components/Layout/MainLayout.razor.css",
+        "{ProjectName}/Components/Layout/ReconnectModal.razor",
+        "{ProjectName}/Components/Layout/ReconnectModal.razor.css",
+        "{ProjectName}/Components/Layout/ReconnectModal.razor.js",
+        "{ProjectName}/Components/Pages/Error.razor",
+        "{ProjectName}/Components/Pages/Home.razor",
+        "{ProjectName}/Components/Pages/NotFound.razor",
+        "{ProjectName}/Properties/launchSettings.json",
+        "{ProjectName}/wwwroot/app.css",
+        "{ProjectName}/wwwroot/icon-192.png",
+        "{ProjectName}/wwwroot/icon-512.png",
+        "{ProjectName}/wwwroot/manifest.webmanifest",
+        "{ProjectName}.Client/{ProjectName}.Client.csproj",
+        "{ProjectName}.Client/Program.cs",
+        "{ProjectName}.Client/_Imports.razor"
+      ],
+      "AuthOption": "None"
     }
   },
   "web": {
