@@ -27,7 +27,7 @@ export type BlazorInitializer = {
 export type JSAsset = {
   moduleExports?: any | Promise<any>,
   name?: string; // actually URL
-}
+};
 
 export class JSInitializer {
   private afterStartedCallbacks: AfterBlazorStartedCallback[] = [];
@@ -50,7 +50,7 @@ export class JSInitializer {
 
     function adjustPath(path: string): string {
       // Use URL constructor to properly resolve relative paths, avoiding issues with query parameters
-      // This is the same mechanism as for import dotnet.js in MonoPlatform.ts
+      // This is the same mechanism as for import dotnet.js in WasmPlatform.ts
       return new URL(path, document.baseURI).toString();
     }
 
@@ -90,7 +90,8 @@ export class JSInitializer {
 
       function runMultiRuntimeInitializers(
         jsInitializer: JSInitializer,
-        initializerModule: Partial<BlazorInitializer>, initializerArguments: unknown[]
+        initializerModule: Partial<BlazorInitializer>,
+        initializerArguments: unknown[]
       ): void | PromiseLike<void> {
         const options = initializerArguments[0] as WebStartOptions;
         const { beforeStart, afterStarted, beforeWebStart, afterWebStarted, beforeWebAssemblyStart, afterWebAssemblyStarted, beforeServerStart, afterServerStarted } = initializerModule;
@@ -174,4 +175,4 @@ export class JSInitializer {
 type OptionsWithInitializers = {
   webAssembly: WebAssemblyStartOptions & { initializers: WebAssemblyInitializers },
   circuit: CircuitStartOptions & { initializers: ServerInitializers }
-}
+};

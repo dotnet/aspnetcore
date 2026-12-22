@@ -1,4 +1,5 @@
 ---
+model-routing: false
 runs-on: ubuntu-26.04
 if: ${{ !github.event.repository.fork }}
 
