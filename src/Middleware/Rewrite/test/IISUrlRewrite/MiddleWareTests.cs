@@ -771,6 +771,50 @@ public class MiddlewareTests
         Assert.Equal(expectedRewrittenUri, response);
     }
 
+    [Theory]
+    [InlineData("/legacy/SKU%2541", "/catalog/product-a")]
+    [InlineData("/legacy/plain", "/catalog/product-b")]
+    public async Task Invoke_RewriteMapKeyFromBackReferenceIsNotEscaped(string requestPath, string expectedPath)
+    {
+        var options = new RewriteOptions().AddIISUrlRewrite(new StringReader(@"
+                <rewrite>
+                    <rules>
+                        <rule name=""Products"">
+                            <match url=""^legacy/(.*)$"" />
+                            <conditions>
+                                <add input=""{Products:{R:1}}"" pattern=""(.+)"" />
+                            </conditions>
+                            <action type=""Rewrite"" url=""catalog/{C:1}"" />
+                        </rule>
+                    </rules>
+                    <rewriteMaps>
+                        <rewriteMap name=""Products"">
+                            <add key=""sku%41"" value=""product-a"" />
+                            <add key=""plain"" value=""product-b"" />
+                        </rewriteMap>
+                    </rewriteMaps>
+                </rewrite>"));
+        using var host = new HostBuilder()
+            .ConfigureWebHost(webHostBuilder =>
+            {
+                webHostBuilder
+                .UseTestServer()
+                .Configure(app =>
+                {
+                    app.UseRewriter(options);
+                    app.Run(context => context.Response.WriteAsync(context.Request.Path.Value));
+                });
+            }).Build();
+
+        await host.StartAsync();
+
+        var server = host.GetTestServer();
+
+        var response = await server.CreateClient().GetStringAsync(requestPath);
+
+        Assert.Equal(expectedPath, response);
+    }
+
     [Fact]
     public async Task Invoke_CustomResponse()
     {

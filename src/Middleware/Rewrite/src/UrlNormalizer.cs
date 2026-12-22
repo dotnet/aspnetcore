@@ -42,6 +42,26 @@ internal static class UrlNormalizer
     private static bool IsEncodedSlash(string value, int index) =>
         index + 2 < value.Length && value[index + 1] == '2' && (value[index + 2] == 'F' || value[index + 2] == 'f');
 
+    // Reverses the extra escaping applied by EscapePath ("%25XX" back to "%XX") for consumers that compare text
+    // instead of assigning it to the path, such as rewrite map lookups.
+    public static string UnescapePath(string value)
+    {
+        StringBuilder? builder = null;
+        var start = 0;
+        for (var i = 0; i + 4 < value.Length; i++)
+        {
+            if (value[i] == '%' && value[i + 1] == '2' && value[i + 2] == '5' && Uri.IsHexDigit(value[i + 3]) && Uri.IsHexDigit(value[i + 4]))
+            {
+                builder ??= new StringBuilder(value.Length);
+                builder.Append(value, start, i + 1 - start);
+                start = i + 3;
+                i += 2;
+            }
+        }
+
+        return builder is null ? value : builder.Append(value, start, value.Length - start).ToString();
+    }
+
     // Collapses a leading run of '/' and '\' to a single '/' so a redirect/rewrite target cannot resolve as a
     // scheme-relative authority. Mirrors the rejection predicate in SharedUrlHelper.IsLocalUrl.
     public static string CollapseLeadingSlashes(string url)

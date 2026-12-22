@@ -1,7 +1,9 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Linq;
 using Microsoft.AspNetCore.Rewrite.Logging;
+using Microsoft.AspNetCore.Rewrite.UrlActions;
 
 namespace Microsoft.AspNetCore.Rewrite.ApacheModRewrite;
 
@@ -11,17 +13,22 @@ internal sealed class ApacheModRewriteRule : IRule
     public IList<Condition>? Conditions { get; }
     public IList<UrlAction> Actions { get; }
 
+    // With the [B] flag the action escapes the whole substitution itself, so the path is not escaped again.
+    private readonly bool _escapesBackReferences;
+
     public ApacheModRewriteRule(UrlMatch initialMatch, IList<Condition>? conditions, IList<UrlAction> urlActions)
     {
         Conditions = conditions;
         InitialMatch = initialMatch;
         Actions = urlActions;
+        _escapesBackReferences = urlActions.Any(a => a is RewriteAction { EscapeBackReferences: true } or RedirectAction { EscapeBackReferences: true });
     }
 
     public void ApplyRule(RewriteContext context)
     {
         // 1. Figure out which section of the string to match for the initial rule.
-        var initMatchRes = InitialMatch.Evaluate(UrlNormalizer.EscapePath(context.HttpContext.Request.Path), context);
+        var path = context.HttpContext.Request.Path;
+        var initMatchRes = InitialMatch.Evaluate(_escapesBackReferences ? path.ToString() : UrlNormalizer.EscapePath(path), context);
 
         if (!initMatchRes.Success)
         {

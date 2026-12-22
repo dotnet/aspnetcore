@@ -128,6 +128,7 @@ public class MiddlewareTests
         var escaped = UrlNormalizer.EscapePath(path);
 
         Assert.Equal(value, PathString.FromUriComponent(escaped).Value);
+        Assert.Equal(path.ToUriComponent(), UrlNormalizer.UnescapePath(escaped));
         if (!value.Replace("%2F", "").Replace("%2f", "").Contains('%'))
         {
             Assert.Equal(path.ToUriComponent(), escaped);

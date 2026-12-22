@@ -74,11 +74,12 @@ public class ModRewriteMiddlewareTest
     }
 
     [Theory]
-    [InlineData("/test/%2541", "/other/%2541")]
-    [InlineData("/test/%252e%252e/secret", "/other/%252e%252e/secret")]
-    public async Task Invoke_RedirectEmitsLiteralPercentInBackReferenceEscaped(string requestPath, string expectedLocation)
+    [InlineData("RewriteRule ^/test/(.*) /other/$1 [R=302,L]", "/test/%2541", "/other/%2541")]
+    [InlineData("RewriteRule ^/test/(.*) /other/$1 [R=302,L]", "/test/%252e%252e/secret", "/other/%252e%252e/secret")]
+    [InlineData("RewriteRule ^/test/(.*) $1 [R=302,B,L]", "/test/report%2541.pdf", "/report%2541.pdf")]
+    public async Task Invoke_RedirectEmitsLiteralPercentInBackReferenceEscaped(string rule, string requestPath, string expectedLocation)
     {
-        var options = new RewriteOptions().AddApacheModRewrite(new StringReader("RewriteRule ^/test/(.*) /other/$1 [R=302,L]"));
+        var options = new RewriteOptions().AddApacheModRewrite(new StringReader(rule));
         using var host = new HostBuilder()
             .ConfigureWebHost(webHostBuilder =>
             {
