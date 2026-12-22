@@ -68,7 +68,7 @@ function findClosestScrollContainer(element: HTMLElement | null): HTMLElement | 
 function getScaleFactor(spacerBefore: HTMLElement, spacerAfter: HTMLElement): number {
   const el = spacerBefore.offsetHeight > 0 ? spacerBefore
     : spacerAfter.offsetHeight > 0 ? spacerAfter
-    : null;
+      : null;
   if (!el) {
     return 1;
   }
@@ -144,8 +144,8 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
   // Apply layout attributes before the MutationObserver starts catching changes.
   function applyLayoutAttrsBetweenSpacers(): void {
     for (let el: Element | null = spacerBefore;
-         el && el !== spacerAfter.nextElementSibling;
-         el = el.nextElementSibling) {
+      el && el !== spacerAfter.nextElementSibling;
+      el = el.nextElementSibling) {
       if (layoutAttrNames.some(a => el!.hasAttribute(a))) {
         applyLayoutAttrs(el as HTMLElement);
       }
@@ -317,9 +317,15 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
     bottomTracking.wasAtBottomLastRender = false;
   };
   const anchorModeIs = {
-    get none(): boolean { return anchorMode === 0; },
-    get beginning(): boolean { return (anchorMode & 1) !== 0; },
-    get end(): boolean { return (anchorMode & 2) !== 0; },
+    get none(): boolean {
+      return anchorMode === 0;
+    },
+    get beginning(): boolean {
+      return (anchorMode & 1) !== 0;
+    },
+    get end(): boolean {
+      return (anchorMode & 2) !== 0;
+    },
   };
   const isAtScrollTop = (): boolean => scrollElement.scrollTop < 1;
   // Pending scroll correction after redistribution changes spacer→item heights.
@@ -611,7 +617,9 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
   function startConvergenceObserving(direction: 'top' | 'bottom'): void {
     const alreadyConverging = convergence.isConverging();
     convergence[direction] = true;
-    if (alreadyConverging) return;
+    if (alreadyConverging) {
+      return;
+    }
     nativeAnchoring.suspend('convergence');
     for (let el = spacerBefore.nextElementSibling; el && el !== spacerAfter; el = el.nextElementSibling) {
       resizeObserver.observe(el);
@@ -620,7 +628,9 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
   }
 
   function stopConvergenceObserving(): void {
-    if (!convergence.isConverging()) return;
+    if (!convergence.isConverging()) {
+      return;
+    }
     convergence.top = false;
     convergence.bottom = false;
     for (const el of convergence.items) {
@@ -805,7 +815,7 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
   subscribeToScroll();
 
   const { observersByDotNetObjectId, id } = getObserversMapEntry(dotNetHelper);
-  let pendingCallbacks: Map<Element, IntersectionObserverEntry> = new Map();
+  const pendingCallbacks: Map<Element, IntersectionObserverEntry> = new Map();
   let callbackTimeout: ReturnType<typeof setTimeout> | null = null;
   let pendingAlignLocalIndex: number | null = null;
 
@@ -950,7 +960,9 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
   };
 
   function flushPendingCallbacks(): void {
-    if (pendingCallbacks.size === 0) return;
+    if (pendingCallbacks.size === 0) {
+      return;
+    }
     const entries = Array.from(pendingCallbacks.values());
     pendingCallbacks.clear();
     processIntersectionEntries(entries);
@@ -976,7 +988,9 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
       }
       return;
     }
-    if (convergence.bottom) return;
+    if (convergence.bottom) {
+      return;
+    }
 
     // pendingJumpToEnd is user-initiated (End key) — always honor it.
     // Data-driven convergence only fires when End anchoring is enabled.
@@ -987,10 +1001,14 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
       return;
     }
 
-    if (!anchorModeIs.end && !userScrolled) return;
+    if (!anchorModeIs.end && !userScrolled) {
+      return;
+    }
 
     const atBottom = scrollElement.scrollTop + scrollElement.clientHeight >= scrollElement.scrollHeight - 1;
-    if (!atBottom) return;
+    if (!atBottom) {
+      return;
+    }
 
     startConvergenceObserving('bottom');
   }
@@ -1002,7 +1020,9 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
       }
       return;
     }
-    if (convergence.top) return;
+    if (convergence.top) {
+      return;
+    }
 
     // pendingJumpToStart is user-initiated (Home key) — always honor it.
     // Data-driven convergence only fires when Beginning anchoring is enabled.
@@ -1013,10 +1033,14 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
       return;
     }
 
-    if (!anchorModeIs.beginning) return;
+    if (!anchorModeIs.beginning) {
+      return;
+    }
 
     const atTop = isAtScrollTop();
-    if (!atTop) return;
+    if (!atTop) {
+      return;
+    }
 
     startConvergenceObserving('top');
   }
@@ -1210,7 +1234,7 @@ function isFollowingBottom(dotNetHelper: DotNet.DotNetObject): boolean {
   return observersByDotNetObjectId[id]?.isFollowingBottom?.() ?? false;
 }
 
-function getObserversMapEntry(dotNetHelper: DotNet.DotNetObject): { observersByDotNetObjectId: {[id: number]: any }, id: number } {
+function getObserversMapEntry(dotNetHelper: DotNet.DotNetObject): { observersByDotNetObjectId: { [id: number]: any }, id: number } {
   const dotNetHelperDispatcher = dotNetHelper['_callDispatcher'];
   const dotNetHelperId = dotNetHelper['_id'];
   dotNetHelperDispatcher[dispatcherObserversByDotNetIdPropname] ??= { };

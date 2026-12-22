@@ -8,7 +8,7 @@ const dotNetCallDispatcher: DotNet.DotNetCallDispatcher = {
     beginInvokeDotNetFromJS: function (callId: number): void {
         lastDotNetCallId = callId;
     },
-    sendByteArray: function (id: number, data: Uint8Array): void { },
+    sendByteArray: function (_id: number, _data: Uint8Array): void { },
     endInvokeJSFromDotNet: function (callId: number, succeeded: boolean, resultOrError: any): void {
         lastAsyncResult = { callId, succeeded, resultOrError };
     },

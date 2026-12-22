@@ -7,7 +7,7 @@ type ExtendedUserManagerSettings = Writeable<UserManagerSettings & AuthorizeServ
 type OidcAuthorizeServiceSettings = ExtendedUserManagerSettings | ApiAuthorizationSettings;
 
 function isApiAuthorizationSettings(settings: OidcAuthorizeServiceSettings): settings is ApiAuthorizationSettings {
-    return settings.hasOwnProperty('configurationEndpoint');
+    return Object.prototype.hasOwnProperty.call(settings, 'configurationEndpoint');
 }
 
 interface AuthorizeServiceSettings {
@@ -85,9 +85,9 @@ export class ManagedLogger {
     }
 
     log(level: LogLevel, message: string): void {
-        if ((level == LogLevel.Trace && this.trace) ||
-            (level == LogLevel.Debug && this.debug)) {
-            const levelString = level == LogLevel.Trace ? 'trce' : 'dbug';
+        if ((level === LogLevel.Trace && this.trace) ||
+            (level === LogLevel.Debug && this.debug)) {
+            const levelString = level === LogLevel.Trace ? 'trce' : 'dbug';
             console.debug(
 // Logs in the following format to keep consistency with the way ASP.NET Core logs to the console while avoiding the
 // additional overhead of passing the logger as a JSObjectReference
@@ -135,7 +135,7 @@ class OidcAuthorizeService implements AuthorizeService {
             })();
         }
 
-        return this._intialSilentSignIn;
+        return await this._intialSilentSignIn;
     }
 
     async getUser() {
@@ -515,7 +515,7 @@ export class AuthenticationService {
     private static createUserManagerCore(finalSettings: UserManagerSettings) {
         const userManager = new UserManager(finalSettings);
         userManager.events.addUserSignedOut(async () => {
-            userManager.removeUser();
+            await userManager.removeUser();
         });
         return userManager;
     }
