@@ -7,7 +7,7 @@ import { WebRendererId } from '../Rendering/WebRendererId';
 import { DescriptorHandler } from '../Rendering/DomMerging/DomSync';
 import { disposeCircuit, hasStartedServer, isCircuitAvailable, startCircuit, startServer, updateServerRootComponents } from '../Boot.Server.Common';
 import { hasLoadedWebAssemblyPlatform, hasStartedLoadingWebAssemblyPlatform, hasStartedWebAssembly, isFirstUpdate, loadWebAssemblyPlatformIfNotStarted, resolveInitialUpdate, setWaitForRootComponents, startWebAssembly, updateWebAssemblyRootComponents, waitForBootConfigLoaded } from '../Boot.WebAssembly.Common';
-import { printErr } from '../Platform/WasmPlatform';
+import { browserSupportsNativeWebAssembly, printErr } from '../Platform/WasmPlatform';
 import { LoaderConfig } from '@microsoft/dotnet-runtime';
 import { RootComponentManager } from './RootComponentManager';
 import { getRendererer } from '../Rendering/Renderer';
@@ -116,7 +116,7 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
     // the time to interactvity.
     if (descriptor.type === 'webassembly') {
       this.startLoadingWebAssemblyIfNotStarted();
-    } else if (descriptor.type === 'auto') {
+    } else if (descriptor.type === 'auto' && browserSupportsNativeWebAssembly()) {
       // If the WebAssembly runtime starts downloading because an Auto component was added to
       // the page, we limit the maximum number of parallel WebAssembly resource downloads to 1
       // so that the performance of any Blazor Server circuit is minimally impacted.
@@ -168,8 +168,10 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
 
       this.rootComponentsMayRequireRefresh();
     } catch (error) {
-      if (!hasStartedWebAssembly()) {
-        printErr(error);
+      // Auto can still use the server. An explicit WebAssembly start reports the load failure itself.
+      this.onWebAssemblyFailedToLoadQuickly();
+      if (isAuto && !hasStartedWebAssembly()) {
+        console.warn('Failed to preload WebAssembly resources for Interactive Auto.', error);
       }
     }
   }
@@ -383,6 +385,10 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
   }
 
   private getAutoRenderMode(): 'webassembly' | 'server' | null {
+    if (!browserSupportsNativeWebAssembly()) {
+      return 'server';
+    }
+
     // If WebAssembly components exist or may exist soon, use WebAssembly.
     if (this.rendererHasExistingOrPendingComponents(WebRendererId.WebAssembly, 'webassembly')) {
       return 'webassembly';
