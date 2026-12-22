@@ -42,8 +42,7 @@
   ],
   "dependencies": {
     "@microsoft/signalr": ">=12.0.0-dev",
-    "@msgpack/msgpack": "^2.7.0",
-    "terser": "^5.51.4"
+    "@msgpack/msgpack": "^2.7.0"
   },
   "overrides": {
     "ws": ">=7.4.6",
