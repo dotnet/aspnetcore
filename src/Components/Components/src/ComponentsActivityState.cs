@@ -11,13 +11,13 @@ namespace Microsoft.AspNetCore.Components;
 
 internal sealed partial class ComponentsActivityState : IDisposable
 {
-    private const string PersistenceKey = "Microsoft.AspNetCore.Components.ActivityState";
+    internal const string PersistenceKey = "Microsoft.AspNetCore.Components.ActivityState";
+    private readonly ComponentStatePersistenceManager _manager;
     private readonly PersistentComponentState _state;
     private readonly ComponentsActivityLinkStore _activityLinkStore;
     private readonly ComponentsActivitySource _activitySource;
     private readonly ILogger _logger;
     private readonly PersistingComponentStateSubscription _persistingSubscription;
-    private readonly RestoringComponentStateSubscription _restoringSubscription;
     private RouteState? _pendingState;
     private bool _hasPendingState;
 
@@ -28,13 +28,15 @@ internal sealed partial class ComponentsActivityState : IDisposable
         ComponentsActivitySource activitySource,
         ILogger logger)
     {
+        _manager = manager;
         _state = manager.State;
         _activityLinkStore = activityLinkStore;
         _activitySource = activitySource;
         _logger = logger;
         _activitySource.LastRouterUnregistered += ApplyPendingState;
         _persistingSubscription = _state.RegisterOnPersisting(PersistAsync, renderMode);
-        _restoringSubscription = _state.RegisterOnRestoring(Restore, new RestoreOptions { AllowUpdates = true });
+        _manager.RestoringActivityState += Restore;
+        Restore();
     }
 
     private Task PersistAsync()
@@ -59,7 +61,7 @@ internal sealed partial class ComponentsActivityState : IDisposable
 
     private void Restore()
     {
-        _pendingState = _state.TryTakeBytes(PersistenceKey, out var data)
+        _pendingState = _manager.PersistedActivityState is { } data
             ? JsonSerializer.Deserialize(data, RouteStateJsonContext.Default.RouteState)
             : null;
         _hasPendingState = true;
@@ -98,7 +100,7 @@ internal sealed partial class ComponentsActivityState : IDisposable
     public void Dispose()
     {
         _persistingSubscription.Dispose();
-        _restoringSubscription.Dispose();
+        _manager.RestoringActivityState -= Restore;
         _activitySource.LastRouterUnregistered -= ApplyPendingState;
     }
 

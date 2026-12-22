@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Diagnostics;
+using System.Text.Json;
 using Microsoft.AspNetCore.Components.Infrastructure;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.RenderTree;
@@ -55,9 +56,21 @@ public class ComponentsActivityStateTest
         var links = new ComponentsActivityLinkStore(renderer);
         var circuit = new ActivityContext(ActivityTraceId.CreateRandom(), ActivitySpanId.CreateRandom(), ActivityTraceFlags.Recorded);
         links.SetActivityContext(ComponentsActivityLinkStore.Circuit, circuit, null);
+        var applicationRestoreCount = 0;
+        var applicationValue = 0;
+        using var subscription = manager.State.RegisterOnRestoring(() =>
+        {
+            applicationRestoreCount++;
+            if (manager.State.TryTakeFromJson<int>("application-state", out var value))
+            {
+                applicationValue = value;
+            }
+        }, new RestoreOptions { AllowUpdates = true });
+        applicationRestoreCount = 0;
         var (update, navigation) = await PersistRouteAsync(provider, "/updated");
 
         await manager.RestoreStateAsync(update, RestoreContext.ValueUpdate);
+        Assert.Equal(0, applicationRestoreCount);
         update.State.Clear();
         var activity = await DispatchEventAsync(renderer, buttonId, listener);
 
@@ -67,10 +80,53 @@ public class ComponentsActivityStateTest
 
         var (clear, _) = await PersistRouteAsync(provider, route: null);
         await manager.RestoreStateAsync(clear, RestoreContext.ValueUpdate);
+        Assert.Equal(0, applicationRestoreCount);
         activity = await DispatchEventAsync(renderer, buttonId, listener);
 
         Assert.Null(activity.GetTagItem("aspnetcore.components.route"));
         Assert.Equal(circuit, Assert.Single(activity.Links).Context);
+
+        var (mixed, mixedNavigation) = await PersistRouteAsync(provider, "/mixed");
+        mixed.State.Add("application-state", JsonSerializer.SerializeToUtf8Bytes(42));
+        await manager.RestoreStateAsync(mixed, RestoreContext.ValueUpdate);
+        mixed.State.Clear();
+        Assert.Equal(1, applicationRestoreCount);
+        Assert.Equal(42, applicationValue);
+        activity = await DispatchEventAsync(renderer, buttonId, listener);
+        Assert.Equal("/mixed", activity.GetTagItem("aspnetcore.components.route"));
+        Assert.Contains(activity.Links, link => link.Context == mixedNavigation);
+
+        var applicationOnly = new TestStore();
+        applicationOnly.State.Add("application-state", JsonSerializer.SerializeToUtf8Bytes(43));
+        await manager.RestoreStateAsync(applicationOnly, RestoreContext.ValueUpdate);
+        Assert.Equal(2, applicationRestoreCount);
+        Assert.Equal(43, applicationValue);
+
+        await manager.RestoreStateAsync(new TestStore(), RestoreContext.ValueUpdate);
+        Assert.Equal(3, applicationRestoreCount);
+    }
+
+    [Fact]
+    public async Task Persistence_ReplaysLatestUpdateWhenRootAttachesLater()
+    {
+        using var listener = CreateListener();
+        using var provider = CreateServiceProvider();
+        using var scope = provider.CreateScope();
+        var manager = scope.ServiceProvider.GetRequiredService<ComponentStatePersistenceManager>();
+        manager.SetPlatformRenderMode(new TestRenderMode());
+        await manager.RestoreStateAsync(new TestStore());
+        var (initial, _) = await PersistRouteAsync(provider, "/initial");
+        await manager.RestoreStateAsync(initial, RestoreContext.ValueUpdate);
+        var (update, navigation) = await PersistRouteAsync(provider, "/updated");
+
+        await manager.RestoreStateAsync(update, RestoreContext.ValueUpdate);
+        using var renderer = new TestRenderer(scope.ServiceProvider);
+        var buttonId = renderer.AssignRootComponentId(new ActivityTestButton());
+        await renderer.RenderRootComponentAsync(buttonId);
+        var activity = await DispatchEventAsync(renderer, buttonId, listener);
+
+        Assert.Equal("/updated", activity.GetTagItem("aspnetcore.components.route"));
+        Assert.Equal(navigation, Assert.Single(activity.Links).Context);
     }
 
     [Fact]
@@ -122,10 +178,15 @@ public class ComponentsActivityStateTest
             var buttonId = renderer.AssignRootComponentId(new ActivityTestButton());
             await renderer.RenderRootComponentAsync(buttonId);
             Assert.Equal("/initial", (await DispatchEventAsync(renderer, buttonId, listener)).GetTagItem("aspnetcore.components.route"));
+            var applicationRestoreCount = 0;
+            using var subscription = manager.State.RegisterOnRestoring(
+                () => applicationRestoreCount++, new RestoreOptions { AllowUpdates = true });
+            applicationRestoreCount = 0;
             listener.Dispose();
 
             var (update, _) = await PersistRouteAsync(provider, "/unsampled");
             await manager.RestoreStateAsync(update, RestoreContext.ValueUpdate);
+            Assert.Equal(0, applicationRestoreCount);
             using var newListener = CreateListener();
             var activity = await DispatchEventAsync(renderer, buttonId, newListener);
 
