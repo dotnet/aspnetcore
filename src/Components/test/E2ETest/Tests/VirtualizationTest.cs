@@ -1010,9 +1010,50 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
             CultureInfo.InvariantCulture);
         var originalFirstRowOffset = firstRowOffset();
 
-        Browser.Exists(By.Id("prepend-item")).Click();
-        AssertSpacerHeight(beforeSpacer, 320);
-        Browser.True(() => Math.Abs(firstRowOffset() - originalFirstRowOffset) < 1);
+        // A geometry read during the synchronous restore distinguishes an applied snapshot
+        // from a no-op restore call or an offset preserved by native browser anchoring alone.
+        js.ExecuteScript("""
+            const scroller = document.getElementById('shrink-scroller');
+            const virtualize = Blazor._internal.Virtualize;
+            const restoreAnchor = virtualize.restoreAnchor;
+            let watchRestore = true;
+            virtualize.restoreAnchor = (reference, onNextMutation) => {
+                if (!watchRestore || onNextMutation) {
+                    return restoreAnchor(reference, onNextMutation);
+                }
+
+                let measuredAnchor = false;
+                const getBounds = scroller.getBoundingClientRect;
+                scroller.getBoundingClientRect = () => {
+                    measuredAnchor = true;
+                    return getBounds.call(scroller);
+                };
+                try {
+                    restoreAnchor(reference, onNextMutation);
+                    if (measuredAnchor) {
+                        scroller.dataset.anchorRestored = 'true';
+                    }
+                } finally {
+                    delete scroller.getBoundingClientRect;
+                }
+            };
+            window.restoreVirtualizeAnchorProbe = () => {
+                watchRestore = false;
+                virtualize.restoreAnchor = restoreAnchor;
+                delete window.restoreVirtualizeAnchorProbe;
+            };
+            """);
+        try
+        {
+            Browser.Exists(By.Id("prepend-item")).Click();
+            Browser.Exists(By.CssSelector("#shrink-scroller[data-anchor-restored='true']"));
+            AssertSpacerHeight(beforeSpacer, 320);
+            Browser.True(() => Math.Abs(firstRowOffset() - originalFirstRowOffset) < 1);
+        }
+        finally
+        {
+            js.ExecuteScript("window.restoreVirtualizeAnchorProbe();");
+        }
 
         Browser.Exists(By.Id("remove-source-a")).Click();
         var expectedRows = string.Join(", ", Enumerable.Range(0, 22).Select(i => $"B {i}"));
@@ -1043,10 +1084,10 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         Browser.Equal("A 229", () => Browser.FindElements(rows).LastOrDefault()?.Text);
         AssertSpacerHeight(beforeSpacer, 300);
 
-        Browser.Exists(By.Id("shrink-to-50")).Click();
+        Browser.Exists(By.Id("shrink-to-49")).Click();
 
         Browser.Equal("A 14", () => Browser.FindElements(rows).FirstOrDefault()?.Text);
-        Browser.Equal("A 45", () => Browser.FindElements(rows).LastOrDefault()?.Text);
+        Browser.Equal("B 5", () => Browser.FindElements(rows).LastOrDefault()?.Text);
         AssertSpacerHeight(beforeSpacer, 300);
     }
 

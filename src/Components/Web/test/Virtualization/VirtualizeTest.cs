@@ -1000,12 +1000,59 @@ public class VirtualizeTest
     }
 
     [Fact]
-    public async Task ScrollToItemAsync_ShrinkInvalidatesFinalFallback_RecoversAtStartOfList()
+    public async Task ScrollToItemAsync_EmptyFinalRecoveryResponseFaultsRenderWait()
     {
-        var shrinkingCounts = new Queue<int>([169, 138, 107, 60]);
+        var totalCount = 300;
+        var shrinkingCounts = new Queue<int>([199, 198, 197, 100, 100]);
+        var requestStartIndices = new List<int>();
+        var shrink = false;
+        var jsRuntime = new Mock<IJSRuntime>();
+
+        ValueTask<ItemsProviderResult<int>> provider(ItemsProviderRequest request)
+        {
+            requestStartIndices.Add(request.StartIndex);
+            if (shrink && shrinkingCounts.TryDequeue(out var count))
+            {
+                totalCount = count;
+            }
+
+            var items = request.StartIndex == 60
+                ? Enumerable.Empty<int>()
+                : Enumerable.Range(request.StartIndex, Math.Min(request.Count, Math.Max(0, totalCount - request.StartIndex)));
+            return ValueTask.FromResult(new ItemsProviderResult<int>(items, totalCount));
+        }
+
+        var (virtualize, renderer) = await CreateRenderedVirtualize(
+            50f, totalCount, provider, SimpleItemTemplate, jsRuntime.Object, overscanCount: 0);
+        await renderer.Dispatcher.InvokeAsync(() =>
+            ((IVirtualizeJsCallbacks)virtualize).OnAfterSpacerVisible(0f, 0f, 2000f, SpacerVisibilityReason.ViewportFill));
+
+        requestStartIndices.Clear();
+        shrink = true;
+        Task scrollTask = null;
+        await renderer.Dispatcher.InvokeAsync(() =>
+        {
+            scrollTask = virtualize.ScrollToItemAsync(175);
+        });
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => scrollTask.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Contains("start index 60", exception.Message);
+        Assert.Equal(new[] { 175, 159, 158, 157, 60 }, requestStartIndices);
+    }
+
+    [Theory]
+    [InlineData(175, 15, 500, new[] { 169, 138, 107, 60 }, new[] { 160, 129, 98, 67, 20 }, true)]
+    [InlineData(160, 0, 2000, new[] { 190, 120, 300 }, new[] { 160, 150, 80, 160 }, true)]
+    [InlineData(160, 15, 500, new[] { 154, 200 }, new[] { 145, 114, 145 }, true)]
+    [InlineData(175, 15, 500, new[] { 169, 138, 107, 60, 300 }, new[] { 160, 129, 98, 67, 20 }, false)]
+    public async Task ScrollToItemAsync_AlignsTargetOrReportsFailureAfterProviderCountChanges(
+        int targetIndex, int overscan, int viewportHeight, int[] counts, int[] expectedRequests, bool canAlign)
+    {
+        var shrinkingCounts = new Queue<int>(counts);
         var totalCount = 300;
         var shrink = false;
         var requestStartIndices = new List<int>();
+        var jsRuntime = new Mock<IJSRuntime>();
 
         ValueTask<ItemsProviderResult<int>> provider(ItemsProviderRequest request)
         {
@@ -1020,23 +1067,86 @@ public class VirtualizeTest
                 totalCount));
         }
 
-        var (virtualize, renderer) = await CreateRenderedVirtualize(50f, totalCount, provider, SimpleItemTemplate);
+        var (virtualize, renderer) = await CreateRenderedVirtualize(
+            50f, totalCount, provider, SimpleItemTemplate, jsRuntime.Object, overscan);
         var callbacks = (IVirtualizeJsCallbacks)virtualize;
         await renderer.Dispatcher.InvokeAsync(() =>
-            callbacks.OnAfterSpacerVisible(0f, 0f, 500f, SpacerVisibilityReason.ViewportFill));
+            callbacks.OnAfterSpacerVisible(0f, 0f, viewportHeight, SpacerVisibilityReason.ViewportFill));
 
         Task scrollTask = null;
         await renderer.Dispatcher.InvokeAsync(() =>
         {
             requestStartIndices.Clear();
             shrink = true;
-            scrollTask = virtualize.ScrollToItemAsync(175);
+            scrollTask = virtualize.ScrollToItemAsync(targetIndex);
         });
-        await scrollTask.WaitAsync(TimeSpan.FromSeconds(5));
+        if (canAlign)
+        {
+            await scrollTask.WaitAsync(TimeSpan.FromSeconds(5));
+            var localIndex = Math.Min(targetIndex, counts[^1] - 1) - virtualize._itemsBefore;
+            Assert.InRange(localIndex, 0, virtualize._lastRenderedItemCount - 1);
+            jsRuntime.Verify(runtime => runtime.InvokeAsync<ViewportFillDirection?>(
+                "Blazor._internal.Virtualize.alignToItem",
+                It.IsAny<CancellationToken>(),
+                It.Is<object[]>(args => (int)args[1] == localIndex)),
+                Times.Once);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => scrollTask.WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        jsRuntime.Verify(runtime => runtime.InvokeAsync<ViewportFillDirection?>(
+            "Blazor._internal.Virtualize.alignToItem",
+            It.IsAny<CancellationToken>(),
+            It.IsAny<object[]>()),
+            canAlign ? Times.Once() : Times.Never());
+        Assert.Equal(expectedRequests, requestStartIndices);
+    }
 
-        Assert.Equal(new[] { 160, 129, 98, 67, 0 }, requestStartIndices);
-        Assert.Equal(0, virtualize._itemsBefore);
-        Assert.Equal(40, virtualize._lastRenderedItemCount);
+    [Fact]
+    public async Task InitialItemIndex_AlignsTargetAfterProviderShrinksDuringViewportFill()
+    {
+        var shrinkingCounts = new Queue<int>();
+        var totalCount = 300;
+        var requestStartIndices = new List<int>();
+        var jsRuntime = new Mock<IJSRuntime>();
+
+        ValueTask<ItemsProviderResult<int>> provider(ItemsProviderRequest request)
+        {
+            requestStartIndices.Add(request.StartIndex);
+            if (shrinkingCounts.TryDequeue(out var count))
+            {
+                totalCount = count;
+            }
+
+            return ValueTask.FromResult(new ItemsProviderResult<int>(
+                Enumerable.Range(request.StartIndex, Math.Min(request.Count, Math.Max(0, totalCount - request.StartIndex))),
+                totalCount));
+        }
+
+        var (virtualize, renderer) = await CreateRenderedVirtualize(
+            50f, totalCount, provider, SimpleItemTemplate, jsRuntime.Object, initialItemIndex: 175);
+        Assert.Equal(160, virtualize._itemsBefore);
+        jsRuntime.Invocations.Clear();
+
+        await renderer.Dispatcher.InvokeAsync(() =>
+        {
+            requestStartIndices.Clear();
+            foreach (var count in new[] { 190, 155, 120, 120 })
+            {
+                shrinkingCounts.Enqueue(count);
+            }
+            ((IVirtualizeJsCallbacks)virtualize).OnAfterSpacerVisible(0f, 0f, 2000f, SpacerVisibilityReason.ViewportFill);
+        });
+
+        var localIndex = 119 - virtualize._itemsBefore;
+        Assert.InRange(localIndex, 0, virtualize._lastRenderedItemCount - 1);
+        jsRuntime.Verify(runtime => runtime.InvokeAsync<ViewportFillDirection?>(
+            "Blazor._internal.Virtualize.alignToItem",
+            It.IsAny<CancellationToken>(),
+            It.Is<object[]>(args => (int)args[1] == localIndex)),
+            Times.AtLeastOnce);
+        Assert.Equal(new[] { 160, 120, 85, 50 }, requestStartIndices);
     }
 
     [Fact]
@@ -1128,20 +1238,24 @@ public class VirtualizeTest
             canceledRefresh = virtualize.RefreshDataAsync();
         });
 
-        await correctiveRequestStarted.Task;
-        await renderer.Dispatcher.InvokeAsync(() => Assert.Equal(100, virtualize._itemsBefore));
-
-        Task newerRefresh = null;
-        await renderer.Dispatcher.InvokeAsync(() =>
+        try
         {
-            virtualize._itemsBefore = 20;
-            shrink = false;
-            newerRefresh = virtualize.RefreshDataAsync();
-        });
-        await newerRefresh;
+            var completed = await Task.WhenAny(correctiveRequestStarted.Task, canceledRefresh).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Same(correctiveRequestStarted.Task, completed);
+            await renderer.Dispatcher.InvokeAsync(() => Assert.Equal(100, virtualize._itemsBefore));
 
-        releaseCorrectiveRequest.SetResult();
-        await canceledRefresh;
+            await renderer.Dispatcher.InvokeAsync(() =>
+            {
+                virtualize._itemsBefore = 20;
+                shrink = false;
+                return virtualize.RefreshDataAsync();
+            });
+        }
+        finally
+        {
+            releaseCorrectiveRequest.TrySetResult();
+        }
+        await canceledRefresh.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal(20, virtualize._itemsBefore);
     }
@@ -1188,7 +1302,10 @@ public class VirtualizeTest
         float itemSize,
         int totalItems,
         ItemsProviderDelegate<int> customProvider = null,
-        RenderFragment<int> childContent = null)
+        RenderFragment<int> childContent = null,
+        IJSRuntime jsRuntime = null,
+        int overscanCount = 15,
+        int initialItemIndex = 0)
     {
         Virtualize<int> renderedVirtualize = null;
 
@@ -1199,11 +1316,12 @@ public class VirtualizeTest
 
         var rootComponent = new VirtualizeTestHostcomponent
         {
-            InnerContent = BuildVirtualize(itemSize, provider, null, virtualize => renderedVirtualize = virtualize, childContent)
+            InnerContent = BuildVirtualize(
+                itemSize, provider, null, virtualize => renderedVirtualize = virtualize, childContent, overscanCount, initialItemIndex)
         };
 
         var serviceProvider = new ServiceCollection()
-            .AddTransient((sp) => Mock.Of<IJSRuntime>())
+            .AddSingleton(jsRuntime ?? Mock.Of<IJSRuntime>())
             .BuildServiceProvider();
 
         var testRenderer = new TestRenderer(serviceProvider);
@@ -1226,13 +1344,17 @@ public class VirtualizeTest
         ItemsProviderDelegate<TItem> itemsProvider,
         ICollection<TItem> items,
         Action<Virtualize<TItem>> captureRenderedVirtualize = null,
-        RenderFragment<TItem> childContent = null)
+        RenderFragment<TItem> childContent = null,
+        int overscanCount = 15,
+        int initialItemIndex = 0)
         => builder =>
     {
         builder.OpenComponent<Virtualize<TItem>>(0);
         builder.AddComponentParameter(1, "ItemSize", itemSize);
         builder.AddComponentParameter(2, "ItemsProvider", itemsProvider);
         builder.AddComponentParameter(3, "Items", items);
+        builder.AddComponentParameter(6, nameof(Virtualize<TItem>.OverscanCount), overscanCount);
+        builder.AddComponentParameter(7, nameof(Virtualize<TItem>.InitialItemIndex), initialItemIndex);
 
         if (childContent != null)
         {

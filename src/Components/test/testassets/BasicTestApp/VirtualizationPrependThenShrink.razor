@@ -2,7 +2,7 @@
 
 <button id="prepend-item" @onclick="PrependAsync">Prepend item</button>
 <button id="remove-source-a" @onclick="RemoveSourceAAsync">Remove source A</button>
-<button id="shrink-to-50" @onclick="ShrinkTo50Async">Shrink to 50 items</button>
+<button id="shrink-to-49" @onclick="ShrinkTo49Async">Shrink to 49 items</button>
 
 <div id="shrink-scroller" style="height: 600px; overflow-y: auto;">
     <Virtualize @ref="_virtualize" ItemsProvider="GetItems" ItemComparer="EqualityComparer<Item>.Default"
@@ -33,9 +33,9 @@
         await _virtualize.RefreshDataAsync();
     }
 
-    private async Task ShrinkTo50Async()
+    private async Task ShrinkTo49Async()
     {
-        _items.RemoveRange(50, _items.Count - 50);
+        _items.RemoveRange(49, _items.Count - 49);
         await _virtualize.RefreshDataAsync();
     }
 

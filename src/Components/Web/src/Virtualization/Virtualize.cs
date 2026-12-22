@@ -25,6 +25,7 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
     internal int _itemsBefore;
 
     private int _visibleItemCapacity;
+    private float _viewportSize;
 
     // If the client reports a viewport so large that it could show more than MaxItemCount items,
     // we keep track of the "unused" capacity, which is the amount of blank space we want to leave
@@ -248,6 +249,8 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
     /// <param name="cancellationToken">A token that lets the caller request cancellation.</param>
     /// <returns>A <see cref="Task"/> that completes when the target is aligned or superseded by another call,
     /// or faults with <see cref="OperationCanceledException"/> if <paramref name="cancellationToken"/> is cancelled.</returns>
+    /// <exception cref="InvalidOperationException">The component has not initialized for interactive rendering,
+    /// or the items provider does not return a valid window for the requested item after bounded retries.</exception>
     public Task ScrollToItemAsync(int itemIndex, CancellationToken cancellationToken = default)
     {
         if (_jsInterop is null)
@@ -293,7 +296,7 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
             token.ThrowIfCancellationRequested();
             var refetchRequired = MoveWindowToContain(itemIndex);
             await EnsureRenderCommittedAsync(refetchRequired, token);
-            fillDirection = await AlignToTargetAsync(itemIndex, token);
+            fillDirection = await AlignToTargetAsync(itemIndex, token, requireTarget: !_initialIndex.IsPositioning);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -369,13 +372,18 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
         token.ThrowIfCancellationRequested();
     }
 
-    private async ValueTask<ViewportFillDirection?> AlignToTargetAsync(int itemIndex, CancellationToken token)
+    private async ValueTask<ViewportFillDirection?> AlignToTargetAsync(int itemIndex, CancellationToken token, bool requireTarget = false)
     {
         // Re-clamp in case _itemCount shifted during the fetch.
         var localIndex = ClampToItemRange(itemIndex, _itemCount) - _itemsBefore;
-        if (localIndex < 0 || localIndex >= _visibleItemCapacity || _lastRenderedItemCount == 0)
+        var targetOutsideWindow = localIndex < 0 || localIndex >= _visibleItemCapacity;
+        if (targetOutsideWindow || _lastRenderedItemCount == 0)
         {
-            // Window doesn't contain the target (e.g., empty provider result) — bail cleanly.
+            if (requireTarget && _itemCount > 0 && targetOutsideWindow)
+            {
+                throw new InvalidOperationException("The scroll target could not be rendered after fetching items from the provider.");
+            }
+
             return null;
         }
 
@@ -695,13 +703,15 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
         }
     }
 
-    void IVirtualizeJsCallbacks.OnBeforeSpacerVisible(float spacerSize, float spacerSeparation, float containerSize, SpacerVisibilityReason reason)
+    void IVirtualizeJsCallbacks.OnBeforeSpacerVisible(
+        float spacerSize, float spacerSeparation, float containerSize, SpacerVisibilityReason reason, float observerMargin)
     {
         if (reason == SpacerVisibilityReason.RenderedContentMeasurement)
         {
             UpdateItemSizeFromRenderedContent(spacerSize, spacerSeparation, containerSize);
             return;
         }
+        _viewportSize = Math.Max(0, containerSize - observerMargin);
         if (_pendingAnchorRestore)
         {
             _pendingViewportFill |= reason == SpacerVisibilityReason.ViewportFill;
@@ -748,13 +758,15 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
         UpdateItemDistribution(itemsBefore, visibleItemCapacity, unusedItemCapacity);
     }
 
-    void IVirtualizeJsCallbacks.OnAfterSpacerVisible(float spacerSize, float spacerSeparation, float containerSize, SpacerVisibilityReason reason)
+    void IVirtualizeJsCallbacks.OnAfterSpacerVisible(
+        float spacerSize, float spacerSeparation, float containerSize, SpacerVisibilityReason reason, float observerMargin)
     {
         if (reason == SpacerVisibilityReason.RenderedContentMeasurement)
         {
             UpdateItemSizeFromRenderedContent(spacerSize, spacerSeparation, containerSize);
             return;
         }
+        _viewportSize = Math.Max(0, containerSize - observerMargin);
         if (_pendingAnchorRestore || reason == SpacerVisibilityReason.ProgrammaticScroll)
         {
             _pendingViewportFill |= reason == SpacerVisibilityReason.ViewportFill;
@@ -1019,6 +1031,20 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
             CancellationToken.None,
             prefetchForPotentialPrepend);
 
+    private int? GetWindowTargetIndex()
+        => _currentScrollTargetIndex ?? (_initialIndex.IsPositioning ? InitialItemIndex : (int?)null);
+
+    private static bool WindowExcludesTarget(int? targetIndex, int startIndex, int itemCount, int capacity)
+    {
+        if (targetIndex is not int target)
+        {
+            return false;
+        }
+
+        var localIndex = ClampToItemRange(target, itemCount) - startIndex;
+        return localIndex < 0 || localIndex >= capacity;
+    }
+
     private async ValueTask RefreshDataCoreAsync(
         bool renderOnSuccess,
         CancellationToken ownerCancellationToken,
@@ -1056,6 +1082,10 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
             var requestedStartIndex = request.StartIndex;
             var result = await _itemsProvider(request);
             var itemCapacity = _visibleItemCapacity > 0 ? _visibleItemCapacity : OverscanCount * 2 + 1;
+            var viewportItemCapacity = _viewportSize > 0
+                ? Math.Max(1, Math.Min(itemCapacity,
+                    (int)Math.Ceiling(_viewportSize / GetEffectiveItemSizeForStaleSpacer())))
+                : Math.Max(1, itemCapacity - (int)Math.Min(itemCapacity, (long)OverscanCount * 2));
             var windowWasAdjusted = false;
             var windowCorrectionRequestCount = 0;
             const int maxTailCorrectionRequests = 2;
@@ -1063,26 +1093,25 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
             while (!cancellationToken.IsCancellationRequested && result.TotalItemCount > 0)
             {
                 var startIndexIsOutOfRange = requestedStartIndex >= result.TotalItemCount;
-                var viewportItemCapacity = Math.Max(
-                    1,
-                    itemCapacity - (int)Math.Min(itemCapacity, (long)OverscanCount * 2));
+                var targetIndex = GetWindowTargetIndex();
+                var targetOutsideWindow = WindowExcludesTarget(targetIndex, requestedStartIndex, result.TotalItemCount, itemCapacity);
                 var viewportWouldBeUnderfilled = result.TotalItemCount < _itemCount
                     && requestedStartIndex > result.TotalItemCount - viewportItemCapacity;
-                if (!startIndexIsOutOfRange && !viewportWouldBeUnderfilled)
+                if (!startIndexIsOutOfRange && !viewportWouldBeUnderfilled && !targetOutsideWindow)
                 {
                     break;
                 }
 
-                // Allow two tail corrections, then at most one fallback request.
+                // Allow two corrections and one fallback, with one final recovery if the fallback misses.
                 var isFallbackCorrection = windowCorrectionRequestCount >= maxTailCorrectionRequests;
-                var adjustedStartIndex = !isFallbackCorrection
-                    ? startIndexIsOutOfRange
-                        ? GetWindowStartContaining(requestedStartIndex, result.TotalItemCount, itemCapacity)
-                        : Math.Max(0, result.TotalItemCount - itemCapacity)
-                    : _currentScrollTargetIndex is int targetIndex
-                        ? GetWindowStartContaining(targetIndex, result.TotalItemCount, itemCapacity)
-                        : 0;
-                if (adjustedStartIndex >= requestedStartIndex)
+                var adjustedStartIndex = targetIndex is int target && (targetOutsideWindow || isFallbackCorrection)
+                    ? GetWindowStartContaining(target, result.TotalItemCount, itemCapacity)
+                    : isFallbackCorrection
+                        ? 0
+                        : startIndexIsOutOfRange
+                            ? GetWindowStartContaining(requestedStartIndex, result.TotalItemCount, itemCapacity)
+                            : Math.Max(0, result.TotalItemCount - itemCapacity);
+                if (adjustedStartIndex == requestedStartIndex || (adjustedStartIndex > requestedStartIndex && !targetOutsideWindow))
                 {
                     break;
                 }
@@ -1095,10 +1124,14 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
                 windowCorrectionRequestCount++;
                 if (isFallbackCorrection)
                 {
-                    if (result.TotalItemCount > 0 && requestedStartIndex >= result.TotalItemCount)
+                    if (result.TotalItemCount > 0
+                        && (requestedStartIndex >= result.TotalItemCount
+                            || WindowExcludesTarget(targetIndex, requestedStartIndex, result.TotalItemCount, itemCapacity)))
                     {
-                        // The list shrank past the fallback window. Index zero is valid for any nonempty list.
-                        request = new ItemsProviderRequest(0, itemCapacity, cancellationToken);
+                        var recoveryStartIndex = targetIndex is int recoveryTarget
+                            ? GetWindowStartContaining(recoveryTarget, result.TotalItemCount, itemCapacity)
+                            : 0;
+                        request = new ItemsProviderRequest(recoveryStartIndex, itemCapacity, cancellationToken);
                         result = await _itemsProvider(request);
                         requestedStartIndex = request.StartIndex;
                     }
@@ -1113,6 +1146,19 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
                 return;
             }
 
+            if (_nextRenderTcs is not null && result.TotalItemCount > 0)
+            {
+                var resultItems = result.Items as IReadOnlyList<TItem> ?? result.Items.ToList();
+                if (requestedStartIndex >= result.TotalItemCount || resultItems.Count == 0)
+                {
+                    throw new InvalidOperationException(
+                        $"The items provider did not return a valid window for start index {requestedStartIndex} " +
+                        $"with a total item count of {result.TotalItemCount}.");
+                }
+
+                result = new ItemsProviderResult<TItem>(resultItems, result.TotalItemCount);
+            }
+
             if (windowWasAdjusted && _visibleItemCapacity <= 0)
             {
                 _visibleItemCapacity = itemCapacity;
@@ -1125,7 +1171,9 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
 
             var previousItemCount = _itemCount;
             var countDelta = result.TotalItemCount - previousItemCount;
-            var itemsAdded = countDelta > 0 && previousItemCount > 0;
+            // A count rebound must not replace a window just corrected for positioning.
+            var itemsAdded = countDelta > 0 && previousItemCount > 0
+                && (!windowWasAdjusted || GetWindowTargetIndex() is null);
             var isDefaultProvider = _itemsProvider == DefaultItemsProvider;
 
             if (itemsAdded && isDefaultProvider && CanDetectPrepend)
