@@ -9,64 +9,6 @@ The [Blazor Components architecture](../src/Components/ARCHITECTURE.md) is the c
 and ownership model for `src/Components`. This guide complements it with task-oriented change and
 validation guidance rather than defining a separate architecture.
 
-## Design invariants
-
-Apply these rules to framework code in this area. Before flagging code, check the current
-analyzer, host-assembly boundary, and nearby pattern. Examples are anchors, not exhaustive
-inventories.
-
-### Render modes
-
-- Framework components must be render-mode agnostic so they work when consumed from a Razor
-  Class Library. The app chooses the render mode; framework components do not force one with
-  `@rendermode`.
-- Host-specific APIs and components may live in concrete host assemblies, but that set is
-  deliberately small - adding to it needs a strong reason. Anything intended for broad app or
-  library consumption needs a render-mode-agnostic abstraction.
-
-### `HttpContext` and host services
-
-- Do not use `IHttpContextAccessor` in framework components or services. Components receive
-  `HttpContext` as a cascading parameter:
-
-  ```csharp
-  [CascadingParameter] public HttpContext? HttpContext { get; set; }
-  ```
-
-- Services accept `HttpContext` as a method parameter, never as a constructor dependency.
-- Features consumed by class libraries use a render-mode-agnostic abstraction with an
-  implementation and service registration for each supported host. Antiforgery is the
-  reference pattern.
-
-### Rendering and event dispatch
-
-- Analyzer `BL0012` is authoritative for redundant `StateHasChanged()` calls in
-  `OnInitialized[Async]`, `OnParametersSet[Async]`, and event-callback handlers. Calls from
-  after-render logic, helper methods, or external callbacks may be required; check the
-  analyzer's current scope before flagging them.
-- Do not use `InvokeAsync` to re-enter a synchronization context that framework code is already
-  on. Use it to marshal external callbacks onto the renderer's context.
-  This rule covers `ComponentBase.InvokeAsync` only: `Dispatcher.InvokeAsync` in hosting
-  infrastructure is the intended dispatch point, and `EventCallback.InvokeAsync` is an
-  unrelated callback-invocation API.
-- Do not implement `IHandleEvent` in new components. `ComponentBase` already provides automatic
-  rendering after event handlers.
-
-### Trimming and dependencies
-
-- Handle reflection with trim/AOT annotations such as `[DynamicallyAccessedMembers]`,
-  `[RequiresUnreferencedCode]`, and `[RequiresDynamicCode]`. Do not impose a blanket reflection
-  ban or source-generated-serialization-only rule; JS interop itself uses annotated reflection.
-- Do not add package dependencies to shipping Components projects by default. Any addition
-  needs explicit justification against the nearby project pattern.
-
-### Coordinating async work in tests
-
-Prefer `TaskCompletionSource` to coordinate async work. Do not use `Task.Delay` or
-`Thread.Sleep` to wait for state changes. Legitimate exceptions include real-browser polling,
-duration assertions, analyzer fixture source text that is the input being analyzed, and
-deliberate slow-work simulation.
-
 ## Overarching principles
 
 - **Choose representative scenarios:** cover the render modes and lifecycle transitions affected by the change, including mixed-runtime cases where relevant.
@@ -103,7 +45,7 @@ deliberate slow-work simulation.
 - Distinguish `SetParametersAsync`, `OnInitialized{Async}`, `OnParametersSet{Async}`, and `OnAfterRender{Async}`; initialization, parameter-change handling, and DOM-dependent work must be in the correct lifecycle stage.
 - Validate `ComponentBase` lifecycle changes against synchronous success, asynchronous success, cancellation, and exception paths, including `ErrorBoundary` wrapping and resulting `StateHasChanged` behavior.
 - For asynchronous lifecycle changes, cover an incomplete await followed by a new parameter update, event, or disposal before the continuation resumes.
-- Follow the [rendering and event dispatch invariants](#rendering-and-event-dispatch); call `StateHasChanged` explicitly for external updates that bypass parameter binding or event dispatch.
+- Follow the [rendering and event dispatch invariants](../src/Components/AGENTS.md#rendering-and-event-dispatch); call `StateHasChanged` explicitly for external updates that bypass parameter binding or event dispatch.
 - For fire-and-forget work started by a component callback, check that exceptions and cancellation remain observable when the component is disposed.
 
 ### Parameters, cascading values, and binding
@@ -178,6 +120,6 @@ deliberate slow-work simulation.
 - Apply the [repository test requirements](../CONTRIBUTING.md#tests), [faithful-validation requirements](../.github/copilot-instructions.md#running-tests), and the [Components permanent regression test boundary](../src/Components/AGENTS.md#permanent-regression-test-boundary) when validating changed behavior. Cover relevant render modes and affected paths such as prerendering, interactivity, navigation, forms, serialization, cancellation, disposal, and errors. For Components E2E work, also follow the [E2E authoring guidance](../src/Components/VALIDATION.md#creating-e2e-tests); generic `Microsoft.JSInterop`-only library work under `src/Components/JSInterop/` (outside `src/Components/Web.JS/` or Components UI/browser runtime paths) does not inherit that boundary or workflow.
 - When reviewing `src/Components/Web.JS/`, report a test-boundary finding when an end-to-end circuit, reconnection, navigation, or browser-interop flow is covered only by `.test.ts` tests that bypass the real producer-to-UI path. This includes mocked transport or runtime collaborators, bypassed construction, direct state mutation, or callbacks invoked manually across separate tests.
 - Apply the test proportionality rules from the permanent regression test boundary in review: flag disproportionate test matrices or unnecessary E2E scaffolding. Reserve Selenium for behavior that needs a real browser or cross-layer hosting integration, not for contracts covered at a faithful lower boundary.
-- Follow the [async test coordination rules](#coordinating-async-work-in-tests); cancellation registration, explicit browser promises, and direct completion hooks can also make completion observable.
+- Follow the [async test coordination rules](../src/Components/AGENTS.md#coordinating-async-work-in-tests); cancellation registration, explicit browser promises, and direct completion hooks can also make completion observable.
 - Assert non-default observable values, browser console/network behavior, render output, route selection, validation messages, logs, and resource cleanup instead of mirroring helper implementation.
 - Keep diagnostics actionable but not noisy: use existing .NET or browser logging channels, include recovery guidance for deployment or startup races, and avoid masking unexpected errors with console-only logging.
