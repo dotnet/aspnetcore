@@ -263,6 +263,31 @@ public class ServerSentEventsResultTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_PropagatesRequestAbortedToEventSource()
+    {
+        using var cts = new CancellationTokenSource();
+        var httpContext = GetHttpContext();
+        httpContext.RequestAborted = cts.Token;
+        var firstEventReceived = new TaskCompletionSource();
+        var events = GetEvents();
+        var result = TypedResults.ServerSentEvents(events);
+
+        var executeTask = result.ExecuteAsync(httpContext);
+        await firstEventReceived.Task;
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => executeTask);
+
+        async IAsyncEnumerable<string> GetEvents([EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            yield return "event1";
+            firstEventReceived.SetResult();
+            Assert.Equal(cts.Token, cancellationToken);
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+    }
+
+    [Fact]
     public async Task ExecuteAsync_DisablesBuffering()
     {
         // Arrange
