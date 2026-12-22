@@ -326,7 +326,7 @@ public class Http3ConnectionTests : Http3TestBase
         var lifetime = Http3Api.MultiplexedConnectionContext.Features.Get<IConnectionLifetimeNotificationFeature>();
         lifetime.ConnectionClosedRequested.Register(() => completionSource.TrySetResult());
         Assert.False(lifetime.ConnectionClosedRequested.IsCancellationRequested);
-        
+
         await controlStream.SendGoAwayAsync(streamId: 0, false);
 
         await completionSource.Task.DefaultTimeout();
@@ -389,6 +389,25 @@ public class Http3ConnectionTests : Http3TestBase
         MetricsAssert.Equal(ConnectionEndReason.InvalidFrameLength, Http3Api.ConnectionTags);
     }
 
+    [Theory]
+    [InlineData(new byte[] { 0x40 })]
+    [InlineData(new byte[] { 0x00, 0x02, 0x61 })]
+    public async Task RequestStream_EndsWithTruncatedFrame_ConnectionError(byte[] truncatedFrame)
+    {
+        await Http3Api.InitializeConnectionAsync(_echoApplication);
+
+        var requestStream = await Http3Api.CreateRequestStream(Headers, endStream: false);
+        await requestStream.EndStreamAsync(truncatedFrame);
+
+        await Http3Api.WaitForConnectionErrorAsync<Http3ConnectionErrorException>(
+            ignoreNonGoAwayFrames: true,
+            expectedLastStreamId: null,
+            expectedErrorCode: Http3ErrorCode.FrameError,
+            matchExpectedErrorMessage: AssertExpectedErrorMessages,
+            expectedErrorMessage: CoreStrings.Http3ErrorTruncatedFrame);
+        MetricsAssert.Equal(ConnectionEndReason.InvalidFrameLength, Http3Api.ConnectionTags);
+    }
+
     [Fact]
     public async Task SETTINGS_MaxFieldSectionSizeSent_ServerReceivesValue()
     {
@@ -434,6 +453,32 @@ public class Http3ConnectionTests : Http3TestBase
         var streamContext2 = await MakeRequestAsync(1, headers, sendData: true, waitForServerDispose: true);
 
         Assert.Same(streamContext1, streamContext2);
+    }
+
+    [Fact]
+    public async Task StreamPool_RequestWithBodyThenBodylessRequest_BodylessRequestHasNoBody()
+    {
+        var headers = new[]
+        {
+            new KeyValuePair<string, string>(InternalHeaderNames.Method, "Custom"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
+        };
+
+        var canHaveBodyValues = new List<bool>();
+
+        await Http3Api.InitializeConnectionAsync(context =>
+        {
+            canHaveBodyValues.Add(context.Features.GetRequiredFeature<IHttpRequestBodyDetectionFeature>().CanHaveBody);
+            return _echoApplication(context);
+        });
+
+        var streamContext1 = await MakeRequestAsync(0, headers, sendData: true, waitForServerDispose: true);
+        var streamContext2 = await MakeRequestAsync(1, headers, sendData: false, waitForServerDispose: true);
+
+        Assert.Same(streamContext1, streamContext2);
+        Assert.Equal(new[] { true, false }, canHaveBodyValues);
     }
 
     [Fact]
