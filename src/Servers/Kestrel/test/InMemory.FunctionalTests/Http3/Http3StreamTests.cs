@@ -2171,10 +2171,16 @@ public class Http3StreamTests : Http3TestBase
         var trailers = Enumerable.Range(0, 17)
             .Select(i => new KeyValuePair<string, string>("t" + i, _4kHeaderValue))
             .ToArray();
+        var appStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async c =>
         {
+            appStarted.SetResult();
             await c.Request.Body.DrainAsync(default);
         }, headers, endStream: false);
+
+        // Wait for the app to start so request header validation (431) can't observe the trailer size.
+        await appStarted.Task.DefaultTimeout();
+
         await requestStream.SendDataAsync(Encoding.UTF8.GetBytes("Hello world"));
         await requestStream.SendHeadersAsync(trailers, endStream: true);
 

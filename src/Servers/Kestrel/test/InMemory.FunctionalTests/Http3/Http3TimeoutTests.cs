@@ -495,6 +495,32 @@ public class Http3TimeoutTests : Http3TestBase
             CoreStrings.BadRequest_RequestHeadersTimeout);
     }
 
+    [Fact]
+    public async Task HEADERS_IncompleteInitialHeadersFrameReceivedWithinRequestHeadersTimeout_RequestRejected()
+    {
+        var limits = _serviceContext.ServerOptions.Limits;
+
+        var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(_noopApplication, null).DefaultTimeout();
+
+        var controlStream = await Http3Api.GetInboundControlStream().DefaultTimeout();
+        await controlStream.ExpectSettingsAsync().DefaultTimeout();
+
+        // A HEADERS frame with a nonempty, incomplete payload as the first frame on the stream.
+        await requestStream.SendTrailerHeadersPartialAsync().DefaultTimeout();
+
+        await requestStream.OnStreamCreatedTask;
+
+        Http3Api.TriggerTick();
+        Http3Api.TriggerTick(limits.RequestHeadersTimeout);
+        Http3Api.TriggerTick(TimeSpan.FromTicks(1));
+
+        // The request never reached the app, so it is safe for the client to retry.
+        await requestStream.WaitForStreamErrorAsync(
+            Http3ErrorCode.RequestRejected,
+            AssertExpectedErrorMessages,
+            CoreStrings.BadRequest_RequestHeadersTimeout);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
