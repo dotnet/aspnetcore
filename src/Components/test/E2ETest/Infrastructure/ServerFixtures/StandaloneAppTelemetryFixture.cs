@@ -6,7 +6,6 @@ using System.Net.Http;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components.Gateway;
-using Microsoft.AspNetCore.E2ETesting;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -56,10 +55,6 @@ public class StandaloneAppTelemetryFixture : WebHostServerFixture
             typeof(StandaloneApp.Program).Assembly.FullName);
 
         var host = "127.0.0.1";
-        if (E2ETestOptions.Instance.SauceTest)
-        {
-            host = E2ETestOptions.Instance.Sauce.HostName;
-        }
 
         var assemblyLocation = typeof(StandaloneApp.Program).Assembly.Location;
 
