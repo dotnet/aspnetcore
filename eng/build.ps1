@@ -381,6 +381,10 @@ if ($isLocalBuild -and $env:ASPNETCORE_SHARED_DOTNET_DIR) {
     }
 }
 
+$canSuggestNoBuildNative = $isLocalBuild -and $Projects -and $performDesktopBuild -and $performDotnetBuild -and
+    -not ($fromVMR -or $ProductBuild -or $PSBoundParameters.ContainsKey('BuildInstallers') -or
+        $PSBoundParameters.ContainsKey('BuildNative') -or $PSBoundParameters.ContainsKey('NoBuildNative'))
+
 # Import Arcade
 . "$PSScriptRoot/common/tools.ps1"
 
@@ -482,6 +486,7 @@ if ($BinaryLog) {
 $env:MSBUILDDEBUGPATH = $LogDir
 
 $local:exit_code = $null
+$showNativeBuildFailureHint = $false
 try {
     # Set this global property so Arcade will always initialize the toolset. The error message you get when you build on a clean machine
     # with -norestore is not obvious about what to do to fix it. As initialization takes very little time, we think always initializing
@@ -518,7 +523,10 @@ try {
             $MSBuildOnlyArguments += $dotnetBuildArguments
         }
 
+        # Arcade exits the script on failure, so leave the hint armed until the native pass returns.
+        $showNativeBuildFailureHint = $canSuggestNoBuildNative
         MSBuild $toolsetBuildProj /p:RepoRoot=$RepoRoot @MSBuildArguments @MSBuildOnlyArguments
+        $showNativeBuildFailureHint = $false
     }
 
     if ($performDotnetBuild) {
@@ -548,6 +556,12 @@ finally {
     if ($DumpProcesses -or $ci) {
         Stop-Job -Name DumpProcesses
         Remove-Job -Name DumpProcesses
+    }
+
+    if ($showNativeBuildFailureHint -and $exit_code) {
+        Write-Host 'The default native (C++) build pass failed. The requested managed build did not start.'
+        Write-Host 'If your selected projects do not need IIS/ANCM, rerun with -NoBuildNative.'
+        Write-Host "Otherwise, run 'git submodule update --init --recursive' and check the C++ prerequisites in docs/BuildFromSource.md."
     }
 }
 
