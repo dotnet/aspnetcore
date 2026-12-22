@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Diagnostics;
+using Microsoft.AspNetCore.Http.Headers;
 using Microsoft.Net.Http.Headers;
 
 namespace Microsoft.AspNetCore.Mvc.Formatters;
@@ -20,6 +21,7 @@ internal static class AcceptHeaderParser
     {
         ArgumentNullException.ThrowIfNull(acceptHeaders);
         ArgumentNullException.ThrowIfNull(parsedValues);
+        var entryCount = 0;
         for (var i = 0; i < acceptHeaders.Count; i++)
         {
             var charIndex = 0;
@@ -27,6 +29,11 @@ internal static class AcceptHeaderParser
 
             while (!string.IsNullOrEmpty(value) && charIndex < value.Length)
             {
+                if (entryCount++ >= AcceptHeaderLimit.MaxEntries)
+                {
+                    return;
+                }
+
                 var startCharIndex = charIndex;
 
                 if (TryParseValue(value, ref charIndex, out var output))

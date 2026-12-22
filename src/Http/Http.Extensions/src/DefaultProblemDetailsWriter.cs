@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http.Headers;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.Options;
 using Microsoft.Net.Http.Headers;
@@ -26,7 +27,7 @@ internal sealed partial class DefaultProblemDetailsWriter : IProblemDetailsWrite
     public bool CanWrite(ProblemDetailsContext context)
     {
         var httpContext = context.HttpContext;
-        var acceptHeader = httpContext.Request.Headers.Accept.GetList<MediaTypeHeaderValue>();
+        var acceptHeader = AcceptHeaderLimit.Truncate(httpContext.Request.Headers.Accept).GetList<MediaTypeHeaderValue>();
 
         // Based on https://www.rfc-editor.org/rfc/rfc7231#section-5.3.2 a request
         // without the Accept header implies that the user agent

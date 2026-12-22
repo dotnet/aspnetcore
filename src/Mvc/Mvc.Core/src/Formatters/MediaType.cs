@@ -277,9 +277,12 @@ public readonly struct MediaType
             if (parameter.HasName(QualityParameter))
             {
                 // If media type contains two `q` values i.e. it's invalid in an uncommon way, pick last value.
-                quality = double.Parse(
+                if (!double.TryParse(
                     parameter.Value.AsSpan(), NumberStyles.AllowDecimalPoint,
-                    NumberFormatInfo.InvariantInfo);
+                    NumberFormatInfo.InvariantInfo, out quality))
+                {
+                    return default(MediaTypeSegmentWithQuality);
+                }
             }
         }
 
