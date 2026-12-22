@@ -834,7 +834,7 @@ public class BlazorWebTemplateTest(ProjectFactoryFixture projectFactory) : Blazo
     [Theory]
     [InlineData(BrowserKind.Chromium, "Server", false)]
     [InlineData(BrowserKind.Chromium, "Auto", false)]
-    [InlineData(BrowserKind.Chromium, "WebAssembly", true)]
+    [InlineData(BrowserKind.Chromium, "Server", true)]
     public async Task BlazorWebTemplate_Pwa_IsInstallable(BrowserKind browserKind, string interactivityOption, bool allInteractive)
     {
         if (!BrowserManager.IsAvailable(browserKind))
@@ -876,6 +876,77 @@ public class BlazorWebTemplateTest(ProjectFactoryFixture projectFactory) : Blazo
         Assert.Equal(0, await page.EvaluateAsync<int>("async () => (await navigator.serviceWorker.getRegistrations()).length"));
 
         await TestBasicInteractionAsync(browser, page, project.ProjectName);
+    }
+
+    [Theory]
+    [InlineData(BrowserKind.Chromium, "WebAssembly")]
+    [InlineData(BrowserKind.Chromium, "Auto")]
+    public async Task BlazorWebTemplate_GlobalInteractivePwa_WorksOffline(BrowserKind browserKind, string interactivityOption)
+    {
+        if (!BrowserManager.IsAvailable(browserKind))
+        {
+            EnsureBrowserAvailable(browserKind);
+            return;
+        }
+
+        var project = await CreateBuildPublishAsync(
+            args: ["-int", interactivityOption, ArgConstants.GlobalInteractivity, ArgConstants.Pwa],
+            getTargetProject: rootProject => GetSubProject(rootProject, rootProject.ProjectName, rootProject.ProjectName));
+
+        var publishedWwwroot = Path.Combine(project.TemplatePublishDir, "wwwroot");
+        Assert.True(File.Exists(Path.Combine(publishedWwwroot, "service-worker.js")), "service-worker.js should be published");
+
+        // Chrome doesn't check installability in the headless shell that Playwright launches by default,
+        // and never considers a page installable in an incognito context, which non-persistent contexts are.
+        // The profile is in a short temporary directory, because the service worker's cache files inside it
+        // can exceed the maximum path length on Windows.
+        var browserProfile = Directory.CreateTempSubdirectory();
+        try
+        {
+            await using var browser = await BrowserManager.Playwright.Chromium.LaunchPersistentContextAsync(
+                browserProfile.FullName,
+                new() { Channel = "chromium", Headless = true });
+            var page = browser.Pages[0];
+            await using var cdpSession = await browser.NewCDPSessionAsync(page);
+
+            string listeningUri;
+            // Chrome doesn't register service workers on pages with certificate errors, and the test certificate isn't trusted.
+            using (var aspNetProcess = project.StartPublishedProjectAsync(noHttps: true))
+            {
+                Assert.False(
+                    aspNetProcess.Process.HasExited,
+                    ErrorMessages.GetFailedProcessMessageOrEmpty("Run published project", project, aspNetProcess.Process));
+
+                listeningUri = aspNetProcess.ListeningUri.AbsoluteUri;
+                await page.GotoAsync(listeningUri, new() { WaitUntil = WaitUntilState.NetworkIdle });
+
+                var result = await cdpSession.SendAsync("Page.getInstallabilityErrors");
+                Assert.Equal("[]", result.Value.GetProperty("installabilityErrors").GetRawText());
+
+                // The service worker caches the app while it's installed, and controls the page once it's activated.
+                await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller?.state === 'activated'");
+                await TestBasicInteractionAsync(browser, page, project.ProjectName);
+            }
+
+            // The server is stopped. Fingerprinted assets are in the HTTP cache as immutable,
+            // so clear it to make sure the service worker serves them.
+            await cdpSession.SendAsync("Network.clearBrowserCache");
+
+            // Auto components use Server unless they know that the WebAssembly resources were downloaded,
+            // so the app must run with WebAssembly offline without that knowledge.
+            await page.EvaluateAsync("() => localStorage.clear()");
+
+            await page.GotoAsync(listeningUri);
+            await TestBasicInteractionAsync(browser, page, project.ProjectName);
+
+            await page.GotoAsync($"{listeningUri.TrimEnd('/')}/counter");
+            await page.WaitForSelectorAsync("h1 >> text=Counter");
+            await page.WaitForSelectorAsync("p >> text=Current count: 0");
+        }
+        finally
+        {
+            browserProfile.Delete(recursive: true);
+        }
     }
 
     private async Task TestProjectCoreAsync(Project project, BrowserKind browserKind, BlazorTemplatePages pagesToExclude, AuthenticationFeatures authenticationFeatures)

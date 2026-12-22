@@ -117,7 +117,10 @@ app.MapRazorComponents<App>()
 #else
 app.MapRazorComponents<App>();
 #endif
-#if (UseWebAssembly)
+#if (UseServiceWorker)
+    .AddAdditionalAssemblies(typeof(BlazorWebCSharp._1.Client._Imports).Assembly)
+    .WithServiceWorker();
+#elif (UseWebAssembly)
     .AddAdditionalAssemblies(typeof(BlazorWebCSharp._1.Client._Imports).Assembly);
 #endif
 

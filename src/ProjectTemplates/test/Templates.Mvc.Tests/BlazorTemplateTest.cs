@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Text.Json;
 using Microsoft.AspNetCore.InternalTesting;
 using Templates.Test.Helpers;
 using Xunit.Sdk;
@@ -53,6 +54,11 @@ public class BlazorTemplateTest : LoggedTest
     [ConditionalFact]
     [SkipOnHelix("Cert failure, https://github.com/dotnet/aspnetcore/issues/28090", Queues = "All.OSX;" + HelixConstants.Windows10Arm64 + HelixConstants.DebianArm64)]
     public Task BlazorWebTemplate_EmptyPwa() => BlazorWebTemplate_Core([ArgConstants.Pwa, ArgConstants.Empty]);
+
+    [ConditionalFact]
+    [SkipOnHelix("Cert failure, https://github.com/dotnet/aspnetcore/issues/28090", Queues = "All.OSX;" + HelixConstants.Windows10Arm64 + HelixConstants.DebianArm64)]
+    public Task BlazorWebTemplate_GlobalAutoPwa_IndividualAuth()
+        => BlazorWebTemplate_Core([ArgConstants.IndividualAuth, ArgConstants.AutoInteractivity, ArgConstants.GlobalInteractivity, ArgConstants.Pwa]);
 
     private async Task BlazorWebTemplate_Core(string[] args)
     {
@@ -108,7 +114,7 @@ public class BlazorTemplateTest : LoggedTest
         var expectedPages = GetExpectedPages(args);
         var unexpectedPages = GetUnxpectedPages(args);
 
-        async Task VerifyProcessAsync(AspNetProcess process)
+        async Task VerifyProcessAsync(AspNetProcess process, bool isDevelopment)
         {
             Assert.False(
                 process.Process.HasExited,
@@ -131,17 +137,56 @@ public class BlazorTemplateTest : LoggedTest
                 var response = await process.SendRequest(BlazorTemplatePages.Index);
                 response.EnsureSuccessStatusCode();
                 Assert.Contains("<link rel=\"manifest\" href=\"manifest.webmanifest\"", await response.Content.ReadAsStringAsync());
+
+                if (args.Contains(ArgConstants.GlobalInteractivity) &&
+                    (args.Contains(ArgConstants.WebAssemblyInteractivity) || args.Contains(ArgConstants.AutoInteractivity)))
+                {
+                    await VerifyServiceWorkerEndpointsAsync(process, isDevelopment, hasAccountPages: args.Contains(ArgConstants.IndividualAuth));
+                }
             }
         }
 
         using (var process = project.StartBuiltProjectAsync())
         {
-            await VerifyProcessAsync(process);
+            await VerifyProcessAsync(process, isDevelopment: true);
         }
         using (var process = project.StartPublishedProjectAsync())
         {
-            await VerifyProcessAsync(process);
+            await VerifyProcessAsync(process, isDevelopment: false);
         }
+    }
+
+    private static async Task VerifyServiceWorkerEndpointsAsync(AspNetProcess process, bool isDevelopment, bool hasAccountPages)
+    {
+        await process.AssertOk("service-worker.js");
+
+        var assetsManifestResponse = await process.SendRequest("service-worker-assets.js");
+        assetsManifestResponse.EnsureSuccessStatusCode();
+        var assetsManifestScript = await assetsManifestResponse.Content.ReadAsStringAsync();
+        Assert.StartsWith("self.assetsManifest = ", assetsManifestScript);
+        using var assetsManifest = JsonDocument.Parse(assetsManifestScript["self.assetsManifest = ".Length..].TrimEnd().TrimEnd(';'));
+
+        // Offline support is disabled in Development so that changes are visible immediately.
+        Assert.Equal(!isDevelopment, assetsManifest.RootElement.GetProperty("offlineSupport").GetBoolean());
+        Assert.NotEqual(0, assetsManifest.RootElement.GetProperty("assets").GetArrayLength());
+
+        // The account pages are rendered on the server, so the service worker doesn't serve the app shell for them.
+        if (hasAccountPages)
+        {
+            var serverRoutes = assetsManifest.RootElement.GetProperty("serverRoutes").EnumerateArray().Select(route => route.GetString());
+            Assert.Contains("^/Account/Login/?$", serverRoutes);
+        }
+
+        // The app shell runs the app with WebAssembly and without prerendered content, so it can be served for any page offline.
+        var appShellResponse = await process.SendRequest(assetsManifest.RootElement.GetProperty("appShell").GetString());
+        appShellResponse.EnsureSuccessStatusCode();
+        var appShell = await appShellResponse.Content.ReadAsStringAsync();
+        Assert.Contains("\"type\":\"webassembly\"", appShell);
+        Assert.DoesNotContain("\"type\":\"auto\"", appShell);
+        Assert.DoesNotMatch("\"prerenderId\":\"[0-9a-f]+\"", appShell);
+        Assert.Equal(
+            assetsManifestResponse.Headers.ETag.Tag,
+            $"\"{Assert.Single(appShellResponse.Headers.GetValues("Blazor-Service-Worker-Version"))}\"");
     }
 
     private static IEnumerable<Page> GetExpectedPages(string[] args)

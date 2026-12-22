@@ -41,7 +41,7 @@
   "symbols/LocalhostTld/displayName": "アプリケーション URL で .dev.localhost TLD を使用する",
   "symbols/LocalhostTld/description": "ローカル開発用のアプリケーション URL 内で、プロジェクト名を .dev.localhost TLD と組み合わせるかどうか (例: https://myapp.dev.localhost:12345)。",
   "symbols/PWA/displayName": "_Progressive Web Application",
-  "symbols/PWA/description": "If specified, produces a Progressive Web Application (PWA) that can be installed.",
+  "symbols/PWA/description": "If specified, produces a Progressive Web Application (PWA) that can be installed. Apps with global WebAssembly or Auto interactivity also support offline use.",
   "postActions/restore/description": "このプロジェクトに必要な NuGet パッケージを復元します。",
   "postActions/restore/manualInstructions/default/text": "'dotnet restore' を実行する"
 }
