@@ -19,7 +19,6 @@ using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Options;
 using TestContentPackage;
@@ -126,14 +125,14 @@ public class RazorComponentEndpointsStartup<TRootComponent>
         services.AddSingleton<PersistentComponentStateSerializer<int>, CustomIntSerializer>();
 
         services.AddHttpContextAccessor();
-        services.AddMvcCore().AddViews();
-        services.Configure<CookieTempDataProviderOptions>(options => options.Cookie.Path = "/");
         services.AddAuthentication(AuthorizeRedirectAuthenticationHandler.SchemeName)
             .AddScheme<AuthenticationSchemeOptions, AuthorizeRedirectAuthenticationHandler>(
                 AuthorizeRedirectAuthenticationHandler.SchemeName,
                 _ => { });
         services.AddAuthorization();
         services.AddSingleton<AsyncOperationService>();
+        services.AddSingleton<NavigationActivityGate>();
+        services.AddSingleton<CircuitHandler>(services => services.GetRequiredService<NavigationActivityGate>());
         services.AddCascadingAuthenticationState();
         services.AddSingleton<WebSocketCompressionConfiguration>();
 
@@ -402,22 +401,14 @@ public class RazorComponentEndpointsStartup<TRootComponent>
         endpoints.MapGet("redirect/nonblazor/get", PerformRedirection);
         endpoints.MapPost("redirect/nonblazor/post", PerformRedirection);
 
-        endpoints.MapGet("/redirect/outside-base", (HttpContext context, ITempDataDictionaryFactory factory) =>
-        {
-            var tempData = factory.GetTempData(context);
-            tempData["Message"] = "One-time message";
-            tempData.Save();
-            context.Response.Redirect("/outside-base/redirect/temp-data");
-        });
+        endpoints.MapPost("/nav/activity-gate/arm", (NavigationActivityGate gate, int skip) => gate.Arm(skip));
+        endpoints.MapGet("/nav/activity-gate/entered", (NavigationActivityGate gate) => gate.Entered.Task);
+        endpoints.MapPost("/nav/activity-gate/release", (NavigationActivityGate gate) => gate.Release.TrySetResult());
+        endpoints.MapGet("/nav/activity-gate/completed", (NavigationActivityGate gate) => gate.Completed.Task);
 
-        endpoints.MapGet("/redirect/temp-data", async (HttpContext context, ITempDataDictionaryFactory factory) =>
+        endpoints.MapGet("/redirect/outside-base", (HttpResponse response) =>
         {
-            var tempData = factory.GetTempData(context);
-            var message = tempData["Message"] as string ?? "Message already consumed";
-            tempData.Save();
-            context.Response.Headers["blazor-enhanced-nav"] = "allow";
-            context.Response.ContentType = "text/html";
-            await context.Response.WriteAsync($"<html><head><base href='{context.Request.PathBase}/' /></head><body><p id='temp-data-message'>{HttpUtility.HtmlEncode(message)}</p></body></html>");
+            response.Redirect("/outside-base/account/login");
         });
 
         endpoints.MapGet("globally-interactive/startup-redirect", (HttpContext context) =>

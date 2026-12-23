@@ -12,13 +12,20 @@
 }
 
 <p>ReturnUrl: <span id="login-returnurl">@ReturnUrl</span></p>
+<p>Initial ReturnUrl: <span id="login-initial-returnurl">@_initialReturnUrl</span></p>
 <p>Current URL: <span id="login-nav-uri">@Navigation.Uri</span></p>
 
 @code {
     private bool _interactive;
+    private string? _initialReturnUrl;
 
     [SupplyParameterFromQuery]
     public string? ReturnUrl { get; set; }
+
+    protected override void OnInitialized()
+    {
+        _initialReturnUrl = ReturnUrl;
+    }
 
     protected override void OnAfterRender(bool firstRender)
     {

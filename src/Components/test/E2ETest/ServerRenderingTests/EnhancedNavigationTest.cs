@@ -3,6 +3,7 @@
 
 using System;
 using System.Globalization;
+using System.Net.Http;
 using System.Threading.Tasks;
 using Components.TestServer.RazorComponents;
 using Microsoft.AspNetCore.Components.E2ETest;
@@ -977,11 +978,105 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
 
         var expectedReturnUrl = $"{ServerPathBase}/weather";
         Browser.Equal(expectedReturnUrl, () => Browser.Exists(By.Id("login-returnurl")).Text);
+        Browser.Equal(expectedReturnUrl, () => Browser.Exists(By.Id("login-initial-returnurl")).Text);
         Browser.Contains($"ReturnUrl={Uri.EscapeDataString(expectedReturnUrl)}", () => Browser.Exists(By.Id("login-nav-uri")).Text);
     }
 
     [Fact]
-    public void EnhancedNavigationRedirectOutsideBaseUriPreservesTempDataResponse()
+    public async Task RedirectInitializesWithFinalUriWhileEarlierInboundActivityIsDelayed()
+    {
+        Navigate($"{ServerPathBase}/authorize-home");
+        Browser.Exists(By.Id("interactive-ready"));
+        using var client = new HttpClient { BaseAddress = new Uri(_serverFixture.RootUri, $"{ServerPathBase}/nav/activity-gate/") };
+        using var arm = await client.PostAsync("arm?skip=0", content: null);
+        arm.EnsureSuccessStatusCode();
+
+        try
+        {
+            Browser.Exists(By.TagName("nav")).FindElement(By.LinkText("Weather")).Click();
+            using var entered = await client.GetAsync("entered");
+            entered.EnsureSuccessStatusCode();
+            Browser.Exists(By.Id("login-interactive-ready"));
+            Browser.Equal($"{ServerPathBase}/weather", () => Browser.Exists(By.Id("login-initial-returnurl")).Text);
+        }
+        finally
+        {
+            using var release = await client.PostAsync("release", content: null);
+            release.EnsureSuccessStatusCode();
+        }
+
+        using var completed = await client.GetAsync("completed");
+        completed.EnsureSuccessStatusCode();
+        Browser.Contains("/account/login?ReturnUrl=", () => Browser.Exists(By.Id("login-nav-uri")).Text);
+    }
+
+    [Fact]
+    public async Task LaterNavigationDoesNotWaitForEarlierInboundActivity()
+    {
+        Navigate($"{ServerPathBase}/authorize-home");
+        Browser.Exists(By.Id("interactive-ready"));
+        using var client = new HttpClient { BaseAddress = new Uri(_serverFixture.RootUri, $"{ServerPathBase}/nav/activity-gate/") };
+        using var arm = await client.PostAsync("arm?skip=0", content: null);
+        arm.EnsureSuccessStatusCode();
+
+        try
+        {
+            Browser.Exists(By.TagName("nav")).FindElement(By.LinkText("Weather")).Click();
+            using var entered = await client.GetAsync("entered");
+            entered.EnsureSuccessStatusCode();
+
+            var homeLink = Browser.Exists(By.TagName("nav")).FindElement(By.LinkText("Home"));
+            // WebDriver has no API for changing a link's destination.
+            Browser.ExecuteJavaScript("arguments[0].href = arguments[1];", homeLink, $"{ServerPathBase}/authorize-home?navigation=second");
+            homeLink.Click();
+            Browser.Exists(By.Id("interactive-ready"));
+            Browser.Equal(Browser.Url, () => Browser.Exists(By.Id("home-nav-uri")).Text);
+        }
+        finally
+        {
+            using var release = await client.PostAsync("release", content: null);
+            release.EnsureSuccessStatusCode();
+        }
+
+        using var completed = await client.GetAsync("completed");
+        completed.EnsureSuccessStatusCode();
+        Browser.Equal(Browser.Url, () => Browser.Exists(By.Id("home-nav-uri")).Text);
+    }
+
+    [Fact]
+    public async Task RedirectWaitsForFinalLocationDispatchBeforeApplyingDocument()
+    {
+        Navigate($"{ServerPathBase}/authorize-home");
+        Browser.Exists(By.Id("interactive-ready"));
+        using var client = new HttpClient { BaseAddress = new Uri(_serverFixture.RootUri, $"{ServerPathBase}/nav/activity-gate/") };
+        using var arm = await client.PostAsync("arm?skip=1", content: null);
+        arm.EnsureSuccessStatusCode();
+
+        try
+        {
+            Browser.Exists(By.TagName("nav")).FindElement(By.LinkText("Weather")).Click();
+            using var entered = await client.GetAsync("entered");
+            entered.EnsureSuccessStatusCode();
+            var expectedReturnUrl = $"{ServerPathBase}/weather";
+            Browser.Equal(new Uri(_serverFixture.RootUri,
+                $"{ServerPathBase}/account/login?ReturnUrl={Uri.EscapeDataString(expectedReturnUrl)}").AbsoluteUri,
+                () => Browser.Url);
+            Assert.Equal("Authorize Home Page", Browser.Exists(By.TagName("h1")).Text);
+        }
+        finally
+        {
+            using var release = await client.PostAsync("release", content: null);
+            release.EnsureSuccessStatusCode();
+        }
+
+        Browser.Exists(By.Id("login-interactive-ready"));
+        Browser.Equal($"{ServerPathBase}/weather", () => Browser.Exists(By.Id("login-initial-returnurl")).Text);
+        using var completed = await client.GetAsync("completed");
+        completed.EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public void EnhancedNavigationRedirectOutsideBaseUriDoesNotNotifyExistingCircuit()
     {
         Navigate($"{ServerPathBase}/authorize-home");
         Browser.Exists(By.Id("interactive-ready"));
@@ -990,9 +1085,11 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
         var htmlElement = Browser.Exists(By.TagName("html"));
         Browser.Exists(By.Id("redirect-outside-base")).Click();
 
-        Browser.Equal("One-time message", () => Browser.Exists(By.Id("temp-data-message")).Text);
+        Browser.Exists(By.Id("login-interactive-ready"));
         Browser.False(() => htmlElement.IsStale());
-        Browser.Equal(new Uri(_serverFixture.RootUri, "/outside-base/redirect/temp-data").AbsoluteUri, () => Browser.Url);
+        Browser.Equal(new Uri(_serverFixture.RootUri, "/outside-base/account/login").AbsoluteUri, () => Browser.Url);
+        Browser.Contains(new Uri(_serverFixture.RootUri, $"{ServerPathBase}/").AbsoluteUri,
+            () => Browser.Exists(By.Id("login-nav-uri")).Text);
         Assert.DoesNotContain(Browser.GetBrowserLogs(LogLevel.Warning), log => log.Message.Contains("Location change to") && log.Message.Contains("failed"));
     }
 

@@ -577,7 +577,7 @@ internal sealed partial class ComponentHub : Hub
         _ = circuitHost.OnRenderCompletedAsync(renderId, errorMessageOrNull);
     }
 
-    public async ValueTask OnLocationChanged(string uri, string? state, bool intercepted)
+    public async ValueTask OnLocationChanged(string uri, string? state, bool intercepted, int callId = -1)
     {
         var circuitHost = await GetActiveCircuitAsync();
         if (circuitHost == null)
@@ -585,7 +585,7 @@ internal sealed partial class ComponentHub : Hub
             return;
         }
 
-        _ = circuitHost.OnLocationChangedAsync(uri, state, intercepted);
+        _ = circuitHost.OnLocationChangedAsync(uri, state, intercepted, callId);
     }
 
     public async ValueTask OnLocationChanging(int callId, string uri, string? state, bool intercepted)

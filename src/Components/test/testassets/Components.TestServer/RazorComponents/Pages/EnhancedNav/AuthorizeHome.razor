@@ -2,6 +2,7 @@
 @layout Components.TestServer.RazorComponents.Shared.AuthorizeMenuLayout
 @using static Microsoft.AspNetCore.Components.Web.RenderMode
 @rendermode InteractiveServer
+@inject NavigationManager Navigation
 
 <h1>Authorize Home Page</h1>
 
@@ -10,6 +11,7 @@
 @if (_interactive)
 {
 	<p id="interactive-ready">Interactive</p>
+    <p id="home-nav-uri">@Navigation.Uri</p>
 }
 
 @code {
