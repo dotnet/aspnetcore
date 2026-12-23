@@ -139,6 +139,21 @@ public class LocalRedirectResultTests
         Assert.False(httpContext.Response.Headers.ContainsKey("Location"));
     }
 
+    [Fact]
+    public async Task Execute_Redirects_WhenPathBaseExpansionIsLocal()
+    {
+        // Arrange
+        var httpContext = GetHttpContext("/app");
+        var result = new RedirectHttpResult("~/foo", acceptLocalUrlOnly: true, false, false);
+
+        // Act
+        await result.ExecuteAsync(httpContext);
+
+        // Assert
+        Assert.Equal("/app/foo", httpContext.Response.Headers.Location.ToString());
+        Assert.Equal(StatusCodes.Status302Found, httpContext.Response.StatusCode);
+    }
+
     private static IServiceProvider GetServiceProvider()
     {
         var serviceCollection = new ServiceCollection();
