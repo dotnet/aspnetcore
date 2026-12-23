@@ -17,26 +17,28 @@ internal static class UrlNormalizer
     public static string EscapePath(PathString path)
     {
         var value = path.Value;
-        if (value is null)
+        var index = value is null ? -1 : value.IndexOf('%');
+        while (index >= 0 && IsEncodedSlash(value!, index))
+        {
+            index = value!.IndexOf('%', index + 3);
+        }
+
+        if (index < 0)
         {
             return path.ToUriComponent();
         }
 
-        StringBuilder? builder = null;
-        for (var i = 0; i < value.Length; i++)
+        var builder = new StringBuilder(value!.Length + 8).Append(value, 0, index);
+        for (var i = index; i < value.Length; i++)
         {
+            builder.Append(value[i]);
             if (value[i] == '%' && !IsEncodedSlash(value, i))
             {
-                builder ??= new StringBuilder(value.Length + 8).Append(value, 0, i);
-                builder.Append("%25");
-            }
-            else
-            {
-                builder?.Append(value[i]);
+                builder.Append("25");
             }
         }
 
-        return builder is null ? path.ToUriComponent() : new PathString(builder.ToString()).ToUriComponent();
+        return new PathString(builder.ToString()).ToUriComponent();
     }
 
     private static bool IsEncodedSlash(string value, int index) =>
@@ -46,9 +48,15 @@ internal static class UrlNormalizer
     // instead of assigning it to the path, such as rewrite map lookups.
     public static string UnescapePath(string value)
     {
+        var index = value.IndexOf("%25", StringComparison.Ordinal);
+        if (index < 0)
+        {
+            return value;
+        }
+
         StringBuilder? builder = null;
         var start = 0;
-        for (var i = 0; i + 4 < value.Length; i++)
+        for (var i = index; i + 4 < value.Length; i++)
         {
             if (value[i] == '%' && value[i + 1] == '2' && value[i + 2] == '5' && Uri.IsHexDigit(value[i + 3]) && Uri.IsHexDigit(value[i + 4]))
             {
