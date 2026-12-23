@@ -1,10 +1,10 @@
 # Code-review regression corpus
 
-[`corpus-replay.vally.yaml`](corpus-replay.vally.yaml) is the canonical 40-case
+[`corpus-replay.vally.yaml`](corpus-replay.vally.yaml) is the canonical 45-case
 corpus and its native Vally replay. It reviews the pinned merge-base-to-head
 diff in a fresh checkout of each historical PR, using the files and guidance at
 that head. The reviewer does not receive the rubric in its prompt; the built-in
-prompt grader evaluates completed must-find and tuning reviews afterwards.
+prompt grader evaluates completed must-find, tuning, and scope reviews afterwards.
 
 This is not hosted `/review` and is not comparable to the old runner's
 candidate-guidance overlay or historical scores. It does not enforce the old
@@ -64,11 +64,11 @@ uses a model; lint does not.
 "$vally" eval -e "$spec" "${replay[@]}" --tag pr=63144 --tag cohort=must-find \
   --runs 1 --output-dir "$results/single"
 
-# One-pass baseline: 23 must-find cases and 11 controls.
+# One-pass baseline: 23 must-find cases and 12 controls.
 "$vally" eval -e "$spec" "${replay[@]}" --tag cohort=must-find,control \
   --runs 1 --output-dir "$results/baseline"
 
-# Repeated regression run: 69 must-find trials and 11 control trials.
+# Repeated regression run: 69 must-find trials and 12 control trials.
 "$vally" eval -e "$spec" "${replay[@]}" --tag cohort=must-find \
   --runs 3 --output-dir "$results/must-find"
 "$vally" eval -e "$spec" "${replay[@]}" --tag cohort=control \
@@ -77,7 +77,9 @@ uses a model; lint does not.
 
 Always select a cohort. `--runs` applies to each selected stimulus. The four
 known misses (`case-37`, `case-38`, `case-40`, `case-41`) are for tuning only;
-use `--tag cohort=tuning` separately. Cases tagged `excluded` are retained for
+use `--tag cohort=tuning` separately. The four `scope` cases (`case-44` to
+`case-47`) check for changes that a bug fix does not require; run them with
+`--tag cohort=scope --runs 3`. Cases tagged `excluded` are retained for
 historical reference, not for scoring.
 
 ## Read the results
@@ -89,7 +91,7 @@ The uncalibrated default judge uses the same model as the reviewer
 run is not a confirmed miss. Vally counts errored or timed-out trials
 (`status: error`) as failures in the pass rate, so check `status` in `results.jsonl`.
 
-The 11 controls have no grader: read any findings against the pinned source.
+The 12 controls have no grader: read any findings against the pinned source.
 An ungraded control is not a scored pass. Use the same pins, model, guidance
 and grader settings for baseline comparisons.
 
