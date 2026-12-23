@@ -18,10 +18,10 @@ namespace Microsoft.AspNetCore.Mvc.TagHelpers.Cache;
 public class CacheTagKey : IEquatable<CacheTagKey>
 {
     private static readonly char[] AttributeSeparator = new[] { ',' };
-    private static readonly Func<IRequestCookieCollection, string, string> CookieAccessor = (c, key) => c[key];
-    private static readonly Func<IHeaderDictionary, string, string> HeaderAccessor = (c, key) => c[key];
-    private static readonly Func<IQueryCollection, string, string> QueryAccessor = (c, key) => c[key];
-    private static readonly Func<RouteValueDictionary, string, string> RouteValueAccessor = (c, key) =>
+    private static readonly Func<IRequestCookieCollection, string, StringValues> CookieAccessor = (c, key) => c[key];
+    private static readonly Func<IHeaderDictionary, string, StringValues> HeaderAccessor = (c, key) => c[key].ToString();
+    private static readonly Func<IQueryCollection, string, StringValues> QueryAccessor = (c, key) => c[key];
+    private static readonly Func<RouteValueDictionary, string, StringValues> RouteValueAccessor = (c, key) =>
         Convert.ToString(c[key], CultureInfo.InvariantCulture);
 
     private const string CacheKeyVersion = "v2";
@@ -41,10 +41,10 @@ public class CacheTagKey : IEquatable<CacheTagKey>
     private readonly DateTimeOffset? _expiresOn;
     private readonly TimeSpan? _expiresAfter;
     private readonly TimeSpan? _expiresSliding;
-    private readonly IList<KeyValuePair<string, string>> _headers;
-    private readonly IList<KeyValuePair<string, string>> _queries;
-    private readonly IList<KeyValuePair<string, string>> _routeValues;
-    private readonly IList<KeyValuePair<string, string>> _cookies;
+    private readonly IList<KeyValuePair<string, StringValues>> _headers;
+    private readonly IList<KeyValuePair<string, StringValues>> _queries;
+    private readonly IList<KeyValuePair<string, StringValues>> _routeValues;
+    private readonly IList<KeyValuePair<string, StringValues>> _cookies;
     private readonly bool _varyByUser;
     private readonly bool _varyByCulture;
     private readonly string _userIdentifierName;
@@ -188,8 +188,10 @@ public class CacheTagKey : IEquatable<CacheTagKey>
 
         if (_varyByCulture)
         {
-            builder.Add(VaryByCulture, _requestCulture.ToString());
-            builder.Add("UICulture", _requestUICulture.ToString());
+            builder.Add(VaryByCulture, _requestCulture.Name);
+            builder.Add("CompareInfo", _requestCulture.CompareInfo.Name);
+            builder.Add("UICulture", _requestUICulture.Name);
+            builder.Add("UICompareInfo", _requestUICulture.CompareInfo.Name);
         }
     }
 
@@ -206,7 +208,7 @@ public class CacheTagKey : IEquatable<CacheTagKey>
         // values will generate dramatically different keys).
         Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
         CompositeIdentifierBuilder.GetSha256(key, digest);
-        return Convert.ToBase64String(digest);
+        return string.Concat(CacheKeyVersion, ":", Convert.ToBase64String(digest));
     }
 
     /// <inheritdoc />
@@ -292,10 +294,10 @@ public class CacheTagKey : IEquatable<CacheTagKey>
         return _hashcode.Value;
     }
 
-    private static IList<KeyValuePair<string, string>> ExtractCollection<TSourceCollection>(
+    private static IList<KeyValuePair<string, StringValues>> ExtractCollection<TSourceCollection>(
         string keys,
         TSourceCollection collection,
-        Func<TSourceCollection, string, string> accessor)
+        Func<TSourceCollection, string, StringValues> accessor)
     {
         if (string.IsNullOrEmpty(keys))
         {
@@ -304,7 +306,7 @@ public class CacheTagKey : IEquatable<CacheTagKey>
 
         var tokenizer = new StringTokenizer(keys, AttributeSeparator);
 
-        var result = new List<KeyValuePair<string, string>>();
+        var result = new List<KeyValuePair<string, StringValues>>();
 
         foreach (var item in tokenizer)
         {
@@ -313,7 +315,12 @@ public class CacheTagKey : IEquatable<CacheTagKey>
             if (trimmedValue.Length != 0)
             {
                 var value = accessor(collection, trimmedValue.Value);
-                result.Add(new KeyValuePair<string, string>(trimmedValue.Value, value ?? string.Empty));
+                if (StringValues.IsNullOrEmpty(value))
+                {
+                    value = string.Empty;
+                }
+
+                result.Add(new KeyValuePair<string, StringValues>(trimmedValue.Value, value));
             }
         }
 
@@ -323,7 +330,7 @@ public class CacheTagKey : IEquatable<CacheTagKey>
     private static void AddStringCollection(
         ref CompositeIdentifierBuilder builder,
         string collectionName,
-        IList<KeyValuePair<string, string>> values)
+        IList<KeyValuePair<string, StringValues>> values)
     {
         if (values is null)
         {
@@ -338,7 +345,7 @@ public class CacheTagKey : IEquatable<CacheTagKey>
         }
     }
 
-    private static long GetStringCollectionLength(IList<KeyValuePair<string, string>> values)
+    private static long GetStringCollectionLength(IList<KeyValuePair<string, StringValues>> values)
     {
         if (values is null)
         {
@@ -349,7 +356,10 @@ public class CacheTagKey : IEquatable<CacheTagKey>
         for (var i = 0; i < values.Count; i++)
         {
             length += GetStringLength(values[i].Key);
-            length += GetStringLength(values[i].Value);
+            for (var j = 0; j < values[i].Value.Count; j++)
+            {
+                length += GetStringLength(values[i].Value[j]);
+            }
         }
 
         return length;
@@ -361,7 +371,7 @@ public class CacheTagKey : IEquatable<CacheTagKey>
     private static void CombineCollectionHashCode(
         ref HashCode hashCode,
         string collectionName,
-        IList<KeyValuePair<string, string>> values)
+        IList<KeyValuePair<string, StringValues>> values)
     {
         if (values != null)
         {
@@ -371,12 +381,16 @@ public class CacheTagKey : IEquatable<CacheTagKey>
             {
                 var item = values[i];
                 hashCode.Add(item.Key);
-                hashCode.Add(item.Value);
+                hashCode.Add(item.Value.Count);
+                for (var j = 0; j < item.Value.Count; j++)
+                {
+                    hashCode.Add(item.Value[j], StringComparer.Ordinal);
+                }
             }
         }
     }
 
-    private static bool AreSame(IList<KeyValuePair<string, string>> values1, IList<KeyValuePair<string, string>> values2)
+    private static bool AreSame(IList<KeyValuePair<string, StringValues>> values1, IList<KeyValuePair<string, StringValues>> values2)
     {
         if (values1 == values2)
         {
@@ -391,7 +405,7 @@ public class CacheTagKey : IEquatable<CacheTagKey>
         for (var i = 0; i < values1.Count; i++)
         {
             if (!string.Equals(values1[i].Key, values2[i].Key, StringComparison.Ordinal) ||
-                !string.Equals(values1[i].Value, values2[i].Value, StringComparison.Ordinal))
+                !StringValues.Equals(values1[i].Value, values2[i].Value))
             {
                 return false;
             }

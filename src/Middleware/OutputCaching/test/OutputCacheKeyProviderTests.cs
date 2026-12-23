@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Globalization;
+using System.Text;
 using Microsoft.AspNetCore.Http;
 
 namespace Microsoft.AspNetCore.OutputCaching.Tests;
@@ -211,6 +212,24 @@ public class OutputCacheKeyProviderTests
         Assert.Equal(key, cacheKeyProvider.CreateStorageKey(otherContext));
         otherContext.CacheVaryByRules.VaryByValues["a"] = "Changed";
         Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(otherContext));
+    }
+
+    [Fact]
+    public void OutputCachingKeyProvider_CreateStorageKey_PreservesUnpairedSurrogatesInUtf8Stores()
+    {
+        var cacheKeyProvider = TestUtils.CreateTestKeyProvider();
+        var firstContext = TestUtils.CreateTestContext();
+        firstContext.CacheVaryByRules.VaryByValues["value"] = "\ud800";
+        var secondContext = TestUtils.CreateTestContext();
+        secondContext.CacheVaryByRules.VaryByValues["value"] = "\ufffd";
+
+        var firstKey = cacheKeyProvider.CreateStorageKey(firstContext);
+        var secondKey = cacheKeyProvider.CreateStorageKey(secondContext);
+
+        Assert.DoesNotContain('\ud800', firstKey);
+        Assert.NotEqual(
+            Convert.ToHexString(Encoding.UTF8.GetBytes(firstKey)),
+            Convert.ToHexString(Encoding.UTF8.GetBytes(secondKey)));
     }
 
     [Fact]

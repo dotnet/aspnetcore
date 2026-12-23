@@ -15,7 +15,7 @@ using Microsoft.Extensions.Options;
 namespace Microsoft.AspNetCore.Mvc.Microbenchmarks;
 
 [MemoryDiagnoser]
-public class CacheTagKeyBenchmark
+public class CacheTagKeySerializationBenchmark
 {
     private CacheTagHelper _cacheTagHelper;
     private DistributedCacheTagHelper _distributedCacheTagHelper;
@@ -57,8 +57,8 @@ public class CacheTagKeyBenchmark
     }
 
     [Benchmark]
-    public string GenerateKey() => new CacheTagKey(_cacheTagHelper, _tagHelperContext).GenerateKey();
+    public string SerializeKey() => new CacheTagKey(_cacheTagHelper, _tagHelperContext).GenerateKey();
 
     [Benchmark]
-    public string GenerateHashedKey() => new CacheTagKey(_distributedCacheTagHelper).GenerateHashedKey();
+    public string SerializeAndHashKey() => new CacheTagKey(_distributedCacheTagHelper).GenerateHashedKey();
 }

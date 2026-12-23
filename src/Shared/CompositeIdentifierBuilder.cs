@@ -25,6 +25,8 @@ namespace Microsoft.Extensions.Internal;
 /// </summary>
 internal ref struct CompositeIdentifierBuilder
 {
+    private const char Utf16Value = '\0';
+    private const char Base64Utf16Value = '\u0001';
     private const char NullValue = '\0';
     private const char StringValue = '\x01';
     private const char StringValuesValue = '\x02';
@@ -40,7 +42,14 @@ internal ref struct CompositeIdentifierBuilder
 
     public CompositeIdentifierBuilder(Span<char> buffer)
     {
+        if (buffer.IsEmpty)
+        {
+            throw new ArgumentException("The buffer must not be empty.", nameof(buffer));
+        }
+
         _buffer = buffer;
+        _buffer[0] = Utf16Value;
+        _length = 1;
     }
 
     public readonly ReadOnlySpan<char> WrittenSpan => _buffer[.._length];
@@ -74,6 +83,18 @@ internal ref struct CompositeIdentifierBuilder
 
     public void Add(string name, StringValues values)
     {
+        if (values.Count == 1)
+        {
+            var value = values[0];
+            Reserve(name.Length, value?.Length ?? 0);
+            var buffer = _buffer;
+            var index = PutString(buffer, _length, name);
+            buffer[index++] = StringValuesValue;
+            index = PutLength(buffer, index, 1);
+            _length = PutString(buffer, index, value);
+            return;
+        }
+
         Reserve(name.Length);
         _length = PutString(_buffer, _length, name);
         PutValues(values);
@@ -81,6 +102,18 @@ internal ref struct CompositeIdentifierBuilder
 
     public void AddWithUpperInvariantName(string name, StringValues values)
     {
+        if (values.Count == 1)
+        {
+            var value = values[0];
+            Reserve(name.Length, value?.Length ?? 0);
+            var buffer = _buffer;
+            var index = PutUpperInvariant(buffer, _length, name);
+            buffer[index++] = StringValuesValue;
+            index = PutLength(buffer, index, 1);
+            _length = PutString(buffer, index, value);
+            return;
+        }
+
         Reserve(name.Length);
         _length = PutUpperInvariant(_buffer, _length, name);
         PutValues(values);
@@ -115,36 +148,44 @@ internal ref struct CompositeIdentifierBuilder
     /// <summary>
     /// Writes the SHA-256 digest of the composite identifier to <paramref name="destination"/>.
     /// </summary>
-    public readonly void GetSha256(scoped Span<byte> destination) => GetSha256(WrittenSpan, destination);
+    public readonly void GetSha256(scoped Span<byte> destination)
+    {
+        if (IsWellFormedUnicode(WrittenSpan))
+        {
+            GetSha256Core(WrittenSpan, destination);
+            return;
+        }
+
+        GetSha256(EncodeInvalidUnicode(WrittenSpan), destination);
+    }
 
     /// <summary>
     /// Writes the SHA-256 digest of a composite identifier to <paramref name="destination"/>.
     /// </summary>
     public static void GetSha256(scoped ReadOnlySpan<char> compositeId, scoped Span<byte> destination)
     {
-        // Valid text hashes as UTF-8; text with an unpaired surrogate hashes as raw UTF-16.
-        // The leading marker keeps the two encodings from producing the same input.
+        if (!IsWellFormedUnicode(compositeId))
+        {
+            throw new ArgumentException("The composite identifier must contain well-formed Unicode.", nameof(compositeId));
+        }
+
+        GetSha256Core(compositeId, destination);
+    }
+
+    private static void GetSha256Core(scoped ReadOnlySpan<char> compositeId, scoped Span<byte> destination)
+    {
         byte[]? rented = null;
         Span<byte> buffer = compositeId.Length <= 256
-            ? stackalloc byte[1 + compositeId.Length * 3]
-            : (rented = ArrayPool<byte>.Shared.Rent(checked(1 + compositeId.Length * 3)));
+            ? stackalloc byte[compositeId.Length * 3]
+            : (rented = ArrayPool<byte>.Shared.Rent(checked(compositeId.Length * 3)));
         try
         {
-            int length;
-            if (Utf8.FromUtf16(compositeId, buffer[1..], out _, out var written, replaceInvalidSequences: false) == OperationStatus.Done)
+            if (Utf8.FromUtf16(compositeId, buffer, out _, out var written, replaceInvalidSequences: false) != OperationStatus.Done)
             {
-                buffer[0] = 0;
-                length = 1 + written;
-            }
-            else
-            {
-                var utf16 = MemoryMarshal.AsBytes(compositeId);
-                buffer[0] = 1;
-                utf16.CopyTo(buffer[1..]);
-                length = 1 + utf16.Length;
+                throw new InvalidOperationException("The composite identifier could not be encoded as UTF-8.");
             }
 
-            SHA256.HashData(buffer[..length], destination);
+            SHA256.HashData(buffer[..written], destination);
         }
         finally
         {
@@ -155,7 +196,10 @@ internal ref struct CompositeIdentifierBuilder
         }
     }
 
-    public override readonly string ToString() => WrittenSpan.ToString();
+    public override readonly string ToString()
+        => IsWellFormedUnicode(WrittenSpan)
+            ? WrittenSpan.ToString()
+            : EncodeInvalidUnicode(WrittenSpan);
 
     public void Dispose()
     {
@@ -211,19 +255,59 @@ internal ref struct CompositeIdentifierBuilder
         return index + value.Length;
     }
 
-    // Lengths use 7 bits per char so every framing char stays below U+0100.
+    // Lengths use 7 bits per char. '{' and '}' are remapped so framing can't create Redis hash tags.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int PutLength(Span<char> buffer, int index, int length)
     {
         var remaining = (uint)length;
         while (remaining >= 0x80)
         {
-            buffer[index++] = (char)((remaining & 0x7F) | 0x80);
+            buffer[index++] = EncodeLength((remaining & 0x7F) | 0x80);
             remaining >>= 7;
         }
 
-        buffer[index] = (char)remaining;
+        buffer[index] = EncodeLength(remaining);
         return index + 1;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static char EncodeLength(uint value)
+        => value switch
+        {
+            '{' => '\u0100',
+            '}' => '\u0101',
+            _ => (char)value,
+        };
+
+    private static string EncodeInvalidUnicode(ReadOnlySpan<char> compositeId)
+        => string.Concat(
+            Base64Utf16Value,
+            Convert.ToBase64String(MemoryMarshal.AsBytes(compositeId[1..])));
+
+    private static bool IsWellFormedUnicode(ReadOnlySpan<char> value)
+    {
+        var index = 0;
+        while (index < value.Length)
+        {
+            var relativeIndex = value[index..].IndexOfAnyInRange('\uD800', '\uDFFF');
+            if (relativeIndex < 0)
+            {
+                return true;
+            }
+
+            index += relativeIndex;
+            var current = value[index++];
+            if (!char.IsHighSurrogate(current) ||
+                index >= value.Length ||
+                !char.IsLowSurrogate(value[index]))
+            {
+                return false;
+            }
+
+            index++;
+        }
+
+        return true;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

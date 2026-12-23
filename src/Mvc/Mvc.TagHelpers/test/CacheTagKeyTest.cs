@@ -174,9 +174,24 @@ public class CacheTagKeyTest
     {
         var cacheTagKey = CreateCacheTagKey(new ClaimsPrincipal(), GetTagHelperContext(), distributed: true);
 
-        var expectedHash = Convert.ToBase64String(SHA256.HashData([0x00, .. Encoding.UTF8.GetBytes(cacheTagKey.GenerateKey())]));
+        var expectedHash = "v2:" + Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(cacheTagKey.GenerateKey())));
 
         Assert.Equal(expectedHash, cacheTagKey.GenerateHashedKey());
+    }
+
+    [Fact]
+    public void GenerateHashedKey_UsesV2FormatAndIgnoresLegacyV1Entries()
+    {
+        const string keyName = "cache-name";
+        var helper = new DistributedCacheTagHelper(Mock.Of<IDistributedCacheTagHelperService>(), new HtmlTestEncoder())
+        {
+            ViewContext = GetViewContext(),
+            Name = keyName,
+        };
+        var legacyKey = $"{nameof(DistributedCacheTagHelper)}||v1||{keyName}";
+        var legacyHash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(legacyKey)));
+
+        Assert.NotEqual(legacyHash, new CacheTagKey(helper).GenerateHashedKey());
     }
 
     [Theory]
@@ -315,6 +330,25 @@ public class CacheTagKeyTest
         var second = new CacheTagKey(helper).GenerateHashedKey();
 
         Assert.NotEqual(first, second);
+    }
+
+    [Fact]
+    public void GenerateKey_VaryByQuery_DistinguishesMultipleValuesFromACommaSeparatedValue()
+    {
+        var helper = new CacheTagHelper(new CacheTagHelperMemoryCacheFactory(Mock.Of<IMemoryCache>()), new HtmlTestEncoder())
+        {
+            ViewContext = GetViewContext(),
+            VaryByQuery = "scope",
+        };
+        var context = GetTagHelperContext();
+        helper.ViewContext.HttpContext.Request.QueryString = new QueryString("?scope=alpha&scope=beta");
+        var multiple = new CacheTagKey(helper, context);
+        helper.ViewContext.HttpContext.Request.QueryString = new QueryString("?scope=alpha%2Cbeta");
+        var single = new CacheTagKey(helper, context);
+
+        Assert.NotEqual(multiple, single);
+        Assert.NotEqual(multiple.GenerateKey(), single.GenerateKey());
+        Assert.NotEqual(multiple.GenerateHashedKey(), single.GenerateHashedKey());
     }
 
     [Theory]
@@ -579,6 +613,28 @@ public class CacheTagKeyTest
         }
 
         using (new CultureReplacer(new CultureInfo("de-DE_phoneb"), new CultureInfo("de-DE_phoneb")))
+        {
+            Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
+        }
+    }
+
+    [Fact]
+    public void GenerateKey_VaryByCulture_DistinguishesComparisonCultures()
+    {
+        var tagHelperContext = GetTagHelperContext();
+        var cacheTagHelper = new CacheTagHelper(new CacheTagHelperMemoryCacheFactory(Mock.Of<IMemoryCache>()), new HtmlTestEncoder())
+        {
+            ViewContext = GetViewContext(),
+            VaryByCulture = true
+        };
+
+        string key;
+        using (new CultureReplacer(CultureInfo.GetCultureInfo("fr-FR"), CultureInfo.InvariantCulture))
+        {
+            key = new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey();
+        }
+
+        using (new CultureReplacer(CultureInfo.GetCultureInfo("fr-FR", "en-US"), CultureInfo.InvariantCulture))
         {
             Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
         }

@@ -20,11 +20,13 @@ public class CompositeIdentifierBuilderTests
             builder.Add("a", "\ud800");
             builder.Add("a", "\ufffd");
 
-            Assert.Equal("\u0001a\u0001\u0001\ud800\u0001a\u0001\u0001\ufffd", builder.ToString());
+            var expectedRawValue = "\0\u0001a\u0001\u0001\ud800\u0001a\u0001\u0001\ufffd";
+            var canonicalKey = builder.ToString();
+            Assert.Equal("\u0001" + Convert.ToBase64String(MemoryMarshal.AsBytes(expectedRawValue.AsSpan(1))), canonicalKey);
 
             Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
             builder.GetSha256(digest);
-            Assert.Equal(SHA256.HashData([0x01, .. MemoryMarshal.AsBytes(builder.WrittenSpan)]), digest.ToArray());
+            Assert.Equal(SHA256.HashData(Encoding.UTF8.GetBytes(canonicalKey)), digest.ToArray());
         }
         finally
         {
@@ -45,6 +47,7 @@ public class CompositeIdentifierBuilderTests
             builder.Add("b", new byte[] { 0x00, 0xff });
 
             Assert.Equal(
+                "\0" +
                 "\u0001a\0" +
                 "\u0001a\u0001\0" +
                 "\u0001a\u0002\u0002\0\u0001\u00e9" +
@@ -75,7 +78,51 @@ public class CompositeIdentifierBuilderTests
             small.GetSha256(smallDigest);
 
             Assert.Equal(large.ToString(), small.ToString());
-            Assert.Equal(SHA256.HashData([0x00, .. Encoding.UTF8.GetBytes(large.ToString())]), smallDigest.ToArray());
+            Assert.Equal(SHA256.HashData(Encoding.UTF8.GetBytes(large.ToString())), smallDigest.ToArray());
+        }
+        finally
+        {
+            small.Dispose();
+            large.Dispose();
+        }
+    }
+
+    [Fact]
+    public void Add_UsesStorageSafeLengthPrefixes()
+    {
+        var builder = new CompositeIdentifierBuilder(stackalloc char[512]);
+        try
+        {
+            builder.Add("a", new string('x', 123));
+            builder.Add("b", new string('y', 125));
+
+            var key = builder.ToString();
+
+            Assert.DoesNotContain("{", key);
+            Assert.DoesNotContain("}", key);
+            Assert.True(builder.WrittenSpan.IndexOf('\u0100') >= 0);
+            Assert.True(builder.WrittenSpan.IndexOf('\u0101') >= 0);
+        }
+        finally
+        {
+            builder.Dispose();
+        }
+    }
+
+    [Fact]
+    public void Add_StringValuesBufferGrowthPreservesTheKey()
+    {
+        var small = new CompositeIdentifierBuilder(stackalloc char[24]);
+        var large = new CompositeIdentifierBuilder(stackalloc char[512]);
+        try
+        {
+            var values = new StringValues(["first", new string('x', 64), "last"]);
+            small.Add("values", values);
+            small.Add("after", "value");
+            large.Add("values", values);
+            large.Add("after", "value");
+
+            Assert.Equal(large.ToString(), small.ToString());
         }
         finally
         {
