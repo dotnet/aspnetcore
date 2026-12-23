@@ -491,7 +491,8 @@ function retryEnhancedNavAsFullPageLoad(internalDestinationHref: string, warn = 
     console.warn(`Enhanced navigation failed for destination ${internalDestinationHref}. Falling back to full page load.`);
   }
   const retryUrl = new URL(internalDestinationHref);
-  retryUrl.search += '?';
+  // The temporary URL needs a nonempty query even when the destination has no query.
+  retryUrl.search += '??';
   history.replaceState(null, '', retryUrl.href);
   location.replace(internalDestinationHref);
 }
