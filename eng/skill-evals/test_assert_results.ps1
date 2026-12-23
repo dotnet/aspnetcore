@@ -275,6 +275,25 @@ try {
         'A multi-stimulus generic suite below its aggregate threshold was accepted.'
     )
 
+    $snapshotPath = Join-Path $run 'plan-snapshot.json'
+    $snapshot = Get-Content $snapshotPath -Raw | ConvertFrom-Json -AsHashtable
+    foreach ($plan in $snapshot.evals) {
+        $plan.Remove('threshold')
+        $resultsPath = Join-Path $run "$($plan.variant)/results.jsonl"
+        @(Get-Content $resultsPath) | ForEach-Object {
+            $trial = $_ | ConvertFrom-Json
+            $trial.gradeResult.score = [int]($trial.gradeResult.score -ge 0.5)
+            $trial | ConvertTo-Json -Depth 10 -Compress
+        } | Set-Content $resultsPath
+    }
+    $snapshot | ConvertTo-Json -Depth 10 | Set-Content $snapshotPath
+    & $assertResults -OutputDirectory $output -MinimumPassRate 0.5
+    Assert-Throws {
+        & $assertResults -OutputDirectory $output -MinimumPassRate 0.6
+    } "'skilled' score 0.5 is below threshold 0.6" (
+        'A Vally 0.22 plan without a threshold did not enforce the configured pass rate.'
+    )
+
     @{
         type = 'experiment-plan-snapshot'
         evals = @(

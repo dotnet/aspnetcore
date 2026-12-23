@@ -6,11 +6,6 @@ defaults:
   timeout: 420s
   model: claude-opus-4.6
   judge_model: claude-opus-4.6
-scoring:
-  weights:
-    output-matches: 0.3
-    prompt: 0.7
-  threshold: 0.6
 stimuli:
 - name: Review a media-component suite (Image/Video/FileDownload)
   prompt: |
@@ -40,9 +35,11 @@ stimuli:
     FileName and Text. Is this the right shape? What would you change?
   graders:
   - type: output-matches
+    must_pass: false
     config:
       pattern: (?i)(seal|sealed)
   - type: output-matches
+    must_pass: false
     config:
       pattern: (?i)(parameter|cancellationtoken|IReadOnly|IDictionary|cachekey|\bid\b)
   - type: prompt
@@ -82,9 +79,11 @@ stimuli:
     Critique the shape and propose changes.
   graders:
   - type: output-matches
+    must_pass: false
     config:
       pattern: (?i)(loglevel|enum)
   - type: output-matches
+    must_pass: false
     config:
       pattern: (?i)(seal|sealed|TimeSpan|init|IReadOnly|parameter|namespace)
   - type: prompt
@@ -120,9 +119,11 @@ stimuli:
     AppContext switch to opt out. Critique the shape.
   graders:
   - type: output-matches
+    must_pass: false
     config:
       pattern: (?i)(title|sort|prefix|default)
   - type: output-matches
+    must_pass: false
     config:
       pattern: (?i)(breaking|override|bookmark|stable)
   - type: prompt
@@ -140,6 +141,7 @@ stimuli:
     this change to the shipped default convention?
   graders:
   - type: output-matches
+    must_pass: false
     config:
       pattern: (?i)(breaking|default|custom|convention)
   - type: prompt
@@ -163,9 +165,11 @@ stimuli:
     and what exact shape should it take?
   graders:
   - type: output-matches
+    must_pass: false
     config:
       pattern: (?i)cancellationtoken
   - type: output-matches
+    must_pass: false
     config:
       pattern: (?i)(default interface|default implementation|overload|breaking|binary)
   - type: prompt
