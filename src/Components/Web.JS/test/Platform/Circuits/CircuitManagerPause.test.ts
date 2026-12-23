@@ -25,12 +25,14 @@ describe('CircuitManager persisted state transfer', () => {
     const connection = new HubConnectionBuilder().withUrl('http://localhost/_blazor').build();
     jest.spyOn(HubConnectionBuilder.prototype, 'build').mockReturnValue(connection);
     jest.spyOn(connection, 'state', 'get').mockImplementation(() => connectionState);
-    jest.spyOn(connection, 'start').mockImplementation(async () => {
+    jest.spyOn(connection, 'start').mockImplementation(() => {
       connectionState = HubConnectionState.Connected;
+      return Promise.resolve();
     });
     invoke = jest.spyOn(connection, 'invoke').mockResolvedValue('circuit-id');
-    stop = jest.spyOn(connection, 'stop').mockImplementation(async () => {
+    stop = jest.spyOn(connection, 'stop').mockImplementation(() => {
       connectionState = HubConnectionState.Disconnected;
+      return Promise.resolve();
     });
     on = jest.spyOn(connection, 'on');
     onclose = jest.spyOn(connection, 'onclose');
@@ -76,7 +78,7 @@ describe('CircuitManager persisted state transfer', () => {
 
     expect(invoke).toHaveBeenCalledWith('PauseCircuit');
     expect(stop).not.toHaveBeenCalled();
-    
+
     // Set up the mock for resume BEFORE unblocking pause
     invoke.mockResolvedValueOnce('resumed-circuit-id');  // ResumeCircuit
     const earlyResume = circuit.resume();
