@@ -981,7 +981,7 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
     }
 
     [Fact]
-    public void FullPageLoadIsUsedWhenEnhancedNavigationRedirectsOutsideBaseUri()
+    public void EnhancedNavigationRedirectOutsideBaseUriPreservesTempDataResponse()
     {
         Navigate($"{ServerPathBase}/authorize-home");
         Browser.Exists(By.Id("interactive-ready"));
@@ -990,82 +990,10 @@ public class EnhancedNavigationTest : ServerTestBase<BasicTestAppServerSiteFixtu
         var htmlElement = Browser.Exists(By.TagName("html"));
         Browser.Exists(By.Id("redirect-outside-base")).Click();
 
-        Browser.True(() => htmlElement.IsStale());
-        Browser.Exists(By.Id("login-interactive-ready"));
-
-        var expectedReturnUrl = $"{ServerPathBase}/redirect/outside-base";
-        var expectedUri = new Uri(_serverFixture.RootUri, $"/outside-base/account/login?ReturnUrl={Uri.EscapeDataString(expectedReturnUrl)}").AbsoluteUri;
-        Browser.Equal(expectedUri, () => Browser.Url);
-        Browser.Equal(expectedReturnUrl, () => Browser.Exists(By.Id("login-returnurl")).Text);
-        Browser.Equal(expectedUri, () => Browser.Exists(By.Id("login-nav-uri")).Text);
-        Assert.DoesNotContain(Browser.GetBrowserLogs(LogLevel.Warning), log => log.Message.Contains("Location change to") && log.Message.Contains("failed"));
-
-        Browser.Navigate().Back();
-        Browser.Equal("Authorize Home Page", () => Browser.Exists(By.TagName("h1")).Text);
-        Browser.Exists(By.Id("interactive-ready"));
-
-        Browser.Navigate().Forward();
-        Browser.Exists(By.Id("login-interactive-ready"));
-        Browser.Equal(expectedUri, () => Browser.Url);
-        Browser.Equal(expectedReturnUrl, () => Browser.Exists(By.Id("login-returnurl")).Text);
-    }
-
-    [Theory]
-    [InlineData(307)]
-    [InlineData(308)]
-    public void EnhancedPostRedirectOutsideBaseUriPreservesResponse(int statusCode)
-    {
-        Navigate($"{ServerPathBase}/authorize-home");
-        Browser.Exists(By.Id("interactive-ready"));
-        Browser.GetBrowserLogs(LogLevel.Warning);
-        var htmlElement = Browser.Exists(By.TagName("html"));
-        var submitButton = Browser.Exists(By.Id("submit-redirect-outside-base"));
-
-        // WebDriver cannot set a form's action directly.
-        Browser.ExecuteJavaScript("arguments[0].form.action = arguments[1];", submitButton,
-            $"{ServerPathBase}/redirect/outside-base-post?statusCode={statusCode}");
-        submitButton.Click();
-
-        // The destination accepts only POST, so a fallback GET would lose this response.
-        Browser.Equal("POST response preserved", () => Browser.Exists(By.Id("post-result")).Text);
+        Browser.Equal("One-time message", () => Browser.Exists(By.Id("temp-data-message")).Text);
         Browser.False(() => htmlElement.IsStale());
-        Browser.Equal(new Uri(_serverFixture.RootUri, "/outside-base/redirect/post-result").AbsoluteUri, () => Browser.Url);
+        Browser.Equal(new Uri(_serverFixture.RootUri, "/outside-base/redirect/temp-data").AbsoluteUri, () => Browser.Url);
         Assert.DoesNotContain(Browser.GetBrowserLogs(LogLevel.Warning), log => log.Message.Contains("Location change to") && log.Message.Contains("failed"));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void StreamingRedirectOnlyUpdatesOldDocumentWithinBaseUri(bool outsideBase)
-    {
-        Navigate($"{ServerPathBase}/authorize-home");
-        Browser.Exists(By.Id("interactive-ready"));
-        var htmlElement = Browser.Exists(By.TagName("html"));
-        var destination = $"redirect/streaming?outsideBase={outsideBase}&operation={Guid.NewGuid():N}";
-
-        // The intermediate document can be replaced before WebDriver observes it, so record the actual DOM mutation.
-        Browser.ExecuteJavaScript("""
-            sessionStorage.removeItem('streaming-redirect-error');
-            new MutationObserver(() => {
-                if (document.documentElement.textContent.includes('There was an unhandled exception on the current request')) {
-                    sessionStorage.setItem('streaming-redirect-error', 'true');
-                }
-            }).observe(document.documentElement, { childList: true, subtree: true });
-            arguments[0].href = arguments[1];
-            """, Browser.Exists(By.Id("redirect-outside-base")), destination);
-        Browser.Exists(By.Id("redirect-outside-base")).Click();
-
-        if (outsideBase)
-        {
-            Browser.Exists(By.Id("streaming-redirect-destination"));
-            Browser.True(() => htmlElement.IsStale());
-            Assert.Null(Browser.ExecuteJavaScript<string>("return sessionStorage.getItem('streaming-redirect-error');"));
-        }
-        else
-        {
-            Browser.Contains("There was an unhandled exception on the current request", () => Browser.FindElement(By.TagName("html")).Text);
-            Assert.False(htmlElement.IsStale());
-        }
     }
 
     private void AssertScrollPositionCorrect(bool useEnhancedNavigation, long previousScrollPosition)

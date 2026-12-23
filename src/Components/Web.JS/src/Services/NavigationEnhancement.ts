@@ -224,9 +224,8 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
 
   // Now request the new page via fetch, and a special header that tells the server we want it to inject
   // framing boundaries to distinguish the initial document and each subsequent streaming SSR update.
-  const abortController = new AbortController();
-  currentEnhancedNavigationAbortController = abortController;
-  const abortSignal = abortController.signal;
+  currentEnhancedNavigationAbortController = new AbortController();
+  const abortSignal = currentEnhancedNavigationAbortController.signal;
   const responsePromise = fetch(internalDestinationHref, Object.assign(<RequestInit>{
     signal: abortSignal,
     mode: 'no-cors', // If there's a redirection to an external origin, even if it enables CORS, we don't want to receive its content and patch it into our DOM on this origin
@@ -291,12 +290,6 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
           }
         }
         const isRedirectWithinBaseUriSpace = isWithinBaseUriSpace(response.url);
-        if (isGetRequest && !isRedirectWithinBaseUriSpace) {
-          // Only GET requests can safely be retried. A 307/308 may have preserved a POST and its response.
-          abortController.abort();
-          retryEnhancedNavAsFullPageLoad(response.url);
-          return;
-        }
         if (internalDestinationHref !== response.url) {
           internalDestinationHref = response.url;
           // The redirect changed the URL, so re-notify listeners with the final URL to keep the interactive
@@ -433,7 +426,6 @@ async function getResponsePartsWithFraming(responsePromise: Promise<Response>, a
     await response.body
       .pipeThrough(new TextDecoderStream())
       .pipeThrough(splitStream(`<!--${frameBoundary}-->`))
-      // Fetch may already be buffered, so cancellation must also stop consumption of its frames.
       .pipeTo(new WritableStream({
         write(chunk) {
           // Inside here, we know the chunks correspond precisely to frames within our message framing mechanism.
@@ -446,7 +438,7 @@ async function getResponsePartsWithFraming(responsePromise: Promise<Response>, a
             onStreamingElement(chunk);
           }
         },
-      }), { signal: abortSignal });
+      }));
   } catch (ex) {
     if ((ex as Error).name === 'AbortError' && abortSignal.aborted) {
       // Not an error. This happens if a different navigation started before this one completed.
