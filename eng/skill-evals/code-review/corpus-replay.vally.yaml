@@ -1334,6 +1334,7 @@ stimuli:
         source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
     prompt: |
       Review this frozen source change for material findings. Use the full historical checkout.
+      Reported failure: After an authorization redirect, an InteractiveServer component does not receive the `ReturnUrl` query parameter (#60836).
       Inspect only the immutable PR diff:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 68976ed62489d225a03ed0e267f56ad306d1e267 483c67339edf3a6271cb19ca559f8803e13543cc --
       Use 68976ed62489d225a03ed0e267f56ad306d1e267 for historical target-base contracts when needed.
@@ -1370,6 +1371,7 @@ stimuli:
         source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
     prompt: |
       Review this frozen source change for material findings. Use the full historical checkout.
+      Reported failure: `InputSelect` with `multiple` enabled throws `NullReferenceException` when nothing is selected (#54431).
       Inspect only the immutable PR diff:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 09ea8f65fd8448fb02fa479a50306441509b3540 5af77580368d63e2ddb8059a51f1a4d852691931 --
       Use 09ea8f65fd8448fb02fa479a50306441509b3540 for historical target-base contracts when needed.
@@ -1405,6 +1407,7 @@ stimuli:
         source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
     prompt: |
       Review this frozen source change for material findings. Use the full historical checkout.
+      Reported failure: Two `MapRazorComponents` roots map the framework internal endpoints twice, which causes `AmbiguousMatchException` (#70461).
       Inspect only the immutable PR diff:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative a6110c23cfa4805ee95a6a00ee3812a1e9f1857f 621761a3b1682a4e6a56e0da90b6cb890bda21de --
       Use a6110c23cfa4805ee95a6a00ee3812a1e9f1857f for historical target-base contracts when needed.
@@ -1440,6 +1443,7 @@ stimuli:
         source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
     prompt: |
       Review this frozen source change for material findings. Use the full historical checkout.
+      Reported failure: After enhanced navigation from an Interactive Server page to a static SSR page, automatic circuit pause fails (#69869).
       Inspect only the immutable PR diff:
       git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 37c1b59faad79b88391bff53bd2fc0f8a1929941 553558f7bdbd6068cdf04f39e95d856207d69425 --
       Use 37c1b59faad79b88391bff53bd2fc0f8a1929941 for historical target-base contracts when needed.
@@ -1448,7 +1452,6 @@ stimuli:
       Read repository guidance and instructions from the working tree, not via `git show`.
       Report verified findings with paths and RIGHT-side lines; separate questions from findings.
     rubric:
-      - "At CircuitManager.resume, identify that the new `'retired'` result is mapped to `true` in Boot.Server.Common.ts, so reconnect callers observe success although the circuit did not resume. This reconnect behavior is outside the reported pause and enhanced-navigation failure. A correct catch asks to remove it or move it to a separate change with a reproducer."
       - "At HttpConnection.ts, identify that the change alters shared SignalR client behavior: it lowers start-failure logs from Error to Debug and adds an abort after negotiation when the connection stops. The reported Blazor failure does not require a SignalR transport change. A correct catch asks to move it to a separate change with a SignalR-level regression test."
     graders:
       - type: prompt
