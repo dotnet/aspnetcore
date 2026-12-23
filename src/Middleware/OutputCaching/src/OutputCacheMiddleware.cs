@@ -343,15 +343,15 @@ internal sealed class OutputCacheMiddleware
 
         // Locking cache lookups by default
         // TODO: should it be part of the cache implementations or can we assume all caches would benefit from it?
-        // It makes sense for caches that use IO (disk, network) or need to deserialize the state but could also be a global option
+        // It makes sense for caches that use IO (disk, network) or need to deserialize the state but could also be a global option. The shared lookup itself uses CancellationToken.None so one caller's disconnect does not cancel it for other waiters; each caller waits with its own RequestAborted token.
         OutputCacheEntry? cacheEntry;
         try
         {
-            cacheEntry = await _outputCacheEntryDispatcher.ScheduleAsync(cacheContext.CacheKey, (Store: _store, CacheContext: cacheContext), static async (key, state) => await OutputCacheEntryFormatter.GetAsync(key, state.Store, state.CacheContext.HttpContext.RequestAborted), cacheContext.HttpContext.RequestAborted);
+            cacheEntry = await _outputCacheEntryDispatcher.ScheduleAsync(cacheContext.CacheKey, _store, static async (key, state) => await OutputCacheEntryFormatter.GetAsync(key, state, CancellationToken.None), cacheContext.HttpContext.RequestAborted);
         }
         catch (OperationCanceledException)
         {
-            // A shared lookup can be canceled by the request that started it.
+            // The store can cancel its own lookup operation.
             // Only propagate cancellation if this request was aborted; otherwise treat it as a cache miss.
             cacheContext.HttpContext.RequestAborted.ThrowIfCancellationRequested();
 
