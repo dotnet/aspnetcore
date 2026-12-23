@@ -1,10 +1,13 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Diagnostics.Metrics;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.InternalTesting;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Testing;
@@ -794,6 +797,117 @@ public class RateLimitingMiddlewareTests
         Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
         var message = Assert.Single(sink.Writes);
         Assert.Equal("The request was canceled.", message.State.ToString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RequestTimeoutWhileQueued_ReturnsTimeoutResponse(bool useGlobalLimiter)
+    {
+        using var limiter = new ConcurrencyLimiter(new ConcurrencyLimiterOptions { PermitLimit = 1, QueueLimit = 1 });
+        using var heldLease = limiter.AttemptAcquire();
+        Assert.True(heldLease.IsAcquired);
+
+        var onRejectedInvoked = false;
+        var nextInvoked = false;
+        var timeoutPolicy = new RequestTimeoutPolicy
+        {
+            Timeout = TimeSpan.FromMilliseconds(50),
+            TimeoutStatusCode = StatusCodes.Status408RequestTimeout,
+            WriteTimeoutResponse = context =>
+            {
+                context.Response.Headers["X-Timeout"] = "true";
+                return Task.CompletedTask;
+            }
+        };
+        using var serviceProvider = CreateServicesWithRequestTimeouts(limiter, useGlobalLimiter, timeoutPolicy, NullLoggerFactory.Instance, () => onRejectedInvoked = true);
+        var pipeline = CreatePipelineWithRequestTimeouts(serviceProvider, () => nextInvoked = true);
+
+        var context = new DefaultHttpContext { RequestServices = serviceProvider };
+        context.SetEndpoint(useGlobalLimiter ? null : CreateEndpointWithRateLimitPolicy("policy"));
+        await pipeline(context).DefaultTimeout();
+
+        Assert.Equal(StatusCodes.Status408RequestTimeout, context.Response.StatusCode);
+        Assert.Equal("true", context.Response.Headers["X-Timeout"]);
+        Assert.False(onRejectedInvoked);
+        Assert.False(nextInvoked);
+        Assert.Equal(0, limiter.GetStatistics().CurrentQueuedCount);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RequestAbortedWhileQueued_WithUnexpiredRequestTimeout_DoesNotReturnTimeoutResponse(bool useGlobalLimiter)
+    {
+        var sink = new TestSink(
+            TestSink.EnableWithTypeName<RateLimitingMiddleware>,
+            TestSink.EnableWithTypeName<RateLimitingMiddleware>);
+        var loggerFactory = new TestLoggerFactory(sink, enabled: true);
+
+        using var limiter = new ConcurrencyLimiter(new ConcurrencyLimiterOptions { PermitLimit = 1, QueueLimit = 1 });
+        using var heldLease = limiter.AttemptAcquire();
+        Assert.True(heldLease.IsAcquired);
+
+        var onRejectedInvoked = false;
+        var nextInvoked = false;
+        var timeoutPolicy = new RequestTimeoutPolicy { Timeout = TimeSpan.FromMinutes(10) };
+        using var serviceProvider = CreateServicesWithRequestTimeouts(limiter, useGlobalLimiter, timeoutPolicy, loggerFactory, () => onRejectedInvoked = true);
+        var pipeline = CreatePipelineWithRequestTimeouts(serviceProvider, () => nextInvoked = true);
+
+        using var requestAborted = new CancellationTokenSource();
+        var context = new DefaultHttpContext { RequestServices = serviceProvider, RequestAborted = requestAborted.Token };
+        context.SetEndpoint(useGlobalLimiter ? null : CreateEndpointWithRateLimitPolicy("policy"));
+        var requestTask = pipeline(context);
+        Assert.False(requestTask.IsCompleted);
+
+        requestAborted.Cancel();
+        await requestTask.DefaultTimeout();
+
+        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
+        Assert.False(onRejectedInvoked);
+        Assert.False(nextInvoked);
+        var message = Assert.Single(sink.Writes);
+        Assert.Equal(LogLevel.Debug, message.LogLevel);
+        Assert.Equal("The request was canceled.", message.State.ToString());
+    }
+
+    private static ServiceProvider CreateServicesWithRequestTimeouts(RateLimiter limiter, bool useGlobalLimiter, RequestTimeoutPolicy timeoutPolicy, ILoggerFactory loggerFactory, Action onRejected)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(loggerFactory);
+        services.AddSingleton<IMeterFactory>(new TestMeterFactory());
+        services.AddRequestTimeouts(options => options.DefaultPolicy = timeoutPolicy);
+        services.AddRateLimiter(options =>
+        {
+            options.OnRejected = (_, _) =>
+            {
+                onRejected();
+                return ValueTask.CompletedTask;
+            };
+            if (useGlobalLimiter)
+            {
+                options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(_ => RateLimitPartition.Get("key", _ => limiter));
+            }
+            else
+            {
+                options.AddPolicy("policy", _ => RateLimitPartition.Get("key", _ => limiter));
+            }
+        });
+        return services.BuildServiceProvider();
+    }
+
+    private static RequestDelegate CreatePipelineWithRequestTimeouts(IServiceProvider serviceProvider, Action next)
+    {
+        var app = new ApplicationBuilder(serviceProvider);
+        app.UseRequestTimeouts();
+        app.UseRateLimiter();
+        app.Run(_ =>
+        {
+            next();
+            return Task.CompletedTask;
+        });
+        return app.Build();
     }
 
     // Fails the synchronous attempt, then grants the queued request while the request is being aborted.
