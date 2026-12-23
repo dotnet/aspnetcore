@@ -18,7 +18,7 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// to the E2E infrastructure by deriving from a capability base (<see cref="PlaywrightTest"/>,
 /// <see cref="BrowserTest"/>, <see cref="ContextTest"/>, or <see cref="PageTest"/>) and
 /// applying <see cref="UITestAttribute"/>. The bundled source generator then emits the
-/// test-framework binding (for MSTest: <c>[TestClass]</c>, the <c>TestContext</c> property,
+/// test-framework binding (for MSTest: <c>[TestClass]</c> unless the class has it, the <c>TestContext</c> property,
 /// and the <c>[TestInitialize]</c>/<c>[TestCleanup]</c> hooks) onto the consumer's
 /// <c>partial</c> class, calling the lifecycle methods below in the correct base-first order.
 /// </para>
@@ -37,11 +37,50 @@ public abstract class UITest : IAsyncDisposable
 
     // Identifies the test's dedicated servers, so that no other test gets them.
     private readonly string _dedicatedServerSession = Guid.NewGuid().ToString("N");
+    private TestArtifacts? _artifacts;
+    private int _initializeStarted;
+    private int _cleanupStarted;
 
-    internal ITestArtifactManager ArtifactManager
-        => this as ITestArtifactManager
-            ?? throw new InvalidOperationException(
-                $"{GetType().FullName} must be annotated with UITestAttribute.");
+    // The test framework binding that the source generator emits into the test class.
+    internal ITestFrameworkBinding Binding => this as ITestFrameworkBinding ?? throw new InvalidOperationException(
+        $"{GetType().FullName} isn't bound to a test framework. Annotate it with UITestAttribute and make it partial, so " +
+        "that the source generator binds it, and check the build's errors.");
+
+    // Whether the cleanup failed the test, so that its artifacts are kept.
+    internal bool CleanupFailed { get; private set; }
+
+    internal CancellationToken TestCancellation
+        => this is ITestFrameworkBinding binding ? binding.TestCancellation : CancellationToken.None;
+
+    internal ITestArtifactManager ArtifactManager => _artifacts ??= new(this);
+
+    // Initializes the test once, for the test framework binding.
+    internal async Task RunInitializeAsync()
+    {
+        if (Interlocked.Exchange(ref _initializeStarted, 1) == 0)
+        {
+            await InitializeCoreAsync().ConfigureAwait(false);
+        }
+    }
+
+    // Cleans up the test once, if its initialization started, for the test framework binding.
+    internal async Task RunCleanupAsync()
+    {
+        if (Volatile.Read(ref _initializeStarted) == 0 || Interlocked.Exchange(ref _cleanupStarted, 1) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await CleanupCoreAsync().ConfigureAwait(false);
+        }
+        catch
+        {
+            CleanupFailed = true;
+            throw;
+        }
+    }
 
     internal T RegisterForDisposal<T>(T disposable) where T : IAsyncDisposable
     {
@@ -66,7 +105,8 @@ public abstract class UITest : IAsyncDisposable
     /// <typeparam name="TApp">Any public type from the application assembly.</typeparam>
     /// <param name="options">The options to start the server with, or <see langword="null"/> for the defaults.</param>
     /// <param name="cancellationToken">
-    /// Stops waiting for the server. Another test that waits for the same server still gets it.
+    /// Stops waiting for the server, as the test framework's cancellation of the test also does. Another test that waits
+    /// for the same server still gets it.
     /// </param>
     /// <returns>The running server instance.</returns>
     protected Task<ServerInstance> StartServerAsync<TApp>(
@@ -84,7 +124,8 @@ public abstract class UITest : IAsyncDisposable
     /// <typeparam name="TApp">Any public type from the application assembly.</typeparam>
     /// <param name="configure">Sets the options to start the server with.</param>
     /// <param name="cancellationToken">
-    /// Stops waiting for the server. Another test that waits for the same server still gets it.
+    /// Stops waiting for the server, as the test framework's cancellation of the test also does. Another test that waits
+    /// for the same server still gets it.
     /// </param>
     /// <returns>The running server instance.</returns>
     protected Task<ServerInstance> StartServerAsync<TApp>(
@@ -99,6 +140,12 @@ public abstract class UITest : IAsyncDisposable
         Action<ServerStartOptions>? configure,
         CancellationToken cancellationToken)
     {
+        var testCancellation = TestCancellation;
+        using var linkedCancellation = cancellationToken.CanBeCanceled && testCancellation.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, testCancellation)
+            : null;
+        cancellationToken = linkedCancellation?.Token ?? (cancellationToken.CanBeCanceled ? cancellationToken : testCancellation);
+
         var factory = await ServerFactories.GetAsync(GetType().Assembly).WaitAsync(cancellationToken).ConfigureAwait(false);
 
         var appName = typeof(TApp).Assembly.GetName().Name
