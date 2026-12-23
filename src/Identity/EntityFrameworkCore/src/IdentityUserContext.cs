@@ -129,10 +129,14 @@ public abstract class IdentityUserContext<TUser, TKey, TUserClaim, TUserLogin, T
     /// </summary>
     public virtual DbSet<TUserPasskey> UserPasskeys { get; set; } = default!;
 
+#pragma warning disable CS0618 // Preserve the legacy fallback when no store options are configured.
+    private static readonly Version _legacySchemaVersion = IdentitySchemaVersions.Version1;
+#pragma warning restore CS0618
+
     /// <summary>
     /// Gets the schema version used for versioning.
     /// </summary>
-    protected virtual Version SchemaVersion { get => GetStoreOptions()?.SchemaVersion ?? IdentitySchemaVersions.Version1; }
+    protected virtual Version SchemaVersion { get => GetStoreOptions()?.SchemaVersion ?? _legacySchemaVersion; }
 
     private StoreOptions? GetStoreOptions() => this.GetService<IDbContextOptions>()
                         .Extensions.OfType<CoreOptionsExtension>()
@@ -154,7 +158,7 @@ public abstract class IdentityUserContext<TUser, TKey, TUserClaim, TUserLogin, T
     /// </param>
     protected override void OnModelCreating(ModelBuilder builder)
     {
-        var version = GetStoreOptions()?.SchemaVersion ?? IdentitySchemaVersions.Version1;
+        var version = GetStoreOptions()?.SchemaVersion ?? _legacySchemaVersion;
         OnModelCreatingVersion(builder, version);
     }
 
