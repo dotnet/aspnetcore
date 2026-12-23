@@ -252,24 +252,6 @@ internal class CollectionConverter<TCollection, TCollectionPolicy, TBuffer, TEle
         else
         {
             result = default;
-            if (typeof(TCollection).IsArray)
-            {
-                try
-                {
-                    // InputSelect emits this marker for static SSR without adding a synthetic array element.
-                    context.PushPrefix("__InputSelect");
-                    if (context.TryGetValue(out var marker) && marker == "true")
-                    {
-                        found = true;
-                        buffer = TCollectionPolicy.CreateBuffer();
-                        result = TCollectionPolicy.ToResult(buffer);
-                    }
-                }
-                finally
-                {
-                    context.PopPrefix("__InputSelect");
-                }
-            }
         }
 
         return succeeded;
