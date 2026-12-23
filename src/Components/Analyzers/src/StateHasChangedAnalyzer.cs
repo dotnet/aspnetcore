@@ -145,7 +145,7 @@ public sealed class StateHasChangedAnalyzer : DiagnosticAnalyzer
                 {
                     foreach (var stateCall in stateCalls)
                     {
-                        if (stateCall.SpanStart < suspensionStart || stateCall.SpanStart > suspensionEnd)
+                        if (stateCall.SpanStart < suspensionStart || stateCall.SpanStart >= suspensionEnd)
                         {
                             // any calls before the first await or after the last one are redundant, because ComponentBase calls StateHasChanged afterwards.
                             AddCallLocation(callLocations, stateCall);

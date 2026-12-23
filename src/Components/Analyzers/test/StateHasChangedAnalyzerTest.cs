@@ -1,4 +1,4 @@
-// Licensed to the .NET Foundation under one or more agreements.
+﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using Microsoft.CodeAnalysis;
@@ -975,9 +975,13 @@ public class StateHasChangedAnalyzerTest : DiagnosticVerifier
     [Theory]
     [InlineData("StateHasChanged(); while (true) { await Task.Delay(1); }")]
     [InlineData("while (true) { await Task.Delay(1); } StateHasChanged();")]
+    [InlineData("while (true) { await Task.Delay(1); }StateHasChanged();")]
     [InlineData("do { await Task.Delay(1); } while (true); StateHasChanged();")]
+    [InlineData("do { await Task.Delay(1); } while (true);StateHasChanged();")]
     [InlineData("for (var i = 0; i < 3; i++) { await Task.Delay(1); } StateHasChanged();")]
+    [InlineData("for (var i = 0; i < 3; i++) { await Task.Delay(1); }StateHasChanged();")]
     [InlineData("foreach (var i in new[] { 1, 2 }) { await Task.Delay(1); } StateHasChanged();")]
+    [InlineData("foreach (var i in new[] { 1, 2 }) { await Task.Delay(1); }StateHasChanged();")]
     [InlineData("while (true) { await Task.Delay(1); } StateHasChanged(); while (true) { }")]
     [InlineData("while (true) { StateHasChanged(); } await Task.Delay(1);")]
     [InlineData("foreach (var i in new[] { 1, 2 }) { StateHasChanged(); }")]
