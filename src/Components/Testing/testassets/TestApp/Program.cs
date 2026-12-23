@@ -22,6 +22,10 @@ var app = builder.Build();
 
 app.UseAntiforgery();
 
+// Reports an AppContext switch as the app process sees it, for tests of ServerStartOptions.AppContextSwitches.
+app.MapGet("/_test/appcontext-switch/{name}", (string name)
+    => AppContext.TryGetSwitch(name, out var isEnabled) ? (isEnabled ? "true" : "false") : "unset");
+
 // Reports a configuration value as the app sees it, for tests of the options that tests start the app with.
 app.MapGet("/_test/configuration/{key}", (string key, IConfiguration configuration) => configuration[key] ?? "unset");
 

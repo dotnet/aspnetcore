@@ -38,6 +38,36 @@ public class UITestTests
     }
 
     [Fact]
+    public void TestCase_IsTheBindingsTestMethodAndArguments()
+    {
+        var test = new TestUITest { TestMethod = typeof(TestUITest).GetMethod(nameof(TestUITest.DataDrivenTest))!, TestArguments = [true, "row"] };
+
+        Assert.Equal(nameof(TestUITest.DataDrivenTest), test.RunningTest.Method.Name);
+        Assert.True(test.RunningTest.GetArgument<bool>("isEnabled"));
+        Assert.Equal("row", test.RunningTest.GetArgument<string>("name"));
+    }
+
+    [Fact]
+    public void GetArgument_UnknownParameter_FailsClearly()
+    {
+        var test = new TestUITest { TestMethod = typeof(TestUITest).GetMethod(nameof(TestUITest.DataDrivenTest))!, TestArguments = [true, "row"] };
+
+        var exception = Assert.Throws<InvalidOperationException>(() => test.RunningTest.GetArgument<bool>("unknown"));
+
+        Assert.Contains("has no parameter named 'unknown'", exception.Message);
+    }
+
+    [Fact]
+    public void TestCase_WithoutABinding_FailsClearly()
+    {
+        var test = new UnboundUITest();
+
+        var exception = Assert.Throws<InvalidOperationException>(() => test.RunningTest);
+
+        Assert.Contains("isn't bound to a test framework", exception.Message);
+    }
+
+    [Fact]
     public void FindTestMethod_FindsTheOnlyTestMethodWithTheName()
     {
         var method = TestFrameworkBinding.FindTestMethod(typeof(TestUITest), nameof(TestUITest.DataDrivenTest), [true, "row"], typeof(TestMarkerAttribute));
@@ -169,11 +199,15 @@ public class UITestTests
     private sealed class UnboundUITest : UITest
     {
         public bool ShouldSaveArtifacts => ArtifactManager.ShouldSaveArtifacts();
+
+        public UITestCase RunningTest => TestCase;
     }
 
     private sealed class TestUITest : UITest, ITestFrameworkBinding
     {
         public bool ShouldSaveArtifacts => ArtifactManager.ShouldSaveArtifacts();
+
+        public UITestCase RunningTest => TestCase;
 
         public int InitializeCount { get; private set; }
 

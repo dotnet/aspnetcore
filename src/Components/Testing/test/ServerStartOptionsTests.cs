@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using Microsoft.Extensions.DependencyInjection;
+
 namespace Microsoft.AspNetCore.Components.Testing.Tests;
 
 public class ServerStartOptionsTests
@@ -57,6 +59,38 @@ public class ServerStartOptionsTests
     }
 
     [Fact]
+    public void ConfigureServices_StatelessDelegate_RecordsTheMethodThatTheAppCalls()
+    {
+        var options = new ServerStartOptions();
+        Action<IServiceCollection> lambda = static services => services.AddSingleton("lambda");
+
+        options.ConfigureServices(lambda);
+        options.ConfigureServices(UseFakes);
+
+        Assert.Equal(
+            [new(lambda.Method.DeclaringType!.AssemblyQualifiedName!, lambda.Method.Name), new(typeof(ServerStartOptionsTests).AssemblyQualifiedName!, nameof(UseFakes))],
+            options.ServiceOverrides);
+    }
+
+    [Fact]
+    public void ConfigureServices_DelegateThatCapturesState_FailsClearly()
+    {
+        var options = new ServerStartOptions();
+        var name = "local";
+
+        var capturesLocal = Assert.Throws<ArgumentException>(() => options.ConfigureServices(services => services.AddSingleton(name)));
+        var capturesThis = Assert.Throws<ArgumentException>(() => options.ConfigureServices(services => services.AddSingleton(_name)));
+        var instanceMethod = Assert.Throws<ArgumentException>(() => options.ConfigureServices(Configure));
+
+        Assert.StartsWith("The service override captures ", capturesLocal.Message);
+        Assert.Contains("'name'", capturesLocal.Message);
+        Assert.Contains("but it runs in the app's process", capturesLocal.Message);
+        Assert.Contains("'this'", capturesThis.Message);
+        Assert.StartsWith($"The service override captures an instance of {nameof(ServerStartOptionsTests)}, but", instanceMethod.Message);
+        Assert.Empty(options.ServiceOverrides);
+    }
+
+    [Fact]
     public void EnvironmentVariables_IsEmptyByDefault()
     {
         // Arrange & Act
@@ -108,19 +142,24 @@ public class ServerStartOptionsTests
     [Fact]
     public void Override_ReplacesValuesWithTheSameKeyAndAddsTheServiceOverridesAfterTheTargets()
     {
-        var source = new ServerStartOptions { Dedicated = true, ReadinessTimeoutMs = 120_000 };
+        var source = new ServerStartOptions { Dedicated = true, ReadinessTimeoutMs = 120_000, EnvironmentName = "Testing" };
         source.EnvironmentVariables["KEY"] = "source";
         source.Configuration["Section:Key"] = "source";
+        source.AppContextSwitches["Switch"] = true;
         source.ConfigureServices<string>("Second");
         var target = new ServerStartOptions();
         target.EnvironmentVariables["KEY"] = "target";
         target.EnvironmentVariables["OTHER"] = "target";
+        target.AppContextSwitches["Switch"] = false;
+        target.AppContextSwitches["Other"] = false;
         target.ConfigureServices<int>("First");
 
         target.Override(source);
 
         Assert.Equal(new Dictionary<string, string> { ["KEY"] = "source", ["OTHER"] = "target" }, target.EnvironmentVariables);
         Assert.Equal("source", target.Configuration["section:key"]);
+        Assert.Equal("Testing", target.EnvironmentName);
+        Assert.Equal(new Dictionary<string, bool> { ["Switch"] = true, ["Other"] = false }, target.AppContextSwitches);
         Assert.True(target.Dedicated);
         Assert.Equal(120_000, target.ReadinessTimeoutMs);
         Assert.Equal(
@@ -128,4 +167,20 @@ public class ServerStartOptionsTests
             target.ServiceOverrides);
         Assert.Single(source.ServiceOverrides);
     }
+
+    [Fact]
+    public void Override_WithoutAnEnvironmentName_KeepsTheTargets()
+    {
+        var target = new ServerStartOptions { EnvironmentName = "Testing" };
+
+        target.Override(new ServerStartOptions());
+
+        Assert.Equal("Testing", target.EnvironmentName);
+    }
+
+    private readonly string _name = "field";
+
+    private void Configure(IServiceCollection services) => services.AddSingleton(_name);
+
+    private static void UseFakes(IServiceCollection services) => services.AddSingleton("fake");
 }
