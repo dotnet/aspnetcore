@@ -1,7 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-namespace Microsoft.AspNetCore.Components.Testing.Playwright;
+namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
 /// Marks a <c>partial</c> E2E UI test class for source generation. The bundled generator

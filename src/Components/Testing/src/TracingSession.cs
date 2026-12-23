@@ -2,9 +2,10 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Linq;
+using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.Playwright;
 
-namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
+namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
 /// Manages the lifecycle of a Playwright trace (and optionally video) for a single

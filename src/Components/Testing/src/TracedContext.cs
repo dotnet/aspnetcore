@@ -3,7 +3,7 @@
 
 using Microsoft.Playwright;
 
-namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
+namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
 /// Wraps an <see cref="IBrowserContext"/> and its associated <see cref="TracingSession"/>

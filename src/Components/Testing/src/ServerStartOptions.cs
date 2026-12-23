@@ -3,7 +3,7 @@
 
 using System.Globalization;
 
-namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
+namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
 /// Options for starting an app through the E2E test infrastructure.

@@ -79,7 +79,7 @@ internal class StartupHookGenerator : IIncrementalGenerator
         // Verify it's ServerStartOptions.ConfigureServices
         if (method.Name != "ConfigureServices" ||
             method.ContainingType?.ToDisplayString() !=
-                "Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions")
+                "Microsoft.AspNetCore.Components.Testing.ServerStartOptions")
         {
             return null;
         }
@@ -88,7 +88,7 @@ internal class StartupHookGenerator : IIncrementalGenerator
         // forwards to the non-generic overload with a non-constant parameter)
         var containingSymbol = semanticModel.GetEnclosingSymbol(invocation.SpanStart, ct);
         if (containingSymbol?.ContainingType?.ToDisplayString() ==
-            "Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions")
+            "Microsoft.AspNetCore.Components.Testing.ServerStartOptions")
         {
             return null;
         }
