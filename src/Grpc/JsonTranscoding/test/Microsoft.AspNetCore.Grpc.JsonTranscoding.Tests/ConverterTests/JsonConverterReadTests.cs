@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Diagnostics;
+using System.Diagnostics.Tracing;
 using System.Text.Json;
 using Example.Hello;
 using Google.Protobuf;
@@ -492,6 +493,248 @@ public class JsonConverterReadTests
     }
 
     [Fact]
+    public void Any_TypeAfterFields()
+    {
+        var json = @"{
+  ""name"": ""In any!"",
+  ""@type"": ""type.googleapis.com/transcoding.HelloRequest""
+}";
+
+        var any = AssertReadJson<Any>(json);
+        var helloRequest = any.Unpack<HelloRequest>();
+        Assert.Equal("In any!", helloRequest.Name);
+    }
+
+    [Fact]
+    public void Any_EscapedPropertyNames()
+    {
+        var json = @"{
+  ""\u0040type"": ""type.googleapis.com/google.protobuf.Int32Value"",
+  ""\u0076alue"": 2147483647
+}";
+
+        var any = AssertReadJson<Any>(json, serializeOld: false);
+        var value = any.Unpack<Int32Value>();
+        Assert.Equal(2147483647, value.Value);
+    }
+
+    [Fact]
+    public void Any_WellKnownType_ValueBeforeType()
+    {
+        var json = @"{
+  ""value"": 2147483647,
+  ""@type"": ""type.googleapis.com/google.protobuf.Int32Value""
+}";
+
+        var any = AssertReadJson<Any>(json);
+        var value = any.Unpack<Int32Value>();
+        Assert.Equal(2147483647, value.Value);
+    }
+
+    [Fact]
+    public void Any_WellKnownType_ExtraProperties()
+    {
+        var json = @"{
+  ""extra"": { ""@type"": ""ignored"", ""value"": [1, 2, { ""a"": 3 }] },
+  ""@type"": ""type.googleapis.com/google.protobuf.Int32Value"",
+  ""value"": 2147483647,
+  ""other"": [ ""ignored"" ]
+}";
+
+        var any = AssertReadJson<Any>(json, serializeOld: false);
+        var value = any.Unpack<Int32Value>();
+        Assert.Equal(2147483647, value.Value);
+    }
+
+    [Fact]
+    public void Any_NestedMessageWithOwnAny_OuterTypeUsed()
+    {
+        var json = @"{
+  ""name"": ""outer"",
+  ""@type"": ""type.googleapis.com/transcoding.HelloRequest"",
+  ""anyMessage"": {
+    ""@type"": ""type.googleapis.com/transcoding.HelloRequest"",
+    ""name"": ""inner""
+  }
+}";
+
+        var any = AssertReadJson<Any>(json);
+        Assert.Equal("type.googleapis.com/transcoding.HelloRequest", any.TypeUrl);
+
+        var outer = any.Unpack<HelloRequest>();
+        Assert.Equal("outer", outer.Name);
+        Assert.Equal("inner", outer.AnyMessage.Unpack<HelloRequest>().Name);
+    }
+
+    [Fact]
+    public void Any_NestedAny()
+    {
+        var json = @"{
+  ""@type"": ""type.googleapis.com/google.protobuf.Any"",
+  ""value"": {
+    ""@type"": ""type.googleapis.com/transcoding.HelloRequest"",
+    ""name"": ""In nested any!""
+  }
+}";
+
+        var any = AssertReadJson<Any>(json);
+        var helloRequest = any.Unpack<Any>().Unpack<HelloRequest>();
+        Assert.Equal("In nested any!", helloRequest.Name);
+    }
+
+    [Fact]
+    public void Any_NestedAny_WithAnyField()
+    {
+        var json = @"{
+  ""name"": ""request"",
+  ""anyMessage"": {
+    ""@type"": ""type.googleapis.com/google.protobuf.Any"",
+    ""value"": {
+      ""@type"": ""type.googleapis.com/transcoding.HelloRequest"",
+      ""name"": ""In nested any!""
+    }
+  }
+}";
+
+        var request = AssertReadJson<HelloRequest>(json);
+        Assert.Equal("request", request.Name);
+        Assert.Equal("In nested any!", request.AnyMessage.Unpack<Any>().Unpack<HelloRequest>().Name);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(20)]
+    [InlineData(50)]
+    public void Any_DeeplyNestedAny(int levels)
+    {
+        var json = CreateNestedAnyJson(levels, "deepest");
+
+        var any = AssertReadJson<Any>(json);
+        for (var i = 1; i < levels; i++)
+        {
+            Assert.Equal("type.googleapis.com/google.protobuf.Any", any.TypeUrl);
+            any = any.Unpack<Any>();
+        }
+
+        Assert.Equal("deepest", any.Unpack<HelloRequest>().Name);
+    }
+
+    [Fact]
+    public void Any_NestedAny_ExceedsMaxDepth()
+    {
+        var json = CreateNestedAnyJson(100, "deepest");
+
+        AssertReadJsonError<Any>(json, ex => Assert.IsType<JsonException>(ex), deserializeOld: false);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    public async Task Any_NestedAny_Stream_SmallReads(int bytesPerRead)
+    {
+        var json = CreateNestedAnyJson(10, "streamed");
+
+        var descriptorRegistry = new DescriptorRegistry();
+        descriptorRegistry.RegisterFileDescriptor(Google.Protobuf.WellKnownTypes.Any.Descriptor.File);
+        var typeRegistry = TypeRegistry.FromFiles(HelloRequest.Descriptor.File, Timestamp.Descriptor.File);
+        var options = CreateSerializerOptions(settings: null, typeRegistry, descriptorRegistry);
+
+        using var stream = new SmallReadStream(System.Text.Encoding.UTF8.GetBytes(json), bytesPerRead);
+        var any = (await JsonSerializer.DeserializeAsync<Any>(stream, options))!;
+
+        for (var i = 1; i < 10; i++)
+        {
+            any = any.Unpack<Any>();
+        }
+
+        Assert.Equal("streamed", any.Unpack<HelloRequest>().Name);
+    }
+
+    [Fact]
+    public void Any_DuplicateType_LastWins()
+    {
+        var json = @"{
+  ""@type"": ""type.googleapis.com/google.protobuf.Int32Value"",
+  ""@type"": ""type.googleapis.com/google.protobuf.StringValue"",
+  ""value"": ""last""
+}";
+
+        var any = AssertReadJson<Any>(json, serializeOld: false);
+        Assert.Equal("type.googleapis.com/google.protobuf.StringValue", any.TypeUrl);
+        Assert.Equal("last", any.Unpack<StringValue>().Value);
+    }
+
+    [Fact]
+    public void Any_DuplicateValue_LastWins()
+    {
+        var json = @"{
+  ""@type"": ""type.googleapis.com/google.protobuf.Int32Value"",
+  ""value"": 1,
+  ""value"": 2
+}";
+
+        var any = AssertReadJson<Any>(json, serializeOld: false);
+        Assert.Equal(2, any.Unpack<Int32Value>().Value);
+    }
+
+    [Fact]
+    public void Any_MissingType_Error()
+    {
+        var json = @"{
+  ""name"": ""In any!""
+}";
+
+        AssertReadJsonError<Any>(json, ex => Assert.Equal("Any message with no @type.", ex.Message), deserializeOld: false);
+    }
+
+    [Fact]
+    public void Any_NestedTypeOnly_Error()
+    {
+        var json = @"{
+  ""inner"": { ""@type"": ""type.googleapis.com/transcoding.HelloRequest"" }
+}";
+
+        AssertReadJsonError<Any>(json, ex => Assert.Equal("Any message with no @type.", ex.Message), deserializeOld: false);
+    }
+
+    [Fact]
+    public void Any_UnknownType_Error()
+    {
+        var json = @"{
+  ""@type"": ""type.googleapis.com/unknown.Type""
+}";
+
+        AssertReadJsonError<Any>(json, ex => Assert.Equal("Type registry has no descriptor for type name 'unknown.Type'.", ex.Message), deserializeOld: false);
+    }
+
+    [Fact]
+    public void Any_WellKnownType_MissingValue_Error()
+    {
+        var json = @"{
+  ""@type"": ""type.googleapis.com/google.protobuf.Int32Value""
+}";
+
+        AssertReadJsonError<Any>(json, ex => Assert.Equal("Expected 'value' property for well-known type Any body.", ex.Message), deserializeOld: false);
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("\"type.googleapis.com/transcoding.HelloRequest\"")]
+    [InlineData("1")]
+    public void Any_NotAnObject_Error(string json)
+    {
+        AssertReadJsonError<Any>(json, ex => Assert.IsType<InvalidOperationException>(ex), deserializeOld: false);
+    }
+
+    [Fact]
+    public void Any_IncompleteObject_Error()
+    {
+        var json = @"{ ""@type"": ""type.googleapis.com/transcoding.HelloRequest"", ""name"": ""In any!""";
+
+        AssertReadJsonError<Any>(json, ex => Assert.IsType<JsonException>(ex), deserializeOld: false);
+    }
+
+    [Fact]
     public void MapMessages()
     {
         var json = @"{
@@ -831,6 +1074,87 @@ public class JsonConverterReadTests
         var json = @"{""a"":10,""A"":20}";
 
         AssertReadJsonError<FieldNameCaseMessage>(json, ex => Assert.Equal("The JSON property name for 'Transcoding.FieldNameCaseMessage.A' collides with another property.", ex.Message), deserializeOld: false, settings: new GrpcJsonSettings { PropertyNameCaseInsensitive = true });
+    }
+
+    [Fact]
+    public void Any_NestedAny_DoesNotRentSubtreeBuffersPerLevel()
+    {
+        const int levels = 20;
+        var name = new string('a', 128 * 1024);
+        var json = System.Text.Encoding.UTF8.GetBytes(CreateNestedAnyJson(levels, name));
+        var descriptorRegistry = new DescriptorRegistry();
+        descriptorRegistry.RegisterFileDescriptor(Google.Protobuf.WellKnownTypes.Any.Descriptor.File);
+        var typeRegistry = TypeRegistry.FromFiles(HelloRequest.Descriptor.File, Timestamp.Descriptor.File);
+        var options = CreateSerializerOptions(settings: null, typeRegistry, descriptorRegistry);
+        JsonSerializer.Deserialize<Any>(CreateNestedAnyJson(levels, "warmup"), options);
+
+        using var rentals = new ArrayPoolRentalListener();
+        rentals.MeasuringThread = Environment.CurrentManagedThreadId;
+        var control = System.Buffers.ArrayPool<byte>.Shared.Rent(16);
+        System.Buffers.ArrayPool<byte>.Shared.Return(control);
+        Assert.True(rentals.RentedLength >= 16, "The rental listener must observe the control rental.");
+        var initialRentedLength = rentals.RentedLength;
+        var any = JsonSerializer.Deserialize<Any>(json, options)!;
+        rentals.MeasuringThread = 0;
+        var rentedLength = rentals.RentedLength - initialRentedLength;
+
+        for (var i = 1; i < levels; i++)
+        {
+            any = any.Unpack<Any>();
+        }
+
+        Assert.Equal(name, any.Unpack<HelloRequest>().Name);
+        _output.WriteLine($"Rented {rentedLength} elements while reading {json.Length} bytes.");
+        Assert.True(rentedLength < json.Length * 4L,
+            $"Rented {rentedLength} elements while reading {json.Length} bytes.");
+    }
+
+    private sealed class ArrayPoolRentalListener : EventListener
+    {
+        public int MeasuringThread { get; set; }
+        public long RentedLength { get; private set; }
+
+        protected override void OnEventSourceCreated(EventSource eventSource)
+        {
+            if (eventSource.Name == "System.Buffers.ArrayPoolEventSource")
+            {
+                EnableEvents(eventSource, EventLevel.Verbose);
+            }
+        }
+
+        protected override void OnEventWritten(EventWrittenEventArgs eventData)
+        {
+            if (eventData.EventId == 1 && MeasuringThread == Environment.CurrentManagedThreadId)
+            {
+                RentedLength += (int)eventData.Payload![1]!;
+            }
+        }
+    }
+
+    private static string CreateNestedAnyJson(int levels, string name)
+    {
+        var json = $@"{{""@type"":""type.googleapis.com/transcoding.HelloRequest"",""name"":""{name}""}}";
+        for (var i = 1; i < levels; i++)
+        {
+            json = $@"{{""@type"":""type.googleapis.com/google.protobuf.Any"",""value"":{json}}}";
+        }
+
+        return json;
+    }
+
+    private sealed class SmallReadStream : MemoryStream
+    {
+        private readonly int _bytesPerRead;
+
+        public SmallReadStream(byte[] buffer, int bytesPerRead) : base(buffer)
+        {
+            _bytesPerRead = bytesPerRead;
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            return base.ReadAsync(buffer.Slice(0, Math.Min(buffer.Length, _bytesPerRead)), cancellationToken);
+        }
     }
 
     private TValue AssertReadJson<TValue>(string value, GrpcJsonSettings? settings = null, DescriptorRegistry? descriptorRegistry = null, bool serializeOld = true) where TValue : IMessage, new()

@@ -4,18 +4,28 @@ import os from 'node:os';
 import path from 'node:path';
 
 const repositoryRoot = path.resolve(import.meta.dirname, '../../..');
+const reviewSkill = path.join(repositoryRoot, '.github/skills/code-review/SKILL.md');
 const workflowSource = path.join(repositoryRoot, '.github/workflows/pull-request-review.md');
 const workflowLock = path.join(repositoryRoot, '.github/workflows/pull-request-review.lock.yml');
 const stepName = 'Reject incomplete or partial publication sets';
 
+const skill = fs.readFileSync(reviewSkill, 'utf8');
+assert.match(skill, /Read any `AGENTS\.md`/);
+assert.match(skill, /Do not assess vulnerabilities\./);
+assert.match(skill, /present it as a question, not as a verified defect/);
+assert.match(skill, /A candidate with insufficient evidence is unresolved, not a finding\./);
+assert.match(skill, /Omit candidates that the evidence disproves\./);
+assert.match(skill, /If the caller provides earlier feedback, do not repeat it as a new finding\./);
+assert.match(skill, /Describe any feedback coverage neutrally/);
+
 const source = fs.readFileSync(workflowSource, 'utf8');
+assert.match(source, /Use the reviews, threads, and comments as the skill's earlier feedback\./);
 assert.match(source, /`path` set to `"single-reviewer"` and arrays `newFindings`,\s+`existingFeedbackCoverage`, and `unresolved`\./);
 assert.match(source, /one `create_pull_request_review_comment` per `newFindings` entry that is\s+not `summaryOnly`, in order, anchoring it at `path` and `line`/);
 assert.match(source, /`confidence` \(`verified` or `question`\),\s+`claim`, and `body`/);
 assert.match(source, /anchoring it at `path` and `line` and including `severity`, `claim`, and `body`\.\s+Keep confidence labels in the structured result only; omit them from inline comments and review text\./);
-assert.match(source, /Use `confidence: question` for a supported, material concern that the PR author can answer\./);
-assert.match(source, /Keep candidates with insufficient evidence only in the final-message `unresolved` array, with\s+the evidence each still needs\. Do not put them in `newFindings`, inline comments, or summary findings\./);
-assert.match(source, /Omit candidates that evidence disproves from both the final JSON and all PR output\./);
+assert.match(source, /Encode the skill's clarifying questions as `confidence: question`\./);
+assert.match(source, /Put unresolved candidates\s+only in `unresolved`, with the evidence each still needs; never publish them\./);
 assert.match(source, /`NO_FINDINGS`: invoke `noop` exactly once, with no review or status-comment output\.\s+Use this path when the review completed with no publishable findings, even if `unresolved` is nonempty\./);
 assert.match(source, /`BLOCKED` or `INCOMPLETE`: use the incomplete-publication path below, with no review or `noop`\.\s+Use `BLOCKED` when a required input is missing, and name it\. Otherwise use `INCOMPLETE`\s+when the review could not finish or the result failed validation\./);
 assert.match(source, /create-pull-request-review-comment:\s+max: 20\s+side: RIGHT/);
@@ -80,7 +90,7 @@ const comment = () => ({ type: 'create_pull_request_review_comment' });
 const review = (body = 'Review summary.') => ({ type: 'submit_pull_request_review', body });
 const summary = '## Findings without an inline comment\n\n- [P2] `src/example.cs`: Retain the removed check.';
 const unreadableReason = 'The review summary contains no readable finding.';
-const missingTool = { type: 'missing_tool', reason: 'A separate tool is unavailable.' };
+const missingTool = { type: 'report_missing_tool', reason: 'A separate tool is unavailable.' };
 const rawJson = value => ({ rawJson: value });
 const stopped = (type, reason = 'The review could not complete.', status = 'INCOMPLETE') => ({
   items: [
@@ -148,18 +158,21 @@ const cases = [
   ['clean noop with separate missing-tool diagnostic', { items: [{ type: 'noop' }, missingTool] }, true],
   ['findings with separate missing-tool diagnostic', { items: [...findings(2).items, missingTool] }, true],
   ['report incomplete', stopped('report_incomplete', 'The review could not complete.', 'BLOCKED'), true],
-  ['missing data', stopped('missing_data'), true],
-  ...['report_incomplete', 'missing_data'].map(type => [
+  ['missing data', stopped('report_missing_data'), true],
+  ...['missing_data', 'missing_tool'].map(type => [
+    `obsolete ${type} is not a valid stop signal`, stopped(type), false,
+  ]),
+  ...['report_incomplete', 'report_missing_data'].map(type => [
     `${type} with separate missing-tool diagnostic`,
     { items: [missingTool, ...stopped(type).items.toReversed()] },
     true,
   ]),
-  ['missing tool as the sole matching stop signal', { items: stopped('missing_tool').items.toReversed() }, true],
-  ['mismatched missing tool as sole stop signal', { items: [stopped('missing_tool').items[1], missingTool] }, false],
+  ['missing tool as the sole matching stop signal', { items: stopped('report_missing_tool').items.toReversed() }, true],
+  ['mismatched missing tool as sole stop signal', { items: [stopped('report_missing_tool').items[1], missingTool] }, false],
   ['missing tool cannot replace an explicit stop with a mismatched reason', {
-    items: [...stopped('missing_tool').items, { type: 'missing_data', reason: 'Different reason.' }],
+    items: [...stopped('report_missing_tool').items, { type: 'report_missing_data', reason: 'Different reason.' }],
   }, false],
-  ['duplicate missing-tool stop signal', { items: [...stopped('missing_tool').items, missingTool] }, false],
+  ['duplicate missing-tool stop signal', { items: [...stopped('report_missing_tool').items, missingTool] }, false],
   ['missing-tool diagnostic without publication', { items: [missingTool] }, false],
   ['clean noop with explicit stop and separate missing-tool diagnostic', {
     items: [{ type: 'noop' }, { type: 'report_incomplete', reason: 'Reason' }, missingTool],
@@ -210,7 +223,7 @@ const cases = [
   ['duplicate signal', {
     items: [
       { type: 'report_incomplete', reason: 'Reason' },
-      { type: 'missing_data', reason: 'Reason' },
+      { type: 'report_missing_data', reason: 'Reason' },
       {
         type: 'add_comment',
         body: 'Review not published (BLOCKED): Reason\n\nNo partial findings were published.',
@@ -329,7 +342,11 @@ assert.equal(compiledSafeOutputs.split(
   'Preflight and the publisher must consume the same agent output file.');
 const handlerConfig = JSON.parse(JSON.parse(
   compiledSafeOutputs.match(/GH_AW_SAFE_OUTPUTS_HANDLER_CONFIG: ("[^\r\n]+")/)?.[1]));
-assert.equal(handlerConfig.submit_pull_request_review.footer, 'none');
+const messages = JSON.parse(JSON.parse(
+  compiledSafeOutputs.match(/GH_AW_SAFE_OUTPUT_MESSAGES: ("[^\r\n]+")/)?.[1]));
+assert.equal(handlerConfig.submit_pull_request_review.footer, 'always');
+assert.equal(messages.footer,
+  "React to each inline finding with 👍 if it was helpful or 👎 if it wasn't. If you give a 👎, please reply with what the review got wrong or missed so we can improve future reviews.");
 assert.equal(handlerConfig.add_comment.footer, false);
 
 console.log(`Validated ${cases.length} publication preflight cases against source and compiled lock.`);
