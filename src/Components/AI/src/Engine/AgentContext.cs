@@ -17,7 +17,7 @@ namespace Microsoft.AspNetCore.Components.AI;
 /// await context.SendMessageAsync("Hello");
 /// </code>
 /// </example>
-public sealed class AgentContext : IDisposable
+public class AgentContext : IDisposable
 {
     private readonly UIAgent _agent;
     private readonly List<ConversationTurn> _turns = new();
@@ -110,29 +110,32 @@ public sealed class AgentContext : IDisposable
             throw new InvalidOperationException("A message is already being processed.");
         }
 
-        var blocks = await _agent.RestoreAsync(cancellationToken);
-        _turns.Clear();
-
+        var groups = await _agent.RestoreBlockGroupsAsync(cancellationToken);
+        var turns = new List<ConversationTurn>();
         ConversationTurn? currentTurn = null;
-        foreach (var block in blocks)
+        foreach (var group in groups)
         {
-            if (block.Role == ChatRole.User)
+            if (group.Role == ChatRole.User || currentTurn is null)
             {
                 currentTurn = new ConversationTurn();
-                _turns.Add(currentTurn);
-                currentTurn.AddRequestBlock(block);
+                turns.Add(currentTurn);
             }
-            else
-            {
-                if (currentTurn is null)
-                {
-                    currentTurn = new ConversationTurn();
-                    _turns.Add(currentTurn);
-                }
 
-                currentTurn.AddResponseBlock(block);
+            foreach (var block in group.Blocks)
+            {
+                if (group.Role == ChatRole.User)
+                {
+                    currentTurn.AddRequestBlock(block);
+                }
+                else
+                {
+                    currentTurn.AddResponseBlock(block);
+                }
             }
         }
+
+        _turns.Clear();
+        _turns.AddRange(turns);
     }
 
     /// <summary>
@@ -237,6 +240,7 @@ public sealed class AgentContext : IDisposable
         _turnAddedCallbacks.Clear();
         _statusChangedCallbacks.Clear();
         _blockAddedCallbacks.Clear();
+        GC.SuppressFinalize(this);
     }
 
     private async Task RunStreamingTaskAsync(Task streamingTask)
@@ -357,6 +361,7 @@ public sealed class AgentContext : IDisposable
             _agent.RejectPendingPredictiveState();
             Error = ex;
             Status = ConversationStatus.Error;
+            _agent.LogProcessingError(ex);
             NotifyStatusChanged();
             return;
         }

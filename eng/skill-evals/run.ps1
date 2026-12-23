@@ -6,6 +6,10 @@ param(
 
     [string]$Eval,
 
+    [string]$Suite,
+
+    [string]$Experiment,
+
     [string]$OutputDirectory,
 
     [string]$Root,
@@ -15,7 +19,7 @@ param(
     [string[]]$VallyPrefix = @(
         '--yes',
         '--registry=https://packagefeedproxy.microsoft.io/npm/',
-        '@microsoft/vally-cli@0.13.0'
+        '@microsoft/vally-cli@0.22.0'
     ),
 
     [Parameter(ValueFromRemainingArguments = $true)]
@@ -25,14 +29,59 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3
 
+if (-not $PSBoundParameters.ContainsKey('Vally')) {
+    $installedVally = if ($IsWindows) {
+        Join-Path $PSScriptRoot 'evaluation-tools/node_modules/.bin/vally.cmd'
+    } else {
+        Join-Path $PSScriptRoot 'evaluation-tools/node_modules/.bin/vally'
+    }
+    if (-not [string]::IsNullOrWhiteSpace($env:SKILL_EVAL_VALLY)) {
+        $Vally = $env:SKILL_EVAL_VALLY
+        if (-not $PSBoundParameters.ContainsKey('VallyPrefix')) {
+            $VallyPrefix = @()
+        }
+    } elseif (Test-Path $installedVally -PathType Leaf) {
+        $Vally = $installedVally
+        if (-not $PSBoundParameters.ContainsKey('VallyPrefix')) {
+            $VallyPrefix = @()
+        }
+    } elseif ($Action -eq 'Run') {
+        throw 'Run requires the pinned evaluation tools. Run npm ci --prefix eng/skill-evals/evaluation-tools first.'
+    }
+}
+
 $repoRoot = if ($Root) {
     (Resolve-Path $Root).Path
 } else {
     (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 }
 $evalRoot = Join-Path $repoRoot 'eng/skill-evals'
+if ($Suite) {
+    if ($Suite -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$' -or $Suite.Contains('..')) {
+        throw "Invalid suite name '$Suite'."
+    }
+    if ($Eval) {
+        throw 'Specify either -Suite or -Eval, not both.'
+    }
+    $Eval = Join-Path $evalRoot "$Suite/eval.vally.yaml"
+    if (-not (Test-Path $Eval -PathType Leaf)) {
+        throw "Missing suite specification at '$Eval'."
+    }
+}
 $runtimeRoot = Join-Path $repoRoot '.github/skills'
-$experiment = Join-Path $evalRoot 'skills-vs-baseline.experiment.yaml'
+$standardExperiment = Join-Path $evalRoot 'skills-vs-baseline.experiment.yaml'
+$smokeExperiment = Join-Path $evalRoot 'skills-smoke.experiment.yaml'
+$hasExplicitExperiment = -not [string]::IsNullOrWhiteSpace($Experiment)
+$selectedExperiment = if ($hasExplicitExperiment) {
+    $candidate = if ([IO.Path]::IsPathRooted($Experiment)) {
+        $Experiment
+    } else {
+        Join-Path $repoRoot $Experiment
+    }
+    (Resolve-Path $candidate).Path
+} else {
+    $standardExperiment
+}
 $script:vallyInitialized = $false
 
 function Resolve-Eval {
@@ -59,8 +108,19 @@ function Get-EvalSpecs {
     )
 }
 
+if ($Eval -and -not $Suite) {
+    $resolvedSelection = Resolve-Eval
+    $relativeSelection = [IO.Path]::GetRelativePath($evalRoot, $resolvedSelection).Replace('\', '/')
+    if ($relativeSelection -match '^[^/]+/eval\.vally\.yaml$') {
+        $Suite = Split-Path (Split-Path $resolvedSelection -Parent) -Leaf
+    }
+}
+
 function Invoke-Vally {
-    param([string[]]$VallyArguments)
+    param(
+        [string[]]$VallyArguments,
+        [switch]$TolerateExitOne
+    )
 
     $command = Get-Command $Vally -ErrorAction SilentlyContinue
     if (-not $command) {
@@ -87,6 +147,10 @@ function Invoke-Vally {
     & $Vally @VallyPrefix @VallyArguments
     $invocationSucceeded = $?
     $invocationExitCode = $LASTEXITCODE
+    $script:vallyExitCode = $invocationExitCode
+    if ($TolerateExitOne -and $invocationExitCode -eq 1) {
+        return
+    }
     if (-not $invocationSucceeded -or $invocationExitCode -ne 0) {
         if ($invocationExitCode -eq 0) {
             $invocationExitCode = 1
@@ -109,7 +173,10 @@ function Invoke-VallyLint {
 }
 
 function Invoke-VallyIsolated {
-    param([string[]]$VallyArguments)
+    param(
+        [string[]]$VallyArguments,
+        [switch]$TolerateExitOne
+    )
 
     $workDirectory = Join-Path ([IO.Path]::GetTempPath()) (
         'aspnetcore-skill-evals-' + [guid]::NewGuid().ToString('N')
@@ -117,7 +184,7 @@ function Invoke-VallyIsolated {
     New-Item -ItemType Directory -Path $workDirectory | Out-Null
     try {
         Push-Location $workDirectory
-        Invoke-Vally $VallyArguments
+        Invoke-Vally $VallyArguments -TolerateExitOne:$TolerateExitOne
     } finally {
         Pop-Location
         Remove-Item -Recurse -Force $workDirectory
@@ -125,13 +192,19 @@ function Invoke-VallyIsolated {
 }
 
 function Invoke-VallyExperimentDryRun {
-    Invoke-VallyIsolated @(
+    param([string]$ExperimentPath)
+
+    $vallyArguments = @(
         'experiment',
-        'run', $experiment,
+        'run', $ExperimentPath,
         '--compare',
         '--dry-run',
         '--output-dir', 'plan-results'
     )
+    if ($Suite) {
+        $vallyArguments += @('--eval-filter', "$Suite/eval.vally.yaml")
+    }
+    Invoke-VallyIsolated $vallyArguments
 }
 
 function Get-TrackedFiles {
@@ -155,14 +228,22 @@ function Test-IsLink {
 
 function Get-LayoutErrors {
     $errors = [Collections.Generic.List[string]]::new()
-    if (-not (Test-Path $experiment -PathType Leaf)) {
-        $errors.Add("Missing standard experiment: $experiment")
+    if (-not (Test-Path $standardExperiment -PathType Leaf)) {
+        $errors.Add("Missing standard experiment: $standardExperiment")
+    }
+    if (-not (Test-Path $smokeExperiment -PathType Leaf)) {
+        $errors.Add("Missing smoke experiment: $smokeExperiment")
     }
 
+    $layoutEvalRoot = if ($Suite) { Join-Path $evalRoot $Suite } else { $evalRoot }
     $standardSpecs = @(
-        Get-ChildItem $evalRoot -Directory -ErrorAction SilentlyContinue |
-            ForEach-Object { Join-Path $_.FullName 'eval.vally.yaml' } |
-            Where-Object { Test-Path $_ -PathType Leaf }
+        if ($Suite) {
+            $Eval
+        } else {
+            Get-ChildItem $evalRoot -Directory -ErrorAction SilentlyContinue |
+                ForEach-Object { Join-Path $_.FullName 'eval.vally.yaml' } |
+                Where-Object { Test-Path $_ -PathType Leaf }
+        }
     )
     if ($standardSpecs.Count -eq 0) {
         $errors.Add("No standard */eval.vally.yaml specs were found under '$evalRoot'.")
@@ -187,14 +268,14 @@ function Get-LayoutErrors {
     }
 
     $tracked = Get-TrackedFiles
-    foreach ($spec in Get-ChildItem $evalRoot -Recurse -File -Filter '*.vally.yaml') {
+    foreach ($spec in Get-ChildItem $layoutEvalRoot -Recurse -File -Filter '*.vally.yaml') {
         $relative = [IO.Path]::GetRelativePath($repoRoot, $spec.FullName).Replace('\', '/')
         if (-not $tracked.Contains($relative)) {
             $errors.Add("$relative is not tracked by git and will not exist in CI.")
         }
     }
 
-    foreach ($fixtures in Get-ChildItem $evalRoot -Recurse -Directory |
+    foreach ($fixtures in Get-ChildItem $layoutEvalRoot -Recurse -Directory |
         Where-Object Name -eq 'fixtures') {
         $items = @(Get-ChildItem $fixtures.FullName -Recurse -Force)
         $fixtureFiles = @($items | Where-Object { -not $_.PSIsContainer })
@@ -232,11 +313,19 @@ switch ($Action) {
     'Validate' {
         Invoke-LayoutValidation
         Invoke-VallyLint
-        Invoke-VallyExperimentDryRun
+        if ($hasExplicitExperiment) {
+            Invoke-VallyExperimentDryRun $selectedExperiment
+        } else {
+            Invoke-VallyExperimentDryRun $standardExperiment
+            Invoke-VallyExperimentDryRun $smokeExperiment
+        }
     }
     'Test' {
         & (Join-Path $PSScriptRoot 'test_validate.ps1')
         & (Join-Path $PSScriptRoot 'test_run.ps1')
+        & (Join-Path $PSScriptRoot 'test_assert_results.ps1')
+        & (Join-Path $PSScriptRoot 'test_stage_run.ps1')
+        & (Join-Path $PSScriptRoot 'test_workflow.ps1')
     }
     'Lint' {
         Invoke-VallyLint
@@ -253,10 +342,40 @@ switch ($Action) {
             Join-Path $repoRoot 'artifacts/skill-evals'
         }
 
+        if (-not $resolvedEval -and -not $hasExplicitExperiment) {
+            $experimentOnlyOptions = @(
+                $Arguments |
+                    Where-Object { $_ -match '^--(?:variant|eval-filter|shard|shard-strategy|compare|dry-run)(?:=|$)' } |
+                    ForEach-Object { ($_ -split '=', 2)[0] } |
+                    Select-Object -Unique
+            )
+            if ($experimentOnlyOptions.Count -gt 0) {
+                throw "Options $($experimentOnlyOptions -join ', ') require -Suite or -Experiment."
+            }
+            foreach ($directory in Get-ChildItem $evalRoot -Directory) {
+                if (Test-Path (Join-Path $directory.FullName 'eval.vally.yaml')) {
+                    $suiteOutput = Join-Path $output $directory.Name
+                    & $PSCommandPath Run -Root $repoRoot -Suite $directory.Name `
+                        -OutputDirectory $suiteOutput `
+                        -Vally $Vally -VallyPrefix $VallyPrefix @Arguments
+                    if (-not $? -or $LASTEXITCODE -ne 0) {
+                        throw "The '$($directory.Name)' suite run failed."
+                    }
+                }
+            }
+            break
+        }
+        $selectedSuite = if ($resolvedEval) {
+            Split-Path (Split-Path $resolvedEval -Parent) -Leaf
+        }
+        if ($resolvedEval -and (Split-Path $resolvedEval -Leaf) -ne 'eval.vally.yaml' -and
+            ($Arguments -match '^--dry-run(?:=|$)')) {
+            throw '--dry-run is not supported by direct Vally eval runs. Use Validate to check the selected specification without running models.'
+        }
         if (-not $resolvedEval -or (Split-Path $resolvedEval -Leaf) -eq 'eval.vally.yaml') {
             $vallyArguments = @(
                 'experiment',
-                'run', $experiment,
+                'run', $selectedExperiment,
                 '--compare',
                 '--output-dir', $output
             )
@@ -276,6 +395,62 @@ switch ($Action) {
         }
 
         $vallyArguments += $Arguments
-        Invoke-VallyIsolated $vallyArguments
+        $assertOptions = @{}
+        if ($vallyArguments[0] -eq 'experiment') {
+            for ($index = 0; $Arguments -and $index -lt $Arguments.Count; $index++) {
+                if ($Arguments[$index] -match '^--variant(?:=(.*))?$') {
+                    $assertOptions.Variant = if ($Arguments[$index].Contains('=')) {
+                        $Matches[1]
+                    } else {
+                        if (++$index -ge $Arguments.Count) {
+                            throw 'Missing value for --variant.'
+                        }
+                        $Arguments[$index]
+                    }
+                }
+            }
+        }
+        $assertsResults = $vallyArguments[0] -eq 'experiment' -and $resolvedEval -and
+            -not ($Arguments -match '^--(?:eval-filter|shard)(?:=|$)') -and
+            $Arguments -notcontains '--dry-run'
+        if ($vallyArguments[0] -eq 'experiment' -and -not $assertsResults -and $Arguments -notcontains '--dry-run') {
+            Write-Warning "Result-set checks were not applied; Vally's exit status is returned. Use -Suite to check one eval; if --compare reports conflicting judge models, add --judge-model."
+        }
+        $existingRunDirectoryNames = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        if ($assertsResults -and (Test-Path -LiteralPath $output -PathType Container)) {
+            foreach ($directory in Get-ChildItem -LiteralPath $output -Directory -ErrorAction SilentlyContinue) {
+                [void]$existingRunDirectoryNames.Add($directory.Name)
+            }
+        }
+        Invoke-VallyIsolated $vallyArguments -TolerateExitOne:(
+            $assertsResults -and $Arguments -notcontains '--require-pass'
+        )
+        if ($assertsResults) {
+            $newRunDirectories = @(
+                Get-ChildItem -LiteralPath $output -Directory -ErrorAction SilentlyContinue |
+                    Where-Object { -not $existingRunDirectoryNames.Contains($_.Name) }
+            )
+            if ($script:vallyExitCode -ne 0 -and (
+                $newRunDirectories.Count -ne 1 -or
+                -not (Test-Path -LiteralPath (Join-Path $newRunDirectories[0].FullName 'plan-snapshot.json') -PathType Leaf)
+            )) {
+                throw "Vally exited with code $script:vallyExitCode for '$selectedSuite' without producing a completed experiment plan."
+            }
+            if ($newRunDirectories.Count -ne 1) {
+                throw "Expected one new Vally run directory under '$output'; found $($newRunDirectories.Count)."
+            }
+            # Vally 0.22 no longer includes a threshold in the plan snapshot.
+            $minimumPassRate = switch ($selectedSuite) {
+                { $_ -in 'review-public-api', 'validate-blazor-feature' } { 0.6 }
+                { $_ -in 'pr-attention-queue', 'port-components-platform-api' } { 0.8 }
+                default { 1.0 }
+            }
+            & (Join-Path $PSScriptRoot 'assert_results.ps1') -RunDirectory $newRunDirectories[0].FullName `
+                -MinimumPassRate $minimumPassRate @assertOptions
+            if ($script:vallyExitCode -eq 1) {
+                Write-Warning "Vally exited with code 1 for '$selectedSuite'. Complete trials passed the applicable result-set checks."
+            }
+            $global:LASTEXITCODE = 0
+        }
     }
 }

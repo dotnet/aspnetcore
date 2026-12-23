@@ -37,7 +37,7 @@ product_build=''
 from_vmr=''
 warn_as_error=true
 warn_not_as_error=''
-# Empty means "not specified"; tools.sh leaves it off unless it's explicitly requested.
+# Empty means "not specified"; tools.sh applies the default.
 msbuild_multi_threaded=''
 from_vmr=''
 
@@ -387,6 +387,17 @@ if [ "$(uname)" = "Darwin" ]; then
     ulimit -n 10000
 fi
 
+# Optional local-only shared .dotnet directory across git worktrees (never enabled in CI).
+if [ "$ci" != true ] && [ -z "${CI:-}" ] && [ -z "${TF_BUILD:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ] && [ -n "${ASPNETCORE_SHARED_DOTNET_DIR:-}" ]; then
+    local_dotnet_dir="$DIR/../.dotnet"
+    if [ ! -e "$local_dotnet_dir" ] && [ ! -L "$local_dotnet_dir" ]; then
+        mkdir -p "$ASPNETCORE_SHARED_DOTNET_DIR"
+        shared_dotnet_dir="$(cd "$ASPNETCORE_SHARED_DOTNET_DIR" && pwd)"
+        ln -s "$shared_dotnet_dir" "$local_dotnet_dir"
+        printf "\033[0;95mLinked %s -> %s (via ASPNETCORE_SHARED_DOTNET_DIR)\033[0m\n" "$local_dotnet_dir" "$shared_dotnet_dir"
+    fi
+fi
+
 # Import Arcade
 . "$DIR/common/tools.sh"
 
@@ -420,7 +431,7 @@ restore=true
 
 InitializeToolset
 
-restore=$_tmp_restore=
+restore=$_tmp_restore
 
 MSBuild $_InitializeToolset -p:RepoRoot="$repo_root" ${msbuild_args[@]+"${msbuild_args[@]}"}
 ExitWithExitCode 0

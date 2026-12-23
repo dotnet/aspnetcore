@@ -4,6 +4,7 @@
 #nullable enable
 
 using System.ComponentModel.DataAnnotations;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Components.Endpoints.Forms;
@@ -124,6 +125,30 @@ public class ClientValidationProviderTests
     }
 
     [Fact]
+    public void UnknownFieldNames_AreNotCached()
+    {
+        var cache = new ClientValidationCache(Options.Create(new ValidationOptions()));
+        var model = new Dictionary<string, string>();
+
+        for (var i = 0; i < 100; i++)
+        {
+            var fields = new Dictionary<FieldIdentifier, string>
+            {
+                [new FieldIdentifier(model, $"attacker-key-{i}")] = $"attacker-key-{i}",
+            };
+
+            Assert.Empty(cache.GetValidatableFieldMetadata(fields, model));
+        }
+
+        var metadataCache = Assert.IsAssignableFrom<
+            IReadOnlyCollection<KeyValuePair<(Type, string), ClientValidationFieldMetadata?>>>(
+                typeof(ClientValidationCache)
+                    .GetField("_metadataCache", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .GetValue(cache));
+        Assert.Empty(metadataCache);
+    }
+
+    [Fact]
     public void StringLength_OmitsSentinelBounds()
     {
         var maxOnly = SingleRule(GetData<StringLengthModel>(nameof(StringLengthModel.MaxOnly))!, nameof(StringLengthModel.MaxOnly));
@@ -155,6 +180,15 @@ public class ClientValidationProviderTests
         Assert.Equal("custom", rule.Name);
         Assert.Equal("custom message", rule.Message);
         Assert.Equal("bar", rule.Params!["foo"]);
+    }
+
+    [Fact]
+    public void CustomRuleProviderAttribute_TakesPrecedenceOverBuiltInBaseType()
+    {
+        var rule = SingleRule(GetData<RequiredDerivedRuleProviderModel>(nameof(RequiredDerivedRuleProviderModel.Value))!, nameof(RequiredDerivedRuleProviderModel.Value));
+
+        Assert.Equal("requiredif", rule.Name);
+        Assert.Equal("Other", rule.Params!["other"]);
     }
 
     [Fact]
@@ -589,6 +623,25 @@ public class ClientValidationProviderTests
         {
             yield return new ClientValidationRule("custom",
                 new Dictionary<string, string> { ["foo"] = "bar" });
+        }
+    }
+
+    private sealed class RequiredDerivedRuleProviderModel
+    {
+        [RequiredIf("Other", ErrorMessage = "conditional message")]
+        public string Value { get; set; } = "";
+    }
+
+    private sealed class RequiredIfAttribute : RequiredAttribute, IClientValidationRuleProvider
+    {
+        private readonly string _otherProperty;
+
+        public RequiredIfAttribute(string otherProperty) => _otherProperty = otherProperty;
+
+        public IEnumerable<ClientValidationRule> GetClientValidationRules()
+        {
+            yield return new ClientValidationRule("requiredif",
+                new Dictionary<string, string> { ["other"] = _otherProperty });
         }
     }
 

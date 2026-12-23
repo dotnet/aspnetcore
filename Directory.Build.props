@@ -117,8 +117,6 @@
     <DefaultNetFxTargetFramework>net462</DefaultNetFxTargetFramework>
     <!-- Current xunit.runner.visualstudio supports net472+/net8.0+ only. So we can't use net462 -->
     <DefaultNetFxTargetFramework Condition="'$(IsTestProject)'=='true'">net472</DefaultNetFxTargetFramework>
-
-    <CrossgenOutput Condition="'$(DotNetBuildUseMonoRuntime)' == 'true'">false</CrossgenOutput>
   </PropertyGroup>
 
   <!-- Warnings and errors -->
@@ -142,6 +140,9 @@
 
     <!-- don't warn about calling ConfigureAwait in test methods. we already commonly get off the xunit threads because they cause issues. -->
     <NoWarn>$(NoWarn);xUnit1030</NoWarn>
+
+    <!-- Preserve the existing analyzer baseline when transitive pinning promotes xunit.analyzers. -->
+    <NoWarn>$(NoWarn);xUnit1053;xUnit2030;xUnit2031</NoWarn>
 
     <NoWarn Condition="'$(_DevBuild)' == 'true'">$(NoWarn);NU3027</NoWarn>
   </PropertyGroup>
@@ -174,7 +175,7 @@
 
     <!-- This defines the list of RIDs supported by the ASP.NET Core shared framework.
          The list is a semicolon separated list of RIDs. Whitespace may not be added to the property. -->
-    <SupportedRuntimeIdentifiers>win-x64;win-x86;win-arm;win-arm64;osx-x64;osx-arm64;linux-musl-x64;linux-musl-arm;linux-musl-arm64;linux-x64;linux-arm;linux-arm64;linux-riscv64;linux-musl-riscv64;linux-loongarch64;linux-musl-loongarch64;freebsd-x64;freebsd-arm64;openbsd-x64;openbsd-arm64;illumos-x64;solaris-x64;haiku-x64;</SupportedRuntimeIdentifiers>
+    <SupportedRuntimeIdentifiers>win-x64;win-x86;win-arm;win-arm64;osx-x64;osx-arm64;linux-musl-x64;linux-musl-arm;linux-musl-arm64;linux-x64;linux-arm;linux-arm64;linux-riscv64;linux-musl-riscv64;linux-loongarch64;linux-musl-loongarch64;openharmony-x64;openharmony-arm64;freebsd-x64;freebsd-arm64;openbsd-x64;openbsd-arm64;illumos-x64;solaris-x64;haiku-x64;</SupportedRuntimeIdentifiers>
     <SupportedRuntimeIdentifiers Condition=" '$(DotNetBuildSourceOnly)' == 'true' ">$(SupportedRuntimeIdentifiers);$(TargetRuntimeIdentifier)</SupportedRuntimeIdentifiers>
 
     <!-- Playwright provides binaries for Windows (x86 and x64), macOS (x64) and Linux (x64, non musl). We can't use it on other architectures. -->
@@ -195,7 +196,7 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <DotNetTargetFrameworkFilter Condition="'$(DotNetBuildSourceOnly)' == 'true'">netstandard2.0%3bnetstandard2.1%3bnetcoreapp2.1%3bnetcoreapp3.1%3bnet5.0%3bnet6.0%3bnet7.0%3bnet8.0%3bnet9.0%3bnet10.0%3bnet11.0</DotNetTargetFrameworkFilter>
+    <DotNetTargetFrameworkFilter Condition="'$(DotNetBuildSourceOnly)' == 'true'">netstandard2.0%3bnetstandard2.1%3bnetcoreapp2.1%3bnetcoreapp3.1%3bnet5.0%3bnet6.0%3bnet7.0%3bnet8.0%3bnet9.0%3bnet10.0%3bnet11.0%3bnet12.0</DotNetTargetFrameworkFilter>
   </PropertyGroup>
 
   <!-- Ensure these output paths exist. -->
@@ -298,8 +299,6 @@
   <Import Project="eng\Workarounds.props" />
   <!-- This file is generated at build time and doesn't exist under Dependabot's un-built clone; skip it there (see eng/tools/DependabotDiscovery). -->
   <Import Project="artifacts\bin\GenerateFiles\Directory.Build.props" Condition=" '$(MSBuildProjectName)' != 'GenerateFiles' AND '$(DEPENDABOT_NATIVE_HELPERS_PATH)' == '' " />
-  <Import Project="eng\Dependencies.props" />
-  <Import Project="eng\ProjectReferences.props" />
   <Import Project="eng\RequiresDelayedBuildProjects.props" />
   <Import Project="eng\SharedFramework.Local.props" />
   <Import Project="eng\SharedFramework.External.props" />
@@ -315,5 +314,30 @@
   <!-- Keys used by InternalsVisibleTo attributes. -->
   <PropertyGroup>
     <MoqPublicKey>0024000004800000940000000602000000240000525341310004000001000100c547cac37abd99c8db225ef2f6c8a3602f3b3606cc9891605d02baa56104f4cfc0734aa39b93bf7852f7d9266654753cc297e7d2edfe0bac1cdcf9f717241550e0a7b191195b7667bb4f64bcb8e2121380fd1d9d46ad2d92d2d15605093924cceaf74c4861eff62abf69b9291ed0a340e113be11e6a7d3113e92484cf7045cc7</MoqPublicKey>
+  </PropertyGroup>
+
+  <!-- Local-only developer build optimizations (disabled in CI, official, source-only, and design-time builds). -->
+  <PropertyGroup Condition="'$(ContinuousIntegrationBuild)' != 'true' and '$(OfficialBuild)' != 'true' and '$(DotNetBuildSourceOnly)' != 'true' and '$(DesignTimeBuild)' != 'true'">
+    <!-- Skip stamping the git commit SHA into local builds so committing does not invalidate every project. -->
+    <SkipLocalCommitStamp Condition="'$(SkipLocalCommitStamp)' == ''">true</SkipLocalCommitStamp>
+    <IncludeSourceRevisionInInformationalVersion Condition="'$(SkipLocalCommitStamp)' == 'true'">false</IncludeSourceRevisionInInformationalVersion>
+    <EnableSourceLink Condition="'$(SkipLocalCommitStamp)' == 'true'">false</EnableSourceLink>
+
+    <!-- Use hard links instead of copying referenced assemblies across local project builds when supported by the filesystem. -->
+    <CreateHardLinksForCopyLocalIfPossible Condition="'$(CreateHardLinksForCopyLocalIfPossible)' == ''">true</CreateHardLinksForCopyLocalIfPossible>
+
+    <!-- Opt-in local cross-worktree build cache via ASPNETCORE_SHARED_BUILD_CACHE (Windows only; MSBuildCache requires Windows /reportfileaccesses). -->
+    <_UseSharedBuildCache Condition="$([MSBuild]::IsOSPlatform('Windows')) and '$(ASPNETCORE_SHARED_BUILD_CACHE)' != '' and '$(MSBuildProjectName)' != 'GenerateFiles' and '$(MSBuildProjectExtension)' == '.csproj'">true</_UseSharedBuildCache>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(_UseSharedBuildCache)' == 'true'">
+    <Deterministic>true</Deterministic>
+    <UseSharedCompilation>false</UseSharedCompilation>
+    <PathMap>$(RepoRoot)=/_/</PathMap>
+    <MSBuildCacheLocalCacheRootPath Condition="'$(MSBuildCacheLocalCacheRootPath)' == ''">$(ASPNETCORE_SHARED_BUILD_CACHE)</MSBuildCacheLocalCacheRootPath>
+    <MSBuildCacheLogDirectory Condition="'$(MSBuildCacheLogDirectory)' == ''">$(ArtifactsLogDir)MSBuildCacheLogs</MSBuildCacheLogDirectory>
+    <MSBuildCacheIgnoreDotNetSdkPatchVersion Condition="'$(MSBuildCacheIgnoreDotNetSdkPatchVersion)' == ''">true</MSBuildCacheIgnoreDotNetSdkPatchVersion>
+    <MSBuildCacheIgnoredInputPatterns>$(MSBuildCacheIgnoredInputPatterns);*.SdkResolver.*.proj</MSBuildCacheIgnoredInputPatterns>
+    <MSBuildCacheIgnoredOutputPatterns>$(MSBuildCacheIgnoredOutputPatterns);*.assets.cache;*assemblyreference.cache;*.FileListAbsolute.txt;*.CoreCompileInputs.cache;*.GeneratedMSBuildEditorConfig.editorconfig;*.GenerateResource.cache</MSBuildCacheIgnoredOutputPatterns>
   </PropertyGroup>
 </Project>

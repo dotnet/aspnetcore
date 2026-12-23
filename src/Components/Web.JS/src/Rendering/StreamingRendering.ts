@@ -6,15 +6,13 @@ import { NavigationEnhancementCallbacks, hasNeverStartedAnyEnhancedPageLoad, per
 import { isWithinBaseUriSpace, toAbsoluteUri } from '../Services/NavigationUtils';
 import { synchronizeDomContent } from './DomMerging/DomSync';
 
-let enableDomPreservation = true;
+let getSsrOptions: () => SsrStartOptions | undefined;
 let navigationEnhancementCallbacks: NavigationEnhancementCallbacks;
 
-export function attachStreamingRenderingListener(options: SsrStartOptions | undefined, callbacks: NavigationEnhancementCallbacks) {
+export function attachStreamingRenderingListener(options: () => SsrStartOptions | undefined, callbacks: NavigationEnhancementCallbacks) {
   navigationEnhancementCallbacks = callbacks;
 
-  if (options?.disableDomPreservation) {
-    enableDomPreservation = false;
-  }
+  getSsrOptions = options;
 
   // By the time <blazor-ssr-end> is in the DOM, we know all the preceding content within the same <blazor-ssr> is also there,
   // so it's time to process it. We can't simply listen for <blazor-ssr>, because connectedCallback may fire before its content
@@ -50,12 +48,13 @@ class BlazorStreamingUpdate extends HTMLElement {
             case 'redirection':
               redirect(node, true, isEnhancedNav);
               break;
-            case 'not-found':
+            case 'not-found': {
               // not-found template has enhanced nav set to true by default,
               // check for the options to avoid overriding user settings
-              const useEnhancedNav = isEnhancedNav && enableDomPreservation;
+              const useEnhancedNav = isEnhancedNav && !getSsrOptions()?.disableDomPreservation;
               redirect(node, false, useEnhancedNav);
               break;
+            }
             case 'error':
               // This is kind of brutal but matches what happens without progressive enhancement
               replaceDocumentWithPlainText(node.content.textContent || 'Error');
@@ -98,25 +97,13 @@ function redirect(node: HTMLTemplateElement, changeUrl: boolean, isEnhancedNav: 
 
 function insertStreamingContentIntoDocument(componentIdAsString: string, docFrag: DocumentFragment): void {
   // Apply configuration before streamed components can activate.
+  navigationEnhancementCallbacks.beforeDomUpdate(document);
   navigationEnhancementCallbacks.beforeDomUpdate(docFrag);
 
   const markers = findStreamingMarkers(componentIdAsString);
   if (markers) {
     const { startMarker, endMarker } = markers;
-    if (enableDomPreservation) {
-      synchronizeDomContent({ startExclusive: startMarker, endExclusive: endMarker }, docFrag);
-    } else {
-      // In this mode we completely delete the old content before inserting the new content
-      const destinationRoot = endMarker.parentNode!;
-      const existingContent = new Range();
-      existingContent.setStart(startMarker, startMarker.textContent!.length);
-      existingContent.setEnd(endMarker, 0);
-      existingContent.deleteContents();
-
-      while (docFrag.childNodes[0]) {
-        destinationRoot.insertBefore(docFrag.childNodes[0], endMarker);
-      }
-    }
+    synchronizeDomContent({ startExclusive: startMarker, endExclusive: endMarker }, docFrag, !getSsrOptions()?.disableDomPreservation);
 
     navigationEnhancementCallbacks.documentUpdated();
   }
@@ -126,8 +113,8 @@ function findStreamingMarkers(componentIdAsString: string): { startMarker: Comme
   // Find start marker
   const expectedStartText = `bl:${componentIdAsString}`;
   const iterator = document.createNodeIterator(document, NodeFilter.SHOW_COMMENT);
-  let startMarker: Comment | null = null;
-  while (startMarker = iterator.nextNode() as Comment | null) {
+  let startMarker: Comment | null;
+  while ((startMarker = iterator.nextNode() as Comment | null) !== null) {
     if (startMarker.textContent === expectedStartText) {
       break;
     }
@@ -139,8 +126,8 @@ function findStreamingMarkers(componentIdAsString: string): { startMarker: Comme
 
   // Find end marker
   const expectedEndText = `/bl:${componentIdAsString}`;
-  let endMarker: Comment | null = null;
-  while (endMarker = iterator.nextNode() as Comment | null) {
+  let endMarker: Comment | null;
+  while ((endMarker = iterator.nextNode() as Comment | null) !== null) {
     if (endMarker.textContent === expectedEndText) {
       break;
     }

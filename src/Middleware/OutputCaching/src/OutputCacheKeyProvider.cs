@@ -16,7 +16,7 @@ internal sealed class OutputCacheKeyProvider : IOutputCacheKeyProvider
     private const char KeyDelimiter = '\x1e';
     // Use the unit separator for delimiting subcomponents of the cache key to avoid possible collisions
     private const char KeySubDelimiter = '\x1f';
-    // Use the group separator for delimiting a name from its value to avoid possible collisions.
+    // Use the group separator for delimiting a name from its value and representing empty values to avoid possible collisions.
     // A literal '=' cannot be used because it can legitimately appear in decoded header/query names and values.
     private const char KeyNameValueDelimiter = '\x1d';
 
@@ -72,6 +72,19 @@ internal sealed class OutputCacheKeyProvider : IOutputCacheKeyProvider
     public static bool ContainsDelimiters(string? value)
     {
         return !string.IsNullOrEmpty(value) && value.ContainsAny(KeyDelimiter, KeySubDelimiter, KeyNameValueDelimiter);
+    }
+
+    private static bool ContainsWildcard(StringValues queryKeys)
+    {
+        foreach (var queryKey in queryKeys)
+        {
+            if (string.Equals(queryKey, "*", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static bool TryAppendKeyPrefix(OutputCacheContext context, StringBuilder builder)
@@ -176,22 +189,17 @@ internal sealed class OutputCacheKeyProvider : IOutputCacheKeyProvider
                     .Append(header)
                     .Append(KeyNameValueDelimiter);
 
-                var headerValuesArray = headerValues.ToArray();
-                Array.Sort(headerValuesArray, StringComparer.Ordinal);
-
-                for (var j = 0; j < headerValuesArray.Length; j++)
+                for (var j = 0; j < headerValues.Count; j++)
                 {
                     if (j > 0)
                     {
                         builder.Append(KeySubDelimiter);
                     }
 
-                    if (ContainsDelimiters(headerValuesArray[j]))
+                    if (!TryAppendValue(builder, headerValues[j]))
                     {
                         return false;
                     }
-
-                    builder.Append(headerValuesArray[j]);
                 }
             }
         }
@@ -204,7 +212,7 @@ internal sealed class OutputCacheKeyProvider : IOutputCacheKeyProvider
                 .Append(KeyDelimiter)
                 .Append('Q');
 
-            if (varyQueryKeys.Count == 1 && string.Equals(varyQueryKeys[0], "*", StringComparison.Ordinal) && context.HttpContext.Request.Query.Count > 0)
+            if (ContainsWildcard(varyQueryKeys) && context.HttpContext.Request.Query.Count > 0)
             {
                 // Vary by all available query keys
                 var queryArray = context.HttpContext.Request.Query.ToArray();
@@ -223,22 +231,19 @@ internal sealed class OutputCacheKeyProvider : IOutputCacheKeyProvider
                         .AppendUpperInvariant(queryArray[i].Key)
                         .Append(KeyNameValueDelimiter);
 
-                    var queryValueArray = queryArray[i].Value.ToArray();
-                    Array.Sort(queryValueArray, StringComparer.Ordinal);
+                    var queryValues = queryArray[i].Value;
 
-                    for (var j = 0; j < queryValueArray.Length; j++)
+                    for (var j = 0; j < queryValues.Count; j++)
                     {
                         if (j > 0)
                         {
                             builder.Append(KeySubDelimiter);
                         }
 
-                        if (ContainsDelimiters(queryValueArray[j]))
+                        if (!TryAppendValue(builder, queryValues[j]))
                         {
                             return false;
                         }
-
-                        builder.Append(queryValueArray[j]);
                     }
                 }
             }
@@ -257,22 +262,17 @@ internal sealed class OutputCacheKeyProvider : IOutputCacheKeyProvider
                         .Append(queryKey)
                         .Append(KeyNameValueDelimiter);
 
-                    var queryValueArray = queryKeyValues.ToArray();
-                    Array.Sort(queryValueArray, StringComparer.Ordinal);
-
-                    for (var j = 0; j < queryValueArray.Length; j++)
+                    for (var j = 0; j < queryKeyValues.Count; j++)
                     {
                         if (j > 0)
                         {
                             builder.Append(KeySubDelimiter);
                         }
 
-                        if (ContainsDelimiters(queryValueArray[j]))
+                        if (!TryAppendValue(builder, queryKeyValues[j]))
                         {
                             return false;
                         }
-
-                        builder.Append(queryValueArray[j]);
                     }
                 }
             }
@@ -342,6 +342,25 @@ internal sealed class OutputCacheKeyProvider : IOutputCacheKeyProvider
                     .Append(KeyNameValueDelimiter)
                     .Append(value);
             }
+        }
+
+        return true;
+    }
+
+    private static bool TryAppendValue(StringBuilder builder, string? value)
+    {
+        if (ContainsDelimiters(value))
+        {
+            return false;
+        }
+
+        if (string.IsNullOrEmpty(value))
+        {
+            builder.Append(KeyNameValueDelimiter);
+        }
+        else
+        {
+            builder.Append(value);
         }
 
         return true;

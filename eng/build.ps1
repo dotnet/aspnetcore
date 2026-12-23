@@ -100,8 +100,7 @@ Build the repository in product mode (short: -pb).
 Set when building from within the VMR.
 
 .PARAMETER MSBuildMultiThreaded
-Sets MSBuild's multi-threaded mode, i.e. the -mt switch (short: -mt). Opt-in for now, so off unless it is
-explicitly requested.
+Sets MSBuild's multi-threaded mode, i.e. the -mt switch (short: -mt). Defaults to on for both local and CI builds.
 
 .PARAMETER NodeReuse
 Sets the nodereuse msbuild parameter. Node reuse is disabled by default in this repository as a workaround for
@@ -216,7 +215,7 @@ param(
 
     # Passed through to tools.ps1 MSBuild function
     [Alias('mt')]
-    [bool]$msbuildMultiThreaded = $false,
+    [bool]$msbuildMultiThreaded = $true,
 
     # Passed through to tools.ps1 MSBuild function
     [bool]$nodeReuse = $false,
@@ -370,6 +369,17 @@ Remove-Item variable:global:_BuildTool -ea Ignore
 Remove-Item variable:global:_DotNetInstallDir -ea Ignore
 Remove-Item variable:global:_ToolsetBuildProj -ea Ignore
 Remove-Item variable:global:_MSBuildExe -ea Ignore
+
+# Optional local-only shared .dotnet directory across git worktrees (never enabled in CI).
+$isLocalBuild = (-not $CI) -and (-not $env:CI) -and (-not $env:TF_BUILD) -and (-not $env:GITHUB_ACTIONS)
+if ($isLocalBuild -and $env:ASPNETCORE_SHARED_DOTNET_DIR) {
+    $localDotNetDir = Join-Path (Split-Path $PSScriptRoot -Parent) ".dotnet"
+    if (-not (Test-Path $localDotNetDir)) {
+        $sharedDotNetDir = (New-Item -ItemType Directory -Force -Path $env:ASPNETCORE_SHARED_DOTNET_DIR).FullName
+        New-Item -ItemType Junction -Path $localDotNetDir -Target $sharedDotNetDir | Out-Null
+        Write-Host -f Magenta "Linked $localDotNetDir -> $sharedDotNetDir (via ASPNETCORE_SHARED_DOTNET_DIR)"
+    }
+}
 
 # Import Arcade
 . "$PSScriptRoot/common/tools.ps1"

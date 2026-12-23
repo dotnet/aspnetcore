@@ -15,19 +15,17 @@ beforeAll(() => {
   if (typeof globalThis.CSS === 'undefined') {
     (globalThis as any).CSS = { escape: (v: string) => v.replace(/([^\w-])/g, '\\$1') };
   }
-  // jsdom does not implement attachInternals/ElementInternals. Provide a minimal getter-based
-  // polyfill mirroring the only behavior the adapter relies on: live ancestry-based form association.
-  if (typeof (HTMLElement.prototype as any).attachInternals !== 'function') {
+  // jsdom does not implement form association for ElementInternals (and older versions lack
+  // attachInternals entirely). Provide a minimal getter-based polyfill mirroring the only behavior
+  // the adapter relies on: live ancestry-based form association.
+  if (typeof ElementInternals === 'undefined' || !('form' in ElementInternals.prototype)) {
     (HTMLElement.prototype as any).attachInternals = function () {
       const el = this as HTMLElement;
       return { get form() { return el.closest('form'); } };
     };
   }
 
-  // createBlazorValidation needs a carrier in the DOM to proceed; seed one, then clear.
-  document.body.appendChild(document.createElement(ClientValidationElementName));
-  service = createBlazorValidation()!;
-  document.body.innerHTML = '';
+  service = createBlazorValidation();
 });
 
 afterEach(() => {
@@ -157,5 +155,29 @@ describe('message element display toggle', () => {
     expect(service.validateField(input)).toBe(true);
     expect(message.hidden).toBe(true);
     expect(message.textContent).toBe('');
+  });
+});
+
+describe('validator registration', () => {
+  // The registry outlives any individual form, so a validator registered at startup - before any
+  // carrier exists - is resolved when a form carrying that rule is rendered later.
+  test('applies a validator registered before any carrier existed', () => {
+    service.addValidator('startswith', context => {
+      if (!context.value) {
+        return { success: true };
+      }
+      return { success: context.value.indexOf(context.params['prefix'] || '') === 0 };
+    });
+
+    const { input } = makeTestForm('Code', fieldPayload('Code', [
+      { name: 'startswith', message: 'Must start with ABC-.', params: { prefix: 'ABC-' } },
+    ]));
+
+    input.value = 'XYZ-1';
+    expect(service.validateField(input)).toBe(false);
+    expect(input.validationMessage).toBe('Must start with ABC-.');
+
+    input.value = 'ABC-1';
+    expect(service.validateField(input)).toBe(true);
   });
 });

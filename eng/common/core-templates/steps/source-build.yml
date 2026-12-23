@@ -50,8 +50,13 @@ steps:
       ${{ parameters.platform.buildArguments }} \
       $internalRuntimeDownloadArgs \
       $targetRidArgs \
-      $portableBuildArgs \
+      $portableBuildArgs
   displayName: Build
+
+- template: /eng/common/core-templates/steps/redact-logs.yml@self
+  parameters:
+    logsPath: $(System.DefaultWorkingDirectory)/artifacts/log/${{ coalesce(variables._BuildConfig, 'Release') }}
+    runCondition: succeededOrFailed()
 
 - template: /eng/common/core-templates/steps/publish-pipeline-artifacts.yml
   parameters:
