@@ -169,7 +169,7 @@ public class Http2TestBase : TestApplicationErrorLoggerLoggedTest, IDisposable, 
         _hpackDecoder = new HPackDecoder((int)_clientSettings.HeaderTableSize, MaxRequestHeaderFieldSize);
         _hpackEncoder = new DynamicHPackEncoder();
 
-        _timeoutControl = new TimeoutControl(_mockTimeoutHandler.Object, _timeProvider);
+        _timeoutControl = new TimeoutControl(_mockTimeoutHandler.Object, _timeProvider, new StreamRequestBodyDataRateLimiter());
         _mockTimeoutControl = new Mock<MockTimeoutControlBase>(_timeoutControl) { CallBase = true };
         _timeoutControl.Debugger = Mock.Of<IDebugger>();
 
@@ -1461,6 +1461,8 @@ public class Http2TestBase : TestApplicationErrorLoggerLoggedTest, IDisposable, 
 
         public virtual TimeoutReason TimerReason => _realTimeoutControl.TimerReason;
 
+        public virtual IRequestBodyDataRateLimiter RequestBodyDataRateLimiter => _realTimeoutControl.RequestBodyDataRateLimiter;
+
         public virtual void SetTimeout(TimeSpan timeout, TimeoutReason timeoutReason)
         {
             _realTimeoutControl.SetTimeout(timeout, timeoutReason);
@@ -1481,29 +1483,29 @@ public class Http2TestBase : TestApplicationErrorLoggerLoggedTest, IDisposable, 
             _realTimeoutControl.InitializeHttp2(connectionInputFlowControl);
         }
 
-        public virtual void StartRequestBody(MinDataRate minRate)
+        public virtual void StartRequestBody(Core.Internal.Http.HttpProtocol context, MinDataRate minRate)
         {
-            _realTimeoutControl.StartRequestBody(minRate);
+            _realTimeoutControl.StartRequestBody(context, minRate);
         }
 
-        public virtual void StopTimingRead()
+        public virtual void StopTimingRead(Core.Internal.Http.HttpProtocol context)
         {
-            _realTimeoutControl.StopTimingRead();
+            _realTimeoutControl.StopTimingRead(context);
         }
 
-        public virtual void StartTimingRead()
+        public virtual void StartTimingRead(Core.Internal.Http.HttpProtocol context)
         {
-            _realTimeoutControl.StartTimingRead();
+            _realTimeoutControl.StartTimingRead(context);
         }
 
-        public virtual void StopRequestBody()
+        public virtual void StopRequestBody(Core.Internal.Http.HttpProtocol context)
         {
-            _realTimeoutControl.StopRequestBody();
+            _realTimeoutControl.StopRequestBody(context);
         }
 
-        public virtual void BytesRead(long count)
+        public virtual void BytesRead(Core.Internal.Http.HttpProtocol context, long count)
         {
-            _realTimeoutControl.BytesRead(count);
+            _realTimeoutControl.BytesRead(context, count);
         }
 
         public virtual void StartTimingWrite()
