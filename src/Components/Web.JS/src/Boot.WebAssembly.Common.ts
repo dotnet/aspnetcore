@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 import { Blazor } from './GlobalExports';
-import { showErrorNotification } from './BootErrors';
 import * as Environment from './Environment';
 import { wasmPlatform, dispatcher, getInitializer, invokeAfterSharedMemoryRender, printErr, withSharedMemoryRender } from './Platform/WasmPlatform';
 import { renderBatch, getRendererer, attachRootComponentToElement, attachRootComponentToLogicalElement } from './Rendering/Renderer';
@@ -25,6 +24,17 @@ let waitForRootComponents = false;
 let startPromise: Promise<void> | undefined;
 let initialBatchId: number | undefined;
 let pendingRootUpdates: { operations: string; state: string }[] | undefined;
+const reportedStartupFailures = new WeakSet<object>();
+
+export function reportStartupFailure(error: unknown): void {
+  if (typeof error === 'object' && error !== null) {
+    if (reportedStartupFailures.has(error)) {
+      return;
+    }
+    reportedStartupFailures.add(error);
+  }
+  printErr(error);
+}
 
 let resolveBootConfigPromise: (value: LoaderConfig) => void;
 const bootConfigPromise = new Promise<LoaderConfig>(resolve => {
@@ -193,10 +203,8 @@ async function startCore(components: RootComponentManager<WebAssemblyComponentDe
   }, Promise.race([attached, entryPointFailure]));
 
   function reportEntryPointFailure(error: unknown) {
-    if (startupSettled) {
-      printErr(error);
-    } else {
-      showErrorNotification();
+    reportStartupFailure(error);
+    if (!startupSettled) {
       rejectEntryPointFailure(error);
     }
   }

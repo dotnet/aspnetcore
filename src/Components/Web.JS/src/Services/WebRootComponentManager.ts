@@ -6,8 +6,8 @@ import { isRendererAttached, registerRendererAttachedListener } from '../Renderi
 import { WebRendererId } from '../Rendering/WebRendererId';
 import { DescriptorHandler } from '../Rendering/DomMerging/DomSync';
 import { disposeCircuit, hasStartedServer, isCircuitAvailable, startCircuit, startServer, updateServerRootComponents } from '../Boot.Server.Common';
-import { hasLoadedWebAssemblyPlatform, hasStartedLoadingWebAssemblyPlatform, hasStartedWebAssembly, isFirstUpdate, loadWebAssemblyPlatformIfNotStarted, resolveInitialUpdate, setWaitForRootComponents, startWebAssembly, updateWebAssemblyRootComponents, waitForBootConfigLoaded } from '../Boot.WebAssembly.Common';
-import { browserSupportsNativeWebAssembly, printErr } from '../Platform/WasmPlatform';
+import { hasLoadedWebAssemblyPlatform, hasStartedLoadingWebAssemblyPlatform, hasStartedWebAssembly, isFirstUpdate, loadWebAssemblyPlatformIfNotStarted, reportStartupFailure, resolveInitialUpdate, setWaitForRootComponents, startWebAssembly, updateWebAssemblyRootComponents, waitForBootConfigLoaded } from '../Boot.WebAssembly.Common';
+import { browserSupportsNativeWebAssembly } from '../Platform/WasmPlatform';
 import { LoaderConfig } from '@microsoft/dotnet-runtime';
 import { RootComponentManager } from './RootComponentManager';
 import { getRendererer } from '../Rendering/Renderer';
@@ -202,7 +202,7 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
       try {
         await startWebAssembly(this, this._webAssemblyOptions);
       } catch (error) {
-        printErr(error);
+        reportStartupFailure(error);
       }
     }
   }
