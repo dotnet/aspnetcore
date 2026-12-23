@@ -26,6 +26,8 @@ dotnet add package Microsoft.AspNetCore.Components.QuickGrid
 
 For various `QuickGrid` demonstrations, see the [QuickGrid for Blazor sample app](https://aspnet.github.io/quickgridsamples).
 
+Use `ColumnFooterTemplate` on a column to display a value aligned with that column, such as a total. The template renders values you supply; QuickGrid doesn't compute aggregates or pass the current page's items to the template.
+
 ## Main Types
 
 * `QuickGrid<TGridItem>`: The component that displays the grid

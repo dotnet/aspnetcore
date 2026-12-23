@@ -2,6 +2,8 @@
 
 <h3>Sample QuickGrid Component</h3>
 
+<label><input id="show-column-footer" type="checkbox" @bind="showColumnFooter" /> Show column footer</label>
+
 <div id="grid">
     <QuickGrid @ref="@quickGridRef" Items="@FilteredPeople" Pagination="@pagination" RowClass="HighlightJulie" OnRowClick="@((Person p) => HandleRowClick(p))" custom-attrib="somevalue" class="custom-class-attrib">
         <PropertyColumn Property="@(p => p.PersonId)" Sortable="true" />
@@ -14,7 +16,7 @@
             </ColumnOptions>
         </PropertyColumn>
         <PropertyColumn Property="@(p => p.LastName)" Sortable="true" />
-        <PropertyColumn Property="@(p => p.BirthDate)" Format="yyyy-MM-dd" Sortable="true" Align="Align.Center" />
+        <PropertyColumn Property="@(p => p.BirthDate)" Format="yyyy-MM-dd" Sortable="true" Align="Align.Center" Class="birth-date" ColumnFooterTemplate="@(showColumnFooter ? earliestBirthDate : null)" />
         <PropertyColumn Title="Age in years" Property="@(p => ComputeAge(p.BirthDate))" Sortable="true" Align="Align.Right"/>
     </QuickGrid>
 </div>
@@ -40,6 +42,8 @@
     QuickGrid<Person> quickGridRef;
     Person clickedPerson;
     int clickCount;
+    bool showColumnFooter;
+    RenderFragment earliestBirthDate => @<text>@people.Min(p => p.BirthDate).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)</text>;
 
     void HandleRowClick(Person person)
     {

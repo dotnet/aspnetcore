@@ -46,6 +46,38 @@ public class QuickGridTest : ServerTestBase<ToggleExecutionModeServerFixture<Pro
     }
 
     [Fact]
+    public void ColumnFooterRendersAfterPaginationFillers()
+    {
+        var grid = Browser.Exists(By.CssSelector("#grid > table"));
+        var footerRows = By.CssSelector("#grid > table > thead + tbody + tfoot > tr");
+
+        Browser.Click(By.CssSelector("#grid .col-options-button"));
+        Browser.Exists(By.CssSelector("#grid input[type=search]")).SendKeys("Julie");
+        Browser.Equal("1", () => app.FindElement(By.CssSelector(".paginator > div > strong")).Text);
+        Browser.Click(By.Id("close-column-options"));
+        Assert.Equal(9, grid.FindElements(By.CssSelector("tbody > tr:not([aria-rowindex])")).Count);
+        Browser.DoesNotExist(footerRows);
+        var rowCountWithoutFooters = grid.GetDomAttribute("aria-rowcount");
+
+        var columnToggle = app.FindElement(By.Id("show-column-footer"));
+        columnToggle.Click();
+        Browser.Equal(1, () => Browser.FindElements(footerRows).Count);
+        var footerRow = Assert.Single(Browser.FindElements(footerRows));
+        var columnCells = footerRow.FindElements(By.TagName("td"));
+        Assert.Equal(new[] { "", "", "", "1922-04-27", "" }, columnCells.Select(cell => cell.Text));
+        Assert.Contains("birth-date", columnCells[3].GetDomAttribute("class")?.Split(" "));
+        Assert.Equal("center", columnCells[3].GetCssValue("text-align"));
+        var bodyCellPadding = grid.FindElement(By.CssSelector("tbody > tr > td")).GetCssValue("padding");
+        Assert.Equal(bodyCellPadding, columnCells[3].GetCssValue("padding"));
+        Assert.Equal("12", footerRow.GetDomAttribute("aria-rowindex"));
+        Assert.Equal("12", grid.GetDomAttribute("aria-rowcount"));
+
+        columnToggle.Click();
+        Browser.DoesNotExist(By.CssSelector("#grid > table > tfoot"));
+        Assert.Equal(rowCountWithoutFooters, grid.GetDomAttribute("aria-rowcount"));
+    }
+
+    [Fact]
     public void AdditionalAttributesApplied()
     {
         var grid = app.FindElement(By.CssSelector("#grid > table"));
