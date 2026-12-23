@@ -4,6 +4,9 @@
 #nullable enable
 
 using System.Buffers.Text;
+using System.Diagnostics;
+using System.Formats.Cbor;
+using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -905,6 +908,260 @@ public class PasskeyHandlerAttestationTest
         Assert.StartsWith("The credential public key algorithm does not match any of the supported algorithms", result.Failure.Message);
     }
 
+    [Theory]
+    [InlineData((int)COSEAlgorithmIdentifier.ES256)]
+    [InlineData((int)COSEAlgorithmIdentifier.RS256)]
+    public async Task Fails_WhenCredentialPublicKeyContainsKeyOps(int algorithm)
+    {
+        var test = new AttestationTest { Algorithm = (COSEAlgorithmIdentifier)algorithm };
+        test.AttestedCredentialDataArgs.Transform(args => args with
+        {
+            CredentialPublicKey = TransformCredentialPublicKey(args.CredentialPublicKey, 4, (writer, _) =>
+            {
+                writer.WriteStartArray(1);
+                writer.WriteByteString(new byte[4096]);
+                writer.WriteEndArray();
+            }),
+        });
+
+        var result = await test.RunAsync();
+
+        AssertInvalidCredentialPublicKey(result, "Unexpected COSE key label");
+    }
+
+    [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(-2, 0)]
+    [InlineData(-1, 16)]
+    [InlineData(-2, 256)]
+    public async Task Fails_WhenRsaKeyParameterIsNotMinimallyEncoded(int parameter, int paddingLength)
+    {
+        var test = new AttestationTest { Algorithm = COSEAlgorithmIdentifier.RS256 };
+        test.AttestedCredentialDataArgs.Transform(args => args with
+        {
+            CredentialPublicKey = TransformCredentialPublicKey(args.CredentialPublicKey, parameter, (writer, parameters) =>
+            {
+                var value = new CborReader(parameters[parameter]).ReadByteString();
+                writer.WriteByteString(paddingLength == 0 ? [] : [.. new byte[paddingLength], .. value]);
+            }),
+        });
+
+        var result = await test.RunAsync();
+
+        AssertInvalidCredentialPublicKey(result, paddingLength == 0
+            ? "RSA key parameters cannot be empty."
+            : "RSA key parameters must not have leading zero bytes.");
+    }
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("2")]
+    [InlineData("n-2")]
+    [InlineData("n")]
+    [InlineData("n+2")]
+    [InlineData("longer-than-n")]
+    public async Task Validates_RsaExponentRangeBeforeKeyImport(string exponentValue)
+    {
+        var test = new AttestationTest { Algorithm = COSEAlgorithmIdentifier.RS256 };
+        test.AttestedCredentialDataArgs.Transform(args => args with
+        {
+            CredentialPublicKey = TransformCredentialPublicKey(args.CredentialPublicKey, -2, (writer, parameters) =>
+            {
+                var modulus = new CborReader(parameters[-1]).ReadByteString();
+                var n = new BigInteger(modulus, isUnsigned: true, isBigEndian: true);
+                byte[] exponent = exponentValue switch
+                {
+                    "1" => [1],
+                    "2" => [2],
+                    "n-2" => (n - 2).ToByteArray(isUnsigned: true, isBigEndian: true),
+                    "n" => modulus,
+                    "n+2" => (n + 2).ToByteArray(isUnsigned: true, isBigEndian: true),
+                    "longer-than-n" => [1, .. modulus],
+                    _ => throw new InvalidOperationException(),
+                };
+                if (exponentValue is "n-2" or "n" or "n+2")
+                {
+                    Assert.Equal(modulus.Length, exponent.Length);
+                }
+                writer.WriteByteString(exponent);
+            }),
+        });
+
+        var result = await test.RunAsync();
+
+        if (exponentValue == "n-2")
+        {
+            // Some providers, including Windows CNG, cannot import an exponent this large.
+            // It is nevertheless in range and must get past the CBOR range check.
+            if (result.Succeeded)
+            {
+                Assert.Equal(test.AttestedCredentialDataArgs.GetValue().CredentialPublicKey.ToArray(), result.Passkey.PublicKey);
+            }
+            else
+            {
+                Assert.Equal("The credential public key was invalid.", result.Failure.Message);
+                Assert.IsAssignableFrom<CryptographicException>(result.Failure.InnerException);
+            }
+        }
+        else
+        {
+            AssertInvalidCredentialPublicKey(result, "RSA public exponent must be between 3 and n - 1.");
+        }
+    }
+
+    [Fact]
+    public async Task Succeeds_WithMinimumRsaExponent()
+    {
+        var test = new AttestationTest { Algorithm = COSEAlgorithmIdentifier.RS256 };
+        test.AttestedCredentialDataArgs.Transform(args => args with
+        {
+            CredentialPublicKey = TransformCredentialPublicKey(args.CredentialPublicKey, -2, (writer, _) =>
+                writer.WriteByteString([3])),
+        });
+
+        var result = await test.RunAsync();
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(test.AttestedCredentialDataArgs.GetValue().CredentialPublicKey.ToArray(), result.Passkey.PublicKey);
+    }
+
+    [Theory]
+    [InlineData((int)COSEAlgorithmIdentifier.ES256, -2, 31)]
+    [InlineData((int)COSEAlgorithmIdentifier.ES256, -3, 33)]
+    [InlineData((int)COSEAlgorithmIdentifier.ES384, -2, 49)]
+    [InlineData((int)COSEAlgorithmIdentifier.ES384, -3, 47)]
+    [InlineData((int)COSEAlgorithmIdentifier.ES512, -2, 67)]
+    [InlineData((int)COSEAlgorithmIdentifier.ES512, -3, 65)]
+    public async Task Fails_WhenEcCoordinateLengthDoesNotMatchCurve(int algorithm, int parameter, int length)
+    {
+        var test = new AttestationTest { Algorithm = (COSEAlgorithmIdentifier)algorithm };
+        test.AttestedCredentialDataArgs.Transform(args => args with
+        {
+            CredentialPublicKey = TransformCredentialPublicKey(args.CredentialPublicKey, parameter, (writer, parameters) =>
+            {
+                var coordinate = new CborReader(parameters[parameter]).ReadByteString();
+                writer.WriteByteString(length > coordinate.Length
+                    ? [0, .. coordinate]
+                    : coordinate.AsSpan(1));
+            }),
+        });
+
+        var result = await test.RunAsync();
+
+        string coordinate = parameter switch
+        {
+            -2 => "X",
+            -3 => "Y",
+            _ => throw new UnreachableException(),
+        };
+
+        AssertInvalidCredentialPublicKey(result, $"Invalid EC public key (Q) length for {coordinate}-coordinate.");
+    }
+
+    [Fact]
+    public async Task Succeeds_WithLeadingZeroEcCoordinate()
+    {
+        // The P-521 generator has a leading zero octet in its fixed-width X coordinate.
+        var x = Convert.FromHexString(
+            "00C6858E06B70404E9CD9E3ECB662395B4429C648139053FB521F828AF606B4D3DBAA14B5E77EFE75928FE1DC127A2FFA8DE3348B3C1856A429BF97E7E31C2E5BD66");
+        var y = Convert.FromHexString(
+            "011839296A789A3BC0045C8A5FB42C7D1BD998F54449579B446817AFBD17273E662C97EE72995EF42640C550B9013FAD0761353C7086A272C24088BE94769FD16650");
+        var test = new AttestationTest { Algorithm = COSEAlgorithmIdentifier.ES512 };
+        test.AttestedCredentialDataArgs.Transform(args =>
+        {
+            var publicKey = TransformCredentialPublicKey(args.CredentialPublicKey, -2, (writer, _) => writer.WriteByteString(x));
+            publicKey = TransformCredentialPublicKey(publicKey, -3, (writer, _) => writer.WriteByteString(y));
+            return args with { CredentialPublicKey = publicKey };
+        });
+
+        var result = await test.RunAsync();
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(test.AttestedCredentialDataArgs.GetValue().CredentialPublicKey.ToArray(), result.Passkey.PublicKey);
+    }
+
+    [Theory]
+    [InlineData((int)COSEAlgorithmIdentifier.ES256, (int)COSEAlgorithmIdentifier.RS256, "EC2")]
+    [InlineData((int)COSEAlgorithmIdentifier.RS256, (int)COSEAlgorithmIdentifier.ES256, "RSA")]
+    public async Task Fails_WhenCredentialPublicKeyAlgorithmDoesNotMatchKeyType(int algorithm, int mismatchedAlgorithm, string keyType)
+    {
+        var test = new AttestationTest { Algorithm = (COSEAlgorithmIdentifier)algorithm };
+        test.AttestedCredentialDataArgs.Transform(args => args with
+        {
+            CredentialPublicKey = TransformCredentialPublicKey(args.CredentialPublicKey, 3, (writer, _) =>
+                writer.WriteInt32(mismatchedAlgorithm)),
+        });
+
+        var result = await test.RunAsync();
+
+        AssertInvalidCredentialPublicKey(result,
+            $"Unsupported algorithm '{(COSEAlgorithmIdentifier)mismatchedAlgorithm}' for key type '{keyType}'.");
+    }
+
+    [Fact]
+    public async Task Fails_WhenRegisteringWithRs1Algorithm()
+    {
+        var test = new AttestationTest { Algorithm = COSEAlgorithmIdentifier.RS1 };
+
+        var result = await test.RunAsync();
+
+        Assert.False(result.Succeeded);
+        Assert.StartsWith("The credential public key algorithm does not match any of the supported algorithms", result.Failure.Message);
+        var publicKey = CredentialPublicKey.Decode(test.AttestedCredentialDataArgs.GetValue().CredentialPublicKey);
+        Assert.Equal(COSEAlgorithmIdentifier.RS1, publicKey.Alg);
+    }
+
+    [Theory]
+    [InlineData("duplicate", "The transports sequence is expected to contain unique elements and be valid.")]
+    [InlineData("too-many", "The transports sequence is expected to contain at most 10 elements.")]
+    [InlineData("first-too-long", "A transport value is expected to be at most of length 50")]
+    [InlineData("last-too-long", "A transport value is expected to be at most of length 50")]
+    public async Task Fails_WhenTransportsAreInvalid(string scenario, string expectedMessage)
+    {
+        var transports = Enumerable.Range(0, scenario == "too-many" ? 11 : 10)
+            .Select(i => $"future-{i:D2}").ToArray();
+        switch (scenario)
+        {
+            case "duplicate":
+                transports[^1] = transports[0];
+                break;
+            case "first-too-long":
+                transports[0] = new string('a', 51);
+                break;
+            case "last-too-long":
+                transports[^1] = new string('z', 51);
+                break;
+        }
+        var test = new AttestationTest();
+        test.CredentialJson.TransformAsJsonObject(credentialJson =>
+        {
+            credentialJson["response"]!["transports"] = JsonSerializer.SerializeToNode(transports);
+        });
+
+        var result = await test.RunAsync();
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(expectedMessage, result.Failure.Message);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10)]
+    public async Task Succeeds_WithTransportsWithinSizeLimits(int count)
+    {
+        var transports = Enumerable.Range(0, count).Select(i => $"{i:D2}{new string('z', 48)}").ToArray();
+        var test = new AttestationTest();
+        test.CredentialJson.TransformAsJsonObject(credentialJson =>
+        {
+            credentialJson["response"]!["transports"] = JsonSerializer.SerializeToNode(transports);
+        });
+
+        var result = await test.RunAsync();
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(transports, result.Passkey.Transports);
+    }
+
     [Fact]
     public async Task Fails_WhenVerifyAttestationStatementAsyncReturnsFalse()
     {
@@ -964,6 +1221,47 @@ public class PasskeyHandlerAttestationTest
 
         Assert.False(result.Succeeded);
         Assert.StartsWith("The credential is already registered for a user", result.Failure.Message);
+    }
+
+    private static void AssertInvalidCredentialPublicKey(PasskeyAttestationResult result, string expectedMessage)
+    {
+        Assert.False(result.Succeeded);
+        Assert.Equal("The credential public key was invalid.", result.Failure.Message);
+        var exception = Assert.IsType<CborContentException>(result.Failure.InnerException);
+        Assert.Equal(expectedMessage, exception.Message);
+    }
+
+    private static ReadOnlyMemory<byte> TransformCredentialPublicKey(
+        ReadOnlyMemory<byte> publicKey,
+        int parameter,
+        Action<CborWriter, IReadOnlyDictionary<int, ReadOnlyMemory<byte>>> writeValue)
+    {
+        var reader = new CborReader(publicKey, CborConformanceMode.Ctap2Canonical);
+        var count = reader.ReadStartMap()!.Value;
+        var parameters = new Dictionary<int, ReadOnlyMemory<byte>>();
+        for (var i = 0; i < count; i++)
+        {
+            parameters.Add(reader.ReadInt32(), reader.ReadEncodedValue());
+        }
+        reader.ReadEndMap();
+        parameters.TryAdd(parameter, ReadOnlyMemory<byte>.Empty);
+
+        var writer = new CborWriter(CborConformanceMode.Ctap2Canonical);
+        writer.WriteStartMap(parameters.Count);
+        foreach (var (label, value) in parameters.OrderBy(p => p.Key < 0).ThenBy(p => p.Key < 0 ? ~p.Key : p.Key))
+        {
+            writer.WriteInt32(label);
+            if (label == parameter)
+            {
+                writeValue(writer, parameters);
+            }
+            else
+            {
+                writer.WriteEncodedValue(value.Span);
+            }
+        }
+        writer.WriteEndMap();
+        return writer.Encode();
     }
 
     private static string GetInvalidBase64UrlValue(string base64UrlValue)

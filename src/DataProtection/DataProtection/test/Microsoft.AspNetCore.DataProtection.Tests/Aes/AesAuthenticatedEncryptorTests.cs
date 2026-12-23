@@ -14,6 +14,19 @@ using Xunit;
 namespace Microsoft.AspNetCore.DataProtection.Tests.Aes;
 public class AesAuthenticatedEncryptorTests
 {
+    [Fact]
+    public void Encrypt_Decrypt_RoundTripsEmptyPlaintext()
+    {
+        using var kdk = new Secret(new byte[512 / 8]);
+        using var encryptor = new AesGcmAuthenticatedEncryptor(kdk, derivedKeySizeInBytes: 256 / 8);
+        var plaintext = new ArraySegment<byte>(Array.Empty<byte>());
+        var aad = new ArraySegment<byte>(Encoding.UTF8.GetBytes("aad"));
+
+        var ciphertext = encryptor.Encrypt(plaintext, aad);
+
+        Assert.Empty(encryptor.Decrypt(new ArraySegment<byte>(ciphertext), aad));
+    }
+
     [Theory]
     [InlineData(128)]
     [InlineData(192)]

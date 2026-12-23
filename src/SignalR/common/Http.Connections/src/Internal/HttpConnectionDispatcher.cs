@@ -3,6 +3,7 @@
 
 using System.Buffers;
 using System.Linq;
+using System.Net;
 using System.Security.Claims;
 using System.Security.Principal;
 using System.Text.Json;
@@ -923,7 +924,12 @@ internal sealed partial class HttpConnectionDispatcher
 
         // Set the IConnectionEndPointFeature from the HttpContext so that real connection endpoint
         // information (LocalEndPoint and RemoteEndPoint) is available for telemetry and other uses.
-        connection.Features.Set(context.Features.Get<IConnectionEndPointFeature>());
+        var endpointFeature = context.Features.Get<IConnectionEndPointFeature>();
+        connection.Features.Set<IConnectionEndPointFeature>(endpointFeature is null ? null : new ConnectionEndPointFeature
+        {
+            LocalEndPoint = CloneEndPoint(endpointFeature.LocalEndPoint),
+            RemoteEndPoint = CloneEndPoint(endpointFeature.RemoteEndPoint)
+        });
 
         // Configure transport-specific features.
         if (transportType == HttpTransportType.LongPolling)
@@ -1051,6 +1057,17 @@ internal sealed partial class HttpConnectionDispatcher
     private static void CloneUser(HttpContext newContext, HttpContext oldContext)
     {
         newContext.User = HttpConnectionContext.CloneUserIfNeeded(oldContext.User, out _);
+    }
+
+    private static EndPoint? CloneEndPoint(EndPoint? endpoint)
+    {
+        return endpoint is IPEndPoint ipEndpoint ? ipEndpoint.Create(ipEndpoint.Serialize()) : endpoint;
+    }
+
+    private sealed class ConnectionEndPointFeature : IConnectionEndPointFeature
+    {
+        public EndPoint? LocalEndPoint { get; set; }
+        public EndPoint? RemoteEndPoint { get; set; }
     }
 
     private static void CloneHttpContext(HttpContext context, HttpConnectionContext connection)
