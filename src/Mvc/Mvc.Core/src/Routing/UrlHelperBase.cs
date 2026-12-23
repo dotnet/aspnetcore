@@ -295,23 +295,7 @@ public abstract class UrlHelperBase : IUrlHelper
 
     [return: NotNullIfNotNull("contentPath")]
     internal static string? Content(HttpContext httpContext, string? contentPath)
-    {
-        if (string.IsNullOrEmpty(contentPath))
-        {
-            return null;
-        }
-        else if (contentPath[0] == '~')
-        {
-            var segment = new PathString(contentPath.Substring(1));
-            var applicationPath = httpContext.Request.PathBase;
-
-            var path = applicationPath.Add(segment);
-            Debug.Assert(path.HasValue);
-            return path.Value;
-        }
-
-        return contentPath;
-    }
+        => SharedUrlHelper.Content(httpContext, contentPath);
 
     internal static bool CheckIsLocalUrl([NotNullWhen(true)] string? url)
         => SharedUrlHelper.IsLocalUrl(url);
