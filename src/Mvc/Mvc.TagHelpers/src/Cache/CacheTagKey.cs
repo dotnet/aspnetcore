@@ -3,7 +3,6 @@
 
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Razor.TagHelpers;
 using Microsoft.AspNetCore.Routing;
@@ -25,8 +24,7 @@ public class CacheTagKey : IEquatable<CacheTagKey>
     private static readonly Func<RouteValueDictionary, string, string> RouteValueAccessor = (c, key) =>
         Convert.ToString(c[key], CultureInfo.InvariantCulture);
 
-    private const string CacheKeyTokenSeparator = "||";
-    private const string CacheKeyVersion = "v1";
+    private const string CacheKeyVersion = "v2";
     private const string VaryByName = "VaryBy";
     private const string VaryByHeaderName = "VaryByHeader";
     private const string VaryByQueryName = "VaryByQuery";
@@ -156,57 +154,43 @@ public class CacheTagKey : IEquatable<CacheTagKey>
             return _generatedKey;
         }
 
-        var builder = new StringBuilder(_prefix);
-        builder
-            .Append(CacheKeyTokenSeparator)
-            .Append(CacheKeyVersion)
-            .Append(CacheKeyTokenSeparator)
-            .Append(Key);
-
-        if (!string.IsNullOrEmpty(_varyBy))
+        var builder = new CompositeIdentifierBuilder(stackalloc char[256]);
+        try
         {
-            builder
-                .Append(CacheKeyTokenSeparator)
-                .Append(VaryByName)
-                .Append(CacheKeyTokenSeparator)
-                .Append(_varyBy);
+            WriteKey(ref builder);
+            _generatedKey = builder.ToString();
+        }
+        finally
+        {
+            builder.Dispose();
         }
 
-        AddStringCollection(builder, VaryByCookieName, _cookies);
-        AddStringCollection(builder, VaryByHeaderName, _headers);
-        AddStringCollection(builder, VaryByQueryName, _queries);
-        AddStringCollection(builder, VaryByRouteName, _routeValues);
+        return _generatedKey;
+    }
+
+    private void WriteKey(ref CompositeIdentifierBuilder builder)
+    {
+        builder.Add("Domain", _prefix);
+        builder.Add("Version", CacheKeyVersion);
+        builder.Add("Key", Key);
+        builder.Add(VaryByName, _varyBy);
+
+        AddStringCollection(ref builder, VaryByCookieName, _cookies);
+        AddStringCollection(ref builder, VaryByHeaderName, _headers);
+        AddStringCollection(ref builder, VaryByQueryName, _queries);
+        AddStringCollection(ref builder, VaryByRouteName, _routeValues);
 
         if (_varyByUser)
         {
-            builder
-                .Append(CacheKeyTokenSeparator)
-                .Append(VaryByUserName)
-                .Append(CacheKeyTokenSeparator)
-                .Append(_userIdentifierName);
-
-            if (_userIdentifier is not null)
-            {
-                builder
-                    .Append(CacheKeyTokenSeparator)
-                    .Append(_userIdentifier);
-            }
+            builder.Add(VaryByUserName, _userIdentifierName);
+            builder.Add(UserIdentifierName, _userIdentifier);
         }
 
         if (_varyByCulture)
         {
-            builder
-                .Append(CacheKeyTokenSeparator)
-                .Append(VaryByCulture)
-                .Append(CacheKeyTokenSeparator)
-                .Append(_requestCulture)
-                .Append(CacheKeyTokenSeparator)
-                .Append(_requestUICulture);
+            builder.Add(VaryByCulture, _requestCulture.Name);
+            builder.Add("UICulture", _requestUICulture.Name);
         }
-
-        _generatedKey = builder.ToString();
-
-        return _generatedKey;
     }
 
     /// <summary>
@@ -220,9 +204,9 @@ public class CacheTagKey : IEquatable<CacheTagKey>
         // The key is typically too long to be useful, so we use a cryptographic hash
         // as the actual key (better randomization and key distribution, so small vary
         // values will generate dramatically different keys).
-        var contentBytes = Encoding.UTF8.GetBytes(key);
-        var hashedBytes = SHA256.HashData(contentBytes);
-        return Convert.ToBase64String(hashedBytes);
+        Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
+        CompositeIdentifierBuilder.GetSha256(key, digest);
+        return Convert.ToBase64String(digest);
     }
 
     /// <inheritdoc />
@@ -337,37 +321,21 @@ public class CacheTagKey : IEquatable<CacheTagKey>
     }
 
     private static void AddStringCollection(
-        StringBuilder builder,
+        ref CompositeIdentifierBuilder builder,
         string collectionName,
         IList<KeyValuePair<string, string>> values)
     {
-        if (values == null || values.Count == 0)
+        if (values is null)
         {
             return;
         }
 
-        // keyName(param1=value1|param2=value2)
-        builder
-            .Append(CacheKeyTokenSeparator)
-            .Append(collectionName)
-            .Append('(');
-
+        builder.AddCount(collectionName, values.Count);
         for (var i = 0; i < values.Count; i++)
         {
             var item = values[i];
-
-            if (i > 0)
-            {
-                builder.Append(CacheKeyTokenSeparator);
-            }
-
-            builder
-                .Append(item.Key)
-                .Append(CacheKeyTokenSeparator)
-                .Append(item.Value);
+            builder.Add(item.Key, item.Value);
         }
-
-        builder.Append(')');
     }
 
     private static long GetStringCollectionLength(IList<KeyValuePair<string, string>> values)

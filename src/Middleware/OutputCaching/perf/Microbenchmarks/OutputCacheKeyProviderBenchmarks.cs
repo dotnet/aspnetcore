@@ -15,6 +15,8 @@ public class OutputCacheKeyProviderBenchmarks
     private OutputCacheContext _defaultContext = default!;
     private OutputCacheContext _varyByQueryContext = default!;
     private OutputCacheContext _varyByHeaderContext = default!;
+    private OutputCacheContext _varyByQueryAndHeaderContext = default!;
+    private OutputCacheContext _longPathContext = default!;
 
     [GlobalSetup]
     public void Setup()
@@ -31,6 +33,16 @@ public class OutputCacheKeyProviderBenchmarks
         _varyByHeaderContext.HttpContext.Request.Headers.AcceptLanguage = "en-US,en;q=0.9";
         _varyByHeaderContext.HttpContext.Request.Headers.AcceptEncoding = "gzip, deflate, br";
         _varyByHeaderContext.CacheVaryByRules.HeaderNames = new[] { "Accept-Language", "Accept-Encoding" };
+
+        _varyByQueryAndHeaderContext = CreateContext();
+        _varyByQueryAndHeaderContext.HttpContext.Request.QueryString = _varyByQueryContext.HttpContext.Request.QueryString;
+        _varyByQueryAndHeaderContext.CacheVaryByRules.QueryKeys = _varyByQueryContext.CacheVaryByRules.QueryKeys;
+        _varyByQueryAndHeaderContext.HttpContext.Request.Headers.AcceptLanguage = _varyByHeaderContext.HttpContext.Request.Headers.AcceptLanguage;
+        _varyByQueryAndHeaderContext.HttpContext.Request.Headers.AcceptEncoding = _varyByHeaderContext.HttpContext.Request.Headers.AcceptEncoding;
+        _varyByQueryAndHeaderContext.CacheVaryByRules.HeaderNames = _varyByHeaderContext.CacheVaryByRules.HeaderNames;
+
+        _longPathContext = CreateContext();
+        _longPathContext.HttpContext.Request.Path = "/api/products/" + new string('a', 2048);
     }
 
     private static OutputCacheContext CreateContext()
@@ -53,4 +65,10 @@ public class OutputCacheKeyProviderBenchmarks
 
     [Benchmark]
     public string CreateStorageKey_VaryByHeader() => _keyProvider.CreateStorageKey(_varyByHeaderContext);
+
+    [Benchmark]
+    public string CreateStorageKey_VaryByQueryAndHeader() => _keyProvider.CreateStorageKey(_varyByQueryAndHeaderContext);
+
+    [Benchmark]
+    public string CreateStorageKey_LongPath() => _keyProvider.CreateStorageKey(_longPathContext);
 }

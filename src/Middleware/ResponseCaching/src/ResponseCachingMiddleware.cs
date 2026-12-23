@@ -203,16 +203,7 @@ public class ResponseCachingMiddleware
 
     internal async Task<bool> TryServeFromCacheAsync(ResponseCachingContext context)
     {
-        try
-        {
-            context.BaseKey = _keyProvider.CreateBaseKey(context);
-        }
-        catch (CacheKeyDelimiterException)
-        {
-            _logger.RequestContainsInvalidCacheSymbols();
-            return false;
-        }
-
+        context.BaseKey = _keyProvider.CreateBaseKey(context);
         var cacheEntry = _cache.Get(context.BaseKey);
 
         if (cacheEntry is CachedVaryByRules cachedVaryByRules)
@@ -220,20 +211,12 @@ public class ResponseCachingMiddleware
             // Request contains vary rules, recompute key(s) and try again
             context.CachedVaryByRules = cachedVaryByRules;
 
-            try
+            foreach (var varyKey in _keyProvider.CreateLookupVaryByKeys(context))
             {
-                foreach (var varyKey in _keyProvider.CreateLookupVaryByKeys(context))
+                if (await TryServeCachedResponseAsync(context, _cache.Get(varyKey)))
                 {
-                    if (await TryServeCachedResponseAsync(context, _cache.Get(varyKey)))
-                    {
-                        return true;
-                    }
+                    return true;
                 }
-            }
-            catch (CacheKeyDelimiterException)
-            {
-                _logger.RequestContainsInvalidCacheSymbols();
-                return false;
             }
         }
         else
@@ -280,17 +263,7 @@ public class ResponseCachingMiddleware
             // Generate a base key if none exist
             if (string.IsNullOrEmpty(context.BaseKey))
             {
-                try
-                {
-                    context.BaseKey = _keyProvider.CreateBaseKey(context);
-                }
-                catch (CacheKeyDelimiterException)
-                {
-                    _logger.RequestContainsInvalidCacheSymbols();
-                    context.ShouldCacheResponse = false;
-                    context.ResponseCachingStream.DisableBuffering();
-                    return false;
-                }
+                context.BaseKey = _keyProvider.CreateBaseKey(context);
             }
 
             // Check if any vary rules exist
@@ -317,17 +290,7 @@ public class ResponseCachingMiddleware
                 _logger.VaryByRulesUpdated(normalizedVaryHeaders.ToString(), normalizedVaryQueryKeys.ToString());
                 storeVaryByEntry = true;
 
-                try
-                {
-                    context.StorageVaryKey = _keyProvider.CreateStorageVaryByKey(context);
-                }
-                catch (CacheKeyDelimiterException)
-                {
-                    _logger.RequestContainsInvalidCacheSymbols();
-                    context.ShouldCacheResponse = false;
-                    context.ResponseCachingStream.DisableBuffering();
-                    return false;
-                }
+                context.StorageVaryKey = _keyProvider.CreateStorageVaryByKey(context);
             }
 
             // Ensure date header is set

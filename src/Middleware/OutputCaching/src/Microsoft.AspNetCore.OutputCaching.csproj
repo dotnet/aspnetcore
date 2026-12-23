@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <Compile Include="$(SharedSourceRoot)SecurityHelper\**\*.cs" LinkBase="Shared" />
+    <Compile Include="$(SharedSourceRoot)CompositeIdentifierBuilder.cs" LinkBase="Shared" />
   </ItemGroup>
 
 </Project>

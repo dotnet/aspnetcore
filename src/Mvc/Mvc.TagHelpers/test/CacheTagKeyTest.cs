@@ -2,6 +2,8 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -30,14 +32,14 @@ public class CacheTagKeyTest
         {
             ViewContext = GetViewContext()
         };
-        var expected = "CacheTagHelper||v1||" + id;
 
         // Act
         var cacheTagKey = new CacheTagKey(cacheTagHelper, tagHelperContext);
         var key = cacheTagKey.GenerateKey();
 
         // Assert
-        Assert.Equal(expected, key);
+        Assert.Equal(key, new CacheTagKey(cacheTagHelper, GetTagHelperContext(id)).GenerateKey());
+        Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, GetTagHelperContext("different-id")).GenerateKey());
     }
 
     [Fact]
@@ -148,7 +150,6 @@ public class CacheTagKeyTest
     {
         // Arrange
         var name = "some-name";
-        var tagHelperContext = GetTagHelperContext();
         var cacheTagHelper = new DistributedCacheTagHelper(
             Mock.Of<IDistributedCacheTagHelperService>(),
             new HtmlTestEncoder())
@@ -156,14 +157,25 @@ public class CacheTagKeyTest
             ViewContext = GetViewContext(),
             Name = name
         };
-        var expected = "DistributedCacheTagHelper||v1||" + name;
 
         // Act
         var cacheTagKey = new CacheTagKey(cacheTagHelper);
         var key = cacheTagKey.GenerateKey();
 
         // Assert
-        Assert.Equal(expected, key);
+        Assert.Equal(key, new CacheTagKey(cacheTagHelper).GenerateKey());
+        cacheTagHelper.Name = "different-name";
+        Assert.NotEqual(key, new CacheTagKey(cacheTagHelper).GenerateKey());
+    }
+
+    [Fact]
+    public void GenerateHashedKey_HashesTheCanonicalKey()
+    {
+        var cacheTagKey = CreateCacheTagKey(new ClaimsPrincipal(), GetTagHelperContext(), distributed: true);
+
+        var expectedHash = Convert.ToBase64String(SHA256.HashData([0x00, .. Encoding.UTF8.GetBytes(cacheTagKey.GenerateKey())]));
+
+        Assert.Equal(expectedHash, cacheTagKey.GenerateHashedKey());
     }
 
     [Theory]
@@ -179,27 +191,25 @@ public class CacheTagKeyTest
             ViewContext = GetViewContext(),
             VaryBy = varyBy
         };
-        var expected = "CacheTagHelper||v1||testid||VaryBy||" + varyBy;
 
         // Act
         var cacheTagKey = new CacheTagKey(cacheTagHelper, tagHelperContext);
         var key = cacheTagKey.GenerateKey();
 
         // Assert
-        Assert.Equal(expected, key);
+        cacheTagHelper.VaryBy = varyBy + " ";
+        Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
+        cacheTagHelper.VaryBy = null;
+        Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
     }
 
     [Theory]
-    [InlineData("Cookie0", "CacheTagHelper||v1||testid||VaryByCookie(Cookie0||Cookie0Value)")]
-    [InlineData("Cookie0,Cookie1",
-        "CacheTagHelper||v1||testid||VaryByCookie(Cookie0||Cookie0Value||Cookie1||Cookie1Value)")]
-    [InlineData("Cookie0, Cookie1",
-        "CacheTagHelper||v1||testid||VaryByCookie(Cookie0||Cookie0Value||Cookie1||Cookie1Value)")]
-    [InlineData("   Cookie0,   ,   Cookie1   ",
-        "CacheTagHelper||v1||testid||VaryByCookie(Cookie0||Cookie0Value||Cookie1||Cookie1Value)")]
-    [InlineData(",Cookie0,,Cookie1,",
-        "CacheTagHelper||v1||testid||VaryByCookie(Cookie0||Cookie0Value||Cookie1||Cookie1Value)")]
-    public void GenerateKey_UsesVaryByCookieName(string varyByCookie, string expected)
+    [InlineData("Cookie0", "Cookie0")]
+    [InlineData("Cookie0,Cookie1", "Cookie0,Cookie1")]
+    [InlineData("Cookie0, Cookie1", "Cookie0,Cookie1")]
+    [InlineData("   Cookie0,   ,   Cookie1   ", "Cookie0,Cookie1")]
+    [InlineData(",Cookie0,,Cookie1,", "Cookie0,Cookie1")]
+    public void GenerateKey_UsesVaryByCookieName(string varyByCookie, string normalizedNames)
     {
         // Arrange
         var tagHelperContext = GetTagHelperContext();
@@ -216,16 +226,26 @@ public class CacheTagKeyTest
         var key = cacheTagKey.GenerateKey();
 
         // Assert
-        Assert.Equal(expected, key);
+        cacheTagHelper.VaryByCookie = normalizedNames;
+        Assert.Equal(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
+        cacheTagHelper.ViewContext.HttpContext.Request.Headers.Cookie = "Cookie0=Cookie0Value;Cookie1=Changed";
+        if (normalizedNames == "Cookie0")
+        {
+            Assert.Equal(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
+        }
+        else
+        {
+            Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
+        }
+        cacheTagHelper.ViewContext.HttpContext.Request.Headers.Cookie = "Cookie0=Changed;Cookie1=Cookie1Value";
+        Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
     }
 
     [Theory]
-    [InlineData("Accept-Language", "CacheTagHelper||v1||testid||VaryByHeader(Accept-Language||en-us;charset=utf8)")]
-    [InlineData("X-CustomHeader,Accept-Encoding, NotAvailable",
-        "CacheTagHelper||v1||testid||VaryByHeader(X-CustomHeader||Header-Value||Accept-Encoding||utf8||NotAvailable||)")]
-    [InlineData("X-CustomHeader,  , Accept-Encoding, NotAvailable",
-        "CacheTagHelper||v1||testid||VaryByHeader(X-CustomHeader||Header-Value||Accept-Encoding||utf8||NotAvailable||)")]
-    public void GenerateKey_UsesVaryByHeader(string varyByHeader, string expected)
+    [InlineData("Accept-Language", "Accept-Language", "Accept-Language")]
+    [InlineData("X-CustomHeader,Accept-Encoding, NotAvailable", "X-CustomHeader,Accept-Encoding,NotAvailable", "Accept-Encoding")]
+    [InlineData("X-CustomHeader,  , Accept-Encoding, NotAvailable", "X-CustomHeader,Accept-Encoding,NotAvailable", "Accept-Encoding")]
+    public void GenerateKey_UsesVaryByHeader(string varyByHeader, string normalizedNames, string selectedHeader)
     {
         // Arrange
         var tagHelperContext = GetTagHelperContext();
@@ -244,16 +264,17 @@ public class CacheTagKeyTest
         var key = cacheTagKey.GenerateKey();
 
         // Assert
-        Assert.Equal(expected, key);
+        cacheTagHelper.VaryByHeader = normalizedNames;
+        Assert.Equal(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
+        headers[selectedHeader] = "Changed";
+        Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
     }
 
     [Theory]
-    [InlineData("category", "CacheTagHelper||v1||testid||VaryByQuery(category||cats)")]
-    [InlineData("Category,SortOrder,SortOption",
-        "CacheTagHelper||v1||testid||VaryByQuery(Category||cats||SortOrder||||SortOption||Adorability)")]
-    [InlineData("Category,  SortOrder, SortOption,  ",
-        "CacheTagHelper||v1||testid||VaryByQuery(Category||cats||SortOrder||||SortOption||Adorability)")]
-    public void GenerateKey_UsesVaryByQuery(string varyByQuery, string expected)
+    [InlineData("category", "category")]
+    [InlineData("Category,SortOrder,SortOption", "Category,SortOrder,SortOption")]
+    [InlineData("Category,  SortOrder, SortOption,  ", "Category,SortOrder,SortOption")]
+    public void GenerateKey_UsesVaryByQuery(string varyByQuery, string normalizedNames)
     {
         // Arrange
         var tagHelperContext = GetTagHelperContext();
@@ -270,16 +291,18 @@ public class CacheTagKeyTest
         var key = cacheTagKey.GenerateKey();
 
         // Assert
-        Assert.Equal(expected, key);
+        cacheTagHelper.VaryByQuery = normalizedNames;
+        cacheTagHelper.ViewContext.HttpContext.Request.QueryString = new QueryString("?SortOption=Adorability&category=cats");
+        Assert.Equal(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
+        cacheTagHelper.ViewContext.HttpContext.Request.QueryString = new QueryString("?SortOption=Adorability&category=dogs");
+        Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
     }
 
     [Theory]
-    [InlineData("id", "CacheTagHelper||v1||testid||VaryByRoute(id||4)")]
-    [InlineData("Category,,Id,OptionRouteValue",
-        "CacheTagHelper||v1||testid||VaryByRoute(Category||MyCategory||Id||4||OptionRouteValue||)")]
-    [InlineData(" Category,  , Id,   OptionRouteValue,   ",
-        "CacheTagHelper||v1||testid||VaryByRoute(Category||MyCategory||Id||4||OptionRouteValue||)")]
-    public void GenerateKey_UsesVaryByRoute(string varyByRoute, string expected)
+    [InlineData("id", "id")]
+    [InlineData("Category,,Id,OptionRouteValue", "Category,Id,OptionRouteValue")]
+    [InlineData(" Category,  , Id,   OptionRouteValue,   ", "Category,Id,OptionRouteValue")]
+    public void GenerateKey_UsesVaryByRoute(string varyByRoute, string normalizedNames)
     {
         // Arrange
         var tagHelperContext = GetTagHelperContext();
@@ -296,7 +319,10 @@ public class CacheTagKeyTest
         var key = cacheTagKey.GenerateKey();
 
         // Assert
-        Assert.Equal(expected, key);
+        cacheTagHelper.VaryByRoute = normalizedNames;
+        Assert.Equal(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
+        cacheTagHelper.ViewContext.RouteData.Values["id"] = 5;
+        Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
     }
 
     [Fact]
@@ -314,21 +340,22 @@ public class CacheTagKeyTest
         cacheTagHelper.ViewContext.RouteData.Values["id"] = 4;
         cacheTagHelper.ViewContext.RouteData.Values["category"] =
             new DateTimeOffset(2018, 10, 31, 7, 37, 38, TimeSpan.FromHours(-7));
-        var expected = "CacheTagHelper||v1||testid||VaryByRoute(Category||10/31/2018 07:37:38 -07:00)";
 
         // Act
         var cacheTagKey = new CacheTagKey(cacheTagHelper, tagHelperContext);
         var key = cacheTagKey.GenerateKey();
 
         // Assert
-        Assert.Equal(expected, key);
+        cacheTagHelper.ViewContext.RouteData.Values["category"] = "10/31/2018 07:37:38 -07:00";
+        Assert.Equal(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
+        cacheTagHelper.ViewContext.RouteData.Values["category"] = "10/31/2018 08:37:38 -07:00";
+        Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
     }
 
     [Fact]
     public void GenerateKey_UsesVaryByUser_WhenUserIsNotAuthenticated()
     {
         // Arrange
-        var expected = "CacheTagHelper||v1||testid||VaryByUser||Anonymous";
         var tagHelperContext = GetTagHelperContext();
         var cacheTagHelper = new CacheTagHelper(new CacheTagHelperMemoryCacheFactory(Mock.Of<IMemoryCache>()), new HtmlTestEncoder())
         {
@@ -341,14 +368,17 @@ public class CacheTagKeyTest
         var key = cacheTagKey.GenerateKey();
 
         // Assert
-        Assert.Equal(expected, key);
+        cacheTagHelper.ViewContext.HttpContext.User = new ClaimsPrincipal(
+            new ClaimsIdentity([new Claim(ClaimTypes.Name, "anonymous-name")]));
+        Assert.Equal(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
+        cacheTagHelper.VaryByUser = false;
+        Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
     }
 
     [Fact]
     public void GenerateKey_UsesVaryByUserAndAuthenticatedUserName()
     {
         // Arrange
-        var expected = "CacheTagHelper||v1||testid||VaryByUser||Identifier||wKNzuxHuw8whTcbXNGFvkB/QW/8LQlUWLEgkQsd03Oc=";
         var tagHelperContext = GetTagHelperContext();
         var cacheTagHelper = new CacheTagHelper(new CacheTagHelperMemoryCacheFactory(Mock.Of<IMemoryCache>()), new HtmlTestEncoder())
         {
@@ -365,7 +395,9 @@ public class CacheTagKeyTest
         var key = cacheTagKey.GenerateKey();
 
         // Assert
-        Assert.Equal(expected, key);
+        cacheTagHelper.ViewContext.HttpContext.User = new ClaimsPrincipal(
+            new ClaimsIdentity([new Claim(ClaimTypes.Name, "other-name")], "Test"));
+        Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
     }
 
     [Theory]
@@ -408,7 +440,7 @@ public class CacheTagKeyTest
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void GenerateKey_VaryByUser_DoesNotCollideWithLegacyUserNames(bool distributed)
+    public void GenerateKey_VaryByUser_DistinguishesAnonymousFromAuthenticatedWithName(bool distributed)
     {
         var tagHelperContext = GetTagHelperContext();
         var anonymousKey = CreateCacheTagKey(
@@ -421,12 +453,7 @@ public class CacheTagKeyTest
                 "Test")),
             tagHelperContext,
             distributed).GenerateKey();
-        var prefix = distributed ? "DistributedCacheTagHelper" : "CacheTagHelper";
-
-        Assert.NotEqual($"{prefix}||testid||VaryByUser||NoIdentifier", anonymousKey);
-        Assert.NotEqual(
-            $"{prefix}||testid||VaryByUser||Identifier||wKNzuxHuw8whTcbXNGFvkB/QW/8LQlUWLEgkQsd03Oc=",
-            identifiedKey);
+        Assert.NotEqual(anonymousKey, identifiedKey);
     }
 
     [Fact]
@@ -494,7 +521,6 @@ public class CacheTagKeyTest
     public void GenerateKey_UsesCultureAndUICultureName_IfVaryByCulture_IsSet()
     {
         // Arrange
-        var expected = "CacheTagHelper||v1||testid||VaryByCulture||fr-FR||es-ES";
         var tagHelperContext = GetTagHelperContext();
         var cacheTagHelper = new CacheTagHelper(new CacheTagHelperMemoryCacheFactory(Mock.Of<IMemoryCache>()), new HtmlTestEncoder())
         {
@@ -507,15 +533,20 @@ public class CacheTagKeyTest
         var key = cacheTagKey.GenerateKey();
 
         // Assert
-        Assert.Equal(expected, key);
+        using (new CultureReplacer("fr-FR", "fr-FR"))
+        {
+            Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
+        }
+        using (new CultureReplacer("es-ES", "es-ES"))
+        {
+            Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
+        }
     }
 
     [Fact]
     public void GenerateKey_WithMultipleVaryByOptions_CreatesCombinedKey()
     {
         // Arrange
-        var expected = "CacheTagHelper||v1||testid||VaryBy||custom-value||" +
-            "VaryByHeader(content-type||text/html)||VaryByUser||Identifier||g6GQB/k6nAau9yZ+aDyvA4dEZMh2bWNoHaiB9tLmcfM=";
         var tagHelperContext = GetTagHelperContext();
         var cacheTagHelper = new CacheTagHelper(new CacheTagHelperMemoryCacheFactory(Mock.Of<IMemoryCache>()), new HtmlTestEncoder())
         {
@@ -535,7 +566,14 @@ public class CacheTagKeyTest
         var key = cacheTagKey.GenerateKey();
 
         // Assert
-        Assert.Equal(expected, key);
+        cacheTagHelper.VaryByUser = false;
+        Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
+        cacheTagHelper.VaryByUser = true;
+        cacheTagHelper.ViewContext.HttpContext.Request.Headers["Content-Type"] = "text/plain";
+        Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
+        cacheTagHelper.ViewContext.HttpContext.Request.Headers["Content-Type"] = "text/html";
+        cacheTagHelper.VaryBy = "other-value";
+        Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
     }
 
     [Fact]
@@ -587,8 +625,6 @@ public class CacheTagKeyTest
     public void GenerateKey_WithVaryByCulture_ComposesWithOtherOptions()
     {
         // Arrange
-        var expected = "CacheTagHelper||v1||testid||VaryBy||custom-value||" +
-            "VaryByHeader(content-type||text/html)||VaryByCulture||zh||zh-Hans";
         var tagHelperContext = GetTagHelperContext();
         var cacheTagHelper = new CacheTagHelper(new CacheTagHelperMemoryCacheFactory(Mock.Of<IMemoryCache>()), new HtmlTestEncoder())
         {
@@ -604,7 +640,14 @@ public class CacheTagKeyTest
         var key = cacheTagKey.GenerateKey();
 
         // Assert
-        Assert.Equal(expected, key);
+        cacheTagHelper.VaryByCulture = false;
+        Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
+        cacheTagHelper.VaryByCulture = true;
+        cacheTagHelper.ViewContext.HttpContext.Request.Headers["Content-Type"] = "text/plain";
+        Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
+        cacheTagHelper.ViewContext.HttpContext.Request.Headers["Content-Type"] = "text/html";
+        cacheTagHelper.VaryBy = "other-value";
+        Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
     }
 
     [Fact]
