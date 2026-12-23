@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Immutable;
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -302,72 +303,6 @@ namespace ConsoleApplication1
     }
 
     [Fact]
-    public void JSInvokeInIfOfNonInteractiveConditionShouldThrowWarning()
-    {
-        var test = @"
-namespace ConsoleApplication1
-{
-    using System;
-    using System.Threading.Tasks;
-    using Microsoft.AspNetCore.Components;
-    using Microsoft.JSInterop;
-
-    class TestComponent : ComponentBase
-    {
-        private IJSRuntime JS = default!;
-
-        protected override async Task OnInitializedAsync()
-        {
-            var someFlag = true;
-            if (someFlag)
-            {
-                await JS.InvokeVoidAsync(""console.log"", ""This should fail!"");
-            }
-        }
-    }
-}" + BaseComponentDeclarations;
-
-        VerifyCSharpDiagnostic(test,
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 18, 23) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
-        );
-    }
-
-    [Fact]
-    public void JSInvokeInElseOfNonInteractiveConditionShouldThrowWarning()
-    {
-        var test = @"
-namespace ConsoleApplication1
-{
-    using System;
-    using System.Threading.Tasks;
-    using Microsoft.AspNetCore.Components;
-    using Microsoft.JSInterop;
-
-    class TestComponent : ComponentBase
-    {
-        private IJSRuntime JS = default!;
-
-        protected override async Task OnInitializedAsync()
-        {
-            var someFlag = true;
-            if (someFlag)
-            {
-                // someFlag is unrelated to RendererInfo.IsInteractive
-            }
-            else
-            {
-                await JS.InvokeVoidAsync(""console.log"", ""This should fail!"");
-            }
-        }
-    }
-}" + BaseComponentDeclarations;
-
-        VerifyCSharpDiagnostic(test,
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 22, 23) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
-        );
-    }
-
-    [Fact]
     public void JSInvokeAfterBasicIfCheckShouldNotThrowWarning()
     {
         var test = @"
@@ -478,38 +413,6 @@ namespace ConsoleApplication1
     }
 
     [Fact]
-    public void JSInvokeAfterReassignedVariableCheckShouldThrowWarning()
-    {
-        var test = @"
-namespace ConsoleApplication1
-{
-    using System;
-    using System.Threading.Tasks;
-    using Microsoft.AspNetCore.Components;
-    using Microsoft.JSInterop;
-
-    class TestComponent : ComponentBase
-    {
-        private IJSRuntime JS = default!;
-
-        protected override async Task OnInitializedAsync()
-        {
-            var available = RendererInfo.IsInteractive;
-            available = true;
-            if (available)
-            {
-                await JS.InvokeVoidAsync(""console.log"", ""This should not fail!"");
-            }
-        }
-    }
-}" + BaseComponentDeclarations;
-
-        VerifyCSharpDiagnostic(test,
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 19, 23) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
-        );
-    }
-
-    [Fact]
     public void JSInvokeBeforeAndAfterReassignedVariableCheckShouldThrowWarning()
     {
         var test = @"
@@ -581,42 +484,6 @@ namespace ConsoleApplication1
     }
 
     [Fact]
-    public void JSInvokeAfterVariableWithCheckButNotBooleanShouldThrowWarning()
-    {
-        var test = @"
-namespace ConsoleApplication1
-{
-    using System;
-    using System.Threading.Tasks;
-    using Microsoft.AspNetCore.Components;
-    using Microsoft.JSInterop;
-
-    class TestComponent : ComponentBase
-    {
-        private IJSRuntime JS = default!;
-
-        protected override async Task OnInitializedAsync()
-        {
-            var result = RendererInfo.IsInteractive ? GetValue() : 0;
-            if (result > 0)
-            {
-                await JS.InvokeVoidAsync(""console.log"", ""This should not fail!"");
-            }
-        }
-
-        protected int GetValue()
-        {
-            return 1;
-        }
-    }
-}" + BaseComponentDeclarations;
-
-        VerifyCSharpDiagnostic(test,
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 18, 23) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
-        );
-    }
-
-    [Fact]
     public void JSInvokeInElseOfBasicIfCheckShouldThrowWarning()
     {
         var test = @"
@@ -682,91 +549,62 @@ namespace ConsoleApplication1
         VerifyCSharpDiagnostic(test);
     }
 
-    [Fact]
-    public void JSInvokeInElseIfOfBasicIfNegatedCheckShouldNotThrowWarning()
+    [Theory]
+    [InlineData("var someFlag = true;|if (someFlag)|{|    await JS.InvokeVoidAsync(Identifier);|}", 24, 23)]
+    [InlineData("var someFlag = true;|if (someFlag)|{|}|else|{|    await JS.InvokeVoidAsync(Identifier);|}", 27, 23)]
+    [InlineData("var available = RendererInfo.IsInteractive;|available = true;|if (available)|{|    await JS.InvokeVoidAsync(Identifier);|}", 25, 23)]
+    [InlineData("var result = RendererInfo.IsInteractive ? Identifier.Length : 0;|if (result > 0)|{|    await JS.InvokeVoidAsync(Identifier);|}", 24, 23)]
+    [InlineData("var flag = Identifier.Length > 1;|if (RendererInfo.IsInteractive || flag)|{|    await JS.InvokeVoidAsync(Identifier);|}", 24, 23)]
+    [InlineData("var flag = Identifier.Length > 1;|if (!RendererInfo.IsInteractive && flag)|{|    return;|}|await JS.InvokeVoidAsync(Identifier);", 26, 19)]
+    [InlineData("var flag = Identifier.Length > 1;|if (!(RendererInfo.IsInteractive || flag))|{|    return;|}|await JS.InvokeVoidAsync(Identifier);", 26, 19)]
+    [InlineData("var flag = Identifier.Length > 1;|if (RendererInfo.IsInteractive && flag)|{|}|else|{|    await JS.InvokeVoidAsync(Identifier);|}", 27, 23)]
+    [InlineData("var flag = Identifier.Length > 1;|if (flag && (Identifier.Length > 2 || RendererInfo.IsInteractive))|{|    await JS.InvokeVoidAsync(Identifier);|}", 24, 23)]
+    [InlineData("if (Identifier.Length > 1 && (Identifier.Length > 2 || RendererInfo.IsInteractive))|{|    var x = RendererInfo.IsInteractive;|}|else|{|    await JS.InvokeVoidAsync(Identifier);|}", 27, 23)]
+    [InlineData("var isInteractive = true || RendererInfo.IsInteractive;|if (isInteractive)|{|    await JS.InvokeVoidAsync(Identifier);|}", 24, 23)]
+    [InlineData("var isInteractive = false;|isInteractive |= RendererInfo.IsInteractive;|if (isInteractive)|{|    await JS.InvokeVoidAsync(Identifier);|}", 25, 23)]
+    public void JSInvokeWhenIsInteractiveCheckDoesNotDecideConditionShouldThrowWarning(string statements, int line, int column)
     {
-        var test = @"
-namespace ConsoleApplication1
-{
-    using System;
-    using System.Threading.Tasks;
-    using Microsoft.AspNetCore.Components;
-    using Microsoft.JSInterop;
-
-    class TestComponent : ComponentBase
-    {
-        private IJSRuntime JS = default!;
-
-        protected override async Task OnInitializedAsync()
-        {
-            if (false)
-            {
-                var x = RendererInfo.IsInteractive;
-            }
-            else if (RendererInfo.IsInteractive)
-            {
-                await JS.InvokeVoidAsync(""console.log"", ""This should fail!"");
-            }
-        }
-    }
-}" + BaseComponentDeclarations;
-
-        VerifyCSharpDiagnostic(test);
-    }
-
-    [Fact]
-    public void JSInvokeAfterDisjunctionIsNotGuarded()
-    {
-        var test = CreateOnInitializedAsyncTest(
-            "var ready = true OR RendererInfo.IsInteractive;|if (ready && (Environment.TickCount > 0 OR RendererInfo.IsInteractive))|{|    await JS.InvokeVoidAsync(Identifier);|}")
-            .Replace(" OR ", " || ");
-        VerifyCSharpDiagnostic(test,
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 24, 23) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
+        VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(statements),
+            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", line, column) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
         );
     }
 
-    [Fact]
-    public void JSInvokeInElseOfComplexIfCheckShouldThrowWarning()
+    [Theory]
+    [InlineData("var flag = Identifier.Length > 1;|if (RendererInfo.IsInteractive && flag)|{|    await JS.InvokeVoidAsync(Identifier);|}")]
+    [InlineData("var flag = Identifier.Length > 1;|if (!RendererInfo.IsInteractive || flag)|{|    return;|}|await JS.InvokeVoidAsync(Identifier);")]
+    [InlineData("var flag = Identifier.Length > 1;|if (!(RendererInfo.IsInteractive && flag))|{|    return;|}|await JS.InvokeVoidAsync(Identifier);")]
+    [InlineData("var flag = Identifier.Length > 1;|if (!RendererInfo.IsInteractive || flag)|{|}|else|{|    await JS.InvokeVoidAsync(Identifier);|}")]
+    [InlineData("var flag = Identifier.Length > 1;|if (flag && !(Identifier.Length > 2 || !RendererInfo.IsInteractive))|{|    await JS.InvokeVoidAsync(Identifier);|}")]
+    [InlineData("if (false)|{|    var x = RendererInfo.IsInteractive;|}|else if (RendererInfo.IsInteractive)|{|    await JS.InvokeVoidAsync(Identifier);|}")]
+    [InlineData("var isInteractive = true && RendererInfo.IsInteractive;|if (isInteractive)|{|    await JS.InvokeVoidAsync(Identifier);|}")]
+    public void JSInvokeWhenIsInteractiveCheckDecidesConditionShouldNotThrowWarning(string statements)
     {
-        var test = @"
-namespace ConsoleApplication1
-{
-    using System;
-    using System.Threading.Tasks;
-    using Microsoft.AspNetCore.Components;
-    using Microsoft.JSInterop;
-
-    class TestComponent : ComponentBase
-    {
-        private IJSRuntime JS = default!;
-
-        protected override async Task OnInitializedAsync()
-        {
-            if (RandomTrueCheck() && (RandomFalseCheck() || RendererInfo.IsInteractive))
-            {
-                var x = RendererInfo.IsInteractive;
-            }
-            else
-            {
-                await JS.InvokeVoidAsync(""console.log"", ""This should fail!"");
-            }
-        }
-
-        protected bool RandomTrueCheck()
-        {
-            return true;
-        }
-
-        protected bool RandomFalseCheck()
-        {
-            return false;
-        }
+        VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(statements));
     }
-}" + BaseComponentDeclarations;
 
-        VerifyCSharpDiagnostic(test,
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 21, 23) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
+    [Theory]
+    [InlineData("if (true && await JS.InvokeAsync<bool>(Identifier))|{|}", 31)]
+    [InlineData("if (RendererInfo.IsInteractive || await JS.InvokeAsync<bool>(Identifier))|{|}", 53)]
+    [InlineData("if (!RendererInfo.IsInteractive && await JS.InvokeAsync<bool>(Identifier))|{|}", 54)]
+    [InlineData("if (await JS.InvokeAsync<bool>(Identifier) && RendererInfo.IsInteractive)|{|}", 23)]
+    [InlineData("var ok = await JS.InvokeAsync<bool>(Identifier) && RendererInfo.IsInteractive;", 28)]
+    [InlineData("var ok = RendererInfo.IsInteractive || await JS.InvokeAsync<bool>(Identifier);", 58)]
+    public void JSInvokeInOperandNotShortCircuitedByIsInteractiveShouldThrowWarning(string statements, int column)
+    {
+        VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(statements),
+            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 21, column) }, Id = id, Message = messageInvokeAsync, Severity = DiagnosticSeverity.Warning, }
         );
+    }
+
+    [Theory]
+    [InlineData("if (RendererInfo.IsInteractive && await JS.InvokeAsync<bool>(Identifier))|{|}")]
+    [InlineData("if (!RendererInfo.IsInteractive || await JS.InvokeAsync<bool>(Identifier))|{|}")]
+    [InlineData("var ok = RendererInfo.IsInteractive && await JS.InvokeAsync<bool>(Identifier);")]
+    [InlineData("var ok = !RendererInfo.IsInteractive || await JS.InvokeAsync<bool>(Identifier);")]
+    [InlineData("var ok = RendererInfo.IsInteractive;|ok = ok && await JS.InvokeAsync<bool>(Identifier);")]
+    public void JSInvokeInOperandShortCircuitedByIsInteractiveShouldNotThrowWarning(string statements)
+    {
+        VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(statements));
     }
 
     [Fact]
@@ -834,40 +672,13 @@ namespace ConsoleApplication1
         VerifyCSharpDiagnostic(test);
     }
 
-    [Fact]
-    public void JSInvokeAfterPartialReturnInNonInteractiveBranchShouldThrowWarning()
+    [Theory]
+    [InlineData("if (!RendererInfo.IsInteractive)|{|    if (Identifier.Length > 0)|    {|        return;|    }|}|await JS.InvokeVoidAsync(Identifier);", 28)]
+    [InlineData("if (!RendererInfo.IsInteractive)|{|    if (Identifier.Length > 0)|    {|        return;|    }|    else if (Identifier.Length > 1)|    {|        return;|    }|}|await JS.InvokeVoidAsync(Identifier);", 32)]
+    public void JSInvokeAfterPartialReturnInNonInteractiveBranchShouldThrowWarning(string statements, int line)
     {
-        var test = @"
-namespace ConsoleApplication1
-{
-    using System;
-    using System.Threading.Tasks;
-    using Microsoft.AspNetCore.Components;
-    using Microsoft.JSInterop;
-
-    class TestComponent : ComponentBase
-    {
-        private IJSRuntime JS = default!;
-
-        protected override async Task OnInitializedAsync()
-        {
-            if (!RendererInfo.IsInteractive)
-            {
-                if (RandomCheck())
-                {
-                    return;
-                }
-            }
-
-            await JS.InvokeVoidAsync(""console.log"", ""This should fail!"");
-        }
-
-        private static bool RandomCheck() => false;
-    }
-}" + BaseComponentDeclarations;
-
-        VerifyCSharpDiagnostic(test,
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 23, 19) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
+        VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(statements),
+            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", line, 19) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
         );
     }
 
@@ -908,48 +719,6 @@ namespace ConsoleApplication1
 }" + BaseComponentDeclarations;
 
         VerifyCSharpDiagnostic(test);
-    }
-
-    [Fact]
-    public void JSInvokeAfterIfElseIfNotAllBranchesReturnShouldThrowWarning()
-    {
-        var test = @"
-namespace ConsoleApplication1
-{
-    using System;
-    using System.Threading.Tasks;
-    using Microsoft.AspNetCore.Components;
-    using Microsoft.JSInterop;
-
-    class TestComponent : ComponentBase
-    {
-        private IJSRuntime JS = default!;
-
-        protected override async Task OnInitializedAsync()
-        {
-            if (!RendererInfo.IsInteractive)
-            {
-                if (RandomCheck())
-                {
-                    return;
-                }
-                else if (OtherCheck())
-                {
-                    return;
-                }
-            }
-
-            await JS.InvokeVoidAsync(""console.log"", ""This should fail!"");
-        }
-
-        private static bool RandomCheck() => false;
-        private static bool OtherCheck() => true;
-    }
-}" + BaseComponentDeclarations;
-
-        VerifyCSharpDiagnostic(test,
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 27, 19) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
-        );
     }
 
     [Fact]
@@ -1019,76 +788,6 @@ namespace ConsoleApplication1
     }
 
     [Fact]
-    public void JSInvokeInIfCheckShouldThrowWarning()
-    {
-        var test = @"
-namespace ConsoleApplication1
-{
-    using System;
-    using System.Threading.Tasks;
-    using Microsoft.AspNetCore.Components;
-    using Microsoft.JSInterop;
-
-    class TestComponent : ComponentBase
-    {
-        private IJSRuntime JS = default!;
-
-        protected override async Task OnInitializedAsync()
-        {
-            if (true && await JS.InvokeAsync<bool>(""isElementIntoView""))
-            {
-                // Do stuff
-            }
-        }
-    }
-}" + BaseComponentDeclarations;
-
-        VerifyCSharpDiagnostic(test,
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 15, 31) }, Id = id, Message = messageInvokeAsync, Severity = DiagnosticSeverity.Warning, }
-        );
-    }
-
-    [Theory]
-    [InlineData(@"RendererInfo.IsInteractive && await JS.InvokeAsync<bool>(""isElementIntoView"")")]
-    [InlineData(@"!RendererInfo.IsInteractive || await JS.InvokeAsync<bool>(""isElementIntoView"")")]
-    public void JSInvokeInIfCheckWithIsInteractiveShouldNotThrowWarning(string condition)
-    {
-        var test = @"
-namespace ConsoleApplication1
-{
-    using System;
-    using System.Threading.Tasks;
-    using Microsoft.AspNetCore.Components;
-    using Microsoft.JSInterop;
-
-    class TestComponent : ComponentBase
-    {
-        private IJSRuntime JS = default!;
-
-        protected override async Task OnInitializedAsync()
-        {
-            if (" + condition + @")
-            {
-                // Do stuff
-            }
-        }
-    }
-}" + BaseComponentDeclarations;
-
-        VerifyCSharpDiagnostic(test);
-    }
-
-    [Theory]
-    [InlineData("RendererInfo.IsInteractive ||", 53)]
-    [InlineData("!RendererInfo.IsInteractive &&", 54)]
-    public void JSInvokeInConditionReachableWithoutInteractivityShouldThrowWarning(string left, int column)
-    {
-        VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest("if (CONDITION await JS.InvokeAsync<bool>(Identifier)) { }").Replace("CONDITION", left),
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 21, column) }, Id = id, Message = messageInvokeAsync, Severity = DiagnosticSeverity.Warning, }
-        );
-    }
-
-    [Fact]
     public void JSInvokeAfterConditionalAliasReassignmentShouldThrowWarning()
     {
         VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(
@@ -1114,8 +813,10 @@ namespace ConsoleApplication1
         Assert.Equal(id, Assert.Single(diagnostics).Id);
     }
 
-    [Fact]
-    public void JSInvokeInMethodCallUsedInOnInitializedShouldThrowWarning()
+    [Theory]
+    [InlineData("await SomeOtherMethod();", 20)]
+    [InlineData("await SomeOtherMethod(42);", 25)]
+    public void JSInvokeInMethodCallUsedInOnInitializedShouldThrowWarning(string call, int line)
     {
         var test = @"
 namespace ConsoleApplication1
@@ -1131,18 +832,23 @@ namespace ConsoleApplication1
 
         protected override async Task OnInitializedAsync()
         {
-            await SomeOtherMethod();
+            " + call + @"
         }
 
         protected async Task SomeOtherMethod()
         {
             await JS.InvokeVoidAsync(""console.log"", ""This should fail!"");
         }
+
+        private async Task SomeOtherMethod(int value)
+        {
+            await JS.InvokeVoidAsync(""console.log"", value);
+        }
     }
 }" + BaseComponentDeclarations;
 
         VerifyCSharpDiagnostic(test,
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 20, 19) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
+            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", line, 19) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
         );
     }
 
@@ -1205,37 +911,6 @@ namespace ConsoleApplication1
 
         VerifyCSharpDiagnostic(test,
             new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 17, 23) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
-        );
-    }
-
-    [Fact]
-    public void JSInvokeInMethodCallWithArgumentUsedInOnInitializedShouldThrowWarning()
-    {
-        var test = @"
-namespace ConsoleApplication1
-{
-    using System.Threading.Tasks;
-    using Microsoft.AspNetCore.Components;
-    using Microsoft.JSInterop;
-
-    class TestComponent : ComponentBase
-    {
-        private IJSRuntime JS = default!;
-
-        protected override async Task OnInitializedAsync()
-        {
-            await SomeOtherMethod(42);
-        }
-
-        private async Task SomeOtherMethod(int value)
-        {
-            await JS.InvokeVoidAsync(""console.log"", value);
-        }
-    }
-}" + BaseComponentDeclarations;
-
-        VerifyCSharpDiagnostic(test,
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 19, 19) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
         );
     }
 
@@ -1446,9 +1121,10 @@ namespace ConsoleApplication1
     }
 
     [Theory]
-    [InlineData("AddAttribute")]
-    [InlineData("AddComponentParameter")]
-    public void JSInvokeInAnonymousEventCallbackHandlersShouldUseIndependentState(string addHandler)
+    [InlineData("AddAttribute", "EventCallback.Factory.Create<object>(this, ")]
+    [InlineData("AddComponentParameter", "EventCallback.Factory.Create<object>(this, ")]
+    [InlineData("AddAttribute", "(Action)(")]
+    public void JSInvokeInAnonymousHandlersShouldUseIndependentState(string addHandler, string handlerPrefix)
     {
         var test = @"
 namespace ConsoleApplication1
@@ -1464,51 +1140,14 @@ namespace ConsoleApplication1
 
         protected override void BuildRenderTree(RenderTreeBuilder __builder)
         {
-            __builder." + addHandler + @"(1, ""guarded"", EventCallback.Factory.Create<object>(this, () =>
+            __builder." + addHandler + @"(1, ""guarded"", " + handlerPrefix + @"() =>
             {
                 if (!RendererInfo.IsInteractive)
                 {
                     return;
                 }
             }));
-            __builder." + addHandler + @"(2, ""unguarded"", EventCallback.Factory.Create<object>(this, () =>
-            {
-                JS.Invoke<double>(""getValue"");
-            }));
-        }
-    }
-}" + BaseComponentDeclarations;
-
-        VerifyCSharpDiagnostic(test,
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 24, 17) }, Id = id, Message = messageInvoke, Severity = DiagnosticSeverity.Warning, }
-        );
-    }
-
-    [Fact]
-    public void JSInvokeInAnonymousDelegateHandlersShouldUseIndependentState()
-    {
-        var test = @"
-namespace ConsoleApplication1
-{
-    using System;
-    using Microsoft.AspNetCore.Components;
-    using Microsoft.AspNetCore.Components.Rendering;
-    using Microsoft.JSInterop;
-
-    class TestComponent : ComponentBase
-    {
-        private IJSInProcessRuntime JS = default!;
-
-        protected override void BuildRenderTree(RenderTreeBuilder __builder)
-        {
-            __builder.AddAttribute(1, ""guarded"", (Action)(() =>
-            {
-                if (!RendererInfo.IsInteractive)
-                {
-                    return;
-                }
-            }));
-            __builder.AddAttribute(2, ""unguarded"", (Action)(() =>
+            __builder." + addHandler + @"(2, ""unguarded"", " + handlerPrefix + @"() =>
             {
                 JS.Invoke<double>(""getValue"");
             }));
@@ -1681,139 +1320,9 @@ namespace ConsoleApplication1
     }
 
     [Theory]
-    [InlineData("SomeInvokeMethod")]
-    [InlineData("() => SomeInvokeMethod()")]
-    public void JSInvokeInDomEventHandlerMethodInChildContentShouldNotThrowWarning(string handler)
-    {
-        var test = @"
-namespace ConsoleApplication1
-{
-    using System;
-    using System.Threading.Tasks;
-    using Microsoft.AspNetCore.Components;
-    using Microsoft.JSInterop;
-    using Microsoft.AspNetCore.Components.Rendering;
-    using Microsoft.AspNetCore.Components.Web;
-
-    class TestComponent : ComponentBase
-    {
-        private IJSRuntime JS = default!;
-
-        protected override void BuildRenderTree(RenderTreeBuilder __builder)
-        {
-            //  <MyComponent><button @onclick=""SomeInvokeMethod"">Button</button></MyComponent>
-            __builder.OpenComponent<ConsoleApplication1.Pages.MyComponent>(0);
-            __builder.AddComponentParameter(1, ""ChildContent"", (Microsoft.AspNetCore.Components.RenderFragment)((__builder2) => {
-                __builder2.OpenElement(2, ""button"");
-                __builder2.AddAttribute(3, ""onclick"", Microsoft.AspNetCore.Components.EventCallback.Factory.Create<Microsoft.AspNetCore.Components.Web.MouseEventArgs>(this,
-                    " + handler + @"
-                ));
-                __builder2.CloseElement();
-            }));
-            __builder.CloseComponent();
-        }
-
-        protected async Task SomeInvokeMethod()
-        {
-            await JS.InvokeVoidAsync(""console.log"", ""This is fine."");
-        }
-    }
-}" + BaseComponentDeclarations;
-
-        VerifyCSharpDiagnostic(test);
-    }
-
-    [Theory]
-    [InlineData("SomeInvokeMethod")]
-    [InlineData("() => SomeInvokeMethod()")]
-    public void JSInvokeInComponentEventHandlerMethodInChildContentShouldThrowWarning(string handler)
-    {
-        var test = @"
-namespace ConsoleApplication1
-{
-    using System;
-    using System.Threading.Tasks;
-    using Microsoft.AspNetCore.Components;
-    using Microsoft.JSInterop;
-    using Microsoft.AspNetCore.Components.Rendering;
-    using Microsoft.AspNetCore.Components.Web;
-
-    class TestComponent : ComponentBase
-    {
-        private IJSRuntime JS = default!;
-
-        protected override void BuildRenderTree(RenderTreeBuilder __builder)
-        {
-            //  <MyComponent><MyComponent OnClick=""SomeInvokeMethod""></MyComponent></MyComponent>
-            __builder.OpenComponent<ConsoleApplication1.Pages.MyComponent>(0);
-            __builder.AddComponentParameter(1, ""ChildContent"", (Microsoft.AspNetCore.Components.RenderFragment)((__builder2) => {
-                __builder2.OpenComponent<ConsoleApplication1.Pages.MyComponent>(2);
-                __builder2.AddComponentParameter(3, ""OnClick"", Microsoft.AspNetCore.Components.EventCallback.Factory.Create<Microsoft.AspNetCore.Components.Web.MouseEventArgs>(this,
-                    " + handler + @"
-                ));
-                __builder2.CloseComponent();
-            }));
-            __builder.CloseComponent();
-        }
-
-        protected async Task SomeInvokeMethod()
-        {
-            await JS.InvokeVoidAsync(""console.log"", ""This should fail!"");
-        }
-    }
-}" + BaseComponentDeclarations;
-
-        VerifyCSharpDiagnostic(test,
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 31, 19) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
-        );
-    }
-
-    [Fact]
-    public void JSInvokeInEventHandlersInTemplatedChildContentShouldOnlyWarnForComponentHandler()
-    {
-        var test = @"
-namespace ConsoleApplication1
-{
-    using System;
-    using System.Threading.Tasks;
-    using Microsoft.AspNetCore.Components;
-    using Microsoft.JSInterop;
-    using Microsoft.AspNetCore.Components.Rendering;
-    using Microsoft.AspNetCore.Components.Web;
-
-    class TestComponent : ComponentBase
-    {
-        private IJSRuntime JS = default!;
-
-        protected override void BuildRenderTree(RenderTreeBuilder __builder)
-        {
-            //  <MyComponent><button @onclick=""SomeInvokeMethod"" /><MyComponent OnClick=""SomeInvokeMethod"" /></MyComponent> with RenderFragment<T> ChildContent
-            __builder.OpenComponent<ConsoleApplication1.Pages.MyComponent>(0);
-            __builder.AddComponentParameter(1, ""ChildContent"", (Microsoft.AspNetCore.Components.RenderFragment<object>)((context) => (__builder2) => {
-                __builder2.OpenElement(2, ""button"");
-                __builder2.AddAttribute(3, ""onclick"", Microsoft.AspNetCore.Components.EventCallback.Factory.Create<Microsoft.AspNetCore.Components.Web.MouseEventArgs>(this, SomeInvokeMethod));
-                __builder2.CloseElement();
-                __builder2.OpenComponent<ConsoleApplication1.Pages.MyComponent>(4);
-                __builder2.AddComponentParameter(5, ""OnClick"", Microsoft.AspNetCore.Components.EventCallback.Factory.Create<Microsoft.AspNetCore.Components.Web.MouseEventArgs>(this, SomeInvokeMethod));
-                __builder2.CloseComponent();
-            }));
-            __builder.CloseComponent();
-        }
-
-        protected async Task SomeInvokeMethod()
-        {
-            await JS.InvokeVoidAsync(""console.log"", ""This should fail!"");
-        }
-    }
-}" + BaseComponentDeclarations;
-
-        VerifyCSharpDiagnostic(test,
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 32, 19) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
-        );
-    }
-
-    [Fact]
-    public void JSInvokeInEventHandlersInNestedChildContentShouldOnlyWarnForComponentHandler()
+    [InlineData("() => SomeInvokeMethod()", "SomeInvokeMethod")]
+    [InlineData("SomeInvokeMethod", "() => SomeInvokeMethod()")]
+    public void JSInvokeInEventHandlersInNestedChildContentShouldOnlyWarnForComponentHandler(string domHandler, string componentHandler)
     {
         var test = @"
 namespace ConsoleApplication1
@@ -1841,10 +1350,10 @@ namespace ConsoleApplication1
                     __builder3.OpenComponent<ConsoleApplication1.Pages.MyComponent>(4);
                     __builder3.AddComponentParameter(5, ""ChildContent"", (Microsoft.AspNetCore.Components.RenderFragment)((__builder4) => {
                         __builder4.OpenElement(6, ""button"");
-                        __builder4.AddAttribute(7, ""onclick"", Microsoft.AspNetCore.Components.EventCallback.Factory.Create<Microsoft.AspNetCore.Components.Web.MouseEventArgs>(this, () => SomeInvokeMethod()));
+                        __builder4.AddAttribute(7, ""onclick"", Microsoft.AspNetCore.Components.EventCallback.Factory.Create<Microsoft.AspNetCore.Components.Web.MouseEventArgs>(this, " + domHandler + @"));
                         __builder4.CloseElement();
                         __builder4.OpenComponent<ConsoleApplication1.Pages.MyComponent>(8);
-                        __builder4.AddComponentParameter(9, ""OnClick"", Microsoft.AspNetCore.Components.EventCallback.Factory.Create<Microsoft.AspNetCore.Components.Web.MouseEventArgs>(this, SomeInvokeMethod));
+                        __builder4.AddComponentParameter(9, ""OnClick"", Microsoft.AspNetCore.Components.EventCallback.Factory.Create<Microsoft.AspNetCore.Components.Web.MouseEventArgs>(this, " + componentHandler + @"));
                         __builder4.CloseComponent();
                     }));
                     __builder3.CloseComponent();
@@ -1944,9 +1453,12 @@ namespace ConsoleApplication1
         VerifyCSharpDiagnostic(test);
     }
 
+    // Statements are separated by a single `|`, so `||` and `|=` stay intact.
+    private static readonly Regex StatementSeparator = new Regex(@"(?<!\|)\|(?![|=])");
+
     private static string CreateOnInitializedAsyncTest(string statements)
     {
-        var body = string.Join(Environment.NewLine, statements.Split('|').Select(statement => "            " + statement));
+        var body = string.Join(Environment.NewLine, StatementSeparator.Split(statements).Select(statement => "            " + statement));
         return @"
 namespace ConsoleApplication1
 {
@@ -2045,7 +1557,7 @@ namespace ConsoleApplication1
     [InlineData("if (!RendererInfo.IsInteractive)|{|    return;|}|await InvokeJSAsync();", false)]
     public void JSInvokeInMethodDeclaredInOtherPartialFileShouldBeAnalyzedFromCaller(string statements, bool expectWarning)
     {
-        var body = string.Join(Environment.NewLine, statements.Split('|').Select(statement => "            " + statement));
+        var body = string.Join(Environment.NewLine, StatementSeparator.Split(statements).Select(statement => "            " + statement));
         var component = @"
 namespace ConsoleApplication1
 {
@@ -2301,7 +1813,7 @@ namespace ConsoleApplication1
 
     private static string CreateBuildRenderTreeTest(string statements)
     {
-        var body = string.Join(Environment.NewLine, statements.Split('|').Select(statement => "            " + statement));
+        var body = string.Join(Environment.NewLine, StatementSeparator.Split(statements).Select(statement => "            " + statement));
         return @"
 namespace ConsoleApplication1
 {
