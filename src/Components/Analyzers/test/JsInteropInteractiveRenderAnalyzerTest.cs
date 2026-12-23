@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Immutable;
-using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -550,43 +549,171 @@ namespace ConsoleApplication1
     }
 
     [Theory]
-    [InlineData("var someFlag = true;|if (someFlag)|{|    await JS.InvokeVoidAsync(Identifier);|}", 24, 23)]
-    [InlineData("var someFlag = true;|if (someFlag)|{|}|else|{|    await JS.InvokeVoidAsync(Identifier);|}", 27, 23)]
-    [InlineData("var available = RendererInfo.IsInteractive;|available = true;|if (available)|{|    await JS.InvokeVoidAsync(Identifier);|}", 25, 23)]
-    [InlineData("var result = RendererInfo.IsInteractive ? Identifier.Length : 0;|if (result > 0)|{|    await JS.InvokeVoidAsync(Identifier);|}", 24, 23)]
-    [InlineData("var flag = Identifier.Length > 1;|if (RendererInfo.IsInteractive || flag)|{|    await JS.InvokeVoidAsync(Identifier);|}", 24, 23)]
-    [InlineData("var flag = Identifier.Length > 1;|if (!RendererInfo.IsInteractive && flag)|{|    return;|}|await JS.InvokeVoidAsync(Identifier);", 26, 19)]
-    [InlineData("var flag = Identifier.Length > 1;|if (!(RendererInfo.IsInteractive || flag))|{|    return;|}|await JS.InvokeVoidAsync(Identifier);", 26, 19)]
-    [InlineData("var flag = Identifier.Length > 1;|if (RendererInfo.IsInteractive && flag)|{|}|else|{|    await JS.InvokeVoidAsync(Identifier);|}", 27, 23)]
-    [InlineData("var flag = Identifier.Length > 1;|if (flag && (Identifier.Length > 2 || RendererInfo.IsInteractive))|{|    await JS.InvokeVoidAsync(Identifier);|}", 24, 23)]
-    [InlineData("if (Identifier.Length > 1 && (Identifier.Length > 2 || RendererInfo.IsInteractive))|{|    var x = RendererInfo.IsInteractive;|}|else|{|    await JS.InvokeVoidAsync(Identifier);|}", 27, 23)]
-    [InlineData("var isInteractive = true || RendererInfo.IsInteractive;|if (isInteractive)|{|    await JS.InvokeVoidAsync(Identifier);|}", 24, 23)]
-    [InlineData("var isInteractive = false;|isInteractive |= RendererInfo.IsInteractive;|if (isInteractive)|{|    await JS.InvokeVoidAsync(Identifier);|}", 25, 23)]
+    [InlineData(@"
+        var someFlag = true;
+        if (someFlag)
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }"
+    , 4, 19)]
+    [InlineData(@"
+        var someFlag = true;
+        if (someFlag)
+        {
+        }
+        else
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }"
+    , 7, 19)]
+    [InlineData(@"
+        var available = RendererInfo.IsInteractive;
+        available = true;
+        if (available)
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }"
+    , 5, 19)]
+    [InlineData(@"
+        var result = RendererInfo.IsInteractive ? Identifier.Length : 0;
+        if (result > 0)
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }"
+    , 4, 19)]
+    [InlineData(@"
+        var flag = Identifier.Length > 1;
+        if (RendererInfo.IsInteractive || flag)
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }"
+    , 4, 19)]
+    [InlineData(@"
+        var flag = Identifier.Length > 1;
+        if (!RendererInfo.IsInteractive && flag)
+        {
+            return;
+        }
+        await JS.InvokeVoidAsync(Identifier);"
+    , 6, 15)]
+    [InlineData(@"
+        var flag = Identifier.Length > 1;
+        if (!(RendererInfo.IsInteractive || flag))
+        {
+            return;
+        }
+        await JS.InvokeVoidAsync(Identifier);"
+    , 6, 15)]
+    [InlineData(@"
+        var flag = Identifier.Length > 1;
+        if (RendererInfo.IsInteractive && flag)
+        {
+        }
+        else
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }"
+    , 7, 19)]
+    [InlineData(@"
+        var flag = Identifier.Length > 1;
+        if (flag && (Identifier.Length > 2 || RendererInfo.IsInteractive))
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }"
+    , 4, 19)]
+    [InlineData(@"
+        if (Identifier.Length > 1 && (Identifier.Length > 2 || RendererInfo.IsInteractive))
+        {
+            var x = RendererInfo.IsInteractive;
+        }
+        else
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }"
+    , 7, 19)]
+    [InlineData(@"
+        var isInteractive = true || RendererInfo.IsInteractive;
+        if (isInteractive)
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }"
+    , 4, 19)]
+    [InlineData(@"
+        var isInteractive = false;
+        isInteractive |= RendererInfo.IsInteractive;
+        if (isInteractive)
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }"
+    , 5, 19)]
     public void JSInvokeWhenIsInteractiveCheckDoesNotDecideConditionShouldThrowWarning(string statements, int line, int column)
     {
         VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(statements),
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", line, column) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
+            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", OnInitializedAsyncStatementsFirstLine + line, column) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
         );
     }
 
     [Theory]
-    [InlineData("var flag = Identifier.Length > 1;|if (RendererInfo.IsInteractive && flag)|{|    await JS.InvokeVoidAsync(Identifier);|}")]
-    [InlineData("var flag = Identifier.Length > 1;|if (!RendererInfo.IsInteractive || flag)|{|    return;|}|await JS.InvokeVoidAsync(Identifier);")]
-    [InlineData("var flag = Identifier.Length > 1;|if (!(RendererInfo.IsInteractive && flag))|{|    return;|}|await JS.InvokeVoidAsync(Identifier);")]
-    [InlineData("var flag = Identifier.Length > 1;|if (!RendererInfo.IsInteractive || flag)|{|}|else|{|    await JS.InvokeVoidAsync(Identifier);|}")]
-    [InlineData("var flag = Identifier.Length > 1;|if (flag && !(Identifier.Length > 2 || !RendererInfo.IsInteractive))|{|    await JS.InvokeVoidAsync(Identifier);|}")]
-    [InlineData("if (false)|{|    var x = RendererInfo.IsInteractive;|}|else if (RendererInfo.IsInteractive)|{|    await JS.InvokeVoidAsync(Identifier);|}")]
-    [InlineData("var isInteractive = true && RendererInfo.IsInteractive;|if (isInteractive)|{|    await JS.InvokeVoidAsync(Identifier);|}")]
+    [InlineData(@"
+        var flag = Identifier.Length > 1;
+        if (RendererInfo.IsInteractive && flag)
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }")]
+    [InlineData(@"
+        var flag = Identifier.Length > 1;
+        if (!RendererInfo.IsInteractive || flag)
+        {
+            return;
+        }
+        await JS.InvokeVoidAsync(Identifier);")]
+    [InlineData(@"
+        var flag = Identifier.Length > 1;
+        if (!(RendererInfo.IsInteractive && flag))
+        {
+            return;
+        }
+        await JS.InvokeVoidAsync(Identifier);")]
+    [InlineData(@"
+        var flag = Identifier.Length > 1;
+        if (!RendererInfo.IsInteractive || flag)
+        {
+        }
+        else
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }")]
+    [InlineData(@"
+        var flag = Identifier.Length > 1;
+        if (flag && !(Identifier.Length > 2 || !RendererInfo.IsInteractive))
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }")]
+    [InlineData(@"
+        if (false)
+        {
+            var x = RendererInfo.IsInteractive;
+        }
+        else if (RendererInfo.IsInteractive)
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }")]
+    [InlineData(@"
+        var isInteractive = true && RendererInfo.IsInteractive;
+        if (isInteractive)
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }")]
     public void JSInvokeWhenIsInteractiveCheckDecidesConditionShouldNotThrowWarning(string statements)
     {
         VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(statements));
     }
 
     [Theory]
-    [InlineData("if (true && await JS.InvokeAsync<bool>(Identifier))|{|}", 31)]
-    [InlineData("if (RendererInfo.IsInteractive || await JS.InvokeAsync<bool>(Identifier))|{|}", 53)]
-    [InlineData("if (!RendererInfo.IsInteractive && await JS.InvokeAsync<bool>(Identifier))|{|}", 54)]
-    [InlineData("if (await JS.InvokeAsync<bool>(Identifier) && RendererInfo.IsInteractive)|{|}", 23)]
+    [InlineData("if (true && await JS.InvokeAsync<bool>(Identifier)) { }", 31)]
+    [InlineData("if (RendererInfo.IsInteractive || await JS.InvokeAsync<bool>(Identifier)) { }", 53)]
+    [InlineData("if (!RendererInfo.IsInteractive && await JS.InvokeAsync<bool>(Identifier)) { }", 54)]
+    [InlineData("if (await JS.InvokeAsync<bool>(Identifier) && RendererInfo.IsInteractive) { }", 23)]
     [InlineData("var ok = await JS.InvokeAsync<bool>(Identifier) && RendererInfo.IsInteractive;", 28)]
     [InlineData("var ok = RendererInfo.IsInteractive || await JS.InvokeAsync<bool>(Identifier);", 58)]
     public void JSInvokeInOperandNotShortCircuitedByIsInteractiveShouldThrowWarning(string statements, int column)
@@ -597,11 +724,13 @@ namespace ConsoleApplication1
     }
 
     [Theory]
-    [InlineData("if (RendererInfo.IsInteractive && await JS.InvokeAsync<bool>(Identifier))|{|}")]
-    [InlineData("if (!RendererInfo.IsInteractive || await JS.InvokeAsync<bool>(Identifier))|{|}")]
+    [InlineData("if (RendererInfo.IsInteractive && await JS.InvokeAsync<bool>(Identifier)) { }")]
+    [InlineData("if (!RendererInfo.IsInteractive || await JS.InvokeAsync<bool>(Identifier)) { }")]
     [InlineData("var ok = RendererInfo.IsInteractive && await JS.InvokeAsync<bool>(Identifier);")]
     [InlineData("var ok = !RendererInfo.IsInteractive || await JS.InvokeAsync<bool>(Identifier);")]
-    [InlineData("var ok = RendererInfo.IsInteractive;|ok = ok && await JS.InvokeAsync<bool>(Identifier);")]
+    [InlineData(@"
+        var ok = RendererInfo.IsInteractive;
+        ok = ok && await JS.InvokeAsync<bool>(Identifier);")]
     public void JSInvokeInOperandShortCircuitedByIsInteractiveShouldNotThrowWarning(string statements)
     {
         VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(statements));
@@ -673,12 +802,34 @@ namespace ConsoleApplication1
     }
 
     [Theory]
-    [InlineData("if (!RendererInfo.IsInteractive)|{|    if (Identifier.Length > 0)|    {|        return;|    }|}|await JS.InvokeVoidAsync(Identifier);", 28)]
-    [InlineData("if (!RendererInfo.IsInteractive)|{|    if (Identifier.Length > 0)|    {|        return;|    }|    else if (Identifier.Length > 1)|    {|        return;|    }|}|await JS.InvokeVoidAsync(Identifier);", 32)]
+    [InlineData(@"
+        if (!RendererInfo.IsInteractive)
+        {
+            if (Identifier.Length > 0)
+            {
+                return;
+            }
+        }
+        await JS.InvokeVoidAsync(Identifier);"
+    , 8)]
+    [InlineData(@"
+        if (!RendererInfo.IsInteractive)
+        {
+            if (Identifier.Length > 0)
+            {
+                return;
+            }
+            else if (Identifier.Length > 1)
+            {
+                return;
+            }
+        }
+        await JS.InvokeVoidAsync(Identifier);"
+    , 12)]
     public void JSInvokeAfterPartialReturnInNonInteractiveBranchShouldThrowWarning(string statements, int line)
     {
         VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(statements),
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", line, 19) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
+            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", OnInitializedAsyncStatementsFirstLine + line, 15) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
         );
     }
 
@@ -791,8 +942,13 @@ namespace ConsoleApplication1
     public void JSInvokeAfterConditionalAliasReassignmentShouldThrowWarning()
     {
         VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(
-            "var ready = RendererInfo.IsInteractive;|if (Environment.TickCount == 0) { ready = true; return; }|if (ready) { await JS.InvokeVoidAsync(Identifier); }|if (Environment.TickCount > 0) { ready = true; }|if (ready) { await JS.InvokeVoidAsync(Identifier); }"),
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 25, 32) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
+            @"
+                var ready = RendererInfo.IsInteractive;
+                if (Environment.TickCount == 0) { ready = true; return; }
+                if (ready) { await JS.InvokeVoidAsync(Identifier); }
+                if (Environment.TickCount > 0) { ready = true; }
+                if (ready) { await JS.InvokeVoidAsync(Identifier); }"),
+            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", OnInitializedAsyncStatementsFirstLine + 5, 36) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
         );
     }
 
@@ -804,7 +960,8 @@ namespace ConsoleApplication1
         var helper = CSharpCompilation.Create("Helper",
             new[] { CSharpSyntaxTree.ParseText("public static class Helper { public static void Run() { } }") },
             new[] { coreReference }, options);
-        var source = CreateOnInitializedAsyncTest("Helper.Run();|await JS.InvokeVoidAsync(Identifier);");
+        var source = CreateOnInitializedAsyncTest(@"Helper.Run();
+await JS.InvokeVoidAsync(Identifier);");
         var compilation = CSharpCompilation.Create("App", new[] { CSharpSyntaxTree.ParseText(source) },
             new MetadataReference[] { coreReference, helper.ToMetadataReference() }, options);
         Assert.DoesNotContain(compilation.GetDiagnostics(), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
@@ -1453,12 +1610,12 @@ namespace ConsoleApplication1
         VerifyCSharpDiagnostic(test);
     }
 
-    // Statements are separated by a single `|`, so `||` and `|=` stay intact.
-    private static readonly Regex StatementSeparator = new Regex(@"(?<!\|)\|(?![|=])");
+    // Generated source line of the first line of the statements, so expected lines count from the statements as written.
+    private const int OnInitializedAsyncStatementsFirstLine = 21;
+    private const int BuildRenderTreeStatementsFirstLine = 20;
 
     private static string CreateOnInitializedAsyncTest(string statements)
     {
-        var body = string.Join(Environment.NewLine, StatementSeparator.Split(statements).Select(statement => "            " + statement));
         return @"
 namespace ConsoleApplication1
 {
@@ -1479,33 +1636,92 @@ namespace ConsoleApplication1
 
         protected override async Task OnInitializedAsync()
         {
-" + body + @"
+            " + statements + @"
         }
     }
 }" + BaseComponentDeclarations;
     }
 
     [Theory]
-    [InlineData("Func<Task> invokeJS = async () => await JS.InvokeVoidAsync(Identifier);|await invokeJS();", 21, 53)]
-    [InlineData("Func<Task> invokeJS = async () => await JS.InvokeVoidAsync(Identifier);|await invokeJS.Invoke();", 21, 53)]
-    [InlineData("Func<Task> invokeJS = async () => await JS.InvokeVoidAsync(Identifier);|await (invokeJS?.Invoke() ?? Task.CompletedTask);", 21, 53)]
-    [InlineData("Func<Task> invokeJS;|invokeJS = async () => await JS.InvokeVoidAsync(Identifier);|await invokeJS();", 22, 42)]
-    [InlineData("Func<Task> invokeJS = async () =>|{|    await JS.InvokeVoidAsync(Identifier);|};|await invokeJS();", 23, 23)]
-    [InlineData("Func<Task> invokeJS = InvokeJSAsync;|await invokeJS();", 16, 19)]
+    [InlineData(@"
+        Func<Task> invokeJS = async () => await JS.InvokeVoidAsync(Identifier);
+        await invokeJS();"
+    , 1, 49)]
+    [InlineData(@"
+        Func<Task> invokeJS = async () => await JS.InvokeVoidAsync(Identifier);
+        await invokeJS.Invoke();"
+    , 1, 49)]
+    [InlineData(@"
+        Func<Task> invokeJS = async () => await JS.InvokeVoidAsync(Identifier);
+        await (invokeJS?.Invoke() ?? Task.CompletedTask);"
+    , 1, 49)]
+    [InlineData(@"
+        Func<Task> invokeJS;
+        invokeJS = async () => await JS.InvokeVoidAsync(Identifier);
+        await invokeJS();"
+    , 2, 38)]
+    [InlineData(@"
+        Func<Task> invokeJS = async () =>
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        };
+        await invokeJS();"
+    , 3, 19)]
     public void JSInvokeInStoredDelegateInvokedWithoutIsInteractiveCheckShouldThrowWarning(string statements, int line, int column)
     {
         VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(statements),
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", line, column) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
+            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", OnInitializedAsyncStatementsFirstLine + line, column) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
         );
     }
 
     [Theory]
-    [InlineData("Func<Task> invokeJS = async () => await JS.InvokeVoidAsync(Identifier);|if (RendererInfo.IsInteractive)|{|    await invokeJS();|}")]
-    [InlineData("Func<Task> invokeJS = async () => await JS.InvokeVoidAsync(Identifier);|if (!RendererInfo.IsInteractive)|{|    return;|}|await invokeJS();")]
+    [InlineData(@"
+        Func<Task> invokeJS = InvokeJSAsync;
+        await invokeJS();")]
+    [InlineData("await InvokeAsync(InvokeJSAsync);")]
+    public void JSInvokeInMethodGroupDelegateInvokedWithoutIsInteractiveCheckShouldThrowWarning(string statements)
+    {
+        // The diagnostic is reported in the template's InvokeJSAsync method, not in the statements.
+        VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(statements),
+            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 16, 19) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
+        );
+    }
+
+    [Theory]
+    [InlineData(@"
+        Func<Task> invokeJS = async () => await JS.InvokeVoidAsync(Identifier);
+        if (RendererInfo.IsInteractive)
+        {
+            await invokeJS();
+        }")]
+    [InlineData(@"
+        Func<Task> invokeJS = async () => await JS.InvokeVoidAsync(Identifier);
+        if (!RendererInfo.IsInteractive)
+        {
+            return;
+        }
+        await invokeJS();")]
     [InlineData("Func<Task> invokeJS = async () => await JS.InvokeVoidAsync(Identifier);")]
-    [InlineData("Func<Task> invokeJS = async () =>|{|    if (!RendererInfo.IsInteractive)|    {|        return;|    }|    await JS.InvokeVoidAsync(Identifier);|};|await invokeJS();")]
-    [InlineData("Func<Task> invokeJS = async () => await JS.InvokeVoidAsync(Identifier);|invokeJS = () => Task.CompletedTask;|await invokeJS();")]
-    [InlineData("Func<Task> invokeJS = InvokeJSAsync;|if (RendererInfo.IsInteractive)|{|    await invokeJS();|}")]
+    [InlineData(@"
+        Func<Task> invokeJS = async () =>
+        {
+            if (!RendererInfo.IsInteractive)
+            {
+                return;
+            }
+            await JS.InvokeVoidAsync(Identifier);
+        };
+        await invokeJS();")]
+    [InlineData(@"
+        Func<Task> invokeJS = async () => await JS.InvokeVoidAsync(Identifier);
+        invokeJS = () => Task.CompletedTask;
+        await invokeJS();")]
+    [InlineData(@"
+        Func<Task> invokeJS = InvokeJSAsync;
+        if (RendererInfo.IsInteractive)
+        {
+            await invokeJS();
+        }")]
     public void JSInvokeInStoredDelegateNotInvokedWithoutIsInteractiveCheckShouldNotThrowWarning(string statements)
     {
         VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(statements));
@@ -1528,25 +1744,83 @@ namespace ConsoleApplication1
     }
 
     [Theory]
-    [InlineData("if (RendererInfo.IsInteractive == false)|{|    await JS.InvokeVoidAsync(Identifier);|}", 23)]
-    [InlineData("if (RendererInfo.IsInteractive != true)|{|    await JS.InvokeVoidAsync(Identifier);|}", 23)]
-    [InlineData("if (RendererInfo.IsInteractive is false)|{|    await JS.InvokeVoidAsync(Identifier);|}", 23)]
-    [InlineData("if (true == RendererInfo.IsInteractive)|{|}|else|{|    await JS.InvokeVoidAsync(Identifier);|}", 26)]
+    [InlineData(@"
+        if (RendererInfo.IsInteractive == false)
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }"
+    , 3)]
+    [InlineData(@"
+        if (RendererInfo.IsInteractive != true)
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }"
+    , 3)]
+    [InlineData(@"
+        if (RendererInfo.IsInteractive is false)
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }"
+    , 3)]
+    [InlineData(@"
+        if (true == RendererInfo.IsInteractive)
+        {
+        }
+        else
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }"
+    , 6)]
     public void JSInvokeWhenIsInteractiveComparedToFalseShouldThrowWarning(string statements, int line)
     {
         VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(statements),
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", line, 23) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
+            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", OnInitializedAsyncStatementsFirstLine + line, 19) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
         );
     }
 
     [Theory]
-    [InlineData("if (RendererInfo.IsInteractive == false)|{|    return;|}|await JS.InvokeVoidAsync(Identifier);")]
-    [InlineData("if (RendererInfo.IsInteractive != true)|{|    return;|}|await JS.InvokeVoidAsync(Identifier);")]
-    [InlineData("if (false == RendererInfo.IsInteractive)|{|    return;|}|await JS.InvokeVoidAsync(Identifier);")]
-    [InlineData("if (RendererInfo.IsInteractive is false)|{|    return;|}|await JS.InvokeVoidAsync(Identifier);")]
-    [InlineData("if (RendererInfo.IsInteractive == false)|{|}|else|{|    await JS.InvokeVoidAsync(Identifier);|}")]
-    [InlineData("if (RendererInfo.IsInteractive != false)|{|    await JS.InvokeVoidAsync(Identifier);|}")]
-    [InlineData("if (RendererInfo.IsInteractive is true)|{|    await JS.InvokeVoidAsync(Identifier);|}")]
+    [InlineData(@"
+        if (RendererInfo.IsInteractive == false)
+        {
+            return;
+        }
+        await JS.InvokeVoidAsync(Identifier);")]
+    [InlineData(@"
+        if (RendererInfo.IsInteractive != true)
+        {
+            return;
+        }
+        await JS.InvokeVoidAsync(Identifier);")]
+    [InlineData(@"
+        if (false == RendererInfo.IsInteractive)
+        {
+            return;
+        }
+        await JS.InvokeVoidAsync(Identifier);")]
+    [InlineData(@"
+        if (RendererInfo.IsInteractive is false)
+        {
+            return;
+        }
+        await JS.InvokeVoidAsync(Identifier);")]
+    [InlineData(@"
+        if (RendererInfo.IsInteractive == false)
+        {
+        }
+        else
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }")]
+    [InlineData(@"
+        if (RendererInfo.IsInteractive != false)
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }")]
+    [InlineData(@"
+        if (RendererInfo.IsInteractive is true)
+        {
+            await JS.InvokeVoidAsync(Identifier);
+        }")]
     public void JSInvokeWhenIsInteractiveComparedToTrueShouldNotThrowWarning(string statements)
     {
         VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(statements));
@@ -1554,10 +1828,15 @@ namespace ConsoleApplication1
 
     [Theory]
     [InlineData("await InvokeJSAsync();", true)]
-    [InlineData("if (!RendererInfo.IsInteractive)|{|    return;|}|await InvokeJSAsync();", false)]
+    [InlineData(@"
+        if (!RendererInfo.IsInteractive)
+        {
+            return;
+        }
+        await InvokeJSAsync();"
+    , false)]
     public void JSInvokeInMethodDeclaredInOtherPartialFileShouldBeAnalyzedFromCaller(string statements, bool expectWarning)
     {
-        var body = string.Join(Environment.NewLine, StatementSeparator.Split(statements).Select(statement => "            " + statement));
         var component = @"
 namespace ConsoleApplication1
 {
@@ -1568,7 +1847,7 @@ namespace ConsoleApplication1
     {
         protected override async Task OnInitializedAsync()
         {
-" + body + @"
+            " + statements + @"
         }
     }
 }";
@@ -1654,18 +1933,32 @@ namespace ConsoleApplication1
     }
 
     [Theory]
-    [InlineData(@"JS.Invoke<string>(""getValue"");", 20, 13)]
-    [InlineData(@"__builder.AddContent(1, JS.Invoke<string>(""getValue""));", 20, 37)]
-    [InlineData(@"__builder.AddContent<Action>(1, item => b => JS.Invoke<string>(""getValue""), () => { });", 20, 58)]
-    [InlineData(@"__builder.AddAttribute(1, ""onclick"", EventCallback.Factory.Create<object>(this, MakeHandler()));|Action MakeHandler() { JS.Invoke<string>(""getValue""); return InvokeJS; }", 21, 36)]
-    [InlineData(@"if (RendererInfo.IsInteractive) { } else { __builder.AddComponentParameter(1, ""OnClick"", EventCallback.Factory.Create<object>(this, () => JS.Invoke<string>(""getValue""))); }", 20, 151)]
-    [InlineData(@"if (RendererInfo.IsInteractive) { } else { __builder.AddComponentParameter(1, ""OnClick"", EventCallback.Factory.Create<object>(this, InvokeJS)); }", 15, 13)]
-    [InlineData(@"__builder.AddComponentParameter(1, ""OnClick"", Microsoft.AspNetCore.Components.CompilerServices.RuntimeHelpers.TypeCheck<Action>(() => JS.Invoke<string>(""getValue"")));", 20, 147)]
-    [InlineData(@"Action handler = () => JS.Invoke<string>(""getValue"");|__builder.AddComponentParameter(1, ""OnClick"", handler);", 20, 36)]
+    [InlineData(@"JS.Invoke<string>(""getValue"");", 0, 13)]
+    [InlineData(@"__builder.AddContent(1, JS.Invoke<string>(""getValue""));", 0, 37)]
+    [InlineData(@"__builder.AddContent<Action>(1, item => b => JS.Invoke<string>(""getValue""), () => { });", 0, 58)]
+    [InlineData(@"
+        __builder.AddAttribute(1, ""onclick"", EventCallback.Factory.Create<object>(this, MakeHandler()));
+        Action MakeHandler() { JS.Invoke<string>(""getValue""); return InvokeJS; }"
+    , 2, 32)]
+    [InlineData(@"if (RendererInfo.IsInteractive) { } else { __builder.AddComponentParameter(1, ""OnClick"", EventCallback.Factory.Create<object>(this, () => JS.Invoke<string>(""getValue""))); }", 0, 151)]
+    [InlineData(@"__builder.AddComponentParameter(1, ""OnClick"", Microsoft.AspNetCore.Components.CompilerServices.RuntimeHelpers.TypeCheck<Action>(() => JS.Invoke<string>(""getValue"")));", 0, 147)]
+    [InlineData(@"
+        Action handler = () => JS.Invoke<string>(""getValue"");
+        __builder.AddComponentParameter(1, ""OnClick"", handler);"
+    , 1, 32)]
     public void JSInvokeInBuildRenderTreeWithoutIsInteractiveCheckShouldThrowWarning(string statements, int line, int column)
     {
         VerifyCSharpDiagnostic(CreateBuildRenderTreeTest(statements),
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", line, column) }, Id = id, Message = messageInvoke, Severity = DiagnosticSeverity.Warning, }
+            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", BuildRenderTreeStatementsFirstLine + line, column) }, Id = id, Message = messageInvoke, Severity = DiagnosticSeverity.Warning, }
+        );
+    }
+
+    [Fact]
+    public void JSInvokeInMethodGroupHandlerRegisteredWithoutIsInteractiveCheckShouldThrowWarning()
+    {
+        // The diagnostic is reported in the template's InvokeJS method, not in the statements.
+        VerifyCSharpDiagnostic(CreateBuildRenderTreeTest(@"if (RendererInfo.IsInteractive) { } else { __builder.AddComponentParameter(1, ""OnClick"", EventCallback.Factory.Create<object>(this, InvokeJS)); }"),
+            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 15, 13) }, Id = id, Message = messageInvoke, Severity = DiagnosticSeverity.Warning, }
         );
     }
 
@@ -1679,7 +1972,9 @@ namespace ConsoleApplication1
     [InlineData(@"if (RendererInfo.IsInteractive) { __builder.AddComponentParameter(1, ""ChildContent"", (RenderFragment)((__builder2) => { __builder2.AddComponentParameter(2, ""OnClick"", EventCallback.Factory.Create<object>(this, InvokeJS)); })); }")]
     [InlineData(@"__builder.AddAttribute(1, ""onclick"", EventCallback.Factory.Create<object>(this, InvokeJS));")]
     [InlineData(@"if (RendererInfo.IsInteractive) { __builder.AddComponentParameter(1, ""OnClick"", Microsoft.AspNetCore.Components.CompilerServices.RuntimeHelpers.TypeCheck<Action>(() => JS.Invoke<string>(""getValue""))); }")]
-    [InlineData(@"Action handler = () => JS.Invoke<string>(""getValue"");|if (RendererInfo.IsInteractive) { __builder.AddComponentParameter(1, ""OnClick"", handler); }")]
+    [InlineData(@"
+        Action handler = () => JS.Invoke<string>(""getValue"");
+        if (RendererInfo.IsInteractive) { __builder.AddComponentParameter(1, ""OnClick"", handler); }")]
     public void JSInvokeInBuildRenderTreeWithIsInteractiveCheckShouldNotThrowWarning(string statements)
     {
         VerifyCSharpDiagnostic(CreateBuildRenderTreeTest(statements));
@@ -1721,18 +2016,17 @@ namespace ConsoleApplication1
     }
 
     [Theory]
-    [InlineData("await InvokeAsync(async () => await JS.InvokeVoidAsync(Identifier));", 21, 49)]
-    [InlineData("await InvokeAsync(InvokeJSAsync);", 16, 19)]
-    [InlineData("Func<Task> invokeJS = async () => await JS.InvokeVoidAsync(Identifier); await InvokeAsync(invokeJS);", 21, 53)]
-    [InlineData("Dispatcher dispatcher = default!; await dispatcher.InvokeAsync(async () => await JS.InvokeVoidAsync(Identifier));", 21, 94)]
-    [InlineData("new System.Collections.Generic.List<int> { 1 }.ForEach(_ => JS.InvokeVoidAsync(Identifier));", 21, 73)]
-    [InlineData("Array.ForEach(new[] { 1 }, _ => JS.InvokeVoidAsync(Identifier));", 21, 45)]
-    [InlineData("await RunAsync(async () => await JS.InvokeVoidAsync(Identifier)); static async Task RunAsync(Func<Task> work) => await work();", 21, 46)]
-    [InlineData("new System.Collections.Generic.List<int> { 1 }.ForEach(_ => { if (!RendererInfo.IsInteractive) { return; } }); await JS.InvokeVoidAsync(Identifier);", 21, 130)]
-    public void JSInvokeInDelegateArgumentInvokedByCalleeShouldThrowWarning(string statements, int line, int column)
+    [InlineData("await InvokeAsync(async () => await JS.InvokeVoidAsync(Identifier));", 49)]
+    [InlineData("Func<Task> invokeJS = async () => await JS.InvokeVoidAsync(Identifier); await InvokeAsync(invokeJS);", 53)]
+    [InlineData("Dispatcher dispatcher = default!; await dispatcher.InvokeAsync(async () => await JS.InvokeVoidAsync(Identifier));", 94)]
+    [InlineData("new System.Collections.Generic.List<int> { 1 }.ForEach(_ => JS.InvokeVoidAsync(Identifier));", 73)]
+    [InlineData("Array.ForEach(new[] { 1 }, _ => JS.InvokeVoidAsync(Identifier));", 45)]
+    [InlineData("await RunAsync(async () => await JS.InvokeVoidAsync(Identifier)); static async Task RunAsync(Func<Task> work) => await work();", 46)]
+    [InlineData("new System.Collections.Generic.List<int> { 1 }.ForEach(_ => { if (!RendererInfo.IsInteractive) { return; } }); await JS.InvokeVoidAsync(Identifier);", 130)]
+    public void JSInvokeInDelegateArgumentInvokedByCalleeShouldThrowWarning(string statements, int column)
     {
         VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(statements),
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", line, column) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
+            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", OnInitializedAsyncStatementsFirstLine, column) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
         );
     }
 
@@ -1770,11 +2064,13 @@ namespace ConsoleApplication1
     public void JSInvokeInReturnedDelegateIsAnalyzedOnlyWhenCalled()
     {
         VerifyCSharpDiagnostic(CreateOnInitializedAsyncTest(
-            "var invoked = Wrap(() => JS.InvokeVoidAsync(Identifier));|" +
-            "var cached = Wrap(() => JS.InvokeVoidAsync(Identifier));|" +
-            "if (RendererInfo.IsInteractive) { cached(); }|invoked();|" +
-            "static Action Wrap(Action action) => () => action();"),
-            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", 21, 38) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
+            @"
+                var invoked = Wrap(() => JS.InvokeVoidAsync(Identifier));
+                var cached = Wrap(() => JS.InvokeVoidAsync(Identifier));
+                if (RendererInfo.IsInteractive) { cached(); }
+                invoked();
+                static Action Wrap(Action action) => () => action();"),
+            new DiagnosticResult { Locations = new[] { new DiagnosticResultLocation("Test0.cs", OnInitializedAsyncStatementsFirstLine + 1, 42) }, Id = id, Message = messageInvokeVoidAsync, Severity = DiagnosticSeverity.Warning, }
         );
     }
 
@@ -1813,7 +2109,6 @@ namespace ConsoleApplication1
 
     private static string CreateBuildRenderTreeTest(string statements)
     {
-        var body = string.Join(Environment.NewLine, StatementSeparator.Split(statements).Select(statement => "            " + statement));
         return @"
 namespace ConsoleApplication1
 {
@@ -1833,7 +2128,7 @@ namespace ConsoleApplication1
 
         protected override void BuildRenderTree(RenderTreeBuilder __builder)
         {
-" + body + @"
+            " + statements + @"
         }
     }
 }" + BaseComponentDeclarations;
