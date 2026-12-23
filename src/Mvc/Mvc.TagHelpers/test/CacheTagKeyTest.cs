@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Razor.TagHelpers;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Primitives;
 using Microsoft.Extensions.WebEncoders.Testing;
 using Moq;
 
@@ -349,6 +350,42 @@ public class CacheTagKeyTest
         Assert.NotEqual(multiple, single);
         Assert.NotEqual(multiple.GenerateKey(), single.GenerateKey());
         Assert.NotEqual(multiple.GenerateHashedKey(), single.GenerateHashedKey());
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void Equals_VaryByQuery_SnapshotsStringValues(int valueCount)
+    {
+        var values = new string[valueCount];
+        for (var i = 0; i < values.Length; i++)
+        {
+            values[i] = $"value-{i}";
+        }
+
+        var firstHelper = new CacheTagHelper(new CacheTagHelperMemoryCacheFactory(Mock.Of<IMemoryCache>()), new HtmlTestEncoder())
+        {
+            ViewContext = GetViewContext(),
+            VaryByQuery = "query-name",
+        };
+        firstHelper.ViewContext.HttpContext.Request.Query = new QueryCollection(
+            new Dictionary<string, StringValues> { ["query-name"] = values });
+        var first = new CacheTagKey(firstHelper, GetTagHelperContext());
+        _ = first.GetHashCode();
+        values[0] = "changed";
+
+        var secondHelper = new CacheTagHelper(new CacheTagHelperMemoryCacheFactory(Mock.Of<IMemoryCache>()), new HtmlTestEncoder())
+        {
+            ViewContext = GetViewContext(),
+            VaryByQuery = "query-name",
+        };
+        secondHelper.ViewContext.HttpContext.Request.QueryString = valueCount == 1
+            ? new QueryString("?query-name=value-0")
+            : new QueryString("?query-name=value-0&query-name=value-1");
+        var second = new CacheTagKey(secondHelper, GetTagHelperContext());
+
+        Assert.Equal(first, second);
+        Assert.Equal(first.GetHashCode(), second.GetHashCode());
     }
 
     [Theory]
@@ -715,6 +752,26 @@ public class CacheTagKeyTest
         var size = cacheTagKey.GetEstimatedSize();
 
         Assert.Equal(expectedCharacterCount * sizeof(char), size);
+    }
+
+    [Fact]
+    public void GetEstimatedSize_IncludesRepeatedEmptyQueryValueStorage()
+    {
+        var cacheTagHelper = new CacheTagHelper(new CacheTagHelperMemoryCacheFactory(Mock.Of<IMemoryCache>()), new HtmlTestEncoder())
+        {
+            ViewContext = GetViewContext(),
+            VaryByQuery = "query-name",
+        };
+        cacheTagHelper.ViewContext.HttpContext.Request.QueryString =
+            new QueryString("?query-name=&query-name=&query-name=");
+        var cacheTagKey = new CacheTagKey(cacheTagHelper, GetTagHelperContext());
+
+        var expected = (CacheTagHelper.CacheKeyPrefix.Length +
+            "testid".Length +
+            "query-name".Length) * sizeof(char) +
+            3 * IntPtr.Size;
+
+        Assert.Equal(expected, cacheTagKey.GetEstimatedSize());
     }
 
     [Fact]

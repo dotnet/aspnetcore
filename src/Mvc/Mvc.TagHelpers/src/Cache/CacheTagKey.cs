@@ -139,7 +139,11 @@ public class CacheTagKey : IEquatable<CacheTagKey>
             GetStringCollectionLength(_queries) +
             GetStringCollectionLength(_routeValues);
 
-        return characterCount * sizeof(char);
+        return characterCount * sizeof(char) +
+            GetStringCollectionArraySize(_cookies) +
+            GetStringCollectionArraySize(_headers) +
+            GetStringCollectionArraySize(_queries) +
+            GetStringCollectionArraySize(_routeValues);
     }
 
     /// <summary>
@@ -315,16 +319,27 @@ public class CacheTagKey : IEquatable<CacheTagKey>
             if (trimmedValue.Length != 0)
             {
                 var value = accessor(collection, trimmedValue.Value);
-                if (StringValues.IsNullOrEmpty(value))
-                {
-                    value = string.Empty;
-                }
-
-                result.Add(new KeyValuePair<string, StringValues>(trimmedValue.Value, value));
+                result.Add(new KeyValuePair<string, StringValues>(trimmedValue.Value, Snapshot(value)));
             }
         }
 
         return result;
+    }
+
+    private static StringValues Snapshot(StringValues values)
+    {
+        if (values.Count < 2)
+        {
+            return values.Count == 0 ? string.Empty : values[0];
+        }
+
+        var copy = new string[values.Count];
+        for (var i = 0; i < copy.Length; i++)
+        {
+            copy[i] = values[i];
+        }
+
+        return copy;
     }
 
     private static void AddStringCollection(
@@ -367,6 +382,25 @@ public class CacheTagKey : IEquatable<CacheTagKey>
 
     private static long GetStringLength(string value)
         => value?.Length ?? 0;
+
+    private static long GetStringCollectionArraySize(IList<KeyValuePair<string, StringValues>> values)
+    {
+        if (values is null)
+        {
+            return 0;
+        }
+
+        long size = 0;
+        for (var i = 0; i < values.Count; i++)
+        {
+            if (values[i].Value.Count > 1)
+            {
+                size += (long)values[i].Value.Count * IntPtr.Size;
+            }
+        }
+
+        return size;
+    }
 
     private static void CombineCollectionHashCode(
         ref HashCode hashCode,
