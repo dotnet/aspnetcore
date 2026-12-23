@@ -71,6 +71,9 @@ internal partial class CircuitRegistry
 
     internal MemoryCache DisconnectedCircuits { get; }
 
+    // Client-initiated pauses that have not finished persisting the circuit state.
+    internal ConcurrentDictionary<CircuitId, PendingPause> PendingPauses { get; } = new();
+
     /// <summary>
     /// Registers an active <see cref="CircuitHost"/> with the register.
     /// </summary>
@@ -176,7 +179,7 @@ internal partial class CircuitRegistry
         CircuitHost circuitHost;
         bool previouslyConnected;
 
-        Task circuitHandlerTask;
+        Task circuitHandlerTask = null;
 
         // We don't expect any of the logic inside the lock to throw, or run user code.
         lock (CircuitRegistryLock)
@@ -186,30 +189,33 @@ internal partial class CircuitRegistry
             // Transferring also wires up the client to the new set.
             (circuitHost, previouslyConnected) = ConnectCore(circuitId, clientProxy, connectionId);
 
-            if (circuitHost == null)
+            if (circuitHost != null)
             {
-                Log.FailedToFindCircuit(_logger, circuitId);
-                // Failed to find a matching circuit. Nothing to do here.
-                return null;
-            }
+                // CircuitHandler events do not need to be executed inside the critical section, however we
+                // a) do not want concurrent execution of handler events i.e. a  OnConnectionDownAsync occurring in tandem with a OnConnectionUpAsync for a single circuit.
+                // b) out of order connection-up \ connection-down events e.g. a client that disconnects as soon it finishes reconnecting.
 
-            // CircuitHandler events do not need to be executed inside the critical section, however we
-            // a) do not want concurrent execution of handler events i.e. a  OnConnectionDownAsync occurring in tandem with a OnConnectionUpAsync for a single circuit.
-            // b) out of order connection-up \ connection-down events e.g. a client that disconnects as soon it finishes reconnecting.
-
-            // Dispatch the circuit handlers inside the sync context to ensure the order of execution. CircuitHost executes circuit handlers inside of
-            // the sync context.
-            circuitHandlerTask = circuitHost.Renderer.Dispatcher.InvokeAsync(async () =>
-            {
-                if (previouslyConnected)
+                // Dispatch the circuit handlers inside the sync context to ensure the order of execution. CircuitHost executes circuit handlers inside of
+                // the sync context.
+                circuitHandlerTask = circuitHost.Renderer.Dispatcher.InvokeAsync(async () =>
                 {
-                    // During reconnects, we may transition from Connect->Connect i.e.without ever having invoking OnConnectionDownAsync during
-                    // a formal client disconnect. To allow authors of CircuitHandlers to have reasonable expectations will pair the connection up with a connection down.
-                    await circuitHost.OnConnectionDownAsync(cancellationToken);
-                }
+                    if (previouslyConnected)
+                    {
+                        // During reconnects, we may transition from Connect->Connect i.e.without ever having invoking OnConnectionDownAsync during
+                        // a formal client disconnect. To allow authors of CircuitHandlers to have reasonable expectations will pair the connection up with a connection down.
+                        await circuitHost.OnConnectionDownAsync(cancellationToken);
+                    }
 
-                await circuitHost.OnConnectionUpAsync(cancellationToken);
-            });
+                    await circuitHost.OnConnectionUpAsync(cancellationToken);
+                });
+            }
+        }
+
+        // If the circuit wasn't found on this server, return null promptly.
+        if (circuitHost == null)
+        {
+            Log.FailedToFindCircuit(_logger, circuitId);
+            return null;
         }
 
         try
@@ -310,9 +316,9 @@ internal partial class CircuitRegistry
         return Task.CompletedTask;
     }
 
-    private async Task PauseAndDisposeCircuitHost(CircuitHost circuitHost, bool saveStateToClient)
+    private async Task PauseAndDisposeCircuitHost(CircuitHost circuitHost, bool saveStateToClient, CancellationToken clientStateTransferCancellation = default)
     {
-        await _circuitPersistenceManager.PauseCircuitAsync(circuitHost, saveStateToClient);
+        await _circuitPersistenceManager.PauseCircuitAsync(circuitHost, saveStateToClient, clientStateTransferCancellation: clientStateTransferCancellation);
         circuitHost.UnhandledException -= CircuitHost_UnhandledException;
         circuitHost.Client.SetDisconnected();
         await circuitHost.DisposeAsync();
@@ -364,7 +370,62 @@ internal partial class CircuitRegistry
         var removeResult = ConnectedCircuits.TryRemove(circuitId, out _);
         Debug.Assert(removeResult, "This operation operates inside of a lock. We expect the previously inspected value to be still here.");
 
-        return PauseAndDisposeCircuitHost(circuitHost, saveStateToClient: true);
+        var pendingPause = new PendingPause();
+        PendingPauses[circuitId] = pendingPause;
+        return TrackPendingPause(circuitId, pendingPause, circuitHost);
+    }
+
+    private async Task TrackPendingPause(CircuitId circuitId, PendingPause pendingPause, CircuitHost circuitHost)
+    {
+        try
+        {
+            // Persist the circuit state. Once this completes, the state is available for resume on any server.
+            await _circuitPersistenceManager.PauseCircuitAsync(circuitHost, saveStateToClient: true, clientStateTransferCancellation: pendingPause.ClientStateTransferCancellation.Token);
+        }
+        finally
+        {
+            // Signal that persistence is complete and remove from pending registry. Resume on any server can now proceed.
+            PendingPauses.TryRemove(KeyValuePair.Create(circuitId, pendingPause));
+            pendingPause.PersistenceCompletion.TrySetResult();
+        }
+
+        try
+        {
+            // Dispose the circuit host after persistence completes. This may take time and should not block resume.
+            circuitHost.UnhandledException -= CircuitHost_UnhandledException;
+            circuitHost.Client.SetDisconnected();
+            await circuitHost.DisposeAsync();
+        }
+        finally
+        {
+            // Signal that disposal is complete.
+            pendingPause.DisposalCompletion.TrySetResult();
+        }
+    }
+
+    // A client resuming without state has lost the state the server pushes while pausing. Stop waiting for
+    // that client and let the pause fall back to server-side persistence, so the state can be restored.
+    // This waits for persistence to complete (not disposal), so that resume can proceed as soon as the
+    // circuit state is available in the shared cache for any server to access.
+    internal async Task WaitForPendingPauseAsync(CircuitId circuitId, CancellationToken cancellationToken)
+    {
+        if (!PendingPauses.TryGetValue(circuitId, out var pendingPause))
+        {
+            return;
+        }
+
+        Log.WaitingForPendingPause(_logger, circuitId);
+        pendingPause.ClientStateTransferCancellation.Cancel();
+        await pendingPause.PersistenceCompletion.Task.WaitAsync(cancellationToken);
+    }
+
+    internal sealed class PendingPause
+    {
+        public CancellationTokenSource ClientStateTransferCancellation { get; } = new();
+
+        public TaskCompletionSource PersistenceCompletion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource DisposalCompletion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     private void DisposeTokenSource(DisconnectedCircuitEntry entry)
@@ -496,5 +557,8 @@ internal partial class CircuitRegistry
 
         [LoggerMessage(118, LogLevel.Debug, "Failed to pause circuit with id {CircuitId} from connection {ConnectionId}.", EventName = "CircuitPauseFailed")]
         public static partial void CircuitPauseFailed(ILogger logger, CircuitId circuitId, string connectionId);
+
+        [LoggerMessage(119, LogLevel.Debug, "Waiting for the pending pause of circuit with id {CircuitId} to persist its state.", EventName = "WaitingForPendingPause")]
+        public static partial void WaitingForPendingPause(ILogger logger, CircuitId circuitId);
     }
 }

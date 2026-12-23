@@ -52,6 +52,10 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _pausingState = new CircuitState<boolean>('pausing', false, false);
 
+  // Set when the connection closed before the server confirmed a pause request,
+  // so it is unknown whether the server received the request.
+  private _pauseUnconfirmed = false;
+
   private _resumingState = new CircuitState<boolean>('resuming', false, false);
 
   private _disconnectingState = new CircuitState<void>('disconnecting');
@@ -313,10 +317,18 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     }
 
     if (!await this._connection!.invoke<boolean>('ConnectCircuit', this._circuitId)) {
+      // The original circuit is gone, so an unconfirmed pause can only be recovered by resuming.
+      this._pauseUnconfirmed = false;
       if (isRendererAttached(WebRendererId.Server)) {
         this._interopMethodsForReconnection = detachWebRendererInterop(WebRendererId.Server);
       }
       return false;
+    }
+
+    if (this._pauseUnconfirmed) {
+      // The server never paused the circuit.
+      this._pauseUnconfirmed = false;
+      this._pausingState.transitionTo(false);
     }
 
     this._options.reconnectionHandler!.onConnectionUp();
@@ -400,6 +412,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
     this._pausingState.reset();
     const pausingPromise = this._pausingState.currentProgress();
+    const connection = this._connection!;
 
     try {
       this._logger.log(LogLevel.Trace, 'Pausing the circuit...');
@@ -410,11 +423,17 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
       // Indicate to the server that we want to pause the circuit.
       // The server will initiate the pause on the circuit associated with the current connection.
-      const paused = await this._connection!.invoke<boolean>('PauseCircuit')!;
+      const paused = await connection.invoke<boolean>('PauseCircuit')!;
       this._pausingState.complete(paused);
     } catch (error) {
       this._logger.log(LogLevel.Error, `Failed to pause the circuit: ${error}`);
       this._pausingState.fail(error);
+      if (connection.state === HubConnectionState.Disconnected) {
+        // The server may or may not have received the pause request. Allow resume to
+        // reconnect to the original circuit or retrieve the state persisted by the server.
+        this._pauseUnconfirmed = true;
+        this._pausingState.transitionTo(true);
+      }
     }
 
     await this.disconnect();
@@ -445,11 +464,6 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       return false;
     }
 
-    if (this._connection!.state !== HubConnectionState.Connected) {
-      this._logger.log(LogLevel.Trace, 'Reestablishing SignalR connection...');
-      this._connection = await this.startConnection();
-    }
-
     if (this._resumingState.isInprogress()) {
       // If we are already resuming, wait for the current resume operation to complete.
       this._logger.log(LogLevel.Trace, 'Waiting for the circuit to finish resuming...');
@@ -460,6 +474,19 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     const resumingPromise = this._resumingState.currentProgress();
 
     try {
+      if (this._pauseUnconfirmed) {
+        // If the server never received the pause request, it still retains the original circuit.
+        this._logger.log(LogLevel.Trace, 'Pause was not confirmed. Attempting to reconnect to the original circuit...');
+        if (await this.reconnect()) {
+          this._resumingState.complete(true);
+          return resumingPromise;
+        }
+      }
+
+      if (this._connection!.state !== HubConnectionState.Connected) {
+        this._logger.log(LogLevel.Trace, 'Reestablishing SignalR connection...');
+        this._connection = await this.startConnection();
+      }
       // When we get here we know the circuit is gone for good.
       // Signal that we are about to start a new circuit so that
       // any existing handlers can perform the necessary cleanup.
