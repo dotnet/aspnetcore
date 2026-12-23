@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using AGUIDojoApi;
-using DojoClient.E2E.Tests.Fixtures;
 using DojoClient.E2E.Tests.ServiceOverrides;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
@@ -37,12 +36,12 @@ public partial class AgenticGenerativeUIScenarioTests : BrowserTest
         await base.InitializeCoreAsync();
 
         _prompt = SimplePlanPrompt;
-        _api = await StartServerAsync<AGUIDojoApiAssembly>(TestRoot.Servers, options =>
+        _api = await StartServerAsync<AGUIDojoApiAssembly>(options =>
         {
             options.ConfigureServices<DojoModelOverrides>(
                 nameof(DojoModelOverrides.AgenticGenerativeUI));
         });
-        _ui = await StartServerAsync<global::DojoClient.Components.App>(TestRoot.Servers, options =>
+        _ui = await StartServerAsync<global::DojoClient.Components.App>(options =>
         {
             options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.AppUrl;
         });
@@ -149,12 +148,12 @@ public partial class AgenticGenerativeUISuggestionTests : BrowserTest
     {
         await base.InitializeCoreAsync();
 
-        _api = await StartServerAsync<AGUIDojoApiAssembly>(TestRoot.Servers, options =>
+        _api = await StartServerAsync<AGUIDojoApiAssembly>(options =>
         {
             options.EnvironmentVariables["OPENAI_BASE_URL"] = "";
             options.EnvironmentVariables["OPENAI_API_KEY"] = "";
         });
-        _ui = await StartServerAsync<global::DojoClient.Components.App>(TestRoot.Servers, options =>
+        _ui = await StartServerAsync<global::DojoClient.Components.App>(options =>
         {
             options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.AppUrl;
         });

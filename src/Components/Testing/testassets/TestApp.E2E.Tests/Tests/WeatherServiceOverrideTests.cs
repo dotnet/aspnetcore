@@ -2,38 +2,28 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using Microsoft.AspNetCore.Components.Testing;
-using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 using TestApp.E2E.Tests.ServiceOverrides;
 
 namespace TestApp.E2E.Tests.Tests;
 
 // Tests that run against the app with the FakeWeather service override.
 [UITest]
-public partial class WeatherServiceOverrideTests : BrowserTest
+public partial class WeatherServiceOverrideTests : PageTest<App>
 {
-    private ServerInstance _server = null!;
-    private IPage _page = null!;
-
-    protected override async Task InitializeCoreAsync()
+    protected override Task ConfigureServerAsync(TestOptions options)
     {
-        await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers, options =>
-        {
-            options.ConfigureServices<TestOverrides>(nameof(TestOverrides.FakeWeather));
-        });
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
-        _page = await context.NewPageAsync();
+        options.Server.ConfigureServices<TestOverrides>(nameof(TestOverrides.FakeWeather));
+        return Task.CompletedTask;
     }
 
     [TestMethod]
     public async Task WeatherPage_ShowsFakeData()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/weather");
+        await Page.GotoAsync("/weather");
 
-        var table = _page.Locator("table.table");
+        var table = Page.Locator("table.table");
         await Expect(table).ToBeVisibleAsync();
 
         var summaryCell = table.Locator("td", new() { HasText = "TestWeather" });
@@ -46,9 +36,9 @@ public partial class WeatherServiceOverrideTests : BrowserTest
     [TestMethod]
     public async Task WeatherPage_ShowsExactlyOneRow()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/weather");
+        await Page.GotoAsync("/weather");
 
-        var table = _page.Locator("table.table");
+        var table = Page.Locator("table.table");
         await Expect(table).ToBeVisibleAsync();
 
         var rows = table.Locator("tbody tr");

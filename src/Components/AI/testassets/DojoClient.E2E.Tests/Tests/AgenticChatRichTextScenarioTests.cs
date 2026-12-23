@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using AGUIDojoApi;
-using DojoClient.E2E.Tests.Fixtures;
 using DojoClient.E2E.Tests.ServiceOverrides;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
@@ -18,13 +17,12 @@ public partial class AgenticChatRichTextScenarioTests : BrowserTest
     [TestMethod]
     public async Task AgenticChat_RendersFormattedAssistantResponseOverAgui()
     {
-        var api = await StartServerAsync<AGUIDojoApiAssembly>(TestRoot.Servers, options =>
+        var api = await StartServerAsync<AGUIDojoApiAssembly>(options =>
         {
             options.ConfigureServices<DojoModelOverrides>(
                 nameof(DojoModelOverrides.AgenticChatRichText));
         });
         var ui = await StartServerAsync<global::DojoClient.Components.App>(
-            TestRoot.Servers,
             options => options.EnvironmentVariables["AGUI_DOJO_API_URL"] = api.AppUrl);
         var checkpoints = new ApiCheckpointClient(api);
         var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(ui));

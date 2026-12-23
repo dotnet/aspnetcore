@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using NativeAotTestApp.Components;
-using NativeAotTestApp.E2E.Tests.Fixtures;
 
 namespace NativeAotTestApp.E2E.Tests.Tests;
 
@@ -23,7 +22,6 @@ public partial class NativeAotFeatureTests : BrowserTest
     {
         await base.InitializeCoreAsync();
         _server = await StartServerAsync<App>(
-            TestRoot.Servers,
             options =>
             {
                 options.EnvironmentVariables["ASPNETCORE_DETAILEDERRORS"] = "true";
