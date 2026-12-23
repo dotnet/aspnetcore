@@ -17,7 +17,7 @@ namespace Microsoft.AspNetCore.Components.AI;
 /// &lt;/MessageList&gt;
 /// </code>
 /// </example>
-public sealed class BlockRenderer<TBlock> : IComponent, IDisposable where TBlock : ContentBlock
+public class BlockRenderer<TBlock> : IComponent, IDisposable where TBlock : ContentBlock
 {
     private RenderHandle _renderHandle;
     private bool _initialized;
@@ -89,5 +89,6 @@ public sealed class BlockRenderer<TBlock> : IComponent, IDisposable where TBlock
             ListContext?.RemoveRegistration(_registration);
         }
 
+        GC.SuppressFinalize(this);
     }
 }

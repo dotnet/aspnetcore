@@ -12,7 +12,7 @@ namespace Microsoft.AspNetCore.Components.AI;
 /// Composes text and binary content and sends messages to the cascaded
 /// <see cref="AgentContext"/>.
 /// </summary>
-public sealed class MessageInput : ComponentBase, IDisposable, IAsyncDisposable
+public class MessageInput : ComponentBase, IDisposable, IAsyncDisposable
 {
     private readonly MessageInputContext _context;
     private readonly List<DataContent> _attachments = [];
@@ -646,6 +646,7 @@ public sealed class MessageInput : ComponentBase, IDisposable, IAsyncDisposable
     public void Dispose()
     {
         _statusSubscription?.Dispose();
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>

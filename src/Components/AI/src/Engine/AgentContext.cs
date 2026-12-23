@@ -17,7 +17,7 @@ namespace Microsoft.AspNetCore.Components.AI;
 /// await context.SendMessageAsync("Hello");
 /// </code>
 /// </example>
-public sealed class AgentContext : IDisposable
+public class AgentContext : IDisposable
 {
     private readonly UIAgent _agent;
     private readonly List<ConversationTurn> _turns = new();
@@ -240,6 +240,7 @@ public sealed class AgentContext : IDisposable
         _turnAddedCallbacks.Clear();
         _statusChangedCallbacks.Clear();
         _blockAddedCallbacks.Clear();
+        GC.SuppressFinalize(this);
     }
 
     private async Task RunStreamingTaskAsync(Task streamingTask)
