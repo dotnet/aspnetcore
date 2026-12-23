@@ -10,9 +10,6 @@ namespace Microsoft.AspNetCore.Components.Forms;
 /// <summary>
 /// A dropdown selection component.
 /// </summary>
-/// <remarks>
-/// In statically rendered forms, a multiple-selection input with no selected options binds an empty array on submission.
-/// </remarks>
 public class InputSelect<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TValue> : InputBase<TValue>
 {
     private readonly bool _isMultipleSelect;
@@ -50,7 +47,7 @@ public class InputSelect<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTy
 
         if (_isMultipleSelect)
         {
-            builder.AddAttribute(6, "value", BindConverter.FormatValue(CurrentValue)?.ToString());
+            builder.AddAttribute(6, "value", CurrentValue is null ? "[]" : BindConverter.FormatValue(CurrentValue)?.ToString());
             builder.AddAttribute(7, "onchange", EventCallback.Factory.CreateBinder<string?[]?>(this, SetCurrentValueAsStringArray, default));
             builder.SetUpdatesAttributeName("value");
         }
@@ -86,7 +83,7 @@ public class InputSelect<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTy
         return base.FormatValueAsString(value);
     }
 
-    internal void SetCurrentValueAsStringArray(string?[]? value)
+    private void SetCurrentValueAsStringArray(string?[]? value)
     {
         CurrentValue = BindConverter.TryConvertTo<TValue>(value, CultureInfo.CurrentCulture, out var result)
             ? result

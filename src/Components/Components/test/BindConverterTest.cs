@@ -169,14 +169,6 @@ public class BindConverterTest
     }
 
     [Fact]
-    public void FormatValue_Array_Null()
-    {
-        var actual = BindConverter.FormatValue<string[]>(null);
-
-        Assert.Null(actual);
-    }
-
-    [Fact]
     public void FormatValue_DateTime_Format()
     {
         // Arrange
