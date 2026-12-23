@@ -6,6 +6,7 @@ using System.Linq;
 using Microsoft.Extensions.Internal;
 using Microsoft.Extensions.ObjectPool;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
 
 namespace Microsoft.AspNetCore.OutputCaching;
 
@@ -69,7 +70,7 @@ internal sealed class OutputCacheKeyProvider : IOutputCacheKeyProvider
             }
 
             var queryKeys = rules.QueryKeys;
-            if (queryKeys.Count == 1 && string.Equals(queryKeys[0], "*", StringComparison.Ordinal) && request.Query.Count > 0)
+            if (ContainsWildcard(queryKeys) && request.Query.Count > 0)
             {
                 var query = request.Query.ToArray();
                 Array.Sort(query, static (a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Key, b.Key));
@@ -116,6 +117,19 @@ internal sealed class OutputCacheKeyProvider : IOutputCacheKeyProvider
         {
             builder.Dispose();
         }
+    }
+
+    private static bool ContainsWildcard(StringValues queryKeys)
+    {
+        foreach (var queryKey in queryKeys)
+        {
+            if (string.Equals(queryKey, "*", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal static string[] GetOrderDictionaryKeys(IDictionary<string, string>? dictionary)

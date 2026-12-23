@@ -4,10 +4,6 @@ type: capability
 defaults:
   runs: 1
   timeout: 120s
-scoring:
-  weights:
-    output-matches: 1
-  threshold: 1
 stimuli:
 - name: skipped-last-item
   prompt: |

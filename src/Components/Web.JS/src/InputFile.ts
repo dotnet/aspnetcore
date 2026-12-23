@@ -105,6 +105,8 @@ async function toImageFile(elem: InputElement, fileId: number, format: string, m
   return result;
 }
 
+// Keep this async so that a missing file is reported as a rejected promise rather than a synchronous throw.
+// eslint-disable-next-line require-await
 async function readFileData(elem: InputElement, fileId: number): Promise<Blob> {
   const file = getFileById(elem, fileId);
   return file.blob;

@@ -3,13 +3,15 @@
 
 param(
     [ValidateNotNullOrEmpty()][string]$PulseInputPath,
-    [ValidateNotNullOrEmpty()][string]$PublishedBodyPath
+    [ValidateNotNullOrEmpty()][string]$PublishedBodyPath,
+    [ValidateNotNullOrEmpty()][string]$EvidenceBodyPath
 )
 
 $ErrorActionPreference = "Stop"
-if ($PSBoundParameters.ContainsKey("PulseInputPath") -ne $PSBoundParameters.ContainsKey("PublishedBodyPath"))
+if ($PSBoundParameters.ContainsKey("PulseInputPath") -ne $PSBoundParameters.ContainsKey("PublishedBodyPath") -or
+    $PSBoundParameters.ContainsKey("PulseInputPath") -ne $PSBoundParameters.ContainsKey("EvidenceBodyPath"))
 {
-    throw "Supply both -PulseInputPath and -PublishedBodyPath, or neither."
+    throw "Supply -PulseInputPath, -PublishedBodyPath and -EvidenceBodyPath together."
 }
 $includeProducerPublication = $PSBoundParameters.ContainsKey("PulseInputPath")
 . (Join-Path $PSScriptRoot "Test-PRAttentionPulse.ps1") -FunctionsOnly
@@ -1088,8 +1090,9 @@ try
     {
         Invoke-RetrievalCase "producer publication exact files reach the documented consumer" {
             $inputBytes = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $PulseInputPath).Path)
-            $bodyBytes = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $PublishedBodyPath).Path)
-            $publishedBody = $utf8.GetString($bodyBytes)
+            $publishedBody = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $PublishedBodyPath).Path, $utf8)
+            $bodyBytes = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $EvidenceBodyPath).Path)
+            $evidenceBody = $utf8.GetString($bodyBytes)
 
             # Read only the supplied tuple to configure mock routes; do not reconstruct the rendered body.
             $tuples = [regex]::Matches($publishedBody, '(?m)^Repository: `(?<repository>[^`]+)`; run ID: `(?<run>[1-9][0-9]*)`; attempt: `(?<attempt>[1-9][0-9]*)`\.$')
@@ -1102,6 +1105,7 @@ try
             Assert-True ((Get-RetrievalHash $inputBytes) -ceq $hashes[0].Groups["hash"].Value) "The real rendered checksum must bind the exact supplied JSON bytes."
 
             $fixture = New-RetrievalFixture -JsonBytes $inputBytes -PublishedBody $publishedBody -RunId $runId -RunAttempt $runAttempt
+            $null = Add-RetrievalArtifact $fixture -RunId $runId -Body $evidenceBody
             $zipPath = $fixture.Downloads["repos/dotnet/aspnetcore/actions/artifacts/9001/zip"]
             $archive = [IO.Compression.ZipFile]::OpenRead($zipPath)
             try
@@ -1119,7 +1123,7 @@ try
                         Assert-True ([Convert]::ToBase64String($content.ToArray()) -ceq [Convert]::ToBase64String($expected.Bytes)) "The candidate ZIP must retain the supplied $($expected.Name) bytes exactly."
                         if ($expected.Name -ceq "pulse-body.md")
                         {
-                            Assert-True ([string]::Equals($utf8.GetString($content.ToArray()), $publishedBody, [StringComparison]::Ordinal)) "The archived real body must remain ordinally identical."
+                            Assert-True ($publishedBody.StartsWith("$evidenceBody`n`n<!-- gh-aw-workflow-id: pr-attention-pulse -->", [StringComparison]::Ordinal)) "The archived real body must exactly match the published body before provenance."
                         }
                     }
                     finally
