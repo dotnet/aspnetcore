@@ -188,8 +188,8 @@ public class CacheTagKey : IEquatable<CacheTagKey>
 
         if (_varyByCulture)
         {
-            builder.Add(VaryByCulture, _requestCulture.Name);
-            builder.Add("UICulture", _requestUICulture.Name);
+            builder.Add(VaryByCulture, _requestCulture.ToString());
+            builder.Add("UICulture", _requestUICulture.ToString());
         }
     }
 

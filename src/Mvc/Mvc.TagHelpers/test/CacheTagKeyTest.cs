@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -298,6 +299,24 @@ public class CacheTagKeyTest
         Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
     }
 
+    [Fact]
+    public void GenerateHashedKey_VaryByQuery_DistinguishesValuesContainingTheLegacySeparator()
+    {
+        var helper = new DistributedCacheTagHelper(Mock.Of<IDistributedCacheTagHelperService>(), new HtmlTestEncoder())
+        {
+            Name = "name",
+            ViewContext = GetViewContext(),
+            VaryByQuery = "a,b"
+        };
+
+        helper.ViewContext.HttpContext.Request.QueryString = QueryString.Create(new Dictionary<string, string> { ["a"] = "x||b||y", ["b"] = "z" });
+        var first = new CacheTagKey(helper).GenerateHashedKey();
+        helper.ViewContext.HttpContext.Request.QueryString = QueryString.Create(new Dictionary<string, string> { ["a"] = "x", ["b"] = "y||b||z" });
+        var second = new CacheTagKey(helper).GenerateHashedKey();
+
+        Assert.NotEqual(first, second);
+    }
+
     [Theory]
     [InlineData("id", "id")]
     [InlineData("Category,,Id,OptionRouteValue", "Category,Id,OptionRouteValue")]
@@ -538,6 +557,28 @@ public class CacheTagKeyTest
             Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
         }
         using (new CultureReplacer("es-ES", "es-ES"))
+        {
+            Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
+        }
+    }
+
+    [Fact]
+    public void GenerateKey_VaryByCulture_DistinguishesAlternateSortCultures()
+    {
+        var tagHelperContext = GetTagHelperContext();
+        var cacheTagHelper = new CacheTagHelper(new CacheTagHelperMemoryCacheFactory(Mock.Of<IMemoryCache>()), new HtmlTestEncoder())
+        {
+            ViewContext = GetViewContext(),
+            VaryByCulture = true
+        };
+
+        string key;
+        using (new CultureReplacer(new CultureInfo("de-DE"), new CultureInfo("de-DE")))
+        {
+            key = new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey();
+        }
+
+        using (new CultureReplacer(new CultureInfo("de-DE_phoneb"), new CultureInfo("de-DE_phoneb")))
         {
             Assert.NotEqual(key, new CacheTagKey(cacheTagHelper, tagHelperContext).GenerateKey());
         }
