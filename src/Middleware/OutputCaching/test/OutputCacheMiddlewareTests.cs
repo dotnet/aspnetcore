@@ -1188,6 +1188,8 @@ public abstract class OutputCacheMiddlewareTests
             var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(
                 () => creatorTask.DefaultTimeout());
             Assert.Equal(cancellation.Token, exception.CancellationToken);
+            Assert.False(survivorTask.IsCompleted);
+            lookup.TrySetResult(null);
             await survivorTask.DefaultTimeout();
 
             Assert.False(survivor.RequestAborted.IsCancellationRequested);
