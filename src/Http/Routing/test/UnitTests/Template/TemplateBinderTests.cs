@@ -687,12 +687,19 @@ public class TemplateBinderTests
     [InlineData("//", "/%2F")]
     public void GetUrlWithRootCatchAllAndDoubleLeadingSlash(string value, string expected)
     {
-        RunTest(
-            "{**p}",
-            null,
+        var binder = new TemplateBinder(
+            UrlEncoder.Default,
+            new DefaultObjectPoolProvider().Create(new UriBuilderContextPooledObjectPolicy()),
+            RoutePatternFactory.Parse("{**p}"),
+            defaults: null,
+            requiredKeys: null,
+            parameterPolicies: null);
+        var result = binder.GetValues(
             new RouteValueDictionary(new { p = value }),
-            new RouteValueDictionary(),
-            expected);
+            new RouteValueDictionary());
+
+        Assert.NotNull(result);
+        Assert.Equal(expected, binder.BindValues(result.AcceptedValues));
     }
 
     [Fact]
