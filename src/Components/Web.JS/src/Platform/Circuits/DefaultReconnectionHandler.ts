@@ -44,6 +44,9 @@ export class DefaultReconnectionHandler implements ReconnectionHandler {
         isClientPause,
         remotePause,
       );
+    } else if (isClientPause && _error) {
+      // A pause attempt failed or was rejected. Mark the existing process as having failed pause.
+      this._currentReconnectionProcess.markAsPauseFailed();
     }
   }
 
@@ -107,6 +110,12 @@ class ReconnectionProcess {
         remote: this.isRemote,
         paused: true,
       });
+    }
+  }
+
+  public markAsPauseFailed() {
+    if (this.isGracefulPause) {
+      this.reconnectDisplay.failed();
     }
   }
 

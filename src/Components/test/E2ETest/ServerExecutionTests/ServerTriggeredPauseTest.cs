@@ -302,6 +302,53 @@ public class ServerTriggeredPauseTest : ServerTestBase<BasicTestAppServerSiteFix
             },
             TimeSpan.FromSeconds(1)).Click();
     }
+
+    [Fact]
+    public void GatedDispatcherWork_PausePreservesStateWithoutServerFallback()
+    {
+        // Navigate to the gated dispatcher test page
+        Navigate("/subdir/persistent-state/server-pause-gated-dispatcher");
+        Browser.Exists(By.Id("render-mode-interactive"));
+
+        // Set the gated value and hold the gate
+        Browser.Exists(By.Id("set-value-then-gate")).Click();
+        Browser.Equal("true", () => Browser.Exists(By.Id("gate-held")).Text);
+        Browser.Equal("set-before-gate", () => Browser.Exists(By.Id("gated-value")).Text);
+
+        var circuitId = GetCircuitId();
+        var javascript = (IJavaScriptExecutor)Browser;
+
+        // Trigger server pause WHILE the gate is held. At this point:
+        // - The dispatcher has work queued (the gate release task)
+        // - The persisted state has been set to "set-before-gate"
+        // - The state is not currently being rendered (the gate is blocking)
+        // This tests that pause correctly captures the persisted state even when
+        // dispatcher work outside a hub invocation is pending.
+        javascript.ExecuteScript(
+            $"DotNet.invokeMethodAsync('Components.TestServer', 'TriggerServerPauseDuringGate', '{circuitId}')");
+
+        WaitForPausedUI();
+
+        // Release the gate on the client side (not on the server, since it's paused)
+        Browser.Exists(By.Id("release-gate")).Click();
+
+        // Now resume from the client
+        ClickResumeButton();
+        WaitForResumedUI();
+
+        // The gated value should be restored to "set-before-gate" WITHOUT requiring
+        // any server-side fallback, because the persisted state was transferred during pause.
+        // This assertion fails without the fix because the state isn't properly saved
+        // when dispatcher work is pending during pause.
+        Browser.Equal("set-before-gate", () => Browser.Exists(By.Id("gated-value")).Text);
+        Browser.Equal("false", () => Browser.Exists(By.Id("gate-held")).Text);
+
+        // Verify we can continue interacting after resume
+        Browser.Exists(By.Id("set-value-then-gate")).Click();
+        Browser.Equal("true", () => Browser.Exists(By.Id("gate-held")).Text);
+        Browser.Exists(By.Id("release-gate")).Click();
+        Browser.Equal("false", () => Browser.Exists(By.Id("gate-held")).Text);
+    }
 }
 
 // H2: Custom reconnect UI handles server-triggered pause.

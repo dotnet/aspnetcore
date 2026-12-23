@@ -154,4 +154,40 @@ describe('CircuitManager persisted state transfer', () => {
     expect(stop).toHaveBeenCalledTimes(1);
     expect(jest.getTimerCount()).toBe(0);
   });
+
+  test('two concurrent resume requests share one connection and one ResumeCircuit invocation', async () => {
+    // Pause the circuit first
+    invoke.mockResolvedValueOnce(true);  // PauseCircuit
+    const pausing = circuit.pause();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(receiveState()).toBe(true);
+    completeStateTransfer();
+    expect(await pausing).toBe(true);
+    expect(stop).toHaveBeenCalledTimes(1);
+
+    // Set connection to disconnected (simulating state after pause)
+    connectionState = HubConnectionState.Disconnected;
+
+    // Now make two concurrent resume requests
+    invoke.mockResolvedValueOnce('resumed-circuit-id');  // ResumeCircuit - should be called only once
+    const resume1 = circuit.resume();
+    const resume2 = circuit.resume();
+
+    // Advance to let the first resume start connection
+    await jest.advanceTimersByTimeAsync(0);
+
+    // Verify that only one ResumeCircuit invocation was queued (invoke is called for start connection too)
+    // The connection.start() mock is being called, then ResumeCircuit once
+    const resumeCircuitCalls = invoke.mock.calls.filter(call => call[0] === 'ResumeCircuit');
+    expect(resumeCircuitCalls.length).toBe(1);
+
+    // Both resumes should return the same result
+    expect(await resume1).toBe(true);
+    expect(await resume2).toBe(true);
+
+    // Verify ResumeCircuit was called exactly once with the original circuit ID
+    expect(invoke).toHaveBeenLastCalledWith(
+      'ResumeCircuit', 'circuit-id', document.baseURI, location.href,
+      'persisted-components', 'persisted-application-state');
+  });
 });

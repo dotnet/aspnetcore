@@ -434,10 +434,26 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this._pausingState.complete(paused);
       if (paused) {
         this._options.reconnectionHandler?.onConnectionPaused?.();
+      } else {
+        // The RPC was rejected by the server. Explicitly transition the UI out of 'Pausing…'.
+        // The reconnection handler uses this to show recovery UI (e.g., Retry button).
+        this._options.reconnectionHandler?.onConnectionDown(
+          this._options.reconnectionOptions,
+          new Error('Circuit pause was rejected by the server'),
+          true,
+          remote
+        );
       }
     } catch (error) {
       this._logger.log(LogLevel.Error, `Failed to pause the circuit: ${error}`);
       this._pausingState.fail(error);
+      // Explicitly transition out of 'Pausing…' on error.
+      this._options.reconnectionHandler?.onConnectionDown(
+        this._options.reconnectionOptions,
+        error instanceof Error ? error : new Error(String(error)),
+        true,
+        remote
+      );
     } finally {
       this._resolvePersistedStateSaved = undefined;
     }
@@ -453,7 +469,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       throw new Error('Circuit host not initialized.');
     }
 
-     if (this._pausingState.isInprogress()) {
+    if (this._pausingState.isInprogress()) {
       this._logger.log(LogLevel.Trace, 'Waiting for the circuit to finish pausing...');
       await this._pausingState.currentProgress();
     }
@@ -464,16 +480,10 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       await this._disconnectingState.currentProgress();
     }
 
-
     if (!this._pausingState.lastValue()) {
       // If the circuit is not paused, we cannot resume it.
       this._logger.log(LogLevel.Trace, 'Circuit is not paused.');
       return false;
-    }
-
-    if (this._connection!.state !== HubConnectionState.Connected) {
-      this._logger.log(LogLevel.Trace, 'Reestablishing SignalR connection...');
-      this._connection = await this.startConnection();
     }
 
     if (this._resumingState.isInprogress()) {
@@ -486,6 +496,17 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     const resumingPromise = this._resumingState.currentProgress();
 
     try {
+      if (this._connection!.state !== HubConnectionState.Connected) {
+        this._logger.log(LogLevel.Trace, 'Reestablishing SignalR connection...');
+        this._connection = await this.startConnection();
+      }
+
+      if (this._connection!.state !== HubConnectionState.Connected) {
+        this._logger.log(LogLevel.Error, 'Failed to establish connection for resume.');
+        this._resumingState.complete(false);
+        return resumingPromise;
+      }
+
       // When we get here we know the circuit is gone for good.
       // Signal that we are about to start a new circuit so that
       // any existing handlers can perform the necessary cleanup.
