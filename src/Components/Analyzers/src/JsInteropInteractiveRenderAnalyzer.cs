@@ -91,10 +91,6 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
                     context.Compilation.GetTypeByMetadataName(ComponentsApi.EventCallbackFactory.FullTypeName)
                 },
                 {
-                    RenderFragmentMetadataName,
-                    context.Compilation.GetTypeByMetadataName(RenderFragmentMetadataName)
-                },
-                {
                     TemplatedRenderFragmentMetadataName,
                     context.Compilation.GetTypeByMetadataName(TemplatedRenderFragmentMetadataName)
                 }
@@ -860,10 +856,6 @@ public sealed class JsInteropInteractiveRenderAnalyzer : DiagnosticAnalyzer
         if (registeredCallback is not null)
         {
             callbacks = ImmutableArray.Create(new DelegateValue(registeredCallback));
-        }
-        else if (!isTemplatedFragment && (valueType is null || !SymbolEqualityComparer.Default.Equals(valueType, state.AvailableTypes[RenderFragmentMetadataName])))
-        {
-            return true;
         }
 
         var returned = AnalyzeInvokedDelegates(callbacks, state, isRenderTreeCallback: registeredCallback is not null);

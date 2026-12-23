@@ -2149,6 +2149,7 @@ namespace ConsoleApplication1
     [InlineData(@"if (RendererInfo.IsInteractive) { } else { __builder.AddComponentParameter(1, ""OnClick"", EventCallback.Factory.Create<object>(this, () => JS.Invoke<string>(""getValue""))); }", 20, 151)]
     [InlineData(@"if (RendererInfo.IsInteractive) { } else { __builder.AddComponentParameter(1, ""OnClick"", EventCallback.Factory.Create<object>(this, InvokeJS)); }", 15, 13)]
     [InlineData(@"__builder.AddComponentParameter(1, ""OnClick"", Microsoft.AspNetCore.Components.CompilerServices.RuntimeHelpers.TypeCheck<Action>(() => JS.Invoke<string>(""getValue"")));", 20, 147)]
+    [InlineData(@"Action handler = () => JS.Invoke<string>(""getValue"");|__builder.AddComponentParameter(1, ""OnClick"", handler);", 20, 36)]
     public void JSInvokeInBuildRenderTreeWithoutIsInteractiveCheckShouldThrowWarning(string statements, int line, int column)
     {
         VerifyCSharpDiagnostic(CreateBuildRenderTreeTest(statements),
@@ -2166,6 +2167,7 @@ namespace ConsoleApplication1
     [InlineData(@"if (RendererInfo.IsInteractive) { __builder.AddComponentParameter(1, ""ChildContent"", (RenderFragment)((__builder2) => { __builder2.AddComponentParameter(2, ""OnClick"", EventCallback.Factory.Create<object>(this, InvokeJS)); })); }")]
     [InlineData(@"__builder.AddAttribute(1, ""onclick"", EventCallback.Factory.Create<object>(this, InvokeJS));")]
     [InlineData(@"if (RendererInfo.IsInteractive) { __builder.AddComponentParameter(1, ""OnClick"", Microsoft.AspNetCore.Components.CompilerServices.RuntimeHelpers.TypeCheck<Action>(() => JS.Invoke<string>(""getValue""))); }")]
+    [InlineData(@"Action handler = () => JS.Invoke<string>(""getValue"");|if (RendererInfo.IsInteractive) { __builder.AddComponentParameter(1, ""OnClick"", handler); }")]
     public void JSInvokeInBuildRenderTreeWithIsInteractiveCheckShouldNotThrowWarning(string statements)
     {
         VerifyCSharpDiagnostic(CreateBuildRenderTreeTest(statements));
