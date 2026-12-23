@@ -4,6 +4,7 @@
     <label>Filter <input id="filter-input" @bind="filter" @bind:event="oninput" @bind:after="RefreshProviderAsync" /></label>
     <button id="clear-filter" @onclick="ClearFilterAsync">Clear filter</button>
     <button id="back-to-top" onclick="document.getElementById('filter-list').scrollTop = 0">Back to top</button>
+    <label><input id="use-items-provider" type="checkbox" @bind="useItemsProvider" /> Use ItemsProvider</label>
     <span id="visible-count">@Visible.Count rows</span>
 </p>
 
@@ -28,14 +29,6 @@
 
     private Virtualize<Row> virtualize;
     private bool useItemsProvider;
-
-    [Parameter]
-    public string TestConfiguration { get; set; }
-
-    protected override void OnInitialized()
-    {
-        useItemsProvider = TestConfiguration == "items-provider";
-    }
 
     private async Task ClearFilterAsync()
     {
