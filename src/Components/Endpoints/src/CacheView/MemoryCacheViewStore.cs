@@ -38,13 +38,28 @@ internal sealed partial class MemoryCacheViewStore : ICacheViewStore
 
         var tcs = new TaskCompletionSource<SerializedRenderFragment>();
         var pending = _pending.GetOrAdd(key, tcs.Task);
-        if (!ReferenceEquals(pending, tcs.Task))
+        while (!ReferenceEquals(pending, tcs.Task))
         {
-            return await pending.WaitAsync(cancellationToken);
+            try
+            {
+                return await pending.WaitAsync(cancellationToken);
+            }
+            catch (OperationCanceledException) when (pending.IsCanceled && !cancellationToken.IsCancellationRequested)
+            {
+                pending = _pending.GetOrAdd(key, tcs.Task);
+            }
         }
 
+        var entry = new KeyValuePair<string, Task<SerializedRenderFragment>>(key, tcs.Task);
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_cache.TryGetValue<SerializedRenderFragment>(key, out existing) && existing is not null)
+            {
+                tcs.SetResult(existing);
+                return existing;
+            }
+
             var payload = await factory(cancellationToken);
 
             if (payload.Nodes.Count > 0)
@@ -55,6 +70,12 @@ internal sealed partial class MemoryCacheViewStore : ICacheViewStore
             tcs.SetResult(payload);
             return payload;
         }
+        catch (OperationCanceledException)
+        {
+            _pending.TryRemove(entry);
+            tcs.SetCanceled(cancellationToken);
+            throw;
+        }
         catch (Exception ex)
         {
             tcs.SetException(ex);
@@ -62,7 +83,7 @@ internal sealed partial class MemoryCacheViewStore : ICacheViewStore
         }
         finally
         {
-            _pending.TryRemove(new KeyValuePair<string, Task<SerializedRenderFragment>>(key, tcs.Task));
+            _pending.TryRemove(entry);
         }
     }
 
