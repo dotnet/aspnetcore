@@ -330,13 +330,13 @@ public class CacheTagKey : IEquatable<CacheTagKey>
     {
         if (values.Count < 2)
         {
-            return values.Count == 0 ? string.Empty : values[0];
+            return values.Count == 0 ? string.Empty : values[0] ?? string.Empty;
         }
 
         var copy = new string[values.Count];
         for (var i = 0; i < copy.Length; i++)
         {
-            copy[i] = values[i];
+            copy[i] = values[i] ?? string.Empty;
         }
 
         return copy;

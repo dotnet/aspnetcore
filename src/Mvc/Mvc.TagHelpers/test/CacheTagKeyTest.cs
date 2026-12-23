@@ -389,6 +389,41 @@ public class CacheTagKeyTest
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void GenerateKey_VaryByQuery_NormalizesNullValues(int valueCount)
+    {
+        var nullValues = new string[valueCount];
+        var emptyValues = new string[valueCount];
+        for (var i = 1; i < valueCount; i++)
+        {
+            nullValues[i] = "value";
+            emptyValues[i] = "value";
+        }
+
+        emptyValues[0] = string.Empty;
+        var nullKey = CreateQueryKey(nullValues);
+        var emptyKey = CreateQueryKey(emptyValues);
+
+        Assert.Equal(nullKey, emptyKey);
+        Assert.Equal(nullKey.GenerateKey(), emptyKey.GenerateKey());
+        Assert.Equal(nullKey.GenerateHashedKey(), emptyKey.GenerateHashedKey());
+
+        static CacheTagKey CreateQueryKey(StringValues values)
+        {
+            var helper = new CacheTagHelper(new CacheTagHelperMemoryCacheFactory(Mock.Of<IMemoryCache>()), new HtmlTestEncoder())
+            {
+                ViewContext = GetViewContext(),
+                VaryByQuery = "query-name",
+            };
+            helper.ViewContext.HttpContext.Request.Query = new QueryCollection(
+                new Dictionary<string, StringValues> { ["query-name"] = values });
+
+            return new CacheTagKey(helper, GetTagHelperContext());
+        }
+    }
+
+    [Theory]
     [InlineData("id", "id")]
     [InlineData("Category,,Id,OptionRouteValue", "Category,Id,OptionRouteValue")]
     [InlineData(" Category,  , Id,   OptionRouteValue,   ", "Category,Id,OptionRouteValue")]
