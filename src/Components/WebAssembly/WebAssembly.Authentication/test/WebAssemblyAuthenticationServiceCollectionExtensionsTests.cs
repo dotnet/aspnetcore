@@ -28,7 +28,7 @@ public class WebAssemblyAuthenticationServiceCollectionExtensionsTests
     {
         var builder = new WebAssemblyHostBuilder(new TestInternalJSImportMethods());
         builder.Services.AddAuthenticationStateDeserialization();
-        builder.Services.AddOidcAuthentication(_ => { });
+        builder.Services.AddOidcAuthentication<TestAuthenticationState>(_ => { });
         var host = builder.Build();
 
         var exception = Assert.Throws<InvalidCastException>(
@@ -36,7 +36,7 @@ public class WebAssemblyAuthenticationServiceCollectionExtensionsTests
 
         Assert.Contains(nameof(DeserializedAuthenticationStateProvider), exception.Message);
         Assert.Contains($"For authorization handlers, register an {nameof(IAccessTokenProvider)}", exception.Message);
-        Assert.Contains($"The default remote authentication service also requires the {nameof(AuthenticationStateProvider)} to implement {nameof(IRemoteAuthenticationService<RemoteAuthenticationState>)}", exception.Message);
+        Assert.Contains($"The default remote authentication service also requires the {nameof(AuthenticationStateProvider)} to implement IRemoteAuthenticationService<{typeof(TestAuthenticationState).FullName}>.", exception.Message);
     }
 
     [Fact]
