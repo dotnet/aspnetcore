@@ -14,6 +14,8 @@ namespace Microsoft.AspNetCore.Http.HttpResults;
 /// </summary>
 public sealed partial class RedirectHttpResult : IResult
 {
+    private const string UrlNotLocalMessage = "The supplied URL is not local. A URL with an absolute path is considered local if it does not have a host/authority part. URLs using virtual paths ('~/') are also local.";
+
     /// <summary>
     /// Initializes a new instance of the <see cref="RedirectHttpResult"/> class with the values
     /// provided.
@@ -98,11 +100,17 @@ public sealed partial class RedirectHttpResult : IResult
 
         if (AcceptLocalUrlOnly && !isLocalUrl)
         {
-            throw new InvalidOperationException("The supplied URL is not local. A URL with an absolute path is considered local if it does not have a host/authority part. URLs using virtual paths ('~/') are also local.");
+            throw new InvalidOperationException(UrlNotLocalMessage);
         }
 
         // IsLocalUrl is called to handle URLs starting with '~/'.
         var destinationUrl = isLocalUrl ? SharedUrlHelper.Content(httpContext, contentPath: Url) : Url;
+
+        // Content expands '~' using Request.PathBase, which may produce a non-local URL.
+        if (AcceptLocalUrlOnly && !SharedUrlHelper.IsLocalUrl(destinationUrl))
+        {
+            throw new InvalidOperationException(UrlNotLocalMessage);
+        }
 
         Log.RedirectResultExecuting(logger, destinationUrl);
 

@@ -47,6 +47,13 @@ public partial class LocalRedirectResultExecutor : IActionResultExecutor<LocalRe
         }
 
         var destinationUrl = urlHelper.Content(result.Url);
+
+        // Content expands '~' using Request.PathBase, which may produce a non-local URL.
+        if (!urlHelper.IsLocalUrl(destinationUrl))
+        {
+            throw new InvalidOperationException(Resources.UrlNotLocal);
+        }
+
         Log.LocalRedirectResultExecuting(_logger, destinationUrl);
 
         if (result.PreserveMethod)
