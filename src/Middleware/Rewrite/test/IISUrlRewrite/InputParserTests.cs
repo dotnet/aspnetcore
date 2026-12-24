@@ -129,7 +129,7 @@ public class InputParserTests
     {
         const string definedMapName = "testMap";
         const string undefinedMapName = "apiMap";
-        var map = new IISRewriteMap(definedMapName);
+        var map = new IISRewriteMap(definedMapName, defaultValue: null);
         var maps = new IISRewriteMapCollection { map };
         Assert.Throws<FormatException>(() => new InputParser(maps, false).ParseInputString($"{{{undefinedMapName}:{{R:1}}}}", UriMatchPart.Path));
     }
@@ -140,7 +140,7 @@ public class InputParserTests
         const string expectedMapName = "apiMap";
         const string expectedKey = "api.test.com";
         const string expectedValue = "test.com/api";
-        var map = new IISRewriteMap(expectedMapName);
+        var map = new IISRewriteMap(expectedMapName, defaultValue: null);
         map[expectedKey] = expectedValue;
         var maps = new IISRewriteMapCollection { map };
 
