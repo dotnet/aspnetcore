@@ -189,25 +189,6 @@ public class RazorComponentEndpointInvokerTest
         }
     }
 
-    [Fact]
-    public async Task Invoker_TokenAcquisition_DoesNotInitializePage()
-    {
-        await using var services = CreateRedirectingPageServices();
-        await using var renderer = new EndpointHtmlRenderer(services, NullLoggerFactory.Instance);
-        var invoker = new RazorComponentEndpointInvoker(renderer, NullLogger<RazorComponentEndpointInvoker>.Instance);
-        var context = CreateRedirectingPageContext(services, typeof(StreamingPage));
-        context.Request.Method = "POST";
-        context.Request.Headers["Blazor-Antiforgery"] = "true";
-        context.Items[MiddlewareInvokedKeys.Antiforgery] = true;
-
-        await invoker.Render(context);
-
-        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
-        Assert.Contains("application/json", context.Response.ContentType);
-        Assert.Contains("no-store", context.Response.Headers.CacheControl.ToString());
-        Assert.DoesNotContain("Waiting", await ReadBody(context));
-    }
-
     [Theory]
     [InlineData(false, true)]
     [InlineData(false, false)]

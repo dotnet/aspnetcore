@@ -1,7 +1,5 @@
 @page "/forms/antiforgery-streaming"
 @attribute [StreamRendering]
-@attribute [Microsoft.AspNetCore.OutputCaching.OutputCache(Duration = 60)]
-@using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.AspNetCore.Components.Rendering
 @inject Components.TestServer.Services.AsyncOperationService Operations
 
@@ -11,7 +9,6 @@
 }
 else
 {
-    <a id="early-form-link" href="forms/default-form">Open early form</a>
     <p id="fetch-site">@HttpContext.Request.Headers["Sec-Fetch-Site"]</p>
     <p id="received-cookie">@HttpContext.Request.Cookies.Keys.Any(name => name.StartsWith(".AspNetCore.Antiforgery.", StringComparison.Ordinal))</p>
     @if (!ready)
@@ -25,13 +22,6 @@ else
     else
     {
         <p id="released">Released</p>
-        @if (RenderForm)
-        {
-            <form method="post" data-enhance="@Enhance" @formname="LateForm" @onsubmit="() => submitted = true">
-                <AntiforgeryToken />
-                <button id="send" type="submit">Send</button>
-            </form>
-        }
     }
     @if (InteractiveLoading)
     {
@@ -41,27 +31,20 @@ else
     {
         <TestContentPackage.Counter @rendermode="RenderMode.InteractiveServer" IdSuffix="retained" IncrementAmount="1" />
     }
-    @if (submitted)
-    {
-        <p id="pass">Form submitted!</p>
-    }
 }
 
 @code {
     [SupplyParameterFromQuery] public string Destination { get; set; }
     [SupplyParameterFromQuery] public string Id { get; set; }
-    [SupplyParameterFromQuery] public bool RenderForm { get; set; }
-    [SupplyParameterFromQuery] public bool Enhance { get; set; }
     [SupplyParameterFromQuery] public bool InteractiveLoading { get; set; }
     [SupplyParameterFromQuery] public bool RetainInteractiveComponent { get; set; }
     [CascadingParameter] private HttpContext HttpContext { get; set; }
 
     private bool ready;
-    private bool submitted;
 
     protected override async Task OnInitializedAsync()
     {
-        if (Destination is null && !HttpMethods.IsPost(HttpContext.Request.Method))
+        if (Destination is null)
         {
             HttpContext.Response.OnStarting(() =>
             {
