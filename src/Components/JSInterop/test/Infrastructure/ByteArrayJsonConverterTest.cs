@@ -227,4 +227,21 @@ public class ByteArrayJsonConverterTest
             Assert.Equal($"{{\"__byte[]\":{i + 1}}}", json);
         }
     }
+
+    [Fact]
+    public void WriteJsonConcurrently_AssignsUniqueByteArrayIds()
+    {
+        var byteArray = new byte[] { 1, 5, 7 };
+        var options = JsonSerializerOptions;
+        var ids = new int[10_000];
+
+        Parallel.For(0, ids.Length, i =>
+        {
+            var json = JsonSerializer.Serialize(byteArray, options);
+            using var document = JsonDocument.Parse(json);
+            ids[i] = document.RootElement.GetProperty("__byte[]").GetInt32();
+        });
+
+        Assert.Equal(ids.Length, ids.Distinct().Count());
+    }
 }

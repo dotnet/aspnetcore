@@ -166,15 +166,49 @@
 
     <Message Text="Building NPM packages..." Importance="high" />
 
+    <!--
+      This project builds in parallel with the native projects. Yield the MSBuild node while npm runs so that
+      a native project that was blocked on a project reference on this node can resume instead of waiting
+      several minutes for npm to finish.
+    -->
     <Exec
       Command="node $(MSBuildThisFileDirectory)scripts/npm/pack-workspace.mjs --update-versions $(RepoRoot)package.json $(PackageVersion) $(PackageOutputPath) $(IntermediateOutputPath)"
-      EnvironmentVariables="$(_NpmAdditionalEnvironmentVariables)" />
+      EnvironmentVariables="$(_NpmAdditionalEnvironmentVariables)"
+      YieldDuringToolExecution="true" />
 
+    <!-- Build independent workspaces concurrently instead of using 'npm run build', which builds them one at a time. -->
     <Exec
-      Command="npm run build"
+      Command="node $(MSBuildThisFileDirectory)scripts/npm/build-workspaces.mjs"
       WorkingDirectory="$(MSBuildThisFileDirectory).."
       ConsoleToMsBuild="true"
+      YieldDuringToolExecution="true"
       />
+  </Target>
+
+  <PropertyGroup>
+    <NpmLintStampFile>$(IntermediateOutputPath)npm-lint.stamp</NpmLintStampFile>
+  </PropertyGroup>
+
+  <!--
+    Lint every workspace that has a 'lint' script. This runs after the build because type-aware lint rules resolve
+    types from the built workspace packages. It is separate from Build and tracks its own stamp file, which is only
+    updated after lint succeeds, so a build that failed only because of lint errors fails again when rerun.
+  -->
+  <Target
+    Name="Lint"
+    AfterTargets="Build"
+    Condition="'$(DotNetBuild)' != 'true'"
+    Inputs="@(NpmBuildInputFiles);$(NodeModulesMarkerFile)"
+    Outputs="$(NpmLintStampFile)">
+    <Message Text="Linting NPM packages..." Importance="high" />
+    <Exec
+      Command="node $(MSBuildThisFileDirectory)scripts/npm/build-workspaces.mjs --script lint"
+      WorkingDirectory="$(MSBuildThisFileDirectory).."
+      ConsoleToMsBuild="true"
+      YieldDuringToolExecution="true"
+      />
+    <MakeDir Directories="$(IntermediateOutputPath)" Condition="!Exists('$(IntermediateOutputPath)')" />
+    <Touch Files="$(NpmLintStampFile)" AlwaysCreate="true" />
   </Target>
 
   <Target Name="_Test" BeforeTargets="Test">
