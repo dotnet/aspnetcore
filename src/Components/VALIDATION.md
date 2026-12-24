@@ -25,7 +25,7 @@
   - For browser-owned behavior, translate the validated browser scenario and final observable into the real-browser suite selected by that boundary; for a regression, preserve the diagnostic assertion.
   - If an E2E test is failing, [run the test server manually](#running-e2e-tests-manually) and navigate to the scenario in a browser.
 - Only after the selected permanent tests are passing, remove any temporary JavaScript probe and the sample code you added in the Samples projects.
-  - Use `git checkout -- src/Components/Samples src/Components/WebAssembly/Samples` and `git clean -df -- src/Components/Samples src/Components/WebAssembly/Samples` to remove the sample code.
+  - Remove only the reproduction changes from the specific sample files you edited, and delete only the temporary files you created for it. Preserve unrelated edits, including those in the same files, and unrelated untracked files.
 
 ## Sample projects
 
@@ -147,7 +147,7 @@ dotnet test src/Components/test/E2ETest/Microsoft.AspNetCore.Components.E2ETests
 
 For the first E2E run in a fresh worktree, or after relevant build, configuration, or output changes, run the dependency-aware build above. Do not use `--no-dependencies` to prepare E2E tests when referenced test-app outputs may be stale or missing. It may copy existing dependency outputs, but it does not rebuild referenced projects or apps. After the build succeeds, `--no-build` is the supported fast loop for repeated targeted tests while those inputs remain unchanged.
 
-### Running Native AOT E2E Tests
+## Running Native AOT E2E Tests
 
 Complete steps 1 and 2 of the [efficient build strategy](BUILD.md#efficient-build-strategy) first. `NativeAotTestApp.E2E.Tests` is a Microsoft.Testing.Platform executable, so run only the targeted test through `dotnet run`, not `dotnet test`:
 
