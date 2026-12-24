@@ -134,7 +134,7 @@ This skill validates the sample interactively and records the handoff. It does n
 - Stop the sample server by its specific PID.
 - Remove the Playwright artifacts folder (`.playwright-mcp/`) it drops into the working directory.
 - Remove any temporary JavaScript diagnostic probe.
-- Per the Components workflow, once the selected permanent test covers the behavior, remove the sample scenario code: `git checkout -- src/Components/Samples src/Components/WebAssembly/Samples` and `git clean -df -- src/Components/Samples src/Components/WebAssembly/Samples`.
+- Once the selected permanent test covers the behavior, remove only the reproduction changes from the specific sample files you edited, and delete only the temporary files you created for it. Preserve unrelated edits, including those in the same files, and unrelated untracked files.
 
 ## Completion criteria
 
