@@ -28,12 +28,13 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// <list type="bullet">
 ///   <item>Readiness notification service that POSTs to the test harness when the app starts</item>
 ///   <item>Parent PID watcher for auto-termination on test crash</item>
-///   <item><see cref="TestSessionContext"/> + <see cref="TestLockProvider"/> + middleware for deterministic async state control, before the middleware of the app's other startup filters</item>
+///   <item><see cref="TestSessionContext"/>, the locks that tests hold on the app's code (see <see cref="RemoteLock"/>), and the middleware that identifies the test of each request, before the middleware of the app's other startup filters</item>
 ///   <item>The static web assets of the app's build output in every environment, not only in Development</item>
 /// </list>
 /// <para>In every host, it applies:</para>
 /// <list type="bullet">
 ///   <item>Static method service overrides, in order (when <c>E2E_TEST_SERVICES_0_TYPE</c> + <c>E2E_TEST_SERVICES_0_METHOD</c>, and so on, are set)</item>
+///   <item>The test's session on the app's <c>IHttpClientFactory</c> calls to other apps on this machine</item>
 /// </list>
 /// </remarks>
 [EditorBrowsable(EditorBrowsableState.Never)]
@@ -62,6 +63,13 @@ public static class TestHarness
         {
             configureServices(services);
         }
+
+        // The app's calls to other apps on this machine carry the test's session. Only apps that use
+        // IHttpClientFactory have Microsoft.Extensions.Http, so the registration mustn't run in the others.
+        if (TestSessionForwarding.IsUsedBy(services))
+        {
+            TestSessionForwarding.AddTo(services);
+        }
     }
 
     static void AddWebHostInfrastructure(IServiceCollection services, IConfiguration configuration)
@@ -80,8 +88,10 @@ public static class TestHarness
         services.AddHostedService<ParentProcessWatcher>();
 
         // Test infrastructure: session context, lock provider, and middleware.
-        // Always registered; no-op when tests don't use them.
-        services.AddScoped<TestSessionContext>();
+        // Always registered; no-op when tests don't use them. A scope belongs to the test of the request that creates
+        // it, which for a circuit is the request that carries the circuit.
+        services.AddScoped(services => new TestSessionContext(
+            TestSessionContext.CurrentSession, services.GetRequiredService<TestLockProvider>()));
         services.AddSingleton<TestLockProvider>();
 
         // The first startup filter adds the first middleware, so the test infrastructure's middleware runs before the

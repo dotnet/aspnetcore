@@ -135,6 +135,14 @@ public abstract class ContextTest<TApp> : ContextTest
     public TestOptions Options => _options ?? throw NotStarted(nameof(Options));
 
     /// <summary>
+    /// Gets the lock named <paramref name="name"/> that the test holds on the code of <see cref="Server"/> (see
+    /// <see cref="UITest.GetRemoteLock(ServerInstance, string)"/>).
+    /// </summary>
+    /// <param name="name">The name of the lock that the app's code waits for.</param>
+    /// <returns>The lock.</returns>
+    protected RemoteLock GetRemoteLock(string name) => GetRemoteLock(Server, name);
+
+    /// <summary>
     /// Override to set the options that the test's server starts with, before it starts. The options can depend on
     /// values that are only known at run time, such as the URL of another server that the test starts. Runs after the
     /// options that <see cref="TestOptionAttribute"/> attributes declare.

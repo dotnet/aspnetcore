@@ -22,7 +22,7 @@ public partial class CookieStoreTests : BrowserTest
     {
         await base.InitializeCoreAsync();
         _server = await StartServerAsync<App>();
-        _context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
+        _context = await NewTracedContextAsync(_server);
         _page = await _context.NewPageAsync();
     }
 

@@ -29,7 +29,7 @@ public partial class NavigatorTests : BrowserTest
             UserAgent = "PlatformTestApp.E2E.Tests",
             HasTouch = true,
         };
-        _context = await NewContext(options.WithServerRouting(_server));
+        _context = await NewTracedContextAsync(_server, options);
         _page = await _context.NewPageAsync();
     }
 

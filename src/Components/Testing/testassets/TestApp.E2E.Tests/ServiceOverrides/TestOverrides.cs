@@ -28,12 +28,6 @@ class TestOverrides
         services.AddTransient<IStartupFilter, ResponseHeaderStartupFilter>();
     }
 
-    // Replaces IWeatherService with a test-controlled lockable version for async state tests
-    public static void LockableWeather(IServiceCollection services)
-    {
-        services.AddScoped<IWeatherService, LockableWeatherService>();
-    }
-
     // Add greetings to SlimBuilderTestApp, whose page shows them in the order of registration
     public static void AddFirstGreeting(IServiceCollection services)
     {

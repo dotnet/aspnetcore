@@ -8,56 +8,6 @@ namespace Microsoft.AspNetCore.Components.Testing.Tests;
 public class PlaywrightExtensionsTests
 {
     [Fact]
-    public void WithServerRouting_SetsXTestBackendHeader()
-    {
-        // Arrange
-        var options = new BrowserNewContextOptions();
-        var server = CreateMockServerInstance();
-
-        // Act
-        var result = options.WithServerRouting(server);
-
-        // Assert
-        Assert.Same(options, result);
-        Assert.NotNull(options.ExtraHTTPHeaders);
-        var headers = options.ExtraHTTPHeaders!.ToDictionary(x => x.Key, x => x.Value);
-        Assert.Equal(server.Id, headers["X-Test-Backend"]);
-    }
-
-    [Fact]
-    public void WithServerRouting_PreservesExistingHeaders()
-    {
-        var options = new BrowserNewContextOptions
-        {
-            ExtraHTTPHeaders = new Dictionary<string, string>
-            {
-                ["Authorization"] = "Bearer token123"
-            }
-        };
-        var server = CreateMockServerInstance();
-
-        options.WithServerRouting(server);
-
-        var headers = options.ExtraHTTPHeaders!.ToDictionary(x => x.Key, x => x.Value);
-        Assert.Equal("Bearer token123", headers["Authorization"]);
-        Assert.Equal(server.Id, headers["X-Test-Backend"]);
-    }
-
-    [Fact]
-    public void WithServerRouting_ReturnsChainableInstance()
-    {
-        // Arrange
-        var options = new BrowserNewContextOptions();
-        var server = CreateMockServerInstance();
-
-        // Act
-        var result = options.WithServerRouting(server);
-
-        // Assert — fluent API returns the same instance
-        Assert.Same(options, result);
-    }
-
-    [Fact]
     public void WithArtifacts_WithoutEnvVar_DoesNotSetRecordVideoDir()
     {
         // Arrange
@@ -83,12 +33,5 @@ public class PlaywrightExtensionsTests
         // Assert
         Assert.Same(options, result);
         Assert.Null(options.RecordVideoDir);
-    }
-
-    static ServerInstance CreateMockServerInstance()
-    {
-        // InternalsVisibleTo grants access to the internal constructor.
-        // Id is auto-generated (Guid); we use the real Id in assertions.
-        return new ServerInstance("TestApp", "key", "http://localhost:5000", null);
     }
 }

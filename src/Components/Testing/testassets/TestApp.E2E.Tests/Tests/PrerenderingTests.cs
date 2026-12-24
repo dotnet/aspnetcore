@@ -24,7 +24,7 @@ public partial class PrerenderingTests : BrowserTest
     [TestMethod]
     public async Task HomePage_ShowsPrerenderContent_BeforeBlazorStarts()
     {
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
+        var context = await NewTracedContextAsync(_server);
         var page = await context.NewPageAsync();
 
         await using var blazorScript = await ResourceLock.CreateAsync(
@@ -60,7 +60,7 @@ public partial class PrerenderingTests : BrowserTest
     [TestMethod]
     public async Task WeatherPage_ShowsLoadingState_BeforeBlazorStarts()
     {
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
+        var context = await NewTracedContextAsync(_server);
         var page = await context.NewPageAsync();
 
         await using var blazorScript = await ResourceLock.CreateAsync(

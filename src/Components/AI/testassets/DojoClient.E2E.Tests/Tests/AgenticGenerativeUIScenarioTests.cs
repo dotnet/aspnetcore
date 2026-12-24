@@ -45,9 +45,9 @@ public partial class AgenticGenerativeUIScenarioTests : BrowserTest
         {
             options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.AppUrl;
         });
-        _checkpoints = new ApiCheckpointClient(_api);
+        _checkpoints = new ApiCheckpointClient(name => GetRemoteLock(_api, name));
 
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_ui));
+        var context = await NewTracedContextAsync(_ui);
         _page = await context.NewPageAsync();
         await _page.GotoAsync($"{_ui.TestUrl}/agentic_generative_ui");
         await _page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
@@ -158,7 +158,7 @@ public partial class AgenticGenerativeUISuggestionTests : BrowserTest
             options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.AppUrl;
         });
 
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_ui));
+        var context = await NewTracedContextAsync(_ui);
         _page = await context.NewPageAsync();
         await _page.GotoAsync($"{_ui.TestUrl}/agentic_generative_ui");
         await _page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");

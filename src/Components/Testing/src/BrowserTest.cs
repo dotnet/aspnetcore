@@ -81,12 +81,19 @@ public abstract class BrowserTest : PlaywrightTest
     /// Creates a new <see cref="IBrowserContext"/> on the shared browser and tracks it for
     /// automatic disposal after the current test outcome has been finalized.
     /// </summary>
+    /// <remarks>
+    /// The context's requests identify the test to the apps that the test infrastructure starts (see
+    /// <see cref="TestSessionContext"/>). To reach such an app through <see cref="ServerInstance.TestUrl"/>, create the
+    /// context with <see cref="NewTracedContextAsync(ServerInstance, BrowserNewContextOptions?)"/>.
+    /// </remarks>
     /// <param name="options">Optional browser-context options.</param>
     public async Task<IBrowserContext> NewContext(BrowserNewContextOptions? options = null)
     {
         await EnsureBrowserAsync().ConfigureAwait(false);
         var ctx = await Browser.NewContextAsync(options).ConfigureAwait(false);
-        return RegisterForDisposal(ctx);
+        RegisterForDisposal(ctx);
+        await ctx.AddTestCookiesAsync(server: null, TestSessionId).ConfigureAwait(false);
+        return ctx;
     }
 
     /// <summary>
@@ -104,7 +111,7 @@ public abstract class BrowserTest : PlaywrightTest
 
         var directory = ArtifactManager.CreateArtifactDirectory("browser");
         var tracedContext = await PlaywrightExtensions.NewTracedContextAsync(
-            Browser, server, directory, ArtifactManager, options).ConfigureAwait(false);
+            Browser, server, TestSessionId, directory, ArtifactManager, options).ConfigureAwait(false);
         RegisterForDisposal(tracedContext);
         return tracedContext.Context;
     }

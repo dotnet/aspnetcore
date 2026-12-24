@@ -65,14 +65,12 @@ public partial class TracingTests : BrowserTest
     [TestMethod]
     public async Task ManualTracing_RegistersContextForArtifacts()
     {
-        var context = await NewContext(
-            new BrowserNewContextOptions()
-                .WithServerRouting(_server));
+        var context = await NewContext();
 
         await TraceAsync(context);
 
         var page = await context.NewPageAsync();
-        await page.GotoAsync(_server.TestUrl);
+        await page.GotoAsync(_server.AppUrl);
         await Expect(page.Locator("h1")).ToHaveTextAsync("Hello, world!");
     }
 
