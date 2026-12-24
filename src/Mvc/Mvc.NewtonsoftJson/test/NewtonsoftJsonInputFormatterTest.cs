@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -558,6 +559,29 @@ public class NewtonsoftJsonInputFormatterTest : JsonInputFormatterTestBase
         var location = (Location)result.Model;
         Assert.Equal(0, location?.Id);
         Assert.Equal("test location", location?.Name);
+    }
+
+    [Fact]
+    public async Task ReadAsync_ErrorLimit_StopsConversions()
+    {
+        var conversionErrors = new HashSet<Exception>(ReferenceEqualityComparer.Instance);
+        var settings = new JsonSerializerSettings
+        {
+            Error = (_, args) => conversionErrors.Add(args.ErrorContext.Error)
+        };
+        var formatter = CreateFormatter(settings);
+        var context = CreateInputFormatterContext(
+            typeof(List<int>),
+            GetHttpContext(Encoding.UTF8.GetBytes("[\"bad\",\"bad\",\"bad\",\"bad\",\"bad\"]")));
+        context.ModelState.MaxAllowedErrors = 3;
+
+        var result = await formatter.ReadAsync(context);
+
+        Assert.True(result.HasError);
+        Assert.Equal(context.ModelState.MaxAllowedErrors, context.ModelState.ErrorCount);
+        // The conversion error after ModelState reaches its limit stops deserialization.
+        Assert.Equal(context.ModelState.MaxAllowedErrors + 1, conversionErrors.Count);
+        Assert.IsType<TooManyModelErrorsException>(Assert.Single(context.ModelState[""].Errors).Exception);
     }
 
     private class TestableJsonInputFormatter : NewtonsoftJsonInputFormatter

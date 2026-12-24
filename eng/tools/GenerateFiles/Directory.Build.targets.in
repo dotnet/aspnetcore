@@ -158,6 +158,13 @@
     </ItemGroup>
   </Target>
 
+  <!-- Generated template projects (locally and on Helix) need the #71194 EF Core tooling restore workaround from the repo root. -->
+  <ItemGroup Condition="'${EFCoreToolsMSBuildFrameworkVersion}' != '' and
+      @(PackageReference->WithMetadataValue('Identity', 'Microsoft.EntityFrameworkCore.Design')->AnyHaveMetadataValue('Version', '10.0.17')) and
+      !@(PackageReference->AnyHaveMetadataValue('Identity', 'Microsoft.Build.Framework'))">
+    <PackageReference Include="Microsoft.Build.Framework" Version="[${EFCoreToolsMSBuildFrameworkVersion}]" PrivateAssets="All" />
+  </ItemGroup>
+
   <!--
     Make a netstandard2.1 copy of the .net ILLinkPack to work around a trimming issue.
     See https://github.com/dotnet/linker/issues/3175
