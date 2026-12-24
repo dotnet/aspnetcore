@@ -26,6 +26,10 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// // Resource is held — Blazor hasn't started
 /// await Expect(page.Locator("h1")).ToHaveTextAsync("Hello, world!");
 /// </code>
+/// <para>
+/// From the lock's creation until the page closes, even after the lock is released, Playwright intercepts the page's
+/// requests, so the page doesn't use the browser's HTTP cache.
+/// </para>
 /// </remarks>
 public sealed class ResourceLock : IAsyncDisposable
 {
@@ -52,6 +56,7 @@ public sealed class ResourceLock : IAsyncDisposable
     public static async Task<ResourceLock> CreateAsync(IPage page, Regex urlPattern)
     {
         var resourceLock = new ResourceLock(page, urlPattern);
+        await PageRequestInterception.KeepOnAsync(page).ConfigureAwait(false);
         await page.RouteAsync(urlPattern, async route =>
         {
             if (Interlocked.CompareExchange(ref resourceLock._captured, 1, 0) == 0)
@@ -71,7 +76,21 @@ public sealed class ResourceLock : IAsyncDisposable
     /// Waits until the browser actually requests the intercepted resource.
     /// Call this after the navigation that triggers the request.
     /// </summary>
-    public Task WaitForRequestAsync() => _requestedTcs.Task;
+    /// <param name="timeout">How long to wait. The default is 15 seconds.</param>
+    /// <exception cref="TimeoutException">The browser didn't request the resource in time.</exception>
+    public async Task WaitForRequestAsync(TimeSpan? timeout = null)
+    {
+        var actualTimeout = timeout ?? WaitTimeouts.Default;
+        try
+        {
+            await _requestedTcs.Task.WaitAsync(actualTimeout).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException(
+                $"The page didn't request a resource that matches '{_urlPattern}' within {actualTimeout.TotalSeconds:0.###} seconds.");
+        }
+    }
 
     /// <summary>
     /// Explicitly releases the held route, allowing the request to continue.

@@ -122,6 +122,7 @@ public class ServerInstance : IAsyncDisposable
         PublicUrl = appEntry.PublicUrl;
 
         var startInfo = BuildProcessStartInfo(appEntry);
+        EnsureExecutable(startInfo.FileName);
 
         var environment = BuildProcessEnvironment(
             appEntry,
@@ -438,6 +439,22 @@ public class ServerInstance : IAsyncDisposable
         }
 
         return startInfo;
+    }
+
+    // Copies that don't keep Unix file modes, such as Helix payloads, leave a published app host without its execute
+    // permission.
+    internal static void EnsureExecutable(string path)
+    {
+        if (OperatingSystem.IsWindows() || !Path.IsPathRooted(path) || !File.Exists(path))
+        {
+            return;
+        }
+
+        var mode = File.GetUnixFileMode(path);
+        if ((mode & UnixFileMode.UserExecute) == 0)
+        {
+            File.SetUnixFileMode(path, mode | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
+        }
     }
 
     internal static void ApplyProcessEnvironment(

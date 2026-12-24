@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Globalization;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.Playwright;
 using Microsoft.Playwright.TestAdapter;
@@ -15,8 +16,12 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// <remarks>
 /// <para>
 /// One <see cref="IBrowser"/> is created per test assembly (lazily, on first use) and
-/// shared across every test. Browser type and launch options are configured using
-/// Playwright's environment variables and runsettings support.
+/// shared across every test. If it disconnects, for example because its process crashed, the next test launches a new
+/// one. Browser type and launch options are configured using
+/// Playwright's environment variables and runsettings support: for example,
+/// <c>BROWSER=firefox</c> chooses the browser, and <c>HEADED=1</c> shows its window.
+/// <c>PLAYWRIGHT_SLOWMO</c> sets the delay before each browser operation in milliseconds, for example
+/// <c>PLAYWRIGHT_SLOWMO=500</c>, to follow a test's steps in a visible window.
 /// </para>
 /// <para>
 /// Use <see cref="NewContext"/> to create a per-test <see cref="IBrowserContext"/>; every
@@ -32,6 +37,8 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// </remarks>
 public abstract class BrowserTest : PlaywrightTest
 {
+    private const string SlowMoVariable = "PLAYWRIGHT_SLOWMO";
+
     private static BrowserState? s_browserState;
     private static readonly SemaphoreSlim s_browserInitLock = new(1, 1);
 
@@ -47,13 +54,13 @@ public abstract class BrowserTest : PlaywrightTest
     public string BrowserName { get; private set; } = null!;
 
     /// <summary>
-    /// Returns the shared <see cref="IBrowser"/>, creating it on first call. Safe to
+    /// Returns the shared <see cref="IBrowser"/>, creating it on first call, or again when it has disconnected. Safe to
     /// invoke concurrently — initialization is serialized.
     /// </summary>
     public async Task<IBrowser> EnsureBrowserAsync()
     {
         var state = s_browserState;
-        if (state is not null)
+        if (state is { Browser.IsConnected: true })
         {
             BrowserName = state.BrowserName;
             return state.Browser;
@@ -65,12 +72,27 @@ public abstract class BrowserTest : PlaywrightTest
         try
         {
             state = s_browserState;
-            if (state is null)
+            if (state is not { Browser.IsConnected: true })
             {
+                if (state is not null)
+                {
+                    // The browser's process exited, for example because it crashed. The tests that used it fail, but the
+                    // next ones get a new browser instead of failing too.
+                    var message = $"The shared browser ({state.BrowserName}) has disconnected, so the test launched a new one.";
+                    AddTimelineEvent("test", message);
+                    await Output.WriteLineAsync(message).ConfigureAwait(false);
+                }
+
                 PlaywrightSettingsProvider.LoadViaEnvIfNeeded();
                 var browserName = PlaywrightSettingsProvider.BrowserName;
+                var launchOptions = new BrowserTypeLaunchOptions(PlaywrightSettingsProvider.LaunchOptions);
+                if (GetSlowMo() is { } slowMo)
+                {
+                    launchOptions.SlowMo = slowMo;
+                }
+
                 var browser = await pw[browserName]
-                    .LaunchAsync(PlaywrightSettingsProvider.LaunchOptions)
+                    .LaunchAsync(launchOptions)
                     .ConfigureAwait(false);
                 state = new(browser, browserName);
                 s_browserState = state;
@@ -188,6 +210,20 @@ public abstract class BrowserTest : PlaywrightTest
         }
 
         base.AddToFailureReport(report);
+    }
+
+    private static float? GetSlowMo()
+    {
+        var value = Environment.GetEnvironmentVariable(SlowMoVariable);
+        if (string.IsNullOrEmpty(value))
+        {
+            return null;
+        }
+
+        return float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var slowMo) && slowMo >= 0
+            ? slowMo
+            : throw new InvalidOperationException(
+                $"The {SlowMoVariable} environment variable is '{value}'. It must be a delay in milliseconds, such as 500.");
     }
 
     private sealed record BrowserState(IBrowser Browser, string BrowserName);
