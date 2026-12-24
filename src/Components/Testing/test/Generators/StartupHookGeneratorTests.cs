@@ -556,15 +556,45 @@ public class StartupHookGeneratorTests
         var msTestSource = """
             namespace Microsoft.VisualStudio.TestTools.UnitTesting
             {
-                public class TestMethodAttribute : System.Attribute { }
+                public class TestMethodAttribute : System.Attribute
+                {
+                    public TestMethodAttribute(string callerFilePath = "", int callerLineNumber = -1) { }
+                    public string DisplayName { get; set; }
+                    public TestDataSourceUnfoldingStrategy UnfoldingStrategy { get; set; }
+                    public string DeclaringFilePath { get; }
+                    public int? DeclaringLineNumber { get; }
+                    public virtual System.Threading.Tasks.Task<TestResult[]> ExecuteAsync(ITestMethod testMethod) => null;
+                }
                 public class DataTestMethodAttribute : TestMethodAttribute { }
-                public class TestClassAttribute : System.Attribute { }
+                public class TestClassAttribute : System.Attribute
+                {
+                    public virtual TestMethodAttribute GetTestMethodAttribute(TestMethodAttribute testMethodAttribute) => testMethodAttribute;
+                }
                 public class TestInitializeAttribute : System.Attribute { }
                 public class TestCleanupAttribute : System.Attribute { }
                 public enum UnitTestOutcome { Failed, Inconclusive, Passed, InProgress, Error, Timeout, Aborted, Unknown, NotRunnable, NotFound, Ignored }
+                public enum TestDataSourceUnfoldingStrategy { Auto, Unfold, Fold }
+                public interface ITestMethod { }
+                public class TestResult
+                {
+                    public string DisplayName { get; set; }
+                    public UnitTestOutcome Outcome { get; set; }
+                    public System.Exception TestFailureException { get; set; }
+                    public string LogOutput { get; set; }
+                    public string LogError { get; set; }
+                    public string DebugTrace { get; set; }
+                    public string TestContextMessages { get; set; }
+                    public System.Guid ExecutionId { get; set; }
+                    public System.Guid ParentExecId { get; set; }
+                    public System.TimeSpan Duration { get; set; }
+                    public System.Collections.Generic.IList<string> ResultFiles { get; set; }
+                }
                 public abstract class TestContext
                 {
                     public virtual string TestName { get; }
+                    public virtual string TestDisplayName { get; }
+                    public virtual int TestRunCount { get; }
+                    public virtual System.Exception TestException { get; }
                     public virtual object[] TestData { get; set; }
                     public virtual UnitTestOutcome CurrentTestOutcome { get; }
                     public virtual System.Threading.CancellationToken CancellationToken { get; }

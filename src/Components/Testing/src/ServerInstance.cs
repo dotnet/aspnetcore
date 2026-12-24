@@ -29,8 +29,9 @@ public class ServerInstance : IAsyncDisposable
     private int _disposed;
     private readonly string _proxyUrl;
     private readonly Action<string>? _onDisposed;
-    private readonly StringBuilder _stdoutBuffer = new();
-    private readonly StringBuilder _stderrBuffer = new();
+    private readonly ServerOutput _stdout = new();
+    private readonly ServerOutput _stderr = new();
+    private readonly object _wholeOutputLock = new();
 
     /// <summary>
     /// Unique identifier for this server instance (used for the <c>e2e-test-backend</c> cookie).
@@ -136,8 +137,8 @@ public class ServerInstance : IAsyncDisposable
 
         _process = Process.Start(startInfo)!;
 
-        _ = DrainStreamAsync(_process.StandardOutput, $"[{AppName}:{Id}] ", _stdoutBuffer);
-        _ = DrainStreamAsync(_process.StandardError, $"[{AppName}:{Id} ERR] ", _stderrBuffer);
+        _ = DrainStreamAsync(_process.StandardOutput, $"[{AppName}:{Id}] ", _stdout);
+        _ = DrainStreamAsync(_process.StandardError, $"[{AppName}:{Id} ERR] ", _stderr);
 
         // Wait for the app to signal readiness via the callback, with timeout as fallback.
         // Also monitor for early process exit to fail fast with diagnostics.
@@ -188,26 +189,49 @@ public class ServerInstance : IAsyncDisposable
     }
 
     /// <summary>
-    /// Writes the captured stdout and stderr buffers to two files
-    /// (<c>{AppName}-{Id}.stdout.log</c>, <c>{AppName}-{Id}.stderr.log</c>) under
-    /// <paramref name="directory"/>. The directory is created if it does not exist.
+    /// Writes the captured stdout and stderr to two files (<c>{AppName}-{Id}.stdout.log</c>,
+    /// <c>{AppName}-{Id}.stderr.log</c>) under <paramref name="directory"/>, with the time of each line. The directory is
+    /// created if it does not exist.
     /// </summary>
+    /// <remarks>
+    /// With <paramref name="since"/>, the files have the output from then on, such as from the start of a test that
+    /// shares the server. The <c>apps</c> directory of the artifact root then has the server's whole output, which the
+    /// files point to.
+    /// </remarks>
     /// <param name="directory">Destination directory.</param>
-    /// <returns>The absolute paths of the stdout and stderr log files that were written.</returns>
-    internal IReadOnlyList<string> WriteCapturedOutputTo(string directory)
+    /// <param name="since">The time of the first output to write, or <see langword="null"/> for all of it.</param>
+    /// <returns>The absolute paths of the stdout and stderr log files that were written to <paramref name="directory"/>.</returns>
+    internal IReadOnlyList<string> WriteCapturedOutputTo(string directory, DateTimeOffset? since = null)
     {
         Directory.CreateDirectory(directory);
-        var stdoutPath = Path.Combine(directory, $"{AppName}-{Id}.stdout.log");
-        var stderrPath = Path.Combine(directory, $"{AppName}-{Id}.stderr.log");
-        lock (_stdoutBuffer)
+        return
+        [
+            WriteOutput(directory, $"{AppName}-{Id}.stdout.log", _stdout, since),
+            WriteOutput(directory, $"{AppName}-{Id}.stderr.log", _stderr, since),
+        ];
+    }
+
+    private string WriteOutput(string directory, string fileName, ServerOutput output, DateTimeOffset? since)
+    {
+        var path = Path.Combine(directory, fileName);
+        var text = output.Format(since, out var earlierLines);
+        if (earlierLines > 0)
         {
-            File.WriteAllText(stdoutPath, _stdoutBuffer.ToString());
+            var appsDirectory = TestArtifactDirectory.GetPath("apps");
+            Directory.CreateDirectory(appsDirectory);
+            var wholePath = Path.Combine(appsDirectory, fileName);
+
+            // Tests that share the server and fail at the same time write the same file.
+            lock (_wholeOutputLock)
+            {
+                File.WriteAllText(wholePath, output.Format(since: null, out _));
+            }
+
+            text = ServerOutput.FormatEarlierLines(earlierLines, Path.GetRelativePath(directory, wholePath)) + text;
         }
-        lock (_stderrBuffer)
-        {
-            File.WriteAllText(stderrPath, _stderrBuffer.ToString());
-        }
-        return [stdoutPath, stderrPath];
+
+        File.WriteAllText(path, text);
+        return path;
     }
 
     internal IReadOnlyList<string> WriteStartupFailureArtifacts(string directory, Exception exception)
@@ -448,17 +472,17 @@ public class ServerInstance : IAsyncDisposable
         return port;
     }
 
-    static async Task DrainStreamAsync(StreamReader reader, string prefix, StringBuilder buffer)
+    static async Task DrainStreamAsync(StreamReader reader, string prefix, ServerOutput output)
     {
         try
         {
             while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
             {
-                lock (buffer)
+                output.Add(DateTimeOffset.UtcNow, line);
+                if (ServerOutput.Show)
                 {
-                    buffer.AppendLine(line);
+                    Console.WriteLine($"{prefix}{line}");
                 }
-                Console.WriteLine($"{prefix}{line}");
             }
         }
         catch
@@ -470,22 +494,20 @@ public class ServerInstance : IAsyncDisposable
     string GetCapturedOutput()
     {
         var sb = new StringBuilder();
-        lock (_stdoutBuffer)
+        var stdout = _stdout.GetText();
+        if (stdout.Length > 0)
         {
-            if (_stdoutBuffer.Length > 0)
-            {
-                sb.AppendLine("[STDOUT]");
-                sb.Append(_stdoutBuffer);
-            }
+            sb.AppendLine("[STDOUT]");
+            sb.Append(stdout);
         }
-        lock (_stderrBuffer)
+
+        var stderr = _stderr.GetText();
+        if (stderr.Length > 0)
         {
-            if (_stderrBuffer.Length > 0)
-            {
-                sb.AppendLine("[STDERR]");
-                sb.Append(_stderrBuffer);
-            }
+            sb.AppendLine("[STDERR]");
+            sb.Append(stderr);
         }
+
         return sb.Length > 0 ? sb.ToString() : "(no output captured)";
     }
 }

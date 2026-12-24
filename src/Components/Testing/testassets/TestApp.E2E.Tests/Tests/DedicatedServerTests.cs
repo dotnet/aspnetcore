@@ -115,7 +115,13 @@ public partial class DedicatedServerTests : BrowserTest
 
         IReadOnlyList<object> ITestFrameworkBinding.TestArguments => [];
 
+        string ITestFrameworkBinding.TestDisplayName => nameof(StartDedicatedServerAsync);
+
+        int ITestFrameworkBinding.TestAttempt => 1;
+
         TestOutcome ITestFrameworkBinding.Outcome => TestOutcome.Passed;
+
+        Exception ITestFrameworkBinding.TestException => null;
 
         CancellationToken ITestFrameworkBinding.TestCancellation => Cancellation;
 
