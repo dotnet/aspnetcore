@@ -3,6 +3,7 @@
 
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Html;
@@ -254,24 +255,70 @@ public class UrlResolutionTagHelper : TagHelper
         var appRelativeUrl = urlHelper.Content(trimmedUrl);
         var postTildeSlashUrlValue = trimmedUrl.Substring(2);
 
-        if (!appRelativeUrl.EndsWith(postTildeSlashUrlValue, StringComparison.Ordinal))
+        // The value is HTML-encoded; locality must be decided on what the browser sees after decoding it.
+        var decodedPostTildeSlashUrlValue = WebUtility.HtmlDecode(postTildeSlashUrlValue);
+
+        if (appRelativeUrl.EndsWith(postTildeSlashUrlValue, StringComparison.Ordinal))
         {
-            throw new InvalidOperationException(
-                Resources.FormatCouldNotResolveApplicationRelativeUrl_TagHelper(
-                    url,
-                    nameof(IUrlHelper),
-                    nameof(IUrlHelper.Content),
-                    "removeTagHelper",
-                    typeof(UrlResolutionTagHelper).FullName,
-                    typeof(UrlResolutionTagHelper).Assembly.GetName().Name));
+            var firstSegmentLength = appRelativeUrl.Length - postTildeSlashUrlValue.Length;
+            if (!IsNetworkPath(appRelativeUrl.AsSpan(0, firstSegmentLength), decodedPostTildeSlashUrlValue))
+            {
+                resolvedUrl = new EncodeFirstSegmentContent(
+                    appRelativeUrl,
+                    firstSegmentLength,
+                    postTildeSlashUrlValue);
+
+                return true;
+            }
+        }
+        else if (!IsNetworkPath("/", decodedPostTildeSlashUrlValue))
+        {
+            throw CreateCouldNotResolveUrlException(url);
         }
 
-        resolvedUrl = new EncodeFirstSegmentContent(
-            appRelativeUrl,
-            appRelativeUrl.Length - postTildeSlashUrlValue.Length,
-            postTildeSlashUrlValue);
+        // IUrlHelper.Content keeps "~/" URLs that would otherwise be network-path references local, so resolve
+        // the decoded value and encode the whole result.
+        var localUrl = urlHelper.Content("~/" + decodedPostTildeSlashUrlValue);
+        if (IsNetworkPath(localUrl, ReadOnlySpan<char>.Empty))
+        {
+            throw CreateCouldNotResolveUrlException(url);
+        }
 
+        resolvedUrl = new HtmlString(HtmlEncoder.Encode(localUrl));
         return true;
+    }
+
+    private static InvalidOperationException CreateCouldNotResolveUrlException(string url)
+    {
+        return new InvalidOperationException(
+            Resources.FormatCouldNotResolveApplicationRelativeUrl_TagHelper(
+                url,
+                nameof(IUrlHelper),
+                nameof(IUrlHelper.Content),
+                "removeTagHelper",
+                typeof(UrlResolutionTagHelper).FullName,
+                typeof(UrlResolutionTagHelper).Assembly.GetName().Name));
+    }
+
+    // Browsers ignore ASCII tab and newline characters, so "/\t/host" is treated like "//host".
+    private static bool IsNetworkPath(ReadOnlySpan<char> first, ReadOnlySpan<char> second)
+    {
+        var length = first.Length + second.Length;
+        if (length < 2 || (first.Length > 0 ? first[0] : second[0]) != '/')
+        {
+            return false;
+        }
+
+        for (var i = 1; i < length; i++)
+        {
+            var c = i < first.Length ? first[i] : second[i - first.Length];
+            if (c != '\t' && c != '\n' && c != '\r')
+            {
+                return c == '/' || c == '\\';
+            }
+        }
+
+        return false;
     }
 
     private static bool TryCreateTrimmedString(string input, [NotNullWhen(true)] out string? trimmed)
