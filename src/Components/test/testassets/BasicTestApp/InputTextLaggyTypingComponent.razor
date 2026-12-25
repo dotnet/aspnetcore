@@ -1,0 +1,29 @@
+﻿@using System.Threading
+@using Microsoft.AspNetCore.Components.Forms
+
+<InputText Value="@InputText" ValueChanged="HandleValueChanged" ValueExpression="() => InputText" @oninput="HandleInput" />
+<p id="test-result">@InputText</p>
+
+@code {
+    private string _inputText = string.Empty;
+
+    private string InputText
+    {
+        get => _inputText;
+        set
+        {
+            Thread.Sleep(100);
+            _inputText = value;
+        }
+    }
+
+    private void HandleValueChanged(string value)
+    {
+        InputText = value ?? string.Empty;
+    }
+
+    private void HandleInput(ChangeEventArgs args)
+    {
+        InputText = args.Value?.ToString() ?? string.Empty;
+    }
+}
