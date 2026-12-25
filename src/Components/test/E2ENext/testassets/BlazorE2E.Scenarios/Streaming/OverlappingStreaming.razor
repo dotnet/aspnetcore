@@ -1,0 +1,29 @@
+@page "/streaming/overlapping"
+@attribute [StreamRendering]
+@attribute [ExcludeFromInteractiveRouting]
+@inject IStreamingControl Control
+
+<h3>Overlapping Streaming Rendering</h3>
+
+<p>
+    This test causes renders to occur while preceding ones are still being flushed to the response stream,
+    so that we can verify the response is still well-formed.
+</p>
+
+<div id="content-to-verify">@for(var i = 0; i < Count.GetValueOrDefault(10000); i++)
+{
+    <span>@i: @message</span>@Environment.NewLine
+}</div>
+
+@code {
+    private string message = "Initial";
+
+    [SupplyParameterFromQuery] public int? Count { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        // The test continues while the initial render, which is large, may still be flushing.
+        await Control.WaitForEndAsync();
+        message = "Modified";
+    }
+}

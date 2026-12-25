@@ -1,0 +1,73 @@
+@using Microsoft.Extensions.DependencyInjection
+@attribute [StreamRendering]
+@inject IServiceProvider Services
+
+@*
+    Like NonStreamingComponentWithPersistentState, but its prerendering streams: it shows "Streaming: True" until the
+    streaming control lets it finish (on the server only, where the control exists). It reads the state after a yield,
+    because the state stays available during the whole first render, until the root component reaches quiescence.
+*@
+
+<p>Streaming component with persistent state</p>
+
+<p id="interactive">Interactive: @(RendererInfo.IsInteractive)</p>
+@if (_streaming)
+{
+    <p id="streaming">Streaming: @_streaming</p>
+}
+else
+{
+    <p id="interactive-runtime">Interactive runtime: @_interactiveRuntime</p>
+    <p id="state-found">State found:@_stateFound</p>
+    <p id="state-value">State value:@_stateValue</p>
+}
+
+@code {
+    private bool _streaming;
+    private bool _stateFound;
+    private string? _stateValue;
+    private string? _interactiveRuntime;
+
+    [Inject] public PersistentComponentState PersistentComponentState { get; set; } = default!;
+
+    [Parameter, EditorRequired] public string StreamingId { get; set; } = default!;
+
+    [Parameter] public string? ServerState { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        PersistentComponentState.RegisterOnPersisting(PersistState);
+
+        if (!RendererInfo.IsInteractive)
+        {
+            _interactiveRuntime = "none";
+            _streaming = true;
+            await Services.GetRequiredService<IStatePersistenceStreamingControl>().WaitForEndAsync(StreamingId);
+            _streaming = false;
+        }
+        else
+        {
+            _interactiveRuntime = OperatingSystem.IsBrowser() ? "wasm" : "server";
+        }
+
+        await Task.Yield();
+        _stateFound = PersistentComponentState.TryTakeFromJson<string>("NonStreamingComponentWithPersistentState", out _stateValue);
+
+        if (!_stateFound)
+        {
+            _stateValue = "fresh";
+        }
+
+        if (!RendererInfo.IsInteractive)
+        {
+            _stateFound = true;
+            _stateValue = ServerState ?? "restored";
+        }
+    }
+
+    private Task PersistState()
+    {
+        PersistentComponentState.PersistAsJson("NonStreamingComponentWithPersistentState", _stateValue);
+        return Task.CompletedTask;
+    }
+}

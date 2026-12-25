@@ -1,0 +1,22 @@
+@{
+    var interactive = (RenderMode)ViewData["Interactive"]!;
+    var prerendered = (RenderMode)ViewData["Prerendered"]!;
+}
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Multiple root components</title>
+    <base href="~/" />
+</head>
+<body>
+    <div id="test-container">
+        <component type="typeof(GreeterComponent)" render-mode="@interactive" param-Name='"Red fish"' />
+        <component type="typeof(GreeterComponent)" render-mode="@prerendered" param-Name='"Blue fish"' />
+        @RenderBody()
+        <component type="typeof(GreeterComponent)" render-mode="@interactive" param-Name='"Red fish"' />
+        <component type="typeof(GreeterComponent)" render-mode="@prerendered" param-Name='"Blue fish"' />
+    </div>
+
+    <script src="@ViewData["Script"]"></script>
+</body>
+</html>

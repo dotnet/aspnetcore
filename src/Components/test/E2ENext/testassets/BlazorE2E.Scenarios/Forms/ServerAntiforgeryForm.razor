@@ -1,0 +1,18 @@
+@page "/server-antiforgery-form/{RenderForm=false}"
+@attribute [ExcludeFromInteractiveRouting]
+@rendermode RenderMode.InteractiveServer
+
+@if (string.IsNullOrEmpty(Name))
+{
+    <InteractiveAntiforgery RenderForm="bool.Parse(RenderForm)" />
+}
+else if (RendererInfo.IsInteractive)
+{
+    <p id="result">@Name</p>
+}
+
+@code {
+    [Parameter] public string RenderForm { get; set; } = null!;
+
+    [SupplyParameterFromQuery] public string Name { get; set; } = "";
+}

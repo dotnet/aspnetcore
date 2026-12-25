@@ -1,0 +1,23 @@
+@page "/mixed-render-modes/persist-services-state"
+@attribute [ExcludeFromInteractiveRouting]
+
+<h1>Persist services state</h1>
+
+<PersistServicesState @rendermode="renderMode" />
+
+@code {
+    private IComponentRenderMode renderMode;
+
+    [SupplyParameterFromQuery(Name = "mode")] public string Mode { get; set; }
+
+    protected override void OnInitialized()
+    {
+        renderMode = Mode switch
+        {
+            "server" => RenderMode.InteractiveServer,
+            "wasm" => RenderMode.InteractiveWebAssembly,
+            "auto" => RenderMode.InteractiveAuto,
+            _ => throw new InvalidOperationException($"Invalid mode: {Mode}"),
+        };
+    }
+}

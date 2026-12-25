@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.Serialization.Json;
@@ -23,8 +24,17 @@ namespace Microsoft.AspNetCore.Components.Testing.Tasks;
 /// </summary>
 public class GenerateE2EManifest : Task
 {
+    // The folder of a published app's output that PrepareE2EApps copies the Blazor gateway into.
+    private const string BlazorGatewayDirectory = "blazor-gateway";
+
     [Required]
     public ITaskItem[] AppItems { get; set; }
+
+    /// <summary>
+    /// The published apps that the Blazor gateway runs: the app's project, with the path of the gateway in its
+    /// <c>GatewayPath</c> metadata.
+    /// </summary>
+    public ITaskItem[] BlazorGatewayApps { get; set; }
 
     [Required]
     public string ManifestPath { get; set; }
@@ -57,6 +67,11 @@ public class GenerateE2EManifest : Task
     {
         var isPublishing = IsPublishing.Equals("true", StringComparison.OrdinalIgnoreCase);
         var manifest = new E2EManifestModel();
+        var gatewayPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var gatewayApp in BlazorGatewayApps ?? Array.Empty<ITaskItem>())
+        {
+            gatewayPaths[gatewayApp.GetMetadata("FullPath")] = gatewayApp.GetMetadata("GatewayPath");
+        }
 
         foreach (var item in AppItems)
         {
@@ -142,7 +157,16 @@ public class GenerateE2EManifest : Task
                     HarnessMode = isCompiledHarness ? "compiled" : "startupHook",
                 };
 
-                if (File.Exists(appHostPath))
+                if (gatewayPaths.TryGetValue(projectPath, out var gatewayPath))
+                {
+                    // A standalone WebAssembly app has nothing to run in its published output. The gateway runs from its
+                    // folder there, resolves the endpoints manifest relative to it, and serves the files of the app's
+                    // wwwroot, because the working directory is its content root.
+                    publishEntry.Executable = "dotnet";
+                    publishEntry.Arguments = Path.Combine(BlazorGatewayDirectory, Path.GetFileName(gatewayPath)) +
+                        " --ClientApps:app:EndpointsManifest " + Path.Combine("..", name + ".staticwebassets.endpoints.json");
+                }
+                else if (File.Exists(appHostPath))
                 {
                     publishEntry.Executable = name + exeSuffix;
                     publishEntry.Arguments = "";

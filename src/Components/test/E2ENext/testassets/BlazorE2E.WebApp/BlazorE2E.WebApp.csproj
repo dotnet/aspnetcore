@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>$(DefaultNetCoreTargetFramework)</TargetFramework>
+    <!-- Annotations only, like the scenarios: the SSR form pages come from the Selenium suite's test app. -->
+    <Nullable>annotations</Nullable>
+    <!-- Runs on the ASP.NET Core that this repo builds (see Directory.Build.targets). -->
+    <IsE2EHostApp>true</IsE2EHostApp>
+    <!-- This app intentionally references projects whose names match shared-framework packages. -->
+    <NoWarn>$(NoWarn);NU1511</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Not in the shared framework. -->
+    <ProjectReference Include="$(RepoRoot)src\Components\WebAssembly\Server\src\Microsoft.AspNetCore.Components.WebAssembly.Server.csproj" />
+    <ProjectReference Include="$(RepoRoot)src\Components\Server.AutoPause\src\Microsoft.AspNetCore.Components.Server.AutoPause.csproj" />
+    <ProjectReference Include="..\BlazorE2E.Scenarios\BlazorE2E.Scenarios.csproj" />
+    <ProjectReference Include="..\BlazorE2E.WebApp.Client\BlazorE2E.WebApp.Client.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Tests store CacheView entries and persisted circuits in HybridCache with a service override. -->
+    <PackageReference Include="Microsoft.Extensions.Caching.Hybrid" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\AppOptionsEndpoints.cs" Link="Shared\AppOptionsEndpoints.cs" />
+  </ItemGroup>
+
+</Project>

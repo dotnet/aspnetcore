@@ -1,0 +1,30 @@
+@page "/mixed-render-modes/interactive"
+@attribute [ExcludeFromInteractiveRouting]
+
+<h1>Interactive components</h1>
+
+@if (ServerIncrementAmount.HasValue)
+{
+    <ServerInteractiveCounter IncrementAmount="@ServerIncrementAmount.Value" IdSuffix="server" />
+    <hr />
+}
+
+@if (ServerSharedIncrementAmount.HasValue)
+{
+    <ServerInteractiveCounter IncrementAmount="@ServerSharedIncrementAmount.Value" />
+    <hr />
+}
+
+@if (SharedWebAssemblyIncrementAmount.HasValue)
+{
+    <WebAssemblyInteractiveCounter IncrementAmount="@SharedWebAssemblyIncrementAmount.Value" />
+    <hr />
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "server")] public int? ServerIncrementAmount { get; set; }
+
+    [SupplyParameterFromQuery(Name = "server-shared")] public int? ServerSharedIncrementAmount { get; set; }
+
+    [SupplyParameterFromQuery(Name = "wasm-shared")] public int? SharedWebAssemblyIncrementAmount { get; set; }
+}

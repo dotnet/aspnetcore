@@ -1,0 +1,16 @@
+@page "/not-found-reexecute-streaming"
+@attribute [StreamRendering]
+
+<ReExecutedContent />
+
+<p id="reexecute-streaming-status">@status</p>
+
+@code {
+    private string status = "Streaming in progress...";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Task.Yield();
+        status = "Streaming completed.";
+    }
+}

@@ -1,0 +1,18 @@
+@* Restores the prerendered state, then creates the component again: the state is only available to the first render. *@
+
+@if (!recreated)
+{
+    <PersistStateComponent KeyName="@KeyName" />
+}
+else
+{
+    <PersistStateComponent KeyName="@KeyName" @key="recreated" />
+}
+
+<button id="destroy-and-recreate" @onclick="() => recreated = true">Destroy and recreate</button>
+
+@code {
+    private bool recreated;
+
+    [Parameter, EditorRequired] public string KeyName { get; set; }
+}

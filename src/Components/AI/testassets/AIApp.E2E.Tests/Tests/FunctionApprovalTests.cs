@@ -2,15 +2,12 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using AIApp.Components;
-using AIApp.E2E.Tests.Fixtures;
-using Microsoft.AspNetCore.Components.Testing.Infrastructure;
-using Microsoft.AspNetCore.Components.Testing.Playwright;
+using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace AIApp.E2E.Tests.Tests;
 
-[UITest]
 public partial class FunctionApprovalTests : BrowserTest
 {
     [TestMethod]
@@ -68,11 +65,11 @@ public partial class FunctionApprovalTests : BrowserTest
 
     private async Task<IPage> OpenScenarioAsync()
     {
-        var server = await StartServerAsync<App>(TestRoot.Servers);
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(server));
+        var server = await StartAppAsync<App>();
+        var context = await NewAppContextAsync(server);
         var page = await context.NewPageAsync();
-        await page.GotoAsync($"{server.TestUrl}/function-approval");
-        await page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
+        await page.GotoAsync($"{server.Url}/function-approval");
+        await page.Locator("textarea.sc-ai-input__textarea").First.WaitForInteractiveAsync();
 
         return page;
     }

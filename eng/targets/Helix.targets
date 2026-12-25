@@ -12,6 +12,11 @@
     <_TestingArchitecture>x64</_TestingArchitecture>
     <_TestingArchitecture Condition=" '$(IsArm64HelixQueue)' == 'true' ">arm64</_TestingArchitecture>
     <TestDependsOnPlaywright Condition="'$(TestDependsOnPlaywright)' == ''">false</TestDependsOnPlaywright>
+    <!--
+      Whether the Windows machines enable Media Foundation for the browsers (installPlaywrightReqs.ps1), which can take
+      several minutes on a machine that doesn't have it.
+    -->
+    <TestDependsOnMediaFoundation Condition="'$(TestDependsOnMediaFoundation)' == ''">$(TestDependsOnPlaywright)</TestDependsOnMediaFoundation>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TestDependsOnPlaywright)' == 'true'">
@@ -31,7 +36,7 @@
     <SkipHelixQueues>$(SkipHelixQueues.Replace('.Open', '').Replace('.open', ''))</SkipHelixQueues>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(TestDependsOnPlaywright)' == 'true' AND '$(IsWindowsHelixQueue)' == 'true'">
+  <ItemGroup Condition="'$(TestDependsOnMediaFoundation)' == 'true' AND '$(IsWindowsHelixQueue)' == 'true'">
     <HelixPreCommand Include="call RunPowershell.cmd installPlaywrightReqs.ps1 || exit /b 1" />
   </ItemGroup>
 
@@ -245,6 +250,8 @@
         <TestAssembly>$(TargetFileName)</TestAssembly>
         <TestFilter>%(_HelixTestShard.TestFilter)</TestFilter>
         <PreCommands>@(HelixPreCommand)</PreCommands>
+        <!-- A shard can add its own pre-commands, e.g. to set environment variables for its tests. -->
+        <PreCommands Condition="'%(_HelixTestShard.PreCommands)' != ''">@(HelixPreCommand);%(_HelixTestShard.PreCommands)</PreCommands>
         <PostCommands>@(HelixPostCommand)</PostCommands>
         <SkipHelixWorkItemBatching Condition="'$(TestDependsOnIIS)' == 'true' OR '$(TestDependsOnPlaywright)' == 'true' OR '$(TestDependsOnJava)' == 'true' OR '$(TestDependsOnNode)' == 'true' OR '$(TestDependsOnMssql)' == 'true' OR '$(SkipHelixWorkItemBatching)' == 'true' OR '$(HelixTimeout)' != '$(DefaultHelixTimeout)' OR '%(_HelixTestShard.TestFilter)' != ''">true</SkipHelixWorkItemBatching>
         <TargetFrameworkMoniker>$(TargetFramework)</TargetFrameworkMoniker>

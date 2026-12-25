@@ -1,0 +1,22 @@
+@page "/streaming/interactive-in-layout"
+@layout LayoutWithInteractiveComponent
+@attribute [StreamRendering]
+@attribute [ExcludeFromInteractiveRouting]
+@inject IStreamingControl Control
+
+<h3>Streaming</h3>
+
+@if (doneStreaming)
+{
+    <p id="done-streaming">Done streaming!</p>
+}
+
+@code {
+    private bool doneStreaming;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Control.WaitForEndAsync();
+        doneStreaming = true;
+    }
+}

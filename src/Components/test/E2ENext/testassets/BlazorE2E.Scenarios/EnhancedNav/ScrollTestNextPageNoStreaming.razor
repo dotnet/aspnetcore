@@ -1,0 +1,26 @@
+@page "/enhanced-nav/scroll-test-next-no-streaming"
+@rendermode RenderMode.InteractiveServer
+@attribute [ExcludeFromInteractiveRouting]
+@inject NavigationManager NavigationManager
+
+@* ScrollTestNextPage without streaming rendering. *@
+
+<PageTitle>Next page for testing scroll position</PageTitle>
+
+<h1 id="test-info-2">Scroll tests next page</h1>
+
+<div style="height: 1000px; border: 2px dashed red;">top spacer</div>
+
+<h2 id="some-content">Some content</h2>
+<NavLink id="do-navigation" href="@LandingPage">
+    Navigation to another page
+</NavLink>
+<button id="do-programmatic-navigation" @onclick="@(() => NavigationManager.NavigateTo(LandingPage))">
+    Programmatic navigation to another page
+</button>
+
+<div style="height: 2000px; border: 2px dashed red;">bottom spacer</div>
+
+@code {
+    private const string LandingPage = "enhanced-nav/scroll-test-no-streaming";
+}

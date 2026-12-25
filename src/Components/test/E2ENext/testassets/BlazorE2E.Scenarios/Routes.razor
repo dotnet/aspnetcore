@@ -1,0 +1,91 @@
+@using BlazorE2E.Scenarios.Auth
+@using BlazorE2E.Scenarios.RouterTest
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.Extensions.DependencyInjection
+@implements IDisposable
+@inject OnNavigateScenario OnNavigateScenario
+@inject IServiceProvider Services
+
+@* The router renders each page through ScenarioPage, with the page's route values, so that the page can become
+   interactive individually. FocusOnNavigate focuses the element of a page that asks for it with data-focus-on-navigate.
+   The auth scenarios render through AuthorizeRouteView instead, which applies their pages' authorization rules. *@
+<Router AppAssembly="typeof(Routes).Assembly" AdditionalAssemblies="additionalAssemblies" NotFoundPage="@(UseNotFoundPage ? typeof(NotFound) : null)" OnNavigateAsync="OnNavigateAsync" Navigating="Navigating">
+    <Found Context="routeData">
+        @if (AuthScenarios.UsesAuthorizeRouteView(routeData.PageType))
+        {
+            <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(AuthLayout)">
+                <Authorizing>Authorizing...</Authorizing>
+                <NotAuthorized>
+                    <div id="auth-failure">
+                        Sorry, @(context.User.Identity?.Name ?? "anonymous"), you're not authorized.
+                    </div>
+                </NotAuthorized>
+            </AuthorizeRouteView>
+        }
+        else
+        {
+            <LayoutView Layout="typeof(ScenarioLayout)">
+                <ScenarioPage PageType="@routeData.PageType.AssemblyQualifiedName" @attributes="routeData.RouteValues" @rendermode="PageRenderMode" />
+            </LayoutView>
+        }
+        <FocusOnNavigate RouteData="routeData" Selector="[data-focus-on-navigate]" />
+    </Found>
+</Router>
+
+<OnNavigateStatus Rerender="@(() => rerenderCount++)" RerenderCount="rerenderCount" />
+
+@code {
+    /// <summary>
+    /// The other assemblies with pages: a class library (RoutingTest). The hosts that map pages as endpoints add them too.
+    /// </summary>
+    public static readonly System.Reflection.Assembly[] RouterAdditionalAssemblies = [typeof(BlazorE2E.RouterLibrary.PageFromRouterLibrary).Assembly];
+
+    // The router reads the list again after OnNavigateAsync, so it finds the pages of the assemblies loaded there.
+    private readonly List<System.Reflection.Assembly> additionalAssemblies = [.. RouterAdditionalAssemblies];
+    private LazyRouteAssemblies lazyRouteAssemblies;
+    private int rerenderCount;
+
+    /// <summary>
+    /// The render mode of each page when the host renders the router statically with per-page interactivity.
+    /// </summary>
+    [Parameter] public IComponentRenderMode PageRenderMode { get; set; }
+
+    /// <summary>
+    /// Whether the router renders <see cref="NotFound"/> for "not found". The Blazor Web App lets tests turn it off.
+    /// </summary>
+    [Parameter] public bool UseNotFoundPage { get; set; } = true;
+
+    // OnNavigateAsync and Navigating only apply in the RouterTest/OnNavigateCases scenario, which enables them. The
+    // handler's EventCallback renders this component again when the router calls it, like an app's OnNavigateAsync
+    // method, so the router shows Navigating until the handler completes, and then renders the page again. Elsewhere the
+    // router has neither: with a Navigating fragment, the router renders it during every navigation, even without a
+    // handler, which replaces the page's components. The lazy loading tests have an OnNavigateAsync too
+    // (LazyRouteAssemblies), without Navigating.
+    private EventCallback<NavigationContext> OnNavigateAsync => OnNavigateScenario.IsEnabled
+        ? EventCallback.Factory.Create<NavigationContext>(this, OnNavigateScenario.OnNavigateAsync)
+        : lazyRouteAssemblies is { IsEnabled: true }
+            ? EventCallback.Factory.Create<NavigationContext>(this, LoadLazyAssembliesAsync)
+            : default;
+
+    private RenderFragment Navigating => OnNavigateScenario.IsEnabled ? LoadingBanner : null;
+
+    private static readonly RenderFragment LoadingBanner =
+        @<div id="loading-banner">
+            <p>Loading the requested page...</p>
+        </div>;
+
+    protected override void OnInitialized()
+    {
+        lazyRouteAssemblies = Services.GetService<LazyRouteAssemblies>();
+        OnNavigateScenario.Enabled += OnNavigateScenarioEnabled;
+    }
+
+    public void Dispose()
+        => OnNavigateScenario.Enabled -= OnNavigateScenarioEnabled;
+
+    private void OnNavigateScenarioEnabled()
+        => _ = InvokeAsync(StateHasChanged);
+
+    private async Task LoadLazyAssembliesAsync(NavigationContext context)
+        => additionalAssemblies.AddRange(await lazyRouteAssemblies.LoadAsync(context));
+}

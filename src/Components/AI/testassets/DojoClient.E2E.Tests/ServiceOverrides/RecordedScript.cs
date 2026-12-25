@@ -7,8 +7,8 @@ namespace DojoClient.E2E.Tests.ServiceOverrides;
 
 // A recorded model response, replayed by AGUIDojoApi so browser tests are deterministic.
 //
-// A call is selected by the text of the last user message, so a test can pick its own script
-// and give every run a unique lock namespace by appending a run id to the message it types.
+// A call is selected by the text of the last user message, so a test picks its script by the
+// message it types.
 internal sealed class RecordedScript
 {
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
@@ -95,7 +95,7 @@ internal sealed class RecordedCall
 
 internal sealed class RecordedFrame
 {
-    /// <summary>Name of the checkpoint, used to build the lock key that gates it.</summary>
+    /// <summary>Name of the checkpoint, used to build the name of the lock that gates it.</summary>
     public required string Name { get; init; }
 
     /// <summary>The text chunks streamed for this checkpoint.</summary>

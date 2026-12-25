@@ -1,0 +1,5 @@
+@page "/set-not-found-ssr-streaming"
+@attribute [StreamRendering]
+
+@* The component sets "not found" after an asynchronous step, so after the response has started. *@
+<SetsNotFound PerformAsyncOperationBeforeSettingNotFound="true" />

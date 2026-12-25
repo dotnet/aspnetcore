@@ -1,0 +1,25 @@
+@page "/nav/scroll-to-hash"
+@attribute [StreamRendering]
+
+@* The target of internal redirections. The element with the hash's ID streams in later, far down the page. *@
+
+<h1>Scroll to hash</h1>
+
+<div style="height: 2000px; border: 2px dashed red;">spacer</div>
+
+@if (showContent)
+{
+    <h2 id="some-content">Some content</h2>
+
+    <p>This is the content.</p>
+}
+
+@code {
+    private bool showContent;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Task.Delay(1000);
+        showContent = true;
+    }
+}

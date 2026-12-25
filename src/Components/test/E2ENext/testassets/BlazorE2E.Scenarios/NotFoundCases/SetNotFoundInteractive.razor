@@ -1,0 +1,19 @@
+@page "/not-found-cases/set-not-found-interactive"
+@inject NavigationManager NavigationManager
+
+@* Calls NavigationManager.NotFound() once the page is interactive, so the interactive router renders the app's
+   not-found page. Prerendering doesn't call it, which would make the response itself a 404. *@
+
+<h1>Page that sets not found when interactive</h1>
+
+<p id="test-info">Any content</p>
+
+@code {
+    protected override void OnInitialized()
+    {
+        if (RendererInfo.IsInteractive)
+        {
+            NavigationManager.NotFound();
+        }
+    }
+}

@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>$(DefaultNetCoreTargetFramework)</TargetFramework>
+    <Nullable>enable</Nullable>
+    <!-- Runs on the ASP.NET Core that this repo builds (see Directory.Build.targets). -->
+    <IsE2EHostApp>true</IsE2EHostApp>
+    <!-- This app intentionally references projects whose names match shared-framework packages. -->
+    <NoWarn>$(NoWarn);NU1511</NoWarn>
+  </PropertyGroup>
+
+  <!-- The gateway's code from this repo. The gateway's own project runs on the shared framework that it was built for,
+       which the repo's .NET doesn't have. -->
+  <ItemGroup>
+    <Compile Include="$(RepoRoot)src\Components\Gateway\src\BlazorGateway.cs" Link="Gateway\BlazorGateway.cs" />
+    <Compile Include="$(RepoRoot)src\Components\Gateway\src\BlazorGatewayOptions.cs" Link="Gateway\BlazorGatewayOptions.cs" />
+    <Compile Include="$(RepoRoot)src\Components\Gateway\src\TelemetryFilters.cs" Link="Gateway\TelemetryFilters.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.ServiceDiscovery" />
+    <PackageReference Include="Microsoft.Extensions.ServiceDiscovery.Yarp" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
+    <PackageReference Include="Yarp.ReverseProxy" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BlazorE2E.GatewayClient\BlazorE2E.GatewayClient.csproj" />
+  </ItemGroup>
+
+</Project>

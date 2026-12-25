@@ -1,0 +1,14 @@
+@page "/routing/defaults/{parameter=default}"
+
+<h3>Defaults</h3>
+
+<p id="parameter-value">@Parameter</p>
+
+@if (RendererInfo.IsInteractive)
+{
+    <p id="interactive">Rendered interactive.</p>
+}
+
+@code {
+    [Parameter] public string Parameter { get; set; }
+}

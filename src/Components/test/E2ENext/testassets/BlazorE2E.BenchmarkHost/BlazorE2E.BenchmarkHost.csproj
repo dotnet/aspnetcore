@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- Serves the WebAssembly benchmark app (Wasm.Performance.TestApp) as static files, the way a standalone app is
+       deployed (PerformanceTest). -->
+  <PropertyGroup>
+    <TargetFramework>$(DefaultNetCoreTargetFramework)</TargetFramework>
+    <Nullable>enable</Nullable>
+    <!-- Runs on the ASP.NET Core that this repo builds (see Directory.Build.targets). -->
+    <IsE2EHostApp>true</IsE2EHostApp>
+    <!-- This app intentionally references projects whose names match shared-framework packages. -->
+    <NoWarn>$(NoWarn);NU1511</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(RepoRoot)src\Components\benchmarkapps\Wasm.Performance\TestApp\Wasm.Performance.TestApp.csproj" />
+  </ItemGroup>
+
+</Project>

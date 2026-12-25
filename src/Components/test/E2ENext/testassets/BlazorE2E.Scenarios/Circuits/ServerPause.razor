@@ -1,0 +1,74 @@
+@page "/circuit/server-pause"
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject IServerCircuitPause ServerCircuitPause
+@inject IJSRuntime JS
+
+<p>Validates server-triggered circuit pause.</p>
+
+<PersistentCounter />
+
+<p>Inline count: <span id="inline-count">@_inlineState.Count</span></p>
+<button id="increment-and-pause" @onclick="IncrementAndPause">Increment + Pause</button>
+
+@* Plain DOM handlers, so that each button does its steps in one JavaScript turn (see ServerPause.razor.js). *@
+<button id="pause-from-server" onclick="serverPauseScenario.pauseFromServer()">Pause from the server</button>
+<button id="click-then-pause" onclick="serverPauseScenario.clickThenPause(1)">Click, then pause from the server</button>
+<button id="click-3-then-pause" onclick="serverPauseScenario.clickThenPause(3)">Click 3 times, then pause from the server</button>
+<button id="pause-twice-from-server" onclick="serverPauseScenario.pauseTwiceFromServer()">Pause twice from the server</button>
+<button id="pause-from-client-and-server" onclick="serverPauseScenario.pauseFromClientAndServer()">Pause from the client and the server</button>
+<button id="resume-from-js" onclick="serverPauseScenario.resumeFromJS()">Resume with Blazor.resumeCircuit()</button>
+<button id="pause-during-resume" onclick="serverPauseScenario.pauseDuringResume()">Pause with Blazor.pauseCircuit() while resuming</button>
+
+@code {
+    private DotNetObjectReference<ServerPause> _selfRef;
+    private IJSObjectReference _module;
+
+    [PersistentState]
+    public CounterState _inlineState { get; set; }
+
+    public class CounterState
+    {
+        public int Count { get; set; }
+    }
+
+    protected override void OnInitialized()
+    {
+        _inlineState ??= new CounterState();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _selfRef = DotNetObjectReference.Create(this);
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/BlazorE2E.Scenarios/Circuits/ServerPause.razor.js");
+            await _module.InvokeVoidAsync("initialize", _selfRef);
+        }
+    }
+
+    private async Task IncrementAndPause()
+    {
+        // The pause request goes to the browser after the render batch of this mutation, on the same connection.
+        _inlineState.Count++;
+        await ServerCircuitPause.RequestPauseAsync();
+    }
+
+    [JSInvokable]
+    public Task<bool> TriggerServerPause() => ServerCircuitPause.RequestPauseAsync();
+
+    public async ValueTask DisposeAsync()
+    {
+        _selfRef?.Dispose();
+        if (_module is not null)
+        {
+            try
+            {
+                await _module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+    }
+}

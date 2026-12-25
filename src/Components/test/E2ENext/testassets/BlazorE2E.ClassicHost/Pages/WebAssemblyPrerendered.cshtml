@@ -1,0 +1,15 @@
+@page "/webassembly-prerendered"
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <base href="~/" />
+    @* Renders the title that the counter sets with PageTitle, also when the server prerenders the page. *@
+    <component type="typeof(Microsoft.AspNetCore.Components.Web.HeadOutlet)" render-mode="WebAssemblyPrerendered" />
+</head>
+<body>
+    <component type="typeof(CounterWithTitle)" render-mode="WebAssemblyPrerendered" />
+
+    <script src="_framework/blazor.webassembly.js"></script>
+</body>
+</html>

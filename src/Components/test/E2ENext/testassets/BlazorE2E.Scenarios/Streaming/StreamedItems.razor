@@ -1,0 +1,29 @@
+@inject IStreamingControl Control
+
+@* Doesn't enable streaming itself: it streams only when its parent does. *@
+<ul>
+    @foreach (var item in items)
+    {
+        <li>@item</li>
+    }
+</ul>
+
+<p id="status">@(finished ? "Finished" : "Waiting for more...")</p>
+
+@code {
+    private readonly List<string> items = new();
+    private bool finished;
+
+    protected override async Task OnInitializedAsync()
+    {
+        for (var number = 1; number <= 3; number++)
+        {
+            await Control.WaitForItemAsync(number);
+            items.Add($"Item {number}");
+            StateHasChanged();
+        }
+
+        await Control.WaitForEndAsync();
+        finished = true;
+    }
+}

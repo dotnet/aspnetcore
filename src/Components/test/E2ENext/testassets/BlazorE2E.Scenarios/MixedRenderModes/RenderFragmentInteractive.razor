@@ -1,0 +1,83 @@
+@page "/mixed-render-modes/render-fragment-interactive"
+@attribute [ExcludeFromInteractiveRouting]
+@using Microsoft.AspNetCore.Components.Web
+
+<h1>RenderFragment crossing interactive boundary</h1>
+
+@{
+    IComponentRenderMode renderMode = Mode switch
+    {
+        "wasm" => new InteractiveWebAssemblyRenderMode(),
+        _ => new InteractiveServerRenderMode(),
+    };
+}
+
+@if (Test == 1)
+{
+    <RenderFragmentChild @rendermode="renderMode" IdSuffix="test1">
+        <p id="simple-text">Hello from SSR</p>
+    </RenderFragmentChild>
+}
+
+@if (Test == 2)
+{
+    <RenderFragmentChild @rendermode="renderMode" IdSuffix="test2">
+        <div id="nested-elements">
+            <h2>Title</h2>
+            <ul>
+                <li>Item 1</li>
+                <li>Item 2</li>
+            </ul>
+        </div>
+    </RenderFragmentChild>
+}
+
+@if (Test == 3)
+{
+    <RenderFragmentChild @rendermode="renderMode" IdSuffix="test3">
+        <span id="mixed-content">Text and <strong>bold</strong> and <em>italic</em></span>
+    </RenderFragmentChild>
+}
+
+@if (Test == 4)
+{
+    <RenderFragmentChild @rendermode="renderMode" IdSuffix="test4">
+        <div id="with-attributes" class="styled" data-value="42">Attributed content</div>
+    </RenderFragmentChild>
+}
+
+@if (Test == 5)
+{
+    <RenderFragmentChild @rendermode="renderMode" IdSuffix="test5">
+        <RenderFragmentChild IdSuffix="test5-inner">
+            <p id="nested-child">Nested RenderFragment content</p>
+        </RenderFragmentChild>
+    </RenderFragmentChild>
+}
+
+@if (Test == 6)
+{
+    <RenderFragmentChild @rendermode="renderMode" IdSuffix="test6">
+        <TypedParameterDisplay IdSuffix="typed" Count="42" Score="3.14" IsActive="true" />
+    </RenderFragmentChild>
+}
+
+@if (Test == 7)
+{
+    <RenderFragmentChild @rendermode="renderMode" IdSuffix="test7">
+        <div id="keyed-container">
+            @for (var i = 1; i <= 3; i++)
+            {
+                <span @key="i" id="keyed-@i">Item @i</span>
+            }
+        </div>
+    </RenderFragmentChild>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "test")]
+    public int Test { get; set; }
+
+    [SupplyParameterFromQuery(Name = "mode")]
+    public string Mode { get; set; } = "server";
+}

@@ -1,34 +1,32 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using Microsoft.AspNetCore.Components.Testing.Infrastructure;
-using Microsoft.AspNetCore.Components.Testing.Playwright;
+using System.Reflection;
+using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 
 namespace TestApp.E2E.Tests.Tests;
 
 // Validates the tracing infrastructure.
-[UITest]
 public partial class TracingTests : BrowserTest
 {
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
+        _server = await StartAppAsync<App>();
     }
 
     [TestMethod]
     public async Task HomePage_WithTracing_DisplaysContent()
     {
-        var context = await NewTracedContextAsync(_server);
+        var context = await NewAppContextAsync(_server);
 
         var page = await context.NewPageAsync();
-        await page.GotoAsync(_server.TestUrl);
+        await page.GotoAsync(_server.Url);
 
         await Expect(page).ToHaveTitleAsync("Home");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Hello, world!");
@@ -37,15 +35,15 @@ public partial class TracingTests : BrowserTest
     [TestMethod]
     public async Task Counter_WithTracing_IncrementsOnClick()
     {
-        var context = await NewTracedContextAsync(_server);
+        var context = await NewAppContextAsync(_server);
         var page = await context.NewPageAsync();
 
-        await page.GotoAsync($"{_server.TestUrl}/counter");
+        await page.GotoAsync($"{_server.Url}/counter");
 
         var button = page.GetByRole(AriaRole.Button, new() { Name = "Click me" });
         await Expect(button).ToBeVisibleAsync();
 
-        await page.WaitForInteractiveAsync("button.btn-primary");
+        await page.Locator("button.btn-primary").First.WaitForInteractiveAsync();
 
         await button.ClickAsync();
 
@@ -54,42 +52,42 @@ public partial class TracingTests : BrowserTest
     }
 
     [TestMethod]
-    public async Task NewTracedContext_ReturnsBrowserContext()
+    public async Task NewAppContext_NavigatesRelativeToTheApp()
     {
-        var context = await NewTracedContextAsync(_server);
+        var context = await NewAppContextAsync(_server);
 
         var page = await context.NewPageAsync();
-        await page.GotoAsync(_server.TestUrl);
+        await page.GotoAsync("/");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Hello, world!");
     }
 
     [TestMethod]
-    public async Task ManualTracing_RegistersContextForArtifacts()
+    public async Task NewContext_IsTraced()
     {
-        var context = await NewContext(
-            new BrowserNewContextOptions()
-                .WithServerRouting(_server));
+        if (string.Equals(Environment.GetEnvironmentVariable("PLAYWRIGHT_TRACE"), "off", StringComparison.OrdinalIgnoreCase))
+        {
+            Assert.Inconclusive("PLAYWRIGHT_TRACE=off turns tracing off.");
+        }
 
-        await TraceAsync(context);
+        var context = await NewContextAsync();
 
-        var page = await context.NewPageAsync();
-        await page.GotoAsync(_server.TestUrl);
-        await Expect(page.Locator("h1")).ToHaveTextAsync("Hello, world!");
+        // Playwright rejects a second trace of the same context.
+        var exception = await Assert.ThrowsExactlyAsync<PlaywrightException>(() => context.Tracing.StartAsync());
+        Assert.Contains("already started", exception.Message);
     }
 
     [TestMethod]
     public async Task ArtifactDirectory_IsCreated_WhenTracingStarts()
     {
-        var context = await NewTracedContextAsync(_server);
+        var context = await NewAppContextAsync(_server);
 
-        var testName = TestContext.TestName ?? "unknown";
-        var expectedDir = TestArtifactDirectory.GetPath(testName);
+        var expectedDir = GetArtifactDirectory();
 
         Assert.IsTrue(Directory.Exists(expectedDir),
             $"Expected artifact directory to exist at: {expectedDir}");
 
         var page = await context.NewPageAsync();
-        await page.GotoAsync(_server.TestUrl);
+        await page.GotoAsync(_server.Url);
         await Expect(page.Locator("h1")).ToHaveTextAsync("Hello, world!");
     }
 
@@ -98,17 +96,13 @@ public partial class TracingTests : BrowserTest
     {
         const string stdoutMarker = "Intentional startup failure stdout";
         const string stderrMarker = "Intentional startup failure stderr";
-        var artifactRoot = Path.Combine(
-            TestArtifactDirectory.GetPath(TestContext.TestName ?? "unknown"),
-            "server-output");
+        var artifactRoot = GetArtifactDirectory();
         var existingFiles = Directory.Exists(artifactRoot)
             ? Directory.GetFiles(artifactRoot, "*", SearchOption.AllDirectories).ToHashSet()
             : [];
 
         var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
-            () => StartServerAsync<App>(
-                TestRoot.Servers,
-                options => options.EnvironmentVariables["E2E_FAIL_ON_STARTUP"] = "1"));
+            () => StartAppAsync<App>(options => options.EnvironmentVariables["E2E_FAIL_ON_STARTUP"] = "1"));
 
         Assert.Contains("Intentional startup failure", exception.Message);
 
@@ -123,5 +117,19 @@ public partial class TracingTests : BrowserTest
         Assert.IsTrue(newFiles.Any(path =>
             path.EndsWith(".stderr.log", StringComparison.Ordinal) &&
             File.ReadAllText(path).Contains(stderrMarker, StringComparison.Ordinal)));
+    }
+
+    // The test's artifact directory: under E2E_ARTIFACTS_DIR, or else the build's E2EArtifactsPath, by the test class's
+    // name without the assembly's name, and the test method's name.
+    private string GetArtifactDirectory()
+    {
+        var root = Environment.GetEnvironmentVariable("E2E_ARTIFACTS_DIR") is { Length: > 0 } directory
+            ? directory
+            : Path.Combine(
+                AppContext.BaseDirectory,
+                typeof(TracingTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+                    .Single(metadata => metadata.Key == "Microsoft.AspNetCore.Components.Testing.ArtifactsPath").Value!);
+        var className = typeof(TracingTests).FullName![(typeof(TracingTests).Assembly.GetName().Name!.Length + 1)..];
+        return Path.Combine(root, $"{className}.{TestContext.TestName}");
     }
 }

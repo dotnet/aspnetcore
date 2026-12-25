@@ -1,0 +1,23 @@
+@page "/streaming/sections"
+@attribute [ExcludeFromInteractiveRouting]
+@using Microsoft.AspNetCore.Components.Sections
+
+<h1>Sections with Streaming</h1>
+
+@* The section outlet streams only if its matching section content does: the last content comes from a streaming
+   component, so the outlet streams its items. *@
+<DisableStreaming>
+    <SectionOutlet SectionName="test" />
+</DisableStreaming>
+
+<DisableStreaming>
+    <SectionContent SectionName="test">
+        <p id="first-section-content">First Section Content</p>
+    </SectionContent>
+</DisableStreaming>
+
+<EnableStreaming>
+    <SectionContent SectionName="test">
+        <StreamedItems />
+    </SectionContent>
+</EnableStreaming>

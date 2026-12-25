@@ -1,33 +1,30 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using Microsoft.AspNetCore.Components.Testing.Infrastructure;
-using Microsoft.AspNetCore.Components.Testing.Playwright;
+using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 
 namespace TestApp.E2E.Tests.Tests;
 
-[UITest]
 public partial class HomePageTests : BrowserTest
 {
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
     private IPage _page = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
+        _server = await StartAppAsync<App>();
+        var context = await NewAppContextAsync(_server);
         _page = await context.NewPageAsync();
     }
 
     [TestMethod]
     public async Task HomePage_DisplaysTitle()
     {
-        await _page.GotoAsync(_server.TestUrl);
+        await _page.GotoAsync(_server.Url);
 
         await Expect(_page).ToHaveTitleAsync("Home");
     }
@@ -35,7 +32,7 @@ public partial class HomePageTests : BrowserTest
     [TestMethod]
     public async Task HomePage_HasHelloWorldHeading()
     {
-        await _page.GotoAsync(_server.TestUrl);
+        await _page.GotoAsync(_server.Url);
 
         var heading = _page.Locator("h1");
         await Expect(heading).ToHaveTextAsync("Hello, world!");
@@ -44,12 +41,12 @@ public partial class HomePageTests : BrowserTest
     [TestMethod]
     public async Task CounterPage_IncrementsOnClick()
     {
-        await _page.GotoAsync($"{_server.TestUrl}/counter");
+        await _page.GotoAsync($"{_server.Url}/counter");
 
         var button = _page.GetByRole(AriaRole.Button, new() { Name = "Click me" });
         await Expect(button).ToBeVisibleAsync();
 
-        await _page.WaitForInteractiveAsync("button.btn-primary");
+        await _page.Locator("button.btn-primary").First.WaitForInteractiveAsync();
 
         await button.ClickAsync();
 

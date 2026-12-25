@@ -1,0 +1,43 @@
+@* From the Selenium suite's TestContentPackage.PersistentCounter. The render GUID changes when the component renders
+   in a new circuit, for example after the circuit resumes from persisted state. *@
+
+@if (RendererInfo.IsInteractive)
+{
+    <p>Interactive <span id="render-mode-interactive">@RendererInfo.IsInteractive</span></p>
+}
+<p>Current render GUID: <span id="persistent-counter-render">@Guid.NewGuid().ToString()</span></p>
+
+<p>Current count: <span id="persistent-counter-count">@State.Count</span></p>
+<p>Non-persisted counter: <span id="non-persisted-counter">@NonPersistedCounter</span></p>
+
+<button id="increment-persistent-counter-count" @onclick="IncrementCount">Click me</button>
+<button id="increment-non-persisted-counter" @onclick="IncrementNonPersistedCount">Increment non-persisted</button>
+
+@code {
+    [PersistentState]
+    public CounterState State { get; set; }
+
+    [PersistentState(RestoreBehavior = RestoreBehavior.SkipLastSnapshot)]
+    public int NonPersistedCounter { get; set; }
+
+    public class CounterState
+    {
+        public int Count { get; set; }
+    }
+
+    protected override void OnInitialized()
+    {
+        State ??= new CounterState();
+
+        // Only prerendering sets it, so it's 5 when the state comes from prerendering, and 0 when it comes from a
+        // persisted circuit, which skips it.
+        if (!RendererInfo.IsInteractive)
+        {
+            NonPersistedCounter = 5;
+        }
+    }
+
+    private void IncrementCount() => State.Count++;
+
+    private void IncrementNonPersistedCount() => NonPersistedCounter++;
+}

@@ -1,0 +1,23 @@
+@page "/state-persistence/page-no-components"
+@attribute [ExcludeFromInteractiveRouting]
+
+@*
+    A page without interactive components. Its links navigate, with enhanced navigation, to the pages whose components
+    restore persisted state, so the state is provided when the components become interactive, not when the page loads.
+*@
+
+<h1>Page without components</h1>
+
+<ul>
+    <li><a id="page-with-components-link" href="@($"state-persistence/page-with-components?render-mode={RenderMode}&streaming-id={StreamingId}")">Go to page with components</a></li>
+    <li><a id="page-with-components-link-and-state" href="@($"state-persistence/page-with-components?render-mode={RenderMode}&streaming-id={StreamingId}&server-state=other")">Go to page with components and state</a></li>
+    <li><a id="page-with-components-link-and-declarative-state" href="@($"state-persistence/page-with-declarative-state-components?render-mode={RenderMode}&streaming-id={StreamingId}&key={KeyValue}&server-state=other")">Go to page with declarative state components</a></li>
+</ul>
+
+@code {
+    [SupplyParameterFromQuery(Name = "render-mode")] public string? RenderMode { get; set; }
+
+    [SupplyParameterFromQuery(Name = "streaming-id")] public string? StreamingId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "key")] public string? KeyValue { get; set; }
+}

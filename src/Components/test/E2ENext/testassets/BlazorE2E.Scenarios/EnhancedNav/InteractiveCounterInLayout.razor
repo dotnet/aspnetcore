@@ -1,0 +1,23 @@
+@rendermode RenderMode.InteractiveAuto
+
+<p id="layout-counter">
+    Layout counter: <span id="layout-counter-value">@currentCount</span>
+</p>
+<p>Interactive: <span id="layout-counter-interactive">@isInteractive</span></p>
+<button id="layout-counter-button" @onclick="IncrementCount">Increment layout counter</button>
+
+@code {
+    private int currentCount;
+    private bool isInteractive;
+
+    private void IncrementCount() => currentCount++;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            isInteractive = true;
+            StateHasChanged();
+        }
+    }
+}

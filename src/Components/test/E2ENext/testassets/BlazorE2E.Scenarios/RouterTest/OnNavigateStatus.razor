@@ -1,0 +1,35 @@
+@implements IDisposable
+@inject OnNavigateScenario Scenario
+
+@* Shows the OnNavigateCases scenario next to the app's router, so it stays visible while the router shows its Navigating
+   content. It renders nothing in other scenarios. *@
+@if (Scenario.IsEnabled)
+{
+    <div id="on-navigate-status">
+        <button id="trigger-rerender" @onclick="Rerender">Trigger rerender</button>
+        Rerenders: <span id="rerender-count">@RerenderCount</span>
+        <button id="complete-navigation" @onclick="Scenario.CompleteNavigation">Complete navigation</button>
+        <ul id="on-navigate-log">
+            @foreach (var entry in Scenario.Log)
+            {
+                <li>@entry</li>
+            }
+        </ul>
+    </div>
+}
+
+@code {
+    // Rerenders the router's parent, like the button outside the router of the Selenium suite's TestRouterWithOnNavigate.
+    [Parameter] public EventCallback Rerender { get; set; }
+
+    [Parameter] public int RerenderCount { get; set; }
+
+    protected override void OnInitialized()
+        => Scenario.Changed += OnScenarioChanged;
+
+    public void Dispose()
+        => Scenario.Changed -= OnScenarioChanged;
+
+    private void OnScenarioChanged()
+        => _ = InvokeAsync(StateHasChanged);
+}

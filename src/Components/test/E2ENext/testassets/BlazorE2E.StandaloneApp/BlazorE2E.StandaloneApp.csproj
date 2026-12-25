@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+
+  <PropertyGroup>
+    <TargetFramework>$(DefaultNetCoreTargetFramework)</TargetFramework>
+  </PropertyGroup>
+
+  <!-- The UnifiedRouting scenarios use the regex route constraint, which WebAssembly apps enable explicitly. The repo
+       references the WebAssembly project, so its package's build props aren't imported by default. -->
+  <Import Project="$(RepoRoot)src\Components\WebAssembly\WebAssembly\src\targets\Microsoft.AspNetCore.Components.WebAssembly.props" />
+
+  <PropertyGroup>
+    <BlazorRoutingEnableRegexConstraint>true</BlazorRoutingEnableRegexConstraint>
+    <!-- WebAssemblyTrimmingTest: with metrics off, the trimmer removes the framework's metrics code. -->
+    <MetricsSupport>false</MetricsSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(RepoRoot)src\Components\WebAssembly\WebAssembly\src\Microsoft.AspNetCore.Components.WebAssembly.csproj" />
+    <ProjectReference Include="..\BlazorE2E.Scenarios\BlazorE2E.Scenarios.csproj" />
+    <ProjectReference Include="..\BlazorE2E.LazyLibrary\BlazorE2E.LazyLibrary.csproj" />
+  </ItemGroup>
+
+  <!-- WebAssemblyLazyLoadTest: the scenarios' router loads them when it navigates to their pages (LazyRouteAssemblies). -->
+  <ItemGroup>
+    <BlazorWebAssemblyLazyLoad Include="Newtonsoft.Json.wasm" />
+    <BlazorWebAssemblyLazyLoad Include="BlazorE2E.LazyLibrary.wasm" />
+  </ItemGroup>
+
+</Project>

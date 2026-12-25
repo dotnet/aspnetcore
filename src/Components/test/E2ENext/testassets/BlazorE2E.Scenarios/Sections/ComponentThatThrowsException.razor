@@ -1,0 +1,6 @@
+@* The exception has a message of its own, so that tests can expect the error that error boundaries log. *@
+<button id="error-button" @onclick="@(() => throw new InvalidOperationException(ExceptionMessage))">Throw error</button>
+
+@code {
+    public const string ExceptionMessage = "Exception from the section content";
+}

@@ -1,0 +1,17 @@
+@page "/rendering/after-render-interop"
+@using Microsoft.JSInterop
+@inject IJSRuntime JSRuntime
+
+<input @ref="myInput" value="Value set during render" />
+
+@code {
+    ElementReference myInput;
+    IJSObjectReference module;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        module ??= await JSRuntime.InvokeAsync<IJSObjectReference>(
+            "import", "./_content/BlazorE2E.Scenarios/Rendering/AfterRenderInteropComponent.razor.js");
+        await module.InvokeVoidAsync("setElementValue", myInput, "Value set after render");
+    }
+}

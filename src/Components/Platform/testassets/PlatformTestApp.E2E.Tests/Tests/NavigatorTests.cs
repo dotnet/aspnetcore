@@ -2,28 +2,25 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Globalization;
-using Microsoft.AspNetCore.Components.Testing.Infrastructure;
-using Microsoft.AspNetCore.Components.Testing.Playwright;
+using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PlatformTestApp.Components;
-using PlatformTestApp.E2E.Tests.Fixtures;
 
 namespace PlatformTestApp.E2E.Tests.Tests;
 
-[UITest]
 public partial class NavigatorTests : BrowserTest
 {
     private static readonly string[] NavigatorPaths = ["/navigator-server", "/navigator-wasm"];
 
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
     private IBrowserContext _context = null!;
     private IPage _page = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
+        _server = await StartAppAsync<App>();
         // Values other than the defaults show that each one comes from the browser.
         var options = new BrowserNewContextOptions
         {
@@ -31,7 +28,7 @@ public partial class NavigatorTests : BrowserTest
             UserAgent = "PlatformTestApp.E2E.Tests",
             HasTouch = true,
         };
-        _context = await NewContext(options.WithServerRouting(_server));
+        _context = await NewAppContextAsync(_server, options);
         _page = await _context.NewPageAsync();
     }
 
@@ -69,8 +66,8 @@ public partial class NavigatorTests : BrowserTest
 
     private async Task NavigateAsync(string path, string interactiveSelector)
     {
-        await _page.GotoAsync($"{_server.TestUrl}{path}");
-        await _page.WaitForInteractiveAsync(interactiveSelector);
+        await _page.GotoAsync($"{_server.Url}{path}");
+        await _page.Locator(interactiveSelector).First.WaitForInteractiveAsync();
     }
 
     private Task<T> EvaluateAsync<T>(string expression) => _page.EvaluateAsync<T>(expression);
