@@ -10,10 +10,10 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// test. Mirrors the shape of <c>Microsoft.Playwright.MSTest.ContextTest</c>.
 /// </summary>
 /// <remarks>
-/// A fresh <see cref="Context"/> is created in <c>[TestInitialize]</c> using the options
+/// A fresh, traced <see cref="Context"/> is created in <c>[TestInitialize]</c> using the options
 /// returned by <see cref="GetContextOptions"/> and is automatically disposed at end of
-/// test via the <see cref="BrowserTest"/> base. To test an app that the test infrastructure
-/// starts, derive from <see cref="ContextTest{TApp}"/> instead.
+/// test via the <see cref="BrowserTest"/> base. The trace is kept when the test fails. To test an app that the test
+/// infrastructure starts, derive from <see cref="ContextTest{TApp}"/> instead.
 /// </remarks>
 public abstract class ContextTest : BrowserTest
 {
@@ -66,7 +66,8 @@ public abstract class ContextTest : BrowserTest
     // For the members that exist once the test has started, which a [TestInitialize] method of a base class can't use.
     private protected static InvalidOperationException NotStarted(string member)
         => new($"{member} is available once the test has started. A [TestInitialize] method of a base class runs before that: " +
-            "override InitializeCoreAsync instead, and call base.InitializeCoreAsync() first.");
+            "override OnContextCreatedAsync to prepare each browser context, or override InitializeCoreAsync and call " +
+            "base.InitializeCoreAsync() first.");
 
     private protected virtual Task<IBrowserContext> CreateContextAsync()
     {

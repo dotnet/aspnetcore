@@ -63,83 +63,25 @@ public static class PlaywrightExtensions
         return options;
     }
 
-    /// <summary>
-    /// Starts tracing on an existing browser context. Returns a <see cref="TracingSession"/>
-    /// that saves or discards the trace (and video) on disposal based on the
-    /// <paramref name="artifactManager"/>.
-    /// </summary>
-    /// <param name="context">The browser context to trace.</param>
-    /// <param name="artifactDir">The directory to store trace artifacts in.</param>
-    /// <param name="artifactManager">Determines whether artifacts are retained and publishes retained files.</param>
-    /// <returns>A <see cref="TracingSession"/> that manages trace lifecycle.</returns>
-    internal static async Task<TracingSession> TraceAsync(
-        IBrowserContext context,
-        string artifactDir,
-        ITestArtifactManager artifactManager)
-    {
-        return await TracingSession.StartAsync(context, artifactDir, s_recordVideo, artifactManager)
-            .ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Creates a new browser context on <paramref name="browser"/> whose requests reach <paramref name="server"/> and
-    /// identify the test, with artifact capture (video if enabled) and active tracing. Returns a
-    /// <see cref="TracedContext"/> that wraps the context and tracing session.
-    /// </summary>
-    /// <param name="browser">The Playwright browser to create the context on.</param>
-    /// <param name="server">The server instance to route traffic to.</param>
-    /// <param name="testSession">The test's session, which the apps read into <see cref="TestSessionContext"/>.</param>
-    /// <param name="artifactDir">The directory to store trace artifacts in.</param>
-    /// <param name="artifactManager">Determines whether artifacts are retained and publishes retained files.</param>
-    /// <param name="options">Optional browser context options. If <c>null</c>, defaults are used.</param>
-    /// <returns>A <see cref="TracedContext"/> wrapping the browser context and tracing session.</returns>
+    // Creates a context on browser that records video when enabled and is traced according to PLAYWRIGHT_TRACE.
+    // Disposing the result saves or discards the artifacts, then closes the context.
     internal static async Task<TracedContext> NewTracedContextAsync(
         IBrowser browser,
-        ServerInstance server,
-        string testSession,
         string artifactDir,
         ITestArtifactManager artifactManager,
-        BrowserNewContextOptions? options = null)
+        BrowserNewContextOptions options)
     {
         ArgumentNullException.ThrowIfNull(browser);
-        ArgumentNullException.ThrowIfNull(server);
         ArgumentNullException.ThrowIfNull(artifactDir);
         ArgumentNullException.ThrowIfNull(artifactManager);
+        ArgumentNullException.ThrowIfNull(options);
 
-        options ??= new BrowserNewContextOptions();
         options = options.WithArtifacts(artifactDir);
 
         var context = await browser.NewContextAsync(options).ConfigureAwait(false);
-        await context.AddTestCookiesAsync(server, testSession).ConfigureAwait(false);
-        var session = await TracingSession.StartAsync(context, artifactDir, s_recordVideo, artifactManager)
-            .ConfigureAwait(false);
-        // ownsContext: true — the IBrowser overload created the context, so the wrapper owns disposal.
-        return new TracedContext(context, session, ownsContext: true);
-    }
-
-    /// <summary>
-    /// Variant of <see cref="NewTracedContextAsync(IBrowser, ServerInstance, string, string, ITestArtifactManager, BrowserNewContextOptions?)"/>
-    /// that starts tracing on an existing <paramref name="context"/> instead of creating a
-    /// new one. Use this when you need to configure the context yourself (e.g. with
-    /// custom cookies, viewport, etc.) before tracing begins.
-    /// </summary>
-    /// <param name="context">An existing Playwright browser context. The caller owns its disposal.</param>
-    /// <param name="artifactDir">The directory to store trace artifacts in.</param>
-    /// <param name="artifactManager">Determines whether artifacts are retained and publishes retained files.</param>
-    /// <returns>A <see cref="TracedContext"/> wrapping the browser context and tracing session.</returns>
-    internal static async Task<TracedContext> NewTracedContextAsync(
-        IBrowserContext context,
-        string artifactDir,
-        ITestArtifactManager artifactManager)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        ArgumentNullException.ThrowIfNull(artifactDir);
-        ArgumentNullException.ThrowIfNull(artifactManager);
-
-        var session = await TracingSession.StartAsync(context, artifactDir, s_recordVideo, artifactManager)
-            .ConfigureAwait(false);
-        // ownsContext: false — caller passed the context in and is responsible for disposing it.
-        return new TracedContext(context, session, ownsContext: false);
+        var session = await TracingSession.StartAsync(
+            context, artifactDir, s_recordVideo, artifactManager, TracingSession.GetTraceMode()).ConfigureAwait(false);
+        return new TracedContext(context, session);
     }
 
     /// <summary>
