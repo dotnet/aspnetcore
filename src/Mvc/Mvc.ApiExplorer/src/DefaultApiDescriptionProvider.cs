@@ -720,6 +720,11 @@ public class DefaultApiDescriptionProvider : IApiDescriptionProvider
             string containerName)
         {
             var source = bindingContext.BindingSource ?? ambientSource;
+            if (source == BindingSource.Custom)
+            {
+                source = BindingSource.Path;
+            }
+
             if (bindingContext.ModelMetadata.IsComplexType ||
                 (source != BindingSource.Path && source != BindingSource.ModelBinding))
             {

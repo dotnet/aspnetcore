@@ -2046,6 +2046,8 @@ public class DefaultApiDescriptionProviderTest
     [Theory]
     [InlineData(nameof(AcceptsBindNeverRouteParameter), "id", typeof(int))]
     [InlineData(nameof(AcceptsHasBindNeverRouteProperty), "Id", typeof(int))]
+    [InlineData(nameof(AcceptsBindNeverRouteParameterWithCustomBinder), "id", typeof(int))]
+    [InlineData(nameof(AcceptsHasBindNeverRoutePropertyWithCustomBinder), "Id", typeof(int))]
     [InlineData(nameof(AcceptsSystemTypeRouteParameter), "id", null)]
     public void GetApiDescription_ParameterDescription_KeepsSimpleTypeOfRouteParameterThatDoesNotAllowBinding(
         string methodName,
@@ -2114,9 +2116,28 @@ public class DefaultApiDescriptionProviderTest
     }
 
     [Fact]
-    public void GetApiDescription_ParameterDescription_SkipsParameterThatDoesNotAllowBindingAndIsNotInRoute()
+    public void GetApiDescription_ParameterDescription_UsesPathForOptionalRouteParameterWithCustomBinderThatDoesNotAllowBinding()
     {
-        var action = CreateActionDescriptor(nameof(AcceptsBindNeverRouteParameter));
+        var action = CreateActionDescriptor(nameof(AcceptsBindNeverRouteParameterWithCustomBinder));
+        action.AttributeRouteInfo = new AttributeRouteInfo { Template = "api/products/{id?}" };
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+
+        var id = Assert.Single(description.ParameterDescriptions);
+        Assert.Same(BindingSource.Path, id.Source);
+        Assert.Equal(typeof(int), id.Type);
+        Assert.True(id.RouteInfo.IsOptional);
+        Assert.False(id.IsRequired);
+    }
+
+    [Theory]
+    [InlineData(nameof(AcceptsBindNeverRouteParameter))]
+    [InlineData(nameof(AcceptsBindNeverRouteParameterWithCustomBinder))]
+    public void GetApiDescription_ParameterDescription_SkipsParameterThatDoesNotAllowBindingAndIsNotInRoute(string methodName)
+    {
+        var action = CreateActionDescriptor(methodName);
         action.AttributeRouteInfo = new AttributeRouteInfo { Template = "api/products/{name}" };
 
         var descriptions = GetApiDescriptions(action);
@@ -2831,6 +2852,14 @@ public class DefaultApiDescriptionProviderTest
     {
     }
 
+    private void AcceptsBindNeverRouteParameterWithCustomBinder([BindNever, ModelBinder<BodyModelBinder>] int id)
+    {
+    }
+
+    private void AcceptsHasBindNeverRoutePropertyWithCustomBinder(HasBindNeverRoutePropertyWithCustomBinder model)
+    {
+    }
+
     private void AcceptsRouteParameterAndHasBindNeverRouteProperty(int id, HasBindNeverRouteProperty model)
     {
     }
@@ -3115,6 +3144,13 @@ public class DefaultApiDescriptionProviderTest
     private class HasBindNeverRouteProperty
     {
         [BindNever]
+        public int Id { get; set; }
+    }
+
+    private class HasBindNeverRoutePropertyWithCustomBinder
+    {
+        [BindNever]
+        [ModelBinder<BodyModelBinder>]
         public int Id { get; set; }
     }
 
