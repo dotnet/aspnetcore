@@ -15,7 +15,7 @@ namespace Microsoft.AspNetCore.Components.Authorization;
 public abstract class AuthorizeViewCore : ComponentBase
 {
     private AuthenticationState? currentAuthenticationState;
-    private bool? isAuthorized;
+    private AuthorizationResult? currentAuthorizationResult;
     private CancellationTokenSource? authorizationCts;
 
     /// <summary>
@@ -25,8 +25,16 @@ public abstract class AuthorizeViewCore : ComponentBase
 
     /// <summary>
     /// The content that will be displayed if the user is not authorized.
+    /// If you specify a value for this parameter, do not also specify a value for <see cref="AuthorizationFailed"/>.
     /// </summary>
     [Parameter] public RenderFragment<AuthenticationState>? NotAuthorized { get; set; }
+
+    /// <summary>
+    /// The content that will be displayed if the user is not authorized, with access to the
+    /// <see cref="AuthorizationResult"/> in addition to the <see cref="Authorization.AuthenticationState"/>.
+    /// If you specify a value for this parameter, do not also specify a value for <see cref="NotAuthorized"/>.
+    /// </summary>
+    [Parameter] public RenderFragment<AuthorizationFailedContext>? AuthorizationFailed { get; set; }
 
     /// <summary>
     /// The content that will be displayed if the user is authorized.
@@ -55,14 +63,18 @@ public abstract class AuthorizeViewCore : ComponentBase
     {
         // We're using the same sequence number for each of the content items here
         // so that we can update existing instances if they are the same shape
-        if (isAuthorized == null)
+        if (currentAuthorizationResult == null)
         {
             builder.AddContent(0, Authorizing);
         }
-        else if (isAuthorized == true)
+        else if (currentAuthorizationResult.Succeeded)
         {
             var authorized = Authorized ?? ChildContent;
             builder.AddContent(0, authorized?.Invoke(currentAuthenticationState!));
+        }
+        else if (AuthorizationFailed != null)
+        {
+            builder.AddContent(0, AuthorizationFailed(new AuthorizationFailedContext(currentAuthenticationState!, currentAuthorizationResult)));
         }
         else
         {
@@ -81,6 +93,11 @@ public abstract class AuthorizeViewCore : ComponentBase
             throw new InvalidOperationException($"Do not specify both '{nameof(Authorized)}' and '{nameof(ChildContent)}'.");
         }
 
+        if (NotAuthorized != null && AuthorizationFailed != null)
+        {
+            throw new InvalidOperationException($"Do not specify both '{nameof(NotAuthorized)}' and '{nameof(AuthorizationFailed)}'.");
+        }
+
         if (AuthenticationState == null)
         {
             throw new InvalidOperationException($"Authorization requires a cascading parameter of type Task<{nameof(AuthenticationState)}>. Consider using {typeof(CascadingAuthenticationState).Name} to supply this.");
@@ -94,11 +111,11 @@ public abstract class AuthorizeViewCore : ComponentBase
 
         // Clear the previous result of authorization
         // This will cause the Authorizing state to be displayed until the authorization has been completed
-        isAuthorized = null;
+        currentAuthorizationResult = null;
 
         // Nothing in the authorization pipeline accepts a CancellationToken, so we cannot use it to abort the work.
         var authenticationState = await AuthenticationState;
-        var authorized = await IsAuthorizedAsync(authenticationState.User);
+        var authorizationResult = await AuthorizeAsync(authenticationState.User);
 
         if (cancellationToken.IsCancellationRequested)
         {
@@ -106,7 +123,7 @@ public abstract class AuthorizeViewCore : ComponentBase
         }
 
         currentAuthenticationState = authenticationState;
-        isAuthorized = authorized;
+        currentAuthorizationResult = authorizationResult;
     }
 
     /// <summary>
@@ -116,13 +133,13 @@ public abstract class AuthorizeViewCore : ComponentBase
 
     internal virtual object[]? GetAuthorizationMetadata() => GetAuthorizeData();
 
-    private async Task<bool> IsAuthorizedAsync(ClaimsPrincipal user)
+    private async Task<AuthorizationResult> AuthorizeAsync(ClaimsPrincipal user)
     {
         var metadata = GetAuthorizationMetadata();
         if (metadata is null || metadata.Length == 0)
         {
             // No authorization applies, so no need to consult the authorization service
-            return true;
+            return AuthorizationResult.Success();
         }
 
         EnsureNoAuthenticationSchemeSpecified(metadata);
@@ -132,11 +149,10 @@ public abstract class AuthorizeViewCore : ComponentBase
         if (policy is null)
         {
             // The metadata contained nothing that contributes to a policy.
-            return true;
+            return AuthorizationResult.Success();
         }
 
-        var result = await AuthorizationService.AuthorizeAsync(user, Resource, policy);
-        return result.Succeeded;
+        return await AuthorizationService.AuthorizeAsync(user, Resource, policy);
     }
 
     private static void EnsureNoAuthenticationSchemeSpecified(object[] metadata)
