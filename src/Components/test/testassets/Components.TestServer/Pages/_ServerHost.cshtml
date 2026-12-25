@@ -64,29 +64,31 @@
         }
 
         myJsRootComponentInitializers.captureRendererInterop(Blazor);
-        Blazor.start({
-            configureSignalR: builder => {
-                if (query.has('longPollingAuthenticationRefresh')) {
-                    builder
-                        .withUrl('_blazor-long-polling-auth-refresh', 4)
-                        .withAuthenticationRefresh({ enableAutoRefresh: false });
-                }
+        if (!query.has('suppress-autostart')) {
+            Blazor.start({
+                configureSignalR: builder => {
+                    if (query.has('longPollingAuthenticationRefresh')) {
+                        builder
+                            .withUrl('_blazor-long-polling-auth-refresh', 4)
+                            .withAuthenticationRefresh({ enableAutoRefresh: false });
+                    }
 
-                if (query.has('captureAuthenticationRefresh')) {
-                    const build = builder.build.bind(builder);
-                    builder.build = () => {
-                        const connection = build();
-                        window.authenticationRefreshConnection = connection;
-                        return connection;
-                    };
-                }
-            },
-            reconnectionOptions: {
-                // It's easier to test the reconnection logic if we wait a bit
-                // before attempting to reconnect
-                retryIntervalMilliseconds: Array.prototype.at.bind([5000, 5000, 5000, 10000, 30000]),
-            },
-        });
+                    if (query.has('captureAuthenticationRefresh')) {
+                        const build = builder.build.bind(builder);
+                        builder.build = () => {
+                            const connection = build();
+                            window.authenticationRefreshConnection = connection;
+                            return connection;
+                        };
+                    }
+                },
+                reconnectionOptions: {
+                    // It's easier to test the reconnection logic if we wait a bit
+                    // before attempting to reconnect
+                    retryIntervalMilliseconds: Array.prototype.at.bind([5000, 5000, 5000, 10000, 30000]),
+                },
+            });
+        }
     </script>
     <script src="js/jsRootComponentInitializers.js"></script>
 
