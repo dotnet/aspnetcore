@@ -80,4 +80,60 @@ internal static class ComponentsApi
         // The generic type is defined in Microsoft.AspNetCore.Components.Endpoints and has arity 1.
         public const string MetadataName = "Microsoft.AspNetCore.Http.HttpResults.RazorComponentResult`1";
     }
+
+    public static class Dispatcher
+    {
+        public const string FullTypeName = "Microsoft.AspNetCore.Components.Dispatcher";
+        public const string MetadataName = FullTypeName;
+    }
+
+    public static class RendererInfo
+    {
+        public const string FullTypeName = "Microsoft.AspNetCore.Components.RendererInfo";
+        public const string MetadataName = FullTypeName;
+        public const string IsInteractive = "IsInteractive";
+    }
+
+    public static class RenderModeAttribute
+    {
+        public const string FullTypeName = "Microsoft.AspNetCore.Components.RenderModeAttribute";
+        public const string MetadataName = FullTypeName;
+        public const string Mode = "Mode";
+    }
+
+    public static class InteractiveServerRenderMode
+    {
+        public const string FullTypeName = "Microsoft.AspNetCore.Components.Web.InteractiveServerRenderMode";
+        public const string MetadataName = FullTypeName;
+    }
+
+    public static class InteractiveWebAssemblyRenderMode
+    {
+        public const string FullTypeName = "Microsoft.AspNetCore.Components.Web.InteractiveWebAssemblyRenderMode";
+        public const string MetadataName = FullTypeName;
+    }
+
+    public static class InteractiveAutoRenderMode
+    {
+        public const string FullTypeName = "Microsoft.AspNetCore.Components.Web.InteractiveAutoRenderMode";
+        public const string MetadataName = FullTypeName;
+    }
+
+    public static class WebViewManager
+    {
+        public const string FullTypeName = "Microsoft.AspNetCore.Components.WebView.WebViewManager";
+        public const string MetadataName = FullTypeName;
+    }
+
+    public static class JSInteropRuntime
+    {
+        public const string FullTypeName = "Microsoft.JSInterop.IJSRuntime";
+        public const string MetadataName = FullTypeName;
+    }
+
+    public static class JSObjectReference
+    {
+        public const string FullTypeName = "Microsoft.JSInterop.IJSObjectReference";
+        public const string MetadataName = FullTypeName;
+    }
 }
