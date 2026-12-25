@@ -5,6 +5,8 @@ namespace Microsoft.AspNetCore.Components.Endpoints;
 
 internal interface ICacheViewStore : IDisposable
 {
+    void ValidateOptions(CacheStoreOptions options) { }
+
     ValueTask<SerializedRenderFragment> GetOrCreateAsync(
         string key,
         Func<CancellationToken, ValueTask<SerializedRenderFragment>> factory,
