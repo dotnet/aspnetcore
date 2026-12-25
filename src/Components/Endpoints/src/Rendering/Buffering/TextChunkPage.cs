@@ -4,7 +4,7 @@
 namespace Microsoft.AspNetCore.Components.Endpoints.Rendering;
 
 // Used internally by TextChunkListBuilder
-internal class TextChunkPage
+internal sealed class TextChunkPage
 {
     private readonly TextChunk[] _buffer;
     private int _count;
