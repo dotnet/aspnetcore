@@ -1394,6 +1394,57 @@ public partial class HttpConnectionDispatcherTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RefreshCallbackRejectionWithUnchangedFallbackClaimsDoesNotLogIdentityMismatch(bool transportRefresh)
+    {
+        using (StartVerifiableLog())
+        {
+            var manager = CreateConnectionManager(LoggerFactory);
+            var options = new HttpConnectionDispatcherOptions { EnableAuthenticationRefresh = true };
+            var connection = manager.CreateConnection(options, negotiateVersion: 1);
+            connection.TransportType = HttpTransportType.LongPolling;
+            var dispatcher = CreateDispatcher(manager, LoggerFactory);
+            var app = BuildTestConnectionHandlerApp(out var sp);
+            var originalUser = MakeUserWithClaim("employeeId", "1");
+            var expiration = DateTimeOffset.UtcNow.AddMinutes(5);
+            connection.User = originalUser;
+            connection.AuthenticationExpiration = expiration;
+            var initialContext = BuildAuthPollContext(connection, sp, originalUser, expiration);
+            await dispatcher.ExecuteAsync(initialContext, options, app).DefaultTimeout();
+            Assert.Equal(StatusCodes.Status200OK, initialContext.Response.StatusCode);
+            expiration = connection.AuthenticationExpiration;
+
+            var callbackCount = 0;
+            connection.OnAuthenticationRefresh = _ =>
+            {
+                callbackCount++;
+                return Task.FromResult(false);
+            };
+            var context = BuildAuthPollContext(connection, sp, MakeUserWithClaim("employeeId", "1"), expiration.AddMinutes(5));
+            if (transportRefresh)
+            {
+                await dispatcher.ExecuteAsync(context, options, app).DefaultTimeout();
+            }
+            else
+            {
+                context.Request.Path = "/foo/refresh";
+                context.Request.Method = "POST";
+                context.Request.Headers[ConnectionTokenHeaderName] = connection.ConnectionToken;
+                await dispatcher.ExecuteRefreshAsync(context, options).DefaultTimeout();
+                AssertRefreshError(ReadJson(context.Response.Body), "user_changed");
+            }
+
+            Assert.Equal(StatusCodes.Status403Forbidden, context.Response.StatusCode);
+            Assert.Equal(1, callbackCount);
+            Assert.Same(originalUser, connection.User);
+            Assert.Equal(expiration, connection.AuthenticationExpiration);
+            Assert.Single(TestSink.Writes, write => write.EventId.Name == "AuthenticationRefreshRejectedByCallback");
+            Assert.DoesNotContain(TestSink.Writes, write => write.EventId.Name is "UserNameChangedRejected" or "FallbackUserIdentityChangedRejected");
+        }
+    }
+
     [Fact]
     public async Task RefreshOnAuthenticationRefreshCallbackExceptionPropagates()
     {

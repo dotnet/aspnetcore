@@ -65,12 +65,18 @@ internal sealed partial class HttpConnectionDispatcher
         [LoggerMessage(19, LogLevel.Debug, "Authentication refresh for connection '{ConnectionId}' was rejected by OnAuthenticationRefresh callback.", EventName = "AuthenticationRefreshRejectedByCallback")]
         public static partial void AuthenticationRefreshRejectedByCallback(ILogger logger, string connectionId);
 
-        [LoggerMessage(20, LogLevel.Warning, "Rejecting the request because the name of the user changed from '{PreviousUserName}' to '{CurrentUserName}' for an existing connection.", EventName = "UserNameChangedRejected")]
+        [LoggerMessage(20, LogLevel.Warning, "Rejecting the request because the user identity changed from '{PreviousUserName}' to '{CurrentUserName}' for an existing connection.", EventName = "UserNameChangedRejected")]
         private static partial void UserNameChangedRejectedInternal(ILogger logger, string previousUserName, string currentUserName);
 
         public static void UserNameChangedRejected(ILogger logger, string? previousUserName, string? currentUserName)
         {
             UserNameChangedRejectedInternal(logger, previousUserName ?? "(null)", currentUserName ?? "(null)");
+        }
+
+        public static void FallbackUserIdentityChangedRejected(ILogger logger)
+        {
+            logger.LogWarning(new EventId(20, "UserNameChangedRejected"),
+                "Rejecting the request because the authenticated fallback identities differ for an existing connection.");
         }
     }
 }

@@ -192,6 +192,8 @@ internal sealed partial class HttpConnectionContext : ConnectionContext,
 
     public ClaimsPrincipal? User { get; set; }
 
+    internal ClaimsPrincipal? UserForLogging => User ?? _negotiatedUser;
+
     public bool HasInherentKeepAlive { get; set; }
 
     public override IDictionary<object, object?> Items
@@ -332,12 +334,21 @@ internal sealed partial class HttpConnectionContext : ConnectionContext,
     /// is older than the currently applied <see cref="AuthenticationExpiration"/>, or if the connection's user
     /// advanced past the snapshot this update's acceptance decision was based on.
     /// </remarks>
-    internal async Task<UserUpdateResult> UpdateUserAsync(
+    internal Task<UserUpdateResult> UpdateUserAsync(
         ClaimsPrincipal user,
         DateTimeOffset authenticationExpiration,
         HttpContext? userRefreshHttpContext = null,
         Func<AuthenticationRefreshContext, Task<bool>>? additionalAuthenticationRefresh = null,
         HttpContext? replacementHttpContext = null)
+        => UpdateUserAsync(user, authenticationExpiration, userRefreshHttpContext, additionalAuthenticationRefresh, replacementHttpContext, onRejected: null);
+
+    internal async Task<UserUpdateResult> UpdateUserAsync(
+        ClaimsPrincipal user,
+        DateTimeOffset authenticationExpiration,
+        HttpContext? userRefreshHttpContext,
+        Func<AuthenticationRefreshContext, Task<bool>>? additionalAuthenticationRefresh,
+        HttpContext? replacementHttpContext,
+        Action<ClaimsPrincipal>? onRejected)
     {
         ClaimsPrincipal? previousUserReference;
         ClaimsPrincipal previousUserSnapshot;
@@ -369,11 +380,17 @@ internal sealed partial class HttpConnectionContext : ConnectionContext,
 
         if (!await InvokeOnAuthenticationRefreshAsync(callback, refreshContext).ConfigureAwait(false))
         {
-            return GetRejectionResult(
+            var result = GetRejectionResult(
                 authenticationExpiration,
                 previousUserReference,
                 callback,
                 UserUpdateResult.Rejected);
+            if (result == UserUpdateResult.Rejected)
+            {
+                onRejected?.Invoke(previousUserSnapshot);
+            }
+
+            return result;
         }
 
         if (additionalAuthenticationRefresh is not null
@@ -494,9 +511,13 @@ internal sealed partial class HttpConnectionContext : ConnectionContext,
     }
 
     internal bool IsUserAssociatedWithConnection(ClaimsPrincipal user)
+        => IsUserAssociatedWithConnection(user, out _);
+
+    internal bool IsUserAssociatedWithConnection(ClaimsPrincipal user, out ClaimsPrincipal? originalUser)
     {
         lock (_userLock)
         {
+            originalUser = User ?? _negotiatedUser;
             if (User is not null)
             {
                 return IsUserRefreshAcceptedByDefault(User, user);
