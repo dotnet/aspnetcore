@@ -6,7 +6,9 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
+using System.Reflection;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Components.Reflection;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Http;
@@ -250,10 +252,14 @@ internal class SSRRenderModeBoundary : IComponent
             {
                 if (_topLevelCaptures is null || !_topLevelCaptures.TryGetValue(name, out var capture))
                 {
-                    // If we didn't wrap the RenderFragment in a capture, it means prerendering is disabled.
-                    // If the capture is null, then fragment was conditionally rendered and didn't execute. In either case we can't serialize it.
                     throw new InvalidOperationException(
                         $"Cannot serialize RenderFragment parameter '{name}' for component '{_componentType.Name}', because the RenderFragment was not executed. It can be due to disabled prerendering or conditional rendering.");
+                }
+
+                if (!capture.HasCapturedFrames &&
+                    HasSerializationExecutionPolicy(name))
+                {
+                    capture.CaptureForSerialization();
                 }
 
                 dict[name] = new SerializedRenderFragment
@@ -268,6 +274,21 @@ internal class SSRRenderModeBoundary : IComponent
         }
 
         return ParameterView.FromDictionary(dict);
+    }
+
+    private bool HasSerializationExecutionPolicy(string name)
+    {
+        foreach (var property in MemberAssignment.GetPropertiesIncludingInherited(_componentType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase) &&
+                MemberAssignment.AcceptsDirectParameters(property.GetCustomAttribute<ParameterAttribute>(),
+                    property.GetCustomAttributes<CascadingParameterAttributeBase>().LastOrDefault()))
+            {
+                return Attribute.IsDefined(property, typeof(SerializationExecutionPolicyAttribute), inherit: true);
+            }
+        }
+
+        return false;
     }
 
     private ComponentMarkerKey GenerateMarkerKey(int sequence, object? componentKey)
