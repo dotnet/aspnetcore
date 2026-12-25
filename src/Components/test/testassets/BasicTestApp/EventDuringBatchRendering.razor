@@ -1,4 +1,8 @@
-﻿<h1>Event during batch rendering</h1>
+﻿@using Microsoft.JSInterop
+@inject IJSRuntime JSRuntime
+@implements IDisposable
+
+<h1>Event during batch rendering</h1>
 
 <p>
     While Blazor WebAssembly is rendering a batch, the JavaScript code reads data from the .NET heap directly.
@@ -13,9 +17,8 @@
 </p>
 <p>
     Cases (1) and (2) result in developer-supplied JS code executing, which may try to perform .NET interop.
-    The intended behavior is that .NET interop calls should be blocked while a batch is being rendered.
-    Developers need to wrap such calls in <code>requestAnimationFrame</code> or <code>setTimeout(..., 0)</code>
-    or similar, so that it runs after the current batch has finished rendering.
+    Blazor defers asynchronous interop calls until the batch finishes rendering, before OnAfterRender runs.
+    Synchronous interop calls are still blocked while the batch is being rendered.
 </p>
 <p>
     Case (3) more directly results in developer-supplied .NET code executing. The intended behavior in this case
@@ -31,9 +34,11 @@
     <custom-web-component-performing-js-interop>Instance @i</custom-web-component-performing-js-interop>
 }
 
-<button id="add-web-component" @onclick="@(() => numWebComponents++)">Add a web component</button>
+<button id="add-web-component" @onclick="AddWebComponent">Add a web component</button>
 
-<pre id="web-component-error-log"></pre>
+<pre id="web-component-interop-result"></pre>
+<pre id="web-component-sync-interop-error"></pre>
+<pre id="web-component-interop-count-after-render">@interopCountAfterRender</pre>
 
 <h2>DOM mutation triggering a .NET event handler (case 3 above)</h2>
 
@@ -56,6 +61,34 @@
 @code {
     string eventLog = "";
     int numWebComponents = 0;
+    int interopCount = 0;
+    int? interopCountAfterRender;
+    DotNetObjectReference<EventDuringBatchRendering> interopReference;
+
+    async Task AddWebComponent()
+    {
+        interopReference ??= DotNetObjectReference.Create(this);
+        await JSRuntime.InvokeVoidAsync("setWebComponentInteropReference", interopReference);
+        numWebComponents++;
+    }
+
+    [JSInvokable]
+    public byte[] RoundTripByteArrayAndRecordInvocation(byte[] bytes)
+    {
+        interopCount++;
+        return bytes;
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (numWebComponents > 0 && interopCountAfterRender is null)
+        {
+            interopCountAfterRender = interopCount;
+            StateHasChanged();
+        }
+    }
+
+    public void Dispose() => interopReference?.Dispose();
 
     class ListItem
     {
