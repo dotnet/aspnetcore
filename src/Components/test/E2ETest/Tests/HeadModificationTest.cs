@@ -1,7 +1,9 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Concurrent;
 using BasicTestApp;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure.ServerFixtures;
 using Microsoft.AspNetCore.E2ETesting;
@@ -10,11 +12,11 @@ using Xunit.Abstractions;
 
 namespace Microsoft.AspNetCore.Components.E2ETest.Tests;
 
-public class HeadModificationTest : ServerTestBase<ToggleExecutionModeServerFixture<Program>>
+public class HeadModificationTest : ServerTestBase<HeadModificationTest.HeadModificationFixture>
 {
     public HeadModificationTest(
         BrowserFixture browserFixture,
-        ToggleExecutionModeServerFixture<Program> serverFixture,
+        HeadModificationFixture serverFixture,
         ITestOutputHelper output)
         : base(browserFixture, serverFixture, output)
     {
@@ -23,6 +25,587 @@ public class HeadModificationTest : ServerTestBase<ToggleExecutionModeServerFixt
     protected override void InitializeAsyncCore()
     {
         Navigate(ServerPathBase);
+    }
+
+    public class HeadModificationFixture : ToggleExecutionModeServerFixture<Program>
+    {
+        private readonly ConcurrentDictionary<string, StylesheetRequestGate> _requests = new();
+
+        public HeadModificationFixture()
+        {
+            ConfigureEndpoints = endpoints =>
+            {
+                endpoints.MapGet("/head-swap-replacement/{requestId}.css", async (string requestId, CancellationToken cancellationToken) =>
+                {
+                    return await WaitForRelease(requestId, cancellationToken);
+                });
+                endpoints.MapGet("/head-swap-failure/{requestId}.css", async (string requestId, CancellationToken cancellationToken) =>
+                {
+                    return await WaitForRelease(requestId, cancellationToken, shouldFail: true);
+                });
+                endpoints.MapGet("/head-swap-idless-replacement/{requestId}.css", async (string requestId, CancellationToken cancellationToken) =>
+                {
+                    return await WaitForRelease(requestId, cancellationToken);
+                });
+            };
+        }
+
+        internal StylesheetRequestGate GetRequest(string requestId)
+            => _requests.GetOrAdd(requestId, static _ => new StylesheetRequestGate());
+
+        private async Task<Microsoft.AspNetCore.Http.IResult> WaitForRelease(
+            string requestId,
+            CancellationToken cancellationToken,
+            bool shouldFail = false)
+        {
+            var request = GetRequest(requestId);
+            request.Requested.TrySetResult();
+            try
+            {
+                await request.Release.Task.WaitAsync(cancellationToken);
+                return shouldFail
+                    ? Microsoft.AspNetCore.Http.Results.StatusCode(500)
+                    : Microsoft.AspNetCore.Http.Results.Text("#swap-target { background-color: green !important; }", "text/css");
+            }
+            finally
+            {
+                _requests.TryRemove(requestId, out _);
+            }
+        }
+    }
+
+    internal class StylesheetRequestGate
+    {
+        internal TaskCompletionSource Requested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    [Fact]
+    public async Task ReplacingHeadContentKeepsStylesheetUntilReplacementLoads()
+    {
+        Browser.MountTestComponent<HeadStylesheetSwap>();
+        var target = Browser.Exists(By.Id("swap-target"));
+        Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+        StylesheetRequestGate request = null;
+        try
+        {
+            Browser.FindElement(By.Id("swap-head")).Click();
+            var requestId = GetRequestId(Browser.Exists(By.CssSelector("link#swap-stylesheet[href*='head-swap-replacement/']")));
+            request = _serverFixture.GetRequest(requestId);
+            await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal("rgba(0, 0, 255, 1)", target.GetCssValue("background-color"));
+            Browser.Equal(1, () => Browser.FindElements(By.Id("swap-stylesheet")).Count);
+            Browser.True(() => Browser.Exists(By.Id("swap-stylesheet")).GetDomAttribute("href") is { } href && href.Contains("head-swap-replacement/"));
+        }
+        finally
+        {
+            request?.Release.TrySetResult();
+        }
+
+        Browser.Equal("rgba(0, 128, 0, 1)", () => target.GetCssValue("background-color"));
+        Browser.Equal(1, () => Browser.FindElements(By.Id("swap-stylesheet")).Count);
+        Browser.Equal(0, () => Browser.FindElements(By.CssSelector("head link[href*='head-swap-initial.css']")).Count);
+    }
+
+    [Fact]
+    public async Task ReplacingHeadContentWithCaseVariantRelKeepsStylesheetUntilReplacementLoads()
+    {
+        Browser.MountTestComponent<HeadStylesheetSwapCaseVariant>();
+        var target = Browser.Exists(By.Id("swap-target"));
+        Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+        StylesheetRequestGate request = null;
+        try
+        {
+            Browser.Exists(By.Id("swap-head-case-variant")).Click();
+            var replacement = Browser.Exists(By.CssSelector("link#case-variant-swap-stylesheet[href*='head-swap-replacement/']"));
+            request = _serverFixture.GetRequest(GetRequestId(replacement));
+            await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal("rgba(0, 0, 255, 1)", target.GetCssValue("background-color"));
+            Browser.Equal(1, () => Browser.FindElements(By.Id("case-variant-swap-stylesheet")).Count);
+            Browser.True(() => Browser.Exists(By.Id("case-variant-swap-stylesheet")).GetDomAttribute("href") is { } href && href.Contains("head-swap-replacement/"));
+        }
+        finally
+        {
+            request?.Release.TrySetResult();
+        }
+
+        Browser.Equal("rgba(0, 128, 0, 1)", () => target.GetCssValue("background-color"));
+    }
+
+    [Fact]
+    public void ReplacingHeadStylesheetWithInlineScriptHidesRemovedLinkById()
+    {
+        Browser.MountTestComponent<HeadStylesheetSwapInlineScript>();
+        var target = Browser.Exists(By.Id("swap-target"));
+        Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+        Browser.Exists(By.Id("replace-stylesheet-with-script")).Click();
+
+        Assert.False((bool)((IJavaScriptExecutor)Browser).ExecuteScript("return window.__headStylesheetInlineScriptFoundRemovedLink;"));
+        Browser.Equal(0, () => Browser.FindElements(By.CssSelector("head link[href*='head-swap-initial.css']")).Count);
+    }
+
+    [Fact]
+    public void RemovingHeadContentWithoutReplacementRemovesStylesheet()
+    {
+        Browser.MountTestComponent<HeadStylesheetSwap>();
+        var target = Browser.Exists(By.Id("swap-target"));
+        Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+        Browser.FindElement(By.Id("remove-head-sheet")).Click();
+
+        Browser.Equal("rgba(255, 0, 0, 1)", () => target.GetCssValue("background-color"));
+    }
+
+    [Fact]
+    public async Task UnmatchedStylesheetsWithoutIdsAreNotTreatedAsReplacements()
+    {
+        Browser.MountTestComponent<HeadStylesheetSwapWithoutIds>();
+        var target = Browser.Exists(By.Id("swap-target"));
+        Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+        StylesheetRequestGate request = null;
+        try
+        {
+            Browser.FindElement(By.Id("swap-head-without-ids")).Click();
+            var requestId = GetRequestId(Browser.Exists(By.CssSelector("link[rel='stylesheet'][href*='head-swap-idless-replacement/']")));
+            request = _serverFixture.GetRequest(requestId);
+            await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal("rgba(255, 0, 0, 1)", target.GetCssValue("background-color"));
+        }
+        finally
+        {
+            request?.Release.TrySetResult();
+        }
+
+        Browser.Equal("rgba(0, 128, 0, 1)", () => target.GetCssValue("background-color"));
+    }
+
+    [Fact]
+    public async Task DisablingPendingHeadStylesheetRemovesPreviousStylesheet()
+    {
+        Browser.MountTestComponent<HeadStylesheetSwapPendingReplacement>();
+        var target = Browser.Exists(By.Id("swap-target"));
+        Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+        StylesheetRequestGate request = null;
+        try
+        {
+            Browser.Exists(By.Id("replace-stylesheet")).Click();
+            var replacement = Browser.Exists(By.CssSelector("link#pending-swap-stylesheet[href*='head-swap-replacement/']"));
+            request = _serverFixture.GetRequest(GetRequestId(replacement));
+            await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+            Browser.Exists(By.Id("disable-replacement")).Click();
+
+            Browser.True(() => Browser.Exists(By.Id("pending-swap-stylesheet")).GetDomAttribute("disabled") is not null);
+            Browser.Equal("rgba(255, 0, 0, 1)", () => target.GetCssValue("background-color"));
+            Browser.Equal(1, () => Browser.FindElements(By.Id("pending-swap-stylesheet")).Count);
+        }
+        finally
+        {
+            request?.Release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task ChangingPendingHeadStylesheetRelRemovesPreviousStylesheet()
+    {
+        Browser.MountTestComponent<HeadStylesheetSwapPendingReplacement>();
+        var target = Browser.Exists(By.Id("swap-target"));
+        Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+        StylesheetRequestGate request = null;
+        try
+        {
+            Browser.Exists(By.Id("replace-stylesheet")).Click();
+            var replacement = Browser.Exists(By.CssSelector("link#pending-swap-stylesheet[href*='head-swap-replacement/']"));
+            request = _serverFixture.GetRequest(GetRequestId(replacement));
+            await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+            Browser.Exists(By.Id("change-replacement-rel")).Click();
+
+            Browser.Equal("alternate stylesheet", () => Browser.Exists(By.Id("pending-swap-stylesheet")).GetDomAttribute("rel"));
+            Browser.Equal("Optional", () => Browser.Exists(By.Id("pending-swap-stylesheet")).GetDomAttribute("title"));
+            Browser.Equal("rgba(255, 0, 0, 1)", () => target.GetCssValue("background-color"));
+
+            Browser.Exists(By.Id("remove-replacement")).Click();
+            Browser.Equal(0, () => Browser.FindElements(By.Id("pending-swap-stylesheet")).Count);
+        }
+        finally
+        {
+            request?.Release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task ReplacingWithTitledAlternateStylesheetDoesNotRetainPreviousStylesheet()
+    {
+        Browser.MountTestComponent<HeadStylesheetSwapPendingReplacement>();
+        var target = Browser.Exists(By.Id("swap-target"));
+        Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+        StylesheetRequestGate request = null;
+        try
+        {
+            Browser.Exists(By.Id("replace-with-alternate-stylesheet")).Click();
+            var replacement = Browser.Exists(By.CssSelector("link#pending-swap-stylesheet[rel~='alternate'][title='Optional'][href*='head-swap-replacement/']"));
+            request = _serverFixture.GetRequest(GetRequestId(replacement));
+            await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+
+            Browser.Equal("rgba(255, 0, 0, 1)", () => target.GetCssValue("background-color"));
+            Browser.Equal(0, () => Browser.FindElements(By.CssSelector("head link[href='head-swap-initial.css']")).Count);
+        }
+        finally
+        {
+            request?.Release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task ReplacingWithNonmatchingMediaStylesheetRemovesPreviousStylesheet()
+    {
+        Browser.MountTestComponent<HeadStylesheetSwapPendingReplacement>();
+        var target = Browser.Exists(By.Id("swap-target"));
+        Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+        StylesheetRequestGate request = null;
+        try
+        {
+            Browser.Exists(By.Id("replace-with-print-stylesheet")).Click();
+            var replacement = Browser.Exists(By.CssSelector("link#pending-swap-stylesheet[href*='head-swap-replacement/']"));
+            request = _serverFixture.GetRequest(GetRequestId(replacement));
+            await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+
+            Browser.Equal("print", () => Browser.Exists(By.Id("pending-swap-stylesheet")).GetDomAttribute("media"));
+            Browser.Equal("rgba(255, 0, 0, 1)", () => target.GetCssValue("background-color"));
+            Browser.Equal(0, () => Browser.FindElements(By.CssSelector("head link[href='head-swap-initial.css']")).Count);
+        }
+        finally
+        {
+            request?.Release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task ChangingPendingHeadStylesheetMediaRemovesPreviousStylesheet()
+    {
+        Browser.MountTestComponent<HeadStylesheetSwapPendingReplacement>();
+        var target = Browser.Exists(By.Id("swap-target"));
+        Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+        StylesheetRequestGate request = null;
+        try
+        {
+            Browser.Exists(By.Id("replace-stylesheet")).Click();
+            var replacement = Browser.Exists(By.CssSelector("link#pending-swap-stylesheet[href*='head-swap-replacement/']"));
+            request = _serverFixture.GetRequest(GetRequestId(replacement));
+            await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+            Browser.Exists(By.Id("change-replacement-media")).Click();
+
+            Browser.Equal("print", () => Browser.Exists(By.Id("pending-swap-stylesheet")).GetDomAttribute("media"));
+            Browser.Equal("rgba(255, 0, 0, 1)", () => target.GetCssValue("background-color"));
+            Browser.Equal(0, () => Browser.FindElements(By.CssSelector("head link[href='head-swap-initial.css']")).Count);
+        }
+        finally
+        {
+            request?.Release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public void ReplacingWithStylesheetWithoutHrefRemovesPreviousStylesheet()
+    {
+        Browser.MountTestComponent<HeadStylesheetSwapPendingReplacement>();
+        var target = Browser.Exists(By.Id("swap-target"));
+        Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+        Browser.Exists(By.Id("replace-without-href")).Click();
+
+        Browser.True(() => Browser.Exists(By.Id("pending-swap-stylesheet")).GetDomAttribute("href") is null);
+        Browser.Equal("rgba(255, 0, 0, 1)", () => target.GetCssValue("background-color"));
+        Browser.Equal(0, () => Browser.FindElements(By.CssSelector("head link[href='head-swap-initial.css']")).Count);
+    }
+
+    [Fact]
+    public async Task ClearingPendingHeadStylesheetHrefRemovesPreviousStylesheet()
+    {
+        Browser.MountTestComponent<HeadStylesheetSwapPendingReplacement>();
+        var target = Browser.Exists(By.Id("swap-target"));
+        Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+        StylesheetRequestGate request = null;
+        try
+        {
+            Browser.Exists(By.Id("replace-stylesheet")).Click();
+            var replacement = Browser.Exists(By.CssSelector("link#pending-swap-stylesheet[href*='head-swap-replacement/']"));
+            request = _serverFixture.GetRequest(GetRequestId(replacement));
+            await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+            Browser.Exists(By.Id("clear-replacement-href")).Click();
+
+            Browser.True(() => Browser.Exists(By.Id("pending-swap-stylesheet")).GetDomAttribute("href") is null);
+            Browser.Equal("rgba(255, 0, 0, 1)", () => target.GetCssValue("background-color"));
+            Browser.Equal(0, () => Browser.FindElements(By.CssSelector("head link[href='head-swap-initial.css']")).Count);
+        }
+        finally
+        {
+            request?.Release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task MediaQueryChangeRemovesPreviousStylesheetWithoutRender()
+    {
+        Browser.SetWindowSize(1200, 900);
+        Browser.MountTestComponent<HeadStylesheetSwapPendingReplacement>();
+        var target = Browser.Exists(By.Id("swap-target"));
+        Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+        StylesheetRequestGate request = null;
+        try
+        {
+            Browser.Exists(By.Id("replace-with-responsive-stylesheet")).Click();
+            var replacement = Browser.Exists(By.CssSelector("link#pending-swap-stylesheet[href*='head-swap-replacement/']"));
+            request = _serverFixture.GetRequest(GetRequestId(replacement));
+            await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+            Browser.Exists(By.Id("change-replacement-media-query")).Click();
+            Browser.SetWindowSize(800, 900);
+            Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+            Browser.SetWindowSize(500, 900);
+
+            Browser.Equal("rgba(255, 0, 0, 1)", () => target.GetCssValue("background-color"));
+            Browser.Equal(0, () => Browser.FindElements(By.CssSelector("head link[href='head-swap-initial.css']")).Count);
+        }
+        finally
+        {
+            request?.Release.TrySetResult();
+            Browser.SetWindowSize(1280, 1024);
+        }
+    }
+
+    [Fact]
+    public async Task ReplacingInactiveHeadStylesheetDoesNotReactivateItOnResize()
+    {
+        StylesheetRequestGate request = null;
+        try
+        {
+            Browser.SetWindowSize(1200, 900);
+            Browser.MountTestComponent<HeadStylesheetSwapPendingReplacement>();
+            var target = Browser.Exists(By.Id("swap-target"));
+            Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+            Browser.Exists(By.Id("change-initial-media-query")).Click();
+            Browser.Equal("(min-width: 900px)", () => Browser.Exists(By.Id("pending-swap-stylesheet")).GetDomAttribute("media"));
+            Browser.SetWindowSize(500, 900);
+            Browser.Equal("rgba(255, 0, 0, 1)", () => target.GetCssValue("background-color"));
+
+            Browser.Exists(By.Id("replace-stylesheet")).Click();
+            var replacement = Browser.Exists(By.CssSelector("link#pending-swap-stylesheet[href*='head-swap-replacement/']"));
+            request = _serverFixture.GetRequest(GetRequestId(replacement));
+            await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Browser.Equal("screen", () => replacement.GetDomAttribute("media"));
+
+            Browser.SetWindowSize(1200, 900);
+            Browser.True(() => (bool)((IJavaScriptExecutor)Browser).ExecuteScript("return window.matchMedia('(min-width: 900px)').matches;"));
+            Browser.Equal("rgba(255, 0, 0, 1)", () => target.GetCssValue("background-color"));
+            Browser.Equal(0, () => Browser.FindElements(By.CssSelector("head link[href='head-swap-initial.css']")).Count);
+
+            request.Release.TrySetResult();
+            Navigate(ServerPathBase);
+            Browser.MountTestComponent<HeadStylesheetSwapPendingReplacement>();
+            target = Browser.Exists(By.Id("swap-target"));
+            Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+            Browser.Exists(By.Id("change-initial-media-query")).Click();
+            Browser.Equal("(min-width: 900px)", () => Browser.Exists(By.Id("pending-swap-stylesheet")).GetDomAttribute("media"));
+
+            Browser.Exists(By.Id("replace-stylesheet")).Click();
+            replacement = Browser.Exists(By.CssSelector("link#pending-swap-stylesheet[href*='head-swap-replacement/']"));
+            request = _serverFixture.GetRequest(GetRequestId(replacement));
+            await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Browser.Equal("screen", () => replacement.GetDomAttribute("media"));
+            Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+            Browser.Equal(1, () => Browser.FindElements(By.CssSelector("head link[href='head-swap-initial.css']")).Count);
+
+            Browser.SetWindowSize(500, 900);
+            Browser.Equal("rgba(255, 0, 0, 1)", () => target.GetCssValue("background-color"));
+            Browser.Equal(0, () => Browser.FindElements(By.CssSelector("head link[href='head-swap-initial.css']")).Count);
+
+            Browser.SetWindowSize(1200, 900);
+            Browser.True(() => (bool)((IJavaScriptExecutor)Browser).ExecuteScript("return window.matchMedia('(min-width: 900px)').matches;"));
+            Browser.Equal("rgba(255, 0, 0, 1)", () => target.GetCssValue("background-color"));
+            Browser.Equal(0, () => Browser.FindElements(By.CssSelector("head link[href='head-swap-initial.css']")).Count);
+        }
+        finally
+        {
+            request?.Release.TrySetResult();
+            Browser.SetWindowSize(1280, 1024);
+        }
+    }
+
+    [Fact]
+    public async Task RemovingPendingHeadStylesheetRemovesBothStylesheets()
+    {
+        Browser.MountTestComponent<HeadStylesheetSwapPendingReplacement>();
+        var target = Browser.Exists(By.Id("swap-target"));
+        Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+        StylesheetRequestGate request = null;
+        try
+        {
+            Browser.Exists(By.Id("replace-stylesheet")).Click();
+            var replacement = Browser.Exists(By.CssSelector("link#pending-swap-stylesheet[href*='head-swap-replacement/']"));
+            request = _serverFixture.GetRequest(GetRequestId(replacement));
+            await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Browser.Equal(1, () => Browser.FindElements(By.CssSelector("head link[href*='head-swap-initial.css']")).Count);
+
+            Browser.Exists(By.Id("remove-replacement")).Click();
+
+            Browser.Equal(0, () => Browser.FindElements(By.CssSelector("head link[href*='head-swap-initial.css']")).Count);
+            Browser.Equal(0, () => Browser.FindElements(By.CssSelector("head link[href*='head-swap-replacement/']")).Count);
+            Browser.Equal("rgba(255, 0, 0, 1)", () => target.GetCssValue("background-color"));
+        }
+        finally
+        {
+            request?.Release.TrySetResult();
+        }
+    }
+
+    [Fact]
+    public async Task FailedHeadStylesheetReplacementRemovesPreviousStylesheet()
+    {
+        Browser.MountTestComponent<HeadStylesheetSwap>();
+        var target = Browser.Exists(By.Id("swap-target"));
+        Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+        StylesheetRequestGate request = null;
+        try
+        {
+            Browser.Exists(By.Id("swap-head-failure")).Click();
+            var replacement = Browser.Exists(By.CssSelector("link#swap-stylesheet[href*='head-swap-failure/']"));
+            request = _serverFixture.GetRequest(GetRequestId(replacement));
+            await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+        }
+        finally
+        {
+            request?.Release.TrySetResult();
+        }
+
+        Browser.Equal("rgba(255, 0, 0, 1)", () => target.GetCssValue("background-color"));
+        Browser.Equal(1, () => Browser.FindElements(By.Id("swap-stylesheet")).Count);
+    }
+
+    [Fact]
+    public async Task TimedOutHeadStylesheetReplacementRemovesPreviousStylesheet()
+    {
+        StylesheetRequestGate request = null;
+        var timeoutCaptureInstalled = false;
+        try
+        {
+            ((IJavaScriptExecutor)Browser).ExecuteScript("""
+                window.__headStylesheetOriginalSetTimeout = window.setTimeout;
+                window.__headStylesheetTransitionTimeoutCallback = null;
+                window.setTimeout = function (callback, delay) {
+                  if (delay === 30000) {
+                    window.__headStylesheetTransitionTimeoutCallback = callback;
+                  }
+                  return window.__headStylesheetOriginalSetTimeout.apply(window, arguments);
+                };
+                """);
+            timeoutCaptureInstalled = true;
+
+            Browser.MountTestComponent<HeadStylesheetSwap>();
+            var target = Browser.Exists(By.Id("swap-target"));
+            Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+            Browser.Exists(By.Id("swap-head")).Click();
+            var replacement = Browser.Exists(By.CssSelector("link#swap-stylesheet[href*='head-swap-replacement/']"));
+            request = _serverFixture.GetRequest(GetRequestId(replacement));
+            await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.True((bool)((IJavaScriptExecutor)Browser).ExecuteScript("return typeof window.__headStylesheetTransitionTimeoutCallback === 'function';"));
+            Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+            ((IJavaScriptExecutor)Browser).ExecuteScript("window.__headStylesheetTransitionTimeoutCallback();");
+
+            Browser.Equal("rgba(255, 0, 0, 1)", () => target.GetCssValue("background-color"));
+            Browser.Equal(1, () => Browser.FindElements(By.Id("swap-stylesheet")).Count);
+            Browser.Equal(0, () => Browser.FindElements(By.CssSelector("head link[href*='head-swap-initial.css']")).Count);
+        }
+        finally
+        {
+            request?.Release.TrySetResult();
+            if (timeoutCaptureInstalled)
+            {
+                ((IJavaScriptExecutor)Browser).ExecuteScript("""
+                    window.setTimeout = window.__headStylesheetOriginalSetTimeout;
+                    delete window.__headStylesheetOriginalSetTimeout;
+                    delete window.__headStylesheetTransitionTimeoutCallback;
+                    """);
+            }
+        }
+    }
+
+    [Fact]
+    public void ReplacingHeadContentWithDisabledStylesheetRemovesPreviousStylesheet()
+    {
+        Browser.MountTestComponent<HeadStylesheetSwapDisabledReplacement>();
+        var target = Browser.Exists(By.Id("swap-target"));
+        Browser.Equal("rgba(0, 0, 255, 1)", () => target.GetCssValue("background-color"));
+
+        Browser.FindElement(By.Id("swap-head-disabled")).Click();
+
+        Browser.Equal("rgba(255, 0, 0, 1)", () => target.GetCssValue("background-color"));
+        Browser.Equal(1, () => Browser.FindElements(By.Id("disabled-swap-stylesheet")).Count);
+    }
+
+    private static string GetRequestId(IWebElement link)
+    {
+        var href = link.GetDomAttribute("href")!;
+        return href[(href.LastIndexOf('/') + 1)..^4];
+    }
+
+    [Fact]
+    public async Task NavigationRetriesFocusAfterReplacementStylesheetLoads()
+    {
+        var requestId = Guid.NewGuid().ToString("N");
+        var request = _serverFixture.GetRequest(requestId);
+        var colorRequest = _serverFixture.GetRequest($"{requestId}-color");
+        Browser.Navigate(_serverFixture.RootUri, $"{ServerPathBase}/head-stylesheet-focus-start/{requestId}");
+        Browser.MountTestComponent<HeadStylesheetFocusRouter>();
+        var outgoingLink = Browser.Exists(By.CssSelector("head link[href='head-focus-outgoing.css']"));
+        var js = (IJavaScriptExecutor)Browser;
+        Browser.True(() => (bool)js.ExecuteScript("return arguments[0].sheet !== null;", outgoingLink));
+
+        try
+        {
+            Browser.Exists(By.Id("head-focus-navigate")).Click();
+            await request.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            await colorRequest.Requested.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            var heading = Browser.Exists(By.Id("head-focus-heading"));
+            Browser.Equal("-1", () => heading.GetDomAttribute("tabindex"));
+            Assert.False(heading.Displayed);
+
+            request.Release.TrySetResult();
+            Browser.True(() => heading.Displayed);
+            Browser.Equal("head-focus-heading", () => Browser.SwitchTo().ActiveElement().GetDomAttribute("id"));
+            Assert.Single(Browser.FindElements(By.CssSelector("head link[href='head-swap-initial.css']")));
+        }
+        finally
+        {
+            request.Release.TrySetResult();
+            colorRequest.Release.TrySetResult();
+        }
     }
 
     [Fact]

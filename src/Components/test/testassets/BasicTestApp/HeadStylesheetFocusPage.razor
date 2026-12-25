@@ -1,0 +1,30 @@
+@page "/head-stylesheet-focus/{RequestId}"
+
+<HeadContent>
+    @if (Page == "outgoing")
+    {
+        <link id="head-focus-stylesheet" rel="stylesheet" href="head-focus-outgoing.css" />
+        <link id="head-focus-color-stylesheet" rel="stylesheet" href="head-swap-initial.css" />
+    }
+    else if (RequestId is not null)
+    {
+        <link id="head-focus-stylesheet" rel="stylesheet" href="@($"head-swap-replacement/{RequestId}.css")" />
+        <link id="head-focus-color-stylesheet" rel="stylesheet" href="@($"head-swap-replacement/{RequestId}-color.css")" />
+    }
+</HeadContent>
+
+@if (Page == "outgoing")
+{
+    <a id="head-focus-navigate" href="@($"head-stylesheet-focus/{RequestId}")">Navigate</a>
+}
+else
+{
+    <div id="swap-target">
+        <h1 id="head-focus-heading">Incoming</h1>
+    </div>
+}
+
+@code {
+    [Parameter] public string Page { get; set; }
+    [Parameter] public string RequestId { get; set; }
+}
