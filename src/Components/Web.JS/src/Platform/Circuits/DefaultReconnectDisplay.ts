@@ -119,8 +119,17 @@ export class DefaultReconnectDisplay implements ReconnectDisplay {
     } else {
       this.reloadButton.style.display = 'none';
       this.rejoiningAnimation.style.display = 'none';
-      this.status.innerHTML = 'The session has been paused by the server.';
-      this.resumeButton.style.display = 'block';
+      const pauseOptions = options as any;
+      const isPaused = pauseOptions.paused === true;
+      if (isPaused) {
+        this.status.innerHTML = 'The session has been paused by the server.';
+        this.resumeButton.style.display = 'block';
+        this.resumeButton.disabled = false;
+      } else {
+        this.status.innerHTML = 'Pausing the session...';
+        this.resumeButton.style.display = 'block';
+        this.resumeButton.disabled = true;
+      }
     }
   }
 
@@ -232,12 +241,17 @@ export class DefaultReconnectDisplay implements ReconnectDisplay {
       border-radius: 4px;
     }
 
-    .${this.ReconnectOverlayClassName} button:hover {
+    .${this.ReconnectOverlayClassName} button:hover:not(:disabled) {
       background-color: #3b6ea2;
     }
 
-    .${this.ReconnectOverlayClassName} button:active {
+    .${this.ReconnectOverlayClassName} button:active:not(:disabled) {
       background-color: #6b9ed2;
+    }
+
+    .${this.ReconnectOverlayClassName} button:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
     }
 
     .${this.ReconnectDialogClassName} {

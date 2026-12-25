@@ -44,6 +44,9 @@ export class DefaultReconnectionHandler implements ReconnectionHandler {
         isClientPause,
         remotePause,
       );
+    } else if (isClientPause && _error) {
+      // A pause attempt failed or was rejected. Mark the existing process as having failed pause.
+      this._currentReconnectionProcess.markAsPauseFailed();
     }
   }
 
@@ -51,6 +54,12 @@ export class DefaultReconnectionHandler implements ReconnectionHandler {
     if (this._currentReconnectionProcess) {
       this._currentReconnectionProcess.dispose();
       this._currentReconnectionProcess = null;
+    }
+  }
+
+  onConnectionPaused?(): void {
+    if (this._currentReconnectionProcess) {
+      this._currentReconnectionProcess.markAsPaused();
     }
   }
 }
@@ -92,6 +101,22 @@ class ReconnectionProcess {
   public dispose() {
     this.isDisposed = true;
     this.reconnectDisplay.hide();
+  }
+
+  public markAsPaused() {
+    if (this.isGracefulPause) {
+      this.reconnectDisplay.update({
+        type: 'pause',
+        remote: this.isRemote,
+        paused: true,
+      });
+    }
+  }
+
+  public markAsPauseFailed() {
+    if (this.isGracefulPause) {
+      this.reconnectDisplay.failed();
+    }
   }
 
   async attemptPeriodicReconnection(options: ReconnectionOptions) {
