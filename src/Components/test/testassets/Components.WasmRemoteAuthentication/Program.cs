@@ -7,6 +7,7 @@ var builder = WebAssemblyHostBuilder.CreateDefault(args);
 
 builder.Services.AddOidcAuthentication(options =>
 {
+    options.AuthenticationPaths.LogInPath = "test-remote-authentication";
     options.ProviderOptions.Authority = $"{builder.HostEnvironment.BaseAddress}oidc";
     options.ProviderOptions.ClientId = "s6BhdRkqt3";
     options.ProviderOptions.ResponseType = "code";
