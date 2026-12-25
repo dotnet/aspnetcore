@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Components.HotReload;
 using static Microsoft.AspNetCore.Internal.LinkerFlags;
 
@@ -27,6 +28,21 @@ internal static class ComponentProperties
     // and we don't have the ability to represent it in our data structures.
     private static readonly ConcurrentDictionary<Type, WritersForType> _cachedWritersByType
         = new ConcurrentDictionary<Type, WritersForType>();
+
+    // Remember pre-capture values without keeping component instances alive.
+    private static readonly ConditionalWeakTable<object, CaptureUnmatchedValuesState> _capturedUnmatchedValues = new();
+
+    // Components that previously captured unmatched values and are now receiving a parent-driven update.
+    private static readonly ConditionalWeakTable<object, object> _pendingDirectUpdates = new();
+    private static readonly object _pendingDirectUpdate = new();
+
+    internal static void MarkDirectUpdate(object target)
+    {
+        if (_capturedUnmatchedValues.TryGetValue(target, out _))
+        {
+            _pendingDirectUpdates.AddOrUpdate(target, _pendingDirectUpdate);
+        }
+    }
 
     public static void ClearCache() => _cachedWritersByType.Clear();
 
@@ -98,15 +114,12 @@ internal static class ComponentProperties
         {
             // Logic with components with a CaptureUnmatchedValues parameter
             var isCaptureUnmatchedValuesParameterSetExplicitly = false;
-            var parentSuppliedDirectParameters = false;
+            // Only the first call is the parent's delivery; later lifecycle-only calls (such as InputBase's
+            // base.SetParametersAsync(ParameterView.Empty)) must not reset captured values.
+            var isPendingDirectUpdate = _pendingDirectUpdates.Remove(target);
             Dictionary<string, object>? unmatched = null;
             foreach (var parameter in parameters)
             {
-                if (!parameter.Cascading)
-                {
-                    parentSuppliedDirectParameters = true;
-                }
-
                 var parameterName = parameter.Name;
                 if (string.Equals(parameterName, writers.CaptureUnmatchedValuesPropertyName, StringComparison.OrdinalIgnoreCase))
                 {
@@ -170,12 +183,28 @@ internal static class ComponentProperties
             }
             else if (unmatched != null)
             {
+                if (!_capturedUnmatchedValues.TryGetValue(target, out var capturedValues))
+                {
+                    // A write-only parameter cannot expose its original value, so retain its empty reset.
+                    var originalValue = writers.CaptureUnmatchedValuesReader is { } reader
+                        ? reader.GetValue(target)
+                        : new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+                    capturedValues = new CaptureUnmatchedValuesState(originalValue);
+                }
+
                 // We had some unmatched values, set the CaptureUnmatchedValues property
                 SetProperty(target, writers.CaptureUnmatchedValuesWriter, writers.CaptureUnmatchedValuesPropertyName!, unmatched);
+                _capturedUnmatchedValues.AddOrUpdate(target, capturedValues);
             }
-            else if (parentSuppliedDirectParameters && !isCaptureUnmatchedValuesParameterSetExplicitly)
+            else if (isCaptureUnmatchedValuesParameterSetExplicitly)
             {
-                SetProperty(target, writers.CaptureUnmatchedValuesWriter, writers.CaptureUnmatchedValuesPropertyName!, (object)null!);
+                _capturedUnmatchedValues.Remove(target);
+            }
+            else if (isPendingDirectUpdate && !isCaptureUnmatchedValuesParameterSetExplicitly &&
+                _capturedUnmatchedValues.TryGetValue(target, out var previousCapture))
+            {
+                SetProperty(target, writers.CaptureUnmatchedValuesWriter, writers.CaptureUnmatchedValuesPropertyName!, previousCapture.OriginalValue!);
+                _capturedUnmatchedValues.Remove(target);
             }
         }
 
@@ -283,6 +312,11 @@ internal static class ComponentProperties
             $"The property must be assignable from 'Dictionary<string, object>'.");
     }
 
+    private sealed class CaptureUnmatchedValuesState(object? originalValue)
+    {
+        public object? OriginalValue { get; } = originalValue;
+    }
+
     private sealed class WritersForType
     {
         private const int MaxCachedWriterLookups = 100;
@@ -364,12 +398,15 @@ internal static class ComponentProperties
                     }
 
                     CaptureUnmatchedValuesWriter = new PropertySetter(targetType, propertyInfo);
+                    CaptureUnmatchedValuesReader = propertyInfo.GetMethod is not null ? new PropertyGetter(targetType, propertyInfo) : null;
                     CaptureUnmatchedValuesPropertyName = propertyInfo.Name;
                 }
             }
         }
 
         public PropertySetter? CaptureUnmatchedValuesWriter { get; }
+
+        public PropertyGetter? CaptureUnmatchedValuesReader { get; }
 
         public string? CaptureUnmatchedValuesPropertyName { get; }
 
