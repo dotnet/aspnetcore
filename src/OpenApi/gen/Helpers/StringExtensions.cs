@@ -67,12 +67,12 @@ public static class StringExtensions
 
             if (string.IsNullOrWhiteSpace(line))
             {
-                builder.AppendLine();
+                builder.Append('\n');
                 continue;
             }
 
             trimStart = false;
-            builder.AppendLine(line.Substring(minLeadingWhitespace));
+            builder.Append(line.Substring(minLeadingWhitespace)).Append('\n');
         }
 
         return builder.ToString().TrimEnd();
