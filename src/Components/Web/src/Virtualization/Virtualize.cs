@@ -48,6 +48,8 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
 
     private IEnumerable<TItem>? _loadedItems;
 
+    private bool _checkLoadedItemsAfterRender;
+
     private TItem? _previousFirstLoadedItem;
 
     private int _previousFirstLoadedItemIndex = -1;
@@ -473,6 +475,16 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
             _jsInterop = new VirtualizeJsInterop(this, JSRuntime);
             await _jsInterop.InitializeAsync(_spacerBefore, _spacerAfter, (int)AnchorMode);
             _lastRenderedAnchorMode = AnchorMode;
+        }
+
+        if (_checkLoadedItemsAfterRender)
+        {
+            _checkLoadedItemsAfterRender = false;
+            if (!_loading && _lastRenderedPlaceholderCount > 0)
+            {
+                await RefreshDataCoreAsync(renderOnSuccess: true);
+                return;
+            }
         }
 
         if (_pendingScrollToBottom && _jsInterop is not null)
@@ -985,6 +997,7 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
 
             if (skipRefresh)
             {
+                _checkLoadedItemsAfterRender = true;
                 StateHasChanged();
             }
             else
@@ -1012,6 +1025,7 @@ public sealed class Virtualize<TItem> : ComponentBase, IVirtualizeJsCallbacks, I
         CancellationToken ownerCancellationToken,
         bool prefetchForPotentialPrepend = false)
     {
+        _checkLoadedItemsAfterRender = false;
         _refreshCts?.Cancel();
         CancellationTokenSource? refreshCts = null;
         CancellationToken cancellationToken;
