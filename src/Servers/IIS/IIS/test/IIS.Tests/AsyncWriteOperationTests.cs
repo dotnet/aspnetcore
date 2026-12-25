@@ -177,19 +177,20 @@ public class AsyncWriteOperationTests
     public void EmptyWriteDoesNotReusePreviousDescriptor()
     {
         using var requestHandler = new NativeSafeHandle(new IntPtr(1));
-        var operation = new CapturingWriteOperation { CompleteSynchronously = true };
+        var operation = new CapturingWriteOperation();
 
         var firstSequence = CreateSequence(1, out _);
         operation.Initialize(requestHandler, firstSequence);
         var firstWrite = new ValueTask<int>(operation, token: 0);
-        Assert.NotNull(operation.Invoke());
+        Assert.Null(operation.Invoke());
+        operation.Complete(0, 64).Invoke();
         Assert.Equal(64, firstWrite.GetAwaiter().GetResult());
 
         operation.Initialize(requestHandler, ReadOnlySequence<byte>.Empty);
         var emptyWrite = new ValueTask<int>(operation, token: 0);
-        var continuation = operation.Invoke();
-
-        Assert.NotNull(continuation);
+        Assert.Null(operation.Invoke());
+        Assert.True(operation.IsDataChunksPinned);
+        Assert.Equal(0, operation.ActivePayloadPinCount);
         Assert.Equal(1, operation.DescriptorCount);
         unsafe
         {
@@ -199,7 +200,10 @@ public class AsyncWriteOperationTests
             Assert.Equal(IntPtr.Zero, (IntPtr)descriptor[0].Anonymous.FromMemory.pBuffer);
         }
 
-        continuation!.Value.Invoke();
+        var continuation = operation.Complete(0, 0);
+        Assert.False(operation.IsDataChunksPinned);
+        Assert.Equal(0, operation.ActivePayloadPinCount);
+        continuation.Invoke();
         Assert.Equal(0, emptyWrite.GetAwaiter().GetResult());
     }
 
