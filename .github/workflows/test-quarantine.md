@@ -1377,6 +1377,12 @@ on:
           --output "${RUNNER_TEMP}/test-quarantine-unquarantine-eligibility.json" \
           --repo-root "${GITHUB_WORKSPACE}"
 
+    - name: Collect open quarantine PR conflicts
+      id: open_quarantine_prs
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: python3 .github/workflows/scripts/test-quarantine/collect_open_quarantine_prs.py
+
     - name: Upload deterministic evidence for safe output validation
       uses: actions/upload-artifact@v7.0.2
       with:
@@ -1396,6 +1402,7 @@ jobs:
       requarantine_issue_numbers: ${{ steps.requarantine_issues.outputs.requarantine_issue_numbers }}
       requarantine_history: ${{ steps.requarantine_history.outputs.requarantine_history }}
       closed_quarantine_prs: ${{ steps.closed_quarantine_prs.outputs.closed_quarantine_prs }}
+      open_quarantine_prs: ${{ steps.open_quarantine_prs.outputs.open_quarantine_prs }}
       source_b_build_ids: ${{ steps.source_b_prs.outputs.source_b_build_ids }}
       eligible_test_names: ${{ steps.case_a_eligibility.outputs.eligible_test_names }}
       eligible_case_b_test_names: ${{ steps.case_a_eligibility.outputs.eligible_case_b_test_names }}
@@ -1444,17 +1451,19 @@ safe-outputs:
       with:
         name: test-quarantine-evidence-${{ github.run_id }}
         path: ${{ runner.temp }}/test-quarantine-evidence
-    - name: Reject orphan quarantine issues
+    - name: Reject orphan quarantine issues and investigation comments
       if: >-
-        contains(needs.agent.outputs.output_types, 'create_quarantine_issue')
+        (contains(needs.agent.outputs.output_types, 'create_quarantine_issue')
+        || contains(needs.agent.outputs.output_types, 'add_comment'))
         && !contains(needs.agent.outputs.output_types, 'create_pull_request')
       run: |
-        echo "create_quarantine_issue requires a matching create_pull_request output" >&2
+        echo "Quarantine issues and investigation comments require a create_pull_request output" >&2
         exit 1
-    - name: Reject unverified quarantine pull requests
+    - name: Reject unverified or conflicting quarantine pull requests
       if: contains(needs.agent.outputs.output_types, 'create_pull_request')
       env:
         GH_AW_AGENT_OUTPUT: ${{ steps.setup-agent-output-env.outputs.GH_AW_AGENT_OUTPUT }}
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: >-
         python3 .github/workflows/scripts/test-quarantine/validate_pull_request_outputs.py
         --repo-root "${GITHUB_WORKSPACE}"
@@ -2200,7 +2209,25 @@ standalone `python3`/`urllib.request` command. Conclude that required data is
 unavailable only when that compliant command executes and returns an actual
 network or HTTP error.
 
-Before creating any PRs or issues, check for existing open PRs in dotnet/aspnetcore that already address the same tests. Humans may also open quarantine/unquarantine PRs without the `[test-quarantine]` prefix, so do not rely solely on title matching. For each test you plan to modify, search open PRs for any that touch the same test file by looking at PR changed files. If an open PR already adds or removes a `[QuarantinedTest]` or `[QuarantinedTestData]` attribute for a test case you were about to modify, skip that test case.
+Before creating any PRs or issues, check each candidate's resolved source path
+against the pre-activation open-PR conflict manifest below. It maps candidate
+paths to open dotnet/aspnetcore PR numbers targeting `main` that add or delete
+a line containing a quarantine attribute name in the same file. A removed or
+renamed file, or a missing or truncated patch for an edited file, also counts
+as a conflict. Unchanged diff context is ignored. The manifest contains only
+paths from the eligibility receipts and numeric PR IDs. Skip candidates whose
+file is listed, including before creating a quarantine issue or posting a
+re-quarantine comment. This check does not parse C# or inspect related files.
+The serialized safe-output job rechecks the validated target files before
+publishing any outputs, in case another PR opened while the agent was running.
+
+Open quarantine PR conflicts (JSON; `{}` means none):
+${{ needs.pre_activation.outputs.open_quarantine_prs }}
+
+If the manifest is missing or invalid, report incomplete and do not emit
+quarantine or unquarantine writes. Do not query GitHub for open PRs or their
+changed files from the agent; those reads can be incomplete. This does not
+replace the separate duplicate **issue** search for KBE matching.
 
 Also check for recently closed (not merged) `[test-quarantine]` PRs from the past 30 days that targeted the same test, and for any `[test-quarantine]` PR (open or closed) carrying the `no-quarantine-for-30-days` or `no-unquarantine-for-30-days` label — skip that test if the signal applicable to what you're about to do (quarantine vs. unquarantine) establishes a cutoff. These two labels are not interchangeable: `no-quarantine-for-30-days` only suppresses quarantine/re-quarantine, and `no-unquarantine-for-30-days` only suppresses unquarantine. See the "Important Rules" section for the exact mapping.
 
@@ -2532,7 +2559,7 @@ Group the unquarantine candidates by their associated GitHub issue number. Extra
 - **Never guess, predict, probe for, or reverse-engineer a GitHub issue number.** Do not try to discover "what number my new issue will get" by listing issues, incrementing the latest issue/PR number, or probing candidate issue numbers via the issue/PR APIs to find an "unused" one. New-issue numbers are assigned asynchronously by the framework and are unknowable while you are editing code — the only correct way to reference a newly created issue is the `#{temporary_id}` token (see above). (Looking up a **known, specific** issue number to confirm the original tracking issue for Case B reuse — identified from the unquarantine commit's removed `[QuarantinedTest]` attribute, whether labeled `test-failure` or `Known Build Error` — is fine — what is forbidden is probing for, or guessing, the number of an issue you are creating in this run.)
   - **Treat any "not found", "filtered", "lower integrity", "not accessible", "integrity policy", or permission-denied response from an issue or PR lookup as access-denied — NOT as evidence that an issue number is free, unused, or available.** Such responses tell you nothing about whether a number is allocated. Never conclude that a probed number is "available", and never write a probed or inferred number into code.
 - **When checking the 60-day quarantine age**, verify that the current quarantine attribute contains a valid numeric issue URL. If it still contains a non-numeric placeholder, skip the target until the issue URL is fixed.
-- **Check for existing open PRs** before creating new ones. Search all open PRs for any that modify the same test file. If an open PR already adds or removes a `[QuarantinedTest]` or `[QuarantinedTestData]` attribute for a target you plan to modify, skip that target.
+- **Check the open-PR conflict manifest** before creating any quarantine or unquarantine output. Skip any candidate whose resolved source file is listed.
 - **Check for recently closed (not merged) PRs and labeled PRs — apply a prior-attempt cutoff.** The pre-activation step injects, as JSON, (a) every closed-but-unmerged PR from the past 30 days whose title contains `test-quarantine` (the workflow's own previously-rejected attempts), and (b) any `test-quarantine` PR, open or closed, carrying the `no-quarantine-for-30-days` or `no-unquarantine-for-30-days` label. Each object has `number`, `title`, `body` (the PR description, capped), `closed_at` (ISO-8601 close time, or null if still open), `closed_by` (the login that closed it), `trusted_closed` (a precomputed boolean — `true` only when the login that closed the PR is a non-author, non-bot human; both source queries are restricted to PRs authored by this workflow's own bot, so closing one requires triage/write access), `quarantine_label_added_at` (ISO-8601 timestamp of the most recent time `no-quarantine-for-30-days` was added, or null), and `unquarantine_label_added_at` (same, for `no-unquarantine-for-30-days`). **This data does not rely on comment text at all** — comments are free text anyone can post regardless of permission, so they are never read or trusted for this check. `trusted_closed`, `quarantine_label_added_at`, and `unquarantine_label_added_at` are all derived only from signals that require GitHub triage/write access to produce (closing someone else's PR, or adding a label). **Use this injected data — do NOT use `search_pull_requests` (MCP: github) for this check.** The MCP tool applies a DIFC integrity filter that silently drops PRs authored by this workflow's own bot (`app/github-actions`), which is exactly how prior maintainer "do not (un)quarantine" signals get missed and a rejected PR gets re-created.
 
   For each candidate, find injected PRs that targeted the same test (match on the test method/class name in the PR `title` or `body`). A matching PR establishes:
@@ -2696,7 +2723,7 @@ For re-quarantines, **reuse the original quarantine issue** instead of creating 
 
 **Each re-quarantine must be its own dedicated PR** (see the grouping rules above): it must contain **only** Case B re-quarantine attribute additions for this one issue — never a Case A new quarantine, an unquarantine, or a re-quarantine for a different issue. This is because the `re-quarantine` label applied in step 2 below permanently bars every test touched by the PR from automated unquarantining.
 
-1. **Post an investigation comment** on the **existing** issue using `add_comment` with `item_number` set to the existing numeric issue number (e.g., `item_number: 66035`). Explain that the test was unquarantined but is failing again, include the recent failure details, and note which unquarantine PR removed the attribute. Also include the **failure frequency** sentence and a link to the **most recent failing build** (`https://dev.azure.com/dnceng-public/public/_build/results?buildId={BUILD_ID}`), both computed above — do not omit these even though this is a re-quarantine of an existing issue.
+1. **Post an investigation comment** on the **existing** issue using `add_comment` with `item_number` set to the existing numeric issue number (e.g., `item_number: 66035`). Start the body with `Test: ` followed by the exact fully qualified test name from the eligibility receipt on the first line. Explain that the test was unquarantined but is failing again, include the recent failure details, and note which unquarantine PR removed the attribute. Also include the **failure frequency** sentence and a link to the **most recent failing build** (`https://dev.azure.com/dnceng-public/public/_build/results?buildId={BUILD_ID}`), both computed above — do not omit these even though this is a re-quarantine of an existing issue.
 
 2. **Create a PR** that:
    - Adds the narrowest supported quarantine target described above, using the **existing issue's numeric URL** directly — not a temporary ID. Do not broaden an individual Case B failure to a class- or assembly-level quarantine.
@@ -2729,7 +2756,7 @@ For re-quarantines, **reuse the original quarantine issue** instead of creating 
    `test-failure` issue but omits the KBE payload and label. Never fabricate or
    broaden a matcher to avoid the incomplete outcome.
 
-2. **Post an investigation comment** on the issue using `add_comment` with `item_number` set to the same `temporary_id` (e.g., `item_number: "aw_http2ign"`). **Important:** pass the temporary ID as a plain string — do not wrap it in extra quotes or other formatting. Examine all available failure logs for the test. Be concise but thorough:
+2. **Post an investigation comment** on the issue using `add_comment` with `item_number` set to the same `temporary_id` (e.g., `item_number: "aw_http2ign"`). **Important:** pass the temporary ID as a plain string — do not wrap it in extra quotes or other formatting. Start the body with `Test: ` followed by the exact fully qualified test name from the eligibility receipt on the first line. Examine all available failure logs for the test. Be concise but thorough:
    - If you can identify a root cause, explain it and suggest a fix if one is obvious.
    - If you cannot determine the root cause, say so.
    - You may reference Microsoft official docs or issues in other repos within the `dotnet` GitHub org if relevant, but do not include any other external links.

@@ -76,9 +76,15 @@ issue. These correspond to Case A and Case B in
    responses abort pre-activation; they never become an empty candidate list.
    The pre-activation job uploads all four files as the one-day
    `test-quarantine-evidence-<run-id>` artifact.
-5. The agent may choose a new-quarantine or re-quarantine candidate only from
-   the corresponding deterministic eligible-test list injected into its
-   prompt.
+5. `collect_open_quarantine_prs.py` compares the eligible source paths with
+   open PRs targeting `main`. It passes only conflicting candidate paths and
+   PR numbers to the agent. A conflict is an added or deleted line naming a
+   quarantine attribute in the same file, a rename or removal of that file,
+   or a missing or truncated patch for an edited file. The check ignores
+   unchanged diff context and does not parse C# or inspect related files.
+   An incomplete API listing fails collection.
+   The agent must also choose new-quarantine and re-quarantine candidates only
+   from the corresponding deterministic eligible-test lists.
 6. `create_quarantine_issue` verifies the receipt's Part 1 SHA-256,
    repository, ref, commit, minimum new-quarantine predicates, exact test,
    matcher, and build/run/result identity. It rejects any test whose trusted
@@ -91,7 +97,7 @@ issue. These correspond to Case A and Case B in
    titles exactly and discarding pull requests. The strongly consistent list
    endpoint is used instead of the issue search API, whose index is eventually
    consistent and can miss an issue created by a recent run.
-8. Before the built-in `create_pull_request` handler runs,
+8. Before the safe-output handlers publish issues, comments, or pull requests,
    `validate_pull_request_outputs.py` applies each authoritative format-patch
    to the receipt-bound `origin/main` snapshot and derives its exact quarantine
    target changes. It rejects unrelated edits, mixed additions/removals,
@@ -101,6 +107,11 @@ issue. These correspond to Case A and Case B in
    Freshness includes linked targets and literal shared-source scopes from both
    the receipt snapshot and current main, not just consuming project directories.
    Project-file changes that introduce another consumer also invalidate evidence.
+   The same validator refreshes open PR conflicts for the validated target
+   files inside the serialized `safe_outputs` job, so a PR opened during
+   agent execution can stop the batch before anything is published.
+   Investigation comments must match both the test name on their `Test:`
+   line and the issue reference of a validated quarantine addition.
 
 Agent-provided log excerpts and URLs are for human display only. They are not
 accepted as validation evidence.
@@ -290,6 +301,7 @@ Run the deterministic collector fixtures:
 
 ```bash
 python3 -B .github/workflows/scripts/test-quarantine/test_collect_case_a_eligibility.py
+python3 -B .github/workflows/scripts/test-quarantine/test_collect_open_quarantine_prs.py
 python3 -B .github/workflows/scripts/test-quarantine/test_collect_unquarantine_eligibility.py
 ```
 
