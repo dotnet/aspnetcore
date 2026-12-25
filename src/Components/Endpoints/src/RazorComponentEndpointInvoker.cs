@@ -140,7 +140,8 @@ internal partial class RazorComponentEndpointInvoker : IRazorComponentEndpointIn
 
             // if AntiforgeryMiddleware is not in the pipeline (it should have been invoked by the time we get here),
             // then there is no need to get and store tokens
-            if (context.Items.ContainsKey(MiddlewareInvokedKeys.Antiforgery))
+            if (context.Items.ContainsKey(MiddlewareInvokedKeys.Antiforgery) &&
+                !EndpointAntiforgeryStateProvider.IsCrossSiteGet(context.Request))
             {
                 var antiforgery = context.RequestServices.GetRequiredService<IAntiforgery>();
                 antiforgery.GetAndStoreTokens(context);
