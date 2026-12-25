@@ -715,10 +715,6 @@
     <Project Path="src/Mvc/Mvc.NewtonsoftJson/src/Microsoft.AspNetCore.Mvc.NewtonsoftJson.csproj" />
     <Project Path="src/Mvc/Mvc.NewtonsoftJson/test/Microsoft.AspNetCore.Mvc.NewtonsoftJson.Test.csproj" />
   </Folder>
-  <Folder Name="/src/Mvc/Mvc.Razor.RuntimeCompilation/">
-    <Project Path="src/Mvc/Mvc.Razor.RuntimeCompilation/src/Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation.csproj" />
-    <Project Path="src/Mvc/Mvc.Razor.RuntimeCompilation/test/Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation.Test.csproj" />
-  </Folder>
   <Folder Name="/src/Mvc/Mvc.Razor/">
     <Project Path="src/Mvc/Mvc.Razor/src/Microsoft.AspNetCore.Mvc.Razor.csproj" />
     <Project Path="src/Mvc/Mvc.Razor/test/Microsoft.AspNetCore.Mvc.Razor.Test.csproj" />
