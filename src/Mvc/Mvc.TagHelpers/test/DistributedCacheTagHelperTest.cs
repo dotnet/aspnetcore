@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Html;
 using Microsoft.AspNetCore.Http;
@@ -181,6 +182,74 @@ public class DistributedCacheTagHelperTest
         Assert.Empty(tagHelperOutput2.PostContent.GetContent());
         Assert.True(tagHelperOutput2.IsContentModified);
         Assert.Equal(childContent, tagHelperOutput2.Content.GetContent());
+    }
+
+    [Fact]
+    public async Task ProcessAsync_CachesPreviouslyAmbiguousQueryVariationsIndependently()
+    {
+        var storage = GetStorage();
+        var service = new DistributedCacheTagHelperService(
+            storage, GetFormatter(), new HtmlTestEncoder(), NullLoggerFactory.Instance);
+        const string firstQuery = "?a=left(%7C%7Cb%7C%7Cmiddle&b=right)";
+        const string secondQuery = "?a=left(&b=middle%7C%7Cb%7C%7Cright)";
+
+        Assert.Equal("first", await RenderAsync(firstQuery, "first"));
+        Assert.Equal("second", await RenderAsync(secondQuery, "second"));
+        Assert.Equal("first", await RenderAsync(firstQuery, "unexpected rerender"));
+        Assert.Equal("second", await RenderAsync(secondQuery, "unexpected rerender"));
+
+        async Task<string> RenderAsync(string query, string childContent)
+        {
+            var tagHelper = new DistributedCacheTagHelper(service, new HtmlTestEncoder())
+            {
+                Name = "fragment",
+                VaryByQuery = "a,b",
+                ViewContext = GetViewContext(),
+            };
+            tagHelper.ViewContext.HttpContext.Request.QueryString = new QueryString(query);
+            var output = GetTagHelperOutput(childContent: childContent);
+            await tagHelper.ProcessAsync(GetTagHelperContext(), output);
+            return output.Content.GetContent();
+        }
+    }
+
+    [Fact]
+    public async Task ProcessAsync_DoesNotReadLegacyStorageEntry()
+    {
+        var formatter = GetFormatter();
+        var storage = new Mock<IDistributedCacheTagHelperStorage>();
+        var backingStorage = GetStorage();
+        storage.Setup(s => s.GetAsync(It.IsAny<string>())).Returns(backingStorage.GetAsync);
+        storage.Setup(s => s.SetAsync(It.IsAny<string>(), It.IsAny<byte[]>(), It.IsAny<DistributedCacheEntryOptions>()))
+            .Returns(backingStorage.SetAsync);
+        var legacyKey = Encoding.UTF8.GetBytes("DistributedCacheTagHelper||v1||fragment");
+        var legacyStorageKey = Convert.ToBase64String(SHA256.HashData(legacyKey));
+        var legacyContent = await formatter.SerializeAsync(new DistributedCacheTagHelperFormattingContext
+        {
+            Html = new HtmlString("legacy content"),
+        });
+        byte[] legacyEntry = [.. BitConverter.GetBytes(legacyKey.Length), .. legacyKey, .. legacyContent];
+        await backingStorage.SetAsync(legacyStorageKey, legacyEntry, new DistributedCacheEntryOptions());
+
+        var service = new DistributedCacheTagHelperService(
+            storage.Object, formatter, new HtmlTestEncoder(), NullLoggerFactory.Instance);
+        var tagHelper = new DistributedCacheTagHelper(service, new HtmlTestEncoder())
+        {
+            Name = "fragment",
+            ViewContext = GetViewContext(),
+        };
+        var output = GetTagHelperOutput(childContent: "fresh content");
+        await tagHelper.ProcessAsync(GetTagHelperContext(), output);
+
+        Assert.Equal("fresh content", output.Content.GetContent());
+        storage.Verify(s => s.GetAsync(legacyStorageKey), Times.Never);
+        Assert.Equal(legacyEntry, await backingStorage.GetAsync(legacyStorageKey));
+
+        var key = new CacheTagKey(tagHelper);
+        var entry = await backingStorage.GetAsync(key.GenerateHashedKey());
+        Assert.NotNull(entry);
+        var embeddedKeyLength = BitConverter.ToInt32(entry, 0);
+        Assert.Equal(Convert.FromBase64String(key.GenerateKey()[3..]), entry.AsSpan(sizeof(int), embeddedKeyLength).ToArray());
     }
 
     [Fact]
