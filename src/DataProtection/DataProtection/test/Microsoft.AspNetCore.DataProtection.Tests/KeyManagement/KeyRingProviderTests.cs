@@ -241,6 +241,48 @@ public class KeyRingProviderTests
     }
 
     [Fact]
+    public void CreateCacheableKeyRing_GenerationRequired_StaleReadReturnsExpiredFallback_PrefersNewlyCreatedKey()
+    {
+        // Arrange
+        var callSequence = new List<string>();
+        var expirationCts1 = new CancellationTokenSource();
+        var expirationCts2 = new CancellationTokenSource();
+
+        var now = StringToDateTime("2015-03-01 00:00:00Z");
+        var staleKeys = new IKey[1];
+        var newlyCreatedKey = CreateKey("2015-03-01 00:00:00Z", "2016-03-01 00:00:00Z");
+        staleKeys[0] = CreateKey("2014-03-01 00:00:00Z", "2015-02-01 00:00:00Z");
+
+        var keyRingProvider = SetupCreateCacheableKeyRingTestAndCreateKeyManager(
+            callSequence: callSequence,
+            getCacheExpirationTokenReturnValues: new[] { expirationCts1.Token, expirationCts2.Token },
+            getAllKeysReturnValues: new[] { staleKeys, staleKeys },
+            createNewKeyCallbacks: new[] {
+                Tuple.Create((DateTimeOffset)now, (DateTimeOffset)now + TimeSpan.FromDays(90), newlyCreatedKey)
+            },
+            resolveDefaultKeyPolicyReturnValues: new[]
+            {
+                Tuple.Create((DateTimeOffset)now, (IEnumerable<IKey>)staleKeys, new DefaultKeyResolution()
+                {
+                    DefaultKey = null,
+                    ShouldGenerateNewKey = true
+                }),
+                Tuple.Create((DateTimeOffset)now, (IEnumerable<IKey>)staleKeys, new DefaultKeyResolution()
+                {
+                    FallbackKey = staleKeys[0],
+                    ShouldGenerateNewKey = true
+                })
+            });
+
+        // Act
+        var cacheableKeyRing = keyRingProvider.GetCacheableKeyRing(now);
+
+        // Assert
+        Assert.Equal(newlyCreatedKey.KeyId, cacheableKeyRing.KeyRing.DefaultKeyId);
+        Assert.Equal(new[] { "GetCacheExpirationToken", "GetAllKeys", "ResolveDefaultKeyPolicy", "CreateNewKey", "GetCacheExpirationToken", "GetAllKeys", "ResolveDefaultKeyPolicy" }, callSequence);
+    }
+
+    [Fact]
     public void CreateCacheableKeyRing_GenerationRequired_NoDefaultKey_KeyGenerationDisabled_Fails()
     {
         // Arrange
