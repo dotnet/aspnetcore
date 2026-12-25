@@ -14,6 +14,8 @@ namespace Microsoft.AspNetCore.Http.HttpResults;
 /// </summary>
 public sealed partial class RedirectHttpResult : IResult
 {
+    private const string UrlNotLocalMessage = "The supplied URL is not local. A URL with an absolute path is considered local if it does not have a host/authority part. URLs using virtual paths ('~/') are also local.";
+
     /// <summary>
     /// Initializes a new instance of the <see cref="RedirectHttpResult"/> class with the values
     /// provided.
@@ -98,11 +100,21 @@ public sealed partial class RedirectHttpResult : IResult
 
         if (AcceptLocalUrlOnly && !isLocalUrl)
         {
-            throw new InvalidOperationException("The supplied URL is not local. A URL with an absolute path is considered local if it does not have a host/authority part. URLs using virtual paths ('~/') are also local.");
+            throw new InvalidOperationException(UrlNotLocalMessage);
         }
 
         // IsLocalUrl is called to handle URLs starting with '~/'.
         var destinationUrl = isLocalUrl ? SharedUrlHelper.Content(httpContext, contentPath: Url) : Url;
+
+        // Content expands '~' using Request.PathBase, which isn't guaranteed to be local-safe.
+        // IIS and HTTP.sys keep the client's raw path form. For example, a request to "//app/x"
+        // for an app hosted at "/app" yields PathBase "//app". Middleware and forwarded headers
+        // can also set PathBase. Re-check the expanded URL so it can't become a
+        // protocol-relative URL such as "//app/".
+        if (AcceptLocalUrlOnly && !SharedUrlHelper.IsLocalUrl(destinationUrl))
+        {
+            throw new InvalidOperationException(UrlNotLocalMessage);
+        }
 
         Log.RedirectResultExecuting(logger, destinationUrl);
 

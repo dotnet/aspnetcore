@@ -125,6 +125,45 @@ public class LocalRedirectResultTest
             exception.Message);
     }
 
+    [Theory]
+    [InlineData("//example.com", "~/")]
+    [InlineData("//example.com", "~/foo")]
+    [InlineData("/\\example.com", "~/")]
+    [InlineData("/\\example.com", "~/foo")]
+    public async Task Execute_Throws_WhenPathBaseExpansionIsNotLocal(
+        string appRoot,
+        string contentPath)
+    {
+        // Arrange
+        var httpContext = GetHttpContext(appRoot);
+        var actionContext = GetActionContext(httpContext);
+        var result = new LocalRedirectResult(contentPath);
+
+        // Act & Assert
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => result.ExecuteResultAsync(actionContext));
+        Assert.Equal(
+            "The supplied URL is not local. A URL with an absolute path is considered local if it does not " +
+            "have a host/authority part. URLs using virtual paths ('~/') are also local.",
+            exception.Message);
+        Assert.False(httpContext.Response.Headers.ContainsKey("Location"));
+    }
+
+    [Fact]
+    public async Task Execute_Redirects_WhenPathBaseExpansionIsLocal()
+    {
+        // Arrange
+        var httpContext = GetHttpContext("/app");
+        var actionContext = GetActionContext(httpContext);
+        var result = new LocalRedirectResult("~/foo");
+
+        // Act
+        await result.ExecuteResultAsync(actionContext);
+
+        // Assert
+        Assert.Equal("/app/foo", httpContext.Response.Headers.Location.ToString());
+        Assert.Equal(StatusCodes.Status302Found, httpContext.Response.StatusCode);
+    }
+
     private static ActionContext GetActionContext(HttpContext httpContext)
     {
         var routeData = new RouteData();

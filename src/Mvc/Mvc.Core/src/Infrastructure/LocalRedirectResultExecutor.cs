@@ -47,6 +47,17 @@ public partial class LocalRedirectResultExecutor : IActionResultExecutor<LocalRe
         }
 
         var destinationUrl = urlHelper.Content(result.Url);
+
+        // Content expands '~' using Request.PathBase, which isn't guaranteed to be local-safe.
+        // IIS and HTTP.sys keep the client's raw path form. For example, a request to "//app/x"
+        // for an app hosted at "/app" yields PathBase "//app". Middleware and forwarded headers
+        // can also set PathBase. Re-check the expanded URL so it can't become a
+        // protocol-relative URL such as "//app/".
+        if (!urlHelper.IsLocalUrl(destinationUrl))
+        {
+            throw new InvalidOperationException(Resources.UrlNotLocal);
+        }
+
         Log.LocalRedirectResultExecuting(_logger, destinationUrl);
 
         if (result.PreserveMethod)
