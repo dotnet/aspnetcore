@@ -23,4 +23,11 @@ public static partial class TestWorkerMethods
     [JSExport]
     public static string ThrowError()
         => throw new InvalidOperationException("Test exception from worker");
+
+    [JSExport]
+    public static async Task<string> Delay(int milliseconds, string value)
+    {
+        await Task.Delay(milliseconds);
+        return value;
+    }
 }

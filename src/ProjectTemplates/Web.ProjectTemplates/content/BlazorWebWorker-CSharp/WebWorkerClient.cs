@@ -16,9 +16,21 @@ public sealed class WebWorkerClient(IJSObjectReference worker) : IAsyncDisposabl
 
             var resolvedName = assemblyName ?? DefaultAssemblyName;
             var options = new { assemblyName = resolvedName };
-            var workerRef = await module.InvokeAsync<IJSObjectReference>("create", cancellationToken, timeoutMs, options);
+            // Not cancellable, so that we always get a reference to the started worker and can terminate it.
+            var workerRef = await module.InvokeAsync<IJSObjectReference>("create", options);
+            var client = new WebWorkerClient(workerRef);
 
-            return new WebWorkerClient(workerRef);
+            try
+            {
+                await workerRef.InvokeVoidAsync("waitForReady", cancellationToken, timeoutMs);
+            }
+            catch
+            {
+                await client.DisposeAsync();
+                throw;
+            }
+
+            return client;
         }
         catch (JSException ex)
         {
