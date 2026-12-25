@@ -17,27 +17,43 @@ using System.Text;
 
 namespace Microsoft.AspNetCore.Components.Endpoints;
 
+internal enum SubmitEventDispatchResult
+{
+    Dispatched,
+    BadRequest,
+    BadRequestWithRenderedContent,
+}
+
 internal partial class EndpointHtmlRenderer
 {
     private readonly Dictionary<(int ComponentId, int FrameIndex), string> _namedSubmitEventsByLocation = new();
     private readonly Dictionary<string, HashSet<(int ComponentId, int FrameIndex)>> _namedSubmitEventsByScopeQualifiedName = new(StringComparer.Ordinal);
 
-    internal Task DispatchSubmitEventAsync(string? handlerName, out bool isBadRequest)
+    internal Task DispatchSubmitEventAsync(string? handlerName, out SubmitEventDispatchResult result)
     {
         if (string.IsNullOrEmpty(handlerName))
         {
             // This is likely during development if the developer adds <form method=post> without @formname,
             // or in production if someone just does a POST request even though there's no UI to trigger it
-            isBadRequest = true;
+            result = SubmitEventDispatchResult.BadRequest;
             return ReturnErrorResponse("The POST request does not specify which form is being submitted. To fix this, ensure <form> elements have a @formname attribute with any unique value, or pass a FormName parameter if using <EditForm>.");
         }
 
         if (!_namedSubmitEventsByScopeQualifiedName.TryGetValue(handlerName, out var locationsForName) || locationsForName.Count == 0)
         {
+            // A handled rendering error can hide the submitted form, so preserve the rendered content
+            // while returning a bad request for the unmatched handler.
+            if (HasHandledError)
+            {
+                _httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+                result = SubmitEventDispatchResult.BadRequestWithRenderedContent;
+                return Task.CompletedTask;
+            }
+
             // This may happen if you deploy an app update and someone still on the old page submits a form,
             // or if you're dynamically building the UI and the submitted form doesn't exist the next time
             // the page is rendered
-            isBadRequest = true;
+            result = SubmitEventDispatchResult.BadRequest;
             return ReturnErrorResponse($"Cannot submit the form '{handlerName}' because no form on the page currently has that name.");
         }
 
@@ -50,7 +66,7 @@ internal partial class EndpointHtmlRenderer
             throw new InvalidOperationException(CreateMessageForAmbiguousNamedSubmitEvent(handlerName, locationsForName));
         }
 
-        isBadRequest = false;
+        result = SubmitEventDispatchResult.Dispatched;
         var frameLocation = locationsForName.Single();
         var eventHandlerId = FindEventHandlerIdForNamedEvent("onsubmit", frameLocation.ComponentId, frameLocation.FrameIndex);
         return eventHandlerId.HasValue
