@@ -12,40 +12,47 @@ internal abstract class AsyncIOOperation : IValueTaskSource<int>, IValueTaskSour
 {
     private static readonly Action<object?> CallbackCompleted = _ => { Debug.Assert(false, "Should not be invoked"); };
 
+    private readonly object _continuationLock = new();
     private Action<object?>? _continuation;
     private object? _state;
+    private bool _continuationRegistered;
     private int _result;
 
     private Exception? _exception;
 
     public ValueTaskSourceStatus GetStatus(short token)
     {
-        if (ReferenceEquals(Volatile.Read(ref _continuation), null))
+        if (!ReferenceEquals(Volatile.Read(ref _continuation), CallbackCompleted))
         {
             return ValueTaskSourceStatus.Pending;
         }
 
-        return _exception != null ? ValueTaskSourceStatus.Succeeded : ValueTaskSourceStatus.Faulted;
+        return _exception == null ? ValueTaskSourceStatus.Succeeded : ValueTaskSourceStatus.Faulted;
     }
 
     public void OnCompleted(Action<object?> continuation, object? state, short token, ValueTaskSourceOnCompletedFlags flags)
     {
-        if (_state != null)
+        bool invokeImmediately;
+
+        lock (_continuationLock)
         {
-            ThrowMultipleContinuations();
-        }
-
-        _state = state;
-
-        var previousContinuation = Interlocked.CompareExchange(ref _continuation, continuation, null);
-
-        if (previousContinuation != null)
-        {
-            if (!ReferenceEquals(previousContinuation, CallbackCompleted))
+            if (_continuationRegistered)
             {
                 ThrowMultipleContinuations();
             }
 
+            _continuationRegistered = true;
+            _state = state;
+            invokeImmediately = ReferenceEquals(_continuation, CallbackCompleted);
+
+            if (!invokeImmediately)
+            {
+                Volatile.Write(ref _continuation, continuation);
+            }
+        }
+
+        if (invokeImmediately)
+        {
             new AsyncContinuation(continuation, state).Invoke();
         }
     }
@@ -110,14 +117,34 @@ internal abstract class AsyncIOOperation : IValueTaskSource<int>, IValueTaskSour
             _exception = null;
         }
 
-        AsyncContinuation asyncContinuation = default;
-        var continuation = Interlocked.CompareExchange(ref _continuation, CallbackCompleted, null);
-        if (continuation != null)
+        // Release resources before publishing completion. A continuation registered after
+        // completion is published may immediately consume and reuse this operation.
+        // In that case, the previous operation must no longer own resources that could
+        // be released from the newly initialized operation.
+        try
         {
-            asyncContinuation = new AsyncContinuation(continuation, _state);
+            FreeOperationResources(hr, bytes);
+        }
+        catch (Exception cleanupException)
+        {
+            // Do not leave the ValueTask permanently pending if resource cleanup fails.
+            _exception = _exception == null
+                ? cleanupException
+                : new AggregateException("The I/O operation and its resource cleanup both failed.", _exception, cleanupException);
         }
 
-        FreeOperationResources(hr, bytes);
+        AsyncContinuation asyncContinuation = default;
+
+        lock (_continuationLock)
+        {
+            var continuation = _continuation;
+            Volatile.Write(ref _continuation, CallbackCompleted);
+
+            if (continuation != null && !ReferenceEquals(continuation, CallbackCompleted))
+            {
+                asyncContinuation = new AsyncContinuation(continuation, _state);
+            }
+        }
 
         return asyncContinuation;
     }
@@ -130,11 +157,16 @@ internal abstract class AsyncIOOperation : IValueTaskSource<int>, IValueTaskSour
     {
         _exception = null;
         _result = int.MinValue;
-        _state = null;
-        _continuation = null;
+
+        lock (_continuationLock)
+        {
+            _state = null;
+            Volatile.Write(ref _continuation, null);
+            _continuationRegistered = false;
+        }
     }
 
-    public bool InUse() => _continuation is not null;
+    public bool InUse() => Volatile.Read(ref _continuation) is not null;
 
     public readonly struct AsyncContinuation
     {
