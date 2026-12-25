@@ -904,6 +904,29 @@ public class WebHostBuilderTests
 
     [Theory]
     [MemberData(nameof(DefaultWebHostBuildersWithConfig))]
+    public async Task Build_RunsRemainingHostingStartupsInAssemblyAfterFailure(IWebHostBuilder builder)
+    {
+        var provider = new TestLoggerProvider();
+        var assemblyName = typeof(TestStartupAssembly1.TestHostingStartup1).Assembly.FullName;
+
+        builder = builder
+            .UseSetting(WebHostDefaults.HostingStartupAssembliesKey, assemblyName)
+            .UseSetting(nameof(TestStartupAssembly1.ThrowingHostingStartup), "true")
+            .ConfigureLogging((_, factory) => factory.AddProvider(provider))
+            .Configure(app => { })
+            .UseServer(new TestServer());
+
+        using var host = builder.Build();
+        await host.StartAsync();
+
+        Assert.Equal("1", builder.GetSetting("testhostingstartup1_calls"));
+        var error = Assert.Single(provider.Sink.Writes, write => write.EventId.Id == LoggerEventIds.HostingStartupAssemblyException);
+        var exception = Assert.IsType<InvalidOperationException>(error.Exception?.InnerException);
+        Assert.Equal("Hosting startup failed.", exception.Message);
+    }
+
+    [Theory]
+    [MemberData(nameof(DefaultWebHostBuildersWithConfig))]
     public void Build_RunsDeduplicatedHostingStartupAssembliesIfSpecified(IWebHostBuilder builder)
     {
         var fullName = typeof(TestStartupAssembly1.TestHostingStartup1).Assembly.FullName;

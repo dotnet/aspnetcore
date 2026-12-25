@@ -241,8 +241,15 @@ public class WebHostBuilder : IWebHostBuilder
 
                     foreach (var attribute in assembly.GetCustomAttributes<HostingStartupAttribute>())
                     {
-                        var hostingStartup = (IHostingStartup)Activator.CreateInstance(attribute.HostingStartupType)!;
-                        hostingStartup.Configure(this);
+                        try
+                        {
+                            var hostingStartup = (IHostingStartup)Activator.CreateInstance(attribute.HostingStartupType)!;
+                            hostingStartup.Configure(this);
+                        }
+                        catch (Exception ex)
+                        {
+                            exceptions.Add(new InvalidOperationException($"Startup assembly {assemblyName} failed to execute. See the inner exception for more details.", ex));
+                        }
                     }
                 }
                 catch (Exception ex)
