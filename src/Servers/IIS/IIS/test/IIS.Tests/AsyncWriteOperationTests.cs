@@ -6,6 +6,7 @@ using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using System.Threading.Tasks.Sources;
+using Microsoft.AspNetCore.Server.IIS;
 using Microsoft.AspNetCore.Server.IIS.Core;
 using Microsoft.AspNetCore.Server.IIS.Core.IO;
 using Windows.Win32.Networking.HttpServer;
@@ -186,7 +187,7 @@ public class AsyncWriteOperationTests
         operation.Complete(0, 64).Invoke();
         Assert.Equal(64, firstWrite.GetAwaiter().GetResult());
 
-        operation.Initialize(requestHandler, ReadOnlySequence<byte>.Empty);
+        operation.Initialize(requestHandler, default(ReadOnlySequence<byte>));
         var emptyWrite = new ValueTask<int>(operation, token: 0);
         Assert.Null(operation.Invoke());
         Assert.True(operation.IsDataChunksPinned);

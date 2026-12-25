@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Buffers;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Windows.Win32.Networking.HttpServer;
@@ -183,7 +182,7 @@ internal abstract class AsyncWriteOperationBase : AsyncIOOperation
 
         if (currentChunk == 0)
         {
-            // ReadOnlySequence<byte>.Empty is single-segment but enumerates no memories.
+            // default(ReadOnlySequence<byte>) is single-segment but enumerates no memories.
             // Initialize its one zero-length descriptor instead of reusing stale data.
             Debug.Assert(nChunks == 1);
             pDataChunks[0].DataChunkType = HTTP_DATA_CHUNK_TYPE.HttpDataChunkFromMemory;
