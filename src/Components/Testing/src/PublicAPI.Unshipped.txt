@@ -143,7 +143,7 @@ Microsoft.AspNetCore.Components.Testing.RemoteLock.WaitUntilReachedAsync(System.
 Microsoft.AspNetCore.Components.Testing.ResourceLock
 Microsoft.AspNetCore.Components.Testing.ResourceLock.DisposeAsync() -> System.Threading.Tasks.ValueTask
 Microsoft.AspNetCore.Components.Testing.ResourceLock.ReleaseAsync() -> System.Threading.Tasks.Task!
-Microsoft.AspNetCore.Components.Testing.ResourceLock.WaitForRequestAsync() -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.ResourceLock.WaitForRequestAsync(System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
 Microsoft.AspNetCore.Components.Testing.ServerConfigurationAttribute
 Microsoft.AspNetCore.Components.Testing.ServerConfigurationAttribute.Key.get -> string!
 Microsoft.AspNetCore.Components.Testing.ServerConfigurationAttribute.ServerConfigurationAttribute(string! key) -> void
@@ -177,7 +177,7 @@ Microsoft.AspNetCore.Components.Testing.TestCompletion
 Microsoft.AspNetCore.Components.Testing.TestCompletion.AddTimelineEvent(string! source, string! text, System.DateTimeOffset time) -> void
 Microsoft.AspNetCore.Components.Testing.TestCompletion.Details.get -> System.Collections.Generic.IDictionary<string!, string!>!
 Microsoft.AspNetCore.Components.Testing.TestCompletion.Failed.get -> bool
-Microsoft.AspNetCore.Components.Testing.TestCompletion.WriteFileAsync(string! name, string! content, string? kind = null) -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.TestCompletion.WriteFileAsync(string! name, string! content, string? kind = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Microsoft.AspNetCore.Components.Testing.TestOptionAttribute
 Microsoft.AspNetCore.Components.Testing.TestOptionAttribute.FromParameter.get -> string?
 Microsoft.AspNetCore.Components.Testing.TestOptionAttribute.FromParameter.set -> void
@@ -225,6 +225,7 @@ static Microsoft.AspNetCore.Components.Testing.PlaywrightExtensions.WaitForBlazo
 static Microsoft.AspNetCore.Components.Testing.PlaywrightExtensions.WaitForEnhancedNavigationAsync(this Microsoft.Playwright.IPage! page) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.PlaywrightExtensions.WaitForEnhancedNavigationAsync(this Microsoft.Playwright.IPage! page, System.Func<System.Threading.Tasks.Task!>! navigationAction) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.PlaywrightExtensions.WaitForInteractiveAsync(this Microsoft.Playwright.IPage! page, string! selector) -> System.Threading.Tasks.Task!
+static Microsoft.AspNetCore.Components.Testing.PlaywrightExtensions.WaitForInteractiveAsync(this Microsoft.Playwright.ILocator! locator, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.EnsurePlaywrightAsync() -> System.Threading.Tasks.Task<Microsoft.Playwright.IPlaywright!>!
 static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.IAPIResponse! response) -> Microsoft.Playwright.IAPIResponseAssertions!
 static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.ILocator! locator) -> Microsoft.Playwright.ILocatorAssertions!

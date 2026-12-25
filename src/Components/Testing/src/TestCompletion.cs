@@ -39,8 +39,9 @@ public sealed class TestCompletion
     /// <param name="name">The path of the file in the test's artifact directory, such as <c>console-1.txt</c>.</param>
     /// <param name="content">The text of the file.</param>
     /// <param name="kind">What the file contains, such as <c>server-log</c>, for the readers of <c>failure.json</c>.</param>
+    /// <param name="cancellationToken">Stops writing the file.</param>
     /// <returns>A task that completes when the file is written.</returns>
-    public async Task WriteFileAsync(string name, string content, string? kind = null)
+    public async Task WriteFileAsync(string name, string content, string? kind = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentNullException.ThrowIfNull(content);
@@ -59,7 +60,7 @@ public sealed class TestCompletion
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        await File.WriteAllTextAsync(path, content).ConfigureAwait(false);
+        await File.WriteAllTextAsync(path, content, cancellationToken).ConfigureAwait(false);
         _test.AddArtifact(path, kind);
     }
 

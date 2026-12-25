@@ -33,5 +33,19 @@ public partial class BrowserConfigurationTests : BrowserTest
         }
     }
 
+    // A browser that disconnects, for example because its process crashed, doesn't fail the tests after it.
+    [TestMethod]
+    public async Task DisconnectedBrowser_IsReplacedForTheNextTest()
+    {
+        var disconnected = Browser;
+        await disconnected.CloseAsync();
+
+        var nextTest = new BrowserTestProbe();
+        await nextTest.EnsureBrowserAsync();
+
+        Assert.AreNotSame(disconnected, nextTest.Browser);
+        Assert.IsTrue(nextTest.Browser.IsConnected);
+    }
+
     private sealed class BrowserTestProbe : BrowserTest;
 }
