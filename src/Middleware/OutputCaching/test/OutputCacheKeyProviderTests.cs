@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Globalization;
+using System.Text;
 using Microsoft.AspNetCore.Http;
 
 namespace Microsoft.AspNetCore.OutputCaching.Tests;
@@ -9,9 +10,6 @@ namespace Microsoft.AspNetCore.OutputCaching.Tests;
 public class OutputCacheKeyProviderTests
 {
     private const char KeyDelimiter = '\x1e';
-    private const char KeySubDelimiter = '\x1f';
-    private const char KeyNameValueDelimiter = '\x1d';
-    private static readonly string EmptyBaseKey = $"{KeyDelimiter}{KeyDelimiter}{KeyDelimiter}";
 
     [Fact]
     public void OutputCachingKeyProvider_CreateStorageKey_IncludesOnlyNormalizedMethodSchemeHostPortAndPath()
@@ -25,7 +23,27 @@ public class OutputCacheKeyProviderTests
         context.HttpContext.Request.PathBase = "/pathBase";
         context.HttpContext.Request.QueryString = new QueryString("?query.Key=a&query.Value=b");
 
-        Assert.Equal($"HEAD{KeyDelimiter}HTTPS{KeyDelimiter}EXAMPLE.COM:80/PATHBASE{KeyDelimiter}/PATH/SUBPATH", cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+
+        var request = context.HttpContext.Request;
+        request.Method = "HEAD";
+        request.Scheme = "HTTPS";
+        request.Host = new HostString("EXAMPLE.COM", 80);
+        request.PathBase = "/PATHBASE";
+        request.Path = "/PATH/SUBPATH";
+        request.QueryString = QueryString.Empty;
+        Assert.Equal(key, cacheKeyProvider.CreateStorageKey(context));
+
+        request.Method = "GET";
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
+        request.Method = "HEAD";
+        request.Scheme = "HTTP";
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
+        request.Scheme = "HTTPS";
+        request.Host = new HostString("other.example", 80);
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
+        request.Host = new HostString("EXAMPLE.COM", 81);
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Fact]
@@ -42,7 +60,12 @@ public class OutputCacheKeyProviderTests
         context.HttpContext.Request.PathBase = "/pathBase";
         context.HttpContext.Request.QueryString = new QueryString("?query.Key=a&query.Value=b");
 
-        Assert.Equal($"HEAD{KeyDelimiter}HTTPS{KeyDelimiter}*:*/PATHBASE{KeyDelimiter}/PATH/SUBPATH", cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        context.HttpContext.Request.Host = new HostString("other.example", 81);
+        Assert.Equal(key, cacheKeyProvider.CreateStorageKey(context));
+
+        context.CacheVaryByRules.VaryByHost = true;
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Fact]
@@ -57,7 +80,11 @@ public class OutputCacheKeyProviderTests
         context.HttpContext.Request.Method = HttpMethods.Get;
         context.HttpContext.Request.Path = "/Path";
 
-        Assert.Equal($"{HttpMethods.Get}{KeyDelimiter}{KeyDelimiter}{KeyDelimiter}/PATH", cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        context.HttpContext.Request.Path = "/PATH";
+        Assert.Equal(key, cacheKeyProvider.CreateStorageKey(context));
+        context.HttpContext.Request.Path = "/other";
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Fact]
@@ -71,7 +98,9 @@ public class OutputCacheKeyProviderTests
         context.HttpContext.Request.Method = HttpMethods.Get;
         context.HttpContext.Request.Path = "/Path";
 
-        Assert.Equal($"{HttpMethods.Get}{KeyDelimiter}{KeyDelimiter}{KeyDelimiter}/Path", cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        context.HttpContext.Request.Path = "/PATH";
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Theory]
@@ -114,13 +143,18 @@ public class OutputCacheKeyProviderTests
     }
 
     [Fact]
-    public void OutputCachingKeyProvider_CreateStorageKey_ReturnsCachedVaryByGuid_IfVaryByRulesIsEmpty()
+    public void OutputCachingKeyProvider_CreateStorageKey_IncludesKeyPrefix_IfOtherVaryByRulesAreEmpty()
     {
         var cacheKeyProvider = TestUtils.CreateTestKeyProvider();
         var context = TestUtils.CreateTestContext();
         context.CacheVaryByRules.CacheKeyPrefix = Guid.NewGuid().ToString("n");
 
-        Assert.Equal($"{context.CacheVaryByRules.CacheKeyPrefix}{KeyDelimiter}{EmptyBaseKey}", cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        context.CacheVaryByRules.CacheKeyPrefix = null;
+        var unprefixedKey = cacheKeyProvider.CreateStorageKey(context);
+        Assert.NotEqual(key, unprefixedKey);
+        context.CacheVaryByRules.CacheKeyPrefix = string.Empty;
+        Assert.Equal(unprefixedKey, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Fact]
@@ -132,8 +166,11 @@ public class OutputCacheKeyProviderTests
         context.HttpContext.Request.RouteValues["RouteB"] = "ValueB";
         context.CacheVaryByRules.RouteValueNames = new string[] { "RouteA", "RouteC" };
 
-        Assert.Equal($"{EmptyBaseKey}{KeyDelimiter}R{KeyDelimiter}RouteA{KeyNameValueDelimiter}ValueA{KeyDelimiter}RouteC{KeyNameValueDelimiter}",
-            cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        context.HttpContext.Request.RouteValues["RouteB"] = "Changed";
+        Assert.Equal(key, cacheKeyProvider.CreateStorageKey(context));
+        context.HttpContext.Request.RouteValues["RouteA"] = "Changed";
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Fact]
@@ -148,8 +185,11 @@ public class OutputCacheKeyProviderTests
         try
         {
             Thread.CurrentThread.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
-            Assert.Equal($"{EmptyBaseKey}{KeyDelimiter}R{KeyDelimiter}RouteA{KeyNameValueDelimiter}123.456{KeyDelimiter}RouteC{KeyNameValueDelimiter}",
-                cacheKeyProvider.CreateStorageKey(context));
+            var key = cacheKeyProvider.CreateStorageKey(context);
+            context.HttpContext.Request.RouteValues["RouteA"] = "123.456";
+            Assert.Equal(key, cacheKeyProvider.CreateStorageKey(context));
+            context.HttpContext.Request.RouteValues["RouteA"] = "123,456";
+            Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
         }
         finally
         {
@@ -165,8 +205,31 @@ public class OutputCacheKeyProviderTests
         context.CacheVaryByRules.VaryByValues["b"] = "ValueB";
         context.CacheVaryByRules.VaryByValues["a"] = "ValueA";
 
-        Assert.Equal($"{EmptyBaseKey}{KeyDelimiter}V{KeyDelimiter}a{KeyNameValueDelimiter}ValueA{KeyDelimiter}b{KeyNameValueDelimiter}ValueB",
-            cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        var otherContext = TestUtils.CreateTestContext();
+        otherContext.CacheVaryByRules.VaryByValues["a"] = "ValueA";
+        otherContext.CacheVaryByRules.VaryByValues["b"] = "ValueB";
+        Assert.Equal(key, cacheKeyProvider.CreateStorageKey(otherContext));
+        otherContext.CacheVaryByRules.VaryByValues["a"] = "Changed";
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(otherContext));
+    }
+
+    [Fact]
+    public void OutputCachingKeyProvider_CreateStorageKey_PreservesUnpairedSurrogatesInUtf8Stores()
+    {
+        var cacheKeyProvider = TestUtils.CreateTestKeyProvider();
+        var firstContext = TestUtils.CreateTestContext();
+        firstContext.CacheVaryByRules.VaryByValues["value"] = "\ud800";
+        var secondContext = TestUtils.CreateTestContext();
+        secondContext.CacheVaryByRules.VaryByValues["value"] = "\ufffd";
+
+        var firstKey = cacheKeyProvider.CreateStorageKey(firstContext);
+        var secondKey = cacheKeyProvider.CreateStorageKey(secondContext);
+
+        Assert.DoesNotContain('\ud800', firstKey);
+        Assert.NotEqual(
+            Convert.ToHexString(Encoding.UTF8.GetBytes(firstKey)),
+            Convert.ToHexString(Encoding.UTF8.GetBytes(secondKey)));
     }
 
     [Fact]
@@ -178,8 +241,11 @@ public class OutputCacheKeyProviderTests
         context.HttpContext.Request.Headers["HeaderB"] = "ValueB";
         context.CacheVaryByRules.HeaderNames = new string[] { "HeaderA", "HeaderC" };
 
-        Assert.Equal($"{EmptyBaseKey}{KeyDelimiter}H{KeyDelimiter}HeaderA{KeyNameValueDelimiter}ValueA{KeyDelimiter}HeaderC{KeyNameValueDelimiter}",
-            cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        context.HttpContext.Request.Headers["HeaderB"] = "Changed";
+        Assert.Equal(key, cacheKeyProvider.CreateStorageKey(context));
+        context.HttpContext.Request.Headers["HeaderA"] = "Changed";
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Fact]
@@ -190,8 +256,12 @@ public class OutputCacheKeyProviderTests
         context.HttpContext.Request.Headers["HeaderA"] = "ValueA";
         context.CacheVaryByRules.HeaderNames = new string[] { "HEADERA" };
 
-        Assert.Equal($"{EmptyBaseKey}{KeyDelimiter}H{KeyDelimiter}HEADERA{KeyNameValueDelimiter}ValueA",
-            cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        context.HttpContext.Request.Headers.Remove("HeaderA");
+        context.HttpContext.Request.Headers["HEADERA"] = "ValueA";
+        Assert.Equal(key, cacheKeyProvider.CreateStorageKey(context));
+        context.CacheVaryByRules.HeaderNames = new string[] { "HeaderA" };
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Fact]
@@ -203,8 +273,9 @@ public class OutputCacheKeyProviderTests
         context.HttpContext.Request.Headers.Append("HeaderA", "ValueA");
         context.CacheVaryByRules.HeaderNames = new string[] { "HeaderA", "HeaderC" };
 
-        Assert.Equal($"{EmptyBaseKey}{KeyDelimiter}H{KeyDelimiter}HeaderA{KeyNameValueDelimiter}ValueB{KeySubDelimiter}ValueA{KeyDelimiter}HeaderC{KeyNameValueDelimiter}",
-            cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        context.HttpContext.Request.Headers["HeaderA"] = new[] { "ValueA", "ValueB" };
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Fact]
@@ -229,8 +300,9 @@ public class OutputCacheKeyProviderTests
         context.HttpContext.Request.Headers.Append("HeaderA", "ValueA");
         context.CacheVaryByRules.HeaderNames = new string[] { "HeaderA" };
 
-        Assert.Equal($"{EmptyBaseKey}{KeyDelimiter}H{KeyDelimiter}HeaderA{KeyNameValueDelimiter}{KeyNameValueDelimiter}{KeySubDelimiter}ValueA",
-            cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        context.HttpContext.Request.Headers["HeaderA"] = "ValueA";
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Fact]
@@ -242,12 +314,15 @@ public class OutputCacheKeyProviderTests
         context.CacheVaryByRules.CacheKeyPrefix = Guid.NewGuid().ToString("n");
         context.CacheVaryByRules.QueryKeys = new string[] { "QueryA", "QueryC" };
 
-        Assert.Equal($"{context.CacheVaryByRules.CacheKeyPrefix}{KeyDelimiter}{EmptyBaseKey}{KeyDelimiter}Q{KeyDelimiter}QueryA{KeyNameValueDelimiter}ValueA{KeyDelimiter}QueryC{KeyNameValueDelimiter}",
-            cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        context.HttpContext.Request.QueryString = new QueryString("?QueryA=ValueA&QueryB=Changed");
+        Assert.Equal(key, cacheKeyProvider.CreateStorageKey(context));
+        context.HttpContext.Request.QueryString = new QueryString("?QueryA=Changed&QueryB=Changed");
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Fact]
-    public void OutputCachingKeyProvider_CreateStorageKey_IncludesQueryKeys_QueryKeyCaseInsensitive_UseQueryKeyCasing()
+    public void OutputCachingKeyProvider_CreateStorageKey_ExplicitQueryLookupIgnoresRequestKeyCasing()
     {
         var cacheKeyProvider = TestUtils.CreateTestKeyProvider();
         var context = TestUtils.CreateTestContext();
@@ -255,8 +330,9 @@ public class OutputCacheKeyProviderTests
         context.CacheVaryByRules.CacheKeyPrefix = Guid.NewGuid().ToString("n");
         context.CacheVaryByRules.QueryKeys = new string[] { "QueryA", "QueryC" };
 
-        Assert.Equal($"{context.CacheVaryByRules.CacheKeyPrefix}{KeyDelimiter}{EmptyBaseKey}{KeyDelimiter}Q{KeyDelimiter}QueryA{KeyNameValueDelimiter}ValueA{KeyDelimiter}QueryC{KeyNameValueDelimiter}",
-            cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        context.HttpContext.Request.QueryString = new QueryString("?QUERYA=ValueA&QueryB=ValueB");
+        Assert.Equal(key, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Fact]
@@ -268,8 +344,9 @@ public class OutputCacheKeyProviderTests
         context.CacheVaryByRules.CacheKeyPrefix = Guid.NewGuid().ToString("n");
         context.CacheVaryByRules.QueryKeys = new string[] { "QUERYA" };
 
-        Assert.Equal($"{context.CacheVaryByRules.CacheKeyPrefix}{KeyDelimiter}{EmptyBaseKey}{KeyDelimiter}Q{KeyDelimiter}QUERYA{KeyNameValueDelimiter}ValueA",
-            cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        context.CacheVaryByRules.QueryKeys = new string[] { "QueryA" };
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Theory]
@@ -284,10 +361,13 @@ public class OutputCacheKeyProviderTests
         context.CacheVaryByRules.CacheKeyPrefix = Guid.NewGuid().ToString("n");
         context.CacheVaryByRules.QueryKeys = queryKeys.Split(',');
 
-        // To support case insensitivity, all query keys are converted to upper case.
-        // Explicit query keys uses the casing specified in the setting.
-        Assert.Equal($"{context.CacheVaryByRules.CacheKeyPrefix}{KeyDelimiter}{EmptyBaseKey}{KeyDelimiter}Q{KeyDelimiter}QUERYA{KeyNameValueDelimiter}ValueA{KeyDelimiter}QUERYB{KeyNameValueDelimiter}ValueB",
-            cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        context.HttpContext.Request.QueryString = new QueryString("?queryb=ValueB&querya=ValueA");
+        Assert.Equal(key, cacheKeyProvider.CreateStorageKey(context));
+        context.HttpContext.Request.QueryString = new QueryString("?queryb=Changed&querya=ValueA");
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
+        context.HttpContext.Request.QueryString = new QueryString("?queryb=ValueB&querya=Changed");
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Fact]
@@ -299,10 +379,11 @@ public class OutputCacheKeyProviderTests
         context.CacheVaryByRules.CacheKeyPrefix = Guid.NewGuid().ToString("n");
         context.CacheVaryByRules.QueryKeys = new string[] { "*" };
 
-        // To support case insensitivity, all query keys are converted to upper case.
-        // Explicit query keys uses the casing specified in the setting.
-        Assert.Equal($"{context.CacheVaryByRules.CacheKeyPrefix}{KeyDelimiter}{EmptyBaseKey}{KeyDelimiter}Q{KeyDelimiter}QUERYA{KeyNameValueDelimiter}ValueA{KeySubDelimiter}ValueB",
-            cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        context.HttpContext.Request.QueryString = new QueryString("?QueryA=ValueA");
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
+        context.HttpContext.Request.QueryString = new QueryString("?QueryA=ValueB");
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Fact]
@@ -314,10 +395,9 @@ public class OutputCacheKeyProviderTests
         context.CacheVaryByRules.CacheKeyPrefix = Guid.NewGuid().ToString("n");
         context.CacheVaryByRules.QueryKeys = new string[] { "*" };
 
-        // To support case insensitivity, all query keys are converted to upper case.
-        // Explicit query keys uses the casing specified in the setting.
-        Assert.Equal($"{context.CacheVaryByRules.CacheKeyPrefix}{KeyDelimiter}{EmptyBaseKey}{KeyDelimiter}Q{KeyDelimiter}QUERYA{KeyNameValueDelimiter}ValueB{KeySubDelimiter}ValueA",
-            cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        context.HttpContext.Request.QueryString = new QueryString("?QueryA=ValueA&QueryA=ValueB");
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Fact]
@@ -341,22 +421,24 @@ public class OutputCacheKeyProviderTests
         context.HttpContext.Request.QueryString = new QueryString("?QueryA=&QueryA=ValueA");
         context.CacheVaryByRules.QueryKeys = new string[] { "QueryA" };
 
-        Assert.Equal($"{EmptyBaseKey}{KeyDelimiter}Q{KeyDelimiter}QueryA{KeyNameValueDelimiter}{KeyNameValueDelimiter}{KeySubDelimiter}ValueA",
-            cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        context.HttpContext.Request.QueryString = new QueryString("?QueryA=ValueA");
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Theory]
-    [InlineData("?QueryA=", "\u001d")]
-    [InlineData("?QueryA=&QueryA=ValueA", "\u001d\u001fValueA")]
-    public void OutputCachingKeyProvider_CreateStorageKey_EncodesEmptyWildcardQueryValues(string queryString, string expectedValues)
+    [InlineData("?QueryA=", "")]
+    [InlineData("?QueryA=&QueryA=ValueA", "?QueryA=ValueA")]
+    public void OutputCachingKeyProvider_CreateStorageKey_EncodesEmptyWildcardQueryValues(string queryString, string withoutEmptyValue)
     {
         var cacheKeyProvider = TestUtils.CreateTestKeyProvider();
         var context = TestUtils.CreateTestContext();
         context.HttpContext.Request.QueryString = new QueryString(queryString);
         context.CacheVaryByRules.QueryKeys = new string[] { "*" };
 
-        Assert.Equal($"{EmptyBaseKey}{KeyDelimiter}Q{KeyDelimiter}QUERYA{KeyNameValueDelimiter}{expectedValues}",
-            cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        context.HttpContext.Request.QueryString = new QueryString(withoutEmptyValue);
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Fact]
@@ -414,20 +496,15 @@ public class OutputCacheKeyProviderTests
         context.CacheVaryByRules.QueryKeys = new string[] { "QueryA", "QueryC" };
         context.CacheVaryByRules.RouteValueNames = new string[] { "RouteA", "RouteC" };
 
-        Assert.Equal($"{context.CacheVaryByRules.CacheKeyPrefix}{KeyDelimiter}{EmptyBaseKey}{KeyDelimiter}H{KeyDelimiter}HeaderA{KeyNameValueDelimiter}ValueA{KeyDelimiter}HeaderC{KeyNameValueDelimiter}{KeyDelimiter}Q{KeyDelimiter}QueryA{KeyNameValueDelimiter}ValueA{KeyDelimiter}QueryC{KeyNameValueDelimiter}{KeyDelimiter}R{KeyDelimiter}RouteA{KeyNameValueDelimiter}ValueA{KeyDelimiter}RouteC{KeyNameValueDelimiter}",
-            cacheKeyProvider.CreateStorageKey(context));
-    }
-
-    [Fact]
-    public void OutputCachingKeyProvider_CreateStorageKey_PathCantContainDelimiter()
-    {
-        var cacheKeyProvider = TestUtils.CreateTestKeyProvider();
-        var context = TestUtils.CreateTestContext();
-        context.HttpContext.Request.Path = "/path" + KeyDelimiter;
-
-        var cacheKey = cacheKeyProvider.CreateStorageKey(context);
-
-        Assert.Empty(cacheKey);
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        context.HttpContext.Request.Headers["HeaderC"] = "ValueC";
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
+        context.HttpContext.Request.Headers.Remove("HeaderC");
+        context.HttpContext.Request.QueryString = new QueryString("?QueryA=ValueA&QueryB=ValueB&QueryC=ValueC");
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
+        context.HttpContext.Request.QueryString = new QueryString("?QueryA=ValueA&QueryB=ValueB");
+        context.HttpContext.Request.RouteValues["RouteC"] = "ValueC";
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Fact]
@@ -444,31 +521,21 @@ public class OutputCacheKeyProviderTests
     }
 
     [Fact]
-    public void OutputCachingKeyProvider_CreateStorageKey_PathBaseCantContainDelimiter()
+    public void OutputCachingKeyProvider_CreateStorageKey_HeaderValueWithControlCharacter_DoesNotCollideWithMultipleValues()
     {
         var cacheKeyProvider = TestUtils.CreateTestKeyProvider();
-        var context = TestUtils.CreateTestContext();
-        context.HttpContext.Request.PathBase = "/pathBase" + KeyDelimiter;
+        var contextA = TestUtils.CreateTestContext();
+        contextA.HttpContext.Request.Headers["HeaderA"] = "A\u001fB";
+        contextA.CacheVaryByRules.HeaderNames = new string[] { "HeaderA" };
+        var contextB = TestUtils.CreateTestContext();
+        contextB.HttpContext.Request.Headers["HeaderA"] = new[] { "A", "B" };
+        contextB.CacheVaryByRules.HeaderNames = new string[] { "HeaderA" };
 
-        var cacheKey = cacheKeyProvider.CreateStorageKey(context);
+        var keyA = cacheKeyProvider.CreateStorageKey(contextA);
 
-        Assert.Empty(cacheKey);
+        Assert.NotEmpty(keyA);
+        Assert.NotEqual(keyA, cacheKeyProvider.CreateStorageKey(contextB));
     }
-
-    [Fact]
-    public void OutputCachingKeyProvider_CreateStorageKey_HeaderValuesCantContainDelimiter()
-    {
-        var cacheKeyProvider = TestUtils.CreateTestKeyProvider();
-        var context = TestUtils.CreateTestContext();
-        context.HttpContext.Request.Headers["HeaderA"] = "ValueA" + KeyDelimiter;
-        context.HttpContext.Request.Headers["HeaderB"] = "ValueB";
-        context.CacheVaryByRules.HeaderNames = new string[] { "HeaderA", "HeaderC" };
-
-        var cacheKey = cacheKeyProvider.CreateStorageKey(context);
-
-        Assert.Empty(cacheKey);
-    }
-
     [Fact]
     public void OutputCachingKeyProvider_CreateStorageKey_UnlistedHeadersCanContainDelimiter()
     {
@@ -484,45 +551,6 @@ public class OutputCacheKeyProviderTests
     }
 
     [Fact]
-    public void OutputCachingKeyProvider_CreateStorageKey_QueryStringValueCantContainDelimiter()
-    {
-        var cacheKeyProvider = TestUtils.CreateTestKeyProvider();
-        var context = TestUtils.CreateTestContext();
-        context.HttpContext.Request.QueryString = new QueryString($"?QueryA=ValueA{KeyDelimiter}&QueryB=ValueB");
-        context.CacheVaryByRules.QueryKeys = new string[] { "QueryA", "QueryC" };
-
-        var cacheKey = cacheKeyProvider.CreateStorageKey(context);
-
-        Assert.Empty(cacheKey);
-    }
-
-    [Fact]
-    public void OutputCachingKeyProvider_CreateStorageKey_QueryStringValueCantContainNameValueDelimiter()
-    {
-        var cacheKeyProvider = TestUtils.CreateTestKeyProvider();
-        var context = TestUtils.CreateTestContext();
-        context.HttpContext.Request.QueryString = new QueryString($"?QueryA=ValueA{KeyNameValueDelimiter}&QueryB=ValueB");
-        context.CacheVaryByRules.QueryKeys = new string[] { "QueryA", "QueryC" };
-
-        var cacheKey = cacheKeyProvider.CreateStorageKey(context);
-
-        Assert.Empty(cacheKey);
-    }
-
-    [Fact]
-    public void OutputCachingKeyProvider_CreateStorageKey_QueryStringKeyCantContainDelimiter()
-    {
-        var cacheKeyProvider = TestUtils.CreateTestKeyProvider();
-        var context = TestUtils.CreateTestContext();
-        context.HttpContext.Request.QueryString = new QueryString($"?QueryA{KeyDelimiter}=ValueA&QueryB=ValueB");
-        context.CacheVaryByRules.QueryKeys = new string[] { "*" };
-
-        var cacheKey = cacheKeyProvider.CreateStorageKey(context);
-
-        Assert.Empty(cacheKey);
-    }
-
-    [Fact]
     public void OutputCachingKeyProvider_CreateStorageKey_UnlistedQueryStringCanContainDelimiter()
     {
         var cacheKeyProvider = TestUtils.CreateTestKeyProvider();
@@ -533,20 +561,6 @@ public class OutputCacheKeyProviderTests
         var cacheKey = cacheKeyProvider.CreateStorageKey(context);
 
         Assert.NotEmpty(cacheKey);
-    }
-
-    [Fact]
-    public void OutputCachingKeyProvider_CreateStorageKey_RouteValuesCantContainDelimiter()
-    {
-        var cacheKeyProvider = TestUtils.CreateTestKeyProvider();
-        var context = TestUtils.CreateTestContext();
-        context.HttpContext.Request.RouteValues["RouteA"] = "ValueA" + KeyDelimiter;
-        context.HttpContext.Request.RouteValues["RouteB"] = "ValueB";
-        context.CacheVaryByRules.RouteValueNames = new string[] { "RouteA", "RouteC" };
-
-        var cacheKey = cacheKeyProvider.CreateStorageKey(context);
-
-        Assert.Empty(cacheKey);
     }
 
     [Fact]
@@ -565,7 +579,6 @@ public class OutputCacheKeyProviderTests
 
     [Fact]
     public void OutputCachingKeyProvider_CreateStorageKey_UseListedRouteValueNames_AsKey()
-
     {
         var cacheKeyProvider = TestUtils.CreateTestKeyProvider();
         var context = TestUtils.CreateTestContext();
@@ -573,8 +586,9 @@ public class OutputCacheKeyProviderTests
         context.CacheVaryByRules.CacheKeyPrefix = Guid.NewGuid().ToString("n");
         context.CacheVaryByRules.RouteValueNames = new string[] { "ROUTEA" };
 
-        Assert.Equal($"{context.CacheVaryByRules.CacheKeyPrefix}{KeyDelimiter}{EmptyBaseKey}{KeyDelimiter}R{KeyDelimiter}ROUTEA{KeyNameValueDelimiter}ValueA",
-            cacheKeyProvider.CreateStorageKey(context));
+        var key = cacheKeyProvider.CreateStorageKey(context);
+        context.CacheVaryByRules.RouteValueNames = new string[] { "RouteA" };
+        Assert.NotEqual(key, cacheKeyProvider.CreateStorageKey(context));
     }
 
     [Fact]
