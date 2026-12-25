@@ -120,7 +120,7 @@ public class AsyncWriteOperationTests
     }
 
     [Fact]
-    public void GetStatusReportsSucceededAfterSuccessfulWrite()
+    public async Task GetStatusReportsSucceededAfterSuccessfulWrite()
     {
         using var requestHandler = new NativeSafeHandle(new IntPtr(1));
         var operation = new CapturingWriteOperation();
@@ -135,7 +135,7 @@ public class AsyncWriteOperationTests
         Assert.Equal(ValueTaskSourceStatus.Succeeded, operation.GetStatus(token: 0));
         continuation.Invoke();
 
-        Assert.Equal(64, pendingWrite.GetAwaiter().GetResult());
+        Assert.Equal(64, await pendingWrite);
     }
 
     [Fact]
@@ -175,7 +175,7 @@ public class AsyncWriteOperationTests
     }
 
     [Fact]
-    public void EmptyWriteDoesNotReusePreviousDescriptor()
+    public async Task EmptyWriteDoesNotReusePreviousDescriptor()
     {
         using var requestHandler = new NativeSafeHandle(new IntPtr(1));
         var operation = new CapturingWriteOperation();
@@ -185,7 +185,7 @@ public class AsyncWriteOperationTests
         var firstWrite = new ValueTask<int>(operation, token: 0);
         Assert.Null(operation.Invoke());
         operation.Complete(0, 64).Invoke();
-        Assert.Equal(64, firstWrite.GetAwaiter().GetResult());
+        Assert.Equal(64, await firstWrite);
 
         operation.Initialize(requestHandler, default(ReadOnlySequence<byte>));
         var emptyWrite = new ValueTask<int>(operation, token: 0);
@@ -205,7 +205,7 @@ public class AsyncWriteOperationTests
         Assert.False(operation.IsDataChunksPinned);
         Assert.Equal(0, operation.ActivePayloadPinCount);
         continuation.Invoke();
-        Assert.Equal(0, emptyWrite.GetAwaiter().GetResult());
+        Assert.Equal(0, await emptyWrite);
     }
 
     [Fact]
@@ -232,7 +232,7 @@ public class AsyncWriteOperationTests
     }
 
     [Fact]
-    public void DescriptorAndPayloadPinsAreReleasedWhenWriteIsAborted()
+    public async Task DescriptorAndPayloadPinsAreReleasedWhenWriteIsAborted()
     {
         using var requestHandler = new NativeSafeHandle(new IntPtr(1));
         var operation = new CapturingWriteOperation();
@@ -250,7 +250,7 @@ public class AsyncWriteOperationTests
         Assert.Equal(0, operation.ActivePayloadPinCount);
         Assert.Equal(ValueTaskSourceStatus.Succeeded, operation.GetStatus(token: 0));
         continuation.Invoke();
-        Assert.Equal(-1, write.GetAwaiter().GetResult());
+        Assert.Equal(-1, await write);
     }
 
     [Fact]
