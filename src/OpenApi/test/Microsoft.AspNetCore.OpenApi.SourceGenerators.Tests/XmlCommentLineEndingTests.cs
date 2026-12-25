@@ -34,6 +34,7 @@ public static class RouteHandlerExtensionMethods
     /// </summary>
     /// <remarks>
     /// First remarks line.
+    ///
     /// Second remarks line.
     /// </remarks>
     public static string MultiLine()
@@ -50,7 +51,7 @@ public static class RouteHandlerExtensionMethods
             var operation = document.Paths["/multi-line"].Operations[HttpMethod.Get];
 
             Assert.Equal("First summary line.\nSecond summary line.", operation.Summary);
-            Assert.Equal("First remarks line.\nSecond remarks line.", operation.Description);
+            Assert.Equal("First remarks line.\n\nSecond remarks line.", operation.Description);
         });
     }
 }

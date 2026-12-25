@@ -56,6 +56,7 @@ namespace Microsoft.AspNetCore.OpenApi.Generated
 
             cache.Add(@"M:RouteHandlerExtensionMethods.MultiLine", new XmlComment(@"First summary line.
 Second summary line.", null, @"First remarks line.
+
 Second remarks line.", null, null, false, null, null, null));
 
             return cache;
