@@ -2,18 +2,26 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Buffers;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Windows.Win32.Networking.HttpServer;
 
 namespace Microsoft.AspNetCore.Server.IIS.Core.IO;
 
 internal abstract class AsyncWriteOperationBase : AsyncIOOperation
 {
-    private const int HttpDataChunkStackLimit = 128; // 16 bytes per HTTP_DATA_CHUNK
+    private const int MaxCachedChunkCount = 128;
 
     private NativeSafeHandle? _requestHandler;
     private ReadOnlySequence<byte> _buffer;
     private MemoryHandle[]? _handles;
+    private int _handleCount;
+    private HTTP_DATA_CHUNK[]? _dataChunks;
+    private GCHandle _dataChunksPin;
+
+    internal bool IsDataChunksPinned => _dataChunksPin.IsAllocated;
+    internal int ActivePayloadPinCount => _handleCount;
 
     public void Initialize(NativeSafeHandle requestHandler, ReadOnlySequence<byte> buffer)
     {
@@ -35,21 +43,32 @@ internal abstract class AsyncWriteOperationBase : AsyncIOOperation
 
         var bufferLength = (int)_buffer.Length;
 
-        if (chunkCount < HttpDataChunkStackLimit)
+        // IIS may retain the descriptors until an asynchronous write completes.
+        // Keep the array rooted and pinned until FreeOperationResources is called.
+        if (_dataChunks == null || _dataChunks.Length < chunkCount)
         {
-            // To avoid stackoverflows, we will only stackalloc if the write size is less than the StackChunkLimit
-            // The stack size is IIS is by default 128/256 KB, so we are generous with this threshold.
-            var chunks = stackalloc HTTP_DATA_CHUNK[chunkCount];
-            hr = WriteSequence(_requestHandler, chunkCount, _buffer, chunks, out completionExpected);
+            _dataChunks = new HTTP_DATA_CHUNK[chunkCount];
         }
-        else
+
+        Debug.Assert(!_dataChunksPin.IsAllocated, "Previous descriptor pin was not released.");
+        _dataChunksPin = GCHandle.Alloc(_dataChunks, GCHandleType.Pinned);
+        try
         {
-            // Otherwise allocate the chunks on the heap.
-            var chunks = new HTTP_DATA_CHUNK[chunkCount];
-            fixed (HTTP_DATA_CHUNK* pDataChunks = chunks)
+            var pDataChunks = (HTTP_DATA_CHUNK*)_dataChunksPin.AddrOfPinnedObject();
+            hr = WriteSequence(_requestHandler, chunkCount, _buffer, pDataChunks, out completionExpected);
+        }
+        catch (Exception writeException)
+        {
+            try
             {
-                hr = WriteSequence(_requestHandler, chunkCount, _buffer, pDataChunks, out completionExpected);
+                FreeOperationResources(0, 0);
             }
+            catch (Exception cleanupException)
+            {
+                throw new AggregateException("The IIS write failed and its resources could not be fully released.", writeException, cleanupException);
+            }
+
+            throw;
         }
 
         bytes = bufferLength;
@@ -58,13 +77,46 @@ internal abstract class AsyncWriteOperationBase : AsyncIOOperation
 
     public override void FreeOperationResources(int hr, int bytes)
     {
+        List<Exception>? cleanupExceptions = null;
+
+        // Always attempt to release payload pins, even if releasing the descriptor
+        // pin unexpectedly fails. A cleanup failure must not strand the other handles.
+        if (_dataChunksPin.IsAllocated)
+        {
+            try
+            {
+                _dataChunksPin.Free();
+            }
+            catch (Exception exception)
+            {
+                (cleanupExceptions ??= new List<Exception>()).Add(exception);
+            }
+        }
+
         if (_handles != null)
         {
-            // Free the handles
-            foreach (var handle in _handles)
+            for (var i = 0; i < _handleCount; i++)
             {
-                handle.Dispose();
+                try
+                {
+                    _handles[i].Dispose();
+                }
+                catch (Exception exception)
+                {
+                    (cleanupExceptions ??= new List<Exception>()).Add(exception);
+                }
+                finally
+                {
+                    _handles[i] = default;
+                }
             }
+
+            _handleCount = 0;
+        }
+
+        if (cleanupExceptions != null)
+        {
+            throw new AggregateException("One or more response write resources could not be released.", cleanupExceptions);
         }
     }
 
@@ -72,9 +124,21 @@ internal abstract class AsyncWriteOperationBase : AsyncIOOperation
     {
         base.ResetOperation();
 
+        Debug.Assert(!_dataChunksPin.IsAllocated, "Descriptor pin must be released before reset.");
+        Debug.Assert(_handleCount == 0, "Payload pins must be released before reset.");
+
         _requestHandler = default;
         _buffer = default;
-        _handles.AsSpan().Clear();
+
+        if (_dataChunks?.Length > MaxCachedChunkCount)
+        {
+            _dataChunks = null;
+        }
+
+        if (_handles?.Length > MaxCachedChunkCount)
+        {
+            _handles = null;
+        }
     }
 
     private int GetChunkCount()
@@ -108,12 +172,23 @@ internal abstract class AsyncWriteOperationBase : AsyncIOOperation
             ref var handle = ref _handles[currentChunk];
             ref var chunk = ref pDataChunks[currentChunk];
             handle = readOnlyMemory.Pin();
+            _handleCount = currentChunk + 1;
 
             chunk.DataChunkType = HTTP_DATA_CHUNK_TYPE.HttpDataChunkFromMemory;
             chunk.Anonymous.FromMemory.BufferLength = (uint)readOnlyMemory.Length;
             chunk.Anonymous.FromMemory.pBuffer = handle.Pointer;
 
             currentChunk++;
+        }
+
+        if (currentChunk == 0)
+        {
+            // ReadOnlySequence<byte>.Empty is single-segment but enumerates no memories.
+            // Initialize its one zero-length descriptor instead of reusing stale data.
+            Debug.Assert(nChunks == 1);
+            pDataChunks[0].DataChunkType = HTTP_DATA_CHUNK_TYPE.HttpDataChunkFromMemory;
+            pDataChunks[0].Anonymous.FromMemory.BufferLength = 0;
+            pDataChunks[0].Anonymous.FromMemory.pBuffer = null;
         }
 
         return WriteChunks(requestHandler, nChunks, pDataChunks, out fCompletionExpected);
