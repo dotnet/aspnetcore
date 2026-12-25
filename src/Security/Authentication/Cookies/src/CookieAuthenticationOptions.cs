@@ -63,6 +63,9 @@ public class CookieAuthenticationOptions : AuthenticationSchemeOptions
     /// <summary>
     /// The SlidingExpiration is set to true to instruct the handler to re-issue a new cookie with a new
     /// expiration time any time it processes a request which is more than halfway through the expiration window.
+    /// This also applies when <see cref="AuthenticationProperties.ExpiresUtc"/> is set explicitly. To prevent
+    /// sliding-expiration renewal of an individual ticket, set <see cref="AuthenticationProperties.AllowRefresh"/> to <c>false</c>.
+    /// This does not prevent renewal requested through <see cref="CookieValidatePrincipalContext.ShouldRenew"/>.
     /// </summary>
     public bool SlidingExpiration { get; set; }
 
