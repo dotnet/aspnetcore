@@ -33,5 +33,8 @@ public class StartupErrorNotificationTest : ServerTestBase<BlazorWasmTestAppFixt
         Assert.NotNull(errorUiElem);
 
         Browser.Equal("block", () => errorUiElem.GetCssValue("display"));
+        var js = (IJavaScriptExecutor)Browser;
+        var expectedError = errorIsAsync ? "This is an asynchronous startup exception" : "This is a synchronous startup exception";
+        Browser.True(() => ((string)js.ExecuteScript("return window.blazorStartupError;"))?.Contains(expectedError, StringComparison.Ordinal) == true);
     }
 }

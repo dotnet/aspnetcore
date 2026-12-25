@@ -6,7 +6,8 @@ import { isRendererAttached, registerRendererAttachedListener } from '../Renderi
 import { WebRendererId } from '../Rendering/WebRendererId';
 import { DescriptorHandler } from '../Rendering/DomMerging/DomSync';
 import { disposeCircuit, hasStartedServer, isCircuitAvailable, startCircuit, startServer, updateServerRootComponents } from '../Boot.Server.Common';
-import { hasLoadedWebAssemblyPlatform, hasStartedLoadingWebAssemblyPlatform, hasStartedWebAssembly, isFirstUpdate, loadWebAssemblyPlatformIfNotStarted, resolveInitialUpdate, setWaitForRootComponents, startWebAssembly, updateWebAssemblyRootComponents, waitForBootConfigLoaded } from '../Boot.WebAssembly.Common';
+import { hasLoadedWebAssemblyPlatform, hasStartedLoadingWebAssemblyPlatform, hasStartedWebAssembly, isFirstUpdate, loadWebAssemblyPlatformIfNotStarted, reportStartupFailure, resolveInitialUpdate, setWaitForRootComponents, startWebAssembly, updateWebAssemblyRootComponents, waitForBootConfigLoaded } from '../Boot.WebAssembly.Common';
+import { browserSupportsNativeWebAssembly } from '../Platform/WasmPlatform';
 import { LoaderConfig } from '@microsoft/dotnet-runtime';
 import { RootComponentManager } from './RootComponentManager';
 import { getRendererer } from '../Rendering/Renderer';
@@ -115,7 +116,7 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
     // the time to interactvity.
     if (descriptor.type === 'webassembly') {
       this.startLoadingWebAssemblyIfNotStarted();
-    } else if (descriptor.type === 'auto') {
+    } else if (descriptor.type === 'auto' && browserSupportsNativeWebAssembly()) {
       // If the WebAssembly runtime starts downloading because an Auto component was added to
       // the page, we limit the maximum number of parallel WebAssembly resource downloads to 1
       // so that the performance of any Blazor Server circuit is minimally impacted.
@@ -149,22 +150,30 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
       // we fall back to Blazor Server immediately
       this.onWebAssemblyFailedToLoadQuickly();
     }
-    const bootConfig = await waitForBootConfigLoaded();
+    try {
+      const bootConfig = await waitForBootConfigLoaded();
 
-    if (!justDownload && !areWebAssemblyResourcesLikelyCached(bootConfig)) {
-      // Since correct version of resources aren't cached
-      // we fall back to Blazor Server immediately
+      if (!justDownload && !areWebAssemblyResourcesLikelyCached(bootConfig)) {
+        // Since correct version of resources aren't cached
+        // we fall back to Blazor Server immediately
+        this.onWebAssemblyFailedToLoadQuickly();
+      }
+
+      await loadWebAssemblyPromise;
+
+      // Store the boot config resource hash in local storage
+      // so that we can detect during the next load that WebAssembly
+      // resources are cached.
+      cacheWebAssemblyResourceHash(bootConfig);
+
+      this.rootComponentsMayRequireRefresh();
+    } catch (error) {
+      // Auto can still use the server. An explicit WebAssembly start reports the load failure itself.
       this.onWebAssemblyFailedToLoadQuickly();
+      if (isAuto && !hasStartedWebAssembly()) {
+        console.warn('Failed to preload WebAssembly resources for Interactive Auto.', error);
+      }
     }
-
-    await loadWebAssemblyPromise;
-
-    // Store the boot config resource hash in local storage
-    // so that we can detect during the next load that WebAssembly
-    // resources are cached.
-    cacheWebAssemblyResourceHash(bootConfig);
-
-    this.rootComponentsMayRequireRefresh();
   }
 
   private onWebAssemblyFailedToLoadQuickly() {
@@ -190,7 +199,11 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
     this.startLoadingWebAssemblyIfNotStarted();
 
     if (!hasStartedWebAssembly()) {
-      await startWebAssembly(this, this._webAssemblyOptions);
+      try {
+        await startWebAssembly(this, this._webAssemblyOptions);
+      } catch (error) {
+        reportStartupFailure(error);
+      }
     }
   }
 
@@ -342,16 +355,16 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
       if (rendererId === WebRendererId.Server) {
         updateServerRootComponents(batchJson, serverState);
       } else {
-        this.updateWebAssemblyRootComponents(batchJson, webAssemblyState);
+        this.updateWebAssemblyRootComponents(batchJson, webAssemblyState, batch.batchId);
       }
     }
 
     this.circuitMayHaveNoRootComponents();
   }
 
-  private updateWebAssemblyRootComponents(operationsJson: string, webAssemblyState: string) {
+  private updateWebAssemblyRootComponents(operationsJson: string, webAssemblyState: string, batchId: number) {
     if (isFirstUpdate()) {
-      resolveInitialUpdate(operationsJson);
+      resolveInitialUpdate(operationsJson, batchId);
     } else {
       updateWebAssemblyRootComponents(operationsJson, webAssemblyState);
     }
@@ -372,6 +385,10 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
   }
 
   private getAutoRenderMode(): 'webassembly' | 'server' | null {
+    if (!browserSupportsNativeWebAssembly()) {
+      return 'server';
+    }
+
     // If WebAssembly components exist or may exist soon, use WebAssembly.
     if (this.rendererHasExistingOrPendingComponents(WebRendererId.WebAssembly, 'webassembly')) {
       return 'webassembly';
