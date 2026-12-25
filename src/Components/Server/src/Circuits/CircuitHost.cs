@@ -863,6 +863,11 @@ internal partial class CircuitHost : IAsyncDisposable
 
                 await operationsTask;
 
+                if (shouldWaitForQuiescence)
+                {
+                    await Renderer.WaitForRenderAcknowledgementsAsync();
+                }
+
                 await Client.SendAsync("JS.EndUpdateRootComponents", batchId);
 
                 Log.UpdateRootComponentsSucceeded(_logger);
