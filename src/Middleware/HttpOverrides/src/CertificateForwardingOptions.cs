@@ -10,6 +10,8 @@ namespace Microsoft.AspNetCore.HttpOverrides;
 /// </summary>
 public class CertificateForwardingOptions
 {
+    internal static readonly Func<string, X509Certificate2> DefaultHeaderConverter = (headerValue) => new X509Certificate2(Convert.FromBase64String(headerValue));
+
     /// <summary>
     /// The name of the header containing the client certificate.
     /// </summary>
@@ -23,7 +25,8 @@ public class CertificateForwardingOptions
     /// </summary>
     /// <remarks>
     /// This defaults to a conversion from a base64 encoded string.
-    /// The returned certificate is disposed when the request completes.
+    /// Certificates returned by the default converter are disposed when the request completes.
+    /// If you supply a custom converter, you are responsible for managing the lifetime of the certificates it returns.
     /// </remarks>
-    public Func<string, X509Certificate2> HeaderConverter = (headerValue) => new X509Certificate2(Convert.FromBase64String(headerValue));
+    public Func<string, X509Certificate2> HeaderConverter = DefaultHeaderConverter;
 }
