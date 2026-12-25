@@ -165,6 +165,22 @@ public class FormWithParentBindingContextTest : ServerTestBase<BasicTestAppServe
         Assert.Equal("0", text);
     }
 
+    [Fact]
+    public void NamedFormShowsMappingErrorInValidationSummary()
+    {
+        Navigate($"{ServerPathBase}/forms/named-form-bound-primitive-parameter-validator");
+
+        var input = Browser.Exists(By.CssSelector("form input[name='Model.Parameter']"));
+        input.Clear();
+        input.SendKeys("abc");
+        Browser.Click(By.Id("send"));
+
+        Browser.Equal("The value 'abc' is not valid for 'Parameter'.", () =>
+            Browser.FindElement(By.CssSelector("form ul.validation-errors li.validation-message")).Text);
+        Browser.Equal("abc", () =>
+            Browser.FindElement(By.CssSelector("form input[name='Model.Parameter']")).GetDomProperty("value"));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

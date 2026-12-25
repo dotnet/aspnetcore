@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Globalization;
+using System.Linq;
 
 namespace Microsoft.AspNetCore.Components.Forms.Mapping;
 
@@ -9,14 +10,14 @@ internal static class EditContextFormMappingExtensions
 {
     private static readonly object _key = new();
 
-    public static IDisposable EnableFormMappingContextExtensions(this EditContext context, FormMappingContext mappingContext)
+    public static IDisposable EnableFormMappingContextExtensions(this EditContext context, FormMappingContext mappingContext, string? formName)
     {
         ArgumentNullException.ThrowIfNull(context, nameof(context));
         ArgumentNullException.ThrowIfNull(mappingContext, nameof(mappingContext));
 
-        context.Properties[_key] = mappingContext;
-
-        return new MappingContextEventSubscriptions(context, mappingContext);
+        var subscriptions = new MappingContextEventSubscriptions(context, mappingContext, formName);
+        context.Properties[_key] = subscriptions;
+        return subscriptions;
     }
 
     public static string? GetAttemptedValue(this EditContext context, string fieldName)
@@ -24,9 +25,9 @@ internal static class EditContextFormMappingExtensions
         ArgumentNullException.ThrowIfNull(context, nameof(context));
         ArgumentNullException.ThrowIfNull(fieldName, nameof(fieldName));
 
-        if (context.Properties.TryGetValue(_key, out var result) && result is FormMappingContext mappingContext)
+        if (context.Properties.TryGetValue(_key, out var result) && result is MappingContextEventSubscriptions subscriptions)
         {
-            return mappingContext.GetAttemptedValue(fieldName);
+            return subscriptions.GetAttemptedValue(fieldName);
         }
 
         return null;
@@ -36,16 +37,22 @@ internal static class EditContextFormMappingExtensions
     {
         private readonly EditContext _editContext;
         private readonly FormMappingContext _mappingContext;
+        private readonly string? _formName;
         private ValidationMessageStore? _messages;
         private bool _hasmessages;
 
-        public MappingContextEventSubscriptions(EditContext editContext, FormMappingContext mappingContext)
+        public MappingContextEventSubscriptions(EditContext editContext, FormMappingContext mappingContext, string? formName)
         {
             _editContext = editContext;
             _mappingContext = mappingContext;
+            _formName = formName;
 
             _editContext.OnValidationRequested += OnValidationRequested;
         }
+
+        public string? GetAttemptedValue(string fieldName) =>
+            (string.IsNullOrEmpty(_formName) ? null : _mappingContext.GetAttemptedValue(_formName, fieldName))
+            ?? _mappingContext.GetAttemptedValue(fieldName);
 
         private void OnValidationRequested(object? sender, ValidationRequestedEventArgs e)
         {
@@ -58,7 +65,13 @@ internal static class EditContextFormMappingExtensions
 
             _messages = new ValidationMessageStore(_editContext);
             var adddedMessages = false;
-            foreach (var error in _mappingContext.GetAllErrors())
+            var mappingErrors = _mappingContext.GetAllErrors();
+            if (!string.IsNullOrEmpty(_formName))
+            {
+                mappingErrors = mappingErrors.Concat(_mappingContext.GetAllErrors(_formName));
+            }
+
+            foreach (var error in mappingErrors)
             {
                 var owner = error.Container;
                 var key = error.Name;
@@ -84,6 +97,11 @@ internal static class EditContextFormMappingExtensions
 
         public void Dispose()
         {
+            if (_editContext.Properties.TryGetValue(_key, out var current) && ReferenceEquals(current, this))
+            {
+                _editContext.Properties.Remove(_key);
+            }
+
             _messages?.Clear();
             _editContext.OnValidationRequested -= OnValidationRequested;
             if (_hasmessages)
