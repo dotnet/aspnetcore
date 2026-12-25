@@ -47,7 +47,7 @@ internal sealed class HostBuildingObserver : IObserver<DiagnosticListener>
         {
             if (value.Key == "HostBuilding" && value.Value is IHostBuilder hostBuilder)
             {
-                hostBuilder.ConfigureServices((_, services) => TestHarness.ConfigureHost(services, _testAssembly));
+                hostBuilder.ConfigureServices((context, services) => TestHarness.ConfigureHost(context, services, _testAssembly));
             }
         }
 

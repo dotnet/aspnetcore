@@ -197,9 +197,19 @@ public class ServerInstance : IAsyncDisposable
             sb.Append('|').Append(kvp.Key).Append('=').Append(kvp.Value);
         }
 
+        if (options.EnvironmentName is { } environmentName)
+        {
+            sb.Append('|').Append(EnvironmentNameVariable).Append('=').Append(environmentName);
+        }
+
         foreach (var (key, value) in GetConfigurationVariables(options).OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
         {
             sb.Append('|').Append(key).Append('=').Append(value);
+        }
+
+        if (options.AppContextSwitches.Count > 0)
+        {
+            sb.Append('|').Append(AppContextSwitchesVariable).Append('=').Append(FormatAppContextSwitches(options.AppContextSwitches));
         }
 
         if (options.Dedicated)
@@ -213,6 +223,28 @@ public class ServerInstance : IAsyncDisposable
     // ServerStartOptions.Configuration as environment variables, which the app's default configuration reads.
     internal static IEnumerable<KeyValuePair<string, string>> GetConfigurationVariables(ServerStartOptions options)
         => options.Configuration.Select(entry => new KeyValuePair<string, string>(entry.Key.Replace(":", "__"), entry.Value));
+
+    // The startup hook that StartupHookGenerator emits reads this variable, so the format is shared with it:
+    // 'name=true;name=false', sorted by name.
+    internal const string AppContextSwitchesVariable = "E2E_APPCONTEXT_SWITCHES";
+
+    private const string EnvironmentNameVariable = "ASPNETCORE_ENVIRONMENT";
+
+    internal static string FormatAppContextSwitches(IDictionary<string, bool> switches)
+    {
+        foreach (var name in switches.Keys)
+        {
+            if (string.IsNullOrWhiteSpace(name) || name.Contains(';') || name.Contains('='))
+            {
+                throw new InvalidOperationException(
+                    $"'{name}' isn't a valid AppContext switch name for an E2E app. Names can't be empty or contain ';' or '='.");
+            }
+        }
+
+        return string.Join(';', switches
+            .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+            .Select(entry => $"{entry.Key}={(entry.Value ? "true" : "false")}"));
+    }
 
     internal static IReadOnlyDictionary<string, string> BuildProcessEnvironment(
         E2EAppEntry appEntry,
@@ -233,6 +265,13 @@ public class ServerInstance : IAsyncDisposable
             throw new InvalidOperationException(
                 "ServerStartOptions.ConfigureServices cannot be used with a compiled E2E harness. " +
                 "The override method lives in the managed test assembly and cannot be loaded by a Native AOT app.");
+        }
+
+        if (isCompiledHarness && options.AppContextSwitches.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "ServerStartOptions.AppContextSwitches cannot be used with a compiled E2E harness. " +
+                "The switches are set by the startup hook in the managed test assembly, which a Native AOT app doesn't load.");
         }
 
         // Build unified environment: infrastructure, then manifest, then options.
@@ -275,9 +314,26 @@ public class ServerInstance : IAsyncDisposable
             environment[key] = value;
         }
 
+        if (options.EnvironmentName is { } environmentName)
+        {
+            if (options.EnvironmentVariables.Keys.Any(key => string.Equals(key, EnvironmentNameVariable, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException(
+                    $"The server options set both the environment name '{environmentName}' and the {EnvironmentNameVariable} " +
+                    "environment variable. Set only the environment name.");
+            }
+
+            environment[EnvironmentNameVariable] = environmentName;
+        }
+
         foreach (var (key, value) in GetConfigurationVariables(options))
         {
             environment[key] = value;
+        }
+
+        if (options.AppContextSwitches.Count > 0)
+        {
+            environment[AppContextSwitchesVariable] = FormatAppContextSwitches(options.AppContextSwitches);
         }
 
         if (isCompiledHarness)
