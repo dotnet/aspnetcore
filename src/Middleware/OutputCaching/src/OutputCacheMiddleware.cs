@@ -347,7 +347,20 @@ internal sealed class OutputCacheMiddleware
         OutputCacheEntry? cacheEntry;
         try
         {
-            cacheEntry = await _outputCacheEntryDispatcher.ScheduleAsync(cacheContext.CacheKey, _store, static async (key, state) => await OutputCacheEntryFormatter.GetAsync(key, state, CancellationToken.None), cacheContext.HttpContext.RequestAborted);
+            var lookupTask = _outputCacheEntryDispatcher.ScheduleAsync(cacheContext.CacheKey, _store, static async (key, state) => await OutputCacheEntryFormatter.GetAsync(key, state, CancellationToken.None), cacheContext.HttpContext.RequestAborted);
+            try
+            {
+                cacheEntry = await lookupTask.WaitAsync(cacheContext.HttpContext.RequestAborted);
+            }
+            catch (OperationCanceledException) when (cacheContext.HttpContext.RequestAborted.IsCancellationRequested)
+            {
+                // Observe later failures if this request stops waiting first.
+                _ = lookupTask.ContinueWith(static task =>
+                {
+                    _ = task.Exception;
+                }, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                throw;
+            }
         }
         catch (OperationCanceledException)
         {
