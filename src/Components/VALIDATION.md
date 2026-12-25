@@ -147,6 +147,10 @@ dotnet test src/Components/test/E2ETest/Microsoft.AspNetCore.Components.E2ETests
 
 For the first E2E run in a fresh worktree, or after relevant build, configuration, or output changes, run the dependency-aware build above. Do not use `--no-dependencies` to prepare E2E tests when referenced test-app outputs may be stale or missing. It may copy existing dependency outputs, but it does not rebuild referenced projects or apps. After the build succeeds, `--no-build` is the supported fast loop for repeated targeted tests while those inputs remain unchanged.
 
+**Important**: Never run all E2E tests locally as that is extremely costly. Full test runs should only happen on CI machines.
+
+If a test is failing, it's best to run the server manually and navigate to the test to investigate. The test output won't be very useful for debugging.
+
 ## Running Native AOT E2E Tests
 
 Complete steps 1 and 2 of the [efficient build strategy](BUILD.md#efficient-build-strategy) first. `NativeAotTestApp.E2E.Tests` is a Microsoft.Testing.Platform executable, so run only the targeted test through `dotnet run`, not `dotnet test`:
@@ -156,7 +160,3 @@ dotnet run --project src/Components/Testing/testassets/NativeAotTestApp.E2E.Test
 ```
 
 This single-line form works in PowerShell, bash, and zsh; `dotnet` accepts `/` path separators on Windows.
-
-**Important**: Never run all E2E tests locally as that is extremely costly. Full test runs should only happen on CI machines.
-
-If a test is failing, it's best to run the server manually and navigate to the test to investigate. The test output won't be very useful for debugging.
