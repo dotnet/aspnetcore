@@ -385,6 +385,34 @@ public class StatePersistenceTest : StatePersistenceTestBase
         Browser.Click(By.CssSelector("button.btn-primary"));
         Browser.Equal("Current count: 1", () => Browser.Exists(By.CssSelector("p[role='status']")).Text);
     }
+
+    [Fact]
+    public void StateWrittenByAFormPostBeforeTheCircuitConnectsIsRestored()
+    {
+        // Blazor is started by hand with the circuit's negotiate request held, so the form is posted while
+        // the page is still prerendered and the posted value is persisted with the response.
+        // The hold's signal follows the boot state read, so the post always lands after that read.
+        Navigate("subdir/persistent-state/page-with-form?render-mode=server&suppress-autostart");
+        Browser.Equal("Render mode: InteractiveServerRenderMode", () => Browser.FindElement(By.Id("render-mode")).Text);
+        Browser.Equal("State value:not set", () => Browser.FindElement(By.Id("state-value")).Text);
+
+        ((IJavaScriptExecutor)Browser).ExecuteScript("sessionStorage.setItem('block-negotiate', 'true')");
+        Browser.Click(By.Id("call-blazor-start"));
+        Browser.Exists(By.Id("blocked-negotiate"));
+
+        Browser.Click(By.Id("set-state"));
+        Browser.Equal("State value:posted", () => Browser.FindElement(By.Id("state-value")).Text);
+        Browser.Equal("Interactive: False", () => Browser.FindElement(By.Id("interactive")).Text);
+
+        ((IJavaScriptExecutor)Browser).ExecuteScript("window.unblockNegotiate()");
+        Browser.Exists(By.Id("unblocked-negotiate"));
+
+        // The circuit's first render restores the state the post persisted, not the state the page was
+        // prerendered with.
+        Browser.Equal("Interactive: True", () => Browser.FindElement(By.Id("interactive")).Text);
+        Browser.Equal("Interactive runtime: server", () => Browser.FindElement(By.Id("interactive-runtime")).Text);
+        Browser.Equal("State value:posted", () => Browser.FindElement(By.Id("state-value")).Text);
+    }
 }
 
 public abstract class StatePersistenceTestBase : ServerTestBase<BasicTestAppServerSiteFixture<RazorComponentEndpointsStartup<App>>>

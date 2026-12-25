@@ -98,7 +98,11 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
   public updateRootComponents(operations: string, serverState: string): Promise<void> | undefined {
     if (this._isFirstRender) {
       this._isFirstRender = false;
-      return this._connection?.send('UpdateRootComponents', operations, this._applicationState);
+      // The first update restores the newest persisted state available: the state discovered for this batch,
+      // else the state the document holds now (an enhanced navigation or form post that completed before the
+      // circuit connected replaced it), else the state read when the circuit was created.
+      const applicationState = serverState || discoverServerPersistedState(document) || this._applicationState;
+      return this._connection?.send('UpdateRootComponents', operations, applicationState);
     } else {
       return this._connection?.send('UpdateRootComponents', operations, serverState);
     }
