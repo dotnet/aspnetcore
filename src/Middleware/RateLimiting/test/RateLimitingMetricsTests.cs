@@ -5,6 +5,7 @@ using System.Diagnostics.Metrics;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Internal;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
@@ -236,6 +237,64 @@ public class RateLimitingMetricsTests
             {
                 AssertDuration(m, "concurrencyPolicy");
                 Assert.Equal("acquired", (string)m.Tags["aspnetcore.rate_limiting.result"]);
+            });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Metrics_RequestTimeoutWhileQueued_RecordsRequestCanceled(bool useGlobalLimiter)
+    {
+        using var limiter = new ConcurrencyLimiter(new ConcurrencyLimiterOptions { PermitLimit = 1, QueueLimit = 1 });
+        using var heldLease = limiter.AttemptAcquire();
+        Assert.True(heldLease.IsAcquired);
+
+        var options = CreateOptionsAccessor();
+        if (useGlobalLimiter)
+        {
+            options.Value.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(_ => RateLimitPartition.Get("key", _ => limiter));
+        }
+        else
+        {
+            options.Value.AddPolicy("policy", _ => RateLimitPartition.Get("key", _ => limiter));
+        }
+
+        var meterFactory = new TestMeterFactory();
+        var middleware = CreateTestRateLimitingMiddleware(options, meterFactory: meterFactory);
+
+        using var currentRequestsQueuedCollector = new MetricCollector<long>(meterFactory, RateLimitingMetrics.MeterName, "aspnetcore.rate_limiting.queued_requests");
+        using var queuedRequestDurationCollector = new MetricCollector<double>(meterFactory, RateLimitingMetrics.MeterName, "aspnetcore.rate_limiting.request.time_in_queue");
+        using var rateLimitingRequestsCollector = new MetricCollector<long>(meterFactory, RateLimitingMetrics.MeterName, "aspnetcore.rate_limiting.requests");
+
+        using var requestTimeout = new CancellationTokenSource();
+        var context = new DefaultHttpContext { RequestAborted = requestTimeout.Token };
+        context.Features.Set(Mock.Of<IHttpRequestTimeoutFeature>(f => f.RequestTimeoutToken == requestTimeout.Token));
+        var policyName = useGlobalLimiter ? null : "policy";
+        if (policyName is not null)
+        {
+            context.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(new EnableRateLimitingAttribute(policyName)), "test"));
+        }
+
+        var middlewareTask = middleware.Invoke(context);
+        Assert.False(middlewareTask.IsCompleted);
+
+        requestTimeout.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => middlewareTask.DefaultTimeout());
+
+        Assert.Collection(currentRequestsQueuedCollector.GetMeasurementSnapshot(),
+            m => AssertCounter(m, 1, policyName),
+            m => AssertCounter(m, -1, policyName));
+        Assert.Collection(queuedRequestDurationCollector.GetMeasurementSnapshot(),
+            m =>
+            {
+                AssertDuration(m, policyName);
+                AssertTag(m.Tags, "aspnetcore.rate_limiting.result", "request_canceled");
+            });
+        Assert.Collection(rateLimitingRequestsCollector.GetMeasurementSnapshot(),
+            m =>
+            {
+                AssertCounter(m, 1, policyName);
+                AssertTag(m.Tags, "aspnetcore.rate_limiting.result", "request_canceled");
             });
     }
 

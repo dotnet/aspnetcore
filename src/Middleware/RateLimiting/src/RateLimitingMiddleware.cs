@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -114,6 +115,11 @@ internal sealed partial class RateLimitingMiddleware
             // If the request was canceled, do not call OnRejected, just return.
             if (leaseContext.RequestRejectionReason == RequestRejectionReason.RequestCanceled)
             {
+                // If the request timed out, throw so that RequestTimeoutsMiddleware can produce the timeout response.
+                if (context.Features.Get<IHttpRequestTimeoutFeature>()?.RequestTimeoutToken.IsCancellationRequested == true)
+                {
+                    context.RequestAborted.ThrowIfCancellationRequested();
+                }
                 return;
             }
             var thisRequestOnRejected = _defaultOnRejected;
