@@ -429,6 +429,32 @@ public class InputFormatterTest
         Assert.Equal(expectedIsModelSet, result.IsModelSet);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task ReadAsync_WithEmptyRequest_NoContentLength_ReturnsNoValueResultWhenExpected(bool allowEmptyInputValue, bool expectedIsModelSet)
+    {
+        // Arrange
+        var formatter = new TestFormatter();
+        var context = new InputFormatterContext(
+            new DefaultHttpContext(),
+            string.Empty,
+            new ModelStateDictionary(),
+            new EmptyModelMetadataProvider().GetMetadataForType(typeof(object)),
+            (s, e) => new StreamReader(s, e),
+            allowEmptyInputValue);
+        context.HttpContext.Request.Body = new MemoryStream();
+        // ContentLength is not set (null)
+
+        // Act
+        var result = await formatter.ReadAsync(context);
+
+        // Assert
+        Assert.False(result.HasError);
+        Assert.Null(result.Model);
+        Assert.Equal(expectedIsModelSet, result.IsModelSet);
+    }
+
     private class BadConfigurationFormatter : InputFormatter
     {
         public override Task<InputFormatterResult> ReadRequestBodyAsync(InputFormatterContext context)

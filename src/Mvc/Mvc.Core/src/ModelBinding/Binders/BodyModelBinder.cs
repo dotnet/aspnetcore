@@ -4,7 +4,6 @@
 #nullable enable
 
 using System.Text;
-using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc.Core;
 using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
@@ -132,9 +131,7 @@ public partial class BodyModelBinder : IModelBinder
         {
             if (AllowEmptyBody)
             {
-                var hasBody = httpContext.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody;
-                hasBody ??= httpContext.Request.ContentLength is not null && httpContext.Request.ContentLength == 0;
-                if (hasBody == false)
+                if (!InputFormatter.CanHaveBody(httpContext))
                 {
                     bindingContext.Result = ModelBindingResult.Success(model: null);
                     return;
