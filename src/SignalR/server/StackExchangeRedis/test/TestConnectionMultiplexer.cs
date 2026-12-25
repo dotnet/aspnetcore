@@ -109,9 +109,11 @@ public class TestConnectionMultiplexer : IConnectionMultiplexer
         throw new NotImplementedException();
     }
 
+    public bool IsDisposed { get; private set; }
+
     public void Dispose()
     {
-        throw new NotImplementedException();
+        IsDisposed = true;
     }
 
     public ProfiledCommandEnumerable FinishProfiling(object forContext, bool allowCleanupSweep = true)
@@ -169,8 +171,11 @@ public class TestConnectionMultiplexer : IConnectionMultiplexer
         throw new NotImplementedException();
     }
 
+    public Action OnGetSubscriber { get; set; }
+
     public ISubscriber GetSubscriber(object asyncState = null)
     {
+        OnGetSubscriber?.Invoke();
         return new TestSubscriber(_server);
     }
 
