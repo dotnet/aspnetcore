@@ -2,6 +2,8 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
+using Microsoft.AspNetCore.Internal;
 using Microsoft.JSInterop;
 
 namespace Microsoft.AspNetCore.Components.Platform;
@@ -52,6 +54,63 @@ internal sealed class JSCallbackFactory : IInternalAsyncDisposal
         {
             callbackReference.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Runs a browser operation that calls <paramref name="callback"/> at most once and waits for the <see cref="Task"/> it returns,
+    /// such as <c>navigator.locks.request()</c>. The JavaScript function is released when the operation settles.
+    /// </summary>
+    /// <param name="callback">The .NET callback that the operation calls.</param>
+    /// <param name="shapesJson">
+    /// A JSON array with one <c>ArgumentShape</c> (see <c>js/Platform.ts</c>) for the argument of <paramref name="callback"/>.
+    /// </param>
+    /// <param name="operation">The operation, which receives the JavaScript function that calls <paramref name="callback"/>.</param>
+    /// <returns>A <see cref="Task"/> that completes when the operation settles.</returns>
+    /// <remarks>
+    /// An exception from <paramref name="callback"/> is thrown from this method after the operation completes, and the promise
+    /// that the browser waits for resolves. Use this method only for an operation that does not depend on that promise
+    /// rejecting, such as <c>navigator.locks.request()</c>. If the operation itself fails, its exception is thrown instead.
+    /// </remarks>
+    public async Task InvokeWithCallbackAsync<[DynamicallyAccessedMembers(LinkerFlags.JsonSerialized)] T1>(
+        Func<T1, Task> callback,
+        string shapesJson,
+        Func<IJSObjectReference, Task> operation)
+    {
+        ExceptionDispatchInfo? callbackException = null;
+        var jsCallback = new JSCallback<T1>
+        {
+            Handler = async arg =>
+            {
+                try
+                {
+                    await callback(arg);
+                }
+                catch (Exception ex)
+                {
+                    // Recorded before the promise settles, so it is set by the time the operation completes.
+                    callbackException = ExceptionDispatchInfo.Capture(ex);
+                }
+            },
+        };
+
+        var (function, callbackReference) = await CreateAsync(jsCallback, shapesJson);
+
+        try
+        {
+            await operation(function);
+            callbackException?.Throw();
+        }
+        finally
+        {
+            try
+            {
+                await function.DisposeAsync();
+            }
+            finally
+            {
+                callbackReference.Dispose();
+            }
         }
     }
 
