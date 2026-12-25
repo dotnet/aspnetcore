@@ -736,7 +736,7 @@ internal partial class Http1Connection : HttpProtocol, IRequestProcessor, IHttpO
             // Tail call
             ValidateNonOriginHostHeader(hostText);
         }
-        else if (!HttpUtilities.IsHostHeaderValid(hostText))
+        else if (!HttpUtilities.IsHostHeaderValid(hostText, disallowEmpty: false))
         {
             KestrelMetrics.AddConnectionEndReason(MetricsContext, ConnectionEndReason.InvalidRequestHeaders);
             KestrelBadHttpRequestException.Throw(RequestRejectionReason.InvalidHostHeader, hostText);
@@ -789,7 +789,7 @@ internal partial class Http1Connection : HttpProtocol, IRequestProcessor, IHttpO
             }
         }
 
-        if (!HttpUtilities.IsHostHeaderValid(hostText))
+        if (!HttpUtilities.IsHostHeaderValid(hostText, disallowEmpty: false))
         {
             KestrelMetrics.AddConnectionEndReason(MetricsContext, ConnectionEndReason.InvalidRequestHeaders);
             KestrelBadHttpRequestException.Throw(RequestRejectionReason.InvalidHostHeader, hostText);

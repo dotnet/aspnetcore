@@ -420,11 +420,6 @@ public class Http2StreamTests : Http2TestBase
     [Theory]
     [InlineData("/a/path?q=a b")]
     [InlineData("/a/path?q=a\tb")]
-    [InlineData("/a/path?q=a\u0001b")]
-    [InlineData("/a/path?q=a\u001Fb")]
-    [InlineData("/a/path?q=a\u007Fb")]
-    [InlineData("/a/path? ")]
-    [InlineData("/a/path?\t")]
     [InlineData("/a/path? q=a")]
     public async Task HEADERS_Received_QueryWithInvalidCharacter_Reset(string path)
     {
@@ -440,6 +435,33 @@ public class Http2StreamTests : Http2TestBase
         await StartStreamAsync(1, headers, endStream: true);
         await WaitForStreamErrorAsync(expectedStreamId: 1, Http2ErrorCode.PROTOCOL_ERROR, CoreStrings.FormatHttp2StreamErrorPathInvalid(path));
         await StopConnectionAsync(expectedLastStreamId: 1, ignoreNonGoAwayFrames: false);
+    }
+
+    // https://www.rfc-editor.org/rfc/rfc9113#section-8.2.1
+    [Theory]
+    [InlineData("/a/path?q=a\u0001b")]
+    [InlineData("/a/path?q=a\u001Fb")]
+    [InlineData("/a/path?q=a\u007Fb")]
+    [InlineData("/a/path? ")]
+    [InlineData("/a/path?\t")]
+    [InlineData("/a/path ")]
+    public async Task HEADERS_Received_PathWithInvalidFieldValue_ConnectionError(string path)
+    {
+        await InitializeConnectionAsync(_noopApplication);
+
+        var headers = new[]
+        {
+            new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, path)
+        };
+
+        await StartStreamAsync(1, headers, endStream: true);
+        await WaitForConnectionErrorAsync<Http2ConnectionErrorException>(
+            ignoreNonGoAwayFrames: false,
+            expectedLastStreamId: 1,
+            expectedErrorCode: Http2ErrorCode.PROTOCOL_ERROR,
+            expectedErrorMessage: CoreStrings.BadRequest_MalformedRequestInvalidHeaders);
     }
 
     // https://www.rfc-editor.org/rfc/rfc3986#section-3.4
@@ -711,33 +733,32 @@ public class Http2StreamTests : Http2TestBase
         Assert.Equal("0", _decodedHeaders["content-length"]);
     }
 
-    [Fact]
-    public async Task HEADERS_Received_EmptyAuthority_200Status()
+    // https://www.rfc-editor.org/rfc/rfc9113#section-8.3.1
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("abc")]
+    public async Task HEADERS_Received_EmptyAuthority_Reset(string host)
     {
-        var headers = new[]
+        var headers = new List<KeyValuePair<string, string>>
         {
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
             new KeyValuePair<string, string>(InternalHeaderNames.Authority, ""),
         };
+        if (host is not null)
+        {
+            headers.Add(new KeyValuePair<string, string>("Host", host));
+        }
         await InitializeConnectionAsync(_noopApplication);
 
         await StartStreamAsync(1, headers, endStream: true);
 
-        var headersFrame = await ExpectAsync(Http2FrameType.HEADERS,
-            withLength: 36,
-            withFlags: (byte)(Http2HeadersFrameFlags.END_HEADERS | Http2HeadersFrameFlags.END_STREAM),
-            withStreamId: 1);
+        await WaitForStreamErrorAsync(expectedStreamId: 1, Http2ErrorCode.PROTOCOL_ERROR,
+            CoreStrings.FormatBadRequest_InvalidHostHeader_Detail(""));
 
         await StopConnectionAsync(expectedLastStreamId: 1, ignoreNonGoAwayFrames: false);
-
-        _hpackDecoder.Decode(headersFrame.PayloadSequence, endHeaders: false, handler: this);
-
-        Assert.Equal(3, _decodedHeaders.Count);
-        Assert.Contains("date", _decodedHeaders.Keys, StringComparer.OrdinalIgnoreCase);
-        Assert.Equal("200", _decodedHeaders[InternalHeaderNames.Status]);
-        Assert.Equal("0", _decodedHeaders["content-length"]);
     }
 
     [Fact]
@@ -771,22 +792,21 @@ public class Http2StreamTests : Http2TestBase
     }
 
     [Fact]
-    public async Task HEADERS_Received_EmptyAuthorityIgnoredOverHost_200Status()
+    public async Task HEADERS_Received_MissingAuthorityWithEmptyHost_200Status()
     {
         var headers = new[]
         {
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
-            new KeyValuePair<string, string>(InternalHeaderNames.Authority, ""),
-            new KeyValuePair<string, string>("Host", "abc"),
+            new KeyValuePair<string, string>("Host", ""),
         };
-        await InitializeConnectionAsync(_echoHost);
+        await InitializeConnectionAsync(_noopApplication);
 
         await StartStreamAsync(1, headers, endStream: true);
 
         var headersFrame = await ExpectAsync(Http2FrameType.HEADERS,
-            withLength: 46,
+            withLength: 36,
             withFlags: (byte)(Http2HeadersFrameFlags.END_HEADERS | Http2HeadersFrameFlags.END_STREAM),
             withStreamId: 1);
 
@@ -794,30 +814,35 @@ public class Http2StreamTests : Http2TestBase
 
         _hpackDecoder.Decode(headersFrame.PayloadSequence, endHeaders: false, handler: this);
 
-        Assert.Equal(4, _decodedHeaders.Count);
-        Assert.Contains("date", _decodedHeaders.Keys, StringComparer.OrdinalIgnoreCase);
         Assert.Equal("200", _decodedHeaders[InternalHeaderNames.Status]);
-        Assert.Equal("0", _decodedHeaders[HeaderNames.ContentLength]);
-        Assert.Equal("abc", _decodedHeaders[HeaderNames.Host]);
     }
 
-    [Fact]
-    public async Task HEADERS_Received_AuthorityOverridesHost_200Status()
+    [Theory]
+    [InlineData("abc", "abc")]
+    [InlineData("abc", "ABC")]
+    [InlineData("abc:80", "abc")]
+    [InlineData("abc", "abc:80")]
+    [InlineData("[::1]", "[::1]:80")]
+    public async Task HEADERS_Received_HostMatchesAuthority_200Status(string authority, string host)
     {
         var headers = new[]
         {
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
-            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "def"),
-            new KeyValuePair<string, string>("Host", "abc"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, authority),
+            new KeyValuePair<string, string>("Host", host),
         };
-        await InitializeConnectionAsync(_echoHost);
+        await InitializeConnectionAsync(context =>
+        {
+            Assert.Equal(authority, context.Request.Headers.Host);
+            return Task.CompletedTask;
+        });
 
         await StartStreamAsync(1, headers, endStream: true);
 
         var headersFrame = await ExpectAsync(Http2FrameType.HEADERS,
-            withLength: 46,
+            withLength: 36,
             withFlags: (byte)(Http2HeadersFrameFlags.END_HEADERS | Http2HeadersFrameFlags.END_STREAM),
             withStreamId: 1);
 
@@ -825,42 +850,58 @@ public class Http2StreamTests : Http2TestBase
 
         _hpackDecoder.Decode(headersFrame.PayloadSequence, endHeaders: false, handler: this);
 
-        Assert.Equal(4, _decodedHeaders.Count);
-        Assert.Contains("date", _decodedHeaders.Keys, StringComparer.OrdinalIgnoreCase);
         Assert.Equal("200", _decodedHeaders[InternalHeaderNames.Status]);
-        Assert.Equal("0", _decodedHeaders[HeaderNames.ContentLength]);
-        Assert.Equal("def", _decodedHeaders[HeaderNames.Host]);
     }
 
-    [Fact]
-    public async Task HEADERS_Received_AuthorityOverridesInvalidHost_200Status()
+    [Theory]
+    [InlineData("def", "abc")]
+    [InlineData("abc", "")]
+    [InlineData("abc", "a=bc")]
+    [InlineData("abc:8080", "abc:8080:")]
+    [InlineData("abc", "abc:443")]
+    [InlineData("abc:8080", "abc:8081")]
+    public async Task HEADERS_Received_HostDoesNotMatchAuthority_Reset(string authority, string host)
     {
         var headers = new[]
         {
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
-            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "def"),
-            new KeyValuePair<string, string>("Host", "a=bc"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, authority),
+            new KeyValuePair<string, string>("Host", host),
         };
-        await InitializeConnectionAsync(_echoHost);
+        await InitializeConnectionAsync(_noopApplication);
 
         await StartStreamAsync(1, headers, endStream: true);
 
-        var headersFrame = await ExpectAsync(Http2FrameType.HEADERS,
-            withLength: 46,
-            withFlags: (byte)(Http2HeadersFrameFlags.END_HEADERS | Http2HeadersFrameFlags.END_STREAM),
-            withStreamId: 1);
+        await WaitForStreamErrorAsync(expectedStreamId: 1, Http2ErrorCode.PROTOCOL_ERROR,
+            CoreStrings.FormatBadRequest_InvalidHostHeader_Detail(host));
 
         await StopConnectionAsync(expectedLastStreamId: 1, ignoreNonGoAwayFrames: false);
+    }
 
-        _hpackDecoder.Decode(headersFrame.PayloadSequence, endHeaders: false, handler: this);
+    [Theory]
+    [InlineData("abc", "abc", "abc,abc")]
+    [InlineData("abc", "", "abc")]
+    public async Task HEADERS_Received_AuthorityWithTwoHosts_Reset(string host1, string host2, string expectedHost)
+    {
+        var headers = new[]
+        {
+            new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "abc"),
+            new KeyValuePair<string, string>("Host", host1),
+            new KeyValuePair<string, string>("Host", host2),
+        };
+        await InitializeConnectionAsync(_noopApplication);
 
-        Assert.Equal(4, _decodedHeaders.Count);
-        Assert.Contains("date", _decodedHeaders.Keys, StringComparer.OrdinalIgnoreCase);
-        Assert.Equal("200", _decodedHeaders[InternalHeaderNames.Status]);
-        Assert.Equal("0", _decodedHeaders[HeaderNames.ContentLength]);
-        Assert.Equal("def", _decodedHeaders[HeaderNames.Host]);
+        await StartStreamAsync(1, headers, endStream: true);
+
+        await WaitForStreamErrorAsync(expectedStreamId: 1, Http2ErrorCode.PROTOCOL_ERROR,
+            CoreStrings.FormatBadRequest_InvalidHostHeader_Detail(expectedHost));
+
+        await StopConnectionAsync(expectedLastStreamId: 1, ignoreNonGoAwayFrames: false);
     }
 
     [Fact]
@@ -2810,6 +2851,65 @@ public class Http2StreamTests : Http2TestBase
         trailerFrame.PayloadSequence.CopyTo(buffer);
         trailierContinuation.PayloadSequence.CopyTo(buffer.AsSpan(trailerFrame.PayloadLength));
         _hpackDecoder.Decode(buffer, endHeaders: true, handler: this);
+        Assert.Single(_decodedHeaders);
+        Assert.Equal(trailerValue, _decodedHeaders["too_long"]);
+    }
+
+    [Fact]
+    public async Task ResponseTrailers_SingleLongAfterHeaderTableSizeChange_StartWithDynamicTableSizeUpdate()
+    {
+        var trailerValue = new string('a', (int)Http2PeerSettings.DefaultMaxFrameSize);
+        var settingsAcknowledged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await InitializeConnectionAsync(async context =>
+        {
+            await context.Response.WriteAsync("Hello World");
+            await settingsAcknowledged.Task;
+            context.Response.AppendTrailer("too_long", trailerValue);
+        });
+
+        await StartStreamAsync(1, _browserRequestHeaders, endStream: true);
+
+        await ExpectAsync(Http2FrameType.HEADERS,
+            withLength: 32,
+            withFlags: (byte)Http2HeadersFrameFlags.END_HEADERS,
+            withStreamId: 1);
+
+        await ExpectAsync(Http2FrameType.DATA,
+            withLength: 11,
+            withFlags: (byte)Http2DataFrameFlags.NONE,
+            withStreamId: 1);
+
+        await SendSettingsWithInvalidParameterValueAsync(Http2SettingsParameter.SETTINGS_HEADER_TABLE_SIZE, 0);
+
+        await ExpectAsync(Http2FrameType.SETTINGS,
+            withLength: 0,
+            withFlags: (byte)Http2SettingsFrameFlags.ACK,
+            withStreamId: 0);
+
+        settingsAcknowledged.SetResult();
+
+        // The trailers are the first field block after the SETTINGS ACK, so they must start with a dynamic table size update to 0.
+        var trailerFrame = await ExpectAsync(Http2FrameType.HEADERS,
+            withLength: 1,
+            withFlags: (byte)Http2HeadersFrameFlags.END_STREAM,
+            withStreamId: 1);
+        Assert.Equal(0x20, trailerFrame.Payload.Span[0]);
+
+        var trailerContinuation1 = await ExpectAsync(Http2FrameType.CONTINUATION,
+            withLength: 16384,
+            withFlags: (byte)Http2HeadersFrameFlags.NONE,
+            withStreamId: 1);
+
+        var trailerContinuation2 = await ExpectAsync(Http2FrameType.CONTINUATION,
+            withLength: 13,
+            withFlags: (byte)Http2HeadersFrameFlags.END_HEADERS,
+            withStreamId: 1);
+
+        await StopConnectionAsync(expectedLastStreamId: 1, ignoreNonGoAwayFrames: false).DefaultTimeout();
+
+        _hpackDecoder.Decode(trailerFrame.PayloadSequence, endHeaders: false, handler: this);
+        _hpackDecoder.Decode(trailerContinuation1.PayloadSequence, endHeaders: false, handler: this);
+        _hpackDecoder.Decode(trailerContinuation2.PayloadSequence, endHeaders: true, handler: this);
         Assert.Single(_decodedHeaders);
         Assert.Equal(trailerValue, _decodedHeaders["too_long"]);
     }
