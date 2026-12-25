@@ -234,6 +234,8 @@ internal sealed class UriBuildingContext
             _path.Insert(0, '/');
         }
 
+        EnsureNoLeadingDoubleSlash();
+
         return _path.ToString() + _query.ToString();
     }
 
@@ -249,6 +251,8 @@ internal sealed class UriBuildingContext
                 // Normalize generated paths so that they always contain a leading slash.
                 _path.Insert(0, '/');
             }
+
+            EnsureNoLeadingDoubleSlash();
 
             if (AppendTrailingSlash && _path[_path.Length - 1] != '/')
             {
@@ -275,6 +279,17 @@ internal sealed class UriBuildingContext
         }
 
         return new QueryString(_query.ToString());
+    }
+
+    // A path starting with "//" would be interpreted as a scheme-relative URL (another host),
+    // so percent-encode the second slash to keep the generated path an absolute path.
+    private void EnsureNoLeadingDoubleSlash()
+    {
+        if (_path.Length >= 2 && _path[0] == '/' && _path[1] == '/')
+        {
+            _path.Remove(1, 1);
+            _path.Insert(1, "%2F");
+        }
     }
 
     private void EncodeValue(string value)

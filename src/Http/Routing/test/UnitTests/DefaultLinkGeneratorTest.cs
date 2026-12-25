@@ -44,6 +44,48 @@ public class DefaultLinkGeneratorTest : LinkGeneratorTestBase
         Assert.Null(path);
     }
 
+    [Theory]
+    [InlineData("{**slug}", "//external.example", null, "/%2Fexternal.example")]
+    [InlineData("{**slug}", "//", null, "/%2F")]
+    [InlineData("{category}/{slug}", "/", "external.example", "/%2Fexternal.example")]
+    [InlineData("{**slug}", "docs/guide", null, "/docs/guide")]
+    [InlineData("{**slug}", "/docs/guide", null, "/docs/guide")]
+    public void GetPathByAddress_GeneratedPathDoesNotStartWithDoubleSlash(string template, string first, string second, string expected)
+    {
+        // Arrange
+        var endpoint = EndpointFactory.CreateRouteEndpoint(template, metadata: new object[] { new IntMetadata(1), });
+        var linkGenerator = CreateLinkGenerator(endpoint);
+        var values = template.StartsWith("{**", StringComparison.Ordinal)
+            ? new RouteValueDictionary(new { slug = first })
+            : new RouteValueDictionary(new { category = first, slug = second });
+
+        // Act
+        var path = linkGenerator.GetPathByAddress(1, values);
+        var pathWithPathBase = linkGenerator.GetPathByAddress(1, values, pathBase: new PathString("/app"));
+        var uri = linkGenerator.GetUriByAddress(1, values, "http", new HostString("example.com"));
+
+        // Assert
+        Assert.Equal(expected, path);
+        Assert.Equal("/app" + expected, pathWithPathBase);
+        Assert.Equal("http://example.com" + expected, uri);
+    }
+
+    [Theory]
+    [InlineData("//", "/%2F/")]
+    [InlineData("/", "/")]
+    public void GetPathByAddress_AppendTrailingSlash_GeneratedPathDoesNotStartWithDoubleSlash(string slug, string expected)
+    {
+        // Arrange
+        var endpoint = EndpointFactory.CreateRouteEndpoint("{**slug}", metadata: new object[] { new IntMetadata(1), });
+        var linkGenerator = CreateLinkGenerator(endpoint);
+
+        // Act
+        var path = linkGenerator.GetPathByAddress(1, new RouteValueDictionary(new { slug }), options: new LinkOptions { AppendTrailingSlash = true });
+
+        // Assert
+        Assert.Equal(expected, path);
+    }
+
     [Fact]
     public void GetUriByAddress_WithoutHttpContext_NoMatches_ReturnsNull()
     {
