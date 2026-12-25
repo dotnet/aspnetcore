@@ -275,7 +275,7 @@ function domNodeComparer(a: Node, b: Node): UpdateCost {
     return UpdateCost.Infinite;
   }
 
-  if (isLogicalElement(a) !== isLogicalElement(b)) {
+  if (isLogicalElement(a) !== isLogicalElement(b) && !canBecomeLogicalElement(a, b)) {
     // We cannot merge logical elements with non-logical elements.
     return UpdateCost.Infinite;
   }
@@ -329,6 +329,33 @@ function domNodeComparer(a: Node, b: Node): UpdateCost {
       // For anything else we know nothing, so the risk-averse choice is to say we can't retain or update the old value
       return UpdateCost.Infinite;
   }
+}
+
+// An existing plain <head> can be merged with a logical one because synchronizeDomContentCore upgrades it,
+// as component discovery does for the parent of a prerendered component marker. This keeps its stylesheets in
+// place when the new <head> hosts an interactive HeadOutlet. The upgrade makes every descendant logical, so a
+// descendant hosting a root component (Blazor.rootComponents.add can target a <title> or <style>) would be matched
+// and lose its renderer-managed content, and it leaves metadata comments such as the persisted component state
+// out of the merge. So a <head> containing such a root is still replaced, as is every other element; the state
+// comments are emitted at the end of the response and never land in <head>.
+// The reverse stays unsupported: an existing logical element can host a root component whose content the
+// renderer manages.
+function canBecomeLogicalElement(existingNode: Node, newNode: Node): boolean {
+  return existingNode instanceof HTMLHeadElement &&
+    !isLogicalElement(existingNode) &&
+    isLogicalElement(newNode) &&
+    !containsInteractiveRootComponent(existingNode);
+}
+
+function containsInteractiveRootComponent(root: Node): boolean {
+  const iterator = document.createNodeIterator(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_COMMENT);
+  while (iterator.nextNode()) {
+    if (isInteractiveRootComponentElement(iterator.referenceNode as unknown as LogicalElement)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function upgradeComponentCommentsToLogicalRootComments(root: Node): ComponentDescriptor[] {
