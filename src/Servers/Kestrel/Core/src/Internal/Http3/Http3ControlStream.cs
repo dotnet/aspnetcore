@@ -245,6 +245,11 @@ internal abstract class Http3ControlStream : IHttp3Stream, IThreadPoolWorkItem
             _errorCodeFeature.Error = (long)ex.ErrorCode;
             _context.StreamLifetimeHandler.OnStreamConnectionError(ex);
         }
+        catch (ConnectionResetException)
+        {
+            // The peer closed the connection while this control or QPACK stream was waiting for input.
+            // Connection-level shutdown handles the reset; avoid leaving the discarded Execute() task faulted.
+        }
         finally
         {
             await _context.StreamContext.DisposeAsync();
