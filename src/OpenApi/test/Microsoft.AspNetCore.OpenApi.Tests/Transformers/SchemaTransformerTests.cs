@@ -3,6 +3,9 @@
 
 using System.Globalization;
 using System.Net.Http;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.AspNetCore.Mvc;
@@ -102,6 +105,138 @@ public class SchemaTransformerTests : OpenApiDocumentServiceTestBase
 
         await VerifyOpenApiDocument(builder, options, document => { });
     }
+
+    [Fact]
+    public async Task SchemaTransformer_RunsForMembersOfNullableStruct()
+    {
+        var builder = CreateBuilder();
+
+        builder.MapGet("/fee", () => new FeeHolder(new Fee(1, [2], new FeeDetail("detail"))));
+
+        var visited = new List<string>();
+        var options = new OpenApiOptions();
+        options.AddSchemaTransformer((schema, context, cancellationToken) =>
+        {
+            if (context.JsonPropertyInfo is { } property)
+            {
+                visited.Add($"{property.DeclaringType.Name}.{property.Name}");
+            }
+            else if (context.JsonTypeInfo.Type == typeof(int))
+            {
+                // The items of Fee.amounts
+                visited.Add("int");
+            }
+
+            if (context.JsonTypeInfo.Type == typeof(int))
+            {
+                schema.Description = "An integer";
+            }
+            return Task.CompletedTask;
+        });
+
+        await VerifyOpenApiDocument(builder, options, document =>
+        {
+            Assert.Contains("FeeHolder.fee", visited);
+
+            // The members of the nullable struct: its properties, its array items, and the properties of a class within it
+            Assert.Contains("Fee.count", visited);
+            Assert.Contains("Fee.amounts", visited);
+            Assert.Contains("int", visited);
+            Assert.Contains("FeeDetail.name", visited);
+
+            // The transformations are in the document
+            var fee = document.Components.Schemas["Fee"];
+            Assert.Equal("An integer", fee.Properties["count"].Description);
+            Assert.Equal("An integer", fee.Properties["amounts"].Items.Description);
+        });
+    }
+
+    [Fact]
+    public async Task SchemaTransformer_SupportsNullableStructWithCustomConverterAndNoUnderlyingTypeInfo()
+    {
+        // The converter handles Fee? itself, so the serializer never needs the type info of Fee
+        var serviceCollection = new ServiceCollection();
+        serviceCollection.ConfigureHttpJsonOptions(options =>
+        {
+            options.SerializerOptions.Converters.Add(new NullableFeeConverter());
+            options.SerializerOptions.TypeInfoResolver = new ResolverWithoutFee();
+        });
+        var builder = CreateBuilder(serviceCollection);
+
+        builder.MapGet("/fee", () => new FeeHolder(null));
+
+        var visited = new List<Type>();
+        var options = new OpenApiOptions();
+        options.AddSchemaTransformer((schema, context, cancellationToken) =>
+        {
+            visited.Add(context.JsonTypeInfo.Type);
+            return Task.CompletedTask;
+        });
+
+        await VerifyOpenApiDocument(builder, options, document =>
+        {
+            Assert.Contains(typeof(Fee?), visited);
+            Assert.DoesNotContain(typeof(Fee), visited);
+        });
+    }
+
+    [Fact]
+    public async Task SchemaTransformer_DoesNotRunForMembersOfNullableStructWithPropertyConverter()
+    {
+        var builder = CreateBuilder();
+
+        builder.MapGet("/fee", () => new ConvertedFeeHolder(null));
+
+        var options = new OpenApiOptions();
+        options.AddSchemaTransformer((schema, context, cancellationToken) =>
+        {
+            if (context.JsonPropertyInfo?.CustomConverter is NullableFeeConverter)
+            {
+                // Describe what the converter writes: its count is a string, unlike Fee.Count
+                schema.Type = JsonSchemaType.Object;
+                schema.Properties = new Dictionary<string, IOpenApiSchema>
+                {
+                    ["count"] = new OpenApiSchema { Type = JsonSchemaType.String }
+                };
+            }
+            else if (context.JsonTypeInfo.Type == typeof(int))
+            {
+                schema.Type = JsonSchemaType.Integer;
+            }
+            return Task.CompletedTask;
+        });
+
+        await VerifyOpenApiDocument(builder, options, document =>
+        {
+            var fee = document.Components.Schemas["Fee"];
+            Assert.Equal(JsonSchemaType.String, fee.Properties["count"].Type);
+        });
+    }
+
+    private record ConvertedFeeHolder([property: JsonConverter(typeof(NullableFeeConverter))] Fee? Fee);
+
+    private sealed class NullableFeeConverter : JsonConverter<Fee?>
+    {
+        public override Fee? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => throw new NotImplementedException();
+
+        public override void Write(Utf8JsonWriter writer, Fee? value, JsonSerializerOptions options)
+            => throw new NotImplementedException();
+    }
+
+    private sealed class ResolverWithoutFee : IJsonTypeInfoResolver
+    {
+        private readonly DefaultJsonTypeInfoResolver _resolver = new();
+
+        public JsonTypeInfo GetTypeInfo(Type type, JsonSerializerOptions options)
+            => type == typeof(Fee) ? null : _resolver.GetTypeInfo(type, options);
+    }
+
+    private record FeeHolder(Fee? Fee);
+
+    private readonly record struct Fee(int Count, int[] Amounts, FeeDetail Detail);
+
+    private record FeeDetail(string Name);
 
     [Fact]
     public async Task SchemaTransformer_CanAccessApplicationServicesAndDocumentName()
