@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Components.HotReload;
 using Microsoft.AspNetCore.Components.Infrastructure;
 using Microsoft.AspNetCore.Components.Reflection;
 using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.AspNetCore.Components.Sections;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -756,6 +757,11 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
     /// <param name="componentId">The ID of the component to render.</param>
     /// <param name="renderFragment">A <see cref="RenderFragment"/> that will supply the updated UI contents.</param>
     internal void AddToRenderQueue(int componentId, RenderFragment renderFragment)
+        => AddToRenderQueue(componentId, renderFragment, routeQueryRender: null);
+
+    internal RouteQueryRender? GetRouteQueryRender(int componentId) => _batchBuilder.GetRouteQueryRender(componentId);
+
+    internal void AddToRenderQueue(int componentId, RenderFragment renderFragment, RouteQueryRender? routeQueryRender)
     {
         Dispatcher.AssertAccess();
 
@@ -767,8 +773,10 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
             return;
         }
 
-        _batchBuilder.ComponentRenderQueue.Enqueue(
-            new RenderQueueEntry(componentState, renderFragment));
+        var inheritedRouteQueryRender = _batchBuilder.GetRouteQueryRender(componentId);
+        routeQueryRender?.Parent = inheritedRouteQueryRender;
+        _batchBuilder.EnqueueRender(
+            new RenderQueueEntry(componentState, renderFragment, routeQueryRender ?? inheritedRouteQueryRender));
 
         if (!_isBatchInProgress)
         {
@@ -854,7 +862,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
 
         try
         {
-            if (_batchBuilder.ComponentRenderQueue.Count == 0)
+            if (_batchBuilder.ComponentRenderQueueCount == 0)
             {
                 if (_batchBuilder.ComponentDisposalQueue.Count == 0)
                 {
@@ -869,12 +877,65 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
                 }
             }
 
-            // Process render queue until empty
-            while (_batchBuilder.ComponentRenderQueue.Count > 0)
+            Dictionary<Router, RouteQueryRender>? renderedRoutes = null;
+            HashSet<SupplyParameterFromQueryValueProvider>? queryProviders = null;
+            void DrainRenderQueue()
             {
-                var nextToRender = _batchBuilder.ComponentRenderQueue.Dequeue();
-                RenderInExistingBatch(nextToRender);
+                while (_batchBuilder.ComponentRenderQueueCount > 0)
+                {
+                    var nextToRender = _batchBuilder.DequeueRender();
+                    if (RenderInExistingBatch(nextToRender) &&
+                        nextToRender.RouteQueryRender is { } routeQueryRender &&
+                        routeQueryRender.Router == nextToRender.ComponentState.Component)
+                    {
+                        (renderedRoutes ??= new(ReferenceEqualityComparer.Instance))[routeQueryRender.Router] = routeQueryRender;
+                    }
+                }
             }
+
+            do
+            {
+                DrainRenderQueue();
+                if (_batchBuilder.TryDequeueDeferredRouteParameters(out var deferred))
+                {
+                    if (GetOptionalComponentState(deferred.Component.ComponentId) is not null)
+                    {
+                        _batchBuilder.SetRouteQueryRender(deferred.Component, deferred.Route);
+                        var lifetime = new ParameterViewLifetime(_batchBuilder);
+                        deferred.Component.SetDirectParameters(deferred.Parameters.WithLifetime(lifetime));
+                        _batchBuilder.InvalidateParameterViews();
+                        ProcessDisposalQueueInExistingBatch();
+                    }
+
+                    continue;
+                }
+
+                // Publish only after all descendants and the latest successful render for each router are known.
+                if (renderedRoutes is { Count: > 0 })
+                {
+                    _batchBuilder.ClearRouteQueryRenders();
+                    foreach (var renderedRoute in renderedRoutes.Values)
+                    {
+                        if (renderedRoute.Commit())
+                        {
+                            (queryProviders ??= new()).Add(renderedRoute.Provider);
+                        }
+                    }
+
+                    renderedRoutes.Clear();
+                    if (queryProviders is not null)
+                    {
+                        foreach (var provider in queryProviders)
+                        {
+                            // A query-driven parent can remove a child before it receives the new query.
+                            provider.PublishQueryUpdates(DrainRenderQueue);
+                        }
+
+                        queryProviders.Clear();
+                    }
+                }
+            }
+            while (_batchBuilder.ComponentRenderQueueCount > 0 || _batchBuilder.HasDeferredRouteParameters || renderedRoutes is { Count: > 0 });
 
             var batch = _batchBuilder.ToBatch();
             updateDisplayTask = UpdateDisplayAsync(batch);
@@ -910,7 +971,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
         // Note: we do *not* re-render implicitly after the OnAfterRenderAsync-returned
         // task (that would be an infinite loop). We only render after an explicit render
         // request (e.g., StateHasChanged()).
-        if (_batchBuilder.ComponentRenderQueue.Count > 0)
+        if (_batchBuilder.ComponentRenderQueueCount > 0)
         {
             ProcessRenderQueue();
         }
@@ -1034,12 +1095,12 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
         batch.Add(GetErrorHandledTask(task, state));
     }
 
-    private void RenderInExistingBatch(RenderQueueEntry renderQueueEntry)
+    private bool RenderInExistingBatch(RenderQueueEntry renderQueueEntry)
     {
         var componentState = renderQueueEntry.ComponentState;
         Log.RenderingComponent(_logger, componentState);
 
-        componentState.RenderIntoBatch(_batchBuilder, renderQueueEntry.RenderFragment, out var renderFragmentException);
+        var rendered = componentState.RenderIntoBatch(_batchBuilder, renderQueueEntry.RenderFragment, renderQueueEntry.RouteQueryRender, out var renderFragmentException);
         if (renderFragmentException != null)
         {
             // If this returns, the error was handled by an error boundary. Otherwise it throws.
@@ -1048,6 +1109,7 @@ public abstract partial class Renderer : IDisposable, IAsyncDisposable
 
         // Process disposal queue now in case it causes further component renders to be enqueued
         ProcessDisposalQueueInExistingBatch();
+        return rendered;
     }
 
     private void ProcessDisposalQueueInExistingBatch()

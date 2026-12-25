@@ -23,12 +23,13 @@ internal static class RenderTreeDiffBuilder
         RenderBatchBuilder batchBuilder,
         int componentId,
         ArrayRange<RenderTreeFrame> oldTree,
-        ArrayRange<RenderTreeFrame> newTree)
+        ArrayRange<RenderTreeFrame> newTree,
+        Routing.RouteQueryRender? routeQueryRender = null)
     {
         var editsBuffer = batchBuilder.EditsBuffer;
         var editsBufferStartLength = editsBuffer.Count;
 
-        var diffContext = new DiffContext(renderer, batchBuilder, componentId, oldTree.Array, newTree.Array);
+        var diffContext = new DiffContext(renderer, batchBuilder, componentId, oldTree.Array, newTree.Array, routeQueryRender);
         AppendDiffEntriesForRange(ref diffContext, 0, oldTree.Count, 0, newTree.Count);
 
         var editsSegment = editsBuffer.ToSegment(editsBufferStartLength, editsBuffer.Count);
@@ -702,7 +703,7 @@ internal static class RenderTreeDiffBuilder
 
                             if (!newParameters.DefinitelyEquals(oldParameters) || isHotReload)
                             {
-                                componentState.SetDirectParameters(newParameters);
+                                diffContext.BatchBuilder.SupplyRetainedComponentParameters(componentState, newParameters, diffContext.RouteQueryRender);
                             }
 
                             diffContext.SiblingIndex++;
@@ -1001,6 +1002,7 @@ internal static class RenderTreeDiffBuilder
         ref var frame = ref frames[frameIndex];
         var parentComponentId = diffContext.ComponentId;
         var childComponentState = diffContext.Renderer.InstantiateChildComponentOnFrame(frames, frameIndex, parentComponentId);
+        diffContext.BatchBuilder.SetRouteQueryRender(childComponentState, diffContext.RouteQueryRender);
 
         // Set initial parameters
         var initialParametersLifetime = new ParameterViewLifetime(diffContext.BatchBuilder);
@@ -1091,6 +1093,7 @@ internal static class RenderTreeDiffBuilder
         public readonly Dictionary<string, int> AttributeDiffSet;
         public readonly StackObjectPool<Dictionary<object, KeyedItemInfo>> KeyedItemInfoDictionaryPool;
         public readonly int ComponentId;
+        public readonly Routing.RouteQueryRender? RouteQueryRender;
         public int SiblingIndex;
 
         public DiffContext(
@@ -1098,13 +1101,15 @@ internal static class RenderTreeDiffBuilder
             RenderBatchBuilder batchBuilder,
             int componentId,
             RenderTreeFrame[] oldTree,
-            RenderTreeFrame[] newTree)
+            RenderTreeFrame[] newTree,
+            Routing.RouteQueryRender? routeQueryRender)
         {
             Renderer = renderer;
             BatchBuilder = batchBuilder;
             ComponentId = componentId;
             OldTree = oldTree;
             NewTree = newTree;
+            RouteQueryRender = routeQueryRender;
             Edits = batchBuilder.EditsBuffer;
             ReferenceFrames = batchBuilder.ReferenceFramesBuffer;
             AttributeDiffSet = batchBuilder.AttributeDiffSet;
