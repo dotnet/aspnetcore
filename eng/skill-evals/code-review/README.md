@@ -1,6 +1,6 @@
 # Code-review regression corpus
 
-[`corpus-replay.vally.yaml`](corpus-replay.vally.yaml) is the canonical 40-case
+[`corpus-replay.vally.yaml`](corpus-replay.vally.yaml) is the canonical 42-case
 corpus and its native Vally replay. It reviews the pinned merge-base-to-head
 diff in a fresh checkout of each historical PR, using the files and guidance at
 that head. The reviewer does not receive the rubric in its prompt; the built-in
@@ -64,21 +64,21 @@ uses a model; lint does not.
 "$vally" eval -e "$spec" "${replay[@]}" --tag pr=63144 --tag cohort=must-find \
   --runs 1 --output-dir "$results/single"
 
-# One-pass baseline: 23 must-find cases and 11 controls.
+# One-pass baseline: 24 must-find cases and 11 controls.
 "$vally" eval -e "$spec" "${replay[@]}" --tag cohort=must-find,control \
   --runs 1 --output-dir "$results/baseline"
 
-# Repeated regression run: 69 must-find trials and 11 control trials.
+# Repeated regression run: 72 must-find trials and 11 control trials.
 "$vally" eval -e "$spec" "${replay[@]}" --tag cohort=must-find \
   --runs 3 --output-dir "$results/must-find"
 "$vally" eval -e "$spec" "${replay[@]}" --tag cohort=control \
   --runs 1 --output-dir "$results/control"
 ```
 
-Always select a cohort. `--runs` applies to each selected stimulus. The four
-known misses (`case-37`, `case-38`, `case-40`, `case-41`) are for tuning only;
-use `--tag cohort=tuning` separately. Cases tagged `excluded` are retained for
-historical reference, not for scoring.
+Always select a cohort. `--runs` applies to each selected stimulus. The five
+known misses (`case-37`, `case-38`, `case-40`, `case-41`, `case-42`) are for
+tuning only; use `--tag cohort=tuning` separately. Cases tagged `excluded` are
+retained for historical reference, not for scoring.
 
 ## Read the results
 
