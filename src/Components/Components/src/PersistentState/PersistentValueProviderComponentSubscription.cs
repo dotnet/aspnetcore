@@ -74,6 +74,8 @@ internal partial class PersistentValueProviderComponentSubscription : IDisposabl
             new RestoreOptions { RestoreBehavior = attribute.RestoreBehavior, AllowUpdates = attribute.AllowUpdates });
     }
 
+    internal IComponent Component => _subscriber.Component;
+
     // GetOrComputeLastValue is a bit of a special provider.
     // Right after a Restore operation it will capture the last value and return that, but it must support the user
     // overriding the property at a later point, so to support that, we need to keep track of whether or not we have
