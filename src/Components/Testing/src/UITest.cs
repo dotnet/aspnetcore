@@ -34,9 +34,6 @@ public abstract class UITest : IAsyncDisposable
     private readonly List<IAsyncDisposable> _disposables = new();
     private readonly List<ServerInstance> _diagnosticServers = new();
     private readonly HashSet<ServerInstance> _dedicatedServers = new();
-
-    // Identifies the test's dedicated servers, so that no other test gets them.
-    private readonly string _dedicatedServerSession = Guid.NewGuid().ToString("N");
     private UITestCase? _testCase;
     private TestArtifacts? _artifacts;
     private int _initializeStarted;
@@ -52,6 +49,16 @@ public abstract class UITest : IAsyncDisposable
     internal ITestFrameworkBinding Binding => this as ITestFrameworkBinding ?? throw new InvalidOperationException(
         $"{GetType().FullName} isn't bound to a test framework. Annotate it with UITestAttribute and make it partial, so " +
         "that the source generator binds it, and check the build's errors.");
+
+    /// <summary>
+    /// Gets the identifier of the test, which its browser contexts send to the apps with every request, so that the apps
+    /// attribute their work for the test to it (see <see cref="TestSessionContext"/>).
+    /// </summary>
+    /// <remarks>
+    /// It also identifies the test's dedicated servers (see <see cref="ServerStartOptions.Dedicated"/>), so that no other
+    /// test gets them.
+    /// </remarks>
+    protected internal string TestSessionId { get; } = Guid.NewGuid().ToString("N");
 
     // Whether the cleanup failed the test, so that its artifacts are kept.
     internal bool CleanupFailed { get; private set; }
@@ -165,7 +172,7 @@ public abstract class UITest : IAsyncDisposable
             configure?.Invoke(options);
             if (options.Dedicated)
             {
-                options.DedicatedTestSession = _dedicatedServerSession;
+                options.DedicatedTestSession = TestSessionId;
             }
         }, ArtifactManager).WaitAsync(cancellationToken).ConfigureAwait(false);
 
@@ -183,6 +190,27 @@ public abstract class UITest : IAsyncDisposable
         }
 
         return server;
+    }
+
+    /// <summary>
+    /// Gets the lock named <paramref name="name"/> that the test holds on the code of <paramref name="server"/>: the
+    /// app's code that waits for it with <see cref="TestSessionContext.WaitForLockAsync(string, CancellationToken)"/>
+    /// runs when the test releases it.
+    /// </summary>
+    /// <remarks>
+    /// The test holds each of its locks from its start, and releases them when it ends. The browser contexts that the
+    /// test infrastructure creates identify the test, so the lock applies to the app's code for the test's requests
+    /// and circuits.
+    /// </remarks>
+    /// <param name="server">A server that the test started.</param>
+    /// <param name="name">The name of the lock that the app's code waits for.</param>
+    /// <returns>The lock.</returns>
+    protected RemoteLock GetRemoteLock(ServerInstance server, string name)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        ArgumentException.ThrowIfNullOrEmpty(name);
+
+        return RegisterForDisposal(new RemoteLock(server, TestSessionId, name));
     }
 
     /// <summary>

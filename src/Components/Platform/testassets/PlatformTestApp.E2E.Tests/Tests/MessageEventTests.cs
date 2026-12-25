@@ -21,7 +21,7 @@ public partial class MessageEventTests : BrowserTest
     {
         await base.InitializeCoreAsync();
         _server = await StartServerAsync<App>();
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
+        var context = await NewTracedContextAsync(_server);
         _page = await context.NewPageAsync();
     }
 

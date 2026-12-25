@@ -1,7 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System.Linq;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.Playwright;
 
@@ -26,21 +25,24 @@ public static class PlaywrightExtensions
     /// </summary>
     internal static bool RecordVideoEnabled => s_recordVideo;
 
-    /// <summary>
-    /// Sets the <c>X-Test-Backend</c> header on browser context options
-    /// so the YARP proxy routes requests to the correct <see cref="ServerInstance"/>.
-    /// </summary>
-    /// <param name="options">The browser context options to configure.</param>
-    /// <param name="server">The server instance to route traffic to.</param>
-    /// <returns>The same <paramref name="options"/> instance for chaining.</returns>
-    public static BrowserNewContextOptions WithServerRouting(
-        this BrowserNewContextOptions options, ServerInstance server)
+    // Adds the cookies by which the proxy sends the context's requests to server, and the apps attribute them to the
+    // test. Cookies rather than extra HTTP headers, so that the requests to other origins are as the app sends them: a
+    // custom header makes the browser send a CORS preflight, which an API's CORS policy rejects unless it allows that
+    // header. The apps run on localhost, and cookies don't depend on the port, so the cookies reach every server.
+    internal static Task AddTestCookiesAsync(this IBrowserContext context, ServerInstance? server, string? testSession)
     {
-        var headers = options.ExtraHTTPHeaders?.ToDictionary(h => h.Key, h => h.Value)
-            ?? new Dictionary<string, string>();
-        headers["X-Test-Backend"] = server.Id;
-        options.ExtraHTTPHeaders = headers;
-        return options;
+        var cookies = new List<Cookie>();
+        if (testSession is not null)
+        {
+            cookies.Add(new() { Name = TestSessionContext.SessionCookie, Value = testSession, Url = "http://localhost", HttpOnly = true });
+        }
+
+        if (server is not null)
+        {
+            cookies.Add(new() { Name = ServerFactory.BackendCookie, Value = server.Id, Url = "http://localhost", HttpOnly = true });
+        }
+
+        return cookies.Count == 0 ? Task.CompletedTask : context.AddCookiesAsync(cookies);
     }
 
     /// <summary>
@@ -80,12 +82,13 @@ public static class PlaywrightExtensions
     }
 
     /// <summary>
-    /// Creates a new browser context on <paramref name="browser"/> with server routing,
-    /// artifact capture (video if enabled), and active tracing. Returns a
+    /// Creates a new browser context on <paramref name="browser"/> whose requests reach <paramref name="server"/> and
+    /// identify the test, with artifact capture (video if enabled) and active tracing. Returns a
     /// <see cref="TracedContext"/> that wraps the context and tracing session.
     /// </summary>
     /// <param name="browser">The Playwright browser to create the context on.</param>
     /// <param name="server">The server instance to route traffic to.</param>
+    /// <param name="testSession">The test's session, which the apps read into <see cref="TestSessionContext"/>.</param>
     /// <param name="artifactDir">The directory to store trace artifacts in.</param>
     /// <param name="artifactManager">Determines whether artifacts are retained and publishes retained files.</param>
     /// <param name="options">Optional browser context options. If <c>null</c>, defaults are used.</param>
@@ -93,6 +96,7 @@ public static class PlaywrightExtensions
     internal static async Task<TracedContext> NewTracedContextAsync(
         IBrowser browser,
         ServerInstance server,
+        string testSession,
         string artifactDir,
         ITestArtifactManager artifactManager,
         BrowserNewContextOptions? options = null)
@@ -103,11 +107,10 @@ public static class PlaywrightExtensions
         ArgumentNullException.ThrowIfNull(artifactManager);
 
         options ??= new BrowserNewContextOptions();
-        options = options
-            .WithServerRouting(server)
-            .WithArtifacts(artifactDir);
+        options = options.WithArtifacts(artifactDir);
 
         var context = await browser.NewContextAsync(options).ConfigureAwait(false);
+        await context.AddTestCookiesAsync(server, testSession).ConfigureAwait(false);
         var session = await TracingSession.StartAsync(context, artifactDir, s_recordVideo, artifactManager)
             .ConfigureAwait(false);
         // ownsContext: true — the IBrowser overload created the context, so the wrapper owns disposal.
@@ -115,7 +118,7 @@ public static class PlaywrightExtensions
     }
 
     /// <summary>
-    /// Variant of <see cref="NewTracedContextAsync(IBrowser, ServerInstance, string, ITestArtifactManager, BrowserNewContextOptions?)"/>
+    /// Variant of <see cref="NewTracedContextAsync(IBrowser, ServerInstance, string, string, ITestArtifactManager, BrowserNewContextOptions?)"/>
     /// that starts tracing on an existing <paramref name="context"/> instead of creating a
     /// new one. Use this when you need to configure the context yourself (e.g. with
     /// custom cookies, viewport, etc.) before tracing begins.
@@ -137,28 +140,6 @@ public static class PlaywrightExtensions
             .ConfigureAwait(false);
         // ownsContext: false — caller passed the context in and is responsible for disposing it.
         return new TracedContext(context, session, ownsContext: false);
-    }
-
-    /// <summary>
-    /// Sets the <c>test-session-id</c> cookie on a browser context. The cookie targets
-    /// the proxy URL so YARP forwards it to the app, where the test infrastructure
-    /// reads it into <see cref="TestSessionContext.Id"/>.
-    /// </summary>
-    /// <param name="context">The browser context to add the cookie to.</param>
-    /// <param name="server">The server instance providing the proxy URL.</param>
-    /// <param name="sessionId">The session identifier value.</param>
-    public static async Task SetTestSession(
-        this IBrowserContext context, ServerInstance server, string sessionId)
-    {
-        await context.AddCookiesAsync(
-        [
-            new Cookie
-            {
-                Name = "test-session-id",
-                Value = sessionId,
-                Url = server.TestUrl
-            }
-        ]).ConfigureAwait(false);
     }
 
     /// <summary>

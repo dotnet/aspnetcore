@@ -18,6 +18,12 @@ namespace Microsoft.AspNetCore.Components.Testing;
 // server. Tests use the factory that their assembly shares (see ServerFactories).
 internal sealed class ServerFactory : IAsyncDisposable
 {
+    // The proxy routes each request to a server by this header. The proxy sets it from the cookie below.
+    internal const string BackendHeader = "X-Test-Backend";
+
+    // The server of a browser context, which the test base classes add to their contexts.
+    internal const string BackendCookie = "e2e-test-backend";
+
     private readonly Assembly _testAssembly;
     private WebApplication? _proxyApp;
     private InMemoryConfigProvider? _configProvider;
@@ -55,6 +61,32 @@ internal sealed class ServerFactory : IAsyncDisposable
         builder.Services.AddReverseProxy().LoadFromMemory([], []);
 
         _proxyApp = builder.Build();
+
+        // Routes each request to the server of the browser context that sent it, by the cookie that the test base classes
+        // add to their contexts. A request without it can't be routed, which happens when a test clears the context's
+        // cookies, so the proxy explains that instead of answering 404.
+        _proxyApp.Use((context, next) =>
+        {
+            if (!context.Request.Headers.ContainsKey(BackendHeader))
+            {
+                if (context.Request.Cookies.TryGetValue(BackendCookie, out var backend))
+                {
+                    context.Request.Headers[BackendHeader] = backend;
+                }
+                else if (!context.Request.Path.StartsWithSegments("/_ready"))
+                {
+                    context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                    return context.Response.WriteAsync(
+                        $"The test proxy can't tell which server this request is for, because it has no '{BackendCookie}' cookie. " +
+                        "The test base classes add the cookie to the browser contexts that they create for a server. If the test " +
+                        "clears the context's cookies, clear only the app's, for example with " +
+                        $"ClearCookiesAsync(new() {{ Name = \"...\" }}). Clients in the test process use {nameof(ServerInstance)}.{nameof(ServerInstance.AppUrl)}.");
+                }
+            }
+
+            return next(context);
+        });
+        _proxyApp.UseRouting();
 
         // Readiness callback endpoint: app processes POST here when they're ready.
         // Each token maps to a TaskCompletionSource created in StartServerAsync.

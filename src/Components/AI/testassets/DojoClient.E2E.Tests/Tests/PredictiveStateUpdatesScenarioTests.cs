@@ -44,9 +44,9 @@ public partial class PredictiveStateUpdatesScenarioTests : BrowserTest
         {
             options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.AppUrl;
         });
-        _checkpoints = new ApiCheckpointClient(_api);
+        _checkpoints = new ApiCheckpointClient(name => GetRemoteLock(_api, name));
 
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_ui));
+        var context = await NewTracedContextAsync(_ui);
         _page = await context.NewPageAsync();
         await _page.GotoAsync($"{_ui.TestUrl}/predictive_state_updates");
         await _page.WaitForInteractiveAsync("[aria-label='Document editor']");
