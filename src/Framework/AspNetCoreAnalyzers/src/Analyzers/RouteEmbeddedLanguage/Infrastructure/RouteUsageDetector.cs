@@ -104,7 +104,7 @@ internal static class RouteUsageDetector
                 UsageType: RouteUsageType.MinimalApi,
                 Parameters: parameterSymbols,
                 ResolvedParameters: resolvedParameterSymbols,
-                HttpMethods: CalculateHttpMethods(wellKnownTypes, mapMethodParts.Value.Method));
+                HttpMethods: CalculateHttpMethods(wellKnownTypes, mapMethodParts.Value.Method, mapMethodSymbol));
         }
         else if (container.Parent.IsKind(SyntaxKind.AttributeArgument))
         {
@@ -151,43 +151,76 @@ internal static class RouteUsageDetector
         return default;
     }
 
-    private static ImmutableArray<string> CalculateHttpMethods(WellKnownTypes wellKnownTypes, IMethodSymbol mapMethodSymbol)
+    private static ImmutableArray<string> CalculateHttpMethods(WellKnownTypes wellKnownTypes, IMethodSymbol mapMethodSymbol, IMethodSymbol handlerSymbol)
     {
         if (SymbolEqualityComparer.Default.Equals(wellKnownTypes.Get(WellKnownType.Microsoft_AspNetCore_Builder_EndpointRouteBuilderExtensions), mapMethodSymbol.ContainingType))
         {
-            var httpMethodsBuilder = ImmutableArray.CreateBuilder<string>();
             // TODO: Support MapMethods.
-            switch (mapMethodSymbol.Name)
+            return mapMethodSymbol.Name switch
             {
-                case "MapGet":
-                    httpMethodsBuilder.Add("GET");
-                    break;
-                case "MapPost":
-                    httpMethodsBuilder.Add("POST");
-                    break;
-                case "MapPut":
-                    httpMethodsBuilder.Add("PUT");
-                    break;
-                case "MapDelete":
-                    httpMethodsBuilder.Add("DELETE");
-                    break;
-                case "MapPatch":
-                    httpMethodsBuilder.Add("PATCH");
-                    break;
-                case "Map":
-                    // No HTTP methods.
-                    break;
-                default:
-                    // Unknown/unsupported method.
-                    return default;
-            }
-
-            return httpMethodsBuilder.ToImmutable();
+                "MapGet" => ImmutableArray.Create("GET"),
+                "MapPost" => ImmutableArray.Create("POST"),
+                "MapPut" => ImmutableArray.Create("PUT"),
+                "MapDelete" => ImmutableArray.Create("DELETE"),
+                "MapPatch" => ImmutableArray.Create("PATCH"),
+                // Map doesn't declare HTTP methods, but the handler can declare them
+                // with an attribute that implements IHttpMethodMetadata.
+                "Map" => GetHandlerHttpMethods(handlerSymbol),
+                // Unknown/unsupported method.
+                _ => default
+            };
         }
 
         return default;
     }
 
+    private static ImmutableArray<string> GetHandlerHttpMethods(IMethodSymbol handlerSymbol)
+    {
+        ImmutableArray<string>.Builder? builder = null;
+
+        foreach (var attribute in handlerSymbol.GetAttributes())
+        {
+            if (attribute.AttributeClass is not { } attributeClass ||
+                !attributeClass.AllInterfaces.Any(i =>
+                    i.Name == "IHttpMethodMetadata" &&
+                    i.ContainingNamespace.ToDisplayString() == "Microsoft.AspNetCore.Routing"))
+            {
+                continue;
+            }
+
+            builder ??= ImmutableArray.CreateBuilder<string>();
+            var found = false;
+
+            foreach (var argument in attribute.ConstructorArguments)
+            {
+                if (argument.Kind == TypedConstantKind.Array)
+                {
+                    foreach (var value in argument.Values)
+                    {
+                        if (value.Value is string s)
+                        {
+                            builder.Add(s.ToUpperInvariant());
+                            found = true;
+                        }
+                    }
+                }
+                else if (argument.Value is string s)
+                {
+                    builder.Add(s.ToUpperInvariant());
+                    found = true;
+                }
+            }
+
+            if (!found)
+            {
+                // The attribute declares HTTP methods but we can't evaluate them statically.
+                // Skip ambiguity detection for this route.
+                return default;
+            }
+        }
+
+        return builder?.ToImmutable() ?? ImmutableArray<string>.Empty;
+    }
     private static SyntaxNode? FindAttributeParent(SyntaxNode container)
     {
         var argument = container.Parent;
