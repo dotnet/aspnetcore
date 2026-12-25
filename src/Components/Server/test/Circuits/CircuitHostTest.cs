@@ -8,6 +8,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -156,6 +157,76 @@ public class CircuitHostTest
         {
             Assert.Same(componentException, eventArgs.ExceptionObject);
         });
+    }
+
+    [Fact]
+    public async Task DisposeAsync_StopsPendingNavigationWhenInteropTimesOut()
+    {
+        var sink = new TestSink();
+        var navigationLogged = new TaskCompletionSource<WriteContext>(TaskCreationOptions.RunContinuationsAsynchronously);
+        sink.MessageLogged += context =>
+        {
+            if (context.EventId.Name is "NavigationStoppedSessionEnded" or "NavigationTimedOut" or "NavigationFailed")
+            {
+                navigationLogged.TrySetResult(context);
+            }
+        };
+        var invocationSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (host, navigationManager) = CreateNavigationCircuit(sink, invocationSent);
+        await using var circuitHost = host;
+        var unhandledExceptions = new List<Exception>();
+        navigationManager.UnhandledException += (_, exception) => unhandledExceptions.Add(exception);
+
+        // Start disposal on the dispatcher before yielding to the navigation continuation.
+        await circuitHost.Renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            navigationManager.NavigateTo("/external", forceLoad: true);
+            Assert.True(invocationSent.Task.IsCompletedSuccessfully);
+            await circuitHost.DisposeAsync();
+        });
+        var log = await navigationLogged.Task.DefaultTimeout(TimeSpan.FromSeconds(30));
+
+        Assert.True(circuitHost.JSRuntime.IsPermanentlyDisconnected);
+        Assert.Null(circuitHost.Handle.CircuitHost);
+
+        // Failure logging precedes UnhandledException, so wait for navigation's continuation to finish.
+        await circuitHost.Renderer.Dispatcher.InvokeAsync(() => { });
+
+        Assert.Equal("NavigationStoppedSessionEnded", log.EventId.Name);
+        Assert.Equal(LogLevel.Debug, log.LogLevel);
+        Assert.DoesNotContain(sink.Writes, context => context.EventId.Name == "NavigationFailed");
+        Assert.Empty(unhandledExceptions);
+    }
+
+    [Fact]
+    public async Task NavigationTimeout_LogsTimeoutWhileCircuitIsActive()
+    {
+        var sink = new TestSink();
+        var navigationLogged = new TaskCompletionSource<WriteContext>(TaskCreationOptions.RunContinuationsAsynchronously);
+        sink.MessageLogged += context =>
+        {
+            if (context.EventId.Name is "NavigationTimedOut" or "NavigationStoppedSessionEnded" or "NavigationFailed")
+            {
+                navigationLogged.TrySetResult(context);
+            }
+        };
+        var invocationSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (host, navigationManager) = CreateNavigationCircuit(sink, invocationSent);
+        await using var circuitHost = host;
+        var unhandledExceptions = new List<Exception>();
+        navigationManager.UnhandledException += (_, exception) => unhandledExceptions.Add(exception);
+
+        await circuitHost.Renderer.Dispatcher.InvokeAsync(() => navigationManager.NavigateTo("/external", forceLoad: true));
+        await invocationSent.Task.DefaultTimeout();
+        var log = await navigationLogged.Task.DefaultTimeout(TimeSpan.FromSeconds(30));
+        await circuitHost.Renderer.Dispatcher.InvokeAsync(() => { });
+
+        Assert.False(circuitHost.JSRuntime.IsPermanentlyDisconnected);
+        Assert.Equal("NavigationTimedOut", log.EventId.Name);
+        Assert.Equal(LogLevel.Debug, log.LogLevel);
+        var exception = Assert.IsType<JSException>(log.Exception);
+        Assert.IsType<TaskCanceledException>(exception.InnerException);
+        Assert.Empty(unhandledExceptions);
     }
 
     [Fact]
@@ -1533,6 +1604,27 @@ public class CircuitHostTest
     private ServerComponentDeserializer CreateDeserializer()
     {
         return new ServerComponentDeserializer(_ephemeralDataProtectionProvider, NullLogger<ServerComponentDeserializer>.Instance, new RootTypeCache(), new ComponentParameterDeserializer(NullLogger<ComponentParameterDeserializer>.Instance, new ComponentParametersTypeCache()));
+    }
+
+    private static (CircuitHost Host, RemoteNavigationManager NavigationManager) CreateNavigationCircuit(TestSink sink, TaskCompletionSource invocationSent)
+    {
+        var options = Options.Create(new CircuitOptions { JSInteropDefaultCallTimeout = TimeSpan.FromSeconds(5) });
+        var jsRuntime = new RemoteJSRuntime(options, Options.Create(new HubOptions<ComponentHub>()), NullLogger<RemoteJSRuntime>.Instance);
+        var client = new Mock<ISingleClientProxy>();
+        client.Setup(proxy => proxy.SendCoreAsync("JS.BeginInvokeJS", It.IsAny<object[]>(), It.IsAny<CancellationToken>()))
+            .Callback<string, object[], CancellationToken>((_, args, _) =>
+            {
+                Assert.Equal("Blazor._internal.navigationManager.navigateTo", args[1]);
+                invocationSent.TrySetResult();
+            })
+            .Returns(Task.CompletedTask);
+        var clientProxy = new CircuitClientProxy(client.Object, "connection");
+        jsRuntime.Initialize(clientProxy);
+        var navigationManager = new RemoteNavigationManager(new TestLoggerFactory(sink, enabled: true).CreateLogger<RemoteNavigationManager>());
+        navigationManager.Initialize("http://localhost/", "http://localhost/");
+        navigationManager.AttachJsRuntime(jsRuntime);
+
+        return (TestCircuitHost.Create(clientProxy: clientProxy, jsRuntime: jsRuntime, navigationManager: navigationManager), navigationManager);
     }
 
     private static TestRemoteRenderer GetRemoteRenderer()
