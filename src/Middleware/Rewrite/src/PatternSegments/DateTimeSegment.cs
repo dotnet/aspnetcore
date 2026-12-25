@@ -43,25 +43,28 @@ internal sealed class DateTimeSegment : PatternSegment
     }
 
     public override string? Evaluate(RewriteContext context, BackReferenceCollection? ruleBackReferences, BackReferenceCollection? conditionBackReference)
+        => Evaluate(DateTimeOffset.UtcNow);
+
+    internal string Evaluate(DateTimeOffset now)
     {
         switch (_portion)
         {
             case DateTimePortion.Year:
-                return DateTimeOffset.UtcNow.Year.ToString(CultureInfo.InvariantCulture);
+                return now.Year.ToString(CultureInfo.InvariantCulture);
             case DateTimePortion.Month:
-                return DateTimeOffset.UtcNow.Month.ToString(CultureInfo.InvariantCulture);
+                return now.Month.ToString("D2", CultureInfo.InvariantCulture);
             case DateTimePortion.Day:
-                return DateTimeOffset.UtcNow.Day.ToString(CultureInfo.InvariantCulture);
+                return now.Day.ToString("D2", CultureInfo.InvariantCulture);
             case DateTimePortion.Hour:
-                return DateTimeOffset.UtcNow.Hour.ToString(CultureInfo.InvariantCulture);
+                return now.Hour.ToString("D2", CultureInfo.InvariantCulture);
             case DateTimePortion.Minute:
-                return DateTimeOffset.UtcNow.Minute.ToString(CultureInfo.InvariantCulture);
+                return now.Minute.ToString("D2", CultureInfo.InvariantCulture);
             case DateTimePortion.Second:
-                return DateTimeOffset.UtcNow.Second.ToString(CultureInfo.InvariantCulture);
+                return now.Second.ToString("D2", CultureInfo.InvariantCulture);
             case DateTimePortion.DayOfWeek:
-                return ((int)DateTimeOffset.UtcNow.DayOfWeek).ToString(CultureInfo.InvariantCulture);
+                return ((int)now.DayOfWeek).ToString(CultureInfo.InvariantCulture);
             case DateTimePortion.Time:
-                return DateTimeOffset.UtcNow.ToString(CultureInfo.InvariantCulture);
+                return now.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
             default:
                 return string.Empty;
         }

@@ -204,6 +204,7 @@ class OutOfProcessStringReader {
 
 class OutOfProcessStringReaderUtf16 {
   private static textDecoder: TextDecoder | undefined;
+
   private stringTableStartIndex: number;
 
   private static getTextDecoder(): TextDecoder {
