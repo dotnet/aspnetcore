@@ -17,21 +17,56 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// </remarks>
 public abstract class ContextTest : BrowserTest
 {
+    private IBrowserContext? _context;
+
     /// <summary>The browser context for the current test.</summary>
-    public IBrowserContext Context { get; private set; } = null!;
+    public IBrowserContext Context => _context ?? throw NotStarted(nameof(Context));
 
     /// <summary>
     /// Override to customize the <see cref="BrowserNewContextOptions"/> used to create
     /// <see cref="Context"/>. Default returns an empty options object.
     /// </summary>
+    /// <remarks>
+    /// The class calls it before each test, so the options can depend on the test and its data row, which the test class
+    /// reads from MSTest's <c>TestContext</c>.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// [TestMethod]
+    /// [DataRow(390, true)]
+    /// [DataRow(1280, false)]
+    /// public async Task NavigationMenu_CollapsesOnNarrowScreens(int width, bool collapsed)
+    /// {
+    ///     await Page.GotoAsync("/");
+    ///     await Expect(Page.GetByRole(AriaRole.Button, new() { Name = "Navigation menu" }))
+    ///         .ToBeVisibleAsync(new() { Visible = collapsed });
+    /// }
+    ///
+    /// public override BrowserNewContextOptions GetContextOptions()
+    /// {
+    ///     var options = base.GetContextOptions();
+    ///     if (TestContext.TestName == nameof(NavigationMenu_CollapsesOnNarrowScreens))
+    ///     {
+    ///         options.ViewportSize = new() { Width = (int)TestContext.TestData![0]!, Height = 800 };
+    ///     }
+    ///
+    ///     return options;
+    /// }
+    /// </code>
+    /// </example>
     public virtual BrowserNewContextOptions GetContextOptions() => new();
 
     /// <summary>Creates the per-test <see cref="Context"/>.</summary>
     protected internal override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync().ConfigureAwait(false);
-        Context = await CreateContextAsync().ConfigureAwait(false);
+        _context = await CreateContextAsync().ConfigureAwait(false);
     }
+
+    // For the members that exist once the test has started, which a [TestInitialize] method of a base class can't use.
+    private protected static InvalidOperationException NotStarted(string member)
+        => new($"{member} is available once the test has started. A [TestInitialize] method of a base class runs before that: " +
+            "override InitializeCoreAsync instead, and call base.InitializeCoreAsync() first.");
 
     private protected virtual Task<IBrowserContext> CreateContextAsync() => NewContext(GetContextOptions());
 }
@@ -93,7 +128,10 @@ public abstract class ContextTest<TApp> : ContextTest
     /// Override to choose the app at run time.
     /// </summary>
     /// <param name="options">The options to start the server with.</param>
-    /// <param name="cancellationToken">Stops waiting for the server.</param>
+    /// <param name="cancellationToken">
+    /// Stops waiting for the server, as the test framework's cancellation of the test also does. The class passes the
+    /// test's cancellation.
+    /// </param>
     /// <returns>The running server.</returns>
     protected virtual Task<ServerInstance> StartServerAsync(ServerStartOptions options, CancellationToken cancellationToken = default)
         => StartServerAsync<TApp>(options, cancellationToken);
@@ -118,11 +156,7 @@ public abstract class ContextTest<TApp> : ContextTest
     {
         var options = _options = new TestOptions();
         await ConfigureServerAsync(options).ConfigureAwait(false);
-        _server = await StartServerAsync(options.Server).ConfigureAwait(false);
+        _server = await StartServerAsync(options.Server, TestCancellation).ConfigureAwait(false);
         return await NewTracedContextAsync().ConfigureAwait(false);
     }
-
-    private static InvalidOperationException NotStarted(string member)
-        => new($"{member} is available once the test has started its server. In an override of InitializeCoreAsync, " +
-            "call base.InitializeCoreAsync() first.");
 }

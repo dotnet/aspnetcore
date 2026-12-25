@@ -69,7 +69,8 @@ public class PackageIntegrationTests
             .Single(path => Path.GetFileName(path).Contains("PackageConsumerUITest", StringComparison.Ordinal));
         var generatedSource = File.ReadAllText(generatedSourcePath);
 
-        Assert.Contains("[TestClass]", generatedSource);
+        Assert.Contains("[global::Microsoft.VisualStudio.TestTools.UnitTesting.TestClass]", generatedSource);
+        Assert.Contains("ITestFrameworkBinding", generatedSource);
         Assert.Contains("__UITestInitializeAsync", generatedSource);
         Assert.Contains("__UITestCleanupAsync", generatedSource);
 

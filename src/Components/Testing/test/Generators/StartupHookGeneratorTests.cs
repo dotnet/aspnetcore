@@ -461,4 +461,45 @@ public class StartupHookGeneratorTests
             references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
     }
+
+    private static readonly Lazy<MetadataReference[]> _platformReferences = new(() =>
+        ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))
+            .Split(Path.PathSeparator)
+            .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
+            .ToArray());
+
+    // Compiles test code against the real library, and the MSTest types that the generator and analyzers look for.
+    internal static CSharpCompilation CreateCompilationWithLibrary(string userSource)
+    {
+        var msTestSource = """
+            namespace Microsoft.VisualStudio.TestTools.UnitTesting
+            {
+                public class TestMethodAttribute : System.Attribute { }
+                public class DataTestMethodAttribute : TestMethodAttribute { }
+                public class TestClassAttribute : System.Attribute { }
+                public class TestInitializeAttribute : System.Attribute { }
+                public class TestCleanupAttribute : System.Attribute { }
+                public enum UnitTestOutcome { Failed, Inconclusive, Passed, InProgress, Error, Timeout, Aborted, Unknown, NotRunnable, NotFound, Ignored }
+                public abstract class TestContext
+                {
+                    public virtual string TestName { get; }
+                    public virtual object[] TestData { get; set; }
+                    public virtual UnitTestOutcome CurrentTestOutcome { get; }
+                    public virtual System.Threading.CancellationToken CancellationToken { get; }
+                    public abstract void AddResultFile(string fileName);
+                    public abstract void WriteLine(string message);
+                    public abstract void WriteLine(string format, params object[] args);
+                }
+            }
+            """;
+
+        var compilation = CSharpCompilation.Create(
+            "TestAssembly",
+            [CSharpSyntaxTree.ParseText(msTestSource), CSharpSyntaxTree.ParseText(userSource)],
+            _platformReferences.Value,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        Assert.Empty(compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        return compilation;
+    }
 }
