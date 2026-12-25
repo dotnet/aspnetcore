@@ -693,9 +693,9 @@ T", null, null, false, null, null, null));
             if (XmlCommentCache.Cache.TryGetValue(DocumentationCommentIdHelper.NormalizeDocId(context.JsonTypeInfo.Type.CreateDocumentationId()), out var typeComment))
             {
                 schema.Description = typeComment.Summary;
-                if (typeComment.Examples is { } examples && global::System.Linq.Enumerable.FirstOrDefault(examples) is { } jsonString)
+                if (typeComment.Examples is { Count: > 0 } typeExamples)
                 {
-                    schema.Examples = [jsonString.Parse()!];
+                    schema.Examples = typeExamples.ConvertAll(example => example.Parse()!);
                 }
             }
 
@@ -719,9 +719,9 @@ T", null, null, false, null, null, null));
                     {
                         // Inlined schema
                         schema.Description = description;
-                        if (propertyComment.Examples is { } examples && global::System.Linq.Enumerable.FirstOrDefault(examples) is { } jsonString)
+                        if (propertyComment.Examples is { Count: > 0 } propertyExamples)
                         {
-                            schema.Examples = [jsonString.Parse()!];
+                            schema.Examples = propertyExamples.ConvertAll(example => example.Parse()!);
                         }
                     }
                     else
@@ -758,15 +758,7 @@ T", null, null, false, null, null, null));
             }
             catch (global::System.Text.Json.JsonException)
             {
-                try
-                {
-                    // If parsing fails, try wrapping in quotes to make it a valid JSON string
-                    return global::System.Text.Json.Nodes.JsonNode.Parse($"\"{json.Replace("\"", "\\\"")}\"");
-                }
-                catch (global::System.Text.Json.JsonException)
-                {
-                    return null;
-                }
+                return global::System.Text.Json.Nodes.JsonValue.Create(json);
             }
         }
     }
