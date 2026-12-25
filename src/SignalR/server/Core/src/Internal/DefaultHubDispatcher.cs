@@ -66,7 +66,7 @@ internal sealed partial class DefaultHubDispatcher<[DynamicallyAccessedMembers(H
                 {
                     return ExecuteMethod(invocationContext.ObjectMethodExecutor, invocationContext.Hub, arguments);
                 }
-                return ExecuteMethod(invocationContext.HubMethod.Name, invocationContext.Hub, arguments);
+                return ExecuteMethod(invocationContext.HubMethodName, invocationContext.Hub, arguments);
             };
 
             _onConnectedMiddleware = (context) => context.Hub.OnConnectedAsync();
@@ -484,7 +484,7 @@ internal sealed partial class DefaultHubDispatcher<[DynamicallyAccessedMembers(H
                         try
                         {
                             result = await dispatcher.ExecuteHubMethod(
-                                methodExecutor, hub, arguments, hubCallerContext, scope.ServiceProvider);
+                                descriptor, hub, arguments, hubCallerContext, scope.ServiceProvider);
                             Log.SendingResult(logger, hubMethodInvocationMessage.InvocationId, methodExecutor);
                         }
                         catch (Exception ex)
@@ -625,7 +625,7 @@ internal sealed partial class DefaultHubDispatcher<[DynamicallyAccessedMembers(H
             object? result;
             try
             {
-                result = await ExecuteHubMethod(descriptor.MethodExecutor, hub, arguments, hubCallerContext, scope.ServiceProvider);
+                result = await ExecuteHubMethod(descriptor, hub, arguments, hubCallerContext, scope.ServiceProvider);
             }
             catch (Exception ex)
             {
@@ -638,8 +638,8 @@ internal sealed partial class DefaultHubDispatcher<[DynamicallyAccessedMembers(H
 
             if (result == null)
             {
-                Log.InvalidReturnValueFromStreamingMethod(_logger, descriptor.MethodExecutor.MethodInfo.Name);
-                error = $"The value returned by the streaming method '{descriptor.MethodExecutor.MethodInfo.Name}' is not a ChannelReader<> or IAsyncEnumerable<>.";
+                Log.InvalidReturnValueFromStreamingMethod(_logger, descriptor.Name);
+                error = $"The value returned by the streaming method '{descriptor.Name}' is not a ChannelReader<> or IAsyncEnumerable<>.";
                 return;
             }
 
@@ -660,7 +660,7 @@ internal sealed partial class DefaultHubDispatcher<[DynamicallyAccessedMembers(H
             var exception = ex.InnerException ?? ex;
             SetActivityError(activity, exception);
 
-            Log.FailedStreaming(_logger, invocationId, descriptor.MethodExecutor.MethodInfo.Name, exception);
+            Log.FailedStreaming(_logger, invocationId, descriptor.Name, exception);
             error = ErrorMessageHelper.BuildErrorMessage("An error occurred on the server while streaming results.", exception, _enableDetailedErrors);
         }
         catch (Exception ex)
@@ -670,7 +670,7 @@ internal sealed partial class DefaultHubDispatcher<[DynamicallyAccessedMembers(H
             {
                 SetActivityError(activity, ex);
 
-                Log.FailedStreaming(_logger, invocationId, descriptor.MethodExecutor.MethodInfo.Name, ex);
+                Log.FailedStreaming(_logger, invocationId, descriptor.Name, ex);
                 error = ErrorMessageHelper.BuildErrorMessage("An error occurred on the server while streaming results.", ex, _enableDetailedErrors);
             }
         }
@@ -697,16 +697,16 @@ internal sealed partial class DefaultHubDispatcher<[DynamicallyAccessedMembers(H
         }
     }
 
-    private ValueTask<object?> ExecuteHubMethod(ObjectMethodExecutor methodExecutor, THub hub, object?[] arguments, HubCallerContext hubCallerContext, IServiceProvider serviceProvider)
+    private ValueTask<object?> ExecuteHubMethod(HubMethodDescriptor descriptor, THub hub, object?[] arguments, HubCallerContext hubCallerContext, IServiceProvider serviceProvider)
     {
         if (_invokeMiddleware != null)
         {
-            var invocationContext = new HubInvocationContext(methodExecutor, hubCallerContext, serviceProvider, hub, arguments);
+            var invocationContext = new HubInvocationContext(descriptor.MethodExecutor, descriptor.Name, hubCallerContext, serviceProvider, hub, arguments);
             return _invokeMiddleware(invocationContext);
         }
 
         // If no Hub filters are registered
-        return ExecuteMethod(methodExecutor, hub, arguments);
+        return ExecuteMethod(descriptor.MethodExecutor, hub, arguments);
     }
 
     private ValueTask<object?> ExecuteMethod(string hubMethodName, Hub hub, object?[] arguments)
@@ -780,7 +780,7 @@ internal sealed partial class DefaultHubDispatcher<[DynamicallyAccessedMembers(H
             provider,
             hubCallerContext.User ?? new ClaimsPrincipal(),
             descriptor,
-            new HubInvocationContext(hubCallerContext, provider, hub, descriptor.MethodExecutor.MethodInfo, hubMethodArguments));
+            new HubInvocationContext(descriptor.MethodExecutor, descriptor.Name, hubCallerContext, provider, hub, hubMethodArguments));
     }
 
     private static async Task<bool> IsHubMethodAuthorizedSlow(IServiceProvider provider, ClaimsPrincipal principal, HubMethodDescriptor descriptor, HubInvocationContext resource)
