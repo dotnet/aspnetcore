@@ -16,7 +16,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Generators;
 internal sealed class UITestGenerator : IIncrementalGenerator
 {
     private const string UITestAttributeMetadataName =
-        "Microsoft.AspNetCore.Components.Testing.Playwright.UITestAttribute";
+        "Microsoft.AspNetCore.Components.Testing.UITestAttribute";
 
     private const string TestContextMetadataName =
         "Microsoft.VisualStudio.TestTools.UnitTesting.TestContext";

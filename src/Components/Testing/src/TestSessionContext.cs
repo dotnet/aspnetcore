@@ -1,7 +1,9 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
+using Microsoft.AspNetCore.Components.Testing.Infrastructure;
+
+namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
 /// Scoped service populated by the test infrastructure middleware.

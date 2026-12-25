@@ -1,11 +1,10 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.Playwright;
 using Microsoft.Playwright.TestAdapter;
 
-namespace Microsoft.AspNetCore.Components.Testing.Playwright;
+namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
 /// Base class for MSTest tests that need a Playwright <see cref="IBrowser"/>. Mirrors the
@@ -104,7 +103,7 @@ public abstract class BrowserTest : PlaywrightTest
         ArgumentNullException.ThrowIfNull(server);
 
         var directory = ArtifactManager.CreateArtifactDirectory("browser");
-        var tracedContext = await Infrastructure.PlaywrightExtensions.NewTracedContextAsync(
+        var tracedContext = await PlaywrightExtensions.NewTracedContextAsync(
             Browser, server, directory, ArtifactManager, options).ConfigureAwait(false);
         RegisterForDisposal(tracedContext);
         return tracedContext.Context;
