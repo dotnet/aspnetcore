@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Moq;
 
 namespace Microsoft.AspNetCore.Http.Generators.Tests;
 
@@ -95,6 +96,39 @@ app.MapPost("/", postTodoWithDefault){withFilter}
 
         await endpoint.RequestDelegate(httpContext);
         await VerifyResponseBodyAsync(httpContext, expectedBody, expectedStatusCode);
+    }
+
+    [Fact]
+    public async Task RequestDelegatePassesRequestAbortedToJsonBodyRead()
+    {
+        var source = """app.MapPost("/", ([FromBody] Todo todo) => TypedResults.NoContent());""";
+        var (_, compilation) = await RunGeneratorAsync(source);
+        var endpoint = GetEndpointFromCompilation(compilation);
+
+        using var requestAborted = new CancellationTokenSource();
+        var httpContext = CreateHttpContextWithBody(new Todo { Id = 1 });
+        httpContext.RequestAborted = requestAborted.Token;
+        var pipeReader = PipeReader.Create(httpContext.Request.Body);
+        var reader = new Mock<PipeReader> { CallBase = true };
+        reader.Setup(r => r.ReadAsync(It.IsAny<CancellationToken>()))
+            .Returns((CancellationToken token) => pipeReader.ReadAsync(token));
+        reader.Setup(r => r.AdvanceTo(It.IsAny<SequencePosition>()))
+            .Callback((SequencePosition consumed) => pipeReader.AdvanceTo(consumed));
+        reader.Setup(r => r.AdvanceTo(It.IsAny<SequencePosition>(), It.IsAny<SequencePosition>()))
+            .Callback((SequencePosition consumed, SequencePosition examined) => pipeReader.AdvanceTo(consumed, examined));
+        httpContext.Features.Set<IRequestBodyPipeFeature>(new PipeRequestBodyFeature(reader.Object));
+
+        try
+        {
+            await endpoint.RequestDelegate(httpContext);
+        }
+        finally
+        {
+            await pipeReader.CompleteAsync();
+        }
+
+        Assert.Equal(StatusCodes.Status204NoContent, httpContext.Response.StatusCode);
+        reader.Verify(r => r.ReadAsync(requestAborted.Token), Times.AtLeastOnce());
     }
 
     [Fact]
