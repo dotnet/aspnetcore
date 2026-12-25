@@ -64,6 +64,160 @@ public class HtmlRendererTest
         });
     }
 
+    public static TheoryData<string> VoidElementNames()
+    {
+        var data = new TheoryData<string>();
+        foreach (var name in new[] { "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr" })
+        {
+            data.Add(name);
+            data.Add(name.ToUpperInvariant());
+            data.Add(char.ToUpperInvariant(name[0]) + name[1..]);
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(VoidElementNames))]
+    public async Task RenderComponentAsync_RendersVoidElementsAsSelfClosing_IgnoringCase(string name)
+    {
+        var serviceProvider = GetServiceProvider(collection => collection.AddSingleton(new RenderFragment(rtb =>
+        {
+            rtb.OpenElement(0, name);
+            rtb.CloseElement();
+        })));
+
+        var htmlRenderer = GetHtmlRenderer(serviceProvider);
+        await htmlRenderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var result = await htmlRenderer.RenderComponentAsync<TestComponent>();
+            AssertHtmlContentEquals($"<{name} />", result);
+        });
+    }
+
+    [Theory]
+    [InlineData("b")]
+    [InlineData("div")]
+    [InlineData("span")]
+    [InlineData("label")]
+    [InlineData("button")]
+    [InlineData("SoUrCeS")]
+    public async Task RenderComponentAsync_RendersNonVoidElementsWithClosingTags(string name)
+    {
+        var serviceProvider = GetServiceProvider(collection => collection.AddSingleton(new RenderFragment(rtb =>
+        {
+            rtb.OpenElement(0, name);
+            rtb.CloseElement();
+        })));
+
+        var htmlRenderer = GetHtmlRenderer(serviceProvider);
+        await htmlRenderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var result = await htmlRenderer.RenderComponentAsync<TestComponent>();
+            AssertHtmlContentEquals($"<{name}></{name}>", result);
+        });
+    }
+
+    [Fact]
+    public async Task RenderComponentAsync_RendersNullElementName()
+    {
+        var serviceProvider = GetServiceProvider(collection => collection.AddSingleton(new RenderFragment(rtb =>
+        {
+            rtb.OpenElement(0, null!);
+            rtb.CloseElement();
+        })));
+
+        var htmlRenderer = GetHtmlRenderer(serviceProvider);
+        await htmlRenderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var result = await htmlRenderer.RenderComponentAsync<TestComponent>();
+            AssertHtmlContentEquals("<></>", result);
+        });
+    }
+
+    [Theory]
+    [InlineData("TEXTAREA")]
+    [InlineData("TeXtArEa")]
+    public async Task RenderComponentAsync_RendersMixedCaseTextareaValueAsContent(string name)
+    {
+        var serviceProvider = GetServiceProvider(collection => collection.AddSingleton(new RenderFragment(rtb =>
+        {
+            rtb.OpenElement(0, name);
+            rtb.AddAttribute(1, "value", "<value>");
+            rtb.AddContent(2, "ignored");
+            rtb.CloseElement();
+        })));
+
+        var htmlRenderer = GetHtmlRenderer(serviceProvider);
+        await htmlRenderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var result = await htmlRenderer.RenderComponentAsync<TestComponent>();
+            AssertHtmlContentEquals($"<{name}>&lt;value&gt;</{name}>", result);
+        });
+    }
+
+    [Theory]
+    [InlineData("SCRIPT")]
+    [InlineData("ScRiPt")]
+    public async Task RenderComponentAsync_RendersMixedCaseScriptWithJavaScriptEncoding(string name)
+    {
+        var serviceProvider = GetServiceProvider(collection => collection.AddSingleton(new RenderFragment(rtb =>
+        {
+            rtb.OpenElement(0, name);
+            rtb.AddContent(1, "<");
+            rtb.CloseElement();
+        })));
+
+        var htmlRenderer = GetHtmlRenderer(serviceProvider);
+        await htmlRenderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var result = await htmlRenderer.RenderComponentAsync<TestComponent>();
+            AssertHtmlContentEquals($"<{name}>\\u003C</{name}>", result);
+        });
+    }
+
+    [Theory]
+    [InlineData("SELECT", "OPTION")]
+    [InlineData("SeLeCt", "OpTiOn")]
+    public async Task RenderComponentAsync_MarksMixedCaseSelectedOption(string selectName, string optionName)
+    {
+        var serviceProvider = GetServiceProvider(collection => collection.AddSingleton(new RenderFragment(rtb =>
+        {
+            rtb.OpenElement(0, selectName);
+            rtb.AddAttribute(1, "value", "match");
+            rtb.OpenElement(2, optionName);
+            rtb.AddAttribute(3, "value", "match");
+            rtb.CloseElement();
+            rtb.CloseElement();
+        })));
+
+        var htmlRenderer = GetHtmlRenderer(serviceProvider);
+        await htmlRenderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var result = await htmlRenderer.RenderComponentAsync<TestComponent>();
+            AssertHtmlContentEquals($"<{selectName} value=\"match\"><{optionName} value=\"match\" selected></{optionName}></{selectName}>", result);
+        });
+    }
+
+    [Theory]
+    [InlineData("FORM")]
+    [InlineData("FoRm")]
+    public async Task RenderComponentAsync_AddsActionToMixedCaseForm(string name)
+    {
+        var serviceProvider = GetServiceProvider(collection => collection.AddSingleton(new RenderFragment(rtb =>
+        {
+            rtb.OpenElement(0, name);
+            rtb.CloseElement();
+        })).AddScoped<NavigationManager, TestNavigationManager>());
+
+        var htmlRenderer = GetHtmlRenderer(serviceProvider);
+        await htmlRenderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var result = await htmlRenderer.RenderComponentAsync<TestComponent>();
+            AssertHtmlContentEquals($"<{name} action=\"/page\"></{name}>", result);
+        });
+    }
+
     [Fact]
     public async Task RenderComponentAsync_CanRenderSimpleComponent()
     {
