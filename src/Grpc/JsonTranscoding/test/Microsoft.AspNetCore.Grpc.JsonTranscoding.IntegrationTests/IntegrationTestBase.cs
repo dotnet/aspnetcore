@@ -5,7 +5,7 @@ using System.Net.Http;
 using IntegrationTestsWebsite;
 using Microsoft.AspNetCore.Grpc.JsonTranscoding.IntegrationTests.Infrastructure;
 using Microsoft.Extensions.Logging;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Grpc.JsonTranscoding.IntegrationTests;
 

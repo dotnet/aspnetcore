@@ -9,7 +9,7 @@ using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.InternalTesting;
 using NuGet.Versioning;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore;
 

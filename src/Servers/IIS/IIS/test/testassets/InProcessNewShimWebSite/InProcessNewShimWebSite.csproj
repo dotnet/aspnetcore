@@ -54,6 +54,6 @@
     </PackageReference>
     <PackageReference Include="Microsoft.Extensions.Logging.Console" VersionOverride="2.2.0" >
     </PackageReference>
-    <PackageReference Include="xunit.assert" />
+    <PackageReference Include="xunit.v3.assert" />
   </ItemGroup>
 </Project>

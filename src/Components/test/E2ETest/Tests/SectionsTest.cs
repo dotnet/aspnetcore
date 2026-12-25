@@ -5,7 +5,7 @@ using BasicTestApp;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure.ServerFixtures;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure;
 using Microsoft.AspNetCore.E2ETesting;
-using Xunit.Abstractions;
+using Xunit;
 using Microsoft.AspNetCore.Components.E2ETest;
 using OpenQA.Selenium;
 using Microsoft.AspNetCore.Components.Sections;

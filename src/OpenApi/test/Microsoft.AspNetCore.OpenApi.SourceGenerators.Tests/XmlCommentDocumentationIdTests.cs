@@ -6,7 +6,6 @@ using System.Text.Json.Nodes;
 
 namespace Microsoft.AspNetCore.OpenApi.SourceGenerators.Tests;
 
-[UsesVerify]
 public class XmlCommentDocumentationIdTests
 {
     [Fact]

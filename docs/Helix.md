@@ -88,7 +88,7 @@ You can simulate how most tests run locally:
 ``` powershell
 dotnet publish
 cd <the publish directory>
-dotnet vstest My.Tests.dll
+dotnet exec My.Tests.dll
 ```
 
 ## Differences from running tests locally

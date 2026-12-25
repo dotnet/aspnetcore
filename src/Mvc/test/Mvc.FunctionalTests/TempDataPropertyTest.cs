@@ -6,7 +6,7 @@ using System.Net.Http;
 using System.Reflection;
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.Net.Http.Headers;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Mvc.FunctionalTests;
 

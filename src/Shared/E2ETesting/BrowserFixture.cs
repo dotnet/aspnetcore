@@ -7,7 +7,8 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Chrome;
-using Xunit.Abstractions;
+using Xunit;
+using Xunit.Sdk;
 
 namespace Microsoft.AspNetCore.E2ETesting;
 
@@ -65,7 +66,7 @@ public class BrowserFixture : IAsyncLifetime
         }
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         try
         {
@@ -127,7 +128,7 @@ public class BrowserFixture : IAsyncLifetime
         return _browsers.GetOrAdd(isolationContext, CreateBrowser, output);
     }
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public ValueTask InitializeAsync() => default;
 
     private (IWebDriver browser, ILogs log) CreateBrowser(string context, ITestOutputHelper output)
     {

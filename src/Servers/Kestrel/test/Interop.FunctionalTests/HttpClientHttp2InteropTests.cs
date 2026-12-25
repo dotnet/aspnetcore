@@ -1672,6 +1672,8 @@ public class HttpClientHttp2InteropTests : LoggedTest
         var handler = new SocketsHttpHandler();
         handler.SslOptions.RemoteCertificateValidationCallback = (_, _, _, _) => true;
         handler.SslOptions.LocalCertificateSelectionCallback = (_, _, _, _, _) => TestResources.GetTestCertificate();
+        // Avoid resuming a TLS session from an earlier test that already sent a client certificate.
+        handler.SslOptions.AllowTlsResume = false;
         using var client = new HttpClient(handler);
         client.DefaultRequestVersion = HttpVersion.Version20;
         client.DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact;

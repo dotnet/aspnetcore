@@ -13,7 +13,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.UserSecrets;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Tools.Internal;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Authentication.JwtBearer.Tools.Tests;
 

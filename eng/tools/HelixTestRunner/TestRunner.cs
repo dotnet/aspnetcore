@@ -15,6 +15,8 @@ public class TestRunner
 {
     private const string GuaranteedTestClassName = "AlwaysTestTests.SuccessfulTests";
     private const string GuaranteedTestFilter = $"FullyQualifiedName~{GuaranteedTestClassName}";
+    private const string ResultsDirectory = "TestResults";
+    private static readonly string ResultsPath = Path.Combine(ResultsDirectory, "TestResults.xml");
 
     public TestRunner(HelixTestRunnerOptions options)
     {
@@ -207,27 +209,29 @@ public class TestRunner
         try
         {
             // Run test discovery to verify there are tests to run.
-            // dotnet test accepts multiple DLL paths.
-            var assemblyArgs = string.Join(" ", Options.Targets.Select(t => $"\"{t}\""));
+            // Test projects are Microsoft.Testing.Platform applications, so each assembly is listed individually.
             var filterArgs = string.IsNullOrWhiteSpace(Options.TestFilter)
                 ? string.Empty
                 : $" --filter \"{Options.TestFilter}\"";
             ProcessUtil.PrintMessage($"Running test discovery for {Options.Targets.Length} assembly(ies).");
-            var discoveryResult = await ProcessUtil.RunAsync($"{Options.DotnetRoot}/dotnet",
-                $"test {assemblyArgs} --list-tests{filterArgs}",
-                environmentVariables: EnvironmentVariables,
-                cancellationToken: new CancellationTokenSource(TimeSpan.FromMinutes(2 * Options.Targets.Length)).Token);
-
-            if (discoveryResult.ExitCode != 0 ||
-                discoveryResult.StandardOutput.Contains("Exception thrown", StringComparison.Ordinal) ||
-                discoveryResult.StandardError.Contains("Exception thrown", StringComparison.Ordinal) ||
-                discoveryResult.StandardOutput.Contains("No test matches the given testcase filter", StringComparison.Ordinal) ||
-                discoveryResult.StandardError.Contains("No test matches the given testcase filter", StringComparison.Ordinal))
+            foreach (var target in Options.Targets)
             {
-                ProcessUtil.PrintMessage("Test discovery failed.");
-                ProcessUtil.PrintMessage(discoveryResult.StandardOutput);
-                ProcessUtil.PrintMessage(discoveryResult.StandardError);
-                return false;
+                var discoveryResult = await ProcessUtil.RunAsync($"{Options.DotnetRoot}/dotnet",
+                    $"exec \"{Path.GetFullPath(target)}\" --list-tests --no-ansi --progress off{filterArgs}",
+                    workingDirectory: GetTargetWorkingDirectory(target),
+                    environmentVariables: EnvironmentVariables,
+                    throwOnError: false,
+                    cancellationToken: new CancellationTokenSource(TimeSpan.FromMinutes(2)).Token);
+
+                if (discoveryResult.ExitCode != 0 ||
+                    discoveryResult.StandardOutput.Contains("Exception thrown", StringComparison.Ordinal) ||
+                    discoveryResult.StandardError.Contains("Exception thrown", StringComparison.Ordinal))
+                {
+                    ProcessUtil.PrintMessage($"Test discovery failed for {target}. Exit code: {discoveryResult.ExitCode}.");
+                    ProcessUtil.PrintMessage(discoveryResult.StandardOutput);
+                    ProcessUtil.PrintMessage(discoveryResult.StandardError);
+                    return false;
+                }
             }
 
             return true;
@@ -255,13 +259,7 @@ public class TestRunner
 
             var uploadRoot = Environment.GetEnvironmentVariable("HELIX_WORKITEM_UPLOAD_ROOT") ?? Directory.GetCurrentDirectory();
             EnvironmentVariables["E2E_ARTIFACTS_DIR"] = Path.Combine(uploadRoot, "test-artifacts");
-            var diagLog = Path.Combine(uploadRoot, "vstest.log");
-
-            // Pass all target assemblies to a single dotnet test invocation.
-            // dotnet test accepts multiple DLL paths and produces a unified test results file.
-            var assemblyArgs = string.Join(" ", Options.Targets.Select(t => $"\"{t}\""));
-            var commonTestArgs = $"test {assemblyArgs} --diag:{diagLog} --logger xunit --logger \"console;verbosity=normal\" " +
-                                 "--blame-crash --blame-hang-timeout 15m";
+            var resultsDirectory = Path.GetFullPath(ResultsDirectory);
 
             using var cts = new CancellationTokenSource(testProcessTimeout);
 
@@ -275,28 +273,51 @@ public class TestRunner
             var filterDesc = Options.Quarantined ? "quarantined" : "non-quarantined";
 
             ProcessUtil.PrintMessage($"Running {filterDesc} tests for {Options.Targets.Length} assembly(ies).");
-            var result = await ProcessUtil.RunAsync($"{Options.DotnetRoot}/dotnet",
-                commonTestArgs + $" --filter \"{filter}\"",
-                environmentVariables: EnvironmentVariables,
-                outputDataReceived: ProcessUtil.PrintMessage,
-                errorDataReceived: ProcessUtil.PrintErrorMessage,
-                throwOnError: false,
-                cancellationToken: cts.Token);
+            foreach (var target in Options.Targets)
+            {
+                var assemblyName = GetSanitizedAssemblyName(target);
 
-            if (cts.Token.IsCancellationRequested)
-            {
-                ProcessUtil.PrintMessage($"Tests exceeded configured timeout: {testProcessTimeout.TotalMinutes}m.");
-            }
-            if (result.ExitCode != 0)
-            {
-                ProcessUtil.PrintMessage($"Failure in {filterDesc} tests. Exit code: {result.ExitCode}.");
-                // Quarantined test failures are expected and should not fail the work item.
-                if (!Options.Quarantined)
+                // Test projects are Microsoft.Testing.Platform applications (xUnit.net v3), so run each one directly.
+                // Exit code 8 (zero tests ran) is ignored because a filter may not select any test in a given assembly.
+                var arguments = $"exec \"{Path.GetFullPath(target)}\" --no-ansi --progress off --output detailed " +
+                    $"--results-directory \"{resultsDirectory}\" " +
+                    $"--report-xunit-xml --report-xunit-xml-filename \"{assemblyName}.xml\" " +
+                    $"--diagnostic --diagnostic-output-directory \"{uploadRoot}\" --diagnostic-file-prefix \"{assemblyName}\" " +
+                    "--crashdump --hangdump --hangdump-timeout 15m " +
+                    $"--ignore-exit-code 8 --filter \"{filter}\"";
+
+                var result = await ProcessUtil.RunAsync($"{Options.DotnetRoot}/dotnet",
+                    arguments,
+                    workingDirectory: GetTargetWorkingDirectory(target),
+                    environmentVariables: EnvironmentVariables,
+                    outputDataReceived: ProcessUtil.PrintMessage,
+                    errorDataReceived: ProcessUtil.PrintErrorMessage,
+                    throwOnError: false,
+                    cancellationToken: cts.Token);
+
+                if (cts.Token.IsCancellationRequested)
                 {
-                    exitCode = result.ExitCode;
+                    ProcessUtil.PrintMessage($"Tests exceeded configured timeout: {testProcessTimeout.TotalMinutes}m.");
+                }
+                if (result.ExitCode != 0)
+                {
+                    ProcessUtil.PrintMessage($"Failure in {filterDesc} tests for {target}. Exit code: {result.ExitCode}.");
+                    // Quarantined test failures are expected and should not fail the work item.
+                    if (!Options.Quarantined)
+                    {
+                        exitCode = result.ExitCode;
+                    }
+                }
+                if (cts.Token.IsCancellationRequested)
+                {
+                    break;
                 }
             }
-            else if (!Options.Quarantined &&
+
+            MergeTestResults();
+
+            if (exitCode == 0 &&
+                !Options.Quarantined &&
                 !string.IsNullOrWhiteSpace(Options.TestFilter) &&
                 !HasFilteredTestResults())
             {
@@ -311,19 +332,49 @@ public class TestRunner
         return exitCode;
     }
 
+    // Combines the per-assembly xUnit.net XML reports into the single TestResults.xml file consumed by Helix.
+    private void MergeTestResults()
+    {
+        if (!Directory.Exists(ResultsDirectory))
+        {
+            return;
+        }
+
+        var reports = Directory.EnumerateFiles(ResultsDirectory, "*.xml")
+            .Where(file => !string.Equals(Path.GetFileName(file), Path.GetFileName(ResultsPath), StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (reports.Count == 0)
+        {
+            return;
+        }
+
+        var merged = new XElement("assemblies");
+        foreach (var report in reports)
+        {
+            try
+            {
+                merged.Add(XDocument.Load(report).Descendants("assembly"));
+            }
+            catch (Exception e)
+            {
+                ProcessUtil.PrintMessage($"Exception reading test results '{report}': {e}");
+            }
+        }
+
+        new XDocument(merged).Save(ResultsPath);
+    }
+
     private bool HasFilteredTestResults()
     {
-        const string resultsPath = "TestResults/TestResults.xml";
-
         try
         {
-            if (!File.Exists(resultsPath))
+            if (!File.Exists(ResultsPath))
             {
                 ProcessUtil.PrintMessage($"No test results were produced for filter '{Options.TestFilter}'.");
                 return false;
             }
 
-            var results = XDocument.Load(resultsPath);
+            var results = XDocument.Load(ResultsPath);
             var hasFilteredTest = results
                 .Descendants()
                 .Where(element => element.Name.LocalName == "test")
@@ -357,13 +408,12 @@ public class TestRunner
     public void UploadResults()
     {
         // 'testResults.xml' is the file Helix looks for when processing test results.
-        // With a single dotnet test invocation (even with multiple DLLs), there's one
-        // unified TestResults.xml.
+        // The per-assembly xUnit.net reports are merged into a single TestResults.xml.
         ProcessUtil.PrintMessage("Trying to upload results...");
-        if (File.Exists("TestResults/TestResults.xml"))
+        if (File.Exists(ResultsPath))
         {
-            ProcessUtil.PrintMessage("Copying TestResults/TestResults.xml to ./testResults.xml");
-            File.Copy("TestResults/TestResults.xml", "testResults.xml", overwrite: true);
+            ProcessUtil.PrintMessage($"Copying {ResultsPath} to ./testResults.xml");
+            File.Copy(ResultsPath, "testResults.xml", overwrite: true);
         }
         else
         {
@@ -399,21 +449,19 @@ public class TestRunner
             }
         }
 
-        ProcessUtil.PrintMessage($"Copying TestResults/**/Sequence*.xml to {HELIX_WORKITEM_UPLOAD_ROOT}/");
-        if (Directory.Exists("TestResults"))
+        ProcessUtil.PrintMessage($"Copying {ResultsDirectory}/**/*.dmp to {HELIX_WORKITEM_UPLOAD_ROOT}/");
+        if (Directory.Exists(ResultsDirectory))
         {
-            foreach (var file in Directory.EnumerateFiles("TestResults", "Sequence*.xml", SearchOption.AllDirectories))
+            foreach (var file in Directory.EnumerateFiles(ResultsDirectory, "*.dmp", SearchOption.AllDirectories))
             {
-                var fileName = Path.GetFileName(file);
-                CopyFileToUploadRoot(file, HELIX_WORKITEM_UPLOAD_ROOT, fileName);
+                CopyFileToUploadRoot(file, HELIX_WORKITEM_UPLOAD_ROOT, Path.GetFileName(file));
             }
         }
         else
         {
-            ProcessUtil.PrintMessage("No TestResults directory found.");
+            ProcessUtil.PrintMessage($"No {ResultsDirectory} directory found.");
         }
     }
-
     private async Task AddHelixSourcesAsync()
     {
         // Add the work item root as a NuGet source. Only the root NuGet.config matters —

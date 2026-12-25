@@ -210,13 +210,13 @@ public class SetCookieHeaderValueTest
 
             foreach (var item1 in SetCookieHeaderDataSet)
             {
-                var pair_cookie1 = (SetCookieHeaderValue)item1[0];
-                var pair_string1 = item1[1].ToString();
+                var pair_cookie1 = item1.Data.Item1;
+                var pair_string1 = item1.Data.Item2;
 
                 foreach (var item2 in SetCookieHeaderDataSet)
                 {
-                    var pair_cookie2 = (SetCookieHeaderValue)item2[0];
-                    var pair_string2 = item2[1].ToString();
+                    var pair_cookie2 = item2.Data.Item1;
+                    var pair_string2 = item2.Data.Item2;
 
                     dataset.Add(new[] { pair_cookie1, pair_cookie2 }.ToList(), new[] { string.Join(", ", pair_string1, pair_string2) });
 

@@ -4,7 +4,7 @@
 using System.Reflection;
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.Extensions.Logging.Testing;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Server.IIS.FunctionalTests;
 

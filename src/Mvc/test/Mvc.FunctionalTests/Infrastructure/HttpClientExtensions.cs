@@ -49,6 +49,6 @@ public static class HttpClientExtensions
             // No-op
         }
 
-        throw EqualException.ForMismatchedValues(expectedStatusCode, response.StatusCode, $"Expected status code {expectedStatusCode}. Actual {response.StatusCode}. Response Content:" + Environment.NewLine + responseContent);
+        throw EqualException.ForMismatchedValues(expectedStatusCode.ToString(), response.StatusCode.ToString(), $"Expected status code {expectedStatusCode}. Actual {response.StatusCode}. Response Content:" + Environment.NewLine + responseContent);
     }
 }

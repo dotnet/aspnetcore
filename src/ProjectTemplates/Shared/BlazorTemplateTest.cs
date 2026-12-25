@@ -13,7 +13,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
 using Templates.Test.Helpers;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Templates.Blazor.Test;
 

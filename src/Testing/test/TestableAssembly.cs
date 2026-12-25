@@ -11,9 +11,7 @@ namespace Microsoft.AspNetCore.InternalTesting;
 
 /* Creates a very simple dynamic assembly containing
  *
- * [Assembly: TestFramework(
- *     typeName: "Microsoft.AspNetCore.InternalTesting.AspNetTestFramework",
- *     assemblyName: "Microsoft.AspNetCore.InternalTesting")]
+ * [assembly: TestFramework(typeof(Microsoft.AspNetCore.InternalTesting.AspNetTestFramework))]
  * [assembly: AssemblyFixture(typeof({fixtureType}))]
  * [assembly: TestOutputDirectory(
  *     preserveExistingLogsInOutput: "false",
@@ -50,10 +48,10 @@ public static class TestableAssembly
     public static Assembly Create(Type fixtureType, string logDirectory = null, bool failTestCase = false)
     {
         var frameworkConstructor = typeof(TestFrameworkAttribute)
-            .GetConstructor(new[] { typeof(string), typeof(string) });
+            .GetConstructor(new[] { typeof(Type) });
         var frameworkBuilder = new CustomAttributeBuilder(
             frameworkConstructor,
-            new[] { "Microsoft.AspNetCore.InternalTesting.AspNetTestFramework", "Microsoft.AspNetCore.InternalTesting" });
+            new object[] { typeof(AspNetTestFramework) });
 
         var fixtureConstructor = typeof(AssemblyFixtureAttribute).GetConstructor(new[] { typeof(Type) });
         var fixtureBuilder = new CustomAttributeBuilder(fixtureConstructor, new[] { fixtureType });
@@ -74,8 +72,8 @@ public static class TestableAssembly
         type.DefineDefaultConstructor(MethodAttributes.Public);
 
         var method = type.DefineMethod(TestMethodName, MethodAttributes.Public);
-        var factConstructor = typeof(FactAttribute).GetConstructor(Array.Empty<Type>());
-        var factBuilder = new CustomAttributeBuilder(factConstructor, Array.Empty<object>());
+        var factConstructor = typeof(FactAttribute).GetConstructor(new[] { typeof(string), typeof(int) });
+        var factBuilder = new CustomAttributeBuilder(factConstructor, new object[] { null, -1 });
         method.SetCustomAttribute(factBuilder);
 
         var generator = method.GetILGenerator();

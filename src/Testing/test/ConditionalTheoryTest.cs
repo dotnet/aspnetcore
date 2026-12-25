@@ -4,11 +4,11 @@
 using System;
 using System.Globalization;
 using Xunit;
-using Xunit.Abstractions;
+using Xunit.Sdk;
 
 namespace Microsoft.AspNetCore.InternalTesting;
 
-[TestCaseOrderer("Microsoft.AspNetCore.InternalTesting.AlphabeticalOrderer", "Microsoft.AspNetCore.InternalTesting.Tests")]
+[TestMethodOrderer(typeof(AlphabeticalOrderer))]
 public class ConditionalTheoryTest : IClassFixture<ConditionalTheoryTest.ConditionalTheoryAsserter>
 {
     public ConditionalTheoryTest(ConditionalTheoryAsserter asserter)

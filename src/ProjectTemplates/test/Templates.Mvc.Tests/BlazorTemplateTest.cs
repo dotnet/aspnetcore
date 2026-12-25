@@ -17,7 +17,8 @@ public class BlazorTemplateTest : LoggedTest
     public ProjectFactoryFixture ProjectFactory { get; set; }
 
     public static TheoryData<string[]> ArgsData() =>
-    [
+    new(new string[][]
+    {
         [],
         [ArgConstants.UseProgramMain],
         [ArgConstants.NoHttps],
@@ -29,7 +30,7 @@ public class BlazorTemplateTest : LoggedTest
         [ArgConstants.GlobalInteractivity, ArgConstants.WebAssemblyInteractivity],
         [ArgConstants.GlobalInteractivity, ArgConstants.AutoInteractivity],
         [ArgConstants.NoInteractivity, ArgConstants.UseProgramMain, ArgConstants.NoHttps, ArgConstants.Empty],
-    ];
+    });
 
     [ConditionalTheory]
     [MemberData(nameof(ArgsData))]

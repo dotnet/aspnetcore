@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.Components.E2ETest.Infrastructure;
 using TestServer;
 using Components.TestServer.RazorComponents;
 using Microsoft.AspNetCore.E2ETesting;
-using Xunit.Abstractions;
+using Xunit;
 using OpenQA.Selenium;
 
 namespace Microsoft.AspNetCore.Components.E2ETests.ServerRenderingTests;

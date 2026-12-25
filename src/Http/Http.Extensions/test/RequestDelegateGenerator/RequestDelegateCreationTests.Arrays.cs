@@ -13,7 +13,6 @@ using Microsoft.AspNetCore.Http.RequestDelegateGenerator.StaticRouteHandlerModel
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Primitives;
 using Microsoft.VisualStudio.TestPlatform.Common;
-using Microsoft.VisualStudio.TestPlatform.ObjectModel.Client;
 
 namespace Microsoft.AspNetCore.Http.Generators.Tests;
 

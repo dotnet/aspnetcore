@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <!-- Verify needs the solution directory, which it cannot discover from this project directory. -->
+    <SolutionDir Condition=" '$(SolutionDir)' == '' OR '$(SolutionDir)' == '*Undefined*' ">$(RepoRoot)</SolutionDir>
+    <SolutionName Condition=" '$(SolutionName)' == '' OR '$(SolutionName)' == '*Undefined*' ">AspNetCore</SolutionName>
     <TargetFramework>$(DefaultNetCoreTargetFramework)</TargetFramework>
     <!-- Needed for integration snapshot tests. -->
     <PreserveCompilationContext>true</PreserveCompilationContext>
@@ -12,7 +15,7 @@
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Microsoft.OpenApi" />
     <PackageReference Include="Microsoft.OpenApi.YamlReader" />
-    <PackageReference Include="Verify.XUnit" />
+    <PackageReference Include="Verify.XunitV3" />
 
     <ProjectReference Include="$(RepoRoot)src\Hosting\Abstractions\src\Microsoft.AspNetCore.Hosting.Abstractions.csproj" />
     <ProjectReference Include="$(RepoRoot)src\Hosting\Hosting\src\Microsoft.AspNetCore.Hosting.csproj" />

@@ -15,7 +15,6 @@ using Microsoft.CodeAnalysis.Text;
 using Microsoft.Extensions.DependencyModel;
 using Microsoft.Extensions.DependencyModel.Resolution;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Microsoft.AspNetCore.Analyzer.Testing;
 

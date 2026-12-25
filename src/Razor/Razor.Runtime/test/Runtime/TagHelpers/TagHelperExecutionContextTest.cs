@@ -245,11 +245,11 @@ public class TagHelperExecutionContextTest
         get
         {
             var data = new TheoryData<HtmlEncoder>();
-            foreach (var encoder in HtmlEncoderData)
+            foreach (var row in HtmlEncoderData)
             {
-                if (encoder != null)
+                if (row.Data != null)
                 {
-                    data.Add(encoder);
+                    data.Add(row.Data);
                 }
             }
 

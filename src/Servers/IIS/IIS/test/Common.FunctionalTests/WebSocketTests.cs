@@ -10,7 +10,7 @@ using System.Text;
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.AspNetCore.Server.IntegrationTesting;
 using Microsoft.AspNetCore.Server.IntegrationTesting.IIS;
-using Xunit.Abstractions;
+using Xunit;
 
 #if !IIS_FUNCTIONALS
 using Microsoft.AspNetCore.Server.IIS.FunctionalTests;

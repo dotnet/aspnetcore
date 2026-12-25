@@ -355,7 +355,8 @@ public class OptionTagHelperTest
         get
         {
             return GeneratesExpectedDataSet.Where(
-                entry => (entry[1] != null || entry[3] == null || ((ICollection<string>)(entry[3])).Count == 0));
+                entry => (entry.Data.Item2 != null || entry.Data.Item4 == null || entry.Data.Item4.Count == 0))
+                .Select(entry => ((ITheoryDataRow)entry).GetData());
         }
     }
 
@@ -366,7 +367,7 @@ public class OptionTagHelperTest
     {
         get
         {
-            return GeneratesExpectedDataSet.Where(entry => entry[1] != null);
+            return GeneratesExpectedDataSet.Where(entry => entry.Data.Item2 != null).Select(entry => ((ITheoryDataRow)entry).GetData());
         }
     }
 

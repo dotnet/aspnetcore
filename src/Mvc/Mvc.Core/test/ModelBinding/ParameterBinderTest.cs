@@ -25,7 +25,7 @@ public class ParameterBinderTest
 {
     private static readonly IOptions<MvcOptions> _optionsAccessor = Options.Create(new MvcOptions());
 
-    public static TheoryData BindModelAsyncData
+    public static TheoryData<BindingInfo, string, string, string> BindModelAsyncData
     {
         get
         {

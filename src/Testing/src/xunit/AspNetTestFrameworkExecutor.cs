@@ -1,25 +1,48 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System;
 using System.Collections.Generic;
 using System.Reflection;
-using Xunit.Abstractions;
+using System.Threading;
+using System.Threading.Tasks;
 using Xunit.Sdk;
+using Xunit.v3;
 
 namespace Microsoft.AspNetCore.InternalTesting;
 
 public class AspNetTestFrameworkExecutor : XunitTestFrameworkExecutor
 {
-    public AspNetTestFrameworkExecutor(AssemblyName assemblyName, ISourceInformationProvider sourceInformationProvider, IMessageSink diagnosticMessageSink)
-        : base(assemblyName, sourceInformationProvider, diagnosticMessageSink)
+    public AspNetTestFrameworkExecutor(IXunitTestAssembly testAssembly)
+        : base(testAssembly)
     {
     }
 
-    protected override async void RunTestCases(IEnumerable<IXunitTestCase> testCases, IMessageSink executionMessageSink, ITestFrameworkExecutionOptions executionOptions)
+    public override async ValueTask RunTestCases(
+        IReadOnlyCollection<IXunitTestCase> testCases,
+        IMessageSink executionMessageSink,
+        ITestFrameworkExecutionOptions executionOptions,
+        CancellationToken cancellationToken)
     {
-        using (var assemblyRunner = new AspNetTestAssemblyRunner(TestAssembly, testCases, DiagnosticMessageSink, executionMessageSink, executionOptions))
+        var assembly = TestAssembly.Assembly;
+        var assemblyTestLog = assembly.IsDefined(typeof(AssemblyTestLogFixtureAttribute), inherit: false)
+            ? AssemblyTestLog.ForAssembly(assembly)
+            : null;
+
+        try
         {
-            await assemblyRunner.RunAsync().ConfigureAwait(false);
+            var runSummary = await XunitTestAssemblyRunner.Instance
+                .Run(TestAssembly, testCases, executionMessageSink, executionOptions, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (runSummary.Failed != 0)
+            {
+                assemblyTestLog?.ReportTestFailure();
+            }
+        }
+        finally
+        {
+            ((IDisposable)assemblyTestLog)?.Dispose();
         }
     }
 }

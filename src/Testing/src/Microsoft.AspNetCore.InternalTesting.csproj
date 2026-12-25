@@ -30,16 +30,16 @@
     <PackageReference Include="System.ValueTuple" Condition="'$(TargetFrameworkIdentifier)' == '.NETFramework'" />
 
     <!--
-      This intentionally does not reference 'xunit', 'xunit.core', or any runner packages.
-      XUnit recommends only using xunit.extensibility.*, xunit.assert, and xunit.abstractions for packages which "extend" xunit.
+      This intentionally does not reference 'xunit.v3', 'xunit.v3.core', or any runner packages.
+      XUnit recommends only using xunit.v3.extensibility.core and xunit.v3.assert for packages which "extend" xunit.
       This allows consumers to decide which type of xunit runner they want to use to run these tests,
       and avoids problems with `dotnet pack`.
 
       See https://xunit.github.io/docs/nuget-packages and the special note in https://xunit.github.io/releases/2.3.
     -->
     <PackageReference Include="Microsoft.DotNet.RemoteExecutor" />
-    <PackageReference Include="xunit.assert" />
-    <PackageReference Include="xunit.extensibility.execution" />
+    <PackageReference Include="xunit.v3.assert" />
+    <PackageReference Include="xunit.v3.extensibility.core" />
   </ItemGroup>
 
   <ItemGroup Condition=" '$(TargetFramework)' == 'netstandard2.0' OR

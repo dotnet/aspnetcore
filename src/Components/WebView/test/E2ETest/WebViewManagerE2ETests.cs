@@ -31,7 +31,7 @@ public class WebViewManagerE2ETests
             {
                 WorkingDirectory = Path.GetDirectoryName(photinoTestProgramExePath),
                 FileName = "dotnet",
-                Arguments = $"\"{photinoTestProgramExePath}\"",
+                Arguments = $"\"{photinoTestProgramExePath}\" {Program.PhotinoTestArgument}",
                 RedirectStandardOutput = true,
                 InheritedHandles = [],
             },
