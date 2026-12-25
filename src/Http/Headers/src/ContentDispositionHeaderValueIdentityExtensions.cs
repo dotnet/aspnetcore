@@ -19,7 +19,7 @@ public static class ContentDispositionHeaderValueIdentityExtensions
     {
         ArgumentNullException.ThrowIfNull(header);
 
-        return header.DispositionType.Equals("form-data")
+        return header.DispositionType.Equals("form-data", StringComparison.OrdinalIgnoreCase)
             && (!StringSegment.IsNullOrEmpty(header.FileName) || !StringSegment.IsNullOrEmpty(header.FileNameStar));
     }
 
@@ -32,7 +32,7 @@ public static class ContentDispositionHeaderValueIdentityExtensions
     {
         ArgumentNullException.ThrowIfNull(header);
 
-        return header.DispositionType.Equals("form-data")
+        return header.DispositionType.Equals("form-data", StringComparison.OrdinalIgnoreCase)
            && StringSegment.IsNullOrEmpty(header.FileName) && StringSegment.IsNullOrEmpty(header.FileNameStar);
     }
 }

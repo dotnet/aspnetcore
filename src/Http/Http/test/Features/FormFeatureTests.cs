@@ -505,6 +505,40 @@ InvalidContentDispositionValue +
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task ReadFormAsync_MultipartWithMixedCaseFormData_ReturnsParsedFormCollection(bool bufferRequest)
+    {
+        var formContent = Encoding.UTF8.GetBytes(
+            MultipartFormField.Replace("form-data", "Form-Data") +
+            MultipartFormFile.Replace("form-data", "FORM-DATA") +
+            MultipartFormEnd);
+        var context = new DefaultHttpContext();
+        var responseFeature = new FakeResponseFeature();
+        context.Features.Set<IHttpResponseFeature>(responseFeature);
+        context.Request.ContentType = MultipartContentType;
+        context.Request.Body = new NonSeekableReadStream(formContent);
+
+        IFormFeature formFeature = new FormFeature(context.Request, new FormOptions() { BufferBody = bufferRequest });
+        context.Features.Set<IFormFeature>(formFeature);
+
+        var formCollection = await context.Request.ReadFormAsync();
+
+        Assert.Equal(1, formCollection.Count);
+        Assert.Equal("Foo", formCollection["description"]);
+
+        Assert.NotNull(formCollection.Files);
+        Assert.Single(formCollection.Files);
+
+        var file = formCollection.Files["myfile1"];
+        Assert.Equal("myfile1", file.Name);
+        Assert.Equal("temp.html", file.FileName);
+        Assert.Equal("text/html", file.ContentType);
+
+        await responseFeature.CompleteAsync();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task ReadFormAsync_NonFormOrFieldContentDisposition_ValueCountLimitExceeded_Throw(bool bufferRequest)
     {
         var formContent = new List<byte>();
