@@ -28,6 +28,7 @@ The shared source repository contains later base tips for other cases.
 set -euo pipefail
 npm ci --prefix eng/skill-evals/evaluation-tools
 vally="$PWD/eng/skill-evals/evaluation-tools/node_modules/.bin/vally"
+export COPILOT_SDK_DEFAULT_CONNECTION=stdio
 spec=eng/skill-evals/code-review/corpus-replay.vally.yaml
 
 REPLAY_REPO=$(mktemp -d)
@@ -130,8 +131,8 @@ COPILOT_HOME="$(mktemp -d)" "$vally" experiment run \
 For another corpus case, copy its stimulus unchanged into a one-case
 `.vally.yaml` with the corpus defaults. Pair it with an `.experiment.yaml`
 like `replay-63144.experiment.yaml`, pointing it at the one-case spec and
-overlaying the changed file only in `after`. Vally experiment filtering
-selects eval files (`--eval-filter`), not individual stimuli or tags.
+overlaying the changed file only in `after`. In Vally 0.22.0, use
+`--eval-filter` to select an eval file in `experiment run`.
 
 Copilot automatically loads repository-wide `.github/copilot-instructions.md`
 and root `AGENTS.md` when present. It discovers repository skill metadata,
