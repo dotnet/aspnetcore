@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Globalization;
-using System.Linq;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -131,8 +130,9 @@ public class RequestLocalizationMiddleware
         IList<CultureInfo> supportedCultures,
         bool fallbackToParentCultures)
     {
-        foreach (var cultureName in cultureNames)
+        for (var i = 0; i < cultureNames.Count; i++)
         {
+            var cultureName = cultureNames[i];
             // Allow empty string values as they map to InvariantCulture, whereas null culture values will throw in
             // the CultureInfo ctor
             if (cultureName != null)
@@ -188,8 +188,7 @@ public class RequestLocalizationMiddleware
             return null;
         }
 
-        var culture = supportedCultures.FirstOrDefault(
-            supportedCulture => StringSegment.Equals(supportedCulture.Name, name, StringComparison.OrdinalIgnoreCase));
+        var culture = FindSupportedCulture(name, supportedCultures);
 
         if (culture == null)
         {
@@ -197,5 +196,19 @@ public class RequestLocalizationMiddleware
         }
 
         return CultureInfo.ReadOnly(culture);
+    }
+
+    private static CultureInfo? FindSupportedCulture(StringSegment name, IList<CultureInfo> supportedCultures)
+    {
+        for (var i = 0; i < supportedCultures.Count; i++)
+        {
+            var supportedCulture = supportedCultures[i];
+            if (StringSegment.Equals(supportedCulture.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return supportedCulture;
+            }
+        }
+
+        return null;
     }
 }
