@@ -117,6 +117,13 @@ public readonly struct RenderHandle
         return Dispatcher.InvokeAsync(() => renderer!.HandleComponentException(exception, componentId));
     }
 
+    internal Task InvokeWithErrorHandlingAsync<TValue>(EventCallback<TValue> callback, TValue? arg)
+    {
+        var renderer = _renderer;
+        var componentId = _componentId;
+        return Dispatcher.InvokeAsync(() => renderer!.InvokeWithErrorHandlingAsync(componentId, callback, arg));
+    }
+
     [DoesNotReturn]
     private static void ThrowNotInitialized()
     {
