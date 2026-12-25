@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    An E2E app on an older .NET than its test project (PackageConsumer.OlderAppTests). Only its target framework
+    matters: the test project's build must fail with the Components.Testing .NET version error.
+  -->
+  <PropertyGroup>
+    <TargetFramework>$(PackageConsumerOlderTargetFramework)</TargetFramework>
+  </PropertyGroup>
+
+</Project>
