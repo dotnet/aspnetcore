@@ -251,6 +251,10 @@ public class DefaultApiDescriptionProvider : IApiDescriptionProvider
         for (var i = context.Results.Count - 1; i >= 0; i--)
         {
             var parameter = context.Results[i];
+            if (context.UnboundResults?.Contains(parameter) == true)
+            {
+                continue;
+            }
 
             if (parameter.Source == BindingSource.Path ||
                parameter.Source == BindingSource.ModelBinding ||
@@ -286,6 +290,11 @@ public class DefaultApiDescriptionProvider : IApiDescriptionProvider
             }
         }
 
+        if (context.UnboundResults is not null)
+        {
+            ProcessUnboundResults(context, routeParameters);
+        }
+
         // Lastly, create a parameter representation for each route parameter that did not find
         // a partner.
         foreach (var routeParameter in routeParameters)
@@ -296,6 +305,32 @@ public class DefaultApiDescriptionProvider : IApiDescriptionProvider
                 RouteInfo = routeParameter.Value,
                 Source = BindingSource.Path,
             });
+        }
+    }
+
+    private static void ProcessUnboundResults(
+        ApiParameterContext context,
+        Dictionary<string, ApiParameterRouteInfo> routeParameters)
+    {
+        for (var i = context.Results.Count - 1; i >= 0; i--)
+        {
+            var parameter = context.Results[i];
+            if (!context.UnboundResults!.Contains(parameter))
+            {
+                continue;
+            }
+
+            if (!routeParameters.Remove(parameter.Name, out var routeInfo))
+            {
+                context.Results.RemoveAt(i);
+                continue;
+            }
+
+            parameter.RouteInfo = routeInfo;
+            if (!routeInfo.IsOptional)
+            {
+                parameter.Source = BindingSource.Path;
+            }
         }
     }
 
@@ -577,6 +612,12 @@ public class DefaultApiDescriptionProvider : IApiDescriptionProvider
             //
             // The default is ModelBinding (aka all default value providers)
             var source = BindingSource.ModelBinding;
+            if (!context.ModelMetadata.IsBindingAllowed)
+            {
+                AddUnboundResult(context, source, containerName: string.Empty);
+                return;
+            }
+
             Visit(context, source, containerName: string.Empty);
         }
 
@@ -654,6 +695,12 @@ public class DefaultApiDescriptionProvider : IApiDescriptionProvider
                     bindingInfo: bindingInfo,
                     propertyName: null);
 
+                if (!propertyMetadata.IsBindingAllowed && !IsBoundWithoutPropertyMetadata(modelMetadata, propertyMetadata))
+                {
+                    AddUnboundResult(propertyContext, source ?? ambientSource, newContainerName);
+                    continue;
+                }
+
                 if (Visited.Add(key))
                 {
                     Visit(propertyContext, source ?? ambientSource, newContainerName);
@@ -665,6 +712,44 @@ public class DefaultApiDescriptionProvider : IApiDescriptionProvider
                     Context.Results.Add(CreateResult(propertyContext, source ?? ambientSource, newContainerName));
                 }
             }
+        }
+
+        private void AddUnboundResult(
+            ApiParameterDescriptionContext bindingContext,
+            BindingSource ambientSource,
+            string containerName)
+        {
+            var source = bindingContext.BindingSource ?? ambientSource;
+            if (source == BindingSource.Custom)
+            {
+                source = BindingSource.Path;
+            }
+
+            if (bindingContext.ModelMetadata.IsComplexType ||
+                (source != BindingSource.Path && source != BindingSource.ModelBinding))
+            {
+                return;
+            }
+
+            var result = CreateResult(bindingContext, source, containerName);
+            Context.UnboundResults ??= new HashSet<ApiParameterDescription>();
+            Context.UnboundResults.Add(result);
+            Context.Results.Add(result);
+        }
+
+        private static bool IsBoundWithoutPropertyMetadata(ModelMetadata modelMetadata, ModelMetadata propertyMetadata)
+        {
+            if (modelMetadata.ModelType.IsGenericType &&
+                modelMetadata.ModelType.GetGenericTypeDefinition() == typeof(KeyValuePair<,>))
+            {
+                return true;
+            }
+
+            var parameters = modelMetadata.BoundConstructor?.BoundConstructorParameters;
+            return parameters is not null && parameters.Any(parameter =>
+                parameter.ParameterName == propertyMetadata.PropertyName &&
+                parameter.ModelType == propertyMetadata.ModelType &&
+                parameter.IsBindingAllowed);
         }
 
         private ApiParameterDescription CreateResult(
