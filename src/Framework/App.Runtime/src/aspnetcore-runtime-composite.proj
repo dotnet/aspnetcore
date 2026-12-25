@@ -26,7 +26,10 @@
   -->
   <PropertyGroup>
     <!-- Use the BrowserDebugHost as a sentinel for the nonshipping version for .NETCoreApp -->
-    <DotNetRuntimeArchiveFileName>dotnet-runtime-$(MicrosoftNETCoreAppRefVersion)-$(TargetRuntimeIdentifier).tar.gz</DotNetRuntimeArchiveFileName>
+    <DotNetRuntimeArchiveName>dotnet-runtime</DotNetRuntimeArchiveName>
+    <!-- Keep in sync with the runtime bundle's ArchiveName for Windows x86 PGO builds. -->
+    <DotNetRuntimeArchiveName Condition="'$(PgoInstrument)' == 'true' and '$(TargetRuntimeIdentifier)' == 'win-x86'">dotnet-runtime-pgo</DotNetRuntimeArchiveName>
+    <DotNetRuntimeArchiveFileName>$(DotNetRuntimeArchiveName)-$(MicrosoftNETCoreAppRefVersion)-$(TargetRuntimeIdentifier).tar.gz</DotNetRuntimeArchiveFileName>
     <DotNetRuntimeDownloadPath>Runtime/$(MicrosoftInternalRuntimeAspNetCoreTransportVersion)/$(DotNetRuntimeArchiveFileName)</DotNetRuntimeDownloadPath>
     <DotNetRuntimeArchive>$(BaseIntermediateOutputPath)$(DotNetRuntimeArchiveFileName)</DotNetRuntimeArchive>
   </PropertyGroup>
