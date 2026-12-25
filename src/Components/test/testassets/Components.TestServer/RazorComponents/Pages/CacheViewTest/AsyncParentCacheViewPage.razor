@@ -1,0 +1,35 @@
+@page "/cache-component/async-parent"
+
+<CacheView CacheKey="async-parent" ExpiresAfter="TimeSpan.FromHours(1)" VaryByQuery="testId" ChildContent="@ChildContent" />
+
+@code
+{
+    private readonly TaskCompletionSource _firstContentRendered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _initialized;
+
+    [SupplyParameterFromQuery]
+    public bool FirstRequest { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (FirstRequest)
+        {
+            await _firstContentRendered.Task;
+        }
+
+        _initialized = true;
+    }
+
+    private RenderFragment ChildContent => builder =>
+    {
+        builder.OpenElement(0, "p");
+        builder.AddAttribute(1, "id", "cached-content");
+        builder.AddContent(2, _initialized ? FirstRequest ? "first-final" : "second-fresh" : "initializing");
+        builder.CloseElement();
+
+        if (FirstRequest)
+        {
+            _firstContentRendered.TrySetResult();
+        }
+    };
+}

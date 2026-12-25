@@ -29,6 +29,11 @@ public class CacheViewRenderTest
         var frames = await RenderComponent(component);
 
         AssertContainsText(frames, "fallback");
+
+        var renderState = component.RenderState;
+        Assert.NotNull(renderState);
+        Assert.False(renderState.IsCacheHit);
+        Assert.Null(renderState.CaptureCompletion);
     }
 
     [Fact]

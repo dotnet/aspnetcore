@@ -64,6 +64,17 @@ public abstract class CacheViewTestBase : ServerTestBase<BasicTestAppServerSiteF
     }
 
     [Fact]
+    public void CacheViewAsyncParentInitialization_CachesFinalContentForSameKey()
+    {
+        var firstRequestUrl = TestUrl("cache-component/async-parent?firstRequest=true");
+        Navigate(firstRequestUrl);
+        Browser.Equal("first-final", () => Browser.FindElement(By.Id("cached-content")).Text);
+
+        Navigate(TestUrl("cache-component/async-parent?firstRequest=false"));
+        Browser.Equal("first-final", () => Browser.FindElement(By.Id("cached-content")).Text);
+    }
+
+    [Fact]
     public void CacheViewDoesNotCacheDataWhenNotEnabled()
     {
         Navigate(TestUrl("cache-component"));
