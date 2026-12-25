@@ -1189,13 +1189,27 @@ public abstract class OutputCacheMiddlewareTests
                 () => creatorTask.DefaultTimeout());
             Assert.Equal(cancellation.Token, exception.CancellationToken);
             Assert.False(survivorTask.IsCompleted);
-            lookup.TrySetResult(null);
+
+            var seedStore = new MemoryOutputCacheStore(
+                Options.Create(new MemoryOutputCacheStoreOptions()), TimeProvider.System);
+            var entry = new OutputCacheEntry(DateTimeOffset.UtcNow, StatusCodes.Status200OK)
+                .CopyHeadersFrom(survivor.Response.Headers)
+                .CreateBodyFrom(new ReadOnlyMemory<byte>[] { Encoding.UTF8.GetBytes("cached response") });
+            await OutputCacheEntryFormatter.StoreAsync(
+                "seed",
+                entry,
+                Array.Empty<string>(),
+                TimeSpan.FromMinutes(1),
+                seedStore,
+                NullLogger.Instance,
+                CancellationToken.None);
+            lookup.TrySetResult(await seedStore.GetAsync("seed", CancellationToken.None));
             await survivorTask.DefaultTimeout();
 
             Assert.False(survivor.RequestAborted.IsCancellationRequested);
             Assert.Equal(StatusCodes.Status200OK, survivor.Response.StatusCode);
-            Assert.Equal("live waiter response", Encoding.UTF8.GetString(body.ToArray()));
-            Assert.Equal(1, responseCounter);
+            Assert.Equal("cached response", Encoding.UTF8.GetString(body.ToArray()));
+            Assert.Equal(0, responseCounter);
             Assert.Null(creator.Features.Get<IOutputCacheFeature>());
             Assert.Null(survivor.Features.Get<IOutputCacheFeature>());
         }
