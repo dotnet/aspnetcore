@@ -20,6 +20,12 @@ public class ComponentStatePersistenceManager
     private readonly PersistentServicesRegistry? _servicesRegistry;
     private readonly Dictionary<string, byte[]> _currentState = new(StringComparer.Ordinal);
 
+    internal IComponentRenderMode? PlatformRenderMode => _servicesRegistry?.RenderMode;
+
+    internal byte[]? PersistedActivityState { get; private set; }
+
+    internal event Action? RestoringActivityState;
+
     /// <summary>
     /// Initializes a new instance of <see cref="ComponentStatePersistenceManager"/>.
     /// </summary>
@@ -78,6 +84,15 @@ public class ComponentStatePersistenceManager
                 throw new InvalidOperationException("State already initialized.");
             }
             State.UpdateExistingState(data, context);
+            var hasActivityState = RestoreActivityState(data);
+            if (hasActivityState &&
+                (data.Count == 0 || (data.Count == 1 && data.ContainsKey(PersistentServicesRegistry.PersistenceKey))))
+            {
+                // Registry metadata alone does not represent an application state update.
+                data.Remove(PersistentServicesRegistry.PersistenceKey);
+                return;
+            }
+
             foreach (var registration in _registeredRestoringCallbacks)
             {
                 registration.Callback();
@@ -86,9 +101,19 @@ public class ComponentStatePersistenceManager
         else
         {
             State.InitializeExistingState(data, context);
+            RestoreActivityState(data);
             _servicesRegistry?.RegisterForPersistence(State);
             _stateIsInitialized = true;
         }
+    }
+
+    private bool RestoreActivityState(IDictionary<string, byte[]> data)
+    {
+        var hasActivityState = data.Remove(ComponentsActivityState.PersistenceKey, out var activityState);
+        PersistedActivityState = activityState;
+        RestoringActivityState?.Invoke();
+
+        return hasActivityState;
     }
 
     /// <summary>
