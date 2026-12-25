@@ -31,6 +31,15 @@ parameters:
   type: boolean
   default: false
 
+# When 'true', ordinary test failures (work items that finished with a non-zero exit code, or
+# with failed test results) are reported as warnings and the monitor completes as
+# 'succeeded with issues'. Infrastructure failures (work items that did not finish normally,
+# abandoned work, timeouts, failed pipeline jobs) still fail the monitor. Use for non-blocking
+# test runs, such as quarantined tests.
+- name: testFailuresAsWarnings
+  type: boolean
+  default: false
+
 # NuGet package id of the Helix job monitor tool.
 - name: toolPackageId
   type: string
@@ -141,6 +150,7 @@ jobs:
     HELIX_MONITOR_POLLING_INTERVAL_SECONDS: ${{ parameters.pollingIntervalSeconds }}
     HELIX_MONITOR_FAIL_ON_FAILED_TESTS: ${{ parameters.failWorkItemsWithFailedTests }}
     HELIX_MONITOR_ALLOW_NO_HELIX_JOBS: ${{ parameters.allowNoHelixJobs }}
+    HELIX_MONITOR_TEST_FAILURES_AS_WARNINGS: ${{ parameters.testFailuresAsWarnings }}
     HELIX_MONITOR_USE_FULLY_QUALIFIED_TEST_NAME: ${{ parameters.useFullyQualifiedTestName }}
     HELIX_MONITOR_TIMEOUT_IN_MINUTES: ${{ parameters.timeoutInMinutes }}
     HELIX_MONITOR_TEST_RESULT_UPLOAD_PARALLELISM: ${{ parameters.testResultUploadParallelism }}
