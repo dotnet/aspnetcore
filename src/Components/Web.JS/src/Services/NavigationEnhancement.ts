@@ -326,7 +326,7 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
         const parsedHtml = new DOMParser().parseFromString(initialContent, 'text/html');
         navigationEnhancementCallbacks.beforeDomUpdate(parsedHtml);
         if (navigationEnhancementCallbacks.isDomPreservationDisabled()) {
-          if (isGetRequest) {
+          if (isGetRequest && changeUrl) {
             retryEnhancedNavAsFullPageLoad(internalDestinationHref, /* warn */ false);
             return;
           }
@@ -491,7 +491,10 @@ function retryEnhancedNavAsFullPageLoad(internalDestinationHref: string, warn = 
   if (warn) {
     console.warn(`Enhanced navigation failed for destination ${internalDestinationHref}. Falling back to full page load.`);
   }
-  history.replaceState(null, '', internalDestinationHref + '?');
+  const retryUrl = new URL(internalDestinationHref);
+  // The temporary URL needs a nonempty query even when the destination has no query.
+  retryUrl.search += '??';
+  history.replaceState(null, '', retryUrl.href);
   location.replace(internalDestinationHref);
 }
 
