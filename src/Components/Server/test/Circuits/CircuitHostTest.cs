@@ -1390,6 +1390,22 @@ public class CircuitHostTest
     }
 
     [Fact]
+    public async Task UpdateRootComponents_RepeatedRemovalDoesNotFailCircuit()
+    {
+        var renderer = GetRemoteRenderer();
+        var circuitHost = TestCircuitHost.Create(remoteRenderer: renderer);
+        var exceptions = new List<object>();
+        circuitHost.UnhandledException += (_, args) => exceptions.Add(args.ExceptionObject);
+        await AddComponentAsync<DynamicallyAddedComponent>(circuitHost, 1);
+
+        await RemoveComponentAsync(circuitHost, 1);
+        await RemoveComponentAsync(circuitHost, 1);
+
+        Assert.Empty(renderer.GetOrCreateWebRootComponentManager().GetRootComponents());
+        Assert.Empty(exceptions);
+    }
+
+    [Fact]
     public async Task UpdateRootComponents_ValidatesOperationSequencingDuringValueUpdateRestore()
     {
         // Arrange

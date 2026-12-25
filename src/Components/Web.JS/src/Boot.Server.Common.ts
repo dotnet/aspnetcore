@@ -11,6 +11,7 @@ import { discoverServerPersistedState, ServerComponentDescriptor } from './Servi
 import { JSEventRegistry } from './Services/JSEventRegistry';
 import { fetchAndInvokeInitializers } from './JSInitializers/JSInitializers.Server';
 import { RootComponentManager } from './Services/RootComponentManager';
+import type { RootComponentOperationBatch } from './Services/WebRootComponentManager';
 import { WebRendererId } from './Rendering/WebRendererId';
 import { addDispatchEventMiddleware } from './Rendering/WebRendererInteropMethods';
 
@@ -182,16 +183,18 @@ export function isCircuitAvailable(): boolean {
   return circuit && !circuit.isDisposedOrDisposing();
 }
 
-export function updateServerRootComponents(operations: string, serverState: string): Promise<void> | undefined {
+export function updateServerRootComponents(operations: RootComponentOperationBatch, serverState: string): void {
   if (circuit && !circuit.isDisposedOrDisposing()) {
-    return circuit.updateRootComponents(operations, serverState);
+    circuit.updateRootComponents(operations, serverState);
   } else {
-    scheduleWhenReady(operations, serverState);
+    scheduleWhenReady(operations, serverState).catch(error => {
+      logger.log(LogLevel.Error, `Failed to start the circuit for a root component update: ${error}`);
+    });
   }
 }
-async function scheduleWhenReady(operations: string, serverState: string) {
+async function scheduleWhenReady(operations: RootComponentOperationBatch, serverState: string) {
   await serverStartPromise;
   if (await startCircuit()) {
-    return circuit.updateRootComponents(operations, serverState);
+    circuit.updateRootComponents(operations, serverState);
   }
 }
