@@ -2,8 +2,8 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 import { synchronizeDomContent } from '../Rendering/DomMerging/DomSync';
+import { attachProgrammaticEnhancedNavigationHandler, handleClickForNavigationInterception, hasInteractiveRouter, isForSamePath, notifyEnhancedNavigationListeners, performScrollToElementOnTheSamePage, isSamePageWithHash, isWithinBaseUriSpace } from './NavigationUtils';
 import { synchronizeAttributes } from '../Rendering/DomMerging/AttributeSync';
-import { attachProgrammaticEnhancedNavigationHandler, handleClickForNavigationInterception, hasInteractiveRouter, isForSamePath, notifyEnhancedNavigationListeners, performScrollToElementOnTheSamePage, isSamePageWithHash } from './NavigationUtils';
 import { scheduleScrollReset, ScrollResetSchedule } from '../Rendering/Renderer';
 
 /*
@@ -239,7 +239,8 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
   await getResponsePartsWithFraming(
     responsePromise,
     abortSignal,
-    (response, initialContent) => {
+    async (response, initialContent) => {
+      abortSignal.throwIfAborted();
       const isGetRequest = !fetchOptions?.method || fetchOptions.method === 'get';
       const isSuccessResponse = response.status >= 200 && response.status < 300;
 
@@ -289,7 +290,18 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
             history.pushState(null, '', response.url);
           }
         }
-        internalDestinationHref = response.url;
+        const isRedirectWithinBaseUriSpace = isWithinBaseUriSpace(response.url);
+        if (internalDestinationHref !== response.url) {
+          internalDestinationHref = response.url;
+          // The redirect changed the URL, so re-notify listeners with the final URL to keep the interactive
+          // runtime's NavigationManager.Uri correct. This fires a second LocationChanged only when the URL
+          // actually changes, preserving whether the original navigation was intercepted.
+          // Existing interactive runtimes cannot accept a location outside their original base URI.
+          if (isRedirectWithinBaseUriSpace) {
+            await notifyEnhancedNavigationListeners(internalDestinationHref, interceptedLink, abortSignal);
+            abortSignal.throwIfAborted();
+          }
+        }
       }
 
       // For enhanced nav redirecting to an external URL, we'll get a special Blazor-specific redirection command
@@ -391,14 +403,14 @@ export async function performEnhancedPageLoad(internalDestinationHref: string, i
   }
 }
 
-async function getResponsePartsWithFraming(responsePromise: Promise<Response>, abortSignal: AbortSignal, onInitialDocument: (response: Response, initialDocumentText: string) => void, onStreamingElement: (streamingElementMarkup) => void) {
+async function getResponsePartsWithFraming(responsePromise: Promise<Response>, abortSignal: AbortSignal, onInitialDocument: (response: Response, initialDocumentText: string) => Promise<void>, onStreamingElement: (streamingElementMarkup) => void) {
   let response: Response;
 
   try {
     response = await responsePromise;
 
     if (!response.body) { // Not sure how this can happen, but the TypeScript annotations suggest it can
-      onInitialDocument(response, '');
+      await onInitialDocument(response, '');
       return;
     }
 
@@ -407,7 +419,7 @@ async function getResponsePartsWithFraming(responsePromise: Promise<Response>, a
       // Shouldn't happen, but perhaps some proxy stripped the headers. In that case we just won't respect streaming and will
       // wait for the whole response.
       const allResponseText = await response.text();
-      onInitialDocument(response, allResponseText);
+      await onInitialDocument(response, allResponseText);
       return;
     }
 
@@ -417,13 +429,14 @@ async function getResponsePartsWithFraming(responsePromise: Promise<Response>, a
       .pipeThrough(new TextDecoderStream())
       .pipeThrough(splitStream(`<!--${frameBoundary}-->`))
       .pipeTo(new WritableStream({
-        write(chunk) {
+        async write(chunk) {
+          abortSignal.throwIfAborted();
           // Inside here, we know the chunks correspond precisely to frames within our message framing mechanism.
           // The first one is always the initial document that we will merge into the existing DOM. All subsequent ones
           // are blocks of <blazor-ssr>...</blazor-ssr> markup whose insertion would trigger a streaming SSR DOM update.
           if (isFirstFramedChunk) {
             isFirstFramedChunk = false;
-            onInitialDocument(response, chunk);
+            await onInitialDocument(response, chunk);
           } else {
             onStreamingElement(chunk);
           }

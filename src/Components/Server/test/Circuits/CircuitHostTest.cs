@@ -462,6 +462,101 @@ public class CircuitHostTest
     }
 
     [Fact]
+    public async Task OnLocationChangedAsync_SupersededInboundActivityDoesNotDelayNewerLocation()
+    {
+        var navigationManager = new RemoteNavigationManager(NullLogger<RemoteNavigationManager>.Instance);
+        navigationManager.Initialize("https://localhost/app/", "https://localhost/app/");
+        var releaseFirstNotification = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delayNextActivity = false;
+        var handler = new Mock<CircuitHandler>();
+        handler.Setup(h => h.CreateInboundActivityHandler(It.IsAny<Func<CircuitInboundActivityContext, Task>>()))
+            .Returns((Func<CircuitInboundActivityContext, Task> next) => async context =>
+            {
+                if (delayNextActivity)
+                {
+                    delayNextActivity = false;
+                    await releaseFirstNotification.Task;
+                }
+
+                await next(context);
+            });
+        await using var circuitHost = TestCircuitHost.Create(handlers: [handler.Object], navigationManager: navigationManager);
+        await circuitHost.InitializeAsync(
+            new ProtectedPrerenderComponentApplicationStore(_ephemeralDataProtectionProvider),
+            default, CancellationToken.None);
+        var locations = new List<(string Uri, string State, bool Intercepted)>();
+        navigationManager.LocationChanged += (_, args) =>
+            locations.Add((args.Location, args.HistoryEntryState, args.IsNavigationIntercepted));
+        var originalUri = "https://localhost/app/weather";
+        var redirectedUri = "https://localhost/app/account/login?ReturnUrl=%2Fapp%2Fweather";
+
+        delayNextActivity = true;
+        var originalNotification = circuitHost.OnLocationChangedAsync(originalUri, "original", intercepted: true);
+        try
+        {
+            await circuitHost.OnLocationChangedAsync(redirectedUri, "redirected", intercepted: true)
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(originalNotification.IsCompleted);
+            Assert.Equal(redirectedUri, navigationManager.Uri);
+        }
+        finally
+        {
+            releaseFirstNotification.SetResult();
+        }
+
+        await originalNotification;
+
+        Assert.Equal(redirectedUri, navigationManager.Uri);
+        Assert.Equal("redirected", navigationManager.HistoryEntryState);
+        Assert.Equal(
+            [(redirectedUri, "redirected", true)],
+            locations);
+    }
+
+    [Fact]
+    public async Task OnLocationChangedAsync_AcknowledgesAfterInboundActivityAndDispatch()
+    {
+        var navigationManager = new RemoteNavigationManager(NullLogger<RemoteNavigationManager>.Instance);
+        navigationManager.Initialize("https://localhost/app/", "https://localhost/app/");
+        var releaseNotification = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delayNextActivity = false;
+        var handler = new Mock<CircuitHandler>();
+        handler.Setup(h => h.CreateInboundActivityHandler(It.IsAny<Func<CircuitInboundActivityContext, Task>>()))
+            .Returns((Func<CircuitInboundActivityContext, Task> next) => async context =>
+            {
+                if (delayNextActivity)
+                {
+                    delayNextActivity = false;
+                    await releaseNotification.Task;
+                }
+
+                await next(context);
+            });
+        var client = new Mock<ISingleClientProxy>();
+        string uriAtAcknowledgement = null;
+        client.Setup(c => c.SendCoreAsync("JS.EndLocationChanged", new object[] { 17 }, It.IsAny<CancellationToken>()))
+            .Callback(() => uriAtAcknowledgement = navigationManager.Uri)
+            .Returns(Task.CompletedTask);
+        await using var circuitHost = TestCircuitHost.Create(
+            handlers: [handler.Object], navigationManager: navigationManager,
+            clientProxy: new CircuitClientProxy(client.Object, "connection-id"));
+        await circuitHost.InitializeAsync(
+            new ProtectedPrerenderComponentApplicationStore(_ephemeralDataProtectionProvider),
+            default, CancellationToken.None);
+        var redirectedUri = "https://localhost/app/account/login?ReturnUrl=%2Fapp%2Fweather";
+
+        delayNextActivity = true;
+        var notification = circuitHost.OnLocationChangedAsync(redirectedUri, null, intercepted: true, callId: 17);
+        Assert.False(notification.IsCompleted);
+        Assert.Null(uriAtAcknowledgement);
+        releaseNotification.SetResult();
+        await notification;
+
+        Assert.Equal(redirectedUri, uriAtAcknowledgement);
+        client.Verify(c => c.SendCoreAsync("JS.EndLocationChanged", new object[] { 17 }, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task SendPersistedStateToClient_WithSuccessfulInvocation_ReturnsTrue()
     {
         // Arrange
