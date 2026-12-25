@@ -1,6 +1,7 @@
 ﻿@using Microsoft.AspNetCore.Components.Rendering
 @using System.Web
 @inject NavigationManager NavigationManager
+@inject IServiceProvider ServiceProvider
 <p id="non-js-root-parameter">@NonJSRootParameter</p>
 
 <p id="session-storage-marker"></p>
@@ -59,6 +60,10 @@
         <option value="BasicTestApp.FormsTest.TypicalValidationComponentUsingExperimentalValidator">Typical validation using experimental validator</option>
         <option value="BasicTestApp.FormsTest.ValidationComponentDI">Validation with Dependency Injection</option>
         <option value="BasicTestApp.FormsTest.InputFileComponent">Input file</option>
+        @if (HasInputFileRemovalGate)
+        {
+            <option value="BasicTestApp.FormsTest.InputFileRemovalComponent">Input file removed while disconnected</option>
+        }
         <option value="BasicTestApp.FormsTest.InputRangeComponent">Input range</option>
         <option value="BasicTestApp.FormsTest.InputsWithoutEditForm">Inputs without EditForm</option>
         <option value="BasicTestApp.FormsTest.InputsWithMutatingSetters">Inputs with mutating setters</option>
@@ -186,6 +191,9 @@
     public string NonJSRootParameter { get; set; } = "Initial non-JS root value";
 
     string SelectedComponentTypeName { get; set; } = "none";
+
+    // Only the server host registers the gate; the WebAssembly host must not offer the server-only scenario.
+    bool HasInputFileRemovalGate => ServiceProvider.GetService<BasicTestApp.FormsTest.InputFileRemovalGate>() is not null;
 
     Type SelectedComponentType
         => SelectedComponentTypeName == "none" ? null : Type.GetType(GetSelectedComponentTypeName(), throwOnError: true);

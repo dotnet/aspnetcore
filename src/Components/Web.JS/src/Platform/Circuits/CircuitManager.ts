@@ -64,6 +64,12 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _connectionUp = false;
 
+  private _circuitConnected = false;
+
+  private _circuitUnavailable = false;
+
+  private _connectionReady?: ReturnType<typeof Promise.withResolvers<boolean>>;
+
   private _activePauseDeferral?: AbortController;
 
   public constructor(
@@ -123,6 +129,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     if (!this._circuitId) {
       return false;
     }
+
+    this.completeConnectionWaiters();
 
     for (const handler of this._options.circuitHandlers) {
       if (handler.onCircuitOpened) {
@@ -230,6 +238,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     });
     connection.on('JS.Error', error => {
       this._renderingFailed = true;
+      this.cancelConnectionWaiters();
       this.unhandledError(error);
       showErrorNotification();
     });
@@ -313,12 +322,15 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     }
 
     if (!await this._connection!.invoke<boolean>('ConnectCircuit', this._circuitId)) {
+      this._circuitUnavailable = true;
+      this.cancelConnectionWaiters();
       if (isRendererAttached(WebRendererId.Server)) {
         this._interopMethodsForReconnection = detachWebRendererInterop(WebRendererId.Server);
       }
       return false;
     }
 
+    this.completeConnectionWaiters();
     this._options.reconnectionHandler!.onConnectionUp();
 
     return true;
@@ -463,6 +475,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       // When we get here we know the circuit is gone for good.
       // Signal that we are about to start a new circuit so that
       // any existing handlers can perform the necessary cleanup.
+      this._circuitUnavailable = true;
+      this.cancelConnectionWaiters();
       for (const handler of this._options.circuitHandlers) {
         if (handler.onCircuitClosed) {
           handler.onCircuitClosed();
@@ -489,6 +503,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this._resumingState.complete(true);
 
       this._circuitId = newCircuitId;
+      this._circuitUnavailable = false;
+      this.completeConnectionWaiters();
       this._renderQueue = new RenderQueue(this._logger);
       for (const handler of this._options.circuitHandlers) {
         if (handler.onCircuitOpened) {
@@ -504,6 +520,32 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this._resumingState.fail(error);
       return resumingPromise;
     }
+  }
+
+  // Implements DotNet.DotNetCallDispatcher
+  public waitForConnection(): Promise<boolean> | undefined {
+    if (this._disposed || this._renderingFailed || this._circuitUnavailable) {
+      return Promise.resolve(false);
+    }
+
+    if (this._circuitConnected && this._connection?.state === HubConnectionState.Connected) {
+      return undefined;
+    }
+
+    this._connectionReady ??= Promise.withResolvers<boolean>();
+    return this._connectionReady.promise;
+  }
+
+  private completeConnectionWaiters(): void {
+    this._circuitConnected = true;
+    this._connectionReady?.resolve(true);
+    this._connectionReady = undefined;
+  }
+
+  private cancelConnectionWaiters(): void {
+    this._circuitConnected = false;
+    this._connectionReady?.resolve(false);
+    this._connectionReady = undefined;
   }
 
   // Implements DotNet.DotNetCallDispatcher
@@ -608,6 +650,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
   }
 
   private handleConnectionDown(): void {
+    this._circuitConnected = false;
     const wasBusy = this._connectionUp && this._activeOperationCount > 0;
     this._connectionUp = false;
     if (wasBusy) {
@@ -630,6 +673,9 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
     const data = this.getDisconnectFormData();
     this._disposed = navigator.sendBeacon('_blazor/disconnect', data);
+    if (this._disposed) {
+      this.cancelConnectionWaiters();
+    }
   }
 
   public dispose(): Promise<void> {
@@ -652,6 +698,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     await this._startPromise;
 
     this._disposed = true;
+    this.cancelConnectionWaiters();
     this._connection?.stop();
 
     // Dispose the circuit on the server immediately. Closing the SignalR connection alone

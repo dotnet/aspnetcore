@@ -17,6 +17,7 @@ Max allowed files:
 <br />
 
 <span id="file-count">@loadedFiles.Count</span>
+<span id="file-change-count">@fileChangeCount</span>
 <span id="exception-message">@exceptionMessage</span>
 
 @if (isLoading)
@@ -65,12 +66,15 @@ Max allowed files:
 
     bool isLoading;
 
+    int fileChangeCount;
+
     string imageDataUri;
 
     string exceptionMessage;
 
     async Task LoadFiles(InputFileChangeEventArgs e)
     {
+        fileChangeCount++;
         isLoading = true;
         loadedFiles.Clear();
         exceptionMessage = string.Empty;
