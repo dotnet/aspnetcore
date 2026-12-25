@@ -27,5 +27,7 @@ internal sealed class ApiParameterContext
 
     public IList<ApiParameterDescription> Results { get; }
 
+    public HashSet<ApiParameterDescription>? UnboundResults { get; set; }
+
     public IReadOnlyList<TemplatePart> RouteParameters { get; }
 }
