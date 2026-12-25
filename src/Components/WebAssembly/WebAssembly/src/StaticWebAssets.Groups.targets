@@ -1,6 +1,12 @@
 <Project>
-  <ItemGroup Condition="'$(UsingMicrosoftNETSdkBlazorWebAssembly)' == 'true'">
-    <StaticWebAssetGroup Include="BlazorWebAssembly"
+  <ItemGroup Condition="'$(UsingMicrosoftNETSdkBlazorWebAssembly)' == 'true' and '$(BlazorFingerprintBlazorJs)' == 'true'">
+    <StaticWebAssetGroup Include="BlazorWebAssemblyFingerprint"
+      Value="enabled"
+      SourceId="Microsoft.AspNetCore.Components.WebAssembly" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(UsingMicrosoftNETSdkBlazorWebAssembly)' == 'true' and '$(BlazorFingerprintBlazorJs)' != 'true'">
+    <StaticWebAssetGroup Include="BlazorWebAssemblyNoFingerprint"
       Value="enabled"
       SourceId="Microsoft.AspNetCore.Components.WebAssembly" />
   </ItemGroup>
