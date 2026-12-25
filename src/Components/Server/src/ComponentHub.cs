@@ -36,6 +36,11 @@ namespace Microsoft.AspNetCore.Components.Server;
 // needs access to the circuit/application state to unblock the message loop. Using async in our
 // Hub methods allows us to ensure message delivery to the client before we abort the connection
 // in error cases.
+//
+// Each hub method acts only on the caller's own circuit. Methods such as BeginInvokeDotNetFromJS and
+// OnLocationChanged queue the work on the circuit and return. HubOptions and CircuitOptions limit the work
+// in one circuit, and apps can use CircuitHandler.CreateInboundActivityHandler to limit inbound activity.
+// Host connection and rate limits control how many circuits one client can open.
 internal sealed partial class ComponentHub : Hub
 {
     private static readonly object CircuitKey = new();
