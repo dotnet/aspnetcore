@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Globalization;
+
 namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
 /// <summary>
@@ -22,28 +24,49 @@ public class ServerStartOptions
     /// </summary>
     public int ReadinessTimeoutMs { get; set; } = 60_000;
 
-    internal string? ServiceOverrideTypeName { get; private set; }
+    private readonly List<ServiceOverride> _serviceOverrides = [];
 
-    internal string? ServiceOverrideMethodName { get; private set; }
+    // The service overrides, in the order that the app applies them.
+    internal IReadOnlyList<ServiceOverride> ServiceOverrides => _serviceOverrides;
 
     /// <summary>
-    /// Registers a static method that overrides DI services in the app process.
+    /// Adds a static method that overrides DI services in the app process.
     /// The method must have signature: <c>static void MethodName(IServiceCollection services)</c>.
     /// This is the cross-process equivalent of WAF's <c>ConfigureTestServices</c>.
     /// </summary>
+    /// <remarks>
+    /// The app applies the overrides after it has registered its own services, in the order that they're added. If two
+    /// overrides register the same service, the later one wins. Adding an override again has no effect.
+    /// </remarks>
     /// <param name="type">The type containing the static override method.</param>
     /// <param name="methodName">The name of the static method.</param>
     public void ConfigureServices(Type type, string methodName)
     {
-        ServiceOverrideTypeName = type.AssemblyQualifiedName;
-        ServiceOverrideMethodName = methodName;
+        var serviceOverride = new ServiceOverride(type.AssemblyQualifiedName!, methodName);
+        if (!_serviceOverrides.Contains(serviceOverride))
+        {
+            _serviceOverrides.Add(serviceOverride);
+        }
     }
 
     /// <summary>
-    /// Registers a static method that overrides DI services in the app process.
+    /// Adds a static method that overrides DI services in the app process.
     /// The method must have signature: <c>static void MethodName(IServiceCollection services)</c>.
     /// </summary>
+    /// <remarks>
+    /// The app applies the overrides in order (see <see cref="ConfigureServices(Type, string)"/>).
+    /// </remarks>
     /// <typeparam name="T">The type containing the static override method.</typeparam>
     /// <param name="methodName">The name of the static method.</param>
     public void ConfigureServices<T>(string methodName) => ConfigureServices(typeof(T), methodName);
+
+    // A static method that overrides the app's services.
+    internal readonly record struct ServiceOverride(string TypeName, string MethodName)
+    {
+        // The environment variables of the app process that name the type and the method of each service override, by
+        // its position in the order that the app applies them.
+        internal static string GetTypeVariable(int index) => $"E2E_TEST_SERVICES_{index.ToString(CultureInfo.InvariantCulture)}_TYPE";
+
+        internal static string GetMethodVariable(int index) => $"E2E_TEST_SERVICES_{index.ToString(CultureInfo.InvariantCulture)}_METHOD";
+    }
 }

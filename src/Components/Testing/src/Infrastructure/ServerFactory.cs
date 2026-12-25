@@ -45,7 +45,7 @@ public abstract class ServerFactory : IAsyncDisposable
 /// <typeparam name="TTestAssembly">
 /// A marker type defined in the test project (e.g., <c>public class E2ETestAssembly;</c>).
 /// Used to locate the test assembly, which determines the manifest filename
-/// and the assembly path for <c>DOTNET_STARTUP_HOOKS</c> and <c>ASPNETCORE_HOSTINGSTARTUPASSEMBLIES</c>.
+/// and the assembly path for <c>DOTNET_STARTUP_HOOKS</c>.
 /// </typeparam>
 /// <remarks>
 /// <para>
@@ -189,7 +189,7 @@ public sealed class ServerFactory<TTestAssembly> : ServerFactory where TTestAsse
 
             try
             {
-                await instance.LaunchAsync(appEntry, options, _testAssemblyLocation, _testAssemblyName, readyUrl, readyTcs.Task).ConfigureAwait(false);
+                await instance.LaunchAsync(appEntry, options, _testAssemblyLocation, readyUrl, readyTcs.Task).ConfigureAwait(false);
             }
             catch (Exception launchException)
             {
