@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Localization;
@@ -350,6 +351,12 @@ public class RazorComponentEndpointsStartup<TRootComponent>
 
     private static void MapEnhancedNavigationEndpoints(IEndpointRouteBuilder endpoints)
     {
+        // A component result emits interactive root markers without the routable endpoint's state payload.
+        endpoints.MapGet("/persistent-state/wasm-startup-without-state", RazorComponentResult (bool? keepStartupPending) =>
+            keepStartupPending == true
+                ? new RazorComponentResult<WebAssemblyStartupStateDocument>()
+                : new RazorComponentResult<WebAssemblyStartupState>());
+
         // Used when testing that enhanced nav can show non-HTML responses (which it does by doing a full navigation)
         endpoints.Map("/nav/non-html-response", () => "Hello, this is plain text");
 
