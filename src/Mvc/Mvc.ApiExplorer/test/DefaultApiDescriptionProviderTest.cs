@@ -1962,6 +1962,109 @@ public class DefaultApiDescriptionProviderTest
     }
 
     [Fact]
+    public void GetApiDescription_ParameterDescription_SkipsPropertiesThatDoNotAllowBinding()
+    {
+        var action = CreateActionDescriptor(nameof(AcceptsHasBindNeverProperties));
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+
+        var id = Assert.Single(description.ParameterDescriptions);
+        Assert.Same(BindingSource.Query, id.Source);
+        Assert.Equal("Id", id.Name);
+        Assert.Equal(typeof(int), id.Type);
+    }
+
+    [Fact]
+    public void GetApiDescription_ParameterDescription_SkipsRecordPropertiesNotBoundByConstructor()
+    {
+        var action = CreateActionDescriptor(nameof(AcceptsRecordWithSystemType));
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+
+        var name = Assert.Single(description.ParameterDescriptions);
+        Assert.Equal("Name", name.Name);
+    }
+
+    [Fact]
+    public void GetApiDescription_ParameterDescription_KeepsRecordPropertiesBoundByConstructor()
+    {
+        var action = CreateActionDescriptor(nameof(AcceptsRecordWithBindNeverProperty));
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+        Assert.Equal(["CreatedBy", "Id"], description.ParameterDescriptions.Select(p => p.Name).Order());
+    }
+
+    [Theory]
+    [InlineData(nameof(AcceptsBindNeverParameter))]
+    [InlineData(nameof(AcceptsType))]
+    public void GetApiDescription_ParameterDescription_SkipsParametersThatDoNotAllowBinding(string methodName)
+    {
+        var action = CreateActionDescriptor(methodName);
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+        Assert.Empty(description.ParameterDescriptions);
+    }
+
+    [Fact]
+    public void GetApiDescription_ParameterDescription_KeepsRouteParameterThatDoesNotAllowBinding()
+    {
+        var action = CreateActionDescriptor(nameof(AcceptsBindNeverParameter));
+        action.AttributeRouteInfo = new AttributeRouteInfo { Template = "api/products/{name}" };
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+
+        var name = Assert.Single(description.ParameterDescriptions);
+        Assert.Same(BindingSource.Path, name.Source);
+        Assert.Equal("name", name.Name);
+    }
+
+    [Fact]
+    public void GetApiDescription_ParameterDescription_DoesNotExpandSystemType()
+    {
+        var action = CreateActionDescriptor(nameof(AcceptsHasSystemType));
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+
+        var name = Assert.Single(description.ParameterDescriptions);
+        Assert.Equal("Name", name.Name);
+    }
+
+    [Fact]
+    public void GetApiDescription_ParameterDescription_DescribesException()
+    {
+        var action = CreateActionDescriptor(nameof(AcceptsException));
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+        Assert.Single(description.ParameterDescriptions, p => p.Name == nameof(Exception.Message));
+        Assert.DoesNotContain(description.ParameterDescriptions, p => p.Type == typeof(Type));
+    }
+
+    [Fact]
+    public void GetApiDescription_WithControllerProperties_SkipsPropertiesThatDoNotAllowBinding()
+    {
+        var action = CreateActionDescriptor(nameof(BindNeverController.FromQueryName), typeof(BindNeverController));
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+        Assert.Equal(["name", "Id"], description.ParameterDescriptions.Select(p => p.Name));
+    }
+
+    [Fact]
     public void GetApiDescription_ParameterDescription_DTOWithCollection()
     {
         // Arrange
@@ -2608,6 +2711,34 @@ public class DefaultApiDescriptionProviderTest
     {
     }
 
+    private void AcceptsHasBindNeverProperties([FromQuery] HasBindNeverProperties model)
+    {
+    }
+
+    private void AcceptsRecordWithSystemType([FromQuery] RecordWithSystemType model)
+    {
+    }
+
+    private void AcceptsRecordWithBindNeverProperty([FromQuery] RecordWithBindNeverProperty model)
+    {
+    }
+
+    private void AcceptsBindNeverParameter([BindNever, FromQuery] string name)
+    {
+    }
+
+    private void AcceptsType(Type type)
+    {
+    }
+
+    private void AcceptsHasSystemType(HasSystemType model)
+    {
+    }
+
+    private void AcceptsException(Exception exception)
+    {
+    }
+
     private void AcceptsHasCollection(HasCollection c)
     {
     }
@@ -2830,6 +2961,50 @@ public class DefaultApiDescriptionProviderTest
     {
         [FromQuery]
         public Cycle1 C { get; set; }
+    }
+
+    private class HasBindNeverProperties
+    {
+        public int Id { get; set; }
+
+        [BindNever]
+        public string CreatedBy { get; set; }
+
+        [BindNever]
+        public Product Product { get; set; }
+
+        [BindNever]
+        [FromHeader]
+        public string Token { get; set; }
+    }
+
+    private record RecordWithSystemType(string Name, Type Type)
+    {
+        [BindNever]
+        public string CreatedBy { get; set; }
+    }
+
+    private record RecordWithBindNeverProperty(int Id, [property: BindNever] string CreatedBy);
+
+    private class HasSystemType
+    {
+        public string Name { get; set; }
+
+        public Type Type { get; set; }
+    }
+
+    private class BindNeverController
+    {
+        [FromQuery]
+        public int Id { get; set; }
+
+        [BindNever]
+        [FromQuery]
+        public string CreatedBy { get; set; }
+
+        public void FromQueryName([FromQuery] string name)
+        {
+        }
     }
 
     private class HasCollection

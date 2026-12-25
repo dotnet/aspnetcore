@@ -573,6 +573,11 @@ public class DefaultApiDescriptionProvider : IApiDescriptionProvider
 
         public void WalkParameter(ApiParameterDescriptionContext context)
         {
+            if (!context.ModelMetadata.IsBindingAllowed)
+            {
+                return;
+            }
+
             // Attempt to find a binding source for the parameter
             //
             // The default is ModelBinding (aka all default value providers)
@@ -646,6 +651,11 @@ public class DefaultApiDescriptionProvider : IApiDescriptionProvider
             for (var i = 0; i < metadataPropertiesCount; i++)
             {
                 var propertyMetadata = metadataProperties[i];
+                if (!propertyMetadata.IsBindingAllowed && !IsBoundByConstructor(modelMetadata, propertyMetadata))
+                {
+                    continue;
+                }
+
                 var key = new PropertyKey(propertyMetadata, source);
                 var bindingInfo = BindingInfo.GetBindingInfo(Enumerable.Empty<object>(), propertyMetadata);
 
@@ -665,6 +675,15 @@ public class DefaultApiDescriptionProvider : IApiDescriptionProvider
                     Context.Results.Add(CreateResult(propertyContext, source ?? ambientSource, newContainerName));
                 }
             }
+        }
+
+        private static bool IsBoundByConstructor(ModelMetadata modelMetadata, ModelMetadata propertyMetadata)
+        {
+            var parameters = modelMetadata.BoundConstructor?.BoundConstructorParameters;
+            return parameters is not null && parameters.Any(parameter =>
+                parameter.ParameterName == propertyMetadata.PropertyName &&
+                parameter.ModelType == propertyMetadata.ModelType &&
+                parameter.IsBindingAllowed);
         }
 
         private ApiParameterDescription CreateResult(
