@@ -996,6 +996,112 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
     }
 
     [Fact]
+    public void ProviderShrinkAfterPrependRendersAllRemainingRowsWithoutScrolling()
+    {
+        Browser.MountTestComponent<VirtualizationPrependThenShrink>();
+        var beforeSpacer = By.CssSelector("#shrink-scroller > :first-child");
+        var rows = By.CssSelector("#shrink-scroller > .shrink-row");
+
+        Browser.Equal("A 229", () => Browser.FindElements(rows).LastOrDefault()?.Text);
+        AssertSpacerHeight(beforeSpacer, 300);
+        var js = (IJavaScriptExecutor)Browser;
+        var firstRowOffset = () => Convert.ToDouble(js.ExecuteScript(
+            "return document.querySelector('#shrink-scroller .shrink-row').getBoundingClientRect().top - document.querySelector('#shrink-scroller').getBoundingClientRect().top;"),
+            CultureInfo.InvariantCulture);
+        var originalFirstRowOffset = firstRowOffset();
+
+        // A geometry read during the synchronous restore distinguishes an applied snapshot
+        // from a no-op restore call or an offset preserved by native browser anchoring alone.
+        js.ExecuteScript("""
+            const scroller = document.getElementById('shrink-scroller');
+            const virtualize = Blazor._internal.Virtualize;
+            const restoreAnchor = virtualize.restoreAnchor;
+            let watchRestore = true;
+            virtualize.restoreAnchor = (reference, onNextMutation) => {
+                if (!watchRestore || onNextMutation) {
+                    return restoreAnchor(reference, onNextMutation);
+                }
+
+                let measuredAnchor = false;
+                const getBounds = scroller.getBoundingClientRect;
+                scroller.getBoundingClientRect = () => {
+                    measuredAnchor = true;
+                    return getBounds.call(scroller);
+                };
+                try {
+                    restoreAnchor(reference, onNextMutation);
+                    if (measuredAnchor) {
+                        scroller.dataset.anchorRestored = 'true';
+                    }
+                } finally {
+                    delete scroller.getBoundingClientRect;
+                }
+            };
+            window.restoreVirtualizeAnchorProbe = () => {
+                watchRestore = false;
+                virtualize.restoreAnchor = restoreAnchor;
+                delete window.restoreVirtualizeAnchorProbe;
+            };
+            """);
+        try
+        {
+            Browser.Exists(By.Id("prepend-item")).Click();
+            Browser.Exists(By.CssSelector("#shrink-scroller[data-anchor-restored='true']"));
+            AssertSpacerHeight(beforeSpacer, 320);
+            Browser.True(() => Math.Abs(firstRowOffset() - originalFirstRowOffset) < 1);
+        }
+        finally
+        {
+            js.ExecuteScript("window.restoreVirtualizeAnchorProbe();");
+        }
+
+        Browser.Exists(By.Id("remove-source-a")).Click();
+        var expectedRows = string.Join(", ", Enumerable.Range(0, 22).Select(i => $"B {i}"));
+        Browser.Equal(expectedRows, () => string.Join(", ", Browser.FindElements(rows).Select(row => row.Text)));
+    }
+
+    [Fact]
+    public void ProviderShrinkWithoutPrependRendersAllRemainingSourceBRows()
+    {
+        Browser.MountTestComponent<VirtualizationPrependThenShrink>();
+        var rows = By.CssSelector("#shrink-scroller > .shrink-row");
+
+        Browser.Equal("A 229", () => Browser.FindElements(rows).LastOrDefault()?.Text);
+        Browser.Exists(By.Id("remove-source-a")).Click();
+
+        // The original dataset has B 1 through B 21; B 0 is added only by the prepend.
+        var expectedRows = string.Join(", ", Enumerable.Range(1, 21).Select(i => $"B {i}"));
+        Browser.Equal(expectedRows, () => string.Join(", ", Browser.FindElements(rows).Select(row => row.Text)));
+    }
+
+    [Fact]
+    public void ProviderShrinkPreservesWindowWhenRemainingTailFillsViewport()
+    {
+        Browser.MountTestComponent<VirtualizationPrependThenShrink>();
+        var beforeSpacer = By.CssSelector("#shrink-scroller > :first-child");
+        var rows = By.CssSelector("#shrink-scroller > .shrink-row");
+
+        Browser.Equal("A 229", () => Browser.FindElements(rows).LastOrDefault()?.Text);
+        AssertSpacerHeight(beforeSpacer, 300);
+
+        Browser.Exists(By.Id("shrink-to-49")).Click();
+
+        Browser.Equal("A 14", () => Browser.FindElements(rows).FirstOrDefault()?.Text);
+        Browser.Equal("B 5", () => Browser.FindElements(rows).LastOrDefault()?.Text);
+        AssertSpacerHeight(beforeSpacer, 300);
+    }
+
+    private void AssertSpacerHeight(By spacer, int expectedHeight)
+    {
+        // Allow subpixel variation without accepting a change of even one CSS pixel.
+        Browser.Equal((double)expectedHeight, () =>
+        {
+            var height = Browser.FindElement(spacer).GetCssValue("height");
+            return Math.Round(double.Parse(height.AsSpan(0, height.Length - 2), CultureInfo.InvariantCulture));
+        });
+    }
+
+    [Fact]
     public void EmptyContentRendered_Sync()
     {
         Browser.MountTestComponent<VirtualizationComponent>();
