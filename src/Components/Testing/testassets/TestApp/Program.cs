@@ -22,6 +22,9 @@ var app = builder.Build();
 
 app.UseAntiforgery();
 
+// Reports a configuration value as the app sees it, for tests of the options that tests start the app with.
+app.MapGet("/_test/configuration/{key}", (string key, IConfiguration configuration) => configuration[key] ?? "unset");
+
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()

@@ -16,14 +16,15 @@ namespace Microsoft.AspNetCore.Components.Testing;
 /// via the <c>X-Test-Backend</c> header.
 /// </summary>
 /// <remarks>
-/// Disposing a <see cref="ServerInstance"/> kills the app process and unregisters
-/// it from the proxy. Instances are typically disposed by the <see cref="ServerFactory{TTestAssembly}"/>
-/// when the collection is torn down, but tests can also dispose them early for
-/// explicit lifecycle control.
+/// Tests that start the same app with the same options share a server, unless the options ask for one that is dedicated
+/// to a test (<see cref="ServerStartOptions.Dedicated"/>). The test infrastructure stops shared servers when the test
+/// process exits, and a dedicated server when its test ends. Disposing a <see cref="ServerInstance"/> kills the app
+/// process and unregisters it from the proxy.
 /// </remarks>
 public class ServerInstance : IAsyncDisposable
 {
     private Process? _process;
+    private int _disposed;
     private readonly string _proxyUrl;
     private readonly Action<string>? _onDisposed;
     private readonly StringBuilder _stdoutBuffer = new();
@@ -54,6 +55,12 @@ public class ServerInstance : IAsyncDisposable
     /// Tests must set <c>ExtraHTTPHeaders["X-Test-Backend"] = Id</c> to reach this instance.
     /// </summary>
     public string TestUrl => _proxyUrl;
+
+    /// <summary>
+    /// Gets whether the server belongs to a single test (see <see cref="ServerStartOptions.Dedicated"/>), which stops it
+    /// when it ends.
+    /// </summary>
+    public bool IsDedicated { get; internal init; }
 
     internal string Key { get; }
 
@@ -126,6 +133,12 @@ public class ServerInstance : IAsyncDisposable
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
+        // A test can stop its dedicated server before the test infrastructure stops it when the test ends.
+        if (Interlocked.Exchange(ref _disposed, 1) == 1)
+        {
+            return;
+        }
+
         _onDisposed?.Invoke(Key);
 
         if (_process is { HasExited: false })
@@ -184,8 +197,22 @@ public class ServerInstance : IAsyncDisposable
             sb.Append('|').Append(kvp.Key).Append('=').Append(kvp.Value);
         }
 
+        foreach (var (key, value) in GetConfigurationVariables(options).OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            sb.Append('|').Append(key).Append('=').Append(value);
+        }
+
+        if (options.Dedicated)
+        {
+            sb.Append("|dedicated=").Append(options.DedicatedTestSession);
+        }
+
         return sb.ToString();
     }
+
+    // ServerStartOptions.Configuration as environment variables, which the app's default configuration reads.
+    internal static IEnumerable<KeyValuePair<string, string>> GetConfigurationVariables(ServerStartOptions options)
+        => options.Configuration.Select(entry => new KeyValuePair<string, string>(entry.Key.Replace(":", "__"), entry.Value));
 
     internal static IReadOnlyDictionary<string, string> BuildProcessEnvironment(
         E2EAppEntry appEntry,
@@ -244,6 +271,11 @@ public class ServerInstance : IAsyncDisposable
         }
 
         foreach (var (key, value) in options.EnvironmentVariables)
+        {
+            environment[key] = value;
+        }
+
+        foreach (var (key, value) in GetConfigurationVariables(options))
         {
             environment[key] = value;
         }

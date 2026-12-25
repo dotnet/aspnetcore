@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using AIApp.Components;
-using AIApp.E2E.Tests.Fixtures;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -10,21 +9,18 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace AIApp.E2E.Tests.Tests;
 
 [UITest]
-public partial class RichTextTests : BrowserTest
+public partial class RichTextTests : PageTest<App>
 {
     [TestMethod]
     public async Task RichText_RendersTheStructuredContentMatrix()
     {
-        var server = await StartServerAsync<App>(TestRoot.Servers);
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(server));
-        var page = await context.NewPageAsync();
-        await page.GotoAsync($"{server.TestUrl}/rich-text");
-        await page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
+        await Page.GotoAsync("/rich-text");
+        await Page.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
 
-        await page.FillAsync("textarea.sc-ai-input__textarea", "Render rich text");
-        await page.ClickAsync("button.sc-ai-input__send");
+        await Page.FillAsync("textarea.sc-ai-input__textarea", "Render rich text");
+        await Page.ClickAsync("button.sc-ai-input__send");
 
-        var assistant = page.Locator(".sc-ai-message--assistant .sc-ai-message__content");
+        var assistant = Page.Locator(".sc-ai-message--assistant .sc-ai-message__content");
         await Expect(assistant.Locator("h2")).ToHaveTextAsync("Components.AI rich text");
         await Expect(assistant.Locator("strong")).ToHaveTextAsync("strong");
         await Expect(assistant.Locator("em")).ToHaveTextAsync("emphasized");

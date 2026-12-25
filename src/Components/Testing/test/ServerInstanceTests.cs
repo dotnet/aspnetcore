@@ -101,6 +101,35 @@ public class ServerInstanceTests
     }
 
     [Fact]
+    public void ComputeKey_DedicatedServers_DependOnTheirTest()
+    {
+        var firstTest = new ServerStartOptions { Dedicated = true, DedicatedTestSession = "first" };
+        var secondTest = new ServerStartOptions { Dedicated = true, DedicatedTestSession = "second" };
+        var sameTestAgain = new ServerStartOptions { Dedicated = true, DedicatedTestSession = "first" };
+
+        Assert.NotEqual(ServerInstance.ComputeKey("App", new ServerStartOptions()), ServerInstance.ComputeKey("App", firstTest));
+        Assert.NotEqual(ServerInstance.ComputeKey("App", firstTest), ServerInstance.ComputeKey("App", secondTest));
+        Assert.Equal(ServerInstance.ComputeKey("App", firstTest), ServerInstance.ComputeKey("App", sameTestAgain));
+    }
+
+    [Fact]
+    public void Configuration_IsPassedAsEnvironmentVariablesAndIsPartOfTheKey()
+    {
+        var options = new ServerStartOptions();
+        options.Configuration["Features:NewCheckout"] = "true";
+
+        var environment = ServerInstance.BuildProcessEnvironment(
+            new E2EAppEntry(),
+            options,
+            "http://localhost:5001",
+            "C:/tests/TestAssembly.dll",
+            "http://localhost:6001/_ready/token");
+
+        Assert.Equal("true", environment["Features__NewCheckout"]);
+        Assert.NotEqual(ServerInstance.ComputeKey("App", new ServerStartOptions()), ServerInstance.ComputeKey("App", options));
+    }
+
+    [Fact]
     public void WriteStartupFailureArtifacts_WritesStartupStdoutAndStderrFiles()
     {
         var directory = Path.Combine(
