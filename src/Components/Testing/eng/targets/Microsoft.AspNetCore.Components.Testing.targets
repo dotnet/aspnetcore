@@ -151,12 +151,14 @@
       Publish each E2E app project for publish/all modes.
       publish mode: output goes to e2e-apps/<name>/
       all mode:     output goes to e2e-apps/publish/<name>/
+      The build has built each managed app and its references. Building them again here would build them in other
+      project instances (other global properties), which write the same intermediate files as the first ones.
     -->
     <MSBuild
       Condition="'@(_E2EManagedPrimaryAppProjects)' != ''"
       Projects="@(_E2EManagedPrimaryAppProjects)"
       Targets="Publish"
-      Properties="Configuration=$(Configuration);%(_E2EManagedPrimaryAppProjects.SetConfiguration);%(_E2EManagedPrimaryAppProjects.SetPlatform);%(_E2EManagedPrimaryAppProjects.SetTargetFramework)" />
+      Properties="Configuration=$(Configuration);NoBuild=true;%(_E2EManagedPrimaryAppProjects.SetConfiguration);%(_E2EManagedPrimaryAppProjects.SetPlatform);%(_E2EManagedPrimaryAppProjects.SetTargetFramework)" />
     <MSBuild
       Condition="'@(_E2ENativeAotAppProjects)' != ''"
       Projects="@(_E2ENativeAotAppProjects)"
@@ -167,7 +169,7 @@
       Condition="'@(_E2EPublishSecondaryAppProjects)' != ''"
       Projects="@(_E2EPublishSecondaryAppProjects)"
       Targets="Publish"
-      Properties="Configuration=$(Configuration);%(_E2EPublishSecondaryAppProjects.SetConfiguration);%(_E2EPublishSecondaryAppProjects.SetPlatform);%(_E2EPublishSecondaryAppProjects.SetTargetFramework)" />
+      Properties="Configuration=$(Configuration);NoBuild=true;%(_E2EPublishSecondaryAppProjects.SetConfiguration);%(_E2EPublishSecondaryAppProjects.SetPlatform);%(_E2EPublishSecondaryAppProjects.SetTargetFramework)" />
 
     <!-- Warn loudly if E2E app projects are declared but the task assembly is missing -->
     <Warning
