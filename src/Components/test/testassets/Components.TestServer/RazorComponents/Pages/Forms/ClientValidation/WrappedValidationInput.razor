@@ -1,0 +1,20 @@
+@using System.Linq.Expressions
+@using Microsoft.AspNetCore.Components.Forms
+
+@if (Depth > 0)
+{
+    <WrappedValidationInput Depth="@(Depth - 1)" Id="@Id"
+                            Value="@Value" ValueChanged="@ValueChanged" ValueExpression="@ValueExpression" />
+}
+else
+{
+    <InputText id="@Id" Value="@Value" ValueChanged="@ValueChanged" ValueExpression="@ValueExpression" />
+}
+
+@code {
+    [Parameter] public int Depth { get; set; }
+    [Parameter] public string Id { get; set; } = default!;
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string?> ValueChanged { get; set; }
+    [Parameter] public Expression<Func<string?>> ValueExpression { get; set; } = default!;
+}

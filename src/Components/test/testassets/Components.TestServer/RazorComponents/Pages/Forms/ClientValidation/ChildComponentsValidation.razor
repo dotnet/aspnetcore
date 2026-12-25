@@ -1,0 +1,73 @@
+@page "/forms/client-validation/child-components-validation"
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Components.Forms
+
+<h2 id="page-title">Client-side validation for child components</h2>
+
+<EditForm id="wrapped-only" Model="Wrapped" FormName="wrapped-only" method="post"
+          OnInvalidSubmit="HandleInvalidSubmit" OnValidSubmit="HandleValidSubmit">
+    <DataAnnotationsValidator />
+    <WrappedValidationInput Depth="2" Id="wrapped-name" @bind-Value="Wrapped!.Name" />
+    <ValidationMessage For="() => Wrapped!.Name" />
+    <button id="submit-wrapped" type="submit">Submit wrapped</button>
+</EditForm>
+
+<EditForm id="mixed" Model="Mixed" FormName="mixed" method="post"
+          OnInvalidSubmit="HandleInvalidSubmit" OnValidSubmit="HandleValidSubmit">
+    <DataAnnotationsValidator />
+    <InputText id="direct-name" @bind-Value="Mixed!.DirectName" />
+    <ValidationMessage For="() => Mixed!.DirectName" />
+    <WrappedValidationInput Depth="2" Id="mixed-wrapped-name" @bind-Value="Mixed!.WrappedName" />
+    <ValidationMessage For="() => Mixed!.WrappedName" />
+    <button id="submit-mixed" type="submit">Submit mixed</button>
+</EditForm>
+
+<p id="event-log"></p>
+<p id="server-result">@_serverResult</p>
+
+<script suppress-error="BL9992">
+    for (const form of document.querySelectorAll('#wrapped-only, #mixed')) {
+        form.addEventListener('validationcomplete', function (e) {
+            document.getElementById('event-log').textContent =
+                form.id + ':valid:' + e.detail.valid + ';errors:' + e.detail.errors.size;
+        });
+    }
+</script>
+
+@code {
+    [SupplyParameterFromForm(FormName = "wrapped-only")] private Person? Wrapped { get; set; }
+    [SupplyParameterFromForm(FormName = "mixed")] private MixedPerson? Mixed { get; set; }
+
+    private string _serverResult = "No submit.";
+
+    protected override void OnInitialized()
+    {
+        Wrapped ??= new Person();
+        Mixed ??= new MixedPerson();
+    }
+
+    private void HandleInvalidSubmit(EditContext editContext)
+    {
+        _serverResult = "Invalid submit.";
+    }
+
+    private void HandleValidSubmit(EditContext editContext)
+    {
+        _serverResult = "Valid submit.";
+    }
+
+    public class Person
+    {
+        [Required(ErrorMessage = "Name is required.")]
+        public string? Name { get; set; }
+    }
+
+    public class MixedPerson
+    {
+        [Required(ErrorMessage = "Direct name is required.")]
+        public string? DirectName { get; set; }
+
+        [Required(ErrorMessage = "Wrapped name is required.")]
+        public string? WrappedName { get; set; }
+    }
+}

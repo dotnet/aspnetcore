@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Globalization;
+using System.Linq.Expressions;
 using System.Text;
 using System.Web;
 using Microsoft.AspNetCore.Components.Forms;
@@ -17,6 +18,92 @@ namespace Microsoft.AspNetCore.Components.HtmlRendering;
 
 public class HtmlRendererTest
 {
+    [Fact]
+    public async Task RenderComponentAsync_NestedValidationInputs_GenerateRulesOnce()
+    {
+        const int fieldCount = 32;
+        var model = new ValidationWorkModel();
+        var provider = new CountingValidationProvider();
+        var services = GetServiceProvider(collection =>
+        {
+            collection.AddSingleton<ClientValidationProvider>(provider);
+            collection.AddSingleton<RenderFragment>(builder =>
+            {
+                builder.OpenComponent<EditForm>(0);
+                builder.AddComponentParameter(1, nameof(EditForm.Model), model);
+                builder.AddComponentParameter(2, nameof(EditForm.ChildContent), (RenderFragment<EditContext>)(_ => childBuilder =>
+                {
+                    childBuilder.OpenComponent<DataAnnotationsValidator>(0);
+                    childBuilder.CloseComponent();
+                    childBuilder.OpenComponent<InputText>(1);
+                    childBuilder.AddComponentParameter(2, nameof(InputText.ValueExpression), (Expression<Func<string>>)(() => model.Name));
+                    childBuilder.AddComponentParameter(3, nameof(InputText.AdditionalAttributes), new Dictionary<string, object> { ["name"] = "direct" });
+                    childBuilder.CloseComponent();
+                    childBuilder.OpenComponent<NestedValidationSection>(4);
+                    childBuilder.AddComponentParameter(5, nameof(NestedValidationSection.Depth), fieldCount - 1);
+                    childBuilder.CloseComponent();
+                }));
+                builder.CloseComponent();
+            });
+        });
+        await using var renderer = GetHtmlRenderer(services);
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var result = await renderer.RenderComponentAsync<TestComponent>();
+            Assert.Contains("data-field-count=\"32\"", result.ToHtmlString());
+            Assert.Equal(
+                new[] { "direct" }.Concat(Enumerable.Range(1, fieldCount - 1).Select(index => $"field-{index}")).OrderBy(name => name),
+                provider.LastFields.OrderBy(name => name));
+            Assert.Equal(fieldCount, provider.FieldCounts.Sum());
+            Assert.Equal(fieldCount, Assert.Single(provider.FieldCounts));
+        });
+    }
+
+    private sealed class ValidationWorkModel
+    {
+        public string Name { get; set; } = string.Empty;
+    }
+
+    private sealed class NestedValidationSection : ComponentBase
+    {
+        private readonly ValidationWorkModel _model = new();
+
+        [Parameter] public int Depth { get; set; }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<InputText>(0);
+            builder.AddComponentParameter(1, nameof(InputText.ValueExpression), (Expression<Func<string>>)(() => _model.Name));
+            builder.AddComponentParameter(2, nameof(InputText.AdditionalAttributes), new Dictionary<string, object> { ["name"] = $"field-{Depth}" });
+            builder.CloseComponent();
+            if (Depth > 1)
+            {
+                builder.OpenComponent<NestedValidationSection>(3);
+                builder.AddComponentParameter(4, nameof(Depth), Depth - 1);
+                builder.CloseComponent();
+            }
+        }
+    }
+
+    private sealed class CountingValidationProvider : ClientValidationProvider
+    {
+        public List<int> FieldCounts { get; } = [];
+
+        public string[] LastFields { get; private set; } = [];
+
+        public override RenderFragment RenderClientValidationRules(EditContext editContext, IReadOnlyDictionary<FieldIdentifier, string> renderedFields)
+        {
+            LastFields = renderedFields.Values.ToArray();
+            FieldCounts.Add(LastFields.Length);
+            return builder =>
+            {
+                builder.OpenElement(0, "blazor-client-validation-data");
+                builder.AddAttribute(1, "data-field-count", LastFields.Length);
+                builder.CloseElement();
+            };
+        }
+    }
+
     [Fact]
     public async Task RenderComponentAsync_ThrowsIfNotOnSyncContext()
     {
