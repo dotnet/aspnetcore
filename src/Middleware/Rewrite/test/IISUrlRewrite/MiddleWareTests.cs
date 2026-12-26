@@ -48,6 +48,79 @@ public class MiddlewareTests
     }
 
     [Theory]
+    [InlineData("other/{R:1}", "", "test/%252e%252e/secret", "/other/%2e%2e/secret", "")]
+    [InlineData("other/{R:1}", "", "test/%255C/secret", "/other/%5C/secret", "")]
+    [InlineData("other/{R:1}", "", "test/%253F?q=1", "/other/%3F", "?q=1")]
+    [InlineData("other/{R:1}", "", "test/%25252e", "/other/%252e", "")]
+    [InlineData("other/{R:1}", "", "test/%2F/secret", "/other/%2F/secret", "")]
+    [InlineData("other/{R:1}", "", "test/a%20b", "/other/a b", "")]
+    [InlineData("other/{R:1}", "", "test/a%2Fb/%252e%252e", "/other/a%2Fb/%2e%2e", "")]
+    [InlineData("http://internal/other/{R:1}", "", "test/%252e%252e/secret", "/other/%2e%2e/secret", "")]
+    [InlineData("other/{C:1}", @"<conditions><add input=""{R:1}"" pattern=""(.*)"" /></conditions>", "test/%252e%252e/secret", "/other/%2e%2e/secret", "")]
+    public async Task Invoke_RewriteDoesNotDecodePathTwice(string url, string conditions, string requestPath, string expectedPath, string expectedQuery)
+    {
+        var options = new RewriteOptions().AddIISUrlRewrite(new StringReader($@"<rewrite>
+                <rules>
+                <rule name=""Other"" stopProcessing=""true"">
+                <match url=""^test/(.*)"" />
+                {conditions}
+                <action type=""Rewrite"" url=""{url}"" />
+                </rule>
+                </rules>
+                </rewrite>"));
+        using var host = new HostBuilder()
+            .ConfigureWebHost(webHostBuilder =>
+            {
+                webHostBuilder
+                .UseTestServer()
+                .Configure(app =>
+                {
+                    app.UseRewriter(options);
+                    app.Run(context => context.Response.WriteAsync(context.Request.Path.Value + "\n" + context.Request.QueryString.Value));
+                });
+            }).Build();
+
+        await host.StartAsync();
+
+        var server = host.GetTestServer();
+
+        var response = (await server.CreateClient().GetStringAsync(requestPath)).Split('\n');
+
+        Assert.Equal(expectedPath, response[0]);
+        Assert.Equal(expectedQuery, response[1]);
+    }
+
+    [Theory]
+    [InlineData("test/%2541", "/other/%2541")]
+    [InlineData("test/%252e%252e/secret", "/other/%252e%252e/secret")]
+    public async Task Invoke_RedirectEmitsLiteralPercentInBackReferenceEscaped(string requestPath, string expectedLocation)
+    {
+        var options = new RewriteOptions().AddIISUrlRewrite(new StringReader(@"<rewrite>
+                <rules>
+                <rule name=""Other"">
+                <match url=""^test/(.*)"" />
+                <action type=""Redirect"" url=""other/{R:1}"" redirectType=""Found"" />
+                </rule>
+                </rules>
+                </rewrite>"));
+        using var host = new HostBuilder()
+            .ConfigureWebHost(webHostBuilder =>
+            {
+                webHostBuilder
+                .UseTestServer()
+                .Configure(app => app.UseRewriter(options));
+            }).Build();
+
+        await host.StartAsync();
+
+        var server = host.GetTestServer();
+
+        var response = await server.CreateClient().GetAsync(requestPath);
+
+        Assert.Equal(expectedLocation, response.Headers.Location.OriginalString);
+    }
+
+    [Theory]
     [InlineData("legacy//example.com")]
     [InlineData("legacy///example.com")]
     [InlineData(@"legacy/\example.com")]
@@ -696,6 +769,50 @@ public class MiddlewareTests
         var response = await server.CreateClient().GetStringAsync(new Uri(requestUri));
 
         Assert.Equal(expectedRewrittenUri, response);
+    }
+
+    [Theory]
+    [InlineData("/legacy/SKU%2541", "/catalog/product-a")]
+    [InlineData("/legacy/plain", "/catalog/product-b")]
+    public async Task Invoke_RewriteMapKeyFromBackReferenceIsNotEscaped(string requestPath, string expectedPath)
+    {
+        var options = new RewriteOptions().AddIISUrlRewrite(new StringReader(@"
+                <rewrite>
+                    <rules>
+                        <rule name=""Products"">
+                            <match url=""^legacy/(.*)$"" />
+                            <conditions>
+                                <add input=""{Products:{R:1}}"" pattern=""(.+)"" />
+                            </conditions>
+                            <action type=""Rewrite"" url=""catalog/{C:1}"" />
+                        </rule>
+                    </rules>
+                    <rewriteMaps>
+                        <rewriteMap name=""Products"">
+                            <add key=""sku%41"" value=""product-a"" />
+                            <add key=""plain"" value=""product-b"" />
+                        </rewriteMap>
+                    </rewriteMaps>
+                </rewrite>"));
+        using var host = new HostBuilder()
+            .ConfigureWebHost(webHostBuilder =>
+            {
+                webHostBuilder
+                .UseTestServer()
+                .Configure(app =>
+                {
+                    app.UseRewriter(options);
+                    app.Run(context => context.Response.WriteAsync(context.Request.Path.Value));
+                });
+            }).Build();
+
+        await host.StartAsync();
+
+        var server = host.GetTestServer();
+
+        var response = await server.CreateClient().GetStringAsync(requestPath);
+
+        Assert.Equal(expectedPath, response);
     }
 
     [Fact]

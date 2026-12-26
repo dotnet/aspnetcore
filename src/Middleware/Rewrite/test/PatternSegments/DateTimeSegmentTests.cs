@@ -29,6 +29,24 @@ public class DateTimeSegmentTests
     }
 
     [Theory]
+    [InlineData("TIME_YEAR", "2026")]
+    [InlineData("TIME_MON", "01")]
+    [InlineData("TIME_DAY", "02")]
+    [InlineData("TIME_HOUR", "03")]
+    [InlineData("TIME_MIN", "04")]
+    [InlineData("TIME_SEC", "05")]
+    [InlineData("TIME_WDAY", "5")]
+    [InlineData("TIME", "20260102030405")]
+    public void DateTime_UsesApacheFormat(string input, string expected)
+    {
+        var segment = new DateTimeSegment(input);
+
+        var result = segment.Evaluate(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero));
+
+        Assert.Equal(expected, result);
+    }
+
+    [Theory]
     [InlineData("foo", "Unsupported segment: 'foo'")]
     [InlineData("wow", "Unsupported segment: 'wow'")]
     public void DateTime_AssertThrowsOnInvalidInput(string input, string expected)
