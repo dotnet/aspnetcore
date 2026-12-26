@@ -216,4 +216,20 @@ public class RealServerWithDerivedFactoryIntegrationTests
         using var probeClient = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{childPort}") };
         await Assert.ThrowsAsync<HttpRequestException>(() => probeClient.GetAsync("/"));
     }
+
+    [Fact]
+    public async Task CreateDefaultClient_OnDerivedChainWithNonKestrelRoot_UsesChildKestrelAddress()
+    {
+        await using var root = new WebApplicationFactory<SimpleWebSite.Startup>();
+        await using var intermediate = root.WithWebHostBuilder(_ => { });
+        intermediate.UseKestrel(0);
+
+        await using var child = intermediate.WithWebHostBuilder(builder =>
+            builder.Configure(app => app.Run(context => context.Response.WriteAsync("grandchild-kestrel"))));
+
+        using var client = child.CreateDefaultClient();
+        var childPort = GetServerPort(child);
+        Assert.Equal(new Uri($"http://127.0.0.1:{childPort}/"), client.BaseAddress);
+        Assert.Equal("grandchild-kestrel", await client.GetStringAsync("/"));
+    }
 }

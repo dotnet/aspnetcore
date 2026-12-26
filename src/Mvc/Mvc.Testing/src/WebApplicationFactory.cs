@@ -839,7 +839,7 @@ public partial class WebApplicationFactory<TEntryPoint> : IDisposable, IAsyncDis
         }
         else
         {
-            client.BaseAddress = new Uri("http://localhost");
+            client.BaseAddress ??= new Uri("http://localhost");
         }
     }
 
