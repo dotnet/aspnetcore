@@ -17,7 +17,7 @@ internal static class DiagnosticEmitter
             return;
         }
 
-        if (response.ResponseType is ITypeParameterSymbol)
+        if (ContainsTypeParameter(response.ResponseType))
         {
             diagnostics.Add(Diagnostic.Create(DiagnosticDescriptors.TypeParametersNotSupported, location));
         }
@@ -33,12 +33,19 @@ internal static class DiagnosticEmitter
         }
     }
 
+    private static bool ContainsTypeParameter(ITypeSymbol? type) => type switch
+    {
+        null => false,
+        ITypeParameterSymbol => true,
+        IArrayTypeSymbol array => ContainsTypeParameter(array.ElementType),
+        INamedTypeSymbol named => named.TypeArguments.Any(ContainsTypeParameter),
+        _ => false
+    };
+
     public static void EmitRequiredDiagnostics(this IParameterSymbol parameterSymbol, List<Diagnostic> diagnostics, Location location)
     {
         var typeSymbol = parameterSymbol.Type;
-        if (typeSymbol is ITypeParameterSymbol ||
-            typeSymbol is INamedTypeSymbol &&
-            ((INamedTypeSymbol)typeSymbol).TypeArguments.Any(a => a is ITypeParameterSymbol))
+        if (ContainsTypeParameter(typeSymbol))
         {
             diagnostics.Add(Diagnostic.Create(DiagnosticDescriptors.TypeParametersNotSupported, location));
         }
