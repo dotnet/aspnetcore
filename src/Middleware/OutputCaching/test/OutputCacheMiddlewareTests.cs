@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.Net.Http.Headers;
@@ -1188,12 +1189,27 @@ public abstract class OutputCacheMiddlewareTests
             var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(
                 () => creatorTask.DefaultTimeout());
             Assert.Equal(cancellation.Token, exception.CancellationToken);
+            Assert.False(survivorTask.IsCompleted);
+
+            var seedStore = new MemoryOutputCacheStore(new MemoryCache(new MemoryCacheOptions()));
+            var entry = new OutputCacheEntry(DateTimeOffset.UtcNow, StatusCodes.Status200OK)
+                .CopyHeadersFrom(survivor.Response.Headers)
+                .CreateBodyFrom(new[] { Encoding.UTF8.GetBytes("cached response") });
+            await OutputCacheEntryFormatter.StoreAsync(
+                "seed",
+                entry,
+                null,
+                TimeSpan.FromMinutes(1),
+                seedStore,
+                NullLogger.Instance,
+                CancellationToken.None);
+            lookup.TrySetResult(await seedStore.GetAsync("seed", CancellationToken.None));
             await survivorTask.DefaultTimeout();
 
             Assert.False(survivor.RequestAborted.IsCancellationRequested);
             Assert.Equal(StatusCodes.Status200OK, survivor.Response.StatusCode);
-            Assert.Equal("live waiter response", Encoding.UTF8.GetString(body.ToArray()));
-            Assert.Equal(1, responseCounter);
+            Assert.Equal("cached response", Encoding.UTF8.GetString(body.ToArray()));
+            Assert.Equal(0, responseCounter);
             Assert.Null(creator.Features.Get<IOutputCacheFeature>());
             Assert.Null(survivor.Features.Get<IOutputCacheFeature>());
         }
