@@ -1191,15 +1191,14 @@ public abstract class OutputCacheMiddlewareTests
             Assert.Equal(cancellation.Token, exception.CancellationToken);
             Assert.False(survivorTask.IsCompleted);
 
-            var seedStore = new MemoryOutputCacheStore(
-                Options.Create(new MemoryOutputCacheStoreOptions()), TimeProvider.System);
+            var seedStore = new MemoryOutputCacheStore(new MemoryCache(new MemoryCacheOptions()));
             var entry = new OutputCacheEntry(DateTimeOffset.UtcNow, StatusCodes.Status200OK)
                 .CopyHeadersFrom(survivor.Response.Headers)
-                .CreateBodyFrom(new ReadOnlyMemory<byte>[] { Encoding.UTF8.GetBytes("cached response") });
+                .CreateBodyFrom(new[] { Encoding.UTF8.GetBytes("cached response") });
             await OutputCacheEntryFormatter.StoreAsync(
                 "seed",
                 entry,
-                Array.Empty<string>(),
+                null,
                 TimeSpan.FromMinutes(1),
                 seedStore,
                 NullLogger.Instance,
