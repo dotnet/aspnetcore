@@ -26,7 +26,6 @@ const string AzdoTask = "e5a1e940-0250-5165-df2f-62a73ad7c721";
 var sha = new string('a', 40);
 var baseSha = new string('b', 40);
 var moved = new string('c', 40);
-var optedIn = OptIn("7, 28");
 var passed = 0;
 
 Test("Parses build task names and decoded errors from the summary", () =>
@@ -66,7 +65,7 @@ Test("A known-only refresh supersedes an earlier unmatched failure", () =>
 {
     var api = Api(checks: [Check(BuildReport), Check(KnownReport, id: 2)]);
     Contains(Gate(api).Reason, "only known");
-    Contains(Relay(7, optedIn, api, NoRerun), "only known");
+    Contains(Relay(7, api, NoRerun), "only known");
     Equal(ResultKind.Signal, ParseFailures(KnownReport + BuildReport).Kind);
 });
 Test("An ambiguous known match or incomplete failure report does not signal", () =>
@@ -81,7 +80,7 @@ Test("Partial report does not wake despite a listed failure", () =>
 {
     var api = Api(checks: [Check(BuildReport + "\n## :clock3: The following pipeline(s) will be analyzed once they finish")]);
     Contains(Gate(api).Reason, "still waiting");
-    Contains(Relay(7, optedIn, api, NoRerun), "still waiting");
+    Contains(Relay(7, api, NoRerun), "still waiting");
 });
 Test("Uses the latest exact Build Insights result for the live head", () =>
 {
@@ -107,15 +106,36 @@ Test("Both paths refuse workflow changes and incomplete file lists", () =>
     {
         var api = Api(files: files);
         Contains(Gate(api).Reason, reason);
-        Contains(Relay(7, optedIn, api, NoRerun), reason);
+        Contains(Relay(7, api, NoRerun), reason);
     }
 });
-Test("Unlisted, malformed, fork, non-default and stale PRs do not signal", () =>
+Test("The live PR must have the Copilot bot assigned", () =>
 {
-    foreach (var input in new[] { "", "all", "7,", "7,all", "7,0", "8" })
+    foreach (var pr in new[] { Pr(assignee: null), Pr(assigneeType: "User"), Pr(assignee: "OtherBot") })
     {
-        Contains(EvaluateGate(Event(), OptIn(input), 1, 1, "person", Unused).Reason, "not opted in");
+        GitHubRequest api = (resource, paginate) => resource == "pulls/7" ? pr : Unused(resource, paginate);
+        Contains(Gate(api).Reason, "Copilot bot is not assigned");
+        Contains(Relay(7, api, NoRerun), "Copilot bot is not assigned");
     }
+});
+Test("Discovery filters across all pages and deduplicates PRs", () =>
+{
+    var pages = ToJson(new[]
+    {
+        new[] { Pr(number: 1, assignee: null), Pr(number: 2, assigneeType: "User"), Pr(number: 3, fork: true),
+            Pr(number: 4, target: "release"), Pr(number: 5, defaultBranch: "release"), Pr(number: 6, state: "closed"), Pr() },
+        new[] { Pr(), Pr(number: 8, otherRepository: true), Pr(number: 9) },
+    });
+    var candidates = DiscoverPulls((resource, paginate) =>
+    {
+        Equal("pulls?state=open&base=main&sort=updated&direction=desc&per_page=100", resource);
+        Require(paginate);
+        return pages;
+    });
+    Require(candidates.SequenceEqual([7, 9]));
+});
+Test("Fork, non-default and stale PRs do not signal", () =>
+{
     Contains(Gate(Api(pr: Pr(target: "release"))).Reason, "default branch");
     Contains(Gate(Api(pr: Pr(fork: true))).Reason, "not in this repository");
     Contains(Gate(Api(pr: Pr(head: moved))).Reason, "commits changed");
@@ -124,18 +144,18 @@ Test("Unlisted, malformed, fork, non-default and stale PRs do not signal", () =>
 Test("Missing or running gate is retried later and wakes exactly once", () =>
 {
     var requests = new List<long>();
-    Contains(Relay(7, optedIn, Api(runs: []), requests.Add), "No matching");
-    Contains(Relay(7, optedIn, Api(runs: [Run(status: "in_progress", conclusion: null)]), requests.Add), "queued or running");
-    Contains(Relay(7, optedIn, Api(runs: [Run()]), requests.Add), "Requested");
-    Contains(Relay(7, optedIn, Api(runs: [Run(conclusion: "failure", attempt: 2)]), requests.Add), "No gate rerun");
+    Contains(Relay(7, BeforeDecision(Api(runs: [])), requests.Add), "No matching");
+    Contains(Relay(7, BeforeDecision(Api(runs: [Run(status: "in_progress", conclusion: null)])), requests.Add), "queued or running");
+    Contains(Relay(7, Api(runs: [Run()]), requests.Add), "Requested");
+    Contains(Relay(7, Api(runs: [Run(conclusion: "failure", attempt: 2)]), requests.Add), "No gate rerun");
     Require(requests.SequenceEqual([1L]));
 });
 Test("Held or jobless gates are never rerun but approved attempt one can signal", () =>
 {
+    Contains(Relay(7, BeforeDecision(Api(runs: [Run(conclusion: "action_required")])), NoRerun), "person must approve");
     foreach (var checks in new[] { new[] { Check(BuildReport) }, new[] { Check("", "success") } })
     {
-        Contains(Relay(7, optedIn, Api(checks: checks, runs: [Run(conclusion: "action_required")]), NoRerun), "person must approve");
-        Contains(Relay(7, optedIn, Api(checks: checks, runs: [Run(conclusion: "failure")], jobs: Json("""{"jobs":[]}""")), NoRerun), "No gate jobs executed");
+        Contains(Relay(7, Api(checks: checks, runs: [Run(conclusion: "failure")], jobs: Json("""{"jobs":[]}""")), NoRerun), "No gate jobs executed");
     }
     Equal(ResultKind.Signal, Gate(Api(), "approver").Kind);
 });
@@ -143,7 +163,7 @@ Test("Recovered Build Insights clears a red gate and the bot cannot signal again
 {
     var green = Api(checks: [Check("", "success")], runs: [Run(conclusion: "failure")]);
     var requests = new List<long>();
-    Contains(Relay(7, optedIn, green, requests.Add), "clear the previous failure");
+    Contains(Relay(7, green, requests.Add), "clear the previous failure");
     Require(requests.SequenceEqual([1L]));
     Equal(ResultKind.BuildInsightsPassed, Gate(green, "github-actions[bot]", attempt: 2).Kind);
     var red = Api(earlier: Run(conclusion: "failure"));
@@ -153,9 +173,9 @@ Test("Recovered Build Insights clears a red gate and the bot cannot signal again
 Test("Successful earlier attempts do not count as a wake; failed ones do", () =>
 {
     var requests = new List<long>();
-    Contains(Relay(7, optedIn, Api(runs: [Run(attempt: 2)], earlier: Run()), requests.Add), "Requested");
-    Contains(Relay(7, optedIn, Api(runs: [Run(attempt: 2)], earlier: Run(conclusion: "failure")), NoRerun), "already failed");
-    Contains(Relay(7, optedIn, Api(runs: [Run(conclusion: "failure"), Run(id: 2)]), NoRerun), "already failed");
+    Contains(Relay(7, Api(runs: [Run(attempt: 2)], earlier: Run()), requests.Add), "Requested");
+    Contains(Relay(7, Api(runs: [Run(attempt: 2)], earlier: Run(conclusion: "failure")), NoRerun), "already failed");
+    Contains(Relay(7, Api(runs: [Run(conclusion: "failure"), Run(id: 2)]), NoRerun), "already failed");
     Require(requests.SequenceEqual([1L]));
 });
 Test("Rechecks live Build Insights and the run before requesting a rerun", () =>
@@ -163,10 +183,14 @@ Test("Rechecks live Build Insights and the run before requesting a rerun", () =>
     var reads = 0;
     var api = Api(runs: [Run()]);
     var refreshed = Api(checks: [Check(KnownReport)]);
-    Contains(Relay(7, optedIn, (resource, paginate) =>
+    Contains(Relay(7, (resource, paginate) =>
         resource.StartsWith("commits/", StringComparison.Ordinal) && ++reads == 2
             ? refreshed(resource, paginate) : api(resource, paginate), NoRerun), "decision changed");
-    Contains(Relay(7, optedIn, Api(runs: [Run()], latest: Run(attempt: 2)), NoRerun), "gate changed");
+    Contains(Relay(7, Api(runs: [Run()], latest: Run(attempt: 2)), NoRerun), "gate changed");
+    var pullReads = 0;
+    Contains(Relay(7, (resource, paginate) =>
+        resource == "pulls/7" && ++pullReads == 4 ? Pr(assignee: null) : api(resource, paginate),
+        NoRerun), "Copilot bot is not assigned");
 });
 Test("CI text cannot be interpreted as workflow commands", () =>
 {
@@ -245,12 +269,15 @@ await TestAsync("An unavailable public log does not discard the failure", async 
 });
 Console.WriteLine($"Passed {passed} PR CI triage fixtures.");
 
-Decision Gate(GitHubRequest api, string actor = "person", int attempt = 1) => EvaluateGate(Event(), optedIn, 1, attempt, actor, api);
+Decision Gate(GitHubRequest api, string actor = "person", int attempt = 1) => EvaluateGate(Event(), 1, attempt, actor, api);
 JsonElement Event() => ToJson(new { pull_request = Pr() });
-JsonElement Pr(string? head = null, string? currentBase = null, string target = "main", bool fork = false) =>
-    ToJson(new { number = 7, state = "open", changed_files = 1,
-        head = new { sha = head ?? sha, repo = new { id = fork ? 456 : 123, fork } },
-        @base = new { sha = currentBase ?? baseSha, @ref = target, repo = new { id = 123, default_branch = "main" } } });
+JsonElement Pr(string? head = null, string? currentBase = null, string target = "main", bool fork = false,
+    int number = 7, string? assignee = "Copilot", string assigneeType = "Bot", string defaultBranch = "main",
+    string state = "open", bool otherRepository = false) =>
+    ToJson(new { number, state, changed_files = 1,
+        assignees = assignee is null ? [] : new[] { new { login = assignee, type = assigneeType } },
+        head = new { sha = head ?? sha, repo = new { id = fork || otherRepository ? 456 : 123, fork } },
+        @base = new { sha = currentBase ?? baseSha, @ref = target, repo = new { id = 123, default_branch = defaultBranch } } });
 JsonElement Check(string text, string conclusion = "failure", int id = 1, string? head = null, string? summary = null,
     string name = "Build Insights", string app = "build-insights") =>
     ToJson(new { id, head_sha = head ?? sha, name, app = new { slug = app }, status = "completed", conclusion, output = new { text, summary } });
@@ -265,8 +292,8 @@ GitHubRequest Api(JsonElement? pr = null, JsonElement? files = null, JsonElement
         "pulls/7/files?per_page=100" when paginate => files ?? Files("src/Fix.cs"),
         _ when resource.StartsWith($"commits/{sha}/check-runs?", StringComparison.Ordinal) && paginate =>
             ToJson(new[] { new { check_runs = checks ?? [Check(BuildReport)] } }),
-        _ when resource.StartsWith("actions/workflows/pr-ci-agent-merge-gate.yml/runs?", StringComparison.Ordinal) && paginate && runs is not null =>
-            ToJson(new[] { new { total_count = runs.Length, workflow_runs = runs } }),
+        _ when resource.StartsWith("actions/workflows/pr-ci-agent-merge-gate.yml/runs?", StringComparison.Ordinal) && paginate =>
+            ToJson(new[] { new { total_count = runs?.Length ?? 1, workflow_runs = runs ?? [Run()] } }),
         "actions/runs/1/attempts/1" when earlier.HasValue => earlier.Value,
         _ when resource.Contains("/jobs?", StringComparison.Ordinal) && runs is { Length: > 0 } =>
             jobs ?? ToJson(new { jobs = new[] { new { name = "build-insights", status = "completed",
@@ -279,6 +306,9 @@ static JsonElement Files(string path, string status = "modified", string? previo
     ToJson(new[] { new[] { new { filename = path, status, previous_filename = previous } } });
 static JsonElement ToJson<T>(T value) => JsonSerializer.SerializeToElement(value);
 static JsonElement Unused(string resource, bool paginate) => throw new Exception($"Unexpected GitHub request: {resource}; paginate={paginate}");
+static GitHubRequest BeforeDecision(GitHubRequest github) => (resource, paginate) =>
+    resource == "pulls/7" || resource.StartsWith("actions/workflows/", StringComparison.Ordinal)
+        ? github(resource, paginate) : Unused(resource, paginate);
 static void NoRerun(long id) => throw new Exception($"Unexpected rerun of gate {id}.");
 static HttpResponseMessage Response(string text, HttpStatusCode status = HttpStatusCode.OK, string type = "text/plain") =>
     new(status) { Content = new StringContent(text, Encoding.UTF8, type) };

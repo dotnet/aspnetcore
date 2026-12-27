@@ -8,7 +8,6 @@ using System.Globalization;
 try
 {
     var decision = Triage.EvaluateGate(Triage.Json(File.ReadAllText(Triage.Env("GITHUB_EVENT_PATH"))),
-        Triage.OptIn(Environment.GetEnvironmentVariable("BI_WAKE_PRS")),
         long.Parse(Triage.Env("GITHUB_RUN_ID"), CultureInfo.InvariantCulture),
         int.Parse(Triage.Env("GITHUB_RUN_ATTEMPT"), CultureInfo.InvariantCulture),
         Triage.Env("GITHUB_TRIGGERING_ACTOR"), Triage.GitHub);

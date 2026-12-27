@@ -3,17 +3,17 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 #:include Lib/*.cs
 
-var optedIn = Triage.OptIn(Environment.GetEnvironmentVariable("BI_WAKE_PRS"));
-if (optedIn.Count == 0)
+var candidates = Triage.DiscoverPulls(Triage.GitHub);
+if (candidates.Length == 0)
 {
-    Triage.Report("No valid pull requests are opted in.");
+    Triage.Report("No eligible pull requests have the Copilot bot assigned.");
 }
 
-foreach (var number in optedIn)
+foreach (var number in candidates)
 {
     try
     {
-        Triage.Report($"PR #{number}: {Triage.Relay(number, optedIn, Triage.GitHub, Triage.Rerun)}");
+        Triage.Report($"PR #{number}: {Triage.Relay(number, Triage.GitHub, Triage.Rerun)}");
     }
     catch (Exception error) when (Triage.IsQueryError(error))
     {

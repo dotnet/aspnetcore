@@ -31,7 +31,6 @@ jobs:
       - name: Evaluate Build Insights
         env:
           GH_TOKEN: ${{ github.token }}
-          BI_WAKE_PRS: ${{ vars.BI_WAKE_PRS }}
           CHECKOUT_OUTCOME: ${{ steps.checkout.outcome }}
           DOTNET_CLI_TELEMETRY_OPTOUT: '1'
           DOTNET_NOLOGO: '1'

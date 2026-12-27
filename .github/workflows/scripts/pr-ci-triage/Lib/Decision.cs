@@ -1,7 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -11,48 +10,18 @@ internal sealed record Pull(int Number, string Head, string Base, long Repositor
 
 internal static partial class Triage
 {
-    internal static HashSet<int> OptIn(string? value)
-    {
-        var result = new HashSet<int>();
-        foreach (var part in (value ?? "").Split(',', StringSplitOptions.TrimEntries))
-        {
-            if (!int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number <= 0)
-            {
-                return [];
-            }
-            result.Add(number);
-        }
-
-        return result;
-    }
-
     private static string? Head(JsonElement pr) => pr.GetProperty("head").Value("sha");
     private static string? Base(JsonElement pr) => pr.GetProperty("base").Value("sha");
     private static bool IsSha(string? sha) => sha is not null && Regex.IsMatch(sha, @"\A[0-9a-f]{40}\z");
 
-    private static (Pull? Pull, string Reason) CurrentPull(int number, HashSet<int> optedIn, string? head, string? baseSha, GitHubRequest github)
+    private static (Pull? Pull, string Reason) CurrentPull(int number, string? head, string? baseSha, GitHubRequest github)
     {
-        if (!optedIn.Contains(number))
-        {
-            return (null, "This pull request is not opted in.");
-        }
         var pr = github($"pulls/{number}");
-        if (pr.Value("state") != "open")
+        if (CandidateBlockReason(pr) is { } reason)
         {
-            return (null, "The pull request is not open.");
+            return (null, reason);
         }
-        var target = pr.GetProperty("base");
-        var repo = target.GetProperty("repo");
-        var source = pr.GetProperty("head").GetProperty("repo");
-        var repoId = repo.GetProperty("id").GetInt64();
-        if (source.ValueKind != JsonValueKind.Object || source.GetProperty("fork").GetBoolean() || source.GetProperty("id").GetInt64() != repoId)
-        {
-            return (null, "The pull request head is not in this repository.");
-        }
-        if (target.Value("ref") != "main" || target.Value("ref") != repo.Value("default_branch"))
-        {
-            return (null, "The pull request does not target the default branch, main.");
-        }
+
         var currentHead = Head(pr);
         var currentBase = Base(pr);
         if (!IsSha(currentHead) || !IsSha(currentBase) ||
@@ -61,7 +30,35 @@ internal static partial class Triage
             return (null, "The pull request commits changed or could not be verified.");
         }
 
-        return (new(number, currentHead!, currentBase!, repoId, pr.GetProperty("changed_files").GetInt32()), "");
+        return (new(number, currentHead!, currentBase!, pr.GetProperty("base").GetProperty("repo").GetProperty("id").GetInt64(),
+            pr.GetProperty("changed_files").GetInt32()), "");
+    }
+
+    private static string? CandidateBlockReason(JsonElement pr)
+    {
+        if (pr.Value("state") != "open")
+        {
+            return "The pull request is not open.";
+        }
+        var target = pr.GetProperty("base");
+        var repo = target.GetProperty("repo");
+        var source = pr.GetProperty("head").GetProperty("repo");
+        var repoId = repo.GetProperty("id").GetInt64();
+        if (source.ValueKind != JsonValueKind.Object || source.GetProperty("fork").GetBoolean() || source.GetProperty("id").GetInt64() != repoId)
+        {
+            return "The pull request head is not in this repository.";
+        }
+        if (target.Value("ref") != "main" || target.Value("ref") != repo.Value("default_branch"))
+        {
+            return "The pull request does not target the default branch, main.";
+        }
+        if (!pr.TryGetProperty("assignees", out var assignees) || assignees.ValueKind != JsonValueKind.Array ||
+            !assignees.EnumerateArray().Any(assignee => assignee.Value("login") == "Copilot" && assignee.Value("type") == "Bot"))
+        {
+            return "The Copilot bot is not assigned to the pull request.";
+        }
+
+        return null;
     }
 
     private static string? FileBlockReason(JsonElement pages, int expectedCount)
@@ -104,9 +101,9 @@ internal static partial class Triage
 
     private static Decision NoSignal(string reason) => new(ResultKind.NoSignal, reason, []);
 
-    internal static Decision Decide(int number, HashSet<int> optedIn, string head, string? baseSha, GitHubRequest github)
+    internal static Decision Decide(int number, string head, string? baseSha, GitHubRequest github)
     {
-        var (pr, reason) = CurrentPull(number, optedIn, head, baseSha, github);
+        var (pr, reason) = CurrentPull(number, head, baseSha, github);
         if (pr is null)
         {
             return NoSignal(reason);
@@ -117,7 +114,7 @@ internal static partial class Triage
         }
 
         var check = LatestCheck(head, github);
-        var (current, currentReason) = CurrentPull(number, optedIn, head, pr.Base, github);
+        var (current, currentReason) = CurrentPull(number, head, pr.Base, github);
         if (current != pr)
         {
             return NoSignal(current is null ? currentReason : "The pull request file count changed.");

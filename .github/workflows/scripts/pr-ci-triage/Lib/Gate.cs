@@ -29,11 +29,11 @@ internal static partial class Triage
         return false;
     }
 
-    internal static Decision EvaluateGate(JsonElement payload, HashSet<int> optedIn, long runId, int attempt,
+    internal static Decision EvaluateGate(JsonElement payload, long runId, int attempt,
         string actor, GitHubRequest github)
     {
         var pr = payload.GetProperty("pull_request");
-        var decision = Decide(pr.GetProperty("number").GetInt32(), optedIn, Head(pr) ?? "", null, github);
+        var decision = Decide(pr.GetProperty("number").GetInt32(), Head(pr) ?? "", null, github);
         if (decision.Kind == ResultKind.Signal && actor == "github-actions[bot]" && EarlierFailure(runId, attempt, github))
         {
             return NoSignal("A bot reran a gate that already failed. This attempt clears the gate.");
@@ -60,18 +60,19 @@ internal static partial class Triage
             pr.GetProperty("head").GetProperty("repo").GetProperty("id").GetInt64() == pull.Repository &&
             pr.GetProperty("base").GetProperty("repo").GetProperty("id").GetInt64() == pull.Repository);
 
-    internal static string Relay(int number, HashSet<int> optedIn, GitHubRequest github, Action<long> rerun)
+    internal static int[] DiscoverPulls(GitHubRequest github) =>
+        github("pulls?state=open&base=main&sort=updated&direction=desc&per_page=100", paginate: true)
+            .EnumerateArray().SelectMany(page => page.EnumerateArray())
+            .Where(pr => CandidateBlockReason(pr) is null)
+            .Select(pr => pr.GetProperty("number").GetInt32())
+            .Distinct().ToArray();
+
+    internal static string Relay(int number, GitHubRequest github, Action<long> rerun)
     {
-        var (pull, reason) = CurrentPull(number, optedIn, null, null, github);
+        var (pull, reason) = CurrentPull(number, null, null, github);
         if (pull is null)
         {
             return reason;
-        }
-
-        var decision = Decide(number, optedIn, pull.Head, pull.Base, github);
-        if (decision.Kind == ResultKind.NoSignal)
-        {
-            return decision.Reason;
         }
 
         var runs = GateRuns(pull.Head, github).Where(run => MatchesPull(run, pull)).ToArray();
@@ -89,6 +90,12 @@ internal static partial class Triage
         if (status != "completed")
         {
             return "The gate is queued or running. The next relay pass will try again.";
+        }
+
+        var decision = Decide(number, pull.Head, pull.Base, github);
+        if (decision.Kind == ResultKind.NoSignal)
+        {
+            return decision.Reason;
         }
 
         var id = run.GetProperty("id").GetInt64();
@@ -122,7 +129,7 @@ internal static partial class Triage
             }
         }
 
-        var latestDecision = Decide(number, optedIn, pull.Head, pull.Base, github);
+        var latestDecision = Decide(number, pull.Head, pull.Base, github);
         if (latestDecision.Kind != decision.Kind)
         {
             return latestDecision.Reason + " The decision changed; no gate rerun was requested.";
