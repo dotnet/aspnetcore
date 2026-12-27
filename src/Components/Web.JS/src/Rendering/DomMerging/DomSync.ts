@@ -22,7 +22,9 @@ export function attachComponentDescriptorHandler(handler: DescriptorHandler) {
 
 export function registerAllComponentDescriptors(root: Node) {
   const webAssemblyOptions = discoverWebAssemblyOptions(root);
-  if (webAssemblyOptions) { descriptorHandler?.setWebAssemblyOptions(webAssemblyOptions); }
+  if (webAssemblyOptions) {
+    descriptorHandler?.setWebAssemblyOptions(webAssemblyOptions);
+  }
   const descriptors = upgradeComponentCommentsToLogicalRootComments(root);
 
   for (const descriptor of descriptors) {
@@ -39,7 +41,9 @@ function preprocessAndSynchronizeDomContent(destination: CommentBoundedRange | N
 
   // Rediscover the browser configuration in the new content, in case WebAssembly hasn't started yet.
   const browserConfiguration = discoverBrowserConfiguration(newContent);
-  if (browserConfiguration?.webAssembly) { descriptorHandler?.setWebAssemblyOptions(browserConfiguration.webAssembly); }
+  if (browserConfiguration?.webAssembly) {
+    descriptorHandler?.setWebAssemblyOptions(browserConfiguration.webAssembly);
+  }
 
   // Start by recursively identifying component markers in the new content
   // and converting them into logical elements so they correctly participate

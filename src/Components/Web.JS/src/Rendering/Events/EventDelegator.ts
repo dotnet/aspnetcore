@@ -177,8 +177,10 @@ export class EventDelegator {
 
     // If this event name has aliases, dispatch for those listeners too
     const eventNameAliases = getEventNameAliases(evt.type);
-    eventNameAliases && eventNameAliases.forEach(alias =>
-      this.dispatchGlobalEventToAllElements(alias, evt));
+    if (eventNameAliases) {
+      eventNameAliases.forEach(alias =>
+        this.dispatchGlobalEventToAllElements(alias, evt));
+    }
 
     // Special case for navigation interception
     if (evt.type === 'click') {

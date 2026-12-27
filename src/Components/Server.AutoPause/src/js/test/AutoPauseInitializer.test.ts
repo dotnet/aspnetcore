@@ -17,8 +17,8 @@ function createBlazor(): TrackingBlazor {
   return {
     added,
     removed,
-    pauseCircuit: async () => true,
-    resumeCircuit: async () => true,
+    pauseCircuit: () => Promise.resolve(true),
+    resumeCircuit: () => Promise.resolve(true),
     addEventListener: (_type, handler) => { added.push(handler); },
     removeEventListener: (_type, handler) => { removed.push(handler); },
   } as TrackingBlazor;
