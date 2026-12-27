@@ -11,14 +11,14 @@ export type AfterBlazorServerStartedCallback = (blazor: IBlazor) => Promise<void
 export type ServerInitializers = {
   beforeStart: BeforeBlazorServerStartedCallback [],
   afterStarted: AfterBlazorServerStartedCallback [],
-}
+};
 
 export interface CircuitStartOptions {
   configureSignalR: (builder: HubConnectionBuilder) => void;
   logLevel: LogLevel;
   reconnectionOptions: ReconnectionOptions;
   reconnectionHandler?: ReconnectionHandler;
-  initializers : ServerInitializers;
+  initializers: ServerInitializers;
   circuitHandlers: CircuitHandler[];
 }
 
@@ -70,7 +70,6 @@ function computeDefaultRetryInterval(previousAttempts: number, maxRetries?: numb
 }
 
 const defaultOptions: CircuitStartOptions = {
-  // eslint-disable-next-line @typescript-eslint/no-empty-function
   configureSignalR: (_) => { },
   logLevel: LogLevel.Warning,
   initializers: undefined!,

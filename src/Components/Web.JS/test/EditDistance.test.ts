@@ -74,7 +74,7 @@ class ArrayItemList<T> implements ItemList<T> {
     return this.items[index];
   }
 
-  forEach(callbackfn: (value: T, key: number, parent: ItemList<T>) => void, thisArg?: any): void {
+  forEach(callbackfn: (value: T, key: number, parent: ItemList<T>) => void, _thisArg?: any): void {
     this.items.forEach((item, key) => callbackfn(item, key, this));
   }
 }

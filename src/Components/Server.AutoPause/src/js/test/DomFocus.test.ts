@@ -40,7 +40,7 @@ describe('isFocusedElementEdited - contenteditable', () => {
     jest.isolateModules(() => {
       // Fresh module so the document isn't already tracked: this reproduces an
       // element focused (autofocus) before the focusin handler is attached.
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       const dom = require('../DomFocus');
 
       const el = document.createElement('div');

@@ -18,7 +18,7 @@ describe("WebSockets", () => {
                 return;
             }
         } else {
-            // eslint-disable-next-line @typescript-eslint/no-var-requires
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
             const websocketModule = require("ws");
             if (websocketModule) {
                 webSocket = new websocketModule(ECHOENDPOINT_URL.replace(/^http/, "ws"));
