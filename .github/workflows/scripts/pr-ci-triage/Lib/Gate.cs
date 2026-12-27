@@ -1,0 +1,194 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+internal static partial class Triage
+{
+    internal const int WakeExitCode = 42;
+    private const string GatePath = ".github/workflows/pr-ci-agent-merge-gate.yml";
+    private const string GateStep = "Evaluate Build Insights";
+
+    private static bool EarlierFailure(long runId, int attempt, GitHubRequest github)
+    {
+        for (var previous = attempt - 1; previous > 0; previous--)
+        {
+            var run = github($"actions/runs/{runId}/attempts/{previous}");
+            if (run.Value("status") != "completed" || run.GetProperty("run_attempt").GetInt32() != previous)
+            {
+                throw new InvalidOperationException("Could not verify an earlier gate attempt.");
+            }
+            if (run.Value("conclusion") == "failure")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static Decision EvaluateGate(JsonElement payload, HashSet<int> optedIn, long runId, int attempt,
+        string actor, GitHubRequest github)
+    {
+        var pr = payload.GetProperty("pull_request");
+        var decision = Decide(pr.GetProperty("number").GetInt32(), optedIn, Head(pr) ?? "", null, github);
+        if (decision.Kind == ResultKind.Signal && actor == "github-actions[bot]" && EarlierFailure(runId, attempt, github))
+        {
+            return NoSignal("A bot reran a gate that already failed. This attempt clears the gate.");
+        }
+
+        return decision;
+    }
+
+    private static JsonElement[] GateRuns(string sha, GitHubRequest github)
+    {
+        var pages = github($"actions/workflows/pr-ci-agent-merge-gate.yml/runs?head_sha={sha}&event=pull_request&per_page=100", paginate: true);
+        var runs = pages.EnumerateArray().SelectMany(page => page.GetProperty("workflow_runs").EnumerateArray()).ToArray();
+        if (pages.GetArrayLength() == 0 || pages[0].GetProperty("total_count").GetInt32() != runs.Length)
+        {
+            throw new InvalidOperationException("Could not read the complete gate run history.");
+        }
+
+        return runs.Where(run => run.Value("event") == "pull_request" && run.Value("head_sha") == sha && run.Value("path") == GatePath).ToArray();
+    }
+
+    private static bool MatchesPull(JsonElement run, Pull pull) =>
+        run.GetProperty("pull_requests").EnumerateArray().Any(pr =>
+            pr.GetProperty("number").GetInt32() == pull.Number && Head(pr) == pull.Head &&
+            pr.GetProperty("head").GetProperty("repo").GetProperty("id").GetInt64() == pull.Repository &&
+            pr.GetProperty("base").GetProperty("repo").GetProperty("id").GetInt64() == pull.Repository);
+
+    internal static string Relay(int number, HashSet<int> optedIn, GitHubRequest github, Action<long> rerun)
+    {
+        var (pull, reason) = CurrentPull(number, optedIn, null, null, github);
+        if (pull is null)
+        {
+            return reason;
+        }
+
+        var decision = Decide(number, optedIn, pull.Head, pull.Base, github);
+        if (decision.Kind == ResultKind.NoSignal)
+        {
+            return decision.Reason;
+        }
+
+        var runs = GateRuns(pull.Head, github).Where(run => MatchesPull(run, pull)).ToArray();
+        if (runs.Length == 0)
+        {
+            return "No matching gate run. The next relay pass will try again.";
+        }
+        var run = runs.MaxBy(item => item.GetProperty("id").GetInt64());
+        var status = run.Value("status");
+        var conclusion = run.Value("conclusion");
+        if (status == "action_required" || conclusion == "action_required")
+        {
+            return "The gate is held. A person must approve it.";
+        }
+        if (status != "completed")
+        {
+            return "The gate is queued or running. The next relay pass will try again.";
+        }
+
+        var id = run.GetProperty("id").GetInt64();
+        var attempt = run.GetProperty("run_attempt").GetInt32();
+        var jobs = github($"actions/runs/{id}/attempts/{attempt}/jobs?per_page=100");
+        var executed = jobs.GetProperty("jobs").EnumerateArray().Where(job =>
+            job.Value("status") == "completed" && job.Value("conclusion") is not (null or "skipped" or "action_required")).ToArray();
+        if (executed.Length == 0)
+        {
+            return "No gate jobs executed. A person must approve the run if it is held.";
+        }
+        if (conclusion is not ("success" or "failure") || !executed.Any(job => job.Value("name") == "build-insights" &&
+            job.GetProperty("steps").EnumerateArray().Any(step => step.Value("name") == GateStep && step.Value("conclusion") == conclusion)))
+        {
+            return "No executed gate step matches the run's conclusion.";
+        }
+
+        var cleanup = conclusion == "failure" && decision.Kind == ResultKind.BuildInsightsPassed;
+        if (!cleanup)
+        {
+            if (conclusion != "success" || decision.Kind != ResultKind.Signal)
+            {
+                return decision.Reason + " No gate rerun is needed.";
+            }
+            if (EarlierFailure(id, attempt, github) || runs.Any(other =>
+                other.GetProperty("id").GetInt64() != id &&
+                (other.Value("conclusion") == "failure" || EarlierFailure(other.GetProperty("id").GetInt64(),
+                    other.GetProperty("run_attempt").GetInt32(), github))))
+            {
+                return "The gate already failed for this head.";
+            }
+        }
+
+        var latestDecision = Decide(number, optedIn, pull.Head, pull.Base, github);
+        if (latestDecision.Kind != decision.Kind)
+        {
+            return latestDecision.Reason + " The decision changed; no gate rerun was requested.";
+        }
+        var latest = github($"actions/runs/{id}");
+        if (latest.Value("status") != "completed" || latest.Value("conclusion") != conclusion ||
+            latest.GetProperty("run_attempt").GetInt32() != attempt || !MatchesPull(latest, pull))
+        {
+            return "The gate changed while the relay was checking it.";
+        }
+
+        rerun(id);
+        return cleanup ? "Requested a gate rerun to clear the previous failure." : "Requested a gate rerun for an unmatched failure.";
+    }
+
+    internal static string[] SplitLines(string value) => Regex.Split(value, @"\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]");
+
+    internal static void WriteFailureDetails(IEnumerable<Failure> failures, TextWriter output)
+    {
+        var token = Guid.NewGuid().ToString("N");
+        output.WriteLine($"::stop-commands::{token}");
+        try
+        {
+            foreach (var failure in failures.Take(20))
+            {
+                Line($"{failure.Kind}: {failure.Name}");
+                Line(failure.Pipeline);
+                Line(failure.FailureRate is { } rate ? $"Build Insights historical rate: {rate}%" : null);
+                foreach (var error in failure.Errors)
+                {
+                    Line(error);
+                }
+                Line(failure.Stack);
+                foreach (var item in failure.Subresults)
+                {
+                    Line(item.Name);
+                    Line(item.Exception);
+                    Line(item.Stack);
+                }
+                Line(failure.DetailsUrl);
+                Line(failure.ConsoleUrl);
+                Line(failure.LogExcerpt);
+                Line(failure.LogExcerptStatus);
+            }
+            output.WriteLine("Linux managed test repro (replace the placeholder with the failing project):");
+            output.WriteLine("""  ./eng/build.sh --restore --build --test --build-managed --projects "$PWD/path/to/Failing.Tests.csproj" """.TrimEnd());
+        }
+        finally
+        {
+            output.WriteLine($"::{token}::");
+        }
+
+        void Line(string? text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return;
+            }
+            foreach (var line in SplitLines(text))
+            {
+                var clean = new string(line.Where(ch => !char.IsControl(ch) && char.GetUnicodeCategory(ch) != UnicodeCategory.Format).ToArray());
+                clean = Regex.Replace(clean, @"(?:[a-z][a-z0-9+.-]*://|www\.)[^\s<>""']+", match =>
+                    LogExcerpt.Identify(match.Value) is not null ? match.Value : "[link omitted]",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                output.WriteLine("  | " + clean.Replace("##[", "# #[", StringComparison.Ordinal));
+            }
+        }
+    }
+}

@@ -1,0 +1,40 @@
+name: PR CI Agent Merge Relay
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pr-ci-agent-merge-relay
+  cancel-in-progress: false
+
+jobs:
+  relay:
+    if: >-
+      github.repository == 'dotnet/aspnetcore' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      vars.BI_WAKE_PRS != ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: .github/workflows/scripts/pr-ci-triage
+      - name: Check opted-in PRs
+        working-directory: .github/workflows/scripts/pr-ci-triage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BI_WAKE_PRS: ${{ vars.BI_WAKE_PRS }}
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+          DOTNET_NOLOGO: '1'
+        run: dotnet run relay.cs

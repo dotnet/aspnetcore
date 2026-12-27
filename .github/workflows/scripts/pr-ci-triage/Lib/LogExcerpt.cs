@@ -14,7 +14,7 @@ internal static class LogExcerpt
     internal const int LogLines = 150;
     internal const int LogBytes = 64 * 1024;
     private const int MetadataBytes = 2 * 1024 * 1024;
-    private const int CommentChars = 10000;
+    private const int ExcerptChars = 10000;
     private const int MaxLogs = 3;
     private static readonly Regex LogUrl = new(@"\Ahttps://([^/?#]+)(/[^?#]*)(?:\?([^#]*))?\z");
     private static readonly Regex AzdoPath = new(@"\A/dnceng-public/(public|cbb18261-c48f-4abb-8651-8cdcb5474649)/_build/results\z");
@@ -160,7 +160,7 @@ internal static class LogExcerpt
             throw new InvalidDataException("Unexpected or oversized public log response.");
         }
         var excerpt = string.Join('\n', Triage.SplitLines(Encoding.UTF8.GetString(payload)).TakeLast(LogLines));
-        return excerpt[Math.Max(excerpt.Length - CommentChars, 0)..];
+        return excerpt[Math.Max(excerpt.Length - ExcerptChars, 0)..];
     }
 
     internal static async Task Enrich(IEnumerable<Failure> failures, HttpClient? client = null)
@@ -168,10 +168,6 @@ internal static class LogExcerpt
         var seen = new HashSet<LogSource>();
         foreach (var failure in failures)
         {
-            if (failure.KnownIssues.Count != 0)
-            {
-                continue;
-            }
             var url = failure.Kind == "test" ? failure.ConsoleUrl : failure.DetailsUrl;
             if (Identify(url) is not { } source || !seen.Add(source))
             {
@@ -184,13 +180,7 @@ internal static class LogExcerpt
             catch (Exception exception) when (exception is HttpRequestException or IOException or OperationCanceledException
                 or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
             {
-                var reason = exception switch
-                {
-                    HttpRequestException { StatusCode: not null } => "HTTPError",
-                    HttpRequestException => "URLError",
-                    _ => exception.GetType().Name,
-                };
-                failure.LogExcerptStatus = $"Public log excerpt unavailable ({reason}).";
+                failure.LogExcerptStatus = "Public log excerpt unavailable.";
             }
             if (seen.Count == MaxLogs)
             {

@@ -3,38 +3,18 @@
 
 using System.Globalization;
 using System.Net;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
-internal sealed record PullRequest(int Number, string HeadSha, string BaseSha);
-internal sealed record Source(string Name, string Url, string Status, string Conclusion);
-internal sealed record Issue(string Title, string Url);
 internal sealed record Subresult(string Name, string? Exception, string? Stack);
-internal sealed record History(string Status,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FailureRatePercent = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Url = null);
-internal sealed record Failure(string Kind, string Name, string? Pipeline, IReadOnlyList<Issue> KnownIssues,
-    string? Error, IReadOnlyList<string?> Errors, string? Stack, IReadOnlyList<Subresult> Subresults,
-    string? DetailsUrl, string? ConsoleUrl, History History)
+internal sealed record Failure(string Kind, string Name, string? Pipeline, string?[] Errors, string? Stack,
+    Subresult[] Subresults, string? DetailsUrl, string? ConsoleUrl, string? FailureRate = null)
 {
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LogExcerpt { get; set; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? LogExcerptStatus { get; set; }
 }
-internal sealed record Completeness(int ReportedTestFailures, int ListedTestFailures, int HiddenTestFailures,
-    int UnlistedTestFailures, int HistoryNotReported, int CheckOutputLength, bool CheckOutputPossiblyTruncated, int FieldCharacterLimit);
-internal sealed record Evidence(int SchemaVersion, PullRequest Pr, Source Source, List<Failure> Failures, Completeness Completeness);
-internal sealed record KnownRow(string Kind, string Name, string DetailsUrl, Issue[] Issues);
-internal sealed record BuildRow(string Name, string? DetailsUrl, string?[] Errors);
-internal sealed record TestRow(string Name, string? Pipeline, string? Exception, string? Stack, Subresult[] Subresults,
-    string? DetailsUrl, string? ConsoleUrl, History History);
-internal sealed record Report(List<KnownRow> Known, List<TestRow> Tests, List<BuildRow> Builds, int ReportedTests, int HiddenTests);
 
 internal static partial class Triage
 {
-    internal const int CheckOutputNearLimit = 65535 - 1024;
     internal const int FieldLimit = 2000;
     private static Regex HtmlPattern(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant);
     private static readonly Regex Section = HtmlPattern(@"<h2\b[^>]*>(.*?)</h2>");
@@ -77,33 +57,34 @@ internal static partial class Triage
             Clip(fields.GetValueOrDefault("callstack")) ?? Clip(fields.GetValueOrDefault("stack trace")));
     }
 
-    internal static Report ParseReport(string report)
+    internal static Decision ParseFailures(string report)
     {
-        var known = new List<KnownRow>();
-        var tests = new List<TestRow>();
-        var builds = new List<BuildRow>();
+        var known = new HashSet<(string Kind, string Name)>();
+        var failures = new List<Failure>();
         var reported = 0;
         var hidden = 0;
+        var tests = 0;
         foreach (var (heading, section) in Rows(report, Section))
         {
             var title = Text(heading.Groups[1].Value).ToLowerInvariant();
             var knownKind = Regex.Match(title, @"\Aknown (\w+) errors(?: \([^)]+\))?\z");
-            if (knownKind.Success)
+            if (title.StartsWith("known ", StringComparison.Ordinal))
             {
-                foreach (Match match in Error.Matches(section))
+                var entries = Error.Matches(section);
+                if (!knownKind.Success || knownKind.Groups[1].Value is not ("build" or "test") ||
+                    entries.Count == 0 || Regex.Matches(section, @":x:").Count != entries.Count)
+                {
+                    return NoSignal("Build Insights reported known errors in an unrecognized format.");
+                }
+                foreach (Match match in entries)
                 {
                     var links = Links(match.Groups[1].Value);
-                    if (links.Length == 0)
+                    if (links.Length < 2 || links[0].Label.Length == 0 ||
+                        !links.Skip(1).Any(link => Regex.IsMatch(link.Url, @"\Ahttps://github\.com/[^/]+/[^/]+/issues/[1-9]\d*\z")))
                     {
-                        continue;
+                        return NoSignal("Build Insights did not identify the issue for a known failure.");
                     }
-                    var (name, details) = links[0];
-                    var issues = links.Skip(1).Where(link => Regex.IsMatch(link.Url, @"\Ahttps://github\.com/[^/]+/[^/]+/issues/[1-9]\d*\z"))
-                        .Select(link => new Issue(link.Label, link.Url)).ToArray();
-                    if (issues.Length != 0 && !known.Any(row => row.Name == name && row.Issues.SequenceEqual(issues)))
-                    {
-                        known.Add(new(knownKind.Groups[1].Value, name, details, issues));
-                    }
+                    known.Add((knownKind.Groups[1].Value, links[0].Label));
                 }
             }
             else if (title == "test failures" || title.StartsWith("test failures (", StringComparison.Ordinal))
@@ -122,10 +103,12 @@ internal static partial class Triage
                         var fields = Fields(name, firstResult.Success ? body[..firstResult.Index] : body);
                         var crash = Crash.Match(body);
                         var history = links.Select(link => (Match: Rate.Match(link.Label), link.Url)).FirstOrDefault(link => link.Match.Success);
-                        tests.Add(new(name, pipeline, fields.Exception ?? (crash.Success ? Clip(Text(crash.Groups[1].Value)) : null),
-                            fields.Stack, Rows(body, Result).Select(row => Fields(Text(row.Match.Groups[1].Value), row.Body)).ToArray(),
+                        var error = fields.Exception ?? (crash.Success ? Clip(Text(crash.Groups[1].Value)) : null);
+                        failures.Add(new("test", name, pipeline, error is null ? [] : [error], fields.Stack,
+                            Rows(body, Result).Select(row => Fields(Text(row.Match.Groups[1].Value), row.Body)).ToArray(),
                             links.LastOrDefault(link => link.Label == "[Details]").Url, links.LastOrDefault(link => link.Label == "[Console]").Url,
-                            history.Match is { } rate ? new("reported", rate.Groups[1].Value, history.Url) : new("not_reported")));
+                            history.Match?.Groups[1].Value));
+                        tests++;
                     }
                 }
             }
@@ -134,48 +117,31 @@ internal static partial class Triage
                 foreach (var (build, body) in Rows(section, Build))
                 {
                     var headingText = build.Groups[1].Value;
-                    builds.Add(new(Text(headingText).TrimEnd('/').Trim(), Links(headingText).LastOrDefault().Url,
-                        Error.Matches(body).Select(error => Clip(Text(error.Groups[1].Value))).ToArray()));
+                    failures.Add(new("build", Text(headingText).TrimEnd('/').Trim(), null,
+                        Error.Matches(body).Select(error => Clip(Text(error.Groups[1].Value))).ToArray(),
+                        null, [], Links(headingText).LastOrDefault().Url, null));
                 }
             }
         }
 
-        return new(known, tests, builds, reported, hidden);
-    }
-
-    internal static Evidence BuildEvidence(JsonElement pr, JsonElement check, Report parsed)
-    {
-        var issues = parsed.Known.ToLookup(item => item.Name, item => item.Issues, StringComparer.Ordinal);
-        Issue[] Issues(string name) => issues[name].SelectMany(group => group).ToArray();
-        var failures = new List<Failure>();
-        var joined = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var build in parsed.Builds)
+        if (reported > tests + hidden || failures.Any(failure => string.IsNullOrWhiteSpace(failure.Name)))
         {
-            failures.Add(new("build", build.Name, null, Issues(build.Name), build.Errors.FirstOrDefault(),
-                build.Errors, null, [], build.DetailsUrl, null, new("not_applicable")));
-            joined.Add(build.Name);
+            return NoSignal("Build Insights reported failures in an unrecognized format.");
         }
-        foreach (var test in parsed.Tests)
+        if (failures.Any(failure => known.Any(item =>
+            string.Equals(item.Name, failure.Name, StringComparison.OrdinalIgnoreCase) ||
+            (item.Kind == "test" && failure.Kind == "test" &&
+                string.Equals(TestName(item.Name), TestName(failure.Name), StringComparison.OrdinalIgnoreCase)))))
         {
-            failures.Add(new("test", test.Name, test.Pipeline, Issues(test.Name), test.Exception,
-                test.Exception is null ? [] : [test.Exception], test.Stack, test.Subresults, test.DetailsUrl, test.ConsoleUrl, test.History));
-            joined.Add(test.Name);
+            return NoSignal("Build Insights lists overlapping known and unmatched failures.");
         }
-        foreach (var item in parsed.Known)
+        if (failures.Count == 0)
         {
-            if (joined.Add(item.Name))
-            {
-                failures.Add(new(item.Kind is "test" or "build" ? item.Kind : "unknown", item.Name, null, Issues(item.Name),
-                    null, [], null, [], item.DetailsUrl, null, new(item.Kind == "test" ? "not_reported" : "not_applicable")));
-            }
+            return NoSignal(known.Count > 0 ? "Build Insights reports only known failures." : "No recognized Build Insights failures.");
         }
 
-        var output = check.GetProperty("output");
-        var length = Math.Max(output.Value("text")?.Length ?? 0, output.Value("summary")?.Length ?? 0);
-        return new(1, new(pr.GetProperty("number").GetInt32(), Head(pr)!, pr.GetProperty("base").Value("sha")!),
-            new("Build Insights check run", check.Value("html_url")!, check.Value("status")!, check.Value("conclusion")!),
-            failures, new(parsed.ReportedTests, parsed.Tests.Count, parsed.HiddenTests,
-                Math.Max(parsed.ReportedTests - parsed.Tests.Count, 0), failures.Count(failure => failure.History.Status == "not_reported"),
-                length, length >= CheckOutputNearLimit, FieldLimit));
+        return new(ResultKind.Signal, $"Build Insights reports {failures.Count} unmatched failure(s).", failures.ToArray());
+
+        static string TestName(string name) => name.Split('(', 2)[0].TrimEnd();
     }
 }
