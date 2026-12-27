@@ -895,6 +895,7 @@
   </Folder>
   <Folder Name="/src/Servers/HttpSys/test/">
     <Project Path="src/Servers/HttpSys/test/FunctionalTests/Microsoft.AspNetCore.Server.HttpSys.FunctionalTests.csproj" />
+    <Project Path="src/Servers/HttpSys/test/SourceBuildTests/Microsoft.AspNetCore.Server.HttpSys.SourceBuild.Tests.csproj" />
     <Project Path="src/Servers/HttpSys/test/Tests/Microsoft.AspNetCore.Server.HttpSys.Tests.csproj" />
   </Folder>
   <Folder Name="/src/Servers/IIS/" />
