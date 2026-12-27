@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -170,6 +171,56 @@ public class IdentityBuilderTest
             .AddSignInManager<MySignInManager>();
         var myUserManager = services.BuildServiceProvider().GetRequiredService(typeof(SignInManager<PocoUser>)) as MySignInManager;
         Assert.NotNull(myUserManager);
+    }
+
+    [Fact]
+    public void AddApiEndpointsKeepsCustomSignInManager()
+    {
+        var services = new ServiceCollection()
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+            .AddLogging();
+        services.AddAuthentication();
+        services.AddIdentityCore<PocoUser>()
+            .AddUserStore<NoopUserStore>()
+            .AddSignInManager<MySignInManager>()
+            .AddApiEndpoints();
+
+        var provider = services.BuildServiceProvider();
+
+        Assert.IsType<MySignInManager>(provider.GetRequiredService<SignInManager<PocoUser>>());
+    }
+
+    [Fact]
+    public void AddSignInManagerOverridesTheOneOfAddApiEndpoints()
+    {
+        var services = new ServiceCollection()
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+            .AddLogging();
+        services.AddAuthentication();
+        services.AddIdentityCore<PocoUser>()
+            .AddUserStore<NoopUserStore>()
+            .AddApiEndpoints()
+            .AddSignInManager<MySignInManager>();
+
+        var provider = services.BuildServiceProvider();
+
+        Assert.IsType<MySignInManager>(provider.GetRequiredService<SignInManager<PocoUser>>());
+    }
+
+    [Fact]
+    public void AddSignInManagerKeepsCustomSecurityStampValidator()
+    {
+        var services = new ServiceCollection()
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+            .AddLogging()
+            .AddScoped<ISecurityStampValidator, MySecurityStampValidator>();
+        services.AddIdentityCore<PocoUser>()
+            .AddUserStore<NoopUserStore>()
+            .AddSignInManager();
+
+        var provider = services.BuildServiceProvider();
+
+        Assert.IsType<MySecurityStampValidator>(provider.GetRequiredService<ISecurityStampValidator>());
     }
 
     [Fact]
@@ -394,6 +445,11 @@ public class IdentityBuilderTest
     private class MySignInManager : SignInManager<PocoUser>
     {
         public MySignInManager(UserManager<PocoUser> manager, IHttpContextAccessor context, IUserClaimsPrincipalFactory<PocoUser> claimsFactory) : base(manager, context, claimsFactory, null, null, null, null) { }
+    }
+
+    private class MySecurityStampValidator : ISecurityStampValidator
+    {
+        public Task ValidateAsync(CookieValidatePrincipalContext context) => Task.CompletedTask;
     }
 
     private class MyUserManager : UserManager<PocoUser>
