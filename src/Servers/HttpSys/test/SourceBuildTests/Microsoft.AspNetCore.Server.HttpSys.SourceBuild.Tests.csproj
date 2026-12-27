@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <TargetFramework>$(DefaultNetCoreTargetFramework)</TargetFramework>
+    <Nullable>enable</Nullable>
     <!-- These tests compile the stubs directly and never invoke Windows HTTP.sys. -->
     <IsWindowsOnlyTest>false</IsWindowsOnlyTest>
   </PropertyGroup>
