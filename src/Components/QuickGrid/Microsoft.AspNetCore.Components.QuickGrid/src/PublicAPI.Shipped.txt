@@ -82,6 +82,8 @@ Microsoft.AspNetCore.Components.QuickGrid.PaginationState.SetCurrentPageIndexAsy
 Microsoft.AspNetCore.Components.QuickGrid.PaginationState.TotalItemCount.get -> int?
 Microsoft.AspNetCore.Components.QuickGrid.PaginationState.TotalItemCountChanged -> System.EventHandler<int?>?
 Microsoft.AspNetCore.Components.QuickGrid.Paginator
+Microsoft.AspNetCore.Components.QuickGrid.Paginator.AdditionalAttributes.get -> System.Collections.Generic.IReadOnlyDictionary<string!, object!>?
+Microsoft.AspNetCore.Components.QuickGrid.Paginator.AdditionalAttributes.set -> void
 Microsoft.AspNetCore.Components.QuickGrid.Paginator.Dispose() -> void
 Microsoft.AspNetCore.Components.QuickGrid.Paginator.Paginator() -> void
 Microsoft.AspNetCore.Components.QuickGrid.Paginator.State.get -> Microsoft.AspNetCore.Components.QuickGrid.PaginationState!

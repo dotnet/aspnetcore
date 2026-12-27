@@ -1,4 +1,4 @@
-# Canonical code-review corpus for Vally 0.19.0. Only run against a disposable
+# Canonical code-review corpus for Vally 0.22.0. Only run against a disposable
 # local ASP.NET Core clone containing the pinned heads, merge bases and base tips.
 # Tags retain the original case labels and historical provenance. A missing
 # fixCommit or diffSha256 means the original corpus did not record one.

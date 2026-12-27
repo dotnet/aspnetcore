@@ -106,12 +106,11 @@ foreach ($expectedInstallFragment in @(
     '--userconfig "$RUNNER_TEMP/evaluation.npmrc"',
     '--registry https://packagefeedproxy.microsoft.io/npm/',
     'node_modules/.bin/vally" --version',
-    'export COPILOT_CLI_PATH="$RUNNER_TEMP/evaluation-tools/node_modules/@github/copilot-linux-x64/copilot"',
     'export COPILOT_SDK_DEFAULT_CONNECTION=stdio',
-    '"$COPILOT_CLI_PATH" --no-auto-update --version',
+    'const { copilotCliVersion: expected } = JSON.parse(',
     'const { version } = await client.getStatus();',
     'const { tools } = await client.rpc.tools.list({});',
-    '"$COPILOT_CLI_PATH" "$COPILOT_SDK_DEFAULT_CONNECTION" >> "$GITHUB_ENV"',
+    'printf ''COPILOT_SDK_DEFAULT_CONNECTION=%s\n'' "$COPILOT_SDK_DEFAULT_CONNECTION" >> "$GITHUB_ENV"',
     'SKILL_EVAL_VALLY: ${{ runner.temp }}/evaluation-tools/node_modules/.bin/vally'
 )) {
     $fragmentCount = ([regex]::Matches(
@@ -148,35 +147,46 @@ $evaluationToolsRoot = Join-Path $PSScriptRoot 'evaluation-tools'
 $evaluationToolsManifest = Get-Content (
     Join-Path $evaluationToolsRoot 'package.json'
 ) -Raw | ConvertFrom-Json
-if ($evaluationToolsManifest.dependencies.'@github/copilot' -ne '1.0.103') {
-    throw 'The evaluation tool manifest does not pin @github/copilot 1.0.103.'
+if ($evaluationToolsManifest.dependencies.'@github/copilot-sdk' -ne '1.0.34') {
+    throw 'The evaluation tool manifest does not pin @github/copilot-sdk 1.0.34.'
 }
-if ($evaluationToolsManifest.overrides.'@github/copilot' -ne '1.0.103') {
-    throw 'The evaluation tool manifest does not constrain transitive Copilot packages to 1.0.103.'
-}
-if ($evaluationToolsManifest.dependencies.'@microsoft/vally-cli' -ne '0.19.0') {
-    throw 'The evaluation tool manifest does not pin @microsoft/vally-cli 0.19.0.'
+if ($evaluationToolsManifest.dependencies.'@microsoft/vally-cli' -ne '0.22.0') {
+    throw 'The evaluation tool manifest does not pin @microsoft/vally-cli 0.22.0.'
 }
 
 $evaluationToolsLock = Get-Content (
     Join-Path $evaluationToolsRoot 'package-lock.json'
 ) -Raw | ConvertFrom-Json -AsHashtable
 $lockedRoot = $evaluationToolsLock.packages['']
-if ($lockedRoot.dependencies['@github/copilot'] -ne '1.0.103' -or
-    $lockedRoot.dependencies['@microsoft/vally-cli'] -ne '0.19.0') {
+if ($lockedRoot.dependencies['@github/copilot-sdk'] -ne '1.0.34' -or
+    $lockedRoot.dependencies['@microsoft/vally-cli'] -ne '0.22.0') {
     throw 'The evaluation tool lockfile root does not match the pinned manifest.'
 }
 foreach ($lockedPackage in @(
-    'node_modules/@github/copilot-linux-x64',
+    'node_modules/@github/copilot-sdk-linux-x64',
     'node_modules/@microsoft/vally-cli'
 )) {
     if (-not $evaluationToolsLock.packages.ContainsKey($lockedPackage)) {
         throw "The evaluation tool lockfile does not contain '$lockedPackage'."
     }
 }
+$standaloneCopilotPackage = '(?:^|/)node_modules/@github/copilot(?:$|-(?!sdk(?:-|$))[^/]*$)'
+foreach ($testCase in @(
+    @{ Path = 'node_modules/@github/copilot-sdk'; Standalone = $false },
+    @{ Path = 'node_modules/@github/copilot-sdk-linux-x64'; Standalone = $false },
+    @{ Path = 'node_modules/@github/copilot-sdk/node_modules/zod'; Standalone = $false },
+    @{ Path = 'node_modules/@github/copilot'; Standalone = $true },
+    @{ Path = 'node_modules/@github/copilot-linux-x64'; Standalone = $true },
+    @{ Path = 'node_modules/@github/copilot-sdk/node_modules/@github/copilot'; Standalone = $true },
+    @{ Path = 'node_modules/@microsoft/vally/node_modules/@github/copilot-linux-x64'; Standalone = $true }
+)) {
+    if (($testCase.Path -match $standaloneCopilotPackage) -ne $testCase.Standalone) {
+        throw "Unexpected standalone Copilot CLI classification for '$($testCase.Path)'."
+    }
+}
 foreach ($lockedPackage in $evaluationToolsLock.packages.Keys) {
-    if ($lockedPackage -like 'node_modules/@github/copilot-sdk/node_modules/@github/copilot*') {
-        throw "The evaluation tool lockfile contains a conflicting nested Copilot package: '$lockedPackage'."
+    if ($lockedPackage -match $standaloneCopilotPackage) {
+        throw "The evaluation tool lockfile contains a standalone Copilot CLI package: '$lockedPackage'."
     }
 }
 

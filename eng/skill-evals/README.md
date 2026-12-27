@@ -163,11 +163,11 @@ consistently across all workflows that consume the environment rather than
 uniquely to this workflow.
 
 Hosted `Validate`, `Lint`, and `Run` operations use the toolchain pinned by
-`evaluation-tools/package-lock.json`, including `@microsoft/vally-cli@0.19.0`
-and `@github/copilot@1.0.103`. The workflow installs that lockfile with `npm ci`
-before any Copilot credential enters scope. It configures the SDK to launch
-the installed Linux x64 Copilot binary over stdio, then checks the runtime
-version and lists its tools without sending a model prompt.
+`evaluation-tools/package-lock.json`, including `@microsoft/vally-cli@0.22.0`
+and `@github/copilot-sdk@1.0.34` (which bundles Copilot CLI 1.0.112).
+The workflow installs that lockfile with `npm ci` before any Copilot credential
+enters scope. It starts the SDK's bundled CLI over stdio, checks the runtime
+version against SDK metadata, and lists its tools without sending a model prompt.
 
 The local runner defaults to the installed pinned toolchain when present.
 Local model-bearing `Run` operations require
@@ -208,7 +208,12 @@ or inputs differ without calling out that difference.
 ## Validation boundaries
 
 Pinned Vally owns YAML parsing, duplicate-key rejection, and eval/grader schema
-validation. Default `Validate` also resolves the experiment with Vally
+validation. Vally 0.22 replaces weighted scores with binary trial verdicts:
+every required grader must pass, and graders marked `must_pass: false` are
+diagnostic only. The runner applies the existing suite-level minimums to the
+skilled pass rate because Vally no longer writes a threshold to new plans.
+Do not compare these pass rates directly with historical weighted scores.
+Default `Validate` also resolves the experiment with Vally
 `--dry-run`, so experiment YAML, variants, and eval discovery are checked
 without model or judge calls. The parser-free repository checks cover standard
 eval-to-skill mapping, git-tracked eval specs and fixture trees, symlink-free

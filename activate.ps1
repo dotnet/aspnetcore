@@ -37,8 +37,12 @@ deactivate -init
 
 $_OLD_PATH = $env:PATH
 # Tell dotnet where to find itself
-$env:DOTNET_ROOT = "$PSScriptRoot\.dotnet"
-${env:DOTNET_ROOT(x86)} = "$PSScriptRoot\.dotnet\x86"
+$dotnetDir = "$PSScriptRoot\.dotnet"
+if ((-not (Test-Path $dotnetDir)) -and (-not $env:CI) -and (-not $env:TF_BUILD) -and (-not $env:GITHUB_ACTIONS) -and $env:ASPNETCORE_SHARED_DOTNET_DIR -and (Test-Path $env:ASPNETCORE_SHARED_DOTNET_DIR)) {
+    $dotnetDir = $env:ASPNETCORE_SHARED_DOTNET_DIR
+}
+$env:DOTNET_ROOT = $dotnetDir
+${env:DOTNET_ROOT(x86)} = "$dotnetDir\x86"
 # Put dotnet first on PATH
 $env:PATH = "${env:DOTNET_ROOT};${env:PATH}"
 
