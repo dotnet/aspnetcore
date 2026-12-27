@@ -50,8 +50,9 @@ jobs:
       working-directory: .\aspnetcore\
       run: |
         mkdir ..\artifacts
+        git add -A || exit /b 1
         git status > ..\artifacts\status.txt
-        git diff > ..\artifacts\diff.txt
+        git diff --cached > ..\artifacts\diff.txt
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
       with:
         name: results

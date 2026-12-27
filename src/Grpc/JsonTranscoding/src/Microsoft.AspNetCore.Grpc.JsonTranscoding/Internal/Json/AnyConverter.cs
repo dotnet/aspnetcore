@@ -20,13 +20,69 @@ internal sealed class AnyConverter<TMessage> : SettingsConverterBase<TMessage> w
 
     public override TMessage? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        using var d = JsonDocument.ParseValue(ref reader);
-        if (!d.RootElement.TryGetProperty(AnyTypeUrlField, out var urlField))
+        if (reader.TokenType != JsonTokenType.StartObject)
+        {
+            throw new InvalidOperationException("Expected an object for Any message.");
+        }
+
+        // Scan reader copies to find the last @type and value without copying each
+        // nested Any subtree into a JsonDocument. Regular messages use the whole object;
+        // well-known types use the value property.
+        var objectReader = reader;
+        var scanReader = reader;
+        var objectDepth = reader.CurrentDepth;
+        var hasTypeUrl = false;
+        var typeUrlReader = default(Utf8JsonReader);
+        var hasValue = false;
+        var valueReader = default(Utf8JsonReader);
+        while (true)
+        {
+            if (!scanReader.Read())
+            {
+                throw new JsonException("Unexpected end of JSON while reading Any message.");
+            }
+
+            if (scanReader.TokenType == JsonTokenType.EndObject && scanReader.CurrentDepth == objectDepth)
+            {
+                break;
+            }
+
+            if (scanReader.TokenType != JsonTokenType.PropertyName)
+            {
+                throw new InvalidOperationException($"Unexpected token type: {scanReader.TokenType}");
+            }
+
+            var isTypeUrl = scanReader.ValueTextEquals(AnyTypeUrlField);
+            var isValue = !isTypeUrl && scanReader.ValueTextEquals(AnyWellKnownTypeValueField);
+            if (!scanReader.Read())
+            {
+                throw new JsonException("Unexpected end of JSON while reading Any message.");
+            }
+
+            if (isTypeUrl)
+            {
+                hasTypeUrl = true;
+                typeUrlReader = scanReader;
+            }
+            else if (isValue)
+            {
+                hasValue = true;
+                valueReader = scanReader;
+            }
+
+            if (!scanReader.TrySkip())
+            {
+                throw new JsonException("Unexpected end of JSON while reading Any message.");
+            }
+        }
+
+        reader = scanReader;
+        if (!hasTypeUrl)
         {
             throw new InvalidOperationException("Any message with no @type.");
         }
 
-        var typeUrl = urlField.GetString();
+        var typeUrl = typeUrlReader.GetString();
         var typeName = Any.GetTypeName(typeUrl);
 
         var descriptor = Context.TypeRegistry.Find(typeName);
@@ -42,16 +98,16 @@ internal sealed class AnyConverter<TMessage> : SettingsConverterBase<TMessage> w
         IMessage data;
         if (ServiceDescriptorHelpers.IsWellKnownType(descriptor))
         {
-            if (!d.RootElement.TryGetProperty(AnyWellKnownTypeValueField, out var valueField))
+            if (!hasValue)
             {
                 throw new InvalidOperationException($"Expected '{AnyWellKnownTypeValueField}' property for well-known type Any body.");
             }
 
-            data = (IMessage)JsonSerializer.Deserialize(valueField, descriptor.ClrType, options)!;
+            data = (IMessage)JsonSerializer.Deserialize(ref valueReader, descriptor.ClrType, options)!;
         }
         else
         {
-            data = (IMessage)JsonSerializer.Deserialize(d.RootElement, descriptor.ClrType, options)!;
+            data = (IMessage)JsonSerializer.Deserialize(ref objectReader, descriptor.ClrType, options)!;
         }
 
         var message = new TMessage();

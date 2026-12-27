@@ -2,12 +2,45 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.ComponentModel.DataAnnotations;
+using System.Diagnostics;
 using System.Reflection;
 
 namespace Microsoft.Extensions.Validation.Tests;
 
 public class ValidatableParameterInfoTests : ValidationTestBase
 {
+    [Theory]
+    [InlineData(true, "")]
+    [InlineData(false, "")]
+    [InlineData(true, "request")]
+    [InlineData(false, "request")]
+    public async Task Validate_WithEnumerableOfMemberlessValidatableType_UsesElementPaths(bool useAsync, string prefix)
+    {
+        var (provider, options) = GeneratedValidationTestHelpers.CreateValidationServices();
+        var parameterInfo = GetParameter(nameof(ParameterActions.MemberlessItemsParameter));
+        Assert.True(options.TryGetValidatableParameterInfo(parameterInfo, out var paramInfo));
+        var context = GeneratedValidationTestHelpers.CreateContext(provider, options);
+        context.CurrentValidationPath = prefix;
+        var first = new GeneratedMemberlessItem { Messages = ["shared error"] };
+        var second = new GeneratedMemberlessItem { Messages = ["shared error"] };
+        GeneratedMemberlessItem?[] items = [first, null, second];
+        var path = string.IsNullOrEmpty(prefix) ? "items" : $"{prefix}.items";
+
+        await ValidateAsync(paramInfo, items, context, useAsync, default);
+
+        Assert.Equal(new[] { $"{path}[0]", $"{path}[2]" }, context.ValidationErrors!.Keys);
+        foreach (var (item, index) in new[] { (first, 0), (second, 2) })
+        {
+            var error = Assert.Single(context.ValidationErrors[$"{path}[{index}]"]);
+            Assert.Equal("shared error", error.ErrorMessage);
+            Assert.Equal(string.Empty, error.Name);
+            Assert.Equal($"{path}[{index}]", error.Path);
+            Assert.Same(item, error.Container);
+        }
+        Assert.Equal(prefix, context.CurrentValidationPath);
+        Assert.Equal(0, context.CurrentDepth);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -111,6 +144,29 @@ public class ValidatableParameterInfoTests : ValidationTestBase
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task Validate_WithEnumerableOfValidatableType_ValidatesEachItem_AccessingValidationErrorsDoesNotCopy(bool useAsync)
+    {
+        var (provider, options) = GeneratedValidationTestHelpers.CreateValidationServices();
+        var parameterInfo = GetParameter(nameof(ParameterActions.PeopleParameter));
+        Assert.True(options.TryGetValidatableParameterInfo(parameterInfo, out var paramInfo));
+        var context = GeneratedValidationTestHelpers.CreateContext(provider, options);
+
+        var array = new ParameterPerson[10000];
+        for (var i = 0; i < array.Length; i++)
+        {
+            array[i] = new ParameterPerson();
+        }
+
+        await ValidateAsync(paramInfo, array, context, useAsync, default);
+
+        Assert.NotNull(context.ValidationErrors);
+        Assert.True(ReferenceEquals(context.ValidationErrors, context.ValidationErrors));
+        Assert.Equal(array.Length, context.ValidationErrors.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task Validate_MultipleErrorsOnSameParameter_CollectsAllErrors(bool useAsync)
     {
         var (provider, options) = GeneratedValidationTestHelpers.CreateValidationServices();
@@ -158,37 +214,6 @@ public class ValidatableParameterInfoTests : ValidationTestBase
         Assert.True(context.ValidationErrors is null || context.ValidationErrors.Count == 0);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ValidationErrors_ReturnsImmutableCollections(bool useAsync)
-    {
-        var (provider, options) = GeneratedValidationTestHelpers.CreateValidationServices();
-        var parameterInfo = GetParameter(nameof(ParameterActions.RequiredParameter));
-        Assert.True(options.TryGetValidatableParameterInfo(parameterInfo, out var paramInfo));
-        var context = GeneratedValidationTestHelpers.CreateContext(provider, options);
-
-        await ValidateAsync(paramInfo, null, context, useAsync, default);
-
-        var errors = context.ValidationErrors;
-        Assert.NotNull(errors);
-
-        // The outer dictionary must not be castable to a mutable Dictionary
-        Assert.False(errors is Dictionary<string, IReadOnlyList<ValidationError>>);
-
-        // The value lists must not be castable to a mutable List<ValidationError>
-        var value = Assert.Single(errors).Value;
-        Assert.False(value is List<ValidationError>);
-
-        // Attempting to mutate the outer dictionary must throw
-        Assert.Throws<NotSupportedException>(() =>
-            ((IDictionary<string, IReadOnlyList<ValidationError>>)errors)["newKey"] = []);
-
-        // Attempting to mutate a value list must throw
-        Assert.Throws<NotSupportedException>(() =>
-            ((IList<ValidationError>)value).Add(new ValidationError { Name = "x", Path = "x", ErrorMessage = "x", Container = null }));
-    }
-
     private static ParameterInfo GetParameter(string methodName)
         => typeof(ParameterActions).GetMethod(methodName)!.GetParameters()[0];
 }
@@ -201,6 +226,7 @@ public static class ParameterActions
     public static void RangeParameter([Display(Name = "Test Parameter")][Range(10, 100)] int testParam) { }
     public static void PersonParameter(ParameterPerson person) { }
     public static void PeopleParameter([Required] IEnumerable<ParameterPerson> people) { }
+    public static void MemberlessItemsParameter([Required] IEnumerable<GeneratedMemberlessItem?> items) { }
     public static void MultipleErrorsParameter([Display(Name = "Test Parameter")][Range(10, 100, ErrorMessage = "Range error")][AlwaysFailsValidation(ErrorMessage = "Custom error")] int testParam) { }
     public static void ThrowingParameter([ThrowingValidation] string testParam) { }
 }

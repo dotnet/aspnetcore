@@ -74,6 +74,19 @@ internal sealed class OutputCacheKeyProvider : IOutputCacheKeyProvider
         return !string.IsNullOrEmpty(value) && value.ContainsAny(KeyDelimiter, KeySubDelimiter, KeyNameValueDelimiter);
     }
 
+    private static bool ContainsWildcard(StringValues queryKeys)
+    {
+        foreach (var queryKey in queryKeys)
+        {
+            if (string.Equals(queryKey, "*", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static bool TryAppendKeyPrefix(OutputCacheContext context, StringBuilder builder)
     {
         var cacheKeyPrefix = context.CacheVaryByRules.CacheKeyPrefix;
@@ -176,16 +189,14 @@ internal sealed class OutputCacheKeyProvider : IOutputCacheKeyProvider
                     .Append(header)
                     .Append(KeyNameValueDelimiter);
 
-                var headerValuesArray = headerValues.ToArray();
-
-                for (var j = 0; j < headerValuesArray.Length; j++)
+                for (var j = 0; j < headerValues.Count; j++)
                 {
                     if (j > 0)
                     {
                         builder.Append(KeySubDelimiter);
                     }
 
-                    if (!TryAppendValue(builder, headerValuesArray[j]))
+                    if (!TryAppendValue(builder, headerValues[j]))
                     {
                         return false;
                     }
@@ -201,7 +212,7 @@ internal sealed class OutputCacheKeyProvider : IOutputCacheKeyProvider
                 .Append(KeyDelimiter)
                 .Append('Q');
 
-            if (varyQueryKeys.Count == 1 && string.Equals(varyQueryKeys[0], "*", StringComparison.Ordinal) && context.HttpContext.Request.Query.Count > 0)
+            if (ContainsWildcard(varyQueryKeys) && context.HttpContext.Request.Query.Count > 0)
             {
                 // Vary by all available query keys
                 var queryArray = context.HttpContext.Request.Query.ToArray();
@@ -220,16 +231,16 @@ internal sealed class OutputCacheKeyProvider : IOutputCacheKeyProvider
                         .AppendUpperInvariant(queryArray[i].Key)
                         .Append(KeyNameValueDelimiter);
 
-                    var queryValueArray = queryArray[i].Value.ToArray();
+                    var queryValues = queryArray[i].Value;
 
-                    for (var j = 0; j < queryValueArray.Length; j++)
+                    for (var j = 0; j < queryValues.Count; j++)
                     {
                         if (j > 0)
                         {
                             builder.Append(KeySubDelimiter);
                         }
 
-                        if (!TryAppendValue(builder, queryValueArray[j]))
+                        if (!TryAppendValue(builder, queryValues[j]))
                         {
                             return false;
                         }
@@ -251,16 +262,14 @@ internal sealed class OutputCacheKeyProvider : IOutputCacheKeyProvider
                         .Append(queryKey)
                         .Append(KeyNameValueDelimiter);
 
-                    var queryValueArray = queryKeyValues.ToArray();
-
-                    for (var j = 0; j < queryValueArray.Length; j++)
+                    for (var j = 0; j < queryKeyValues.Count; j++)
                     {
                         if (j > 0)
                         {
                             builder.Append(KeySubDelimiter);
                         }
 
-                        if (!TryAppendValue(builder, queryValueArray[j]))
+                        if (!TryAppendValue(builder, queryKeyValues[j]))
                         {
                             return false;
                         }

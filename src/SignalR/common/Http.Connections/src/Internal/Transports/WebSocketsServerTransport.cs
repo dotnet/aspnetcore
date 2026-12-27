@@ -286,10 +286,7 @@ internal sealed partial class WebSocketsServerTransport : IHttpTransport
                 }
             }
 
-            if (_gracefulClose)
-            {
-                _application.Input.Complete();
-            }
+            _application.Input.Complete();
 
             if (error is not null)
             {

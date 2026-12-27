@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -10,6 +11,16 @@ namespace Microsoft.AspNetCore.DataProtection;
 
 public class EphemeralDataProtectionProviderTests
 {
+    [Fact]
+    public void Protect_Unprotect_RoundTripsEmptyPlaintext()
+    {
+        var protector = new EphemeralDataProtectionProvider().CreateProtector("purpose");
+
+        var protectedBytes = protector.Protect(Array.Empty<byte>());
+
+        Assert.Empty(protector.Unprotect(protectedBytes));
+    }
+
     [Fact]
     public void DifferentProvider_SamePurpose_DoesNotRoundTripData()
     {

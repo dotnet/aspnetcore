@@ -86,7 +86,11 @@ jobs:
 
   - ${{ if and(eq(parameters.runAsPublic, 'false'), ne(variables['System.TeamProject'], 'public'), notin(variables['Build.Reason'], 'PullRequest')) }}:
     - checkout: ${{ parameters.repositoryAlias }}
-      fetchDepth: 3
+      fetchDepth: 1
+      fetchTags: false
+      fetchFilter: blob:none
+      # Cone-mode sparse checkout also includes all root-level files (e.g. global.json and NuGet.config).
+      sparseCheckoutDirectories: eng .config
       clean: true
 
     - ${{ if eq(parameters.isAssetlessBuild, 'false') }}:
@@ -187,10 +191,10 @@ jobs:
           PromoteToChannelIds: ${{ parameters.PromoteToChannelIds }}
           is1ESPipeline: ${{ parameters.is1ESPipeline }}
           
-      # Darc is targeting 8.0, so make sure it's installed
+      # Darc is targeting 10.0, so make sure it's installed
       - task: UseDotNet@2
         inputs:
-          version: 8.0.x
+          version: 10.0.x
 
       - task: AzureCLI@2
         displayName: Publish Using Darc
@@ -201,7 +205,7 @@ jobs:
           scriptPath: $(System.DefaultWorkingDirectory)/eng/common/post-build/publish-using-darc.ps1
           arguments: >
             -BuildId $(BARBuildId)
-            -PublishingInfraVersion 3
+            -PublishingInfraVersion ${{ parameters.publishingVersion }}
             -AzdoToken '$(System.AccessToken)'
             -WaitPublishingFinish true
             -ArtifactsPublishingAdditionalParameters '${{ parameters.artifactsPublishingAdditionalParameters }}'

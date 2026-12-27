@@ -26,7 +26,7 @@ case "$os" in
             apt install -y build-essential gettext locales cmake llvm clang lld lldb liblldb-dev libunwind8-dev libicu-dev liblttng-ust-dev \
                 libssl-dev libkrb5-dev pigz cpio ninja-build file
 
-            localedef -i en_US -c -f UTF-8 -A /usr/share/locale/locale.alias en_US.UTF-8
+            localedef -i en_US -c -f UTF-8 en_US.UTF-8
         elif [ "$ID" = "fedora" ] || [ "$ID" = "rhel" ] || [ "$ID" = "azurelinux" ] || [ "$ID" = "centos" ]; then
             pkg_mgr="$(command -v tdnf 2>/dev/null || command -v dnf)"
             $pkg_mgr install -y cmake llvm lld lldb clang python curl libicu-devel openssl-devel krb5-devel lttng-ust-devel pigz cpio ninja-build file
@@ -47,12 +47,19 @@ case "$os" in
         export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
         # Skip brew update for now, see https://github.com/actions/setup-python/issues/577
         # brew update --preinstall
+        # Only install Homebrew's python3 when no python3 is available. A newer python3 alias target
+        # (e.g. python@3.15) gets built from source on Intel macOS, where Homebrew no longer provides
+        # bottles, and fails to link when the image already ships a python.org installation of it.
+        python3_formula=""
+        if ! command -v python3 >/dev/null 2>&1; then
+            python3_formula='brew "python3"'
+        fi
         brew bundle --no-upgrade --file=- <<EOF
 brew "cmake"
 brew "icu4c"
 brew "openssl@3"
 brew "pkgconf"
-brew "python3"
+$python3_formula
 brew "pigz"
 brew "ninja"
 EOF

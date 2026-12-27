@@ -8,14 +8,18 @@ using Components.TestServer.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
+using Microsoft.JSInterop;
 using TestContentPackage;
 using TestContentPackage.Services;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 
-var enUs = new CultureInfo("en-US");
-CultureInfo.DefaultThreadCurrentCulture = enUs;
-CultureInfo.DefaultThreadCurrentUICulture = enUs;
+if (!string.Equals(Environment.GetEnvironmentVariable("BROWSER_CONFIGURATION_USE_APPLICATION_CULTURE"), "true", StringComparison.Ordinal))
+{
+    var enUs = new CultureInfo("en-US");
+    CultureInfo.DefaultThreadCurrentCulture = enUs;
+    CultureInfo.DefaultThreadCurrentUICulture = enUs;
+}
 builder.Services.AddSingleton<AsyncOperationService>();
 builder.Services.AddSingleton<InteractiveWebAssemblyService>();
 builder.Services.AddSingleton<InteractiveAutoService>();
@@ -45,7 +49,13 @@ builder.Services.AddAuthenticationStateDeserialization(options =>
     };
 });
 
-await builder.Build().RunAsync();
+var host = builder.Build();
+if (new Uri(host.Services.GetRequiredService<NavigationManager>().Uri).Query.Contains("delay-webassembly-startup", StringComparison.Ordinal))
+{
+    await host.Services.GetRequiredService<IJSRuntime>().InvokeVoidAsync("webAssemblyStartup.wait");
+}
+
+await host.RunAsync();
 
 internal static partial class JSImports
 {

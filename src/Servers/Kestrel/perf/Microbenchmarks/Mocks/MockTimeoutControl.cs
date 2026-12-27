@@ -3,6 +3,7 @@
 
 using System;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Http2.FlowControl;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Infrastructure;
 
@@ -10,9 +11,11 @@ namespace Microsoft.AspNetCore.Server.Kestrel.Microbenchmarks;
 
 internal sealed class MockTimeoutControl : ITimeoutControl
 {
+    public IRequestBodyDataRateLimiter RequestBodyDataRateLimiter => null;
+
     public TimeoutReason TimerReason { get; } = TimeoutReason.KeepAlive;
 
-    public void BytesRead(long count)
+    public void BytesRead(HttpProtocol context, long count)
     {
     }
 
@@ -41,11 +44,11 @@ internal sealed class MockTimeoutControl : ITimeoutControl
     {
     }
 
-    public void StartRequestBody(MinDataRate minRate)
+    public void StartRequestBody(HttpProtocol context, MinDataRate minRate)
     {
     }
 
-    public void StartTimingRead()
+    public void StartTimingRead(HttpProtocol context)
     {
     }
 
@@ -53,11 +56,11 @@ internal sealed class MockTimeoutControl : ITimeoutControl
     {
     }
 
-    public void StopRequestBody()
+    public void StopRequestBody(HttpProtocol context)
     {
     }
 
-    public void StopTimingRead()
+    public void StopTimingRead(HttpProtocol context)
     {
     }
 

@@ -185,14 +185,22 @@ public sealed class WebAssemblyHost : IAsyncDisposable
                 initialOperationBatch = await InternalJSImportMethods.GetInitialComponentUpdate();
             }
 
+            // Location changes before renderer attachment are not delivered to .NET.
+            // Reconcile after the initial update wait so in-flight redirects have settled.
+            var jsMethods = Services.GetRequiredService<IInternalJSImportMethods>();
+            var uri = jsMethods.NavigationManager_GetLocationHref();
+            var navigationManager = WebAssemblyNavigationManager.Instance;
+            if (navigationManager.Uri != uri)
+            {
+                navigationManager.SetLocation(uri, state: null, isInterceptedLink: false);
+            }
+
             var initializationTcs = new TaskCompletionSource();
             WebAssemblyCallQueue.Schedule((_rootComponents, _renderer, initializationTcs), async state =>
             {
                 var (rootComponents, renderer, initializationTcs) = state;
                 try
                 {
-                    // Here, we add each root component but don't await the returned tasks so that the
-                    // components can be processed in parallel.
                     var count = rootComponents.Count;
                     var initialOperationCount = initialOperationBatch?.Operations.Length ?? 0;
                     var pendingRenders = new List<Task>(count + initialOperationCount);
@@ -207,7 +215,20 @@ public sealed class WebAssemblyHost : IAsyncDisposable
 
                     if (initialOperationBatch is not null)
                     {
-                        AddWebRootComponents(renderer, initialOperationBatch, pendingRenders);
+                        renderer.BeginInitialRootComponentRender();
+                        try
+                        {
+                            AddWebRootComponents(renderer, initialOperationBatch, pendingRenders);
+                        }
+                        finally
+                        {
+                            renderer.EndInitialRootComponentRender();
+                        }
+                    }
+
+                    if (initialOperationBatch is not null)
+                    {
+                        renderer.NotifyEndUpdateRootComponents(initialOperationBatch.BatchId);
                     }
 
                     // Now we wait for all components to finish rendering.
@@ -247,7 +268,5 @@ public sealed class WebAssemblyHost : IAsyncDisposable
                 operation.Marker?.Key,
                 operation.Descriptor!.Parameters));
         }
-
-        renderer.NotifyEndUpdateRootComponents(operationBatch.BatchId);
     }
 }

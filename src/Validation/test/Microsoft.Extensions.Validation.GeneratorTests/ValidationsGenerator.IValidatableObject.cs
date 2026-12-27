@@ -7,6 +7,79 @@ namespace Microsoft.Extensions.Validation.GeneratorTests;
 
 public partial class ValidationsGeneratorTests : ValidationsGeneratorTestBase
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CanValidateMemberlessCollectionErrors(bool useAsync)
+    {
+        var source = """
+using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Validation;
+
+var builder = WebApplication.CreateBuilder();
+builder.Services.AddValidation();
+var app = builder.Build();
+app.MapPost("/sync", (List<MemberlessItem?> items) => Results.Ok());
+app.MapPost("/async", (List<AsyncMemberlessItem?> items) => Results.Ok());
+app.Run();
+
+public class MemberlessItem : IValidatableObject
+{
+    public int Id { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (Id != 0)
+        {
+            yield return new ValidationResult("shared error");
+            yield return new ValidationResult("shared error");
+            yield return new ValidationResult($"item {Id}");
+        }
+    }
+}
+
+public class AsyncMemberlessItem : MemberlessItem, IAsyncValidatableObject
+{
+    public async IAsyncEnumerable<ValidationResult> ValidateAsync(
+        ValidationContext validationContext,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        await Task.Yield();
+        foreach (var result in Validate(validationContext))
+        {
+            yield return result;
+        }
+    }
+}
+""";
+
+        await Verify(source, out var compilation);
+        await VerifyEndpoint(compilation, useAsync ? "/async" : "/sync", async (endpoint, serviceProvider) =>
+        {
+            var invalid = CreateHttpContextWithPayload("""[{"id":0},{"id":1},null,{"id":2}]""", serviceProvider);
+
+            await endpoint.RequestDelegate(invalid);
+
+            var problemDetails = await AssertBadRequest(invalid);
+            Assert.Equal(new[] { "items[1]", "items[3]" }, problemDetails.Errors.Keys);
+            Assert.Equal(new[] { "shared error", "shared error", "item 1" }, problemDetails.Errors["items[1]"]);
+            Assert.Equal(new[] { "shared error", "shared error", "item 2" }, problemDetails.Errors["items[3]"]);
+
+            var valid = CreateHttpContextWithPayload("""[{"id":0},null]""", serviceProvider);
+
+            await endpoint.RequestDelegate(valid);
+
+            Assert.Equal(StatusCodes.Status200OK, valid.Response.StatusCode);
+        });
+    }
+
     [Fact]
     public async Task CanValidateIValidatableObject()
     {

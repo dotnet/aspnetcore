@@ -3,6 +3,7 @@ name: Workflow tests
 on:
   pull_request:
     paths:
+      - '.github/agents/**'
       - '.github/workflows/**'
       - '.github/skills/**'
 
@@ -16,7 +17,7 @@ concurrency:
 jobs:
   validate:
     name: Python and JavaScript fixtures
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -33,7 +34,7 @@ jobs:
         shell: bash
         run: |
           shopt -s globstar nullglob
-          tests=(.github/workflows/**/test_*.py .github/workflows/**/test_*.js .github/workflows/**/test_*.cjs)
+          tests=(.github/workflows/**/test_*.py .github/workflows/**/test_*.js .github/workflows/**/test_*.cjs .github/workflows/**/*.test.mjs)
           if ((${#tests[@]} == 0)); then
             echo "::error::No workflow test scripts found."
             exit 1
@@ -42,14 +43,14 @@ jobs:
             echo "::group::$test"
             case "$test" in
               *.py) python3 -B "$test" ;;
-              *.js|*.cjs) node "$test" ;;
+              *.js|*.cjs|*.mjs) node "$test" ;;
             esac
             echo "::endgroup::"
           done
 
   pulse:
     name: PR attention pulse fixtures
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - name: Checkout repository

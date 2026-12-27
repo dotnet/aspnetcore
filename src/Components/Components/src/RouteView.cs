@@ -94,11 +94,13 @@ public class RouteView : IComponent
             routeData = RouteData;
         }
 
-        builder.OpenComponent(0, routeData.PageType);
+        // Use a sequence distinct from LayoutView's layout frame so a page is never matched
+        // with a layout instance of the same component type (for example, a routable layout).
+        builder.OpenComponent(1, routeData.PageType);
 
         foreach (var kvp in routeData.RouteValues)
         {
-            builder.AddComponentParameter(1, kvp.Key, kvp.Value);
+            builder.AddComponentParameter(2, kvp.Key, kvp.Value);
         }
 
         builder.CloseComponent();

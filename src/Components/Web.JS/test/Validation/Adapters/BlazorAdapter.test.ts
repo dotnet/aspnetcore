@@ -15,9 +15,10 @@ beforeAll(() => {
   if (typeof globalThis.CSS === 'undefined') {
     (globalThis as any).CSS = { escape: (v: string) => v.replace(/([^\w-])/g, '\\$1') };
   }
-  // jsdom does not implement attachInternals/ElementInternals. Provide a minimal getter-based
-  // polyfill mirroring the only behavior the adapter relies on: live ancestry-based form association.
-  if (typeof (HTMLElement.prototype as any).attachInternals !== 'function') {
+  // jsdom does not implement form association for ElementInternals (and older versions lack
+  // attachInternals entirely). Provide a minimal getter-based polyfill mirroring the only behavior
+  // the adapter relies on: live ancestry-based form association.
+  if (typeof ElementInternals === 'undefined' || !('form' in ElementInternals.prototype)) {
     (HTMLElement.prototype as any).attachInternals = function () {
       const el = this as HTMLElement;
       return { get form() { return el.closest('form'); } };

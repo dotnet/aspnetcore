@@ -11,11 +11,8 @@ namespace Microsoft.AspNetCore.Components.WebAssembly.Infrastructure;
     PropertyNameCaseInsensitive = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 
-// Required for WebAssemblyComponentParameterDeserializer
-[JsonSerializable(typeof(ComponentParameter[]))]
+// Required for WebAssemblyComponentParameterDeserializer. Root component operations and parameter definitions are
+// read by RootComponentJsonReader so the serializer isn't instantiated over their value types.
 [JsonSerializable(typeof(JsonElement))]
 [JsonSerializable(typeof(IList<object>))]
-
-// Required for DefaultWebAssemblyJSRuntime
-[JsonSerializable(typeof(RootComponentOperationBatch))]
 internal sealed partial class WebAssemblyJsonSerializerContext : JsonSerializerContext;
