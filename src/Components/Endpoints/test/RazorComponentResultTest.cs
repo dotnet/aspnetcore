@@ -204,6 +204,9 @@ public class RazorComponentResultTest
         Assert.Equal(
             "<!--bl:X-->Loading...<!--/bl:X--><blazor-ssr><template blazor-component-id=\"X\"><!--bl:X-->Error content<!--/bl:X--></template><blazor-ssr-end></blazor-ssr-end></blazor-ssr>",
             MaskComponentIds(GetStringContent(responseBody)));
+
+        // The browser ignores an update unless its ID matches a component that's already in the document
+        Assert.Matches("^<!--bl:(\\d+)-->.*<template blazor-component-id=\"\\1\">", GetStringContent(responseBody));
     }
 
     [Fact]
