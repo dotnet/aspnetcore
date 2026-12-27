@@ -1,6 +1,6 @@
 import { expect, test, describe, beforeAll } from '@jest/globals';
 import { registerCoreValidators } from '../../src/Validation/CoreValidators';
-import { ValidatorRegistry, ValidationContext, ValidationResult, Validator } from '../../src/Validation/ValidationTypes';
+import { ValidatorRegistry, ValidationContext, Validator } from '../../src/Validation/ValidationTypes';
 
 // jsdom does not provide CSS.escape; polyfill for radio group tests
 beforeAll(() => {
@@ -21,7 +21,9 @@ function getValidatorRaw(name: string): Validator {
   const registry = new ValidatorRegistry();
   registerCoreValidators(registry);
   const v = registry.get(name);
-  if (!v) throw new Error(`Validator '${name}' not found`);
+  if (!v) {
+    throw new Error(`Validator '${name}' not found`);
+  }
   return v;
 }
 
