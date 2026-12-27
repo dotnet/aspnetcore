@@ -291,7 +291,9 @@ internal static class JsonRequestHelpers
                 if (CanBindQueryStringVariable(serverCallContext, item.Key))
                 {
                     var pathDescriptors = GetPathDescriptors(serverCallContext, requestMessage, item.Key);
-                    if (pathDescriptors != null && !ConflictsWithRouteParameter(serverCallContext, pathDescriptors))
+                    if (pathDescriptors != null &&
+                        !ConflictsWithRouteParameter(serverCallContext, pathDescriptors) &&
+                        !ConflictsWithBodyField(serverCallContext, pathDescriptors))
                     {
                         var value = item.Value.Count == 1 ? (object?)item.Value[0] : item.Value;
                         ServiceDescriptorHelpers.RecursiveSetValue(requestMessage, pathDescriptors, value);
@@ -450,12 +452,13 @@ internal static class JsonRequestHelpers
     // The variable is compared against route parameters by resolved field identity so that
     // proto-name, JSON-name, and mixed-name spellings (e.g. "tenantScope.tenant_id") as well as
     // ancestor paths (e.g. "timestamp_value" overwriting a route-bound "timestamp_value.seconds")
-    // are all detected.
+    // are all detected. Setting another member of a route-bound oneof would clear the route value,
+    // so that is also a conflict.
     private static bool ConflictsWithRouteParameter(JsonTranscodingServerCallContext serverCallContext, List<FieldDescriptor> pathDescriptors)
     {
         foreach (var routeParameter in serverCallContext.DescriptorInfo.RouteParameterDescriptors.Values)
         {
-            if (PathsOverlap(pathDescriptors, routeParameter.DescriptorsPath))
+            if (PathsConflict(pathDescriptors, routeParameter.DescriptorsPath))
             {
                 return true;
             }
@@ -464,19 +467,35 @@ internal static class JsonRequestHelpers
         return false;
     }
 
-    // Two field paths overlap when one is equal to, or an ancestor of, the other.
-    private static bool PathsOverlap(List<FieldDescriptor> first, List<FieldDescriptor> second)
+    // The body field and its nested fields are excluded by CanBindQueryStringVariable. What remains is
+    // a variable that sets another member of the same oneof, which would clear the value bound from the body.
+    private static bool ConflictsWithBodyField(JsonTranscodingServerCallContext serverCallContext, List<FieldDescriptor> pathDescriptors)
+    {
+        var bodyFieldDescriptor = serverCallContext.DescriptorInfo.BodyFieldDescriptor;
+
+        return bodyFieldDescriptor != null && AreInSameOneof(pathDescriptors[0], bodyFieldDescriptor);
+    }
+
+    // Two field paths conflict when one is equal to, or an ancestor of, the other, or when they
+    // diverge at two members of the same oneof.
+    private static bool PathsConflict(List<FieldDescriptor> first, List<FieldDescriptor> second)
     {
         var count = Math.Min(first.Count, second.Count);
         for (var i = 0; i < count; i++)
         {
             if (first[i] != second[i])
             {
-                return false;
+                return AreInSameOneof(first[i], second[i]);
             }
         }
 
         return true;
+    }
+
+    // RealContainingOneof is null for the synthetic oneofs of proto3 optional fields.
+    private static bool AreInSameOneof(FieldDescriptor first, FieldDescriptor second)
+    {
+        return first.RealContainingOneof != null && first.RealContainingOneof == second.RealContainingOneof;
     }
 
     private static bool IsNestedBodyField(string variable, string bodyFieldName)

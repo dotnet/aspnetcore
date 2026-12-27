@@ -2221,6 +2221,121 @@ public class UnaryServerCallHandlerTests : LoggedTest
         Assert.Equal(10, request!.TimestampValue.Nanos);
     }
 
+    [Theory]
+    [InlineData("oneof_name2")]
+    [InlineData("oneofName2")]
+    [InlineData("oneof_sub.subfield")]
+    public async Task HandleCallAsync_QueryStringSiblingInOneofOfRoute_DoesNotClearRouteValue(string queryStringVariable)
+    {
+        // Arrange
+        HelloRequest? request = null;
+        UnaryServerMethod<JsonTranscodingGreeterService, HelloRequest, HelloReply> invoker = (s, r, c) =>
+        {
+            request = r;
+            return Task.FromResult(new HelloReply());
+        };
+
+        var routeParameterDescriptors = new Dictionary<string, RouteParameter>
+        {
+            ["oneof_name1"] = CreateRouteParameter(new List<FieldDescriptor>(new[]
+            {
+                HelloRequest.Descriptor.FindFieldByName("oneof_name1")
+            }))
+        };
+        var descriptorInfo = TestHelpers.CreateDescriptorInfo(routeParameterDescriptors: routeParameterDescriptors);
+        var unaryServerCallHandler = CreateCallHandler(invoker, descriptorInfo: descriptorInfo);
+        var httpContext = TestHelpers.CreateHttpContext();
+        httpContext.Request.RouteValues["oneof_name1"] = "route_value";
+        httpContext.Request.Query = new QueryCollection(new Dictionary<string, StringValues>
+        {
+            [queryStringVariable] = "query_value",
+            ["age"] = "30"
+        });
+
+        // Act
+        await unaryServerCallHandler.HandleCallAsync(httpContext);
+
+        // Assert
+        Assert.NotNull(request);
+        Assert.Equal(HelloRequest.OneofTestOneofCase.OneofName1, request!.OneofTestCase);
+        Assert.Equal("route_value", request!.OneofName1);
+        Assert.Equal(30, request!.Age);
+    }
+
+    [Fact]
+    public async Task HandleCallAsync_QueryStringSiblingInOneofOfNestedRoute_DoesNotClearRouteValue()
+    {
+        // Arrange
+        HelloRequest? request = null;
+        UnaryServerMethod<JsonTranscodingGreeterService, HelloRequest, HelloReply> invoker = (s, r, c) =>
+        {
+            request = r;
+            return Task.FromResult(new HelloReply());
+        };
+
+        var routeParameterDescriptors = new Dictionary<string, RouteParameter>
+        {
+            ["oneof_sub.subfield"] = CreateRouteParameter(new List<FieldDescriptor>(new[]
+            {
+                HelloRequest.Descriptor.FindFieldByName("oneof_sub"),
+                HelloRequest.Types.SubMessage.Descriptor.FindFieldByName("subfield")
+            }))
+        };
+        var descriptorInfo = TestHelpers.CreateDescriptorInfo(routeParameterDescriptors: routeParameterDescriptors);
+        var unaryServerCallHandler = CreateCallHandler(invoker, descriptorInfo: descriptorInfo);
+        var httpContext = TestHelpers.CreateHttpContext();
+        httpContext.Request.RouteValues["oneof_sub.subfield"] = "route_value";
+        httpContext.Request.Query = new QueryCollection(new Dictionary<string, StringValues>
+        {
+            ["oneof_name1"] = "query_value"
+        });
+
+        // Act
+        await unaryServerCallHandler.HandleCallAsync(httpContext);
+
+        // Assert
+        Assert.NotNull(request);
+        Assert.Equal(HelloRequest.OneofTestOneofCase.OneofSub, request!.OneofTestCase);
+        Assert.Equal("route_value", request!.OneofSub.Subfield);
+    }
+
+    [Fact]
+    public async Task HandleCallAsync_QueryStringSiblingInOneofOfBodyField_DoesNotClearBodyValue()
+    {
+        // Arrange
+        HelloRequest? request = null;
+        UnaryServerMethod<JsonTranscodingGreeterService, HelloRequest, HelloReply> invoker = (s, r, c) =>
+        {
+            request = r;
+            return Task.FromResult(new HelloReply());
+        };
+
+        var descriptorInfo = TestHelpers.CreateDescriptorInfo(
+            bodyDescriptor: HelloRequest.Types.SubMessage.Descriptor,
+            bodyFieldDescriptor: HelloRequest.Descriptor.FindFieldByName("oneof_sub"));
+        var unaryServerCallHandler = CreateCallHandler(invoker, descriptorInfo: descriptorInfo);
+        var httpContext = TestHelpers.CreateHttpContext();
+        httpContext.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(JsonFormatter.Default.Format(new HelloRequest.Types.SubMessage
+        {
+            Subfield = "body_value"
+        })));
+        httpContext.Request.ContentType = "application/json";
+        httpContext.Request.Query = new QueryCollection(new Dictionary<string, StringValues>
+        {
+            ["oneof_name1"] = "query_value",
+            ["age"] = "30"
+        });
+
+        // Act
+        await unaryServerCallHandler.HandleCallAsync(httpContext);
+
+        // Assert
+        Assert.NotNull(request);
+        Assert.Equal(HelloRequest.OneofTestOneofCase.OneofSub, request!.OneofTestCase);
+        Assert.Equal("body_value", request!.OneofSub.Subfield);
+        Assert.Equal(30, request!.Age);
+    }
+
     private UnaryServerCallHandler<JsonTranscodingGreeterService, HelloRequest, HelloReply> CreateCallHandler(
         UnaryServerMethod<JsonTranscodingGreeterService, HelloRequest, HelloReply> invoker,
         CallHandlerDescriptorInfo? descriptorInfo = null,

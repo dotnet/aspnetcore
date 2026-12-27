@@ -208,6 +208,7 @@ message HelloRequest {
   oneof oneof_test {
       string oneof_name1 = 11;
       string oneof_name2 = 12;
+      SubMessage oneof_sub = 29;
   }
   int32 age = 13;
   repeated google.protobuf.DoubleValue repeated_double_values = 14;
