@@ -525,6 +525,10 @@ try {
 
         # Arcade exits the script on failure, so leave the hint armed until the native pass returns.
         $showNativeBuildFailureHint = $canSuggestNoBuildNative
+        if ($canSuggestNoBuildNative -and -not $env:_BuildToolPath) {
+            # Let VS lookup failures reach the catch below; Arcade would exit without setting $LASTEXITCODE.
+            InitializeVisualStudioMSBuild | Out-Null
+        }
         MSBuild $toolsetBuildProj /p:RepoRoot=$RepoRoot @MSBuildArguments @MSBuildOnlyArguments
         $showNativeBuildFailureHint = $false
     }
