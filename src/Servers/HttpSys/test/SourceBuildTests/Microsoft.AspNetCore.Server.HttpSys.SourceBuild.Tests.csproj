@@ -9,7 +9,7 @@
   <ItemGroup>
     <!-- Exercise the exact source-build stubs without loading the platform server implementation. -->
     <Compile Include="..\..\src\SourceBuildStubs.cs" Link="SourceBuildStubs.cs" />
-    <ProjectReference Include="$(RepoRoot)src\Hosting\Abstractions\src\Microsoft.AspNetCore.Hosting.Abstractions.csproj" />
+    <Reference Include="Microsoft.AspNetCore.Hosting.Abstractions" />
   </ItemGroup>
 
 </Project>
