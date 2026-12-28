@@ -139,6 +139,10 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
     const connectCircuitGate = new Promise<boolean>((resolve) => {
       resolveConnectCircuit = resolve;
     });
+    let signalConnectCircuitStarted!: () => void;
+    const connectCircuitStarted = new Promise<void>((resolve) => {
+      signalConnectCircuitStarted = resolve;
+    });
     let connectCircuitCalls = 0;
     let resumeCircuitCalls = 0;
     manager._connection = { state: 'Disconnected' };
@@ -147,6 +151,7 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
       invoke: async (method: string) => {
         if (method === 'ConnectCircuit') {
           connectCircuitCalls++;
+          signalConnectCircuitStarted();
           return await connectCircuitGate;
         }
         if (method === 'ResumeCircuit') {
@@ -159,18 +164,28 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
 
     // First resume() starts reconnect() and awaits gated ConnectCircuit.
     const firstResume = manager.resume();
-    await Promise.resolve();
-    await Promise.resolve();
+    await connectCircuitStarted;
 
     // Second resume() enters while ConnectCircuit is still pending.
     // Even if _connection.state is now Connected, it must wait on _resumingState
     // rather than returning true from reconnect()'s transport-connected fast path.
-    const secondResume = manager.resume();
+    let secondResumeSettled = false;
+    const secondResume: Promise<boolean> = manager.resume();
+    secondResume.then(
+      () => { secondResumeSettled = true; },
+      () => { secondResumeSettled = true; },
+    );
 
     expect(connectCircuitCalls).toBe(1);
     expect(resumeCircuitCalls).toBe(0);
 
-    resolveConnectCircuit(true);
+    try {
+      // Drain the promise continuations for an early return without releasing ConnectCircuit.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      expect(secondResumeSettled).toBe(false);
+    } finally {
+      resolveConnectCircuit(true);
+    }
     const [firstResult, secondResult] = await Promise.all([firstResume, secondResume]);
 
     expect(firstResult).toBe(true);

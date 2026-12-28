@@ -37,11 +37,15 @@
     return 'passive';
   };
 
+  let state = getState();
+
   const stateChange = (nextState) => {
-    const prevState = getState();
+    const prevState = state;
     if (nextState === prevState) {
       return;
     }
+
+    state = nextState;
 
     if (supportsFreeze) {
       if (nextState === 'frozen' && !wasSuspended) {
