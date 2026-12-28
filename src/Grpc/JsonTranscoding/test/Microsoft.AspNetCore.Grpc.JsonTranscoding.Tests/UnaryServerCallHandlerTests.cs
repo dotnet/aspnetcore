@@ -2378,6 +2378,41 @@ public class UnaryServerCallHandlerTests : LoggedTest
     }
 
     [Fact]
+    public async Task HandleCallAsync_SeveralQueryStringSiblingsInOneofOfUnsetNestedRoute_LastValueWins()
+    {
+        // Arrange
+        HelloRequest? request = null;
+        UnaryServerMethod<JsonTranscodingGreeterService, HelloRequest, HelloReply> invoker = (s, r, c) =>
+        {
+            request = r;
+            return Task.FromResult(new HelloReply());
+        };
+
+        var routeParameterDescriptors = new Dictionary<string, RouteParameter>
+        {
+            ["oneof_sub.subfield"] = CreateRouteParameter(new List<FieldDescriptor>(new[]
+            {
+                HelloRequest.Descriptor.FindFieldByName("oneof_sub"),
+                HelloRequest.Types.SubMessage.Descriptor.FindFieldByName("subfield")
+            }))
+        };
+        var descriptorInfo = TestHelpers.CreateDescriptorInfo(routeParameterDescriptors: routeParameterDescriptors);
+        var unaryServerCallHandler = CreateCallHandler(invoker, descriptorInfo: descriptorInfo);
+        var httpContext = TestHelpers.CreateHttpContext();
+        // A catch-all route parameter that matches no segments has a null value.
+        httpContext.Request.RouteValues["oneof_sub.subfield"] = null;
+        httpContext.Request.QueryString = new QueryString("?oneof_sub.subfields=first&oneof_name1=last");
+
+        // Act
+        await unaryServerCallHandler.HandleCallAsync(httpContext);
+
+        // Assert
+        Assert.NotNull(request);
+        Assert.Equal(HelloRequest.OneofTestOneofCase.OneofName1, request!.OneofTestCase);
+        Assert.Equal("last", request!.OneofName1);
+    }
+
+    [Fact]
     public async Task HandleCallAsync_QueryStringSiblingInOneofOfNullBodyField_BindsQueryValue()
     {
         // Arrange

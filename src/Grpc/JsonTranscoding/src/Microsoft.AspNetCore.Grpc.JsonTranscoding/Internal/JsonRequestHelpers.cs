@@ -456,9 +456,13 @@ internal static class JsonRequestHelpers
     // so that is also a conflict.
     private static bool ConflictsWithRouteParameter(JsonTranscodingServerCallContext serverCallContext, IMessage requestMessage, List<FieldDescriptor> pathDescriptors)
     {
-        foreach (var routeParameter in serverCallContext.DescriptorInfo.RouteParameterDescriptors.Values)
+        foreach (var routeParameter in serverCallContext.DescriptorInfo.RouteParameterDescriptors)
         {
-            if (PathsConflict(requestMessage, pathDescriptors, routeParameter.DescriptorsPath))
+            // A catch-all route parameter that matches no segments has a null value. The oneof member
+            // could then only have been set by an earlier query string variable, which may be replaced.
+            var hasRouteValue = serverCallContext.HttpContext.Request.RouteValues[routeParameter.Key] != null;
+
+            if (PathsConflict(requestMessage, pathDescriptors, routeParameter.Value.DescriptorsPath, hasRouteValue))
             {
                 return true;
             }
@@ -478,7 +482,7 @@ internal static class JsonRequestHelpers
 
     // Two field paths conflict when one is equal to, or an ancestor of, the other, or when they
     // diverge at a oneof and setting the variable would clear the bound value.
-    private static bool PathsConflict(IMessage requestMessage, List<FieldDescriptor> variablePath, List<FieldDescriptor> boundPath)
+    private static bool PathsConflict(IMessage requestMessage, List<FieldDescriptor> variablePath, List<FieldDescriptor> boundPath, bool hasBoundValue)
     {
         IMessage? message = requestMessage;
         var count = Math.Min(variablePath.Count, boundPath.Count);
@@ -486,7 +490,7 @@ internal static class JsonRequestHelpers
         {
             if (variablePath[i] != boundPath[i])
             {
-                return message != null && ClearsOneofValue(message, variablePath[i], boundPath[i]);
+                return hasBoundValue && message != null && ClearsOneofValue(message, variablePath[i], boundPath[i]);
             }
 
             message = message != null ? variablePath[i].Accessor.GetValue(message) as IMessage : null;
@@ -495,7 +499,7 @@ internal static class JsonRequestHelpers
         return true;
     }
 
-    // The bound field may have no value, for example when a catch-all route parameter matches no segments.
+    // The bound field may have no value, for example when the request body is null.
     // RealContainingOneof is null for the synthetic oneofs of proto3 optional fields.
     private static bool ClearsOneofValue(IMessage message, FieldDescriptor field, FieldDescriptor boundField)
     {
