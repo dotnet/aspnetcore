@@ -303,7 +303,8 @@ public class RouteViewTest
         {
         }
     }
-  
+
+    [Fact]
     public void DoesNotReuseLayoutInstanceWhenSameComponentBecomesThePage()
     {
         _renderer.Dispatcher.InvokeAsync(() => _routeViewComponent.SetParametersAsync(ParameterView.FromDictionary(new Dictionary<string, object>
