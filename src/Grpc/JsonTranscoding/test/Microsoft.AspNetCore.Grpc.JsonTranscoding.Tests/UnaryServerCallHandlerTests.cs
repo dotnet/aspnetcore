@@ -2336,6 +2336,138 @@ public class UnaryServerCallHandlerTests : LoggedTest
         Assert.Equal(30, request!.Age);
     }
 
+    [Fact]
+    public async Task HandleCallAsync_QueryStringSiblingInOneofOfUnsetRoute_BindsQueryValue()
+    {
+        // Arrange
+        HelloRequest? request = null;
+        UnaryServerMethod<JsonTranscodingGreeterService, HelloRequest, HelloReply> invoker = (s, r, c) =>
+        {
+            request = r;
+            return Task.FromResult(new HelloReply());
+        };
+
+        var routeParameterDescriptors = new Dictionary<string, RouteParameter>
+        {
+            ["oneof_name1"] = CreateRouteParameter(new List<FieldDescriptor>(new[]
+            {
+                HelloRequest.Descriptor.FindFieldByName("oneof_name1")
+            })),
+            ["sub_data.subfield"] = CreateRouteParameter(new List<FieldDescriptor>(new[]
+            {
+                HelloRequest.Descriptor.FindFieldByName("sub_data"),
+                HelloRequest.Types.SubMessage.Descriptor.FindFieldByName("subfield")
+            }))
+        };
+        var descriptorInfo = TestHelpers.CreateDescriptorInfo(routeParameterDescriptors: routeParameterDescriptors);
+        var unaryServerCallHandler = CreateCallHandler(invoker, descriptorInfo: descriptorInfo);
+        var httpContext = TestHelpers.CreateHttpContext();
+        // A catch-all route parameter that matches no segments has a null value.
+        httpContext.Request.RouteValues["oneof_name1"] = null;
+        httpContext.Request.Query = new QueryCollection(new Dictionary<string, StringValues>
+        {
+            ["oneof_name2"] = "query_value"
+        });
+
+        // Act
+        await unaryServerCallHandler.HandleCallAsync(httpContext);
+
+        // Assert
+        Assert.NotNull(request);
+        Assert.Equal("query_value", request!.OneofName2);
+    }
+
+    [Fact]
+    public async Task HandleCallAsync_QueryStringSiblingInOneofOfNullBodyField_BindsQueryValue()
+    {
+        // Arrange
+        HelloRequest? request = null;
+        UnaryServerMethod<JsonTranscodingGreeterService, HelloRequest, HelloReply> invoker = (s, r, c) =>
+        {
+            request = r;
+            return Task.FromResult(new HelloReply());
+        };
+
+        var descriptorInfo = TestHelpers.CreateDescriptorInfo(
+            bodyDescriptor: StringValue.Descriptor,
+            bodyFieldDescriptor: HelloRequest.Descriptor.FindFieldByName("oneof_wrapper"));
+        var unaryServerCallHandler = CreateCallHandler(invoker, descriptorInfo: descriptorInfo);
+        var httpContext = TestHelpers.CreateHttpContext();
+        httpContext.Request.Body = new MemoryStream("null"u8.ToArray());
+        httpContext.Request.ContentType = "application/json";
+        httpContext.Request.Query = new QueryCollection(new Dictionary<string, StringValues>
+        {
+            ["oneof_name1"] = "query_value"
+        });
+
+        // Act
+        await unaryServerCallHandler.HandleCallAsync(httpContext);
+
+        // Assert
+        Assert.NotNull(request);
+        Assert.Equal("query_value", request!.OneofName1);
+    }
+
+    [Fact]
+    public async Task HandleCallAsync_QueryStringOptionalFieldWithOptionalRoute_BindsBoth()
+    {
+        // Arrange
+        HelloRequest? request = null;
+        UnaryServerMethod<JsonTranscodingGreeterService, HelloRequest, HelloReply> invoker = (s, r, c) =>
+        {
+            request = r;
+            return Task.FromResult(new HelloReply());
+        };
+
+        var routeParameterDescriptors = new Dictionary<string, RouteParameter>
+        {
+            ["optional_name1"] = CreateRouteParameter(new List<FieldDescriptor>(new[]
+            {
+                HelloRequest.Descriptor.FindFieldByName("optional_name1")
+            }))
+        };
+        var descriptorInfo = TestHelpers.CreateDescriptorInfo(routeParameterDescriptors: routeParameterDescriptors);
+        var unaryServerCallHandler = CreateCallHandler(invoker, descriptorInfo: descriptorInfo);
+        var httpContext = TestHelpers.CreateHttpContext();
+        httpContext.Request.RouteValues["optional_name1"] = "route_value";
+        httpContext.Request.Query = new QueryCollection(new Dictionary<string, StringValues>
+        {
+            ["optional_name2"] = "query_value"
+        });
+
+        // Act
+        await unaryServerCallHandler.HandleCallAsync(httpContext);
+
+        // Assert
+        Assert.NotNull(request);
+        Assert.Equal("route_value", request!.OptionalName1);
+        Assert.Equal("query_value", request!.OptionalName2);
+    }
+
+    [Fact]
+    public async Task HandleCallAsync_SeveralQueryStringSiblingsInOneof_LastValueWins()
+    {
+        // Arrange
+        HelloRequest? request = null;
+        UnaryServerMethod<JsonTranscodingGreeterService, HelloRequest, HelloReply> invoker = (s, r, c) =>
+        {
+            request = r;
+            return Task.FromResult(new HelloReply());
+        };
+
+        var unaryServerCallHandler = CreateCallHandler(invoker);
+        var httpContext = TestHelpers.CreateHttpContext();
+        httpContext.Request.QueryString = new QueryString("?oneof_name1=first&oneof_name2=last");
+
+        // Act
+        await unaryServerCallHandler.HandleCallAsync(httpContext);
+
+        // Assert
+        Assert.NotNull(request);
+        Assert.Equal(HelloRequest.OneofTestOneofCase.OneofName2, request!.OneofTestCase);
+        Assert.Equal("last", request!.OneofName2);
+    }
+
     private UnaryServerCallHandler<JsonTranscodingGreeterService, HelloRequest, HelloReply> CreateCallHandler(
         UnaryServerMethod<JsonTranscodingGreeterService, HelloRequest, HelloReply> invoker,
         CallHandlerDescriptorInfo? descriptorInfo = null,

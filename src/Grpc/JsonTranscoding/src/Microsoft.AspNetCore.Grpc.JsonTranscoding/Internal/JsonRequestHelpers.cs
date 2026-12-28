@@ -292,8 +292,8 @@ internal static class JsonRequestHelpers
                 {
                     var pathDescriptors = GetPathDescriptors(serverCallContext, requestMessage, item.Key);
                     if (pathDescriptors != null &&
-                        !ConflictsWithRouteParameter(serverCallContext, pathDescriptors) &&
-                        !ConflictsWithBodyField(serverCallContext, pathDescriptors))
+                        !ConflictsWithRouteParameter(serverCallContext, requestMessage, pathDescriptors) &&
+                        !ConflictsWithBodyField(serverCallContext, requestMessage, pathDescriptors))
                     {
                         var value = item.Value.Count == 1 ? (object?)item.Value[0] : item.Value;
                         ServiceDescriptorHelpers.RecursiveSetValue(requestMessage, pathDescriptors, value);
@@ -454,11 +454,11 @@ internal static class JsonRequestHelpers
     // ancestor paths (e.g. "timestamp_value" overwriting a route-bound "timestamp_value.seconds")
     // are all detected. Setting another member of a route-bound oneof would clear the route value,
     // so that is also a conflict.
-    private static bool ConflictsWithRouteParameter(JsonTranscodingServerCallContext serverCallContext, List<FieldDescriptor> pathDescriptors)
+    private static bool ConflictsWithRouteParameter(JsonTranscodingServerCallContext serverCallContext, IMessage requestMessage, List<FieldDescriptor> pathDescriptors)
     {
         foreach (var routeParameter in serverCallContext.DescriptorInfo.RouteParameterDescriptors.Values)
         {
-            if (PathsConflict(pathDescriptors, routeParameter.DescriptorsPath))
+            if (PathsConflict(requestMessage, pathDescriptors, routeParameter.DescriptorsPath))
             {
                 return true;
             }
@@ -469,33 +469,41 @@ internal static class JsonRequestHelpers
 
     // The body field and its nested fields are excluded by CanBindQueryStringVariable. What remains is
     // a variable that sets another member of the same oneof, which would clear the value bound from the body.
-    private static bool ConflictsWithBodyField(JsonTranscodingServerCallContext serverCallContext, List<FieldDescriptor> pathDescriptors)
+    private static bool ConflictsWithBodyField(JsonTranscodingServerCallContext serverCallContext, IMessage requestMessage, List<FieldDescriptor> pathDescriptors)
     {
         var bodyFieldDescriptor = serverCallContext.DescriptorInfo.BodyFieldDescriptor;
 
-        return bodyFieldDescriptor != null && AreInSameOneof(pathDescriptors[0], bodyFieldDescriptor);
+        return bodyFieldDescriptor != null && ClearsOneofValue(requestMessage, pathDescriptors[0], bodyFieldDescriptor);
     }
 
     // Two field paths conflict when one is equal to, or an ancestor of, the other, or when they
-    // diverge at two members of the same oneof.
-    private static bool PathsConflict(List<FieldDescriptor> first, List<FieldDescriptor> second)
+    // diverge at a oneof and setting the variable would clear the bound value.
+    private static bool PathsConflict(IMessage requestMessage, List<FieldDescriptor> variablePath, List<FieldDescriptor> boundPath)
     {
-        var count = Math.Min(first.Count, second.Count);
+        IMessage? message = requestMessage;
+        var count = Math.Min(variablePath.Count, boundPath.Count);
         for (var i = 0; i < count; i++)
         {
-            if (first[i] != second[i])
+            if (variablePath[i] != boundPath[i])
             {
-                return AreInSameOneof(first[i], second[i]);
+                return message != null && ClearsOneofValue(message, variablePath[i], boundPath[i]);
             }
+
+            message = message != null ? variablePath[i].Accessor.GetValue(message) as IMessage : null;
         }
 
         return true;
     }
 
+    // The bound field may have no value, for example when a catch-all route parameter matches no segments.
     // RealContainingOneof is null for the synthetic oneofs of proto3 optional fields.
-    private static bool AreInSameOneof(FieldDescriptor first, FieldDescriptor second)
+    private static bool ClearsOneofValue(IMessage message, FieldDescriptor field, FieldDescriptor boundField)
     {
-        return first.RealContainingOneof != null && first.RealContainingOneof == second.RealContainingOneof;
+        var oneof = boundField.RealContainingOneof;
+
+        return oneof != null &&
+            oneof == field.RealContainingOneof &&
+            oneof.Accessor.GetCaseFieldDescriptor(message) == boundField;
     }
 
     private static bool IsNestedBodyField(string variable, string bodyFieldName)
