@@ -2,6 +2,7 @@ name: PR CI Agent Merge Gate
 
 on:
   pull_request:
+    branches: [main]
     types: [opened, synchronize, reopened]
 
 permissions: {}
@@ -12,7 +13,11 @@ concurrency:
 
 jobs:
   build-insights:
-    if: github.repository == 'dotnet/aspnetcore'
+    if: >-
+      github.repository == 'dotnet/aspnetcore' &&
+      !github.event.repository.fork &&
+      !github.event.pull_request.head.repo.fork &&
+      github.event.pull_request.head.repo.full_name == 'dotnet/aspnetcore'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
