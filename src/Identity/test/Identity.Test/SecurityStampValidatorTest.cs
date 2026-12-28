@@ -105,7 +105,7 @@ public class SecurityStampTest
         var services = new ServiceCollection()
             .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
             .AddLogging()
-            .AddSingleton(Mock.Of<IUserStore<PocoUser>>())
+            .AddSingleton<IUserStore<PocoUser>, NoopUserStore>()
             .AddSingleton(store.Object)
             .Configure<SecurityStampValidatorOptions>(o => o.ValidationInterval = TimeSpan.Zero);
         services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
