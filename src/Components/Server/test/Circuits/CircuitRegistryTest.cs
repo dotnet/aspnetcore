@@ -617,7 +617,7 @@ public class CircuitRegistryTest
 
         var waitTask = registry.WaitForPendingPauseAsync(circuitHost.CircuitId, CancellationToken.None);
 
-        await persistenceProvider.PersistStarted.Task.DefaultTimeout();
+        await persistenceProvider.PersistenceStarted.DefaultTimeout();
         Assert.False(persistenceProvider.PersistCancellation.IsCancellationRequested);
         Assert.False(waitTask.IsCompleted);
 
@@ -698,14 +698,13 @@ public class CircuitRegistryTest
         public Task PersistenceStarted => _persistenceStarted.Task;
         public ManualResetEventSlim AfterPersist { get; set; } = new ManualResetEventSlim();
         public bool PersistCalled { get; internal set; }
-        public TaskCompletionSource PersistStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public CancellationToken PersistCancellation { get; private set; }
 
         public async Task PersistCircuitAsync(CircuitId circuitId, PersistedCircuitState persistedCircuitState, CancellationToken cancellation = default)
         {
             PersistCalled = true;
             PersistCancellation = cancellation;
-            PersistStarted.TrySetResult();
+            _persistenceStarted.TrySetResult();
             if (Persisting != null)
             {
                 await Persisting;

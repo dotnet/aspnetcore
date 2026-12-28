@@ -38,6 +38,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _connection?: HubConnection;
 
+  private _reconnectingPromise?: Promise<boolean>;
+
   private _interopMethodsForReconnection?: DotNet.DotNetObject;
 
   private _circuitId?: string;
@@ -300,15 +302,29 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     }
   }
 
-  public async reconnect(): Promise<boolean> {
+  public reconnect(): Promise<boolean> {
     if (!this._circuitId) {
       throw new Error('Circuit host not initialized.');
     }
 
-    if (this._connection!.state === HubConnectionState.Connected) {
-      return true;
+    if (this._reconnectingPromise) {
+      return this._reconnectingPromise;
     }
 
+    if (this._connection!.state === HubConnectionState.Connected) {
+      return Promise.resolve(true);
+    }
+
+    const promise = this.reconnectCore().finally(() => {
+      if (this._reconnectingPromise === promise) {
+        this._reconnectingPromise = undefined;
+      }
+    });
+    this._reconnectingPromise = promise;
+    return promise;
+  }
+
+  private async reconnectCore(): Promise<boolean> {
     this._connection = await this.startConnection();
 
     if (this._interopMethodsForReconnection) {

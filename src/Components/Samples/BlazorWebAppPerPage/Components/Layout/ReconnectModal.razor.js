@@ -13,7 +13,7 @@ function handleReconnectStateChanged(event) {
   reconnectModal.showModal();
  } else if (event.detail.state === "hide") {
   reconnectModal.close();
- } else if (event.detail.state === "failed" || event.detail.state === "rejected") {
+ } else if (event.detail.state === "rejected") {
   location.reload();
  }
 }
@@ -22,6 +22,7 @@ let inRetry = false;
 
 async function retry() {
  if (inRetry) return;
+ inRetry = true;
 
  try {
   // Blazor reconnect contract:
@@ -55,7 +56,7 @@ async function resumeClick() {
   const successful = await Blazor.resumeCircuit();
   if (!successful) location.reload();
  } catch {
-  location.reload();
+  reconnectModal.classList.replace("components-reconnect-paused", "components-reconnect-resume-failed");
  }
 }
 
