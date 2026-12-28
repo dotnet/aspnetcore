@@ -1,11 +1,14 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Data.Common;
 using System.Globalization;
 using System.Linq.Expressions;
 using Microsoft.AspNetCore.Identity.Test;
 using Microsoft.AspNetCore.InternalTesting;
+using Microsoft.DotNet.RemoteExecutor;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Microsoft.AspNetCore.Identity.EntityFrameworkCore.Test;
@@ -241,6 +244,200 @@ public class UserStoreTest : IdentitySpecificationTestBase<IdentityUser, Identit
             IdentityResultAssert.IsFailure(await manager2.UpdateAsync(user2), new IdentityErrorDescriber().ConcurrencyFailure());
 
             db.Database.EnsureDeleted();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConcurrentPasskeyRegistrationsDoNotExceedLimit(bool useUserOnlyStore)
+    {
+        const int maxPasskeyCount = 10;
+
+        using var db = CreateContext();
+        using var manager1 = CreatePasskeyManager(db, useUserOnlyStore);
+        var user = CreateTestUser();
+        IdentityResultAssert.IsSuccess(await manager1.CreateAsync(user));
+
+        for (var i = 0; i < maxPasskeyCount - 1; i++)
+        {
+            IdentityResultAssert.IsSuccess(await manager1.AddOrUpdatePasskeyAsync(user, CreatePasskey()));
+        }
+
+        using var db2 = CreateContext();
+        using var manager2 = CreatePasskeyManager(db2, useUserOnlyStore);
+        var user1 = await manager1.FindByIdAsync(user.Id);
+        var user2 = await manager2.FindByIdAsync(user.Id);
+        Assert.NotNull(user1);
+        Assert.NotNull(user2);
+        Assert.Equal(maxPasskeyCount - 1, (await manager1.GetPasskeysAsync(user1)).Count);
+        Assert.Equal(maxPasskeyCount - 1, (await manager2.GetPasskeysAsync(user2)).Count);
+
+        IdentityResultAssert.IsSuccess(await manager1.AddOrUpdatePasskeyAsync(user1, CreatePasskey()));
+
+        var rejectedPasskey = CreatePasskey();
+        IdentityResultAssert.IsFailure(
+            await manager2.AddOrUpdatePasskeyAsync(user2, rejectedPasskey),
+            new IdentityErrorDescriber().ConcurrencyFailure());
+
+        using var verificationContext = CreateContext();
+        Assert.Equal(maxPasskeyCount, await verificationContext.UserPasskeys.CountAsync(p => p.UserId == user.Id));
+        Assert.False(await verificationContext.UserPasskeys.AnyAsync(p => p.CredentialId.SequenceEqual(rejectedPasskey.CredentialId)));
+
+        static UserPasskeyInfo CreatePasskey()
+        {
+            return new UserPasskeyInfo(
+                Guid.NewGuid().ToByteArray(),
+                publicKey: [1, 2, 3, 4],
+                DateTimeOffset.UtcNow,
+                signCount: 0,
+                transports: ["internal"],
+                isUserVerified: true,
+                isBackupEligible: true,
+                isBackedUp: false,
+                attestationObject: [5, 6, 7],
+                clientDataJson: [8, 9]);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetPasskeysDoesNotReadLargeAttestationOrClientData(bool useUserOnlyStore)
+    {
+        const int largeBlobSize = 64 * 1024;
+        using var db = CreateContext();
+        using var manager = CreatePasskeyManager(db, useUserOnlyStore);
+        var user = CreateTestUser();
+        IdentityResultAssert.IsSuccess(await manager.CreateAsync(user));
+
+        var passkey = new UserPasskeyInfo(
+            Guid.NewGuid().ToByteArray(),
+            publicKey: [1, 2, 3, 4],
+            DateTimeOffset.UtcNow,
+            signCount: 0,
+            transports: ["internal"],
+            isUserVerified: true,
+            isBackupEligible: true,
+            isBackedUp: false,
+            attestationObject: new byte[largeBlobSize],
+            clientDataJson: new byte[largeBlobSize])
+        {
+            Name = "Personal passkey",
+            Aaguid = Guid.NewGuid().ToByteArray(),
+        };
+        IdentityResultAssert.IsSuccess(await manager.AddOrUpdatePasskeyAsync(user, passkey));
+        var storedPasskey = await db.Set<IdentityUserPasskey<string>>().SingleAsync(p => p.CredentialId == passkey.CredentialId);
+        storedPasskey.Data.Aaguid = passkey.Aaguid;
+        await db.SaveChangesAsync();
+
+        using var fullContext = CreateContext();
+        using var fullManager = CreatePasskeyManager(fullContext, useUserOnlyStore);
+        var fullPasskey = await fullManager.GetPasskeyAsync(user, passkey.CredentialId);
+        Assert.NotNull(fullPasskey);
+        Assert.True(fullPasskey.AttestationObject.Length >= largeBlobSize);
+        Assert.True(fullPasskey.ClientDataJson.Length >= largeBlobSize);
+
+        var interceptor = new PasskeyListCommandInterceptor();
+        var services = new ServiceCollection();
+        services.AddDbContext<UserStoreTestDbContext>(options => options.AddInterceptors(interceptor));
+        using var listingContext = DbUtil.Create<UserStoreTestDbContext>(_fixture.Connection, services);
+        using var listingManager = CreatePasskeyManager(listingContext, useUserOnlyStore);
+
+        var listedPasskey = Assert.Single(await listingManager.GetPasskeysAsync(user));
+
+        Assert.Equal(passkey.CredentialId, listedPasskey.CredentialId);
+        Assert.Equal(passkey.PublicKey, listedPasskey.PublicKey);
+        Assert.Equal(passkey.Name, listedPasskey.Name);
+        Assert.Equal(passkey.Aaguid, listedPasskey.Aaguid);
+        Assert.Equal(passkey.CreatedAt, listedPasskey.CreatedAt);
+        Assert.Equal(passkey.SignCount, listedPasskey.SignCount);
+        Assert.Equal(passkey.Transports, listedPasskey.Transports);
+        Assert.Equal(passkey.IsUserVerified, listedPasskey.IsUserVerified);
+        Assert.Equal(passkey.IsBackupEligible, listedPasskey.IsBackupEligible);
+        Assert.Equal(passkey.IsBackedUp, listedPasskey.IsBackedUp);
+        Assert.Throws<InvalidOperationException>(() => listedPasskey.AttestationObject);
+        Assert.Throws<InvalidOperationException>(() => listedPasskey.ClientDataJson);
+        Assert.True(interceptor.Executed);
+    }
+
+    [ConditionalTheory]
+    [RemoteExecutionSupported]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GetPasskeysPopulatesFullInfoWhenCompatibilitySwitchIsTrue(bool useUserOnlyStore)
+    {
+        var options = new RemoteInvokeOptions();
+        options.RuntimeConfigurationOptions.Add("Microsoft.AspNetCore.Identity.InsecurePopulateFullPasskeyInfo", true.ToString());
+
+        using var remoteHandle = RemoteExecutor.Invoke(static async storeKind =>
+        {
+            using var fixture = new ScratchDatabaseFixture();
+            var test = new UserStoreTest(fixture);
+            using var db = test.CreateContext();
+            using var manager = test.CreatePasskeyManager(db, bool.Parse(storeKind));
+            var user = test.CreateTestUser();
+            IdentityResultAssert.IsSuccess(await manager.CreateAsync(user));
+            var passkey = new UserPasskeyInfo(
+                Guid.NewGuid().ToByteArray(),
+                publicKey: [1, 2, 3, 4],
+                DateTimeOffset.UtcNow,
+                signCount: 3,
+                transports: ["internal"],
+                isUserVerified: true,
+                isBackupEligible: true,
+                isBackedUp: false,
+                attestationObject: [5, 6, 7],
+                clientDataJson: [8, 9, 10])
+            {
+                Name = "Full passkey",
+                Aaguid = Guid.NewGuid().ToByteArray(),
+            };
+            IdentityResultAssert.IsSuccess(await manager.AddOrUpdatePasskeyAsync(user, passkey));
+            var storedPasskey = await db.Set<IdentityUserPasskey<string>>().SingleAsync(p => p.CredentialId == passkey.CredentialId);
+            storedPasskey.Data.Aaguid = passkey.Aaguid;
+            await db.SaveChangesAsync();
+
+            using var listingContext = test.CreateContext();
+            using var listingManager = test.CreatePasskeyManager(listingContext, bool.Parse(storeKind));
+            var listed = Assert.Single(await listingManager.GetPasskeysAsync(user));
+            Assert.Equal(passkey.CredentialId, listed.CredentialId);
+            Assert.Equal(passkey.PublicKey, listed.PublicKey);
+            Assert.Equal(passkey.AttestationObject, listed.AttestationObject);
+            Assert.Equal(passkey.ClientDataJson, listed.ClientDataJson);
+            Assert.Equal(passkey.Name, listed.Name);
+            Assert.Equal(passkey.Aaguid, listed.Aaguid);
+        }, useUserOnlyStore.ToString(), options);
+    }
+
+    private UserManager<IdentityUser> CreatePasskeyManager(UserStoreTestDbContext context, bool useUserOnlyStore)
+    {
+        return CreateManager(context, configureServices: services =>
+        {
+            if (useUserOnlyStore)
+            {
+                services.AddSingleton<IUserStore<IdentityUser>>(new UserOnlyStore<IdentityUser, UserStoreTestDbContext>(context));
+            }
+        });
+    }
+
+    private sealed class PasskeyListCommandInterceptor : DbCommandInterceptor
+    {
+        public bool Executed { get; private set; }
+
+        public override ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command,
+            CommandExecutedEventData eventData,
+            DbDataReader result,
+            CancellationToken cancellationToken = default)
+        {
+            Executed = true;
+            var columns = Enumerable.Range(0, result.FieldCount).Select(result.GetName).ToArray();
+            Assert.DoesNotContain(nameof(IdentityUserPasskey<string>.Data), columns);
+            Assert.DoesNotContain(columns, column => column.Contains(nameof(IdentityPasskeyData.AttestationObject), StringComparison.Ordinal));
+            Assert.DoesNotContain(columns, column => column.Contains(nameof(IdentityPasskeyData.ClientDataJson), StringComparison.Ordinal));
+
+            return ValueTask.FromResult(result);
         }
     }
 

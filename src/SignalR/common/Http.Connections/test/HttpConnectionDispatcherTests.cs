@@ -1036,6 +1036,127 @@ public partial class HttpConnectionDispatcherTests : VerifiableLoggedTest
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConnectionEndPointsAreSnapshots(bool ipv6)
+    {
+        using var log = StartVerifiableLog();
+        await using var services = new ServiceCollection().BuildServiceProvider();
+        var manager = CreateConnectionManager(LoggerFactory);
+        var dispatcher = CreateDispatcher(manager, LoggerFactory);
+        var connection = manager.CreateConnection();
+        var releaseApplication = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var local = new IPEndPoint(IPAddress.Parse(ipv6 ? "fe80::1%1" : "192.0.2.1"), 1001);
+        var remote = new IPEndPoint(IPAddress.Parse(ipv6 ? "fe80::2%2" : "192.0.2.2"), 2002);
+        await using var producer = new DefaultConnectionContext
+        {
+            LocalEndPoint = local,
+            RemoteEndPoint = remote
+        };
+        try
+        {
+            await ExecuteEndPointPollAsync(dispatcher, connection, services, producer, _ => releaseApplication.Task);
+            var snapshot = connection.Features.GetRequiredFeature<IConnectionEndPointFeature>();
+
+            local.Port = 3003;
+            remote.Port = 4004;
+            if (ipv6)
+            {
+                local.Address.ScopeId = 3;
+                remote.Address.ScopeId = 4;
+            }
+            producer.LocalEndPoint = null;
+            producer.RemoteEndPoint = null;
+
+            var localSnapshot = Assert.IsType<IPEndPoint>(snapshot.LocalEndPoint);
+            var remoteSnapshot = Assert.IsType<IPEndPoint>(snapshot.RemoteEndPoint);
+            Assert.Equal(new IPEndPoint(IPAddress.Parse(ipv6 ? "fe80::1%1" : "192.0.2.1"), 1001), localSnapshot);
+            Assert.Equal(new IPEndPoint(IPAddress.Parse(ipv6 ? "fe80::2%2" : "192.0.2.2"), 2002), remoteSnapshot);
+            Assert.NotSame(local.Address, localSnapshot.Address);
+            Assert.NotSame(remote.Address, remoteSnapshot.Address);
+        }
+        finally
+        {
+            releaseApplication.TrySetResult();
+            await manager.DisposeAndRemoveAsync(connection, closeGracefully: false, HttpConnectionStopStatus.NormalClosure).DefaultTimeout();
+        }
+    }
+
+    [Fact]
+    public async Task ConnectionEndPointsAreReplacedAndClearedOnNextPoll()
+    {
+        using var log = StartVerifiableLog();
+        await using var services = new ServiceCollection().BuildServiceProvider();
+        var manager = CreateConnectionManager(LoggerFactory);
+        var dispatcher = CreateDispatcher(manager, LoggerFactory);
+        var connection = manager.CreateConnection();
+        var releaseApplication = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var producer = new DefaultConnectionContext
+        {
+            LocalEndPoint = new IPEndPoint(IPAddress.Loopback, 1001),
+            RemoteEndPoint = new IPEndPoint(IPAddress.Loopback, 2002)
+        };
+        try
+        {
+            await ExecuteEndPointPollAsync(dispatcher, connection, services, producer, _ => releaseApplication.Task);
+            var first = connection.Features.GetRequiredFeature<IConnectionEndPointFeature>();
+
+            producer.LocalEndPoint = new IPEndPoint(IPAddress.Loopback, 3003);
+            producer.RemoteEndPoint = new IPEndPoint(IPAddress.Loopback, 4004);
+            await ExecuteEndPointPollAsync(dispatcher, connection, services, producer, _ => releaseApplication.Task);
+            var next = connection.Features.GetRequiredFeature<IConnectionEndPointFeature>();
+            Assert.Equal(producer.LocalEndPoint, next.LocalEndPoint);
+            Assert.Equal(producer.RemoteEndPoint, next.RemoteEndPoint);
+            Assert.Equal(new IPEndPoint(IPAddress.Loopback, 1001), first.LocalEndPoint);
+            Assert.Equal(new IPEndPoint(IPAddress.Loopback, 2002), first.RemoteEndPoint);
+            Assert.NotSame(first, next);
+
+            await ExecuteEndPointPollAsync(dispatcher, connection, services, null, _ => releaseApplication.Task);
+            Assert.Null(connection.Features.Get<IConnectionEndPointFeature>());
+        }
+        finally
+        {
+            releaseApplication.TrySetResult();
+            await manager.DisposeAndRemoveAsync(connection, closeGracefully: false, HttpConnectionStopStatus.NormalClosure).DefaultTimeout();
+        }
+    }
+
+    [Fact]
+    public async Task ConnectionEndPointsPreserveNullAndNonIpValues()
+    {
+        using var log = StartVerifiableLog();
+        await using var services = new ServiceCollection().BuildServiceProvider();
+        var manager = CreateConnectionManager(LoggerFactory);
+        var dispatcher = CreateDispatcher(manager, LoggerFactory);
+        var connection = manager.CreateConnection();
+        var releaseApplication = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var endpoint = new DnsEndPoint("local.example", 1001);
+        await using var producer = new DefaultConnectionContext
+        {
+            LocalEndPoint = endpoint
+        };
+        try
+        {
+            await ExecuteEndPointPollAsync(dispatcher, connection, services, producer, _ => releaseApplication.Task);
+            var first = connection.Features.GetRequiredFeature<IConnectionEndPointFeature>();
+            Assert.Same(endpoint, first.LocalEndPoint);
+            Assert.Null(first.RemoteEndPoint);
+
+            producer.LocalEndPoint = null;
+            producer.RemoteEndPoint = endpoint;
+            await ExecuteEndPointPollAsync(dispatcher, connection, services, producer, _ => releaseApplication.Task);
+            var next = connection.Features.GetRequiredFeature<IConnectionEndPointFeature>();
+            Assert.Null(next.LocalEndPoint);
+            Assert.Same(endpoint, next.RemoteEndPoint);
+        }
+        finally
+        {
+            releaseApplication.TrySetResult();
+            await manager.DisposeAndRemoveAsync(connection, closeGracefully: false, HttpConnectionStopStatus.NormalClosure).DefaultTimeout();
+        }
+    }
+
+    [Theory]
     [InlineData(HttpTransportType.ServerSentEvents)]
     [InlineData(HttpTransportType.WebSockets)]
     public async Task TransportEndingGracefullyWaitsOnApplication(HttpTransportType transportType)
@@ -3570,6 +3691,69 @@ public partial class HttpConnectionDispatcherTests : VerifiableLoggedTest
     }
 
     [Fact]
+    public async Task StatefulReconnectCompletesBackpressuredWriteToPreviousWebSocket()
+    {
+        using (StartVerifiableLog())
+        {
+            var manager = CreateConnectionManager(LoggerFactory);
+            var options = new HttpConnectionDispatcherOptions
+            {
+                AllowStatefulReconnects = true,
+                TransportMaxBufferSize = 4,
+            };
+            options.WebSockets.CloseTimeout = TimeSpan.FromMilliseconds(1);
+
+            var connection = manager.CreateConnection(options, negotiateVersion: 1, useStatefulReconnect: true);
+            connection.TransportType = HttpTransportType.WebSockets;
+
+            var dispatcher = CreateDispatcher(manager, LoggerFactory);
+            var services = new ServiceCollection();
+
+            var context = MakeRequest("/foo", connection, services);
+            SetTransport(context, HttpTransportType.WebSockets);
+
+            var builder = new ConnectionBuilder(services.BuildServiceProvider());
+            builder.UseConnectionHandler<ReconnectConnectionHandler>();
+            var app = builder.Build();
+
+            var initialWebSocketTask = dispatcher.ExecuteAsync(context, options, app);
+            var previousWriter = connection.Transport.Output;
+
+            var websocketFeature = (TestWebSocketConnectionFeature)context.Features.Get<IHttpWebSocketFeature>();
+            await websocketFeature.Accepted.DefaultTimeout();
+
+            websocketFeature.Client.SendAbort();
+            await initialWebSocketTask.DefaultTimeout();
+
+            var blockedWrite = previousWriter.WriteAsync(new byte[] { 1, 2, 3, 4, 5 }).AsTask();
+
+            context = MakeRequest("/foo", connection, services);
+            SetTransport(context, HttpTransportType.WebSockets);
+
+            var newWebSocketTask = dispatcher.ExecuteAsync(context, options, app);
+
+            try
+            {
+                var flushResult = await blockedWrite.DefaultTimeout();
+                Assert.True(flushResult.IsCompleted);
+
+                var message = new byte[] { 6, 7, 8 };
+                await connection.Application.Output.WriteAsync(message).DefaultTimeout();
+
+                websocketFeature = (TestWebSocketConnectionFeature)context.Features.Get<IHttpWebSocketFeature>();
+                await websocketFeature.Accepted.DefaultTimeout();
+                var webSocketMessage = await websocketFeature.Client.GetNextMessageAsync().DefaultTimeout();
+                Assert.Equal(message, webSocketMessage.Buffer);
+            }
+            finally
+            {
+                connection.Abort();
+                await newWebSocketTask.DefaultTimeout();
+            }
+        }
+    }
+
+    [Fact]
     public async Task DisableReconnectDisallowsReplacementConnection()
     {
         using (StartVerifiableLog())
@@ -4857,6 +5041,26 @@ public partial class HttpConnectionDispatcherTests : VerifiableLoggedTest
                 AssertResponseHasCacheHeaders(context.Response);
             }
         }
+    }
+
+    private static async Task ExecuteEndPointPollAsync(HttpConnectionDispatcher dispatcher, HttpConnectionContext connection,
+        IServiceProvider services, IConnectionEndPointFeature feature, ConnectionDelegate application)
+    {
+        using var response = new MemoryStream();
+        using var cancellation = new CancellationTokenSource();
+        var context = new DefaultHttpContext();
+        context.Features.Set(feature);
+        context.RequestServices = services;
+        context.Request.Path = "/foo";
+        context.Request.Method = "GET";
+        context.Request.QueryString = new QueryString("?id=" + connection.ConnectionToken);
+        context.Response.Body = response;
+        context.RequestAborted = cancellation.Token;
+
+        var poll = dispatcher.ExecuteAsync(context, new HttpConnectionDispatcherOptions(), application);
+        cancellation.Cancel();
+        await poll.DefaultTimeout();
+        Assert.Equal(StatusCodes.Status200OK, context.Response.StatusCode);
     }
 
     private static DefaultHttpContext MakeRequest(string path, HttpConnectionContext connection, IServiceCollection serviceCollection, string format = null)

@@ -259,6 +259,7 @@ internal static partial class RenderFragmentSerializer
         };
     }
 
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "RenderTreeNode and its members are preserved by existing DynamicDependency attributes.")]
     [UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "Component types referenced in serialized RenderFragments are expected to be preserved by the application.")]
     private static void DeserializeNodes(RenderTreeBuilder builder, List<RenderTreeNode> nodes, JsonSerializerOptions? jsonOptions, ComponentParametersTypeCache typeCache)
     {
@@ -290,6 +291,11 @@ internal static partial class RenderFragmentSerializer
                     break;
 
                 case "component":
+                    if (node.SerializedNode is { } serializedNode)
+                    {
+                        node = JsonSerializer.Deserialize<RenderTreeNode>(serializedNode, jsonOptions)
+                            ?? throw new InvalidOperationException("Failed to deserialize cached component node.");
+                    }
                     var componentType = typeCache.GetParameterType(node.TypeAssembly!, node.TypeName!);
                     if (componentType is null)
                     {
@@ -462,6 +468,9 @@ internal sealed class RenderTreeNode
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Prerender { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte[]? SerializedNode { get; set; }
 }
 
 internal sealed class RenderTreeAttribute

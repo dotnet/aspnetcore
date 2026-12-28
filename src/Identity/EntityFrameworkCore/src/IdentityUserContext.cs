@@ -287,7 +287,19 @@ public abstract class IdentityUserContext<TUser, TKey, TUserClaim, TUserLogin, T
             b.HasKey(p => p.CredentialId);
             b.ToTable("AspNetUserPasskeys");
             b.Property(p => p.CredentialId).HasMaxLength(1024); // Defined in WebAuthn spec to be no longer than 1023 bytes
-            b.ComplexProperty(p => p.Data).ToJson();
+            var dataProp = b.ComplexProperty(p => p.Data).ToJson();
+
+            // https://github.com/dotnet/efcore/issues/33522
+            // Preserve compatibility with existing databases if this workaround is removed.
+            if (Database.ProviderName is "Microsoft.EntityFrameworkCore.Sqlite")
+            {
+                dataProp.Property(p => p.PublicKey).HasConversion(
+                    value => Convert.ToHexString(value),
+                    value => Convert.FromHexString(value));
+                dataProp.Property(p => p.Aaguid).HasConversion(
+                    value => Convert.ToHexString(value!),
+                    value => Convert.FromHexString(value));
+            }
         });
     }
 

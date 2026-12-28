@@ -1,41 +1,31 @@
 # JavaScript Functional Tests
 
-Our JavaScript client functional tests are written using [Jasmine](https://jasmine.github.io/) and run in [Karma](https://karma-runner.github.io/2.0/index.html).
+Our JavaScript client functional tests run in Jest for Node.js and [Jasmine](https://jasmine.github.io/) for browsers using [Playwright](https://playwright.dev/).
 
 ## Running tests from the command line
 
-### Easy Mode
+### From the repository root
 
-1. Start in the root of the repository
-2. `./build /t:Restore` (Windows) / `./build.sh /t:Restore` (macOS/Linux)
-3. `cd clients/ts/FunctionalTests`
-4. `npm test`
+1. Install the repository SDK if you haven't already (`./restore.cmd` on Windows or `./restore.sh` on macOS/Linux), then activate it: `. ./activate.ps1` on Windows or `source activate.sh` on macOS/Linux.
+2. Run `npm ci`.
+3. Run `npm run build -w @microsoft/signalr` and `npm run build -w @microsoft/signalr-protocol-msgpack`.
+4. Run `npm run integration-test`.
+
+By default, the browser runner uses Chrome/Chromium (an installed Google Chrome or Playwright's Chromium). Run `npm run integration-test:all` from `src/SignalR/clients/ts/FunctionalTests` after building to also run in Microsoft Edge, Firefox, and WebKit.
+
+The runner never downloads browsers automatically and skips any browser that isn't installed. To install browsers via Playwright from the repository root:
+
+- `npx playwright-core install chromium`
+- `npx playwright-core install firefox`
+- `npx playwright-core install webkit`
+- `npx playwright-core install msedge` (installs Microsoft Edge system-wide if not already installed)
+
+Browser JUnit results are written to `artifacts/log/<platform>.functionaltest.junit.xml`, with one test suite per browser.
 
 ### Iterating
 
-The `npm test` command will take a while, because it will build the `clients\ts\signalr`, `clients\ts\signalr-protocol-msgpack` and `clients\ts\FunctionalTests` folders as well as `dotnet build` the `clients\ts\FunctionalTests` folder (to build the server-side components). If you are making changes, it's nice to be able to build only the things you need to build. To skip all the optional build steps, you can run `npm run test:inner` in `clients\ts\FunctionalTests`. This will skip building `clients\ts\signalr` and `clients\signalr-protocol-msgpack` (it will still build the `clients\ts\FunctionalTests` folder). If you make changes to those libraries, you have to manually build those directories.
+After the initial build, run `npm run integration-test:inner` in `src/SignalR/clients/ts/FunctionalTests` to rebuild the browser assets (including copying rebuilt SignalR client libraries into `wwwroot`) and run the suites. If you change `@microsoft/signalr` or `@microsoft/signalr-protocol-msgpack`, rebuild those workspaces first and then run `npm run integration-test:inner` (or `npm run build` before `npm run integration-test:local` or `npm run integration-test:all`). Run `npm run integration-test:local` there to reuse the existing `wwwroot` assets and .NET server build, and run `dotnet build SignalR.Client.FunctionalTestApp.csproj` first if you changed .NET server code.
 
-## Running tests from the browser
+## Running tests manually in a browser
 
-1. Start in the root of the repository
-2. `./build /t:Restore` (Windows) / `./build.sh /t:Restore` (macOS/Linux)
-3. `cd clients/ts`
-4. `npm run build` (Builds the `signalr` and `signalr-protocol-msgpack` libraries)
-5. `cd FunctionalTests`
-6. `npm run build` (Builds the `FunctionalTests` **and** copies in the necessary JavaScript)
-7. `dotnet run`
-
-Copy-paste the URL that appears into the browser and the tests will run from the browser. They are easier to debug in the browser and you can use any browser you'd like.
-
-## Running tests on SauceLabs
-
-Prerequisite: You need a SauceLabs account. Running tests this way **will consume test minutes from your account** so be careful!
-
-You must set the `SAUCE_USERNAME` environment variable to your SauceLabs username and the `SAUCE_ACCESS_KEY` environment variable to your SauceLabs access key.
-
-**NOTE:** Running this will open a secure virtual network tunnel from your local machine to SauceLabs using the [Sauce Connect Proxy](https://wiki.saucelabs.com/display/DOCS/Sauce+Connect+Proxy).
-
-1. Start in the root of the repository
-2. `./build /t:Restore` (Windows) / `./build.sh /t:Restore` (macOS/Linux)
-3. `cd clients/ts/FunctionalTests`
-4. `npm run sauce`
+After building the client libraries and browser assets as above, run `dotnet run` from `src/SignalR/clients/ts/FunctionalTests`. Open `/default.html` at the URL printed by the server to run the Jasmine suite in your browser.

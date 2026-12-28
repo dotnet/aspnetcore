@@ -37,7 +37,7 @@ internal class Http3InMemory
     public Http3InMemory(ServiceContext serviceContext, FakeTimeProvider fakeTimeProvider, ITimeoutHandler timeoutHandler, ILoggerFactory loggerFactory)
     {
         _serviceContext = serviceContext;
-        _timeoutControl = new TimeoutControl(new TimeoutControlConnectionInvoker(this, timeoutHandler), fakeTimeProvider);
+        _timeoutControl = new TimeoutControl(new TimeoutControlConnectionInvoker(this, timeoutHandler), fakeTimeProvider, new StreamRequestBodyDataRateLimiter());
         _timeoutControl.Debugger = new TestDebugger();
 
         _fakeTimeProvider = fakeTimeProvider;
@@ -222,7 +222,7 @@ internal class Http3InMemory
         Connection?.Tick(timestamp);
     }
 
-    public async Task InitializeConnectionAsync(RequestDelegate application)
+    public async Task InitializeConnectionAsync(RequestDelegate application, ITimeoutControl timeoutControl = null)
     {
         MultiplexedConnectionContext ??= new TestMultiplexedConnectionContext(this)
         {
@@ -242,7 +242,7 @@ internal class Http3InMemory
             localEndPoint: null,
             remoteEndPoint: null,
             metricsContext: metricsContext);
-        httpConnectionContext.TimeoutControl = _timeoutControl;
+        httpConnectionContext.TimeoutControl = timeoutControl ?? _timeoutControl;
 
         _httpConnection = new HttpConnection(httpConnectionContext);
         _httpConnection.Initialize(Connection);
@@ -413,10 +413,10 @@ internal class Http3InMemory
         return CreateControlStream(id: 0, clientWriterScheduler);
     }
 
-    internal async ValueTask<Http3ControlStream> CreateControlStream(int? id, PipeScheduler clientWriterScheduler = null)
+    internal async ValueTask<Http3ControlStream> CreateControlStream(int? id, PipeScheduler clientWriterScheduler = null, long streamId = 2)
     {
         var testStreamContext = new TestStreamContext(canRead: true, canWrite: false, this);
-        testStreamContext.Initialize(streamId: 2, clientWriterScheduler);
+        testStreamContext.Initialize(streamId, clientWriterScheduler);
 
         var stream = new Http3ControlStream(this, testStreamContext);
         _runningStreams[stream.StreamId] = stream;

@@ -228,7 +228,7 @@ export class ValidationEngine {
   private registerForm(form: HTMLFormElement): FormState {
     const formState: FormState = { trackedElements: new Set(), hasBeenSubmitted: false };
     this.trackedForms.set(form, formState);
-    this.errorDisplay.updateSummary(form);
+    // Leave the summary as the server rendered it; it may hold messages the client cannot reproduce.
     return formState;
   }
 

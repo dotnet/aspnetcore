@@ -241,6 +241,8 @@ public class EventTest : ServerTestBase<ToggleExecutionModeServerFixture<Program
         var output = Browser.Exists(By.Id("output"));
         Assert.Equal(string.Empty, output.Text);
 
+        // Bring both elements into view before pointerdown so scrolling doesn't interrupt the drag.
+        new Actions(Browser).ScrollToElement(target).Perform();
         var actions = new Actions(Browser).DragAndDrop(input, target);
 
         actions.Perform();
@@ -383,7 +385,7 @@ public class EventTest : ServerTestBase<ToggleExecutionModeServerFixture<Program
 
         Browser.Exists(By.Id("add-web-component")).Click();
         var expectedMessage = _serverFixture.ExecutionMode == ExecutionMode.Client
-            ? "Assertion failed - heap is currently locked"
+            ? "Cannot call .NET or start another shared-memory render while a shared-memory batch is being applied."
             : "There was an exception invoking 'SomeMethodThatDoesntNeedToExistForThisTest' on assembly 'SomeAssembly'";
 
         Browser.Contains(expectedMessage, () => errorLog.Text);

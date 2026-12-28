@@ -1100,9 +1100,15 @@ public class VirtualizeTest
         var items = Enumerable.Range(0, 100).ToList();
         var returnSinglePassEnumerable = false;
         var singlePassEnumerationCount = 0;
+        var refreshRequestCount = 0;
 
         ValueTask<ItemsProviderResult<int>> provider(ItemsProviderRequest request)
         {
+            if (returnSinglePassEnumerable)
+            {
+                refreshRequestCount++;
+            }
+
             var requestedItems = items
                 .Skip(request.StartIndex)
                 .Take(Math.Min(request.Count, items.Count - request.StartIndex))
@@ -1159,13 +1165,14 @@ public class VirtualizeTest
             callbacks.OnAfterSpacerVisible(0f, 800f, 800f, SpacerVisibilityReason.ViewportFill));
 
         var itemsBeforePrepend = renderedVirtualize._itemsBefore;
-        items.InsertRange(0, Enumerable.Range(-20, 20));
+        items.InsertRange(0, Enumerable.Range(-10, 10));
         returnSinglePassEnumerable = true;
 
         await testRenderer.Dispatcher.InvokeAsync(() =>
             renderedVirtualize.RefreshDataAsync());
 
-        Assert.Equal(itemsBeforePrepend + 20, renderedVirtualize._itemsBefore);
+        Assert.Equal(itemsBeforePrepend + 10, renderedVirtualize._itemsBefore);
+        Assert.Equal(1, refreshRequestCount);
         Assert.Equal(1, singlePassEnumerationCount);
     }
 

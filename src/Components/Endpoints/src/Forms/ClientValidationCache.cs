@@ -56,7 +56,10 @@ internal sealed class ClientValidationCache : IDisposable
             if (!_metadataCache.TryGetValue(fieldKey, out var cachedMetadata))
             {
                 // Don't cache unknown names, which can be arbitrary dictionary keys.
-                if (fieldKey.ContainerType.GetProperty(fieldKey.FieldName, BindingFlags.Public | BindingFlags.Instance) is null)
+                var propertyExists = fieldKey.ContainerType.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                    .Any(property => string.Equals(property.Name, fieldKey.FieldName, StringComparison.Ordinal));
+
+                if (!propertyExists)
                 {
                     continue;
                 }

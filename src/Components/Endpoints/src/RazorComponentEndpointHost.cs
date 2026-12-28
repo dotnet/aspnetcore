@@ -1,8 +1,10 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using Microsoft.AspNetCore.Components.HotReload;
 using Microsoft.AspNetCore.Components.Rendering;
 using static Microsoft.AspNetCore.Internal.LinkerFlags;
 
@@ -19,7 +21,18 @@ namespace Microsoft.AspNetCore.Components.Endpoints;
 /// </summary>
 internal class RazorComponentEndpointHost : IComponent
 {
+    private static readonly ConcurrentDictionary<Type, Type?> _layoutAttributeCache = new();
+
     private RenderHandle _renderHandle;
+
+    static RazorComponentEndpointHost()
+    {
+        if (HotReloadManager.IsSupported)
+        {
+            // Clear during the ClearCache phase, which runs before the renderer re-renders roots in UpdateApplication.
+            HotReloadService.ClearCacheEvent += _ => _layoutAttributeCache.Clear();
+        }
+    }
 
     [Parameter]
     [DynamicallyAccessedMembers(Component)]
@@ -40,7 +53,8 @@ internal class RazorComponentEndpointHost : IComponent
 
     private void BuildRenderTree(RenderTreeBuilder builder)
     {
-        var pageLayoutType = ComponentType.GetCustomAttribute<LayoutAttribute>()?.LayoutType;
+        var pageLayoutType = _layoutAttributeCache
+            .GetOrAdd(ComponentType, static type => type.GetCustomAttribute<LayoutAttribute>()?.LayoutType);
 
         builder.OpenComponent<LayoutView>(0);
         builder.AddComponentParameter(1, nameof(LayoutView.Layout), pageLayoutType);

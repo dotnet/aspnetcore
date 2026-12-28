@@ -1,0 +1,18 @@
+# Use the local backend and a disposable full source clone with all three pins.
+# vally experiment run replay-63144.experiment.yaml --backend local \
+#   --param "ASPNETCORE_REPLAY_REPO=$REPLAY_REPO" --output-dir "$RESULTS"
+name: aspnetcore-63144-guidance
+evals:
+  - replay-63144.vally.yaml
+execution:
+  workers: 1
+vary:
+  - /environment/files
+baseline: before
+variants:
+  before: {}
+  after:
+    environment:
+      files:
+        - src: fixtures/63144/components.instructions.md
+          dest: .github/instructions/components.instructions.md

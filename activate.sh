@@ -65,7 +65,11 @@ deactivate init
 DIR="$( cd "$( dirname "$THIS_SCRIPT" )" && pwd )"
 _OLD_PATH="$PATH"
 # Tell dotnet where to find itself
-export DOTNET_ROOT="$DIR/.dotnet"
+DOTNET_DIR="$DIR/.dotnet"
+if [ ! -e "$DOTNET_DIR" ] && [ -z "${CI:-}" ] && [ -z "${TF_BUILD:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ] && [ -n "${ASPNETCORE_SHARED_DOTNET_DIR:-}" ] && [ -d "$ASPNETCORE_SHARED_DOTNET_DIR" ]; then
+    DOTNET_DIR="$ASPNETCORE_SHARED_DOTNET_DIR"
+fi
+export DOTNET_ROOT="$DOTNET_DIR"
 # Put dotnet first on PATH
 export PATH="$DOTNET_ROOT:$PATH"
 

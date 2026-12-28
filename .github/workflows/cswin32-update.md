@@ -1,8 +1,11 @@
 ---
+runs-on: ubuntu-26.04
+model-routing: false
 if: ${{ github.event_name == 'workflow_dispatch' || !github.event.repository.fork }}
 on:
   permissions: {}
-  schedule: every 1mo
+  schedule:
+    - cron: "0 0 1 * *"
   workflow_dispatch:
 description: >
   Monthly workflow that checks for a newer Microsoft.Windows.CsWin32 package version, updates it, and removes any workarounds that are no longer necessary.
@@ -28,6 +31,8 @@ mcp-servers:
     entrypointArgs: ["NuGet.Mcp.Server", "--source", "https://api.nuget.org/v3/index.json", "--yes"]
     allowed: ["get_latest_package_version"]
 safe-outputs:
+  threat-detection:
+    runs-on: ubuntu-26.04
   report-failure-as-issue: false
   create-pull-request:
     title-prefix: "[package] "

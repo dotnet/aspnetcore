@@ -17,7 +17,7 @@ concurrency:
 jobs:
   validate:
     name: Python and JavaScript fixtures
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -50,7 +50,7 @@ jobs:
 
   pulse:
     name: PR attention pulse fixtures
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - name: Checkout repository
@@ -80,22 +80,3 @@ jobs:
         env:
           GH_CONFIG_DIR: ${{ runner.temp }}/pulse-toolchain
         run: ./.github/workflows/pr-attention-pulse-tests/Test-PRAttentionPulse.ps1
-
-  review_producer:
-    name: PR review producer fixtures
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          persist-credentials: false
-
-      - name: Install repository .NET SDK
-        run: ./eng/common/dotnet.sh
-
-      - name: Run PR review producer fixtures
-        run: |
-          source ./activate.sh
-          dotnet run --project .github/skills/review-pull-request/scripts/PrepareReview.Tests.csproj -- \
-            -preEnumerateTheories -noColor

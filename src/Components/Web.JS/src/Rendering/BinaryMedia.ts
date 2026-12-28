@@ -243,7 +243,7 @@ export class BinaryMedia {
       }
     }
 
-    let resultUrl: string | null = null;
+    let resultUrl: string | null;
     try {
       const { aborted, chunks, bytesRead } = await this.readAllChunks(element, displayStream, controller, totalBytes);
 

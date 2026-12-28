@@ -3,12 +3,28 @@
 
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Formatters;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
 public class XmlSerializerMvcOptionsSetupTest
 {
+    [Theory]
+    [InlineData(typeof(System.Xml.Linq.XElement))]
+    [InlineData(typeof(System.Xml.XmlDocument))]
+    public void SuppressesChildValidationForXmlTypes(Type modelType)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddMvcCore().AddXmlSerializerFormatters();
+        using var provider = services.BuildServiceProvider();
+        var metadataProvider = provider.GetRequiredService<IModelMetadataProvider>();
+
+        Assert.False(metadataProvider.GetMetadataForType(modelType).ValidateChildren);
+        Assert.True(metadataProvider.GetMetadataForType(typeof(List<string>)).ValidateChildren);
+    }
+
     [Fact]
     public void AddsFormatterMapping()
     {
