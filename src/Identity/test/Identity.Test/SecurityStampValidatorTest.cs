@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.InternalTesting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -91,6 +92,43 @@ public class SecurityStampTest
             Assert.NotNull(context.Principal);
         });
     }
+
+    [Fact]
+    public async Task CookieOfLastRegisteredUserTypeIsAccepted()
+    {
+        var user = new OtherUser { UserName = "other" };
+        var store = new Mock<IUserStore<OtherUser>>();
+        store.Setup(s => s.FindByIdAsync(user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(user);
+        store.Setup(s => s.GetUserIdAsync(user, It.IsAny<CancellationToken>())).ReturnsAsync(user.Id);
+        store.Setup(s => s.GetUserNameAsync(user, It.IsAny<CancellationToken>())).ReturnsAsync(user.UserName);
+
+        var services = new ServiceCollection()
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+            .AddLogging()
+            .AddSingleton(Mock.Of<IUserStore<PocoUser>>())
+            .AddSingleton(store.Object)
+            .Configure<SecurityStampValidatorOptions>(o => o.ValidationInterval = TimeSpan.Zero);
+        services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
+        services.AddIdentityCore<PocoUser>().AddApiEndpoints();
+        services.AddIdentityCore<OtherUser>().AddApiEndpoints();
+
+        using var scope = services.BuildServiceProvider().CreateScope();
+        var httpContext = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>().HttpContext = httpContext;
+
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+            new[] { new Claim(ClaimTypes.NameIdentifier, user.Id) }, IdentityConstants.ApplicationScheme));
+        var ticket = new AuthenticationTicket(principal,
+            new AuthenticationProperties { IssuedUtc = DateTimeOffset.UtcNow.AddMinutes(-1) }, IdentityConstants.ApplicationScheme);
+        var context = new CookieValidatePrincipalContext(httpContext, new AuthenticationSchemeBuilder(IdentityConstants.ApplicationScheme) { HandlerType = typeof(NoopHandler) }.Build(), new CookieAuthenticationOptions(), ticket);
+
+        await SecurityStampValidator.ValidatePrincipalAsync(context);
+
+        Assert.NotNull(context.Principal);
+        Assert.Equal(user.Id, context.Principal.FindFirstValue(ClaimTypes.NameIdentifier));
+    }
+
+    public class OtherUser : PocoUser { }
 
     private async Task RunApplicationCookieTest(PocoUser user, Mock<HttpContext> httpContext, bool shouldStampValidate, Func<Task> testCode)
     {
