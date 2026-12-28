@@ -115,6 +115,12 @@ class ReconnectionProcess {
 
   public markAsPauseFailed() {
     if (this.isGracefulPause) {
+      this.isGracefulPause = false;
+      this.reconnectDisplay.update({
+        type: 'reconnect',
+        currentAttempt: 0,
+        secondsToNextAttempt: 0,
+      });
       this.reconnectDisplay.failed();
     }
   }

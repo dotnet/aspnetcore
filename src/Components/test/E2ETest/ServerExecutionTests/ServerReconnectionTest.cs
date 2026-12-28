@@ -49,6 +49,54 @@ public class ServerReconnectionTest : ServerTestBase<BasicTestAppServerSiteFixtu
     }
 
     [Fact]
+    public void FailedPause_RetryReconnectsAndPreservesInteractivity()
+    {
+        Browser.Exists(By.Id("increment")).Click();
+        Browser.Equal("1", () => Browser.Exists(By.Id("count")).Text);
+
+        var javascript = (IJavaScriptExecutor)Browser;
+        // WebDriver cannot fail one WebSocket send. Fail the actual pause RPC at the transport boundary.
+        var error = (string)javascript.ExecuteAsyncScript(@"
+            const callback = arguments[arguments.length - 1];
+            const send = WebSocket.prototype.send;
+            WebSocket.prototype.send = function(data) {
+                WebSocket.prototype.send = send;
+                throw new Error('Test pause transport failure');
+            };
+            Blazor.pauseCircuit().then(
+                () => callback('Pause unexpectedly succeeded'),
+                error => callback(String(error))
+            ).finally(() => WebSocket.prototype.send = send);
+        ");
+        Assert.Contains("Test pause transport failure", error);
+
+        IWebElement RetryButton() => Browser.Exists(By.Id("components-reconnect-modal"))
+            .GetShadowRoot().FindElements(By.CssSelector("button")).ElementAt(0);
+        IWebElement ResumeButton() => Browser.Exists(By.Id("components-reconnect-modal"))
+            .GetShadowRoot().FindElements(By.CssSelector("button")).ElementAt(1);
+
+        Browser.True(() => RetryButton().Displayed && RetryButton().Enabled);
+        Browser.False(() => ResumeButton().Displayed);
+        javascript.ExecuteScript(@"
+            const send = WebSocket.prototype.send;
+            WebSocket.prototype.send = function(data) {
+                WebSocket.prototype.send = send;
+                throw new Error('Test retry transport failure');
+            };
+        ");
+        RetryButton().Click();
+        Browser.True(() => Browser.Exists(By.Id("components-reconnect-modal")).GetShadowRoot()
+            .FindElement(By.CssSelector("p")).Text.StartsWith("Failed to rejoin.", StringComparison.Ordinal));
+        Browser.True(() => RetryButton().Displayed && RetryButton().Enabled);
+        Browser.False(() => ResumeButton().Displayed);
+        RetryButton().Click();
+
+        Browser.Equal("none", () => Browser.Exists(By.Id("components-reconnect-modal")).GetCssValue("display"));
+        Browser.Exists(By.Id("increment")).Click();
+        Browser.Equal("2", () => Browser.Exists(By.Id("count")).Text);
+    }
+
+    [Fact]
     public void RendersContinueAfterReconnect()
     {
         var selector = By.Id("ticker");

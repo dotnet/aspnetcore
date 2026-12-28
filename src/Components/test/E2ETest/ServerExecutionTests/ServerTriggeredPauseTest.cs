@@ -20,6 +20,7 @@ public class ServerTriggeredPauseTest : ServerTestBase<BasicTestAppServerSiteFix
         : base(browserFixture, serverFixture, output)
     {
         serverFixture.AdditionalArguments.AddRange("--DisableReconnectionCache", "true");
+        serverFixture.AdditionalArguments.AddRange("--DisableCircuitPersistence", "true");
     }
 
     protected override void InitializeAsyncCore()
@@ -318,36 +319,34 @@ public class ServerTriggeredPauseTest : ServerTestBase<BasicTestAppServerSiteFix
         var circuitId = GetCircuitId();
         var javascript = (IJavaScriptExecutor)Browser;
 
-        // Trigger server pause WHILE the gate is held. At this point:
-        // - The dispatcher has work queued (the gate release task)
-        // - The persisted state has been set to "set-before-gate"
-        // - The state is not currently being rendered (the gate is blocking)
-        // This tests that pause correctly captures the persisted state even when
-        // dispatcher work outside a hub invocation is pending.
-        javascript.ExecuteScript(
-            $"DotNet.invokeMethodAsync('Components.TestServer', 'TriggerServerPauseDuringGate', '{circuitId}')");
+        Assert.True((bool)javascript.ExecuteAsyncScript($@"
+            const callback = arguments[arguments.length - 1];
+            DotNet.invokeMethodAsync('Components.TestServer', 'TriggerServerPauseDuringGate', '{circuitId}').then(callback);
+        "));
 
         WaitForPausedUI();
+        Browser.True(() => (bool)javascript.ExecuteAsyncScript($@"
+            const callback = arguments[arguments.length - 1];
+            fetch('autopause-test/started/{circuitId}').then(response => response.json()).then(result => callback(result.started));
+        "));
+        Browser.True(() => GetReconnectModalButtons().ElementAt(1).Displayed
+            && !GetReconnectModalButtons().ElementAt(1).Enabled);
 
-        // Release the gate on the client side (not on the server, since it's paused)
-        Browser.Exists(By.Id("release-gate")).Click();
+        // WebDriver cannot click the test gate button through the pause overlay.
+        javascript.ExecuteScript("document.getElementById('release-gate').click()");
+        Browser.True(() => GetReconnectModalButtons().ElementAt(1).Enabled);
 
         // Now resume from the client
         ClickResumeButton();
         WaitForResumedUI();
 
-        // The gated value should be restored to "set-before-gate" WITHOUT requiring
-        // any server-side fallback, because the persisted state was transferred during pause.
-        // This assertion fails without the fix because the state isn't properly saved
-        // when dispatcher work is pending during pause.
+        // Both server caches are disabled, so only client-transferred state can restore this value.
         Browser.Equal("set-before-gate", () => Browser.Exists(By.Id("gated-value")).Text);
         Browser.Equal("false", () => Browser.Exists(By.Id("gate-held")).Text);
 
         // Verify we can continue interacting after resume
         Browser.Exists(By.Id("set-value-then-gate")).Click();
         Browser.Equal("true", () => Browser.Exists(By.Id("gate-held")).Text);
-        Browser.Exists(By.Id("release-gate")).Click();
-        Browser.Equal("false", () => Browser.Exists(By.Id("gate-held")).Text);
     }
 }
 

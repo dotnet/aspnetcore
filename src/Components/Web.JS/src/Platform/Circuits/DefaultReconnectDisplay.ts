@@ -160,7 +160,7 @@ export class DefaultReconnectDisplay implements ReconnectDisplay {
 
   private async retry() {
     this.document.removeEventListener('visibilitychange', this.retryWhenDocumentBecomesVisible);
-    this.show();
+    this.show({ type: 'reconnect', currentAttempt: 0, secondsToNextAttempt: 0 });
 
     try {
       // reconnect will asynchronously return:
