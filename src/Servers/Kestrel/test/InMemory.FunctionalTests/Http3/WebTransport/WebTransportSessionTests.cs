@@ -102,44 +102,49 @@ public class WebTransportSessionTests : Http3TestBase
         var acceptedSession = await WebTransportTestUtilities.GenerateSession(Http3Api, exitTcs);
         var connectStream = (Http3Stream)Http3Api.Connection._streams[acceptedSession.SessionId];
 
-        // The two methods overlap only sometimes, so race them on many sessions.
-        const int sessionCount = 20_000;
-        var sessions = new WebTransportSession[sessionCount];
-        for (var i = 0; i < sessionCount; i++)
+        try
         {
-            sessions[i] = new WebTransportSession(Http3Api.Connection, connectStream);
-        }
-
-        using var barrier = new Barrier(participantCount: 2);
-        var abortTask = Task.Factory.StartNew(
-            () => CloseAll(session => session.Abort(new(), System.Net.Http.Http3ErrorCode.InternalError)),
-            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-        var connectionClosedTask = Task.Factory.StartNew(
-            () => CloseAll(session => session.OnClientConnectionClosed()),
-            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-
-        var exceptions = await Task.WhenAll(abortTask, connectionClosedTask).DefaultTimeout();
-
-        Assert.Empty(exceptions.SelectMany(e => e));
-
-        exitTcs.SetResult();
-
-        List<Exception> CloseAll(Action<WebTransportSession> close)
-        {
-            var exceptions = new List<Exception>();
-            foreach (var session in sessions)
+            // The two methods overlap only sometimes, so race them on many sessions.
+            const int sessionCount = 20_000;
+            var sessions = new WebTransportSession[sessionCount];
+            for (var i = 0; i < sessionCount; i++)
             {
-                barrier.SignalAndWait();
-                try
-                {
-                    close(session);
-                }
-                catch (Exception ex)
-                {
-                    exceptions.Add(ex);
-                }
+                sessions[i] = new WebTransportSession(Http3Api.Connection, connectStream);
             }
-            return exceptions;
+
+            using var barrier = new Barrier(participantCount: 2);
+            var abortTask = Task.Factory.StartNew(
+                () => CloseAll(session => session.Abort(new(), System.Net.Http.Http3ErrorCode.InternalError)),
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            var connectionClosedTask = Task.Factory.StartNew(
+                () => CloseAll(session => session.OnClientConnectionClosed()),
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+            var exceptions = await Task.WhenAll(abortTask, connectionClosedTask).DefaultTimeout();
+
+            Assert.Empty(exceptions.SelectMany(e => e));
+
+            List<Exception> CloseAll(Action<WebTransportSession> close)
+            {
+                var exceptions = new List<Exception>();
+                foreach (var session in sessions)
+                {
+                    barrier.SignalAndWait();
+                    try
+                    {
+                        close(session);
+                    }
+                    catch (Exception ex)
+                    {
+                        exceptions.Add(ex);
+                    }
+                }
+                return exceptions;
+            }
+        }
+        finally
+        {
+            exitTcs.SetResult();
         }
     }
 
