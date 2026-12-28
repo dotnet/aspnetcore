@@ -1736,6 +1736,24 @@ describe("HttpConnection", () => {
             "Failed to start the connection: Error: Unable to connect to the server with any of the available transports. Error: ServerSentEvents failed: Error: EventSource constructor called.");
         });
 
+        it("uses Node EventSource and forwards headers through fetch", () => {
+            const originalFetch = globalThis.fetch;
+            const fetchMock = jest.fn((_input: RequestInfo | URL, _init?: RequestInit) => new Promise<Response>(() => {}));
+            globalThis.fetch = fetchMock;
+
+            let eventSource: EventSource | undefined;
+            try {
+                const connection = new HttpConnection("http://tempuri.org", commonOptions);
+                const NodeEventSource = (connection as any)._options.EventSource;
+                eventSource = new NodeEventSource("http://tempuri.org", { headers: { "X-Test": "value" } } as EventSourceInit);
+
+                expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("X-Test")).toEqual("value");
+            } finally {
+                eventSource?.close();
+                globalThis.fetch = originalFetch;
+            }
+        });
+
         it("uses WebSocket constructor from options if provided", async () => {
             await VerifyLogger.run(async (logger) => {
                 class BadConstructorWebSocket {
