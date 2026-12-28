@@ -431,7 +431,6 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
           clearTimeout(timeoutId);
         }
       }
-      this._pausingState.complete(paused);
       if (paused) {
         this._options.reconnectionHandler?.onConnectionPaused?.();
       } else {
@@ -444,6 +443,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
           remote
         );
       }
+      this._pausingState.complete(paused);
     } catch (error) {
       this._logger.log(LogLevel.Error, `Failed to pause the circuit: ${error}`);
       this._pausingState.fail(error);

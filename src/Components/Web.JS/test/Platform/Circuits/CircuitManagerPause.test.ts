@@ -15,17 +15,23 @@ jest.mock('../../../src/Rendering/WebRendererInteropMethods', () => ({
 describe('CircuitManager persisted state transfer', () => {
   let circuit: CircuitManager;
   let invoke: jest.SpiedFunction<HubConnection['invoke']>;
+  let start: jest.SpiedFunction<HubConnection['start']>;
   let stop: jest.SpiedFunction<HubConnection['stop']>;
   let on: jest.SpiedFunction<HubConnection['on']>;
   let onclose: jest.SpiedFunction<HubConnection['onclose']>;
   let connectionState: HubConnectionState;
+  let reconnectionHandler: {
+    onConnectionDown: jest.Mock;
+    onConnectionUp: jest.Mock;
+    onConnectionPaused: jest.Mock;
+  };
 
   beforeEach(async () => {
     jest.useFakeTimers({ doNotFake: ['queueMicrotask'] });
     const connection = new HubConnectionBuilder().withUrl('http://localhost/_blazor').build();
     jest.spyOn(HubConnectionBuilder.prototype, 'build').mockReturnValue(connection);
     jest.spyOn(connection, 'state', 'get').mockImplementation(() => connectionState);
-    jest.spyOn(connection, 'start').mockImplementation(() => {
+    start = jest.spyOn(connection, 'start').mockImplementation(() => {
       connectionState = HubConnectionState.Connected;
       return Promise.resolve();
     });
@@ -37,6 +43,12 @@ describe('CircuitManager persisted state transfer', () => {
     on = jest.spyOn(connection, 'on');
     onclose = jest.spyOn(connection, 'onclose');
 
+    reconnectionHandler = {
+      onConnectionDown: jest.fn(),
+      onConnectionUp: jest.fn(),
+      onConnectionPaused: jest.fn(),
+    };
+
     circuit = new CircuitManager(
       {
         initialComponents: [],
@@ -45,7 +57,7 @@ describe('CircuitManager persisted state transfer', () => {
       '',
       resolveOptions({
         circuitHandlers: [],
-        reconnectionHandler: { onConnectionDown: jest.fn(), onConnectionUp: jest.fn() },
+        reconnectionHandler,
       }),
       new ConsoleLogger(LogLevel.None),
       new JSEventRegistry());
@@ -191,5 +203,52 @@ describe('CircuitManager persisted state transfer', () => {
     expect(invoke).toHaveBeenLastCalledWith(
       'ResumeCircuit', 'circuit-id', document.baseURI, location.href,
       'persisted-components', 'persisted-application-state');
+  });
+
+  test('reentrant resume from onConnectionPaused waits for disconnect before resuming', async () => {
+    start.mockClear();
+
+    let resumePromise: Promise<boolean> | undefined;
+    reconnectionHandler.onConnectionPaused.mockImplementationOnce(() => {
+      resumePromise = circuit.resume();
+    });
+
+    invoke.mockResolvedValueOnce(true); // PauseCircuit
+    invoke.mockResolvedValueOnce('resumed-circuit-id'); // ResumeCircuit
+
+    const pausing = circuit.pause();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(receiveState()).toBe(true);
+    completeStateTransfer();
+
+    expect(await pausing).toBe(true);
+    expect(reconnectionHandler.onConnectionPaused).toHaveBeenCalledTimes(1);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(await resumePromise).toBe(true);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenLastCalledWith(
+      'ResumeCircuit', 'circuit-id', document.baseURI, location.href,
+      'persisted-components', 'persisted-application-state');
+  });
+
+  test('error thrown in onConnectionPaused fails pause state and still disconnects', async () => {
+    const callbackError = new Error('onConnectionPaused failed');
+    reconnectionHandler.onConnectionPaused.mockImplementationOnce(() => {
+      throw callbackError;
+    });
+
+    invoke.mockResolvedValueOnce(true); // PauseCircuit
+    const pausing = circuit.pause();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(receiveState()).toBe(true);
+    completeStateTransfer();
+
+    await expect(pausing).rejects.toBe(callbackError);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(reconnectionHandler.onConnectionDown).toHaveBeenLastCalledWith(
+      expect.anything(),
+      callbackError,
+      true,
+      undefined);
   });
 });
