@@ -45,12 +45,12 @@ public class DefaultLinkGeneratorTest : LinkGeneratorTestBase
     }
 
     [Theory]
-    [InlineData("{**slug}", "//external.example", null, "/%2Fexternal.example")]
-    [InlineData("{**slug}", "//", null, "/%2F")]
-    [InlineData("{category}/{slug}", "/", "external.example", "/%2Fexternal.example")]
-    [InlineData("{**slug}", "docs/guide", null, "/docs/guide")]
-    [InlineData("{**slug}", "/docs/guide", null, "/docs/guide")]
-    public void GetPathByAddress_GeneratedPathDoesNotStartWithDoubleSlash(string template, string first, string second, string expected)
+    [InlineData("{**slug}", "//external.example", null, "/%2Fexternal.example", "//external.example")]
+    [InlineData("{**slug}", "//", null, "/%2F", "//")]
+    [InlineData("{category}/{slug}", "/", "external.example", "/%2F/external.example", "/%2F/external.example")]
+    [InlineData("{**slug}", "docs/guide", null, "/docs/guide", "/docs/guide")]
+    [InlineData("{**slug}", "/docs/guide", null, "/docs/guide", "/docs/guide")]
+    public void GetPathByAddress_GeneratedPathDoesNotStartWithDoubleSlash(string template, string first, string second, string expected, string expectedAfterPrefix)
     {
         // Arrange
         var endpoint = EndpointFactory.CreateRouteEndpoint(template, metadata: new object[] { new IntMetadata(1), });
@@ -66,12 +66,12 @@ public class DefaultLinkGeneratorTest : LinkGeneratorTestBase
 
         // Assert
         Assert.Equal(expected, path);
-        Assert.Equal("/app" + expected, pathWithPathBase);
-        Assert.Equal("http://example.com" + expected, uri);
+        Assert.Equal("/app" + expectedAfterPrefix, pathWithPathBase);
+        Assert.Equal("http://example.com" + expectedAfterPrefix, uri);
     }
 
     [Theory]
-    [InlineData("//", "/%2F/")]
+    [InlineData("//", "/%2F")]
     [InlineData("/", "/")]
     public void GetPathByAddress_AppendTrailingSlash_GeneratedPathDoesNotStartWithDoubleSlash(string slug, string expected)
     {

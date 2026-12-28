@@ -243,6 +243,13 @@ internal sealed partial class DefaultLinkGenerator : LinkGenerator, IDisposable
                     result.path,
                     result.query,
                     fragment);
+
+                // A relative URL starting with "//" would be interpreted as a scheme-relative URL (another host).
+                if (uri.StartsWith("//", StringComparison.Ordinal))
+                {
+                    uri = string.Concat("/%2F", uri.AsSpan(2));
+                }
+
                 Log.LinkGenerationSucceeded(_logger, endpoints, uri);
                 return uri;
             }
