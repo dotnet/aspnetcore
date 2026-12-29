@@ -9,7 +9,7 @@
       ]
     },
     "dotnet-ef": {
-      "version": "10.0.17",
+      "version": "10.0.18",
       "commands": [
         "dotnet-ef"
       ]
@@ -27,7 +27,7 @@
       ]
     },
     "microsoft.dotnet.helix.jobmonitor": {
-      "version": "10.0.0-beta.26615.121",
+      "version": "10.0.0-beta.26628.121",
       "commands": [
         "dotnet-helix-job-monitor"
       ]
