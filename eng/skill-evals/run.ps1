@@ -371,6 +371,7 @@ switch ($Action) {
         & (Join-Path $PSScriptRoot 'test_assert_results.ps1')
         & (Join-Path $PSScriptRoot 'test_stage_run.ps1')
         & (Join-Path $PSScriptRoot 'test_workflow.ps1')
+        & (Join-Path $PSScriptRoot 'code-review/test_prepare_replay.ps1') -Vally $Vally -VallyPrefix $VallyPrefix
     }
     'Lint' {
         Invoke-VallyLint

@@ -51,135 +51,43 @@ old guidance overlay. CI validates the spec without running the corpus;
 [`eval.vally.yaml`](eval.vally.yaml) remains the separate standard one-skill
 lane.
 
-### Install and hydrate
+### Prepare a replay
 
-Use Git and Node.js 22.15 or later. Use the pinned Vally install and let the
-Copilot SDK select its bundled CLI over stdio; do not set `COPILOT_CLI_PATH`
-for this setup. From the repository root, point `spec` at
-the canonical corpus (or the scratch subset for a focused experiment). Fetch
-all three pins for each selected spec into a fresh, fully hydrated source. Do
-not use a shallow clone, blob filter, or substitute a newer head for a missing
-pin. Other cases' later commits may be present; review only the pinned diff
-and the permitted historical references.
+Use Git, PowerShell 7, and Node.js 22.15 or later. Install Vally 0.22.0 with
+`npm ci --prefix eng/skill-evals/evaluation-tools` and put that install's
+`node_modules/.bin` on `PATH` to use the commands printed by the helper.
+For model runs, let the Copilot SDK select its bundled CLI over stdio; do not
+set `COPILOT_CLI_PATH` for this setup.
+From the repository root, select your target and one or two clean controls:
 
-```bash
-set -euo pipefail
-npm ci --prefix eng/skill-evals/evaluation-tools
-vally="$PWD/eng/skill-evals/evaluation-tools/node_modules/.bin/vally"
-export COPILOT_SDK_DEFAULT_CONNECTION=stdio
-spec="$PWD/eng/skill-evals/code-review/corpus-replay.vally.yaml"
-scratch=$(mktemp -d)
-replay_repo="$scratch/source"
-git init --quiet "$replay_repo"
-
-pins=$(node - "$spec" <<'JS'
-const fs = require('node:fs');
-const yaml = require('./eng/skill-evals/evaluation-tools/node_modules/yaml');
-const { stimuli } = yaml.parse(fs.readFileSync(process.argv[2], 'utf8'));
-const pins = new Set(stimuli.flatMap(({ agent_environment, tags }) =>
-  [agent_environment.git.ref, tags.mergeBase, tags.baseTip]));
-if (!pins.size || [...pins].some(pin => !/^[0-9a-f]{40}$/.test(pin))) {
-  throw new Error('The spec contains missing or invalid Git pins.');
-}
-console.log([...pins].sort().join('\n'));
-JS
-)
-refs=()
-while IFS= read -r sha; do
-  refs+=("$sha:refs/replay/$sha")
-done <<< "$pins"
-git -C "$replay_repo" fetch --no-tags https://github.com/dotnet/aspnetcore.git "${refs[@]}"
-
-replay=(--backend local --workers 1 --param "ASPNETCORE_REPLAY_REPO=$replay_repo")
-"$vally" lint --strict -e "$spec"
+```powershell
+$prep = './eng/skill-evals/code-review/prepare_replay.ps1'
+& $prep -Pr 63144,68953 -Path .github/instructions/components.instructions.md,docs/BlazorComponentsGuidance.md
+# For a skill edit, choose -Skill instead of -Path:
+& $prep -Pr 63144,68953 -Skill code-review
 ```
 
-### Reproduce and select cohorts
+The helper slices the corpus, fetches missing pins into a reusable temp
+`-CacheDir`, stages both arms under a fresh `-OutputDir`, and prints commands
+for strict lint, experiment dry-run, and experiment run. It does not run
+Vally. Use `-SkipFetch` offline when all pins are already cached. Do not use
+a shallow or filtered source. The baseline defaults to the merge base with
+`origin/main` (or `main`); override it with `-BaseRef` when needed.
 
-`eval --tag` accepts comma-separated values for one key; different keys must
-all match. `--runs` applies to each selected stimulus. These `eval` commands
-use models; lint does not.
+List only intentional overlays, including any unchanged companion docs you
+need in both arms. File overlays cannot delete; for a new file the before
+arm leaves the historical checkout untouched. Review the reported historical
+file statuses before interpreting the comparison. Replay `tuning` separately
+and keep `excluded` cases out of scoring; the helper only accepts them with
+`-AllowExcluded`. Keep the pinned diff command and provenance tags in sync.
 
-```bash
-"$vally" eval -e "$spec" "${replay[@]}" --max-retries 0 \
-  --tag pr=63144 --tag cohort=must-find --runs 1 --output-dir "$scratch/single"
-
-"$vally" eval -e "$spec" "${replay[@]}" --max-retries 0 \
-  --tag cohort=must-find,control --runs 1 --output-dir "$scratch/baseline"
-```
-
-Always select a cohort. Use `must-find` for verified, material findings with a
-rubric and `control` for clean cases whose reported findings you inspect
-manually. Run `tuning` separately for known misses; never include `excluded`
-cases in scoring. Keep the pinned diff command and provenance tags in sync.
-Historical `diffSha256` values are not validation gates.
-
-### Compare edited files or a skill
-
-In 0.22.0, `experiment run --eval-filter` selects declared eval **files**, not
-stimuli. There is no experiment stimulus or tag filter. In `$scratch`, make
-a copy named `corpus-replay.vally.yaml` with only the target and one or two
-controls. Preserve their pins, prompts, graders and the corpus defaults. Point
-`spec` at that copy when hydrating only its pins. Put `guidance.experiment.yaml`
-beside the copy. To overlay one or more edited review-rule files on each PR's
-pinned head, use `vary: [/environment/files]`. List one `{ src, dest }` entry
-per staged file in `environment.files`. Each entry adds or overwrites a file at
-its checkout-relative `dest`; it cannot delete a file. Replace the sample paths
-with the actual paths and add or remove entries as needed:
-
-```yaml
-name: review-guidance-ab
-evals: [corpus-replay.vally.yaml]
-vary: [/environment/files]
-baseline: before
-variants:
-  before:
-    environment:
-      files:
-        - src: ./baseline/components.instructions.md
-          dest: .github/instructions/components.instructions.md
-        - src: ./baseline/BlazorComponentsGuidance.md
-          dest: docs/BlazorComponentsGuidance.md
-  after:
-    environment:
-      files:
-        - src: ./candidate/components.instructions.md
-          dest: .github/instructions/components.instructions.md
-        - src: ./candidate/BlazorComponentsGuidance.md
-          dest: docs/BlazorComponentsGuidance.md
-```
-
-To isolate a branch edit, stage `before` from the branch's merge base with
-`main` or an explicit base ref, not from `HEAD` once it contains the edit.
-Use the same destination paths in both arms and verify that the staged arms
-differ only by the intended edit. If an edited instruction links to a newer
-companion doc, such as `docs/BlazorComponentsGuidance.md`, stage the same
-unchanged copy in both arms so both see the same context.
-
-For a skill edit, use `vary: [/environment/skills]` and set
-`environment.skills` to `[./before/code-review]` and `[./after/code-review]`
-in the respective variants. Stage both versions of just that skill directory
-and confirm that each arm invokes the intended version rather than a
-same-named skill in the checkout. Do not overwrite unrelated historical
-guidance or overlay the current repository. Do not replay structural, coding
-or build guidance changes on historical checkouts.
-For those changes, use a separate scratch eval containing current-repo tasks
-with no per-stimulus Git override. Set `vary: [/environment/git]` with
-`environment.git: { type: worktree, source: "/absolute/path/to/source", ref: "<full SHA>" }`
-in each variant, changing only the base vs. PR `ref`.
-
-```bash
-experiment="$scratch/guidance.experiment.yaml"
-"$vally" experiment run "$experiment" "${replay[@]}" \
-  --eval-filter corpus-replay.vally.yaml --dry-run
-"$vally" experiment run "$experiment" "${replay[@]}" \
-  --eval-filter corpus-replay.vally.yaml --output-dir "$scratch/ab"
-```
-
-Only the second experiment command uses models. The dry run checks plan
-resolution, not checkout hydration or guidance delivery. For current-repo
-tasks, use the scratch eval's filename as the filter and omit the replay
-parameter.
+The printed dry run checks plan resolution, not guidance delivery. Before
+using the printed model run command, set
+`$env:COPILOT_SDK_DEFAULT_CONNECTION = 'stdio'` in your PowerShell session. To
+reproduce without a comparison, run only `--variant before` with the printed
+run command. For structural, coding, or build changes, use separate
+current-repo tasks without per-stimulus Git overrides and compare the two
+commits with `vary: [/environment/git]` instead of replaying history.
 
 ### Verify delivery and interpret results
 
