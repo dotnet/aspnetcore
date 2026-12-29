@@ -33,7 +33,17 @@ internal static partial class Triage
         string actor, GitHubRequest github)
     {
         var pr = payload.GetProperty("pull_request");
-        var decision = Decide(pr.GetProperty("number").GetInt32(), Head(pr) ?? "", null, github);
+        var number = pr.GetProperty("number").GetInt32();
+        var head = Head(pr) ?? "";
+        var decision = Decide(number, head, null, github);
+        if (decision.Kind == ResultKind.Signal && attempt == 1)
+        {
+            var repository = pr.GetProperty("base").GetProperty("repo").GetProperty("id").GetInt64();
+            if (GateRuns(head, github).Any(run => MatchesPull(run, number, head, repository) && FailedOtherRun(run, runId, github)))
+            {
+                return NoSignal("The gate already failed for this head.");
+            }
+        }
         if (decision.Kind == ResultKind.Signal && actor == "github-actions[bot]" && EarlierFailure(runId, attempt, github))
         {
             return NoSignal("A bot reran a gate that already failed. This attempt clears the gate.");
@@ -54,11 +64,19 @@ internal static partial class Triage
         return runs.Where(run => run.Value("event") == "pull_request" && run.Value("head_sha") == sha && run.Value("path") == GatePath).ToArray();
     }
 
-    private static bool MatchesPull(JsonElement run, Pull pull) =>
+    private static bool FailedOtherRun(JsonElement run, long runId, GitHubRequest github)
+    {
+        var id = run.GetProperty("id").GetInt64();
+        return id != runId && (run.Value("conclusion") == "failure" || EarlierFailure(id, run.GetProperty("run_attempt").GetInt32(), github));
+    }
+
+    private static bool MatchesPull(JsonElement run, Pull pull) => MatchesPull(run, pull.Number, pull.Head, pull.Repository);
+
+    private static bool MatchesPull(JsonElement run, int number, string head, long repository) =>
         run.GetProperty("pull_requests").EnumerateArray().Any(pr =>
-            pr.GetProperty("number").GetInt32() == pull.Number && Head(pr) == pull.Head &&
-            pr.GetProperty("head").GetProperty("repo").GetProperty("id").GetInt64() == pull.Repository &&
-            pr.GetProperty("base").GetProperty("repo").GetProperty("id").GetInt64() == pull.Repository);
+            pr.GetProperty("number").GetInt32() == number && Head(pr) == head &&
+            pr.GetProperty("head").GetProperty("repo").GetProperty("id").GetInt64() == repository &&
+            pr.GetProperty("base").GetProperty("repo").GetProperty("id").GetInt64() == repository);
 
     internal static string? RelayHead(string eventName, JsonElement payload)
     {
@@ -139,10 +157,7 @@ internal static partial class Triage
             {
                 return decision.Reason + " No gate rerun is needed.";
             }
-            if (EarlierFailure(id, attempt, github) || runs.Any(other =>
-                other.GetProperty("id").GetInt64() != id &&
-                (other.Value("conclusion") == "failure" || EarlierFailure(other.GetProperty("id").GetInt64(),
-                    other.GetProperty("run_attempt").GetInt32(), github))))
+            if (EarlierFailure(id, attempt, github) || runs.Any(other => FailedOtherRun(other, id, github)))
             {
                 return "The gate already failed for this head.";
             }

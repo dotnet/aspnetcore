@@ -135,12 +135,13 @@ internal static partial class Triage
         }
 
         var output = check.GetProperty("output");
-        var report = string.Join('\n', new[] { output.Value("text"), output.Value("summary") }.Distinct(StringComparer.Ordinal));
+        var fields = new[] { output.Value("text"), output.Value("summary") };
+        var report = string.Join('\n', fields.Distinct(StringComparer.Ordinal));
         if (Regex.IsMatch(report, @"pipelines?(?:\(s\))?\s+will be analyzed once they finish", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
         {
             return NoSignal("Build Insights is still waiting for pipelines to finish.");
         }
-        if (report.Length >= 64511)
+        if (fields.Any(field => field?.Length >= 64511))
         {
             return NoSignal("The Build Insights report may be truncated.");
         }

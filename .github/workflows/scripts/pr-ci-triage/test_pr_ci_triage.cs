@@ -76,6 +76,12 @@ Test("An ambiguous known match or incomplete failure report does not signal", ()
     Contains(ParseFailures(test.Replace("1 test failed", "3 tests failed", StringComparison.Ordinal)).Reason, "unrecognized");
     Contains(Gate(Api(checks: [Check(BuildReport + new string(' ', 65000))])).Reason, "truncated");
 });
+Test("Truncation is checked per Build Insights output field", () =>
+{
+    var padding = new string(' ', 33000);
+    Equal(ResultKind.Signal, Gate(Api(checks: [Check(BuildReport + padding, summary: padding)])).Kind);
+    Contains(Gate(Api(checks: [Check(BuildReport, summary: new string(' ', 64511))])).Reason, "truncated");
+});
 Test("Partial report does not wake despite a listed failure", () =>
 {
     var api = Api(checks: [Check(BuildReport + "\n## :clock3: The following pipeline(s) will be analyzed once they finish")]);
@@ -189,6 +195,13 @@ Test("Held or jobless gates are never rerun but approved attempt one can signal"
         Contains(Relay(7, Api(checks: checks, runs: [Run(conclusion: "failure")], jobs: Json("""{"jobs":[]}""")), NoRerun), "No gate jobs executed");
     }
     Equal(ResultKind.Signal, Gate(Api(), "approver").Kind);
+});
+Test("A reopened PR does not signal again for a head with an earlier failed gate", () =>
+{
+    var payload = ToJson(new { action = "reopened", pull_request = Pr() });
+    var failed = Api(runs: [Run(id: 2, conclusion: "failure"), Run(status: "in_progress", conclusion: null)]);
+    Contains(EvaluateGate(payload, 1, 1, "person", failed).Reason, "already failed");
+    Equal(ResultKind.Signal, EvaluateGate(payload, 1, 2, "person", failed).Kind);
 });
 Test("Recovered Build Insights clears a red gate and the bot cannot signal again", () =>
 {
@@ -315,6 +328,36 @@ await TestAsync("An unavailable public log does not discard the failure", async 
     var failure = new Failure("test", "Test", null, [], null, [], null, Helix);
     await LogExcerpt.Enrich([failure], client);
     Equal(1, handler.Calls);
+    Contains(failure.LogExcerptStatus!, "unavailable");
+});
+await TestAsync("Azure direct log IDs enrich and render without a timeline lookup", async () =>
+{
+    const string azure = "https://dev.azure.com/dnceng-public/public/_apis/build/builds/1738212";
+    var handler = new FakeHttp(request => request.RequestUri!.AbsoluteUri switch
+    {
+        azure + "/logs?api-version=7.1" => Response("""{"value":[{"id":2525,"lineCount":160}]}""", type: "application/json"),
+        azure + "/logs/2525?api-version=7.1&startLine=11&endLine=160" => Response("direct log tail"),
+        _ => throw new Exception($"Unexpected log request: {request.RequestUri}"),
+    });
+    using var client = new HttpClient(handler);
+    var decision = Gate(Api());
+    await LogExcerpt.Enrich(decision.Failures, client);
+    Equal(2, handler.Calls);
+    using var writer = new StringWriter();
+    WriteGateFailure(decision, writer);
+    Contains(writer.ToString(), "https://dev.azure.com/dnceng-public/public/_build/results?buildId=1738212&view=logs&l=2525");
+    Contains(writer.ToString(), "direct log tail");
+    Require(!writer.ToString().Contains("[link omitted]", StringComparison.Ordinal));
+});
+await TestAsync("An HTTP 200 log with an unexpected content type is unavailable", async () =>
+{
+    var handler = new FakeHttp(request => request.Method == HttpMethod.Head
+        ? Response("bad") : Response("bad", type: "text/html"));
+    using var client = new HttpClient(handler);
+    var failure = new Failure("test", "Test", null, [], null, [], null, Helix);
+    await LogExcerpt.Enrich([failure], client);
+    Equal(2, handler.Calls);
+    Equal(null, failure.LogExcerpt);
     Contains(failure.LogExcerptStatus!, "unavailable");
 });
 Console.WriteLine($"Passed {passed} PR CI triage fixtures.");

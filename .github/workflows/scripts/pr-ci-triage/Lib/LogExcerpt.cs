@@ -1,13 +1,14 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-internal sealed record LogSource(string Url, string? Task = null);
+internal sealed record LogSource(string Url, string? Task = null, int? LogId = null);
 
 internal static class LogExcerpt
 {
@@ -60,10 +61,19 @@ internal static class LogExcerpt
             .ToLookup(field => WebUtility.UrlDecode(field[0]), field => WebUtility.UrlDecode(field[1]), StringComparer.Ordinal);
         var builds = values["buildId"].ToArray();
         var tasks = values["t"].ToArray();
-        if (values["view"].SequenceEqual(["logs"]) && builds.Length == 1 && tasks.Length == 1
-            && Regex.IsMatch(builds[0], @"\A[1-9][0-9]{0,9}\z") && TaskId.IsMatch(tasks[0]))
+        if (values["view"].SequenceEqual(["logs"]) && builds.Length == 1 && Regex.IsMatch(builds[0], @"\A[1-9][0-9]{0,9}\z"))
         {
-            return new($"https://dev.azure.com/dnceng-public/{azure.Groups[1].Value}/_apis/build/builds/{builds[0]}", tasks[0]);
+            var buildUrl = $"https://dev.azure.com/dnceng-public/{azure.Groups[1].Value}/_apis/build/builds/{builds[0]}";
+            if (tasks.Length == 1 && TaskId.IsMatch(tasks[0]))
+            {
+                return new(buildUrl, tasks[0]);
+            }
+
+            var logs = values["l"].ToArray();
+            if (tasks.Length == 0 && logs.Length == 1 && int.TryParse(logs[0], NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0)
+            {
+                return new(buildUrl, LogId: id);
+            }
         }
 
         return null;
@@ -107,7 +117,7 @@ internal static class LogExcerpt
     {
         string? type;
         byte[] payload;
-        if (source.Task is null)
+        if (source.Task is null && source.LogId is null)
         {
             var head = await Request(client, source.Url, HttpMethod.Head, 0);
             var length = head.Length ?? throw new InvalidDataException("Missing Helix log length.");
@@ -131,12 +141,16 @@ internal static class LogExcerpt
         }
         else
         {
-            var timeline = await AzureJson(client, $"{source.Url}/timeline?api-version=7.1");
-            var log = timeline.GetProperty("records").EnumerateArray().FirstOrDefault(record => record.Value("id") == source.Task
-                && record.TryGetProperty("log", out var value) && value.ValueKind == JsonValueKind.Object);
-            if (log.ValueKind == JsonValueKind.Undefined || !log.GetProperty("log").GetProperty("id").TryGetInt32(out var id) || id < 1)
+            var id = source.LogId.GetValueOrDefault();
+            if (source.Task is not null)
             {
-                throw new InvalidDataException("Missing Azure DevOps task log ID.");
+                var timeline = await AzureJson(client, $"{source.Url}/timeline?api-version=7.1");
+                var log = timeline.GetProperty("records").EnumerateArray().FirstOrDefault(record => record.Value("id") == source.Task
+                    && record.TryGetProperty("log", out var value) && value.ValueKind == JsonValueKind.Object);
+                if (log.ValueKind == JsonValueKind.Undefined || !log.GetProperty("log").GetProperty("id").TryGetInt32(out id) || id < 1)
+                {
+                    throw new InvalidDataException("Missing Azure DevOps task log ID.");
+                }
             }
             var index = await AzureJson(client, $"{source.Url}/logs?api-version=7.1");
             var entry = index.GetProperty("value").EnumerateArray().FirstOrDefault(item => item.GetProperty("id").GetInt32() == id);
@@ -177,7 +191,7 @@ internal static class LogExcerpt
             {
                 failure.LogExcerpt = await Fetch(source, client ?? Client);
             }
-            catch (Exception exception) when (exception is HttpRequestException or IOException or OperationCanceledException
+            catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidDataException or OperationCanceledException
                 or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
             {
                 failure.LogExcerptStatus = "Public log excerpt unavailable.";

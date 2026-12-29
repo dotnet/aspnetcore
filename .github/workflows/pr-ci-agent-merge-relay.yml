@@ -7,10 +7,6 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: pr-ci-agent-merge-relay-${{ github.event.check_run.head_sha || 'dispatch' }}
-  cancel-in-progress: false
-
 jobs:
   relay:
     if: >-
@@ -23,6 +19,9 @@ jobs:
         github.event.check_run.app.slug == 'build-insights' &&
         github.event.check_run.name == 'Build Insights' &&
         (github.event.check_run.conclusion == 'failure' || github.event.check_run.conclusion == 'success')))
+    concurrency:
+      group: pr-ci-agent-merge-relay-${{ github.event.check_run.head_sha || 'dispatch' }}
+      cancel-in-progress: false
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:

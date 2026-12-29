@@ -36,15 +36,28 @@ internal static partial class Triage
 
         using var process = Process.Start(info) ?? throw new InvalidOperationException("Could not start gh.");
         var stderr = process.StandardError.ReadToEndAsync();
-        var response = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-        stderr.GetAwaiter().GetResult();
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        try
+        {
+            Task.WhenAll(stdout, stderr, process.WaitForExitAsync()).WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
+        }
+        catch (TimeoutException)
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException) when (process.HasExited)
+            {
+            }
+            throw new InvalidOperationException($"GitHub request for {resource} timed out after 30 seconds.");
+        }
         if (process.ExitCode != 0)
         {
             throw new InvalidOperationException($"GitHub could not complete the request for {resource} (exit {process.ExitCode}).");
         }
 
-        return response;
+        return stdout.GetAwaiter().GetResult();
     }
 
     internal static bool IsQueryError(Exception error) => error is InvalidOperationException or KeyNotFoundException

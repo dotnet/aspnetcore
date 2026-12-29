@@ -7,17 +7,34 @@ using System.Globalization;
 
 try
 {
-    var decision = Triage.EvaluateGate(Triage.Json(File.ReadAllText(Triage.Env("GITHUB_EVENT_PATH"))),
-        long.Parse(Triage.Env("GITHUB_RUN_ID"), CultureInfo.InvariantCulture),
-        int.Parse(Triage.Env("GITHUB_RUN_ATTEMPT"), CultureInfo.InvariantCulture),
-        Triage.Env("GITHUB_TRIGGERING_ACTOR"), Triage.GitHub);
+    var payload = Triage.Json(File.ReadAllText(Triage.Env("GITHUB_EVENT_PATH")));
+    var decision = Evaluate();
     Triage.Report(decision.Reason);
     if (decision.Kind == ResultKind.Signal)
     {
         await LogExcerpt.Enrich(decision.Failures);
-        Triage.WriteGateFailure(decision, Console.Out);
+        var current = Evaluate();
+        if (current.Kind != ResultKind.Signal)
+        {
+            Triage.Report(current.Reason);
+            return 0;
+        }
+
+        foreach (var failure in current.Failures)
+        {
+            var enriched = decision.Failures.FirstOrDefault(previous => previous.Kind == failure.Kind &&
+                (failure.Kind == "test" ? previous.ConsoleUrl == failure.ConsoleUrl : previous.DetailsUrl == failure.DetailsUrl));
+            failure.LogExcerpt = enriched?.LogExcerpt;
+            failure.LogExcerptStatus = enriched?.LogExcerptStatus;
+        }
+        Triage.WriteGateFailure(current, Console.Out);
         return Triage.WakeExitCode;
     }
+
+    Decision Evaluate() => Triage.EvaluateGate(payload,
+        long.Parse(Triage.Env("GITHUB_RUN_ID"), CultureInfo.InvariantCulture),
+        int.Parse(Triage.Env("GITHUB_RUN_ATTEMPT"), CultureInfo.InvariantCulture),
+        Triage.Env("GITHUB_TRIGGERING_ACTOR"), Triage.GitHub);
 }
 catch (Exception error) when (Triage.IsQueryError(error))
 {
