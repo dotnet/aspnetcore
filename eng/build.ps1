@@ -25,7 +25,8 @@ Run restore.
 Suppress running restore on projects.
 
 .PARAMETER Build
-Compile projects (enabled by default; short: -b). Use -Build:$false to disable compilation. -NoBuild takes precedence.
+Compile projects (enabled by default; short: -b). -NoBuild takes precedence.
+Use -NoBuild with build.cmd. When calling build.ps1 directly from PowerShell, -Build:$false also disables compilation.
 
 .PARAMETER NoBuild
 Suppress compiling projects. Also skips restore unless -Restore is specified.
