@@ -120,7 +120,7 @@ controls. Preserve their pins, prompts, graders and the corpus defaults. Point
 `spec` at that copy when hydrating only its pins. Put `guidance.experiment.yaml`
 beside the copy. To overlay one or more edited review-rule files on each PR's
 pinned head, use `vary: [/environment/files]`. List one `{ src, dest }` entry
-per edited file in `environment.files`. Each entry adds or overwrites a file at
+per staged file in `environment.files`. Each entry adds or overwrites a file at
 its checkout-relative `dest`; it cannot delete a file. Replace the sample paths
 with the actual paths and add or remove entries as needed:
 
@@ -130,7 +130,13 @@ evals: [corpus-replay.vally.yaml]
 vary: [/environment/files]
 baseline: before
 variants:
-  before: {}
+  before:
+    environment:
+      files:
+        - src: ./baseline/components.instructions.md
+          dest: .github/instructions/components.instructions.md
+        - src: ./baseline/BlazorComponentsGuidance.md
+          dest: docs/BlazorComponentsGuidance.md
   after:
     environment:
       files:
@@ -140,16 +146,20 @@ variants:
           dest: docs/BlazorComponentsGuidance.md
 ```
 
+To isolate a branch edit, stage `before` from the branch's merge base with
+`main` or an explicit base ref, not from `HEAD` once it contains the edit.
+Use the same destination paths in both arms and verify that the staged arms
+differ only by the intended edit. If an edited instruction links to a newer
+companion doc, such as `docs/BlazorComponentsGuidance.md`, stage the same
+unchanged copy in both arms so both see the same context.
+
 For a skill edit, use `vary: [/environment/skills]` and set
 `environment.skills` to `[./before/code-review]` and `[./after/code-review]`
 in the respective variants. Stage both versions of just that skill directory
 and confirm that each arm invokes the intended version rather than a
-same-named skill in the checkout. For file edits, leave `before` empty if the
-pinned checkout already contains the intended baseline for all edited files.
-Otherwise, stage the exact baseline versions where needed, using the same
-destination paths in both arms. Do not overwrite unrelated historical guidance
-or overlay the current repository. Do not replay structural, coding or build
-guidance changes on historical checkouts.
+same-named skill in the checkout. Do not overwrite unrelated historical
+guidance or overlay the current repository. Do not replay structural, coding
+or build guidance changes on historical checkouts.
 For those changes, use a separate scratch eval containing current-repo tasks
 with no per-stimulus Git override. Set `vary: [/environment/git]` with
 `environment.git: { type: worktree, source: "/absolute/path/to/source", ref: "<full SHA>" }`
