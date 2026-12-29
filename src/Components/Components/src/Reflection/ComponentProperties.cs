@@ -32,16 +32,27 @@ internal static class ComponentProperties
     // Remember pre-capture values without keeping component instances alive.
     private static readonly ConditionalWeakTable<object, CaptureUnmatchedValuesState> _capturedUnmatchedValues = new();
 
-    // Components that previously captured unmatched values and are now receiving a parent-driven update.
-    private static readonly ConditionalWeakTable<object, object> _pendingDirectUpdates = new();
-    private static readonly object _pendingDirectUpdate = new();
+    private static readonly AsyncLocal<DirectParameterDelivery?> _currentDirectDelivery = new();
 
-    internal static void MarkDirectUpdate(object target)
+    internal readonly struct ParameterDeliveryScope : IDisposable
     {
-        if (_capturedUnmatchedValues.TryGetValue(target, out _))
+        private readonly DirectParameterDelivery? _previous;
+
+        internal ParameterDeliveryScope(object target, bool isDirectUpdate)
         {
-            _pendingDirectUpdates.AddOrUpdate(target, _pendingDirectUpdate);
+            _previous = _currentDirectDelivery.Value;
+            // The marker follows this call's continuations even when the component rebuilds the ParameterView.
+            _currentDirectDelivery.Value = isDirectUpdate && _capturedUnmatchedValues.TryGetValue(target, out _)
+                ? new DirectParameterDelivery(target)
+                : null;
         }
+
+        public void Dispose() => _currentDirectDelivery.Value = _previous;
+    }
+
+    private sealed class DirectParameterDelivery(object target)
+    {
+        public object? Target = target;
     }
 
     public static void ClearCache() => _cachedWritersByType.Clear();
@@ -116,7 +127,13 @@ internal static class ComponentProperties
             var isCaptureUnmatchedValuesParameterSetExplicitly = false;
             // Only the first call is the parent's delivery; later lifecycle-only calls (such as InputBase's
             // base.SetParametersAsync(ParameterView.Empty)) must not reset captured values.
-            var isPendingDirectUpdate = _pendingDirectUpdates.Remove(target);
+            var isPendingDirectUpdate = false;
+            if (_currentDirectDelivery.Value is { } delivery && ReferenceEquals(delivery.Target, target))
+            {
+                delivery.Target = null;
+                isPendingDirectUpdate = true;
+            }
+
             Dictionary<string, object>? unmatched = null;
             foreach (var parameter in parameters)
             {

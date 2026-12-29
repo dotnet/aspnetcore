@@ -276,12 +276,10 @@ public class ComponentState : IAsyncDisposable
         Task setParametersAsyncTask;
         try
         {
-            if (isDirectUpdate)
+            using (new ComponentProperties.ParameterDeliveryScope(Component, isDirectUpdate))
             {
-                ComponentProperties.MarkDirectUpdate(Component);
+                setParametersAsyncTask = Component.SetParametersAsync(directAndCascadingParameters);
             }
-
-            setParametersAsyncTask = Component.SetParametersAsync(directAndCascadingParameters);
 
             // collect metrics
             if (ComponentsMetrics.IsSupported && _renderer.ComponentMetrics != null && _renderer.ComponentMetrics.IsParametersEnabled)
