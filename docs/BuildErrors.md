@@ -30,10 +30,16 @@ The cause of this problem is that the solution filter you are using does not inc
 The repository build scripts generate these files; a direct `dotnet restore` does not. Before running `dotnet build` or `dotnet test` in a fresh worktree, run a targeted restore from the repository root. Replace the example path with the project you want to build or test.
 
 ```powershell
-.\eng\build.cmd -restore -noBuild -noBuildNative -noBuildNodeJS -noBuildJava -projects "$PWD\path\to\project.csproj"
+.\eng\build.cmd -restore -noBuild -noBuildNative -noBuildNodeJS -noBuildJava -projects path\to\project.csproj
 ```
 
-or
+If the project path itself contains spaces, run the script directly from PowerShell instead of using the `.cmd` wrapper:
+
+```powershell
+.\eng\build.ps1 -restore -noBuild -noBuildNative -noBuildNodeJS -noBuildJava -projects "path with spaces\project.csproj"
+```
+
+On Linux/macOS:
 
 ```bash
 ./eng/build.sh --restore --no-build --no-build-native --no-build-nodejs --no-build-java --projects "$(pwd)/path/to/project.csproj"
