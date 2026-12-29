@@ -15,7 +15,7 @@ try
     if (decision.Kind == ResultKind.Signal)
     {
         await LogExcerpt.Enrich(decision.Failures);
-        Triage.WriteFailureDetails(decision.Failures, Console.Out);
+        Triage.WriteGateFailure(decision, Console.Out);
         return Triage.WakeExitCode;
     }
 }

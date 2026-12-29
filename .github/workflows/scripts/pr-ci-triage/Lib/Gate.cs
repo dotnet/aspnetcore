@@ -166,7 +166,23 @@ internal static partial class Triage
 
     internal static string[] SplitLines(string value) => Regex.Split(value, @"\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]");
 
-    internal static void WriteFailureDetails(IEnumerable<Failure> failures, TextWriter output)
+    internal static void WriteGateFailure(Decision decision, TextWriter output)
+    {
+        if (decision.Kind != ResultKind.Signal || decision.Source is not { } source)
+        {
+            throw new InvalidOperationException("The gate failure requires a verified Build Insights check.");
+        }
+
+        output.WriteLine($"This gate failed because of the Build Insights check run {source.Id.ToString(CultureInfo.InvariantCulture)} on PR head {source.Head}.");
+        if (source.Url is { } url)
+        {
+            output.WriteLine(url);
+        }
+        output.WriteLine("For full context, query the live Build Insights check run on this PR and follow .github/skills/ci-analysis/SKILL.md.");
+        WriteFailureDetails(decision.Failures, output);
+    }
+
+    private static void WriteFailureDetails(IEnumerable<Failure> failures, TextWriter output)
     {
         var token = Guid.NewGuid().ToString("N");
         output.WriteLine($"::stop-commands::{token}");

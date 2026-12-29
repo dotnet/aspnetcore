@@ -1,11 +1,13 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
 internal enum ResultKind { NoSignal, Signal, BuildInsightsPassed }
-internal sealed record Decision(ResultKind Kind, string Reason, Failure[] Failures);
+internal sealed record CheckSource(long Id, string Head, string? Url);
+internal sealed record Decision(ResultKind Kind, string Reason, Failure[] Failures, CheckSource? Source = null);
 internal sealed record Pull(int Number, string Head, string Base, long Repository, int FileCount);
 
 internal static partial class Triage
@@ -143,7 +145,15 @@ internal static partial class Triage
             return NoSignal("The Build Insights report may be truncated.");
         }
 
-        return ParseFailures(report);
+        var decision = ParseFailures(report);
+        if (decision.Kind == ResultKind.Signal)
+        {
+            var id = check.GetProperty("id").GetInt64();
+            var canonicalUrl = $"https://github.com/dotnet/aspnetcore/runs/{id.ToString(CultureInfo.InvariantCulture)}";
+            return decision with { Source = new(id, head, check.Value("html_url") == canonicalUrl ? canonicalUrl : null) };
+        }
+
+        return decision;
     }
 
     internal static void Report(string reason)

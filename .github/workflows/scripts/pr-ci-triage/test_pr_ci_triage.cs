@@ -223,20 +223,39 @@ Test("Rechecks live Build Insights and the run before requesting a rerun", () =>
         resource == "pulls/7" && ++pullReads == 4 ? Pr(assignee: null) : api(resource, paginate),
         NoRerun), "Copilot bot is not assigned");
 });
-Test("CI text cannot be interpreted as workflow commands", () =>
+Test("Gate identifies the live Build Insights source outside the untrusted CI block", () =>
 {
+    const string url = "https://github.com/dotnet/aspnetcore/runs/17";
+    var decision = Gate(Api(checks: [Check(BuildReport, id: 17, htmlUrl: url)]));
     using var writer = new StringWriter();
-    WriteFailureDetails([new("test", "Test", null,
-        ["::warning::not a workflow command\n##[error] legacy\u001b\nhttps://example.test/details"], null, [], null, Helix)], writer);
+    WriteGateFailure(decision with { Failures = [new("test", "Test", null,
+        ["::warning::not a workflow command\n##[error] legacy\u001b\nhttps://example.test/details"], null, [], null, Helix)] }, writer);
     var lines = SplitLines(writer.ToString());
-    var token = lines[0]["::stop-commands::".Length..];
-    Require(lines[0].StartsWith("::stop-commands::", StringComparison.Ordinal) && Guid.TryParseExact(token, "N", out _));
+    Contains(lines[0], $"failed because of the Build Insights check run 17 on PR head {sha}");
+    Equal(url, lines[1]);
+    Contains(lines[2], "query the live Build Insights check run on this PR and follow .github/skills/ci-analysis/SKILL.md");
+    var token = lines[3]["::stop-commands::".Length..];
+    Require(lines[3].StartsWith("::stop-commands::", StringComparison.Ordinal) && Guid.TryParseExact(token, "N", out _));
+    Equal("  | ::warning::not a workflow command", lines[5]);
     Equal($"::{token}::", lines[^2]);
     Contains(writer.ToString(), "# #[error] legacy");
     Contains(writer.ToString(), "[link omitted]");
     Contains(writer.ToString(), Helix);
     Contains(writer.ToString(), "./eng/build.sh --restore");
     Require(!writer.ToString().Contains('\u001b') && !writer.ToString().Contains("##[", StringComparison.Ordinal));
+});
+Test("Gate keeps the check ID but omits an unverified check URL", () =>
+{
+    foreach (var url in new[] { null, "https://github.com/dotnet/sdk/runs/17", "https://github.com/dotnet/aspnetcore/runs/18",
+        "https://github.com/dotnet/aspnetcore/runs/17\n::error::not trusted" })
+    {
+        using var writer = new StringWriter();
+        WriteGateFailure(Gate(Api(checks: [Check(BuildReport, id: 17, htmlUrl: url)])), writer);
+        var lines = SplitLines(writer.ToString());
+        Contains(lines[0], $"Build Insights check run 17 on PR head {sha}");
+        Contains(lines[1], "query the live Build Insights check run");
+        Require(lines[2].StartsWith("::stop-commands::", StringComparison.Ordinal));
+    }
 });
 Test("Only accepts public Azure and anonymous Helix log paths", () =>
 {
@@ -313,8 +332,9 @@ JsonElement Pr(string? head = null, string? currentBase = null, string target = 
         head = new { sha = head ?? sha, repo = new { id = fork || otherRepository ? 456 : 123, fork } },
         @base = new { sha = currentBase ?? baseSha, @ref = target, repo = new { id = 123, default_branch = defaultBranch } } });
 JsonElement Check(string text, string conclusion = "failure", int id = 1, string? head = null, string? summary = null,
-    string name = "Build Insights", string app = "build-insights") =>
-    ToJson(new { id, head_sha = head ?? sha, name, app = new { slug = app }, status = "completed", conclusion, output = new { text, summary } });
+    string name = "Build Insights", string app = "build-insights", string? htmlUrl = null) =>
+    ToJson(new { id, head_sha = head ?? sha, name, app = new { slug = app }, status = "completed", conclusion, html_url = htmlUrl,
+        output = new { text, summary } });
 JsonElement Run(long id = 1, string status = "completed", string? conclusion = "success", int attempt = 1) =>
     ToJson(new { id, status, conclusion, run_attempt = attempt, head_sha = sha, @event = "pull_request",
         path = ".github/workflows/pr-ci-agent-merge-gate.yml", pull_requests = new[] { Pr() } });
