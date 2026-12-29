@@ -40,6 +40,9 @@
     "dist/**/*",
     "src/**/*"
   ],
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
     "abort-controller": "^3.0.0",
     "eventsource": "^3.0.7",
