@@ -292,10 +292,10 @@ function assertHeapIsNotLocked() {
 }
 
 class MonoHeapLock implements HeapLock {
-  // eslint-disable-next-line @typescript-eslint/ban-types
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
   private postReleaseActions?: Function[];
 
-  // eslint-disable-next-line @typescript-eslint/ban-types
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
   enqueuePostReleaseAction(callback: Function): void {
     if (!this.postReleaseActions) {
       this.postReleaseActions = [];

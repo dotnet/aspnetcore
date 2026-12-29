@@ -52,7 +52,7 @@ describe("CallDispatcher", () => {
             DotNet.JSCallResultType.Default,
             objectId,
             DotNet.JSCallType.FunctionCall
-        )).toThrowError("The value 'x' is not a function.");
+        )).toThrow("The value 'x' is not a function.");
     });
 
     test("FunctionCall: Function is invoked via async interop and returns value", () => {
@@ -101,7 +101,7 @@ describe("CallDispatcher", () => {
             DotNet.JSCallResultType.Default,
             objectId,
             DotNet.JSCallType.FunctionCall
-        )).toThrowError("Test error");
+        )).toThrow("Test error");
     });
 
     test("ConstructorCall: Constructor function is invoked and returns reference to new object", () => {
@@ -193,7 +193,7 @@ describe("CallDispatcher", () => {
             DotNet.JSCallResultType.Default,
             objectId,
             DotNet.JSCallType.GetValue
-        )).toThrowError("The property 'b' is not defined or is not readable.");
+        )).toThrow("The property 'b' is not defined or is not readable.");
     });
 
     test("GetValue: Object reference is retrieved", () => {
@@ -221,7 +221,7 @@ describe("CallDispatcher", () => {
             DotNet.JSCallResultType.Default,
             objectId,
             DotNet.JSCallType.GetValue
-        )).toThrowError("The property 'a' is not defined or is not readable");
+        )).toThrow("The property 'a' is not defined or is not readable");
     });
 
     test("SetValue: Simple property is updated", () => {
@@ -279,7 +279,7 @@ describe("CallDispatcher", () => {
             DotNet.JSCallResultType.JSVoidResult,
             objectId,
             DotNet.JSCallType.SetValue
-        )).toThrowError("The property 'a' is not writable.");
+        )).toThrow("The property 'a' is not writable.");
     });
 
     test("SetValue: Writing to non-writable data property throws", () => {
@@ -292,7 +292,7 @@ describe("CallDispatcher", () => {
             DotNet.JSCallResultType.JSVoidResult,
             objectId,
             DotNet.JSCallType.SetValue
-        )).toThrowError("The property 'a' is not writable.");
+        )).toThrow("The property 'a' is not writable.");
     });
 
     test("SetValue + GetValue: Updated primitive value is read", () => {

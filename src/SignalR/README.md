@@ -67,7 +67,7 @@ You can also run project specific tests by running `dotnet test` in the `tests` 
 To run Java tests go to the `clients/java/signalr` folder and run `gradle test`.
 
 To run TypeScript unit tests go to the `clients/ts` folder and run `npm run test`.
-To run TypeScript EndToEnd tests go to the `clients/ts/FunctionalTests` folder and run `npm run test:inner`.
+To run TypeScript end-to-end tests, follow the [JavaScript functional test instructions](docs/JSFunctionalTests.md).
 
 ## More Information
 

@@ -116,7 +116,7 @@ public class Startup
         app.UseFileServer();
 
         // Custom CORS to allow any origin + credentials (which isn't allowed by the CORS spec)
-        // This is for testing purposes only (karma hosts the client on its own server), never do this in production
+        // This is for testing purposes only (the browser runner uses a separate origin), never do this in production
         app.Use((context, next) =>
         {
             var originHeader = context.Request.Headers.Origin;
@@ -214,7 +214,7 @@ public class Startup
         app.UseRouting();
 
         // Custom CORS to allow any origin + credentials (which isn't allowed by the CORS spec)
-        // This is for testing purposes only (karma hosts the client on its own server), never do this in production
+        // This is for testing purposes only (the browser runner uses a separate origin), never do this in production
         app.UseCors(policy =>
         {
             policy.SetIsOriginAllowed(host =>
