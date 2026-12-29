@@ -112,20 +112,24 @@ internal sealed class ConsumerBuild : IDisposable
     }
 
     /// <param name="verb">The dotnet verb plus its options, e.g. "publish -c Release".</param>
-    /// <param name="projectRelativePath">Project to build, relative to the working folder.</param>
-    public ProcessResult Run(string verb, string projectRelativePath)
+    /// <param name="projectPath">Project to build, absolute or relative to the working folder.</param>
+    /// <param name="evictWebViewPackage">Whether the build needs the freshly packed WebView package.</param>
+    public ProcessResult Run(string verb, string projectPath, bool evictWebViewPackage = true)
     {
         // The package version under test is constant (e.g. 12.0.0-dev). Make sure a previously
         // extracted copy in the shared repo cache (used as a fallback folder) can't shadow the
         // freshly built package; restore will then pull it from the local feed.
-        EvictFromFallbackCache("Microsoft.AspNetCore.Components.WebView");
+        if (evictWebViewPackage)
+        {
+            EvictFromFallbackCache("Microsoft.AspNetCore.Components.WebView");
+        }
 
         // Capture a binary log under artifacts/log so CI uploads it and failures can be analyzed.
         var verbName = verb.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "build";
         var binlogPath = Path.Combine(StaticWebAssetsTestData.ArtifactsLogDir, $"WebViewStaticWebAssets-{_id}-{verbName}.binlog");
         Directory.CreateDirectory(StaticWebAssetsTestData.ArtifactsLogDir);
 
-        var arguments = $"{verb} \"{Path.Combine(_root, projectRelativePath)}\" -bl:\"{binlogPath}\"";
+        var arguments = $"{verb} \"{Path.Combine(_root, projectPath)}\" -bl:\"{binlogPath}\"";
         var psi = new ProcessStartInfo(StaticWebAssetsTestData.DotNetHost)
         {
             Arguments = arguments,
