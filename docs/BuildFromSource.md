@@ -209,6 +209,8 @@ Common arguments that can be invoked on the `build.cmd` or `build.sh` scripts in
 | TargetArchitecture | The CPU architecture to build for (x64, x86, arm, arm64).               |
 | TargetOsName       | The base runtime identifier to build for (win, linux, osx, linux-musl). |
 
+`-Build` (short: `-b`) explicitly enables compilation, which is on by default. It does not select which projects to build. On Windows, `-NoBuild` takes precedence over `-Build`, and `-Build:$false` is equivalent to `-NoBuild`: both skip compilation and also skip restore unless you pass `-Restore`. `-NoRestore` always disables restore on Windows.
+
 ### Common invocations
 
 | Command                              | What does it do?                                                                                          |
