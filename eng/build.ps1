@@ -564,8 +564,9 @@ finally {
 
     if ($showNativeBuildFailureHint -and $exit_code) {
         Write-Host 'The default native (C++) build pass failed. The requested managed build did not start.'
+        Write-Host "For a fresh Git checkout, run 'git submodule update --init --recursive' from the repository root."
         Write-Host 'If your selected projects do not need IIS/ANCM, rerun with -NoBuildNative /p:UseIisNativeAssets=false.'
-        Write-Host "Otherwise, run 'git submodule update --init --recursive' and check the C++ prerequisites in docs/BuildFromSource.md."
+        Write-Host 'If you need the native build, check the C++ prerequisites in docs/BuildFromSource.md.'
     }
 }
 
