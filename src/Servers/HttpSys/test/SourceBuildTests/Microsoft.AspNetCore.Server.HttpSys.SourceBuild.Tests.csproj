@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>$(DefaultNetCoreTargetFramework)</TargetFramework>
+    <Nullable>enable</Nullable>
+    <!-- These tests compile the stubs directly and never invoke Windows HTTP.sys. -->
+    <IsWindowsOnlyTest>false</IsWindowsOnlyTest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Exercise the exact source-build stubs without loading the platform server implementation. -->
+    <Compile Include="..\..\src\SourceBuildStubs.cs" Link="SourceBuildStubs.cs" />
+    <Reference Include="Microsoft.AspNetCore.Hosting.Abstractions" />
+  </ItemGroup>
+
+</Project>
