@@ -325,7 +325,13 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     if (this._connection!.state === HubConnectionState.Connected && this._circuitAttached) {
       return Promise.resolve(true);
     }
+    return this.reconnectInternal();
+  }
 
+  private reconnectInternal(): Promise<boolean> {
+    if (this._reconnectingPromise) {
+      return this._reconnectingPromise;
+    }
     const promise = this.reconnectCore().finally(() => {
       if (this._reconnectingPromise === promise) {
         this._reconnectingPromise = undefined;
@@ -535,7 +541,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       if (this._pauseUnconfirmed) {
         // If the server never received the pause request, it still retains the original circuit.
         this._logger.log(LogLevel.Trace, 'Pause was not confirmed. Attempting to reconnect to the original circuit...');
-        if (await this.reconnect()) {
+        if (await this.reconnectInternal()) {
           this._resumingState.complete(true);
           return resumingPromise;
         }
