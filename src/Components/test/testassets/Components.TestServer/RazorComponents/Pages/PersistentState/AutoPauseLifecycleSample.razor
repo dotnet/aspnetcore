@@ -12,6 +12,9 @@
   const setStatus = (message) => {
     statusElement.textContent = message;
   };
+
+  let pausePromise = null;
+
   let pausePromise = null;
   async function suspend(reason) {
     setStatus(`pausing from ${reason}...`);

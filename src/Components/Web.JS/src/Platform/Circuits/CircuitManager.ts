@@ -60,6 +60,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _circuitAttached = true;
 
+  private _pausingPromise?: Promise<boolean>;
+
   private _resumingState = new CircuitState<boolean>('resuming', false, false);
 
   private _disconnectingState = new CircuitState<void>('disconnecting');
@@ -313,6 +315,11 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       return this._reconnectingPromise;
     }
 
+    if (this._resumingState.isInprogress() && !this._circuitAttached) {
+      this._logger.log(LogLevel.Trace, 'Waiting for the circuit to finish resuming...');
+      return this._resumingState.currentProgress();
+    }
+
     if (this._connection!.state === HubConnectionState.Connected && this._circuitAttached) {
       return Promise.resolve(true);
     }
@@ -407,7 +414,22 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     await this.pause(true);
   }
 
-  public async pause(remote?: boolean): Promise<boolean> {
+  public pause(remote?: boolean): Promise<boolean> {
+    if (this._pausingPromise) {
+      this._logger.log(LogLevel.Trace, 'Waiting for the circuit to finish pausing...');
+      return this._pausingPromise;
+    }
+
+    const promise = this.pauseCore(remote).finally(() => {
+      if (this._pausingPromise === promise) {
+        this._pausingPromise = undefined;
+      }
+    });
+    this._pausingPromise = promise;
+    return promise;
+  }
+
+  private async pauseCore(remote?: boolean): Promise<boolean> {
     if (!this._circuitId) {
       this._logger.log(LogLevel.Error, 'Circuit host not initialized.');
       return false;
@@ -469,7 +491,14 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this._logger.log(LogLevel.Error, 'Circuit host not initialized.');
       throw new Error('Circuit host not initialized.');
     }
-
+    if (this._pausingPromise) {
+      this._logger.log(LogLevel.Trace, 'Waiting for the circuit to finish pausing...');
+      try {
+        await this._pausingPromise;
+      } catch {
+        // Ignore pause errors; resume will recover if _pauseUnconfirmed or _pausingState was set.
+      }
+    }
     if (this._disconnectingState.isInprogress()) {
       // The handler might run before the `onclose` handler gets a chance to run.
       this._logger.log(LogLevel.Trace, 'Circuit is disconnecting, cannot resume.');
@@ -478,7 +507,11 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
     if (this._pausingState.isInprogress()) {
       this._logger.log(LogLevel.Trace, 'Waiting for the circuit to finish pausing...');
-      return false;
+      try {
+        await this._pausingState.currentProgress();
+      } catch {
+        // Ignore pause errors; resume will recover if _pauseUnconfirmed or _pausingState was set.
+      }
     }
 
     if (!this._pausingState.lastValue()) {
