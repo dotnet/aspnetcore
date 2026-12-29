@@ -111,12 +111,25 @@ export class HttpConnection implements IConnection {
                     const headers = (eventSourceInitDict as EventSourceInit & { headers?: Record<string, string> } | undefined)?.headers;
                     super(eventSourceUrl, {
                         withCredentials: eventSourceInitDict?.withCredentials,
-                        fetch: (input: string | URL, init: RequestInit) => {
+                        fetch: async (input: string | URL, init: RequestInit) => {
                             const requestHeaders = new Headers(init.headers);
                             for (const [name, value] of Object.entries(headers || {})) {
-                                requestHeaders.set(name, value);
+                                // Empty values must not replace defaults such as Accept: text/event-stream
+                                if (value !== "") {
+                                    requestHeaders.set(name, value);
+                                }
                             }
-                            return globalThis.fetch(input, { ...init, headers: requestHeaders });
+                            const response = await globalThis.fetch(input, { ...init, headers: requestHeaders });
+                            // EventSource rejects these responses without consuming the body, which would keep the connection tied up
+                            const contentType = response.headers.get("content-type") || "";
+                            if (response.status !== 200 || !contentType.toLowerCase().startsWith("text/event-stream")) {
+                                try {
+                                    await response.body?.cancel();
+                                } catch {
+                                    // Ignore failures while releasing the body
+                                }
+                            }
+                            return response;
                         },
                     });
                 }
