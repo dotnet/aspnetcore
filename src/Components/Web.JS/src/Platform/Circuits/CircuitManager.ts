@@ -319,7 +319,9 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this._logger.log(LogLevel.Trace, 'Waiting for the circuit to finish resuming...');
       return this._resumingState.currentProgress();
     }
-
+    if (this._resumingState.isInprogress()) {
+      return this._resumingState.currentProgress();
+    }
     if (this._connection!.state === HubConnectionState.Connected && this._circuitAttached) {
       return Promise.resolve(true);
     }
