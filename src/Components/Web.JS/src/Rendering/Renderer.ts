@@ -127,5 +127,7 @@ export function resetScrollIfNeeded(triggerTiming: ScrollResetSchedule) {
 
   // This assumes the scroller is on the window itself. There isn't a general way to know
   // if some other element is playing the role of the primary scroll region.
-  window.scrollTo && window.scrollTo(0, 0);
+  if (window.scrollTo) {
+    window.scrollTo(0, 0);
+  }
 }

@@ -47,4 +47,4 @@ export type AfterBlazorWebAssemblyStartedCallback = (blazor: IBlazor) => Promise
 export type WebAssemblyInitializers = {
   beforeStart: BeforeBlazorWebAssemblyStartedCallback [],
   afterStarted: AfterBlazorWebAssemblyStartedCallback [],
-}
+};

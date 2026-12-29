@@ -1,7 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-/* eslint-disable @typescript-eslint/ban-types */
 /* eslint-disable @typescript-eslint/no-unused-vars */
 import { WebAssemblyStartOptions } from './WebAssemblyStartOptions';
 import { LoaderConfig } from '@microsoft/dotnet-runtime';
@@ -25,7 +24,7 @@ export interface Platform {
 
 export type PlatformApi = {
   invokeLibraryInitializers(functionName: string, args: unknown[]): Promise<void>;
-}
+};
 
 // We don't actually instantiate any of these at runtime. For perf it's preferable to
 // use the original 'number' instances without any boxing. The definitions are just

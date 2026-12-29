@@ -90,7 +90,7 @@ const comment = () => ({ type: 'create_pull_request_review_comment' });
 const review = (body = 'Review summary.') => ({ type: 'submit_pull_request_review', body });
 const summary = '## Findings without an inline comment\n\n- [P2] `src/example.cs`: Retain the removed check.';
 const unreadableReason = 'The review summary contains no readable finding.';
-const missingTool = { type: 'missing_tool', reason: 'A separate tool is unavailable.' };
+const missingTool = { type: 'report_missing_tool', reason: 'A separate tool is unavailable.' };
 const rawJson = value => ({ rawJson: value });
 const stopped = (type, reason = 'The review could not complete.', status = 'INCOMPLETE') => ({
   items: [
@@ -158,18 +158,21 @@ const cases = [
   ['clean noop with separate missing-tool diagnostic', { items: [{ type: 'noop' }, missingTool] }, true],
   ['findings with separate missing-tool diagnostic', { items: [...findings(2).items, missingTool] }, true],
   ['report incomplete', stopped('report_incomplete', 'The review could not complete.', 'BLOCKED'), true],
-  ['missing data', stopped('missing_data'), true],
-  ...['report_incomplete', 'missing_data'].map(type => [
+  ['missing data', stopped('report_missing_data'), true],
+  ...['missing_data', 'missing_tool'].map(type => [
+    `obsolete ${type} is not a valid stop signal`, stopped(type), false,
+  ]),
+  ...['report_incomplete', 'report_missing_data'].map(type => [
     `${type} with separate missing-tool diagnostic`,
     { items: [missingTool, ...stopped(type).items.toReversed()] },
     true,
   ]),
-  ['missing tool as the sole matching stop signal', { items: stopped('missing_tool').items.toReversed() }, true],
-  ['mismatched missing tool as sole stop signal', { items: [stopped('missing_tool').items[1], missingTool] }, false],
+  ['missing tool as the sole matching stop signal', { items: stopped('report_missing_tool').items.toReversed() }, true],
+  ['mismatched missing tool as sole stop signal', { items: [stopped('report_missing_tool').items[1], missingTool] }, false],
   ['missing tool cannot replace an explicit stop with a mismatched reason', {
-    items: [...stopped('missing_tool').items, { type: 'missing_data', reason: 'Different reason.' }],
+    items: [...stopped('report_missing_tool').items, { type: 'report_missing_data', reason: 'Different reason.' }],
   }, false],
-  ['duplicate missing-tool stop signal', { items: [...stopped('missing_tool').items, missingTool] }, false],
+  ['duplicate missing-tool stop signal', { items: [...stopped('report_missing_tool').items, missingTool] }, false],
   ['missing-tool diagnostic without publication', { items: [missingTool] }, false],
   ['clean noop with explicit stop and separate missing-tool diagnostic', {
     items: [{ type: 'noop' }, { type: 'report_incomplete', reason: 'Reason' }, missingTool],
@@ -220,7 +223,7 @@ const cases = [
   ['duplicate signal', {
     items: [
       { type: 'report_incomplete', reason: 'Reason' },
-      { type: 'missing_data', reason: 'Reason' },
+      { type: 'report_missing_data', reason: 'Reason' },
       {
         type: 'add_comment',
         body: 'Review not published (BLOCKED): Reason\n\nNo partial findings were published.',

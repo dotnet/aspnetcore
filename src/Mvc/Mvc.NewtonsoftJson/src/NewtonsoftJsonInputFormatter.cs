@@ -139,7 +139,8 @@ public partial class NewtonsoftJsonInputFormatter : TextInputFormatter, IInputFo
 
         var successful = true;
         Exception? exception = null;
-        object? model;
+        object? model = null;
+        var abortDeserialization = false;
 
         using (var streamReader = context.ReaderFactory(readStream, encoding))
         {
@@ -159,6 +160,13 @@ public partial class NewtonsoftJsonInputFormatter : TextInputFormatter, IInputFo
             try
             {
                 model = jsonSerializer.Deserialize(jsonReader, type);
+            }
+            // Catch exceptions that the formatter treats as deserialization failures rather than rethrowing.
+            catch (Exception deserializationException)
+                when (abortDeserialization &&
+                    deserializationException is JsonException or OverflowException or FormatException)
+            {
+                exception = deserializationException;
             }
             finally
             {
@@ -214,6 +222,13 @@ public partial class NewtonsoftJsonInputFormatter : TextInputFormatter, IInputFo
             }
 
             successful = false;
+
+            // Leave the error unhandled to stop deserialization once ModelState cannot retain more errors.
+            if (context.ModelState.HasReachedMaxErrors)
+            {
+                abortDeserialization = true;
+                return;
+            }
 
             // The following addMember logic is intended to append the names of missing required properties to the
             // ModelStateDictionary key. Normally, just the ModelName and ErrorContext.Path is used for this key,
@@ -309,9 +324,7 @@ public partial class NewtonsoftJsonInputFormatter : TextInputFormatter, IInputFo
             context.ModelState.TryAddModelError(key, modelStateException, metadata);
             Log.JsonInputException(_logger, exception);
 
-            // Error must always be marked as handled
-            // Failure to do so can cause the exception to be rethrown at every recursive level and
-            // overflow the stack for x64 CLR processes
+            // Mark the error handled so deserialization continues.
             eventArgs.ErrorContext.Handled = true;
         }
     }

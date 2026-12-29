@@ -199,6 +199,10 @@ jobs:
       continueOnError: true
       condition: always()
 
+  # Redact binlogs only when this job has a log-artifact publishing path.
+  - ${{ if or(and(ne(parameters.artifacts.publish, ''), and(ne(parameters.artifacts.publish.logs, 'false'), ne(parameters.artifacts.publish.logs, ''))), eq(parameters.enablePublishBuildArtifacts, 'true'), eq(parameters.enablePublishing, 'true')) }}:
+    - template: /eng/common/core-templates/steps/redact-logs.yml
+
   # gather artifacts
   - ${{ if ne(parameters.artifacts.publish, '') }}:
     - ${{ if and(ne(parameters.artifacts.publish.artifacts, 'false'), ne(parameters.artifacts.publish.artifacts, '')) }}:

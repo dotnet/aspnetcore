@@ -2698,9 +2698,9 @@ describe("HubConnection", () => {
                     expect(sendDone).toBeFalsy();
 
                     // send large message to fill buffer, will be waiting until an ack occurs
-                    const sendTask2 = hubConnection.send("t", 'x');
+                    let sendTask2 = hubConnection.send("t", 'x');
                     let sendDone2 = false;
-                    sendTask2.finally(() => sendDone2 = true);
+                    sendTask2 = sendTask2.finally(() => sendDone2 = true);
 
                     await delayUntil(1);
 

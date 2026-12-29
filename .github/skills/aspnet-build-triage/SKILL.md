@@ -85,6 +85,8 @@ and explain what could not be checked rather than claiming there are no alerts.
   `eng/Version.Details.xml`, do not update it manually. Tell the user to wait for, and merge, the
   next `Source code updates from dotnet/dotnet` PR for that branch. A transitive copy of a package
   at a different version than `Version.Details.xml` is not managed this way.
+- **IdentityModel:** `Microsoft.IdentityModel.*` and `System.IdentityModel.*` alerts are excluded.
+  List them, but don't recommend or open an update PR for them.
 - **Other NuGet:** Recommend a dependency-update PR targeting the affected branch. Use the advisory
   and resolved dependency graph to identify a compatible patched version, updating the direct
   parent if the vulnerable package is transitive. Verify its NuGet.org publish time: if it is

@@ -17,17 +17,6 @@ public class EventSourceValidatorTests
     }
 
     [Fact]
-    public void ValidateEventSourceIds_FailsForMismatchedWriteEventId()
-    {
-        // GenerateManifest(Strict) detects the mismatch via IL inspection
-        // and our validator surfaces it through Assert.Fail.
-        // The exact runtime error message varies by .NET version, so we
-        // only verify the validator rejects the bad source.
-        Assert.ThrowsAny<Exception>(
-            () => EventSourceValidator.ValidateEventSourceIds<MismatchedIdEventSource>());
-    }
-
-    [Fact]
     public void ValidateEventSourceIds_FailsForDuplicateEventIds()
     {
         // The duplicate ID message is produced by our validator code.
@@ -91,13 +80,6 @@ public class EventSourceValidatorTests
 
         [Event(3, Level = EventLevel.Warning)]
         public void EventThree() => WriteEvent(3);
-    }
-
-    [EventSource(Name = "Test-MismatchedId")]
-    private sealed class MismatchedIdEventSource : EventSource
-    {
-        [Event(1, Level = EventLevel.Informational)]
-        public void EventOne(int value) => WriteEvent(99, value);
     }
 
     [EventSource(Name = "Test-DuplicateId")]

@@ -278,13 +278,26 @@ internal partial class HttpProtocol
         KestrelEventSource.Log.RequestUpgradedStart(this);
         ServiceContext.Metrics.RequestUpgradedStart(_context.MetricsContext);
 
-        ConnectionFeatures.Get<IDecrementConcurrentConnectionCountFeature>()?.ReleaseConnection();
-
         StatusCode = StatusCodes.Status101SwitchingProtocols;
         ReasonPhrase = "Switching Protocols";
         ResponseHeaders.Connection = HeaderNames.Upgrade;
 
-        await FlushAsync();
+        try
+        {
+            await FlushAsync();
+        }
+        catch
+        {
+            IsUpgraded = false;
+
+            KestrelEventSource.Log.RequestUpgradedStop(this);
+            ServiceContext.Metrics.RequestUpgradedStop(_context.MetricsContext);
+            ServiceContext.ConnectionManager.UpgradedConnectionCount.ReleaseOne();
+
+            throw;
+        }
+
+        ConnectionFeatures.Get<IDecrementConcurrentConnectionCountFeature>()?.ReleaseConnection();
 
         return _bodyControl!.Upgrade();
     }
