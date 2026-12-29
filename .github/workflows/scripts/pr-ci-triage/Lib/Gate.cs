@@ -178,7 +178,7 @@ internal static partial class Triage
         {
             output.WriteLine(url);
         }
-        output.WriteLine("For full context, query the live Build Insights check run on this PR and follow .github/skills/ci-analysis/SKILL.md.");
+        output.WriteLine("For full failure details, query the live Build Insights check run on this PR.");
         WriteFailureDetails(decision.Failures, output);
     }
 

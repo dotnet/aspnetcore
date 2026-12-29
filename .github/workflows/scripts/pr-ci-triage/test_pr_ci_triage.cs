@@ -233,7 +233,7 @@ Test("Gate identifies the live Build Insights source outside the untrusted CI bl
     var lines = SplitLines(writer.ToString());
     Contains(lines[0], $"failed because of the Build Insights check run 17 on PR head {sha}");
     Equal(url, lines[1]);
-    Contains(lines[2], "query the live Build Insights check run on this PR and follow .github/skills/ci-analysis/SKILL.md");
+    Equal("For full failure details, query the live Build Insights check run on this PR.", lines[2]);
     var token = lines[3]["::stop-commands::".Length..];
     Require(lines[3].StartsWith("::stop-commands::", StringComparison.Ordinal) && Guid.TryParseExact(token, "N", out _));
     Equal("  | ::warning::not a workflow command", lines[5]);
