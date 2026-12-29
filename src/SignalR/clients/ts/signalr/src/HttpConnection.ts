@@ -122,7 +122,7 @@ export class HttpConnection implements IConnection {
                             const response = await globalThis.fetch(input, { ...init, headers: requestHeaders });
                             // EventSource rejects these responses without consuming the body, which would keep the connection tied up
                             const contentType = response.headers.get("content-type") || "";
-                            if (response.status !== 200 || !contentType.toLowerCase().startsWith("text/event-stream")) {
+                            if (response.status !== 200 || !contentType.startsWith("text/event-stream")) {
                                 try {
                                     await response.body?.cancel();
                                 } catch {
