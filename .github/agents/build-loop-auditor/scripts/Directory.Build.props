@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework Condition="'$(FileBasedProgram)' == 'true'">$(BundledNETCoreAppTargetFramework)</TargetFramework>
+    <PublishAot>false</PublishAot>
+    <PublishTrimmed>false</PublishTrimmed>
+    <UseAppHost Condition="'$(FileBasedProgram)' == 'true'">false</UseAppHost>
+  </PropertyGroup>
+</Project>
