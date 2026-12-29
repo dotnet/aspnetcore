@@ -2275,6 +2275,56 @@ public class RendererTest
         Assert.Equal(RenderTreeEditType.RemoveAttribute, edit.Type);
         Assert.Equal("class", edit.RemovedAttributeName);
     }
+
+    [Fact]
+    public async Task RemovesUnmatchedAttributeWhenOverlappingParentUpdatesApplyInOrder()
+    {
+        using var renderer = new TestRenderer();
+        var releaseA = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseB = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delivery = 0;
+        var parent = new TestComponent(builder =>
+        {
+            builder.OpenComponent<ComponentThatAwaitsBeforeAssigningParameters>(0);
+            builder.AddComponentParameter(1, nameof(ComponentThatAwaitsBeforeAssigningParameters.Gate), delivery switch
+            {
+                1 => releaseA.Task,
+                2 => releaseB.Task,
+                _ => Task.CompletedTask,
+            });
+            if (delivery != 2)
+            {
+                builder.AddComponentParameter(2, "class", delivery == 0 ? "initial" : "highlight");
+            }
+            builder.CloseComponent();
+        });
+        renderer.AssignRootComponentId(parent);
+        parent.TriggerRender();
+        var childFrame = renderer.Batches.Single().ReferenceFrames
+            .Single(frame => frame.FrameType == RenderTreeFrameType.Component);
+        var child = (ComponentThatAwaitsBeforeAssigningParameters)childFrame.Component;
+        Assert.Equal("initial", child.Attributes["class"]);
+
+        delivery = 1;
+        parent.TriggerRender();
+        var applyA = child.PendingAssignment;
+
+        delivery = 2;
+        parent.TriggerRender();
+        var applyB = child.PendingAssignment;
+        Assert.NotSame(applyA, applyB);
+        Assert.False(applyA.IsCompleted);
+        Assert.False(applyB.IsCompleted);
+
+        releaseA.SetResult();
+        await applyA.WaitAsync(Timeout);
+        Assert.Equal("highlight", child.Attributes["class"]);
+
+        releaseB.SetResult();
+        await applyB.WaitAsync(Timeout);
+        Assert.Empty(child.Attributes);
+    }
+
     // This is a sanity check that diffs of "unmatched" values *just work* without any specialized
     // code in the renderer to handle it. All of the data that's used in the diff is contained in
     // the render tree, and the diff process does not need to inspect the state of the component.
@@ -5618,6 +5668,25 @@ public class RendererTest
             }
             builder.AddContent(2, Text);
             builder.CloseElement();
+        }
+    }
+
+    private sealed class ComponentThatAwaitsBeforeAssigningParameters : ComponentBase
+    {
+        [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object> Attributes { get; set; } = new();
+
+        [Parameter] public Task Gate { get; set; } = Task.CompletedTask;
+
+        public Task PendingAssignment { get; private set; } = Task.CompletedTask;
+
+        public override Task SetParametersAsync(ParameterView parameters)
+            => PendingAssignment = ApplyAfterGateAsync(
+                ParameterView.FromDictionary(new Dictionary<string, object>(parameters.ToDictionary())));
+
+        private async Task ApplyAfterGateAsync(ParameterView parameters)
+        {
+            await parameters.GetValueOrDefault<Task>(nameof(Gate));
+            await base.SetParametersAsync(parameters);
         }
     }
 

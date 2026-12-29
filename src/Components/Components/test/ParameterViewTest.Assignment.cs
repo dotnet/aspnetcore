@@ -400,8 +400,10 @@ public partial class ParameterViewTest
             Assert.Equal(value, target.CaptureUnmatchedValues["class"]);
         }
 
-        ComponentProperties.MarkDirectUpdate(target);
-        parameters.SetParameterProperties(target);
+        using (new ComponentProperties.ParameterDeliveryScope(target, isDirectUpdate: true))
+        {
+            parameters.SetParameterProperties(target);
+        }
 
         Assert.Same(initialValue, target.CaptureUnmatchedValues);
         if (initialValueKind == 2)
@@ -435,14 +437,18 @@ public partial class ParameterViewTest
         {
             { nameof(HasCaptureUnmatchedValuesProperty.StringProp), "hi" },
         }.Build();
-        ComponentProperties.MarkDirectUpdate(target);
-        parameters.SetParameterProperties(target);
+        using (new ComponentProperties.ParameterDeliveryScope(target, isDirectUpdate: true))
+        {
+            parameters.SetParameterProperties(target);
+        }
 
         Assert.Same(explicitValue, target.CaptureUnmatchedValues);
 
         unmatchedParameters.SetParameterProperties(target);
-        ComponentProperties.MarkDirectUpdate(target);
-        parameters.SetParameterProperties(target);
+        using (new ComponentProperties.ParameterDeliveryScope(target, isDirectUpdate: true))
+        {
+            parameters.SetParameterProperties(target);
+        }
 
         Assert.Same(explicitValue, target.CaptureUnmatchedValues);
     }
