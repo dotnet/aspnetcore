@@ -205,6 +205,55 @@ public class CertificatePathWatcherTests : LoggedTest
         Assert.True(oldChangeToken.HasChanged);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FileChangedDuringWatchRegistration(bool existingWatch)
+    {
+        var dir = Directory.GetCurrentDirectory();
+        var fileName = Path.GetRandomFileName();
+        var fileProvider = new MockFileProvider();
+        fileProvider.SetLastModifiedTime(fileName, DateTimeOffset.UtcNow);
+
+        using var watcher = new CertificatePathWatcher(dir, LoggerFactory.CreateLogger<CertificatePathWatcher>(), _ => fileProvider);
+        if (existingWatch)
+        {
+            watcher.UpdateWatches([], [new CertificateConfig { Path = Path.GetRandomFileName() }]);
+        }
+
+        var registrationToken = new CallbackDuringRegistrationChangeToken();
+        IChangeToken nextToken = registrationToken;
+        fileProvider.ChangeTokenFactory = _ => Interlocked.Exchange(ref nextToken, null);
+
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = watcher.GetChangeToken().RegisterChangeCallback(_ => changed.SetResult(), null);
+        var certificateConfig = new CertificateConfig { Path = fileName };
+
+        try
+        {
+            // UpdateWatches holds the metadata lock. The token waits for a callback on another
+            // thread before completing registration, as a file watcher holding its own lock can do.
+            watcher.UpdateWatches([], [certificateConfig]);
+        }
+        finally
+        {
+            // A failing regression test must release the metadata lock and drain the callback.
+            await registrationToken.CallbackTask.DefaultTimeout();
+        }
+
+        await changed.Task.DefaultTimeout();
+        Assert.True(certificateConfig.FileHasChanged);
+
+        // The callback must also register the next token so later changes are not lost.
+        certificateConfig.FileHasChanged = false;
+        var changedAgain = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var nextRegistration = watcher.GetChangeToken().RegisterChangeCallback(_ => changedAgain.SetResult(), null);
+        fileProvider.FireChangeToken(fileName);
+
+        await changedAgain.Task.DefaultTimeout();
+        Assert.True(certificateConfig.FileHasChanged);
+    }
+
     [Fact]
     public void DirectoryDoesNotExist()
     {
@@ -521,6 +570,8 @@ public class CertificatePathWatcherTests : LoggedTest
         private readonly Dictionary<string, ConfigurationReloadToken> _changeTokens = new();
         private readonly Dictionary<string, DateTimeOffset?> _lastModifiedTimes = new();
 
+        public Func<string, IChangeToken> ChangeTokenFactory { get; set; }
+
         public void FireChangeToken(string path)
         {
             var oldChangeToken = _changeTokens[path];
@@ -545,6 +596,11 @@ public class CertificatePathWatcherTests : LoggedTest
 
         IChangeToken IFileProvider.Watch(string path)
         {
+            if (ChangeTokenFactory?.Invoke(path) is { } token)
+            {
+                return token;
+            }
+
             if (!_changeTokens.TryGetValue(path, out var changeToken))
             {
                 _changeTokens[path] = changeToken = new ConfigurationReloadToken();
@@ -570,6 +626,21 @@ public class CertificatePathWatcherTests : LoggedTest
             string IFileInfo.Name => throw new NotSupportedException();
             bool IFileInfo.IsDirectory => throw new NotSupportedException();
             Stream IFileInfo.CreateReadStream() => throw new NotSupportedException();
+        }
+    }
+
+    private sealed class CallbackDuringRegistrationChangeToken : IChangeToken
+    {
+        public Task CallbackTask { get; private set; } = Task.CompletedTask;
+
+        public bool HasChanged => true;
+        public bool ActiveChangeCallbacks => true;
+
+        public IDisposable RegisterChangeCallback(Action<object> callback, object state)
+        {
+            CallbackTask = Task.Run(() => callback(state));
+            CallbackTask.DefaultTimeout().GetAwaiter().GetResult();
+            return DummyDisposable.Instance;
         }
     }
 }
