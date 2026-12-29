@@ -124,6 +124,7 @@ internal static class ComponentProperties
         else
         {
             // Logic with components with a CaptureUnmatchedValues parameter
+            var captureProperty = writers.CaptureUnmatchedValuesProperty!;
             var isCaptureUnmatchedValuesParameterSetExplicitly = false;
             // Only the first call is the parent's delivery; later lifecycle-only calls (such as InputBase's
             // base.SetParametersAsync(ParameterView.Empty)) must not reset captured values.
@@ -200,13 +201,14 @@ internal static class ComponentProperties
             }
             else if (unmatched != null)
             {
-                if (!_capturedUnmatchedValues.TryGetValue(target, out var capturedValues))
+                if (!_capturedUnmatchedValues.TryGetValue(target, out var capturedValues) ||
+                    !capturedValues.Property.HasSameMetadataDefinitionAs(captureProperty))
                 {
                     // A write-only parameter cannot expose its original value, so retain its empty reset.
                     var originalValue = writers.CaptureUnmatchedValuesReader is { } reader
                         ? reader.GetValue(target)
                         : new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
-                    capturedValues = new CaptureUnmatchedValuesState(originalValue);
+                    capturedValues = new CaptureUnmatchedValuesState(captureProperty, originalValue);
                 }
 
                 // We had some unmatched values, set the CaptureUnmatchedValues property
@@ -218,7 +220,8 @@ internal static class ComponentProperties
                 _capturedUnmatchedValues.Remove(target);
             }
             else if (isPendingDirectUpdate && !isCaptureUnmatchedValuesParameterSetExplicitly &&
-                _capturedUnmatchedValues.TryGetValue(target, out var previousCapture))
+                _capturedUnmatchedValues.TryGetValue(target, out var previousCapture) &&
+                previousCapture.Property.HasSameMetadataDefinitionAs(captureProperty))
             {
                 SetProperty(target, writers.CaptureUnmatchedValuesWriter, writers.CaptureUnmatchedValuesPropertyName!, previousCapture.OriginalValue!);
                 _capturedUnmatchedValues.Remove(target);
@@ -329,8 +332,10 @@ internal static class ComponentProperties
             $"The property must be assignable from 'Dictionary<string, object>'.");
     }
 
-    private sealed class CaptureUnmatchedValuesState(object? originalValue)
+    private sealed class CaptureUnmatchedValuesState(PropertyInfo property, object? originalValue)
     {
+        public PropertyInfo Property { get; } = property;
+
         public object? OriginalValue { get; } = originalValue;
     }
 
@@ -416,6 +421,7 @@ internal static class ComponentProperties
 
                     CaptureUnmatchedValuesWriter = new PropertySetter(targetType, propertyInfo);
                     CaptureUnmatchedValuesReader = propertyInfo.GetMethod is not null ? new PropertyGetter(targetType, propertyInfo) : null;
+                    CaptureUnmatchedValuesProperty = propertyInfo;
                     CaptureUnmatchedValuesPropertyName = propertyInfo.Name;
                 }
             }
@@ -424,6 +430,8 @@ internal static class ComponentProperties
         public PropertySetter? CaptureUnmatchedValuesWriter { get; }
 
         public PropertyGetter? CaptureUnmatchedValuesReader { get; }
+
+        public PropertyInfo? CaptureUnmatchedValuesProperty { get; }
 
         public string? CaptureUnmatchedValuesPropertyName { get; }
 
