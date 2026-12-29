@@ -74,7 +74,7 @@ async function startServerCore(components: RootComponentManager<ServerComponentD
       return false;
     }
 
-    return circuit.pauseCircuit(signal);
+    return await circuit.pauseCircuit(signal);
   };
 
   Blazor.resumeCircuit = async () => {

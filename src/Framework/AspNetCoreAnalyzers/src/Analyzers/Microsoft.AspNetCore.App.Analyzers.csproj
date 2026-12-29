@@ -16,6 +16,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="All" VersionOverride="$(Analyzer_MicrosoftCodeAnalysisCSharpVersion_LatestVS)" />
     <PackageReference Include="Microsoft.CodeAnalysis.Features.ExternalAccess" VersionOverride="$(Analyzer_MicrosoftCodeAnalysisFeaturesExternalAccessVersion_LatestVS)" />
+    <PackageReference Include="System.Text.Json" VersionOverride="$(Analyzer_SystemTextJsonVersion)" Condition="'$(DotNetBuildSourceOnly)' != 'true'" />
 
     <InternalsVisibleTo Include="Microsoft.AspNetCore.App.Analyzers.Test" />
     <InternalsVisibleTo Include="Microsoft.AspNetCore.App.CodeFixes" />
