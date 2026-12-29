@@ -22,9 +22,10 @@ public class FrameworkAssetsBuildTests(ITestOutputHelper output)
         Assert.False(File.Exists(manifest), $"Expected an isolated build with no pre-existing manifest at {manifest}.");
 
         // Use the repo's restored packages, but no remote feeds or shared build outputs.
+        var packagesPath = StaticWebAssetsTestData.NuGetPackageRoot.TrimEnd('\\', '/');
         var result = build.Run(
             $"build -c Debug -p:BuildNodeJS=false -p:ArtifactsObjDir=\"{obj}/\" -p:ArtifactsBinDir=\"{bin}/\" "
-            + $"-p:RestoreSources=\"{build.Root}\" -p:NuGetAudit=false",
+            + $"-p:RestoreSources=\"{build.Root}\" -p:RestorePackagesPath=\"{packagesPath}\" -p:NuGetAudit=false",
             project, evictWebViewPackage: false);
 
         Assert.True(result.Succeeded, result.Output);
