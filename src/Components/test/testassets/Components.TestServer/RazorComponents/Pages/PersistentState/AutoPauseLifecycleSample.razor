@@ -15,7 +15,6 @@
 
   let pausePromise = null;
 
-  let pausePromise = null;
   async function suspend(reason) {
     setStatus(`pausing from ${reason}...`);
     pausePromise = Blazor.pauseCircuit();
