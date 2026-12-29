@@ -150,7 +150,8 @@ public class OpenIdConnectOptions : RemoteAuthenticationOptions
     public ClaimActionCollection ClaimActions { get; } = new ClaimActionCollection();
 
     /// <summary>
-    /// Gets or sets if HTTPS is required for the metadata address or authority.
+    /// Gets or sets if HTTPS is required for the metadata address or authority, and for the token,
+    /// pushed authorization request and user info endpoints taken from the configuration.
     /// The default is true. This should be disabled only in development environments.
     /// </summary>
     public bool RequireHttpsMetadata { get; set; } = true;

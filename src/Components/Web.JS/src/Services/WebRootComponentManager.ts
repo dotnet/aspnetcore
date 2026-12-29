@@ -19,7 +19,7 @@ import { SsrStartOptions } from '../Platform/SsrStartOptions';
 type RootComponentOperationBatch = {
   batchId: number;
   operations: RootComponentOperation[];
-}
+};
 
 type RootComponentOperation = RootComponentAddOperation | RootComponentUpdateOperation | RootComponentRemoveOperation;
 
