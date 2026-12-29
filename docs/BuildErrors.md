@@ -27,18 +27,19 @@ The cause of this problem is that the solution filter you are using does not inc
 
 ## Error MSB4019: The imported project "&hellip;\artifacts\bin\GenerateFiles\Directory.Build.props" was not found
 
-You have likely attempted to use `dotnet` to build a project in the repo without first generating the required files.
-Prior to building without `.\build.cmd` or `./build.sh` at least the following **must** be executed:
+The repository build scripts generate these files; a direct `dotnet restore` does not. Before running `dotnet build` or `dotnet test` in a fresh worktree, run a targeted restore from the repository root. Replace the example path with the project you want to build or test.
 
 ```powershell
-.\build.cmd -noBuildNative -noBuildManaged
+.\eng\build.cmd -restore -noBuild -noBuildNative -noBuildNodeJS -noBuildJava -projects "$PWD\path\to\project.csproj"
 ```
 
 or
 
 ```bash
-./build.sh --no-build-managed
+./eng/build.sh --restore --no-build --no-build-native --no-build-nodejs --no-build-java --projects "$(pwd)/path/to/project.csproj"
 ```
+
+Skip native, Node.js, and Java only for projects that do not need those components. For full setup and SDK activation, see [Build from source](BuildFromSource.md).
 
 ## Error MSB4236: Unable to locate the .NET Core SDK
 
