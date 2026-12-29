@@ -1,4 +1,4 @@
-@page "/persistent-state/auto-pause-lifecycle-sample"
+﻿@page "/persistent-state/auto-pause-lifecycle-sample"
 @rendermode RenderMode.InteractiveServer
 
 <p>Minimal page lifecycle pause sample for issue #63639.</p>
@@ -12,15 +12,27 @@
   const setStatus = (message) => {
     statusElement.textContent = message;
   };
-
+  let pausePromise = null;
   async function suspend(reason) {
     setStatus(`pausing from ${reason}...`);
-    await Blazor.pauseCircuit();
-    setStatus(`paused from ${reason}`);
+    pausePromise = Blazor.pauseCircuit();
+    try {
+      await pausePromise;
+      setStatus(`paused from ${reason}`);
+    } finally {
+      pausePromise = null;
+    }
   }
 
   async function resumeFromSuspend(nextState) {
     setStatus(`resuming from ${nextState}...`);
+    if (pausePromise !== null) {
+      try {
+        await pausePromise;
+      } catch {
+        // Ignore pause errors; resumeCircuit will recover or fail as appropriate.
+      }
+    }
     const successful = await Blazor.resumeCircuit();
     setStatus(successful ? `resumed from ${nextState}` : `resume failed from ${nextState}`);
   }

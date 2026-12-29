@@ -194,6 +194,88 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
     expect(resumeCircuitCalls).toBe(0);
   });
 
+  test('resume retries ConnectCircuit when prior ConnectCircuit threw without closing transport', async () => {
+    const manager = Object.create(CircuitManager.prototype);
+
+    const createTransitionState = (initial: boolean) => {
+      let current = initial;
+      let inProgress = false;
+      let resolveFn: ((v: boolean) => void) | undefined;
+      let rejectFn: ((reason?: unknown) => void) | undefined;
+      let promise = Promise.resolve(initial);
+      return {
+        isInprogress: () => inProgress,
+        lastValue: () => current,
+        currentProgress: () => promise,
+        reset: () => {
+          inProgress = true;
+          promise = new Promise<boolean>((resolve, reject) => {
+            resolveFn = resolve;
+            rejectFn = reject;
+          });
+        },
+        complete: (val: boolean) => {
+          current = val;
+          inProgress = false;
+          resolveFn?.(val);
+        },
+        fail: (reason?: unknown) => {
+          inProgress = false;
+          rejectFn?.(reason);
+        },
+        transitionTo: (val: boolean) => {
+          current = val;
+        },
+      };
+    };
+
+    manager._circuitId = 'test-circuit-id';
+    manager._logger = { log: () => { } };
+    manager._disconnectingState = createTransitionState(false);
+    manager._pausingState = createTransitionState(true);
+    manager._resumingState = createTransitionState(false);
+    manager._pauseUnconfirmed = true;
+    manager._circuitAttached = true;
+    manager._options = {
+      circuitHandlers: [],
+      reconnectionHandler: { onConnectionUp: () => { } },
+    };
+    manager._componentManager = {};
+    manager._dispatcher = {};
+
+    let connectCircuitCalls = 0;
+    let resumeCircuitCalls = 0;
+    manager._connection = { state: 'Disconnected' };
+    manager.startConnection = () => Promise.resolve({
+      state: 'Connected',
+      invoke: async (method: string) => {
+        if (method === 'ConnectCircuit') {
+          connectCircuitCalls++;
+          if (connectCircuitCalls === 1) {
+            throw new Error('POST failed while receive poll stays open');
+          }
+          return false;
+        }
+        if (method === 'ResumeCircuit') {
+          resumeCircuitCalls++;
+          return 'new-circuit-id';
+        }
+        return null;
+      },
+      on: () => { },
+      send: () => Promise.resolve(),
+    });
+
+    await expect(manager.resume()).rejects.toThrow('POST failed while receive poll stays open');
+    expect(manager._pauseUnconfirmed).toBe(true);
+    expect(manager._connection.state).toBe('Connected');
+
+    const secondResumeResult = await manager.resume();
+    expect(secondResumeResult).toBe(true);
+    expect(connectCircuitCalls).toBe(2);
+    expect(resumeCircuitCalls).toBe(1);
+  });
+
   test('resume() after unconfirmed pause awaits in-flight reconnect() and falls back to ResumeCircuit when rejected', async () => {
     const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');
     const manager: any = Object.create(CircuitManager.prototype);

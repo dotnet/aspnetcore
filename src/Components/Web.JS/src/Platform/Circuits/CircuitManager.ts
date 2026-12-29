@@ -58,6 +58,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
   // so it is unknown whether the server received the request.
   private _pauseUnconfirmed = false;
 
+  private _circuitAttached = true;
+
   private _resumingState = new CircuitState<boolean>('resuming', false, false);
 
   private _disconnectingState = new CircuitState<void>('disconnecting');
@@ -311,7 +313,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       return this._reconnectingPromise;
     }
 
-    if (this._connection!.state === HubConnectionState.Connected) {
+    if (this._connection!.state === HubConnectionState.Connected && this._circuitAttached) {
       return Promise.resolve(true);
     }
 
@@ -325,7 +327,12 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
   }
 
   private async reconnectCore(): Promise<boolean> {
-    this._connection = await this.startConnection();
+    if (this._connection!.state !== HubConnectionState.Connected) {
+      this._circuitAttached = false;
+      this._connection = await this.startConnection();
+    } else {
+      this._circuitAttached = false;
+    }
 
     if (this._interopMethodsForReconnection) {
       attachWebRendererInterop(WebRendererId.Server, this._interopMethodsForReconnection);
@@ -340,6 +347,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       }
       return false;
     }
+    this._circuitAttached = true;
 
     if (this._pauseUnconfirmed) {
       // The server never paused the circuit.
@@ -444,12 +452,11 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     } catch (error) {
       this._logger.log(LogLevel.Error, `Failed to pause the circuit: ${error}`);
       this._pausingState.fail(error);
-      if (connection.state === HubConnectionState.Disconnected) {
-        // The server may or may not have received the pause request. Allow resume to
-        // reconnect to the original circuit or retrieve the state persisted by the server.
-        this._pauseUnconfirmed = true;
-        this._pausingState.transitionTo(true);
-      }
+      // The server may or may not have received the pause request (e.g. a failed long-polling
+      // POST while the hub still reports Connected). Allow resume to reconnect to the original
+      // circuit or retrieve the state persisted by the server.
+      this._pauseUnconfirmed = true;
+      this._pausingState.transitionTo(true);
     }
 
     await this.disconnect();
@@ -501,6 +508,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
       if (this._connection!.state !== HubConnectionState.Connected) {
         this._logger.log(LogLevel.Trace, 'Reestablishing SignalR connection...');
+        this._circuitAttached = false;
         this._connection = await this.startConnection();
       }
       // When we get here we know the circuit is gone for good.
@@ -527,7 +535,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
         this._resumingState.complete(false);
         return resumingPromise;
       }
-
+      this._circuitAttached = true;
       this._pausingState.transitionTo(false);
       this._resumingState.complete(true);
 

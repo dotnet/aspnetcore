@@ -13,6 +13,8 @@ function handleReconnectStateChanged(event) {
   reconnectModal.showModal();
  } else if (event.detail.state === "hide") {
   reconnectModal.close();
+  } else if (event.detail.state === "failed") {
+  document.addEventListener("visibilitychange", retryWhenDocumentBecomesVisible);
  } else if (event.detail.state === "rejected") {
   location.reload();
  }
@@ -23,7 +25,7 @@ let inRetry = false;
 async function retry() {
  if (inRetry) return;
  inRetry = true;
-
+document.removeEventListener("visibilitychange", retryWhenDocumentBecomesVisible);
  try {
   // Blazor reconnect contract:
   //  - true  => success (reconnected)
@@ -47,8 +49,14 @@ async function retry() {
  } catch {
   // Server currently unreachable → retry when user brings tab to foreground
   console.log("Failed to reconnect");
+  document.addEventListener("visibilitychange", retryWhenDocumentBecomesVisible);
  } finally {
   inRetry = false;
+ }
+}
+async function retryWhenDocumentBecomesVisible() {
+ if (document.visibilityState === "visible") {
+  await retry();
  }
 }
 async function resumeClick() {
@@ -64,6 +72,10 @@ let evt = null;
 
 // --------------- Session actions used by the state machine ---------------
 function suspend(reason) {
+   if (typeof Blazor?.pauseCircuit !== "function") {
+   wasSuspended = false;
+   return;
+  }
   console.log(`Pausing circuit`);
   evt = Blazor.pauseCircuit();
 }
@@ -83,6 +95,7 @@ async function resumeFromSuspend(nextState) {
 }
 
 async function drop() {
+  if (typeof Blazor?.disconnect !== "function") return;
  try {
   console.log(`Discarding session`);
   await Blazor.disconnect();
