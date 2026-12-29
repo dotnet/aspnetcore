@@ -181,17 +181,25 @@ describe('CircuitManager persisted state transfer', () => {
 
     // Set connection to disconnected (simulating state after pause)
     connectionState = HubConnectionState.Disconnected;
+    start.mockClear();
 
-    // Now make two concurrent resume requests
+    const startDeferred = Promise.withResolvers<void>();
+    start.mockImplementationOnce(() => startDeferred.promise.then(() => {
+      connectionState = HubConnectionState.Connected;
+    }));
+
+    // Now make two concurrent resume requests while startup is pending
     invoke.mockResolvedValueOnce('resumed-circuit-id');  // ResumeCircuit - should be called only once
     const resume1 = circuit.resume();
     const resume2 = circuit.resume();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(invoke.mock.calls.filter(call => call[0] === 'ResumeCircuit')).toHaveLength(0);
 
-    // Advance to let the first resume start connection
+    startDeferred.resolve();
     await jest.advanceTimersByTimeAsync(0);
 
-    // Verify that only one ResumeCircuit invocation was queued (invoke is called for start connection too)
-    // The connection.start() mock is being called, then ResumeCircuit once
+   // Verify that only one ResumeCircuit invocation was queued
     const resumeCircuitCalls = invoke.mock.calls.filter(call => call[0] === 'ResumeCircuit');
     expect(resumeCircuitCalls.length).toBe(1);
 

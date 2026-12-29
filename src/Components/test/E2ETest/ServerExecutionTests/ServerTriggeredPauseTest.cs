@@ -299,15 +299,10 @@ public class ServerTriggeredPauseTest : ServerTestBase<BasicTestAppServerSiteFix
             () =>
             {
                 var buttons = GetReconnectModalButtons();
-                if (buttons.Count >= 2)
-                {
-                    var resumeButton = buttons.ElementAt(1);
-                    if (resumeButton.Displayed && resumeButton.Enabled)
-                    {
-                        return resumeButton;
-                    }
-                }
-                return null;
+                Assert.True(buttons.Count >= 2);
+                var resumeButton = buttons.ElementAt(1);
+                Assert.True(resumeButton.Displayed && resumeButton.Enabled);
+                return resumeButton;
             },
             TimeSpan.FromSeconds(10)).Click();
     }

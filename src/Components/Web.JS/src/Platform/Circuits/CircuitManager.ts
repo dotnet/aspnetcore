@@ -221,7 +221,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     connection.onclose(error => {
       this._interopMethodsForReconnection = detachWebRendererInterop(WebRendererId.Server);
 
-      this.handleConnectionDown();
+
       this.abortPauseDeferrals('connection closed');
       this._resolvePersistedStateSaved?.();
 
@@ -231,8 +231,12 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
         this._pausingState.transitionTo(true);
       }
 
-      if (!this._disposed && !this._renderingFailed && !pausingWasInProgress) {
-        this._options.reconnectionHandler!.onConnectionDown(this._options.reconnectionOptions, error);
+      try {
+        this.handleConnectionDown();
+      } finally {
+        if (!this._disposed && !this._renderingFailed && !pausingWasInProgress) {
+          this._options.reconnectionHandler!.onConnectionDown(this._options.reconnectionOptions, error);
+        }
       }
     });
     connection.on('JS.Error', error => {
@@ -447,13 +451,19 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     } catch (error) {
       this._logger.log(LogLevel.Error, `Failed to pause the circuit: ${error}`);
       this._pausingState.fail(error);
-      // Explicitly transition out of 'Pausing…' on error.
-      this._options.reconnectionHandler?.onConnectionDown(
-        this._options.reconnectionOptions,
-        error instanceof Error ? error : new Error(String(error)),
-        true,
-        remote
-      );
+      try {
+        // Explicitly transition out of 'Pausing…' on error.
+        this._options.reconnectionHandler?.onConnectionDown(
+          this._options.reconnectionOptions,
+          error instanceof Error ? error : new Error(String(error)),
+          true,
+          remote
+        );
+      } finally {
+        this._resolvePersistedStateSaved = undefined;
+        await this.disconnect();
+      }
+      return pausingPromise;
     } finally {
       this._resolvePersistedStateSaved = undefined;
     }

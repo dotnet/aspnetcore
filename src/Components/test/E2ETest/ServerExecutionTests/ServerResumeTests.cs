@@ -204,6 +204,7 @@ public class ServerResumeTests : ServerTestBase<BasicTestAppServerSiteFixture<Ra
                             .FindElements(By.CssSelector(".components-reconnect-dialog button")) :
                         Browser.Exists(By.Id("components-reconnect-modal"))
                             .FindElements(By.CssSelector(".components-reconnect-container button"));
+                    Assert.True(buttons.Count >= 2 && buttons[1].Displayed && buttons[1].Enabled);
                     return buttons[1];
                 },
                 TimeSpan.FromSeconds(1)).Click();
