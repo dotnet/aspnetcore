@@ -360,6 +360,15 @@ await TestAsync("An HTTP 200 log with an unexpected content type is unavailable"
     Equal(null, failure.LogExcerpt);
     Contains(failure.LogExcerptStatus!, "unavailable");
 });
+Test("Refreshed failures sharing a Helix log copy its excerpt only once", () =>
+{
+    var first = new Failure("test", "First", null, [], null, [], null, Helix);
+    var second = first with { Name = "Second" };
+    var enriched = second with { LogExcerpt = "shared log tail" };
+    LogExcerpt.CopyExcerpts([first with { }, enriched], [first, second]);
+    Equal("shared log tail", first.LogExcerpt);
+    Equal(null, second.LogExcerpt);
+});
 Console.WriteLine($"Passed {passed} PR CI triage fixtures.");
 
 Decision Gate(GitHubRequest api, string actor = "person", int attempt = 1) => EvaluateGate(Event(), 1, attempt, actor, api);

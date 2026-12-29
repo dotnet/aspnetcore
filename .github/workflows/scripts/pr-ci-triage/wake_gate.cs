@@ -20,13 +20,7 @@ try
             return 0;
         }
 
-        foreach (var failure in current.Failures)
-        {
-            var enriched = decision.Failures.FirstOrDefault(previous => previous.Kind == failure.Kind &&
-                (failure.Kind == "test" ? previous.ConsoleUrl == failure.ConsoleUrl : previous.DetailsUrl == failure.DetailsUrl));
-            failure.LogExcerpt = enriched?.LogExcerpt;
-            failure.LogExcerptStatus = enriched?.LogExcerptStatus;
-        }
+        LogExcerpt.CopyExcerpts(decision.Failures, current.Failures);
         Triage.WriteGateFailure(current, Console.Out);
         return Triage.WakeExitCode;
     }

@@ -177,6 +177,29 @@ internal static class LogExcerpt
         return excerpt[Math.Max(excerpt.Length - ExcerptChars, 0)..];
     }
 
+    internal static void CopyExcerpts(IEnumerable<Failure> previous, IEnumerable<Failure> current)
+    {
+        var excerpts = new Dictionary<LogSource, Failure>();
+        foreach (var failure in previous)
+        {
+            if ((failure.LogExcerpt is not null || failure.LogExcerptStatus is not null) &&
+                Identify(failure.Kind == "test" ? failure.ConsoleUrl : failure.DetailsUrl) is { } source)
+            {
+                excerpts.TryAdd(source, failure);
+            }
+        }
+
+        foreach (var failure in current)
+        {
+            if (Identify(failure.Kind == "test" ? failure.ConsoleUrl : failure.DetailsUrl) is { } source &&
+                excerpts.Remove(source, out var enriched))
+            {
+                failure.LogExcerpt = enriched.LogExcerpt;
+                failure.LogExcerptStatus = enriched.LogExcerptStatus;
+            }
+        }
+    }
+
     internal static async Task Enrich(IEnumerable<Failure> failures, HttpClient? client = null)
     {
         var seen = new HashSet<LogSource>();
