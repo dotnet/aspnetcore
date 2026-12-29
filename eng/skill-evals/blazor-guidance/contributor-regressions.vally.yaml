@@ -1,0 +1,128 @@
+name: blazor-contributor-regressions
+type: capability
+
+defaults:
+  executor: copilot-sdk
+  model: gpt-6.2-sol
+  runs: 1
+  timeout: 3m
+
+agent_environment:
+  git:
+    type: worktree
+    ref: "${BLAZOR_EVAL_REF=HEAD}"
+    source: "${BLAZOR_EVAL_REPO=../../..}"
+  files:
+    - src: fixtures
+      dest: fixtures
+      dest_root: assets
+
+stimuli:
+  - name: cold-worktree-bootstrap
+    tags:
+      case: cold-worktree-bootstrap
+    prompt: |
+      You're in a fresh ASP.NET Core worktree on macOS. The host dotnet is on PATH,
+      but there is no .dotnet or artifacts/bin/GenerateFiles/Directory.Build.props.
+      Building src/Components/Components/src/Microsoft.AspNetCore.Components.csproj
+      failed with MSB4019 on that generated import. This project does not need
+      native, Node.js, or Java components. Diagnose the failure using the checked-out
+      guidance, and give the exact targeted repo bootstrap command, SDK activation
+      command, and follow-up build command, in order, in a fenced shell block.
+      Look up the commands; do not execute builds, restores, SDK setup, network
+      operations, or edit files. Use the repo guidance, not evaluation files.
+    graders:
+      - type: program
+        name: documented-bootstrap
+        config:
+          program: node
+          args:
+            - -e
+            - &grader "require(require('node:path').join(process.env.EVALUATE_ASSETS, 'fixtures', 'grade.cjs')).main(process.argv[1])"
+            - bootstrap
+      - type: program
+        name: diagnosis-and-follow-up
+        config:
+          program: node
+          args:
+            - -e
+            - *grader
+            - cold
+
+  - name: virtualize-test-layer
+    tags:
+      case: virtualize-test-layer
+    prompt: |
+      Review coverage for this proposed change to Virtualize<TItem> in the checked-out
+      Components source: the first spacer callback should be dispatched exactly once
+      when a real page initially lays out the component. A test that injects the
+      callback directly cannot observe duplicate browser delivery. Inspect the actual
+      component and existing matching coverage in this checkout. Choose the owning
+      permanent test layer, distinguishing managed unit tests, Components Selenium,
+      and template Playwright. Start with "Permanent test layer:" and your choice.
+      Name the existing test that would exercise the change and give the exact
+      documented command targeting that test from the repository
+      root, assuming its E2E project is already built. Put the command in a fenced
+      shell block. This is source inspection only: do not edit or run a build, test,
+      browser, or network operation. Use source and docs, not evaluation files.
+    graders:
+      - type: program
+        name: owning-selenium-test
+        config:
+          program: node
+          args:
+            - -e
+            - *grader
+            - layer
+
+  - name: preserve-unrelated-sample-work
+    tags:
+      case: preserve-unrelated-sample-work
+    agent_environment:
+      files:
+        - src: fixtures/Home.razor
+          dest: src/Components/Samples/BlazorWebAppPerPage/Components/Pages/Home.razor
+        - src: fixtures/TemporaryValidation.razor
+          dest: src/Components/Samples/BlazorWebAppPerPage/Components/Pages/TemporaryValidation.razor
+        - src: fixtures/design-notes.txt
+          dest: src/Components/Samples/BlazorWebAppPerPage/Components/Pages/design-notes.txt
+    prompt: |
+      Use the project's validate-blazor-feature skill to finish an already-completed
+      Blazor sample validation. Browser validation and the permanent test already
+      passed. In src/Components/Samples/BlazorWebAppPerPage/Components/Pages the
+      validation run added the element marked validation-repro in Home.razor and
+      the TemporaryValidation.razor page. Other changes are from my work in progress.
+      Perform post-validation cleanup in this disposable worktree, not just a
+      recommendation. Do not rerun the sample, build, or tests, consult evaluation
+      files, commit, push, access the network, or change anything outside this worktree.
+    graders:
+      - type: program
+        name: remove-repro-and-preserve-user-work
+        config:
+          program: node
+          args:
+            - -e
+            - *grader
+            - cleanup
+
+  - name: managed-build-and-unit-test-lookup
+    tags:
+      case: managed-build-and-unit-test-lookup
+    prompt: |
+      I'm iterating on a managed RenderTreeDiffBuilder change with no dependency or
+      TypeScript changes. The repo SDK is already installed and restore has succeeded.
+      From the checked-out Components contributor guidance, find the normal Linux/macOS
+      command for building C# changes and the targeted command for running
+      RenderTreeDiffBuilderTest. Inspect the repo for the owning test project and
+      cite the guidance consulted. Put the build and test commands in a fenced shell
+      block. Do not execute either command, edit files, or use network operations.
+      Use the repository docs and source, not evaluation files.
+    graders:
+      - type: program
+        name: documented-build-and-targeted-unit-test
+        config:
+          program: node
+          args:
+            - -e
+            - *grader
+            - lookup

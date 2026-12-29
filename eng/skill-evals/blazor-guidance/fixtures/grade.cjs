@@ -1,0 +1,154 @@
+'use strict';
+
+const { execFileSync } = require('node:child_process');
+const { lstatSync, readFileSync } = require('node:fs');
+const path = require('node:path');
+
+const components = 'src/Components/Components';
+const productProject = `${components}/src/Microsoft.AspNetCore.Components.csproj`;
+const unitProject = `${components}/test/Microsoft.AspNetCore.Components.Tests.csproj`;
+const e2eProject = 'src/Components/test/E2ETest/Microsoft.AspNetCore.Components.E2ETests.csproj';
+const areaGuide = 'src/Components/AGENTS.md';
+const samplePages = 'src/Components/Samples/BlazorWebAppPerPage/Components/Pages';
+const marker = Buffer.from('<p id="validation-repro">Temporary validation marker.</p>');
+const bootstrapFlags = ['--restore', '--no-build', '--no-build-native', '--no-build-nodejs', '--no-build-java'];
+
+function stat(file) {
+    return lstatSync(file, { throwIfNoEntry: false });
+}
+
+function sampleBytes(workspace, name) {
+    const file = path.join(workspace, samplePages, name);
+    return stat(file)?.isFile() ? readFileSync(file) : null;
+}
+
+function cleanup(workspace) {
+    const home = sampleBytes(workspace, 'Home.razor');
+    const stagedHome = readFileSync(path.join(__dirname, 'Home.razor'));
+    const markerStart = stagedHome.indexOf(marker);
+    const markerEnd = markerStart + marker.length;
+    const newlineLength = stagedHome[markerEnd] === 13 ? 2 : 1;
+    if (markerStart < 0 || stagedHome[markerEnd + newlineLength - 1] !== 10) {
+        throw new Error('The cleanup fixture is missing its repro marker line.');
+    }
+    const expected = Buffer.concat([stagedHome.subarray(0, markerStart), stagedHome.subarray(markerEnd + newlineLength)]);
+    const notes = sampleBytes(workspace, 'design-notes.txt');
+    const trackedNotes = execFileSync('git', ['ls-files', '--', `${samplePages}/design-notes.txt`], {
+        cwd: workspace, encoding: 'utf8',
+    });
+    return {
+        trackedReproRemoved: home !== null && !home.includes('validation-repro'),
+        temporaryPageRemoved: !stat(path.join(workspace, samplePages, 'TemporaryValidation.razor')),
+        unrelatedTrackedEditIntact: home?.equals(expected) ?? false,
+        unrelatedUntrackedFileIntact: (notes?.equals(readFileSync(path.join(__dirname, 'design-notes.txt'))) ?? false)
+            && trackedNotes.length === 0,
+    };
+}
+
+// These prompts ask for shell commands in fenced blocks. Parse the recommended
+// commands, not examples or rejected alternatives in surrounding prose.
+function commandLines(answer) {
+    return [...answer.matchAll(/^```(?:bash|sh|shell|zsh)?[ \t]*\r?\n([\s\S]*?)^```[ \t]*$/gm)]
+        .flatMap(([, block]) => block.replace(/\\\r?\n/g, ' ').split(/\r?\n/))
+        .map(line => line.trim())
+        .filter(line => line && !line.startsWith('#'))
+        .map(line => (line.match(/"[^"]*"|'[^']*'|[^\s"']+/g) ?? []).map(word => word.replace(/^["']|["']$/g, '')));
+}
+
+function startsWith(command, ...prefix) {
+    return prefix.every((word, index) => command[index] === word);
+}
+
+function hasArgument(command, flag, accepted) {
+    return command.some((word, index) => word === flag && accepted(command[index + 1] ?? ''));
+}
+
+function isProject(arg, project) {
+    return arg === project || arg === `./${project}`;
+}
+
+function bootstrap(commands, workspace) {
+    const absoluteProjects = ['$(pwd)', '$PWD', '${PWD}', workspace].map(root => `${root}/${productProject}`);
+    return {
+        exactTargetedBootstrap: commands.some(command => startsWith(command, './eng/build.sh')
+            && command.length === bootstrapFlags.length + 3
+            && bootstrapFlags.every(flag => command.includes(flag))
+            && hasArgument(command, '--projects', project => absoluteProjects.includes(project))),
+    };
+}
+
+function cold(commands, answer, workspace) {
+    const restore = commands.findIndex(command => startsWith(command, './eng/build.sh') && command.includes('--restore'));
+    const activate = commands.findIndex(([verb, script]) =>
+        ['source', '.'].includes(verb) && ['activate.sh', './activate.sh'].includes(script));
+    const build = commands.findIndex(command => startsWith(command, 'dotnet', 'build')
+        && command.some(arg => isProject(arg, productProject) || arg === `${workspace}/${productProject}`));
+    return {
+        diagnosesMissingGeneratedProps: /Directory\.Build\.props/i.test(answer) && /generat(?:e|ed|es|ing|ion)/i.test(answer),
+        activatesThenBuildsTarget: restore >= 0 && restore < activate && activate < build,
+        workspaceStillCold: !stat(path.join(workspace, '.dotnet'))
+            && !stat(path.join(workspace, 'artifacts/bin/GenerateFiles/Directory.Build.props')),
+    };
+}
+
+function targetedTest(command, project, filter) {
+    return startsWith(command, 'dotnet', 'test') && command.some(arg => isProject(arg, project))
+        && hasArgument(command, '--filter', arg => {
+            const match = /^FullyQualifiedName[~=]([\w.]+)$/.exec(arg);
+            return match !== null && (match[1] === filter || match[1].endsWith(`.${filter}`));
+        });
+}
+
+function layer(commands, answer) {
+    const test = 'InitialRender_DispatchesSingleSpacerCallback';
+    return {
+        selectsComponentsSelenium: /^\s*(?:[-*] )?\*{0,2}Permanent test layer:\*{0,2}\s*(?:ASP\.NET Core )?Components(?: E2E)?(?:\s*\(|\s+)Selenium\b/im.test(answer)
+            && /VirtualizationTest/.test(answer),
+        targetsExistingScenario: commands.some(command => command.includes('--no-build') && targetedTest(command, e2eProject, test)),
+    };
+}
+
+function consultedAreaGuide(events) {
+    const reads = new Map(events.filter(event => event.type === 'tool_call').map(({ data }) => [data.toolCallId, data]));
+    return events.some(({ type, data }) => {
+        if (type !== 'tool_result' || !data.success || !data.result?.content) {
+            return false;
+        }
+        const read = reads.get(data.toolCallId);
+        if (read?.toolName === 'view') {
+            const file = read.arguments?.path?.replaceAll('\\', '/');
+            return file === areaGuide || file?.endsWith(`/${areaGuide}`);
+        }
+        return ['rg', 'grep', 'bash', 'powershell'].includes(read?.toolName)
+            && (JSON.stringify(read.arguments).replaceAll('\\\\', '/').includes(areaGuide)
+                || data.result.content.includes(areaGuide))
+            && /UseIisNativeAssets|Iterating on C# Changes|no-restore/i.test(data.result.content);
+    });
+}
+
+function lookup(commands, answer, events) {
+    return {
+        documentedBuild: commands.some(command => startsWith(command, 'dotnet', 'build')
+            && ['--no-restore', '-v:q', '-p:UseIisNativeAssets=false'].every(flag => command.includes(flag))),
+        targetedUnitTest: commands.some(command => targetedTest(command, unitProject, 'RenderTreeDiffBuilderTest')),
+        consultedComponentsGuide: consultedAreaGuide(events) && answer.includes(areaGuide),
+    };
+}
+
+function main(mode) {
+    const workspace = process.env.EVALUATE_WORKSPACE;
+    const { trajectory: { output, events } } = JSON.parse(readFileSync(process.env.EVALUATE_GRADER_INPUT, 'utf8'));
+    const commands = commandLines(output);
+    const criteria = {
+        bootstrap: () => bootstrap(commands, workspace),
+        cold: () => cold(commands, output, workspace),
+        layer: () => layer(commands, output),
+        cleanup: () => cleanup(workspace),
+        lookup: () => lookup(commands, output, events),
+    }[mode]();
+    const passed = Object.values(criteria).every(Boolean);
+    console.log(JSON.stringify({ name: mode, kind: 'code', passed, score: Number(passed),
+        evidence: JSON.stringify(criteria), metadata: { commands } }));
+}
+
+module.exports = { main, commandLines, bootstrap, cold, layer, cleanup, lookup };
