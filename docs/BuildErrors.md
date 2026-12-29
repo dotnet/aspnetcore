@@ -47,6 +47,12 @@ On Linux/macOS:
 
 Skip native, Node.js, and Java only for projects that do not need those components. For full setup and SDK activation, see [Build from source](BuildFromSource.md).
 
+## Missing Blazor JavaScript in a targeted build
+
+Selecting a project with `-projects` does not build the repository's npm workspace automatically. For managed-only Components tests, use `-NoBuildNodeJS` (`--no-build-nodejs` on Unix) with the build script or `-p:BuildNodeJS=false` with `dotnet test`. Use these options only when the tests do not need the assets at runtime.
+
+For browser tests or other consumers that need the scripts, run `npm ci` and `npm run build` in the repository root before building the selected project. Packing `Microsoft.AspNetCore.App.Internal.Assets` also requires the real scripts and source maps; a no-Node build does not produce that package.
+
 ## Error MSB4236: Unable to locate the .NET Core SDK
 
 Executing `.\restore.cmd` or `.\build.cmd` may produce these errors:
