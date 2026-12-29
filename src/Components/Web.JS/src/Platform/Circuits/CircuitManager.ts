@@ -306,11 +306,22 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     }
   }
 
-  public reconnect(): Promise<boolean> {
+  public async reconnect(): Promise<boolean> {
     if (!this._circuitId) {
       throw new Error('Circuit host not initialized.');
     }
-
+    if (this._pausingPromise) {
+      this._logger.log(LogLevel.Trace, 'Waiting for the circuit to finish pausing...');
+      try {
+        await this._pausingPromise;
+      } catch {
+        // Ignore pause errors; reconnect/resume will recover based on _pauseUnconfirmed and connection state.
+      }
+    }
+    if (this._disconnectingState.isInprogress()) {
+      this._logger.log(LogLevel.Trace, 'Waiting for the circuit to finish disconnecting...');
+      await this._disconnectingState.currentProgress();
+    }
     if (this._reconnectingPromise) {
       return this._reconnectingPromise;
     }
@@ -381,12 +392,27 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
   }
 
   // Client-initiated pause: runs the registered pause deferrals, then pauses unless the wait was aborted.
-  public async pauseCircuit(externalSignal?: AbortSignal): Promise<boolean> {
+  public pauseCircuit(externalSignal?: AbortSignal): Promise<boolean> {
+    if (this._pausingPromise) {
+      this._logger.log(LogLevel.Trace, 'Waiting for the circuit to finish pausing...');
+      return this._pausingPromise;
+    }
+
+    const promise = this.pauseCircuitCore(externalSignal).finally(() => {
+      if (this._pausingPromise === promise) {
+        this._pausingPromise = undefined;
+      }
+    });
+    this._pausingPromise = promise;
+    return promise;
+  }
+
+  private async pauseCircuitCore(externalSignal?: AbortSignal): Promise<boolean> {
     await this.runPauseDeferrals(externalSignal);
     if (externalSignal?.aborted) {
       return false;
     }
-    if (!(await this.pause())) {
+    if (!(await this.pauseCore())) {
       this._logger.log(LogLevel.Information, 'Pause attempt to the circuit was rejected by the server. This may indicate that the associated state is no longer available on the server.');
       return false;
     }
