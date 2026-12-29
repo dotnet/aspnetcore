@@ -1,14 +1,14 @@
 name: PR CI Agent Merge Relay
 
 on:
-  schedule:
-    - cron: '7,22,37,52 * * * *'
+  check_run:
+    types: [completed]
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: pr-ci-agent-merge-relay
+  group: pr-ci-agent-merge-relay-${{ github.event.check_run.head_sha || 'dispatch' }}
   cancel-in-progress: false
 
 jobs:
@@ -16,7 +16,13 @@ jobs:
     if: >-
       github.repository == 'dotnet/aspnetcore' &&
       !github.event.repository.fork &&
-      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'check_run' &&
+        github.event.check_run.status == 'completed' &&
+        github.event.check_run.app.slug == 'build-insights' &&
+        github.event.check_run.name == 'Build Insights' &&
+        (github.event.check_run.conclusion == 'failure' || github.event.check_run.conclusion == 'success')))
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:

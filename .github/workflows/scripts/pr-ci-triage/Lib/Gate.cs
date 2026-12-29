@@ -60,16 +60,35 @@ internal static partial class Triage
             pr.GetProperty("head").GetProperty("repo").GetProperty("id").GetInt64() == pull.Repository &&
             pr.GetProperty("base").GetProperty("repo").GetProperty("id").GetInt64() == pull.Repository);
 
-    internal static int[] DiscoverPulls(GitHubRequest github) =>
+    internal static string? RelayHead(string eventName, JsonElement payload)
+    {
+        if (eventName == "workflow_dispatch")
+        {
+            return null;
+        }
+
+        if (eventName == "check_run" && payload.Value("action") == "completed" &&
+            payload.TryGetProperty("check_run", out var check) && check.Value("status") == "completed" &&
+            check.Value("name") == "Build Insights" && check.TryGetProperty("app", out var app) &&
+            app.Value("slug") == "build-insights" && check.Value("conclusion") is "failure" or "success" &&
+            check.Value("head_sha") is { } head && IsSha(head))
+        {
+            return head;
+        }
+
+        throw new InvalidOperationException("The relay requires a completed Build Insights success or failure, or a manual dispatch.");
+    }
+
+    internal static int[] DiscoverPulls(GitHubRequest github, string? expectedHead = null) =>
         github("pulls?state=open&base=main&sort=updated&direction=desc&per_page=100", paginate: true)
             .EnumerateArray().SelectMany(page => page.EnumerateArray())
-            .Where(pr => CandidateBlockReason(pr) is null)
+            .Where(pr => CandidateBlockReason(pr) is null && (expectedHead is null || Head(pr) == expectedHead))
             .Select(pr => pr.GetProperty("number").GetInt32())
             .Distinct().ToArray();
 
-    internal static string Relay(int number, GitHubRequest github, Action<long> rerun)
+    internal static string Relay(int number, GitHubRequest github, Action<long> rerun, string? expectedHead = null)
     {
-        var (pull, reason) = CurrentPull(number, null, null, github);
+        var (pull, reason) = CurrentPull(number, expectedHead, null, github);
         if (pull is null)
         {
             return reason;
@@ -78,7 +97,7 @@ internal static partial class Triage
         var runs = GateRuns(pull.Head, github).Where(run => MatchesPull(run, pull)).ToArray();
         if (runs.Length == 0)
         {
-            return "No matching gate run. The next relay pass will try again.";
+            return "No matching gate run. Run the relay manually once the gate has completed.";
         }
         var run = runs.MaxBy(item => item.GetProperty("id").GetInt64());
         var status = run.Value("status");
@@ -89,7 +108,7 @@ internal static partial class Triage
         }
         if (status != "completed")
         {
-            return "The gate is queued or running. The next relay pass will try again.";
+            return "The gate is queued or running. Run the relay manually once the gate has completed.";
         }
 
         var decision = Decide(number, pull.Head, pull.Base, github);

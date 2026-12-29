@@ -134,6 +134,37 @@ Test("Discovery filters across all pages and deduplicates PRs", () =>
     });
     Require(candidates.SequenceEqual([7, 9]));
 });
+Test("Check completion scopes discovery to its head without linked pull requests", () =>
+{
+    var pages = ToJson(new[] { new[] { Pr(), Pr(number: 8, head: moved) } });
+    GitHubRequest listing = (_, _) => pages;
+    foreach (var conclusion in new[] { "failure", "success" })
+    {
+        var head = RelayHead("check_run", Completion(conclusion));
+        Require(DiscoverPulls(listing, head).SequenceEqual([7]));
+        var changed = Api(pr: Pr(head: moved));
+        Contains(Relay(7, (resource, paginate) => resource == "pulls/7"
+            ? changed(resource, paginate) : Unused(resource, paginate), NoRerun, head), "commits changed");
+    }
+
+    Require(DiscoverPulls(listing, RelayHead("workflow_dispatch", Completion("failure"))).SequenceEqual([7, 8]));
+});
+Test("Other checks cannot turn an event into an unscoped relay", () =>
+{
+    foreach (var payload in new[] { Completion("neutral"), Completion("failure", app: "github-actions"),
+        Completion("failure", name: "Other"), Completion("failure", head: "invalid") })
+    {
+        try
+        {
+            RelayHead("check_run", payload);
+        }
+        catch (InvalidOperationException)
+        {
+            continue;
+        }
+        throw new Exception("Invalid check completion was accepted.");
+    }
+});
 Test("Fork, non-default and stale PRs do not signal", () =>
 {
     Contains(Gate(Api(pr: Pr(target: "release"))).Reason, "default branch");
@@ -271,6 +302,9 @@ Console.WriteLine($"Passed {passed} PR CI triage fixtures.");
 
 Decision Gate(GitHubRequest api, string actor = "person", int attempt = 1) => EvaluateGate(Event(), 1, attempt, actor, api);
 JsonElement Event() => ToJson(new { pull_request = Pr() });
+JsonElement Completion(string conclusion, string app = "build-insights", string name = "Build Insights", string? head = null) =>
+    ToJson(new { action = "completed", check_run = new { name, app = new { slug = app }, status = "completed", conclusion,
+        head_sha = head ?? sha, pull_requests = Array.Empty<object>() } });
 JsonElement Pr(string? head = null, string? currentBase = null, string target = "main", bool fork = false,
     int number = 7, string? assignee = "Copilot", string assigneeType = "Bot", string defaultBranch = "main",
     string state = "open", bool otherRepository = false) =>
