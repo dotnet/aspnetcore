@@ -12,8 +12,9 @@ chat or save it in an eval file. Model-free validation needs no token.
 
 **1. Reproduce the finding.**
 
-> I changed [path] because [reason]. Use Vally 0.22.0 to replay [PR link] at
-> its pinned revision in `eng/skill-evals/code-review/corpus-replay.vally.yaml`.
+> I changed [file(s) or skill] because [reason]. Use Vally 0.22.0 to replay
+> [PR link] at its pinned revision in
+> `eng/skill-evals/code-review/corpus-replay.vally.yaml`.
 > If it isn't there, add a case with the exact reviewed head, merge base and
 > target base tip, and record what a correct finding must explain. Show what
 > the unchanged guidance actually caught or missed; don't treat an incomplete
@@ -21,10 +22,10 @@ chat or save it in an eval file. Model-free validation needs no token.
 
 **2. Compare before and after.**
 
-> Compare the old and new versions of [path] in a temporary Vally experiment
-> derived from the corpus. Run the target PR and one or two clean controls
+> Compare the old and new versions of [file(s) or skill] in a temporary Vally
+> experiment derived from the corpus. Run the target PR and one or two clean controls
 > with the same pins, prompts, model, judge and run counts. Vary only the
-> `code-review` skill or the edited review-rule file. Check `events.jsonl`
+> edited file(s) or the `code-review` skill. Check `events.jsonl`
 > for the guidance each arm actually received, then report whether the fix
 > catches [expected finding] without adding unsupported findings on controls.
 > If this is a structural refactor, split, deletion, or coding/build guidance
@@ -33,7 +34,7 @@ chat or save it in an eval file. Model-free validation needs no token.
 
 **3. Keep the regression case.**
 
-> Keep only the Markdown or skill change and the new case in
+> Keep only the changes to [file(s) or skill] and the new case in
 > `corpus-replay.vally.yaml` (reuse the case if it already exists).
 > Remove the scratch experiment, subset spec and staged inputs. Run the
 > model-free checks and open a PR with the before/after evidence, any
@@ -110,15 +111,18 @@ manually. Run `tuning` separately for known misses; never include `excluded`
 cases in scoring. Keep the pinned diff command and provenance tags in sync.
 Historical `diffSha256` values are not validation gates.
 
-### Compare one change
+### Compare edited files or a skill
 
 In 0.22.0, `experiment run --eval-filter` selects declared eval **files**, not
 stimuli. There is no experiment stimulus or tag filter. In `$scratch`, make
 a copy named `corpus-replay.vally.yaml` with only the target and one or two
 controls. Preserve their pins, prompts, graders and the corpus defaults. Point
 `spec` at that copy when hydrating only its pins. Put `guidance.experiment.yaml`
-beside the copy. For a review-rule file, use this shape and replace the sample
-source and destination paths with the actual paths:
+beside the copy. To overlay one or more edited review-rule files on each PR's
+pinned head, use `vary: [/environment/files]`. List one `{ src, dest }` entry
+per edited file in `environment.files`. Each entry adds or overwrites a file at
+its checkout-relative `dest`; it cannot delete a file. Replace the sample paths
+with the actual paths and add or remove entries as needed:
 
 ```yaml
 name: review-guidance-ab
@@ -132,17 +136,20 @@ variants:
       files:
         - src: ./candidate/components.instructions.md
           dest: .github/instructions/components.instructions.md
+        - src: ./candidate/BlazorComponentsGuidance.md
+          dest: docs/BlazorComponentsGuidance.md
 ```
 
 For a skill edit, use `vary: [/environment/skills]` and set
 `environment.skills` to `[./before/code-review]` and `[./after/code-review]`
 in the respective variants. Stage both versions of just that skill directory
 and confirm that each arm invokes the intended version rather than a
-same-named skill in the checkout. For a file edit, keep the historical file
-in `before` if it contains the intended baseline; otherwise stage the exact
-before and after versions at the same path without overwriting unrelated
-historical guidance. Do not overlay the current repository or try to replay
-structural, coding or build guidance changes on historical checkouts.
+same-named skill in the checkout. For file edits, leave `before` empty if the
+pinned checkout already contains the intended baseline for all edited files.
+Otherwise, stage the exact baseline versions where needed, using the same
+destination paths in both arms. Do not overwrite unrelated historical guidance
+or overlay the current repository. Do not replay structural, coding or build
+guidance changes on historical checkouts.
 For those changes, use a separate scratch eval containing current-repo tasks
 with no per-stimulus Git override. Set `vary: [/environment/git]` with
 `environment.git: { type: worktree, source: "/absolute/path/to/source", ref: "<full SHA>" }`
