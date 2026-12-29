@@ -139,13 +139,9 @@ internal sealed partial class CertificatePathWatcher : IDisposable
 
             var disposable = ChangeToken.OnChange(
                 () => dirMetadata.FileProvider.Watch(Path.GetFileName(path)),
-                static tuple =>
-                {
-                    // Change tokens can invoke callbacks while holding their own locks. Do not
-                    // acquire _metadataLock on the callback thread, since registration and
-                    // disposal of these tokens also happen while _metadataLock is held.
-                    _ = Task.Run(() => tuple.Item1.OnChange(tuple.Item2));
-                },
+                // Leave the token's callback lock before waiting for _metadataLock. Returning
+                // the task delays re-registration until this path's notification completes.
+                static tuple => Task.Run(() => tuple.Item1.OnChange(tuple.Item2)),
                 ValueTuple.Create(this, path));
 
             fileMetadata = new FileWatchMetadata(disposable);
@@ -168,6 +164,18 @@ internal sealed partial class CertificatePathWatcher : IDisposable
     }
 
     private void OnChange(string path)
+    {
+        try
+        {
+            NotifyObservers(path);
+        }
+        catch (Exception ex)
+        {
+            _logger.CertificateChangeFailed(path, ex);
+        }
+    }
+
+    private void NotifyObservers(string path)
     {
         // Block until any in-progress updates are complete
         lock (_metadataLock)

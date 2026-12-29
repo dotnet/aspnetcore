@@ -255,6 +255,84 @@ public class CertificatePathWatcherTests : LoggedTest
     }
 
     [Fact]
+    public async Task ChangeDuringReloadNotifiesReplacementConfig()
+    {
+        var fileName = Path.GetRandomFileName();
+        var fileProvider = new MockFileProvider();
+        fileProvider.SetLastModifiedTime(fileName, DateTimeOffset.UtcNow);
+        var watches = 0;
+        fileProvider.ChangeTokenFactory = _ =>
+        {
+            Interlocked.Increment(ref watches);
+            return null;
+        };
+        using var watcher = new CertificatePathWatcher(Directory.GetCurrentDirectory(),
+            LoggerFactory.CreateLogger<CertificatePathWatcher>(), _ => fileProvider);
+        var original = new CertificateConfig { Path = fileName };
+        var replacement = new CertificateConfig { Path = fileName };
+        watcher.UpdateWatches([], [original]);
+
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var first = watcher.GetChangeToken().RegisterChangeCallback(_ =>
+        {
+            started.SetResult();
+            resume.Task.DefaultTimeout().GetAwaiter().GetResult();
+            watcher.UpdateWatches([original], [replacement]);
+        }, null);
+
+        fileProvider.FireChangeToken(fileName);
+        await started.Task.DefaultTimeout();
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var second = watcher.GetChangeToken().RegisterChangeCallback(_ => changed.SetResult(), null);
+        try
+        {
+            // The next token has been captured, but its callback must wait for the first reload.
+            fileProvider.FireChangeToken(fileName);
+            Assert.Equal(2, Volatile.Read(ref watches));
+        }
+        finally
+        {
+            resume.SetResult();
+        }
+
+        await changed.Task.DefaultTimeout();
+        Assert.True(replacement.FileHasChanged);
+    }
+
+    [Fact]
+    public async Task ReloadFailureIsLoggedAndNextChangeIsDelivered()
+    {
+        var dir = Directory.GetCurrentDirectory();
+        var fileName = Path.GetRandomFileName();
+        var fileProvider = new MockFileProvider();
+        fileProvider.SetLastModifiedTime(fileName, DateTimeOffset.UtcNow);
+        using var watcher = new CertificatePathWatcher(dir, LoggerFactory.CreateLogger<CertificatePathWatcher>(), _ => fileProvider);
+        watcher.UpdateWatches([], [new CertificateConfig { Path = fileName }]);
+
+        var logged = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestSink.MessageLogged += context =>
+        {
+            if (context.EventId.Name == "CertificateChangeFailed")
+            {
+                logged.TrySetResult(context.Exception);
+            }
+        };
+        var error = new InvalidOperationException("Reload failed");
+        using var first = watcher.GetChangeToken().RegisterChangeCallback(_ => throw error, null);
+        fileProvider.FireChangeToken(fileName);
+
+        var exception = await logged.Task.DefaultTimeout();
+        Assert.Same(error, Assert.IsType<AggregateException>(exception).InnerException);
+        Assert.Equal(Path.Combine(dir, fileName), GetLogMessageProperties(TestSink, "CertificateChangeFailed")["Path"]);
+
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var second = watcher.GetChangeToken().RegisterChangeCallback(_ => changed.SetResult(), null);
+        fileProvider.FireChangeToken(fileName);
+        await changed.Task.DefaultTimeout();
+    }
+
+    [Fact]
     public void DirectoryDoesNotExist()
     {
         var dir = Path.Combine(Directory.GetCurrentDirectory(), Path.GetRandomFileName());
