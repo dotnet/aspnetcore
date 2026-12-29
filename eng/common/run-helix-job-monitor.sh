@@ -44,6 +44,10 @@ if [ -n "$repository" ]; then toolArgs+=( --repository "$repository" ); fi
 if [ -n "${HELIX_MONITOR_TEST_RESULT_ATTACHMENT_MODE:-}" ]; then
   toolArgs+=( --test-result-attachment-mode "$HELIX_MONITOR_TEST_RESULT_ATTACHMENT_MODE" )
 fi
+# Only pass the flag when enabled so callers that don't opt in keep working with older tool versions.
+if [ "${HELIX_MONITOR_TEST_FAILURES_AS_WARNINGS:-}" = "True" ] || [ "${HELIX_MONITOR_TEST_FAILURES_AS_WARNINGS:-}" = "true" ]; then
+  toolArgs+=( --test-failures-as-warnings )
+fi
 
 # These values let the monitor derive the same Helix source filter as the SDK submitter.
 toolArgs+=( --build-reason "$BUILD_REASON" )

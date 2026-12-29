@@ -108,15 +108,9 @@ internal sealed partial class DefaultWebAssemblyJSRuntime : WebAssemblyJSRuntime
         }
     }
 
-    [DynamicDependency(JsonSerialized, typeof(RootComponentOperation))]
-    [DynamicDependency(JsonSerialized, typeof(RootComponentOperationBatch))]
-    [DynamicDependency(JsonSerialized, typeof(ComponentMarkerKey))]
-    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The correct members will be preserved by the above DynamicDependency")]
     internal static RootComponentOperationBatch DeserializeOperations(string operationsJson)
     {
-        var deserialized = JsonSerializer.Deserialize(
-            operationsJson,
-            WebAssemblyJsonSerializerContext.Default.RootComponentOperationBatch)!;
+        var deserialized = RootComponentJsonReader.ReadOperationBatch(operationsJson);
 
         for (var i = 0; i < deserialized.Operations.Length; i++)
         {
