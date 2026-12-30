@@ -119,11 +119,9 @@ internal sealed class WebAssemblyComponentParameterDeserializer
     private bool IsUnion(Type parameterType)
         => _jsonSerializationOptions.GetTypeInfo(parameterType).Kind == JsonTypeInfoKind.Union;
 
-    [DynamicDependency(JsonSerialized, typeof(ComponentParameter))]
-    [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2026:RequiresUnreferencedCode", Justification = "The correct members will be preserved by the above DynamicDependency.")]
     public static ComponentParameter[] GetParameterDefinitions(string parametersDefinitions)
     {
-        return JsonSerializer.Deserialize(parametersDefinitions, WebAssemblyJsonSerializerContext.Default.ComponentParameterArray)!;
+        return RootComponentJsonReader.ReadParameterDefinitions(parametersDefinitions);
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "We expect application code is configured to preserve component parameter types.")]

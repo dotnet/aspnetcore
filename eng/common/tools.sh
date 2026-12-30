@@ -131,11 +131,15 @@ function ReadGlobalVersion {
 }
 
 # Reads the .NET SDK version to install from global.json: 'tools.dotnet' if specified, otherwise 'sdk.version'.
+# Also sets _ReadGlobalJsonSdkVersion to 'sdk.version', or to an empty string if it isn't specified.
 function ReadDotNetSdkVersion {
   _ReadDotNetSdkVersion=""
+  _ReadGlobalJsonSdkVersion=""
+  local tools_dotnet_version=""
 
   if command -v jq &> /dev/null; then
-    _ReadDotNetSdkVersion="$(jq -r '.tools.dotnet // .sdk.version // empty' "$global_json_file")"
+    tools_dotnet_version="$(jq -r '.tools.dotnet // empty' "$global_json_file")"
+    _ReadGlobalJsonSdkVersion="$(jq -r '.sdk.version // empty' "$global_json_file")"
   else
     local global_json
     global_json="$(cat "$global_json_file")"
@@ -143,16 +147,86 @@ function ReadDotNetSdkVersion {
     # inside them (e.g. in "errorMessage") don't end the sdk object. The version is the third capture group.
     local sdk_version_regex='"sdk"[[:space:]]*:[[:space:]]*[{]([^"}]|"([^"\\]|\\.)*")*"version"[[:space:]]*:[[:space:]]*"([^"]+)"'
     if [[ "$global_json" =~ \"dotnet\"[[:space:]\:]*\"([^\"]+) ]]; then
-      _ReadDotNetSdkVersion=${BASH_REMATCH[1]}
-    elif [[ "$global_json" =~ $sdk_version_regex ]]; then
-      _ReadDotNetSdkVersion=${BASH_REMATCH[3]}
+      tools_dotnet_version=${BASH_REMATCH[1]}
+    fi
+    if [[ "$global_json" =~ $sdk_version_regex ]]; then
+      _ReadGlobalJsonSdkVersion=${BASH_REMATCH[3]}
     fi
   fi
+
+  _ReadDotNetSdkVersion=${tools_dotnet_version:-$_ReadGlobalJsonSdkVersion}
 
   if [[ -z "$_ReadDotNetSdkVersion" ]]; then
     Write-PipelineTelemetryError -category 'InitializeToolset' "Error: /global.json must specify 'tools.dotnet' or 'sdk.version'."
     ExitWithExitCode 1
   fi
+}
+
+# Sets _GetDotNetSdkRoot to the dotnet root to use if a .NET SDK that satisfies global.json is installed, otherwise to an
+# empty string. That is the given root if it contains the exact version to install. Otherwise, if global.json specifies
+# 'sdk.version', the dotnet host in that root resolves a compatible SDK according to 'sdk.version', 'sdk.rollForward',
+# 'sdk.allowPrerelease' and 'sdk.paths' (https://learn.microsoft.com/dotnet/core/tools/global-json), so that the host's
+# resolution logic doesn't need to be replicated here, and it's set to the dotnet root containing that SDK.
+# Requires ReadDotNetSdkVersion to have been called.
+function GetDotNetSdkRoot {
+  local dotnet_root=$1
+  _GetDotNetSdkRoot=""
+
+  # Check for the exact version first to avoid the cost of starting the dotnet host.
+  if [[ -d "$dotnet_root/sdk/$_ReadDotNetSdkVersion" ]]; then
+    _GetDotNetSdkRoot="$dotnet_root"
+    return 0
+  fi
+
+  # Without 'sdk.version' the host accepts any SDK, which would ignore the version pinned by 'tools.dotnet'.
+  if [[ -z "$_ReadGlobalJsonSdkVersion" || ! -x "$dotnet_root/dotnet" ]]; then
+    return 0
+  fi
+
+  # The host runs from the repo root to use its global.json, so a relative dotnet root must be made absolute first.
+  local dotnet_path
+  dotnet_path="$(cd "$dotnet_root" && pwd)/dotnet" || return 0
+
+  # 'dotnet --version' prints the SDK version that the host resolves, or fails if there's none.
+  local resolved_version
+  resolved_version=$(cd "$repo_root" && "$dotnet_path" --version 2> /dev/null) || return 0
+  resolved_version=${resolved_version//[[:space:]]/}
+  if [[ -z "$resolved_version" ]]; then
+    return 0
+  fi
+
+  if [[ -d "$dotnet_root/sdk/$resolved_version" ]]; then
+    _GetDotNetSdkRoot="$dotnet_root"
+    return 0
+  fi
+
+  # Otherwise, the host resolved the SDK from another location in 'sdk.paths'. Runtimes from 'tools.runtimes' are
+  # installed into the dotnet root, so it must contain the SDK.
+  if [[ $global_json_has_runtimes == true ]]; then
+    return 0
+  fi
+
+  # 'dotnet --list-sdks' prints '<version> [<dotnet root>/sdk]' for the SDKs in all 'sdk.paths' locations.
+  local sdks line sdk_root sdk_root_version
+  sdks=$(cd "$repo_root" && "$dotnet_path" --list-sdks 2> /dev/null) || return 0
+  while IFS= read -r line; do
+    line=${line%$'\r'}
+    if [[ "$line" == "$resolved_version ["*"]" ]]; then
+      # Switch to the dotnet executable in that location if it resolves the same SDK, otherwise keep using the one
+      # that resolved the SDK from there.
+      sdk_root=${line#"$resolved_version ["}
+      sdk_root=${sdk_root%]}
+      sdk_root=${sdk_root%[/\\]sdk}
+      _GetDotNetSdkRoot="$dotnet_root"
+      if [[ -x "$sdk_root/dotnet" ]]; then
+        sdk_root_version=$(cd "$repo_root" && "$sdk_root/dotnet" --version 2> /dev/null) || sdk_root_version=""
+        if [[ "${sdk_root_version//[[:space:]]/}" == "$resolved_version" ]]; then
+          _GetDotNetSdkRoot="$sdk_root"
+        fi
+      fi
+      return 0
+    fi
+  done <<< "$sdks"
 }
 
 function InitializeDotNetCli {
@@ -187,11 +261,14 @@ function InitializeDotNetCli {
   local dotnet_sdk_version=$_ReadDotNetSdkVersion
   local dotnet_root=""
 
-  # Use dotnet installation specified in DOTNET_INSTALL_DIR if it contains the required SDK version,
+  # Use dotnet installation specified in DOTNET_INSTALL_DIR if it has an SDK that satisfies global.json,
   # otherwise install the dotnet CLI and SDK to repo local .dotnet directory to avoid potential permission issues.
-  if [[ $global_json_has_runtimes == false && -n "${DOTNET_INSTALL_DIR:-}" && -d "$DOTNET_INSTALL_DIR/sdk/$dotnet_sdk_version" ]]; then
-    dotnet_root="$DOTNET_INSTALL_DIR"
-  else
+  if [[ $global_json_has_runtimes == false && -n "${DOTNET_INSTALL_DIR:-}" ]]; then
+    GetDotNetSdkRoot "$DOTNET_INSTALL_DIR"
+    dotnet_root="$_GetDotNetSdkRoot"
+  fi
+
+  if [[ -z "$dotnet_root" ]]; then
     if [[ -n "${DOTNET_GLOBAL_INSTALL_DIR:-}" ]]; then
       dotnet_root="$DOTNET_GLOBAL_INSTALL_DIR"
     else
@@ -200,15 +277,18 @@ function InitializeDotNetCli {
 
     export DOTNET_INSTALL_DIR="$dotnet_root"
 
-    if [[ ! -d "$DOTNET_INSTALL_DIR/sdk/$dotnet_sdk_version" ]]; then
-      if [[ "$install" == true ]]; then
-        InstallDotNetSdk "$dotnet_root" "$dotnet_sdk_version"
-      else
-        Write-PipelineTelemetryError -category 'InitializeToolset' "Unable to find dotnet with SDK version '$dotnet_sdk_version'"
-        ExitWithExitCode 1
-      fi
+    GetDotNetSdkRoot "$dotnet_root"
+    if [[ -n "$_GetDotNetSdkRoot" ]]; then
+      dotnet_root="$_GetDotNetSdkRoot"
+    elif [[ "$install" == true ]]; then
+      InstallDotNetSdk "$dotnet_root" "$dotnet_sdk_version"
+    else
+      Write-PipelineTelemetryError -category 'InitializeToolset' "Unable to find dotnet with SDK version '$dotnet_sdk_version'"
+      ExitWithExitCode 1
     fi
   fi
+
+  export DOTNET_INSTALL_DIR="$dotnet_root"
 
   # Add dotnet to PATH. This prevents any bare invocation of dotnet in custom
   # build steps from using anything other than what we've downloaded.

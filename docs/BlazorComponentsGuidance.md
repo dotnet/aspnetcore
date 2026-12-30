@@ -36,6 +36,7 @@ validation guidance rather than defining a separate architecture.
 - Check browser-dependent initialization with prerendering enabled and disabled, including JS interop, `ElementReference`, and DOM access.
 - For prerendered components, check restored parameters, state, and user-visible side effects across activation; cover both persisted-state reuse and initialization when no state is available.
 - Cover overlapping enhanced navigations with delayed streaming updates; verify the final DOM belongs to the latest navigation.
+- WebAssembly clients can run with narrower globalization data than the server, including invariant globalization, sharded ICU, or hybrid globalization modes. When restoring server-persisted globalization values during WebAssembly startup or hydration, fall back safely if the client lacks the required data instead of throwing and aborting activation.
 - Persisted component state should serialize only required data; protect Server-consumed state with ASP.NET Core data protection, exclude secrets from WebAssembly or Auto client-readable state, and persist metadata and state atomically under consistent size limits.
 - Track quiescence through existing renderer and `SetParametersAsync` task flows rather than new public wait hooks unless the extension point is broadly useful.
 

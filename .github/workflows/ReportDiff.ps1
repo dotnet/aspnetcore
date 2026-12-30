@@ -1,5 +1,6 @@
 # Check the code is in sync
-$changed = (select-string "nothing to commit" artifacts\status.txt).count -eq 0
+$diff = [IO.File]::ReadAllText("artifacts\diff.txt")
+$changed = -not [string]::IsNullOrWhiteSpace($diff)
 if (-not $changed) { return $changed }
 # Check if tracking issue is open/closed
 $Headers = @{
@@ -13,7 +14,6 @@ if ($result.state -eq "closed") {
 }
 # Add a comment
 $status = [IO.File]::ReadAllText("artifacts\status.txt")
-$diff = [IO.File]::ReadAllText("artifacts\diff.txt")
 $body = @"
 The shared code is out of sync.
 <details>

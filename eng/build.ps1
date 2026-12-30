@@ -370,6 +370,17 @@ Remove-Item variable:global:_DotNetInstallDir -ea Ignore
 Remove-Item variable:global:_ToolsetBuildProj -ea Ignore
 Remove-Item variable:global:_MSBuildExe -ea Ignore
 
+# Optional local-only shared .dotnet directory across git worktrees (never enabled in CI).
+$isLocalBuild = (-not $CI) -and (-not $env:CI) -and (-not $env:TF_BUILD) -and (-not $env:GITHUB_ACTIONS)
+if ($isLocalBuild -and $env:ASPNETCORE_SHARED_DOTNET_DIR) {
+    $localDotNetDir = Join-Path (Split-Path $PSScriptRoot -Parent) ".dotnet"
+    if (-not (Test-Path $localDotNetDir)) {
+        $sharedDotNetDir = (New-Item -ItemType Directory -Force -Path $env:ASPNETCORE_SHARED_DOTNET_DIR).FullName
+        New-Item -ItemType Junction -Path $localDotNetDir -Target $sharedDotNetDir | Out-Null
+        Write-Host -f Magenta "Linked $localDotNetDir -> $sharedDotNetDir (via ASPNETCORE_SHARED_DOTNET_DIR)"
+    }
+}
+
 # Import Arcade
 . "$PSScriptRoot/common/tools.ps1"
 

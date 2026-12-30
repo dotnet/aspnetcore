@@ -45,6 +45,9 @@ var passkeyStateCookie = new CookieBuilder
 
 var app = builder.Build();
 
+const int maxPasskeyCount = 10;
+using var passkeyRegistrationLock = new SemaphoreSlim(1, 1);
+
 var attestationGroup = app.MapGroup("/attestation");
 
 attestationGroup.MapPost("/options", async (
@@ -108,30 +111,44 @@ attestationGroup.MapPost("/result", async (
         return Results.BadRequest(new FailedResponse($"Attestation failed: {attestationResult.Failure.Message}"));
     }
 
-    // Create the user if they don't exist yet.
-    var userEntity = attestationResult.UserEntity;
-    var user = await userManager.FindByIdAsync(userEntity.Id);
-    if (user is null)
+    // The store is in-memory, so serialize registration to enforce the per-user limit.
+    await passkeyRegistrationLock.WaitAsync(cancellationToken);
+    try
     {
-        user = new PocoUser(userName: userEntity.Name)
+        // Create the user if they don't exist yet.
+        var userEntity = attestationResult.UserEntity;
+        var user = await userManager.FindByIdAsync(userEntity.Id);
+        if (user is null)
         {
-            Id = userEntity.Id,
-        };
-        var createUserResult = await userManager.CreateAsync(user);
-        if (!createUserResult.Succeeded)
-        {
-            return Results.InternalServerError(new FailedResponse("Failed to create the user."));
+            user = new PocoUser(userName: userEntity.Name)
+            {
+                Id = userEntity.Id,
+            };
+            var createUserResult = await userManager.CreateAsync(user);
+            if (!createUserResult.Succeeded)
+            {
+                return Results.InternalServerError(new FailedResponse("Failed to create the user."));
+            }
         }
-    }
 
-    await passkeyStore.AddOrUpdatePasskeyAsync(user, attestationResult.Passkey, cancellationToken).ConfigureAwait(false);
-    var updateResult = await userManager.UpdateAsync(user).ConfigureAwait(false);
-    if (!updateResult.Succeeded)
+        if ((await userManager.GetPasskeysAsync(user)).Count >= maxPasskeyCount)
+        {
+            return Results.BadRequest(new FailedResponse("The maximum number of allowed passkeys has been reached."));
+        }
+
+        await passkeyStore.AddOrUpdatePasskeyAsync(user, attestationResult.Passkey, cancellationToken).ConfigureAwait(false);
+        var updateResult = await userManager.UpdateAsync(user).ConfigureAwait(false);
+        if (!updateResult.Succeeded)
+        {
+            return Results.InternalServerError(new FailedResponse("Unable to update the user."));
+        }
+
+        return Results.Ok(new OkResponse());
+    }
+    finally
     {
-        return Results.InternalServerError(new FailedResponse("Unable to update the user."));
+        passkeyRegistrationLock.Release();
     }
-
-    return Results.Ok(new OkResponse());
 });
 
 var assertionGroup = app.MapGroup("/assertion");

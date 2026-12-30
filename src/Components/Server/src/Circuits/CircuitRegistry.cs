@@ -297,6 +297,9 @@ internal partial class CircuitRegistry
             else
             {
                 Log.PersistedCircuitStateDiscarded(_logger, entry.CircuitHost.CircuitId);
+                entry.CircuitHost.UnhandledException -= CircuitHost_UnhandledException;
+                entry.CircuitHost.Client.SetDisconnected();
+                return entry.CircuitHost.DisposeAsync().AsTask();
             }
         }
         catch (Exception ex)

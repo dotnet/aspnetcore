@@ -2287,7 +2287,7 @@ public class Http2ConnectionTests : Http2TestBase
             withFlags: (byte)(Http2DataFrameFlags.NONE),
             withStreamId: 1).DefaultTimeout();
 
-        _connection.HandleReadDataRateTimeout();
+        _connection.Abort(new ConnectionAbortedException("Aborting while output is flow controlled."), ConnectionEndReason.AbortedByApp);
 
         connectionAbortedTcs.SetResult();
 

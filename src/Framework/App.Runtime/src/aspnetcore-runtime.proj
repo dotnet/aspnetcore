@@ -54,8 +54,12 @@
     <RemoveDir Directories="$(OutputPath)" />
     <MakeDir Directories="$(OutputPath)" />
 
-    <!-- Extract the dotnet-runtime archive -->
-    <Exec Command="tar -xzf $(DotNetRuntimeArchive) -C $(OutputPath)" />
+    <!--
+      Extract the dotnet-runtime archive. .NET Framework MSBuild, which builds this project on Windows when native projects
+      are built, only provides the Untar task with recent Visual Studio versions, so it uses tar instead.
+    -->
+    <Untar SourceFiles="$(DotNetRuntimeArchive)" DestinationFolder="$(OutputPath)" Condition="'$(MSBuildRuntimeType)' == 'Core'" />
+    <Exec Command="tar -xzf $(DotNetRuntimeArchive) -C $(OutputPath)" Condition="'$(MSBuildRuntimeType)' != 'Core'" />
 
     <MSBuild Projects="@(ProjectReference)"
               Targets="PublishToDisk"

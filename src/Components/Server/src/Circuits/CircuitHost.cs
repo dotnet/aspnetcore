@@ -31,6 +31,7 @@ internal partial class CircuitHost : IAsyncDisposable
     private CircuitHandler[] _circuitHandlers;
     private bool _initialized;
     private bool _isFirstUpdate = true;
+    private bool _onCircuitOpenedFired;
     private bool _onConnectionUpFired;
     private bool _onConnectionDownFired;
     private bool _disposed;
@@ -260,6 +261,7 @@ internal partial class CircuitHost : IAsyncDisposable
     // exceptions.
     private async Task OnCircuitOpenedAsync(CancellationToken cancellationToken)
     {
+        _onCircuitOpenedFired = true;
         Log.CircuitOpened(_logger, CircuitId);
         _circuitMetrics?.OnCircuitOpened();
 
@@ -359,7 +361,10 @@ internal partial class CircuitHost : IAsyncDisposable
     private async Task OnCircuitDownAsync(CancellationToken cancellationToken)
     {
         Log.CircuitClosed(_logger, CircuitId);
-        _circuitMetrics?.OnCircuitDown(_startTime, Stopwatch.GetTimestamp());
+        if (_onCircuitOpenedFired)
+        {
+            _circuitMetrics?.OnCircuitDown(_startTime, Stopwatch.GetTimestamp());
+        }
 
         List<Exception> exceptions = null;
 

@@ -1695,7 +1695,7 @@ describe("HttpConnection", () => {
     describe(".constructor", () => {
         it("throws if no Url is provided", async () => {
             // Force TypeScript to let us call the constructor incorrectly :)
-            expect(() => new (HttpConnection as any)()).toThrowError("The 'url' argument is required.");
+            expect(() => new (HttpConnection as any)()).toThrow("The 'url' argument is required.");
         });
 
         it("uses EventSource constructor from options if provided", async () => {

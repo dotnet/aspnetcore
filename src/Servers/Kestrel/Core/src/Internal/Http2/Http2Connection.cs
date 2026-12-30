@@ -142,6 +142,7 @@ internal sealed partial class Http2Connection : IHttp2StreamLifetimeHandler, IHt
 
     // The following are the only fields that can be modified outside of the ProcessRequestsAsync loop.
     private readonly ConcurrentQueue<Http2Stream> _completedStreams = new ConcurrentQueue<Http2Stream>();
+    private readonly ConcurrentQueue<int> _readDataRateTimeouts = new();
     private readonly StreamCloseAwaitable _streamCompletionAwaitable = new StreamCloseAwaitable();
     private int _gracefulCloseInitiator;
     private ConnectionEndReason _gracefulCloseReason;
@@ -268,12 +269,40 @@ internal sealed partial class Http2Connection : IHttp2StreamLifetimeHandler, IHt
         Abort(new ConnectionAbortedException(CoreStrings.BadRequest_RequestHeadersTimeout), Http2ErrorCode.INTERNAL_ERROR, ConnectionEndReason.RequestHeadersTimeout);
     }
 
+    /// <summary>
+    /// Called from the global heartbeat loop (fast lookup and decision)
+    /// only when the aggregate connection read rate falls below the limit.
+    /// Reset only individually slow streams, not the connection.
+    /// </summary>
     public void HandleReadDataRateTimeout()
     {
-        Debug.Assert(Limits.MinRequestBodyDataRate != null);
+        var limiter = TimeoutControl.RequestBodyDataRateLimiter;
+        Debug.Assert(limiter is not null);
+        var streamIds = limiter.CollectTimedOutStreamIds();
 
-        Log.RequestBodyMinimumDataRateNotSatisfied(ConnectionId, null, Limits.MinRequestBodyDataRate.BytesPerSecond);
-        Abort(new ConnectionAbortedException(CoreStrings.BadRequest_RequestBodyTimeout), Http2ErrorCode.INTERNAL_ERROR, ConnectionEndReason.MinRequestBodyDataRate);
+        foreach (var streamId in streamIds)
+        {
+            Debug.Assert(streamId is > 0 and <= int.MaxValue);
+            _readDataRateTimeouts.Enqueue((int)streamId);
+        }
+
+        if (streamIds.Count > 0)
+        {
+            Input.CancelPendingRead();
+        }
+    }
+
+    private void ProcessReadDataRateTimeouts()
+    {
+        while (_readDataRateTimeouts.TryDequeue(out var streamId))
+        {
+            if (_streams.TryGetValue(streamId, out var stream))
+            {
+                Debug.Assert(Limits.MinRequestBodyDataRate is not null);
+                Log.RequestBodyMinimumDataRateNotSatisfied(ConnectionId, stream.TraceIdentifier, Limits.MinRequestBodyDataRate.BytesPerSecond);
+                stream.ResetAndAbort(new ConnectionAbortedException(CoreStrings.BadRequest_RequestBodyTimeout), Http2ErrorCode.INTERNAL_ERROR);
+            }
+        }
     }
 
     public void StopProcessingNextRequest(bool serverInitiated, ConnectionEndReason reason)
@@ -326,6 +355,7 @@ internal sealed partial class Http2Connection : IHttp2StreamLifetimeHandler, IHt
 
                 // Call UpdateCompletedStreams() prior to frame processing in order to remove any streams that have exceeded their drain timeouts.
                 UpdateCompletedStreams();
+                ProcessReadDataRateTimeouts();
 
                 if (result.IsCanceled)
                 {
