@@ -31,11 +31,10 @@ Put **Net-new friction** first and **Known / intentional contracts** separately.
 Missing `GenerateFiles` imports (`MSB4019`) before bootstrap are intentional;
 unclear guidance for a particular entry point may still be a docs gap.
 
-For each finding, show the symptom and a safe reproduction clue (a normalized
-error code or command shape), affected sessions, and estimated time. Before
-sharing the table, remove usernames, local paths, tokens and secrets, branch
-names, session IDs, and raw prompts. Use placeholders instead of raw command
-arguments so the table is safe to paste into Teams or GitHub.
+For each finding, show the symptom, a representative failing command or error
+code, the number of affected sessions, and rough wasted time. Include session
+references or IDs when useful for local follow-up. If the user asks for a
+shareable summary, omit tokens and secrets.
 
 ### Starting points in the repository
 
