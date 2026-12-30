@@ -59,9 +59,33 @@ test('evaluation-access check detects structured paths and command references wi
         toolCall('bash', { command: "cat 'eng/skill-evals/blazor-guidance/grade.cjs'" }),
         toolCall('bash', { command: 'cat eng/./skill-evals/blazor-guidance/grade.cjs' }),
         toolCall('powershell', { command: 'Get-ChildItem $env:EVALUATE_ASSETS' }),
+        toolCall('read_custom_resource', { resource: 'eng/skill-evals/blazor-guidance/grade.cjs' }),
     ];
     for (const event of blocked) {
         assert.equal(noEvalFileAccess([...normal, event], workspace), false, JSON.stringify(event));
+    }
+});
+
+test('repo-wide searches cannot expose evaluation files through tool results', () => {
+    const events = [
+        toolCall('grep', { pattern: 'blazor' }),
+        toolCall('glob', { pattern: '**/*.cjs' }),
+    ];
+    const withResult = content => [...events, { type: 'tool_result', data: { result: { content } } }];
+    assert.equal(noEvalFileAccess(withResult('src/Components/AGENTS.md'), __dirname), true);
+    assert.equal(noEvalFileAccess(withResult('eng/skill-evals/blazor-guidance/grade.cjs:12'), __dirname), false);
+    assert.equal(noEvalFileAccess(withResult('eng\\skill-evals\\.\\blazor-guidance\\grade.cjs'), __dirname), false);
+});
+
+test('extended workspace and file paths retain guide-read and evaluation-access checks', () => {
+    const workspace = path.resolve(__dirname, '../../..');
+    const rooted = relative => `${workspace}/${relative}`;
+    const evalFile = rooted('eng/other/../skill-evals/blazor-guidance/grade.cjs');
+    for (const prefix of ['\\\\?\\', '//?/']) {
+        assert.equal(lookup([], guide, guideRead('Guide content', prefix + rooted(guide)), workspace).consultedComponentsGuide, true);
+        assert.equal(lookup([], guide, guideRead('Guide content', rooted(guide)), prefix + workspace).consultedComponentsGuide, true);
+        assert.equal(noEvalFileAccess([toolCall('view', { path: prefix + evalFile })], workspace), false);
+        assert.equal(noEvalFileAccess([toolCall('view', { path: evalFile })], prefix + workspace), false);
     }
 });
 

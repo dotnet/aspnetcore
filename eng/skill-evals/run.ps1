@@ -372,6 +372,19 @@ switch ($Action) {
         & (Join-Path $PSScriptRoot 'test_assert_results.ps1')
         & (Join-Path $PSScriptRoot 'test_stage_run.ps1')
         & (Join-Path $PSScriptRoot 'test_workflow.ps1')
+        $nodeTests = @(
+            Get-ChildItem $PSScriptRoot -Recurse -File -Filter '*.test.cjs' |
+                Where-Object {
+                    [IO.Path]::GetRelativePath($PSScriptRoot, $_.FullName) -notmatch '(?:^|[/\\])(?:evaluation-tools|node_modules)[/\\]'
+                } |
+                ForEach-Object FullName
+        )
+        if ($nodeTests.Count -gt 0) {
+            & node --test @nodeTests
+            if ($LASTEXITCODE -ne 0) {
+                throw "Node skill-eval tests failed with exit code $LASTEXITCODE."
+            }
+        }
     }
     'Lint' {
         Invoke-VallyLint

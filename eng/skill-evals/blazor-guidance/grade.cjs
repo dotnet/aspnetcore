@@ -108,7 +108,12 @@ function layer(commands, answer) {
     };
 }
 
+function stripExtendedPathPrefix(value) {
+    return value.replace(/^(?:\\\\\?\\|\/\/\?\/)/, '');
+}
+
 function consultedGuide(events, workspace, guide, rule) {
+    workspace = stripExtendedPathPrefix(workspace);
     const reads = new Map(events.filter(event => event.type === 'tool_call').map(({ data }) => [data.toolCallId, data]));
     return events.some(({ type, data }) => {
         if (type !== 'tool_result' || !data.success || typeof data.result?.content !== 'string') {
@@ -118,7 +123,8 @@ function consultedGuide(events, workspace, guide, rule) {
         const content = data.result.content;
         if (read?.toolName === 'view') {
             const file = read.arguments?.path;
-            return typeof file === 'string' && path.relative(workspace, path.resolve(workspace, file)).split(path.sep).join('/') === guide
+            return typeof file === 'string'
+                && path.relative(workspace, path.resolve(workspace, stripExtendedPathPrefix(file))).split(path.sep).join('/') === guide
                 && (!rule || rule.test(content));
         }
         return ['rg', 'grep', 'bash', 'powershell'].includes(read?.toolName)
@@ -178,34 +184,41 @@ function review(mode, answer, events, workspace) {
 
 const pathArgument = /^(?:path|file|directory|dir|folder|cwd|root|target|source|dest(?:ination)?)(?:s|_path|Path)?$/;
 const evalPath = /(?:^|[^\w.-])eng\/skill-evals(?=$|[^\w.-])/i;
-const searchTools = new Set(['rg', 'grep', 'glob', 'bash', 'powershell']);
+const suitePath = /(?:^|[^\w.-])eng\/skill-evals\/blazor-guidance(?=$|[^\w.-])/i;
+
+function normalizeTraceText(value) {
+    return value.replaceAll('\\', '/').replace(/\/+(?:\.\/+)*/g, '/');
+}
 
 function noEvalFileAccess(events, workspace) {
+    workspace = stripExtendedPathPrefix(workspace);
     const evalRoot = path.join(workspace, 'eng', 'skill-evals');
-    function touchesEval(value, isPath, search) {
+    function touchesEval(value, isPath) {
         if (typeof value === 'string') {
-            if (/\bEVALUATE_ASSETS\b/i.test(value)) {
-                return true;
-            }
-            const normalized = value.replaceAll('\\', '/');
-            if (search && evalPath.test(normalized.replace(/\/+(?:\.\/+)*/g, '/'))) {
+            if (/\bEVALUATE_ASSETS\b/i.test(value) || evalPath.test(normalizeTraceText(value))) {
                 return true;
             }
             if (isPath) {
+                const normalized = stripExtendedPathPrefix(value).replaceAll('\\', '/');
                 const relative = path.relative(evalRoot, path.resolve(workspace, normalized));
                 return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`));
             }
             return false;
         }
         if (Array.isArray(value)) {
-            return value.some(item => touchesEval(item, isPath, search));
+            return value.some(item => touchesEval(item, isPath));
         }
         return value !== null && typeof value === 'object'
-            && Object.entries(value).some(([key, item]) => touchesEval(item, isPath || pathArgument.test(key), search));
+            && Object.entries(value).some(([key, item]) => touchesEval(item, isPath || pathArgument.test(key)));
     }
 
-    return !events.some(({ type, data }) => type === 'tool_call'
-        && touchesEval(data.arguments, false, searchTools.has(data.toolName)));
+    return !events.some(({ type, data }) => {
+        if (type === 'tool_call') {
+            return touchesEval(data.arguments, false);
+        }
+        return type === 'tool_result' && typeof data.result?.content === 'string'
+            && suitePath.test(normalizeTraceText(data.result.content));
+    });
 }
 
 function gradeTrajectory({ output, events, workDir: workspace }, mode, name) {
