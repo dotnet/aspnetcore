@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\scan-build-loop.cs" Link="scan-build-loop.cs" />
+    <None Include="..\..\..\build-loop-auditor.agent.md" Link="build-loop-auditor.agent.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

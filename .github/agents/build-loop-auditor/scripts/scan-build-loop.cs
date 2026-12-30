@@ -25,6 +25,14 @@ internal static class BuildLoop
     private static readonly Regex ContinuedLine = new(@"[`\\]\r?\n");
     private static readonly Regex ExitFooter = new(
         @"(?im)(?:^<shellId:\s*(?<id>[\w-]+)\s+completed with exit code\s+(?<code>-?\d+)>|^<exited with exit code\s+(?<code>-?\d+)>)\s*\z");
+    private static readonly Regex ShellIdInOutput = new(
+        @"(?im)^<?(?:(?:background[ ]+)?command[^\r\n]*?\b)?`?shell[ _]?id`?\s*[:=]\s*`?(?<id>[a-z0-9_-]+)(?=[`>\s).]|\z)");
+    private static readonly Regex FailedTestSummary = new(
+        @"(?im)^\s*(?:Failed![^\r\n]*\bFailed:\s*[1-9][0-9]*|Test summary:[^\r\n]*\bfailed:\s*[1-9][0-9]*|(?:Tests failed:\s*|Failed:\s*)[1-9][0-9]*\s*$)");
+    private static readonly Regex MissingNativePrerequisite = new(
+        @"(?im)(?:\b(?:unable to|could not|cannot|failed to) (?:find|locate) (?:an? |the )?(?:MSBuild|Visual Studio)\b|\b(?:MSBuild|Visual Studio)[^\r\n]{0,40}\b(?:not found|not installed)\b|\b(?:native )?submodules?\b[^\r\n]{0,60}\b(?:uninitialized|not initialized|not been initialized)\b|\buninitialized (?:native )?submodules?\b|\b(?:could not find|cannot find|missing) cmake\b|\bcmake\b[^\r\n]{0,35}\b(?:command not found|not installed|not found|is required)\b)");
+    private static readonly Regex GlobalSdkMissing = new(
+        @"(?im)\b(?:(?:the \.NET )?SDK could not be found|(?:the )?SDK [^\r\n]{0,200}specified[^\r\n]{0,100}could not be found)\b");
     private static readonly Regex CompilerError = new(@"\berror\s+CS\d{4}\b", RegexOptions.IgnoreCase);
     private static readonly Regex DiagnosticCode = new(
         @"\b(?:error|fatal error)\s+(?<code>(?:NETSDK|MSB|NU|VSTEST|LNK)[0-9]{4})\s*:",
@@ -151,7 +159,7 @@ internal static class BuildLoop
         return Path.Combine(physicalParent, Path.GetFileName(full));
     }
 
-    private static string ResolveDirectory(string path, int remainingLinks = 40)
+    internal static string ResolveDirectory(string path, int remainingLinks = 40)
     {
         if (remainingLinks == 0)
         {
@@ -386,7 +394,7 @@ internal static class BuildLoop
                     }
                     else if (tool is "read_powershell" or "read_bash" or "read_shell")
                     {
-                        if (Text(args, "shellId") is { } shell)
+                        if ((Text(args, "shellId") ?? Text(args, "shell_id")) is { } shell)
                         {
                             polls[id] = shell;
                         }
@@ -405,7 +413,11 @@ internal static class BuildLoop
                 var result = Read(data, "result");
                 var output = Text(result, "content") ?? "";
                 var footer = ExitFooter.Match(output);
-                var shellId = Text(Read(result, "structuredContent"), "shellId") ?? footer.Groups["id"].Value;
+                var shellId = Text(Read(result, "structuredContent"), "shellId");
+                if (string.IsNullOrEmpty(shellId))
+                {
+                    shellId = footer.Success ? footer.Groups["id"].Value : ShellIdInOutput.Match(output).Groups["id"].Value;
+                }
                 var exit = Integer(Read(data, "shellExecution"), "exitCode") ?? Integer(Read(result, "structuredContent"), "exitCode")
                     ?? Integer(result, "exitCode") ?? (footer.Success &&
                         int.TryParse(footer.Groups["code"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var code) ? code : null);
@@ -430,9 +442,11 @@ internal static class BuildLoop
                     running.Remove(polledShell!);
                 }
 
-                if (time >= cutoff && time >= invocation!.Start && (exit.HasValue || Read(data, "success").ValueKind == JsonValueKind.False || evidence.Bucket is not null))
+                var toolFailed = Read(data, "success").ValueKind == JsonValueKind.False;
+                if (time >= cutoff && time >= invocation!.Start && (exit.HasValue || toolFailed || evidence.Bucket is not null))
                 {
-                    attempts.Add(new(invocation.Start, time, invocation.Command, exit is not null ? exit == 0 : Read(data, "success").ValueKind != JsonValueKind.False && evidence.Bucket is null, evidence));
+                    var success = exit.HasValue ? exit == 0 : !toolFailed && (invocation.Command.Family == "activate" || evidence.Bucket is null);
+                    attempts.Add(new(invocation.Start, time, invocation.Command, success, evidence));
                 }
             }
             catch (JsonException)
@@ -502,6 +516,11 @@ internal static class BuildLoop
         }
 
         var last = builds[^1];
+        if (last.Family == "activate" && trailingOtherCommand)
+        {
+            return null;
+        }
+
         return last with
         {
             SkipsNode = builds.Any(b => b.SkipsNode),
@@ -585,6 +604,7 @@ internal static class BuildLoop
         var target = args.FirstOrDefault(IsProject) ?? "";
         target = target.StartsWith("./", StringComparison.Ordinal) ? target[2..] : target;
         var targeted = target.Length > 0 && !(target.EndsWith(".sln", StringComparison.Ordinal) || target.EndsWith(".slnx", StringComparison.Ordinal));
+        targeted |= HasFlag("projects");
         var skipsNode = HasFlag("nobuildnodejs");
         var skipsNative = HasFlag("nobuildnative");
         var family = name switch
@@ -621,10 +641,12 @@ internal static class BuildLoop
             : null;
         return new(family, target, targeted || skipsNode || skipsNative, skipsNode, skipsNative, reason, CommandShape(family, executable, name, args));
 
-        bool HasFlag(string name) => args.Contains("-" + name) || args.Contains("--" + name);
+        bool HasFlag(string name) => args.Any(arg => arg.StartsWith('-') && FlagKey(arg) == name);
         static bool IsProject(string token) => !token.StartsWith('-') && !token.StartsWith("/p:", StringComparison.Ordinal) &&
             !token.StartsWith("/t:", StringComparison.Ordinal) && IsProjectArgument(token);
     }
+
+    private static string FlagKey(string flag) => flag.TrimStart('-', '/').Replace("-", "", StringComparison.Ordinal);
 
     private static string CommandShape(string family, string executable, string name, string[] args)
     {
@@ -673,22 +695,35 @@ internal static class BuildLoop
             var arg = args[i];
             var separator = arg.IndexOfAny(['=', ':']);
             var flag = separator < 0 ? arg : arg[..separator];
-            var boolean = flag switch
+            var wrapperBoolean = family is "build wrapper" or "restore wrapper" && flag.StartsWith('-') ? FlagKey(flag) switch
             {
-                "-nobuildnative" => "-NoBuildNative",
-                "-nobuildnodejs" => "-NoBuildNodeJS",
-                "-nobuildmanaged" => "-NoBuildManaged",
-                "-buildnative" => "-BuildNative",
-                "-buildnodejs" => "-BuildNodeJS",
-                "-build" => "-Build",
-                "-restore" => "-Restore",
-                "-test" => "-Test",
-                "--no-build" => "--no-build",
-                "--no-restore" => "--no-restore",
-                "--no-dependencies" => "--no-dependencies",
-                "-nologo" or "/nologo" => "-nologo",
-                _ => null
-            };
+                "nobuildnative" => ("-NoBuildNative", "--no-build-native"),
+                "nobuildnodejs" => ("-NoBuildNodeJS", "--no-build-nodejs"),
+                "nobuildmanaged" => ("-NoBuildManaged", "--no-build-managed"),
+                "nobuildjava" => ("-NoBuildJava", "--no-build-java"),
+                "buildnative" => ("-BuildNative", "--build-native"),
+                "buildnodejs" => ("-BuildNodeJS", "--build-nodejs"),
+                "buildmanaged" => ("-BuildManaged", "--build-managed"),
+                "buildjava" => ("-BuildJava", "--build-java"),
+                "build" => ("-Build", "--build"),
+                "nobuild" => ("-NoBuild", "--no-build"),
+                "restore" => ("-Restore", "--restore"),
+                "norestore" => ("-NoRestore", "--no-restore"),
+                "test" => ("-Test", "--test"),
+                "notest" => ("-NoTest", "--no-test"),
+                _ => default
+            } : default;
+            var boolean = (script.EndsWith(".sh", StringComparison.Ordinal) || flag.StartsWith("--", StringComparison.Ordinal) ||
+                (flag.Length > 1 && flag.AsSpan(1).Contains('-'))
+                ? wrapperBoolean.Item2 : wrapperBoolean.Item1)
+                ?? flag switch
+                {
+                    "--no-build" => "--no-build",
+                    "--no-restore" => "--no-restore",
+                    "--no-dependencies" => "--no-dependencies",
+                    "-nologo" or "/nologo" => "-nologo",
+                    _ => null
+                };
             if (boolean is not null)
             {
                 tokens.Add(separator < 0 ? boolean : boolean + " <val>");
@@ -697,7 +732,7 @@ internal static class BuildLoop
 
             var (option, placeholder) = flag switch
             {
-                "-projects" => ("-projects", "<proj>"),
+                "-projects" or "--projects" => (script.EndsWith(".sh", StringComparison.Ordinal) || flag == "--projects" ? "--projects" : "-projects", "<proj>"),
                 "--project" => ("--project", "<proj>"),
                 "--filter" => ("--filter", "<val>"),
                 "-configuration" => ("-configuration", "<val>"),
@@ -743,8 +778,10 @@ internal static class BuildLoop
             foreach (var line in output.AsSpan().EnumerateLines())
             {
                 if (line.Contains(marker, StringComparison.OrdinalIgnoreCase) &&
-                    (line.Contains("error", StringComparison.OrdinalIgnoreCase) || line.Contains("failed", StringComparison.OrdinalIgnoreCase) ||
-                    line.Contains("cannot", StringComparison.OrdinalIgnoreCase) || line.Contains("missing", StringComparison.OrdinalIgnoreCase) ||
+                    !line.Contains("missing a readme", StringComparison.OrdinalIgnoreCase) &&
+                    (line.Contains("error ", StringComparison.OrdinalIgnoreCase) || line.Contains("error:", StringComparison.OrdinalIgnoreCase) ||
+                    line.Contains("failed", StringComparison.OrdinalIgnoreCase) || line.Contains("cannot", StringComparison.OrdinalIgnoreCase) ||
+                    line.TrimStart().StartsWith("missing ", StringComparison.OrdinalIgnoreCase) || line.Contains(" is missing", StringComparison.OrdinalIgnoreCase) ||
                     line.Contains("invalid", StringComparison.OrdinalIgnoreCase) || line.Contains("not found", StringComparison.OrdinalIgnoreCase)))
                 {
                     return true;
@@ -755,18 +792,19 @@ internal static class BuildLoop
         }
 
         var bucket = Has("MSB4019") && IsDiagnostic("GenerateFiles") ? GenerateFiles
+            : Has("MSB1001") || (command.Family == "build wrapper" && (Has("parameter cannot be found") || Has("ParameterBindingException") ||
+                Has("ParameterBindingValidationException") || Has("NamedParameterNotFound") || Has("unknown argument") || Has("unknown option"))) ? Flags
             : IsDiagnostic("ValidateNativeComponentsBuilt") || IsDiagnostic("UseIisNativeAssets") || Has("Microsoft.Cpp.Default.props") || Has("MSB8020") ||
-                Has("C++ toolset") || IsDiagnostic("vswhere") || command.Family == "vswhere" ? Native
+                Has("C++ toolset") || IsDiagnostic("vswhere") || command.Family == "vswhere" || MissingNativePrerequisite.IsMatch(output) ? Native
             : IsDiagnostic("Internal.Assets") ? Assets
             : IsDiagnostic("ASPNETCORE_SHARED_DOTNET_DIR") ? SharedSdk
             : Has("NETSDK1004") ? ColdRestore
             : Has("testhost") && (Has("hostfxr") || Has("install or update .NET") || Has("framework was not found") || Has("runtime was not found") ||
                 Has("No frameworks were found") || Has("compatible framework version")) ? TestHost
-            : Has("NETSDK1226") || Has("NETSDK1045") || Has("A compatible .NET SDK was not found") || Has("NET Core has not been installed") ? Sdk
-            : command.Family == "build wrapper" && (Has("parameter cannot be found") || Has("ParameterBindingException") ||
-                Has("ParameterBindingValidationException") || Has("NamedParameterNotFound") || Has("unknown argument") || Has("unknown option")) ? Flags
+            : Has("NETSDK1226") || Has("NETSDK1045") || Has("A compatible .NET SDK was not found") || GlobalSdkMissing.IsMatch(output) ||
+                (command.Family == "activate" && Has("NET Core has not been installed")) ? Sdk
             : IsDiagnostic("BuildNodeJS") || (Has("MSB3030") && (IsDiagnostic(".js") || IsDiagnostic(".css") || IsDiagnostic("node_modules") || IsDiagnostic("wwwroot"))) ||
-                command.Family.StartsWith("npm ", StringComparison.Ordinal) || command.Family.StartsWith("yarn ", StringComparison.Ordinal) ? Node
+                (!command.Ambiguous && (command.Family.StartsWith("npm ", StringComparison.Ordinal) || command.Family.StartsWith("yarn ", StringComparison.Ordinal))) ? Node
             : Has("MSB4019") ? Imports
             : null;
         var unknown = Has("msquic") || Has("quicexception") ? UnknownQuic
@@ -787,12 +825,13 @@ internal static class BuildLoop
             : null;
         var codes = DiagnosticCode.Matches(output).Select(match => match.Groups["code"].Value)
             .Where(code => code.All(char.IsAsciiLetterOrDigit)).Select(code => code.ToUpperInvariant()).Distinct(StringComparer.Ordinal).ToArray();
-        return new(bucket, unknown, CompilerError.IsMatch(output), codes, tag);
+        return new(bucket, unknown, CompilerError.IsMatch(output), command.Family == "dotnet test" && FailedTestSummary.IsMatch(output), codes, tag);
     }
 
     private static Evidence CombineEvidence(Evidence first, Evidence last) =>
         new(last.Bucket ?? first.Bucket, last.UnknownBucket == Unknown ? first.UnknownBucket : last.UnknownBucket,
-            first.CompilerError || last.CompilerError, first.Codes.Union(last.Codes, StringComparer.Ordinal).ToArray(), last.Tag ?? first.Tag);
+            first.CompilerError || last.CompilerError, first.TestFailure || last.TestFailure,
+            first.Codes.Union(last.Codes, StringComparer.Ordinal).ToArray(), last.Tag ?? first.Tag);
 
     private static void Analyze(List<Attempt> attempts, int session, List<Observation> observations)
     {
@@ -802,8 +841,9 @@ internal static class BuildLoop
             var command = attempt.Command;
             var duration = attempt.End - attempt.Start;
             var bucket = !attempt.Success
-                ? attempt.Evidence.Bucket ?? (!attempt.Evidence.CompilerError && !command.Ambiguous && duration >= HighCost ? attempt.Evidence.UnknownBucket : null)
-                : command.Family == "activate" && attempt.Evidence.Bucket == Sdk ? Sdk : null;
+                ? attempt.Evidence.Bucket ?? (!attempt.Evidence.CompilerError && !command.Ambiguous &&
+                    (!attempt.Evidence.TestFailure || attempt.Evidence.Codes.Length > 0) && duration >= HighCost ? attempt.Evidence.UnknownBucket : null)
+                : null;
             var fallback = command.Fallback;
             if (targeted is not null && targeted.End <= attempt.Start && attempt.Start - targeted.End <= FallbackWindow && fallback is not null &&
                 duration >= HighCost && !command.Ambiguous &&
@@ -892,7 +932,7 @@ internal static class BuildLoop
     private sealed record Command(string Family, string Target, bool Targeted, bool SkipsNode, bool SkipsNative, Bucket? Fallback, string Shape, bool Ambiguous = false, string Directory = "");
     private sealed record Invocation(DateTimeOffset Start, Command Command);
     private sealed record Pending(Invocation Invocation, Evidence Evidence);
-    private sealed record Evidence(Bucket? Bucket, Bucket UnknownBucket, bool CompilerError, string[] Codes, string? Tag);
+    private sealed record Evidence(Bucket? Bucket, Bucket UnknownBucket, bool CompilerError, bool TestFailure, string[] Codes, string? Tag);
     private sealed record Attempt(DateTimeOffset Start, DateTimeOffset End, Command Command, bool Success, Evidence Evidence);
     private sealed record Observation(Bucket Bucket, int Session, Attempt Attempt, bool Fallback, TimeSpan? Recovery);
     internal sealed record Clue(string Value, int Count);

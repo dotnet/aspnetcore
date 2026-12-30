@@ -22,7 +22,13 @@ internal static class BuildLoopTests
             RanksTimeThenAffectedSessions,
             DetectsExpensiveFallbacksWithoutCountingOrdinaryWork,
             SeparatesKnownSignaturesFromNewFriction,
-            RejectsOutputInSessionStateAndGitTrees
+            RejectsOutputInSessionStateAndGitTrees,
+            PairsBackgroundShellIdsFromText,
+            RecognizesUnixBuildFlagsAndFallbacks,
+            DistinguishesRejectedFlagsAndMissingSdk,
+            ExcludesActivationTestAndReadmeNoise,
+            RecognizesFastNativePrerequisiteFailures,
+            AgentContract
         ];
         var failures = 0;
         foreach (var test in tests)
@@ -266,6 +272,137 @@ internal static class BuildLoopTests
         Equal(original, File.ReadAllText(existing));
     }
 
+    private static void PairsBackgroundShellIdsFromText()
+    {
+        using var fixture = new Fixture();
+        foreach (var (tool, text) in new[]
+        {
+            ("bash", "Command running in background (shell ID: synthetic-id)"),
+            ("powershell", "<command started in background with shellId: synthetic-id>"),
+            ("shell", "<shellId: synthetic-id>")
+        })
+        {
+            fixture.Add(tool, [
+                Event(0, "tool.execution_start", new { toolCallId = "build", toolName = tool, arguments = new { command = "dotnet build" } }),
+                Event(1, "tool.execution_complete", new { toolCallId = "build", success = true, result = new { content = text } }),
+                Event(68, "tool.execution_start", new { toolCallId = "poll", toolName = "read_" + tool, arguments = new { shellId = "synthetic-id" } }),
+                End(70, "poll", 1, "error MSB8020: native toolset unavailable")
+            ]);
+        }
+
+        var report = fixture.Scan();
+        Equal(0, report.Unmatched);
+        Equal(210d, report.NetNew.Single().WastedSeconds);
+        Equal(3, report.NetNew.Single().AffectedSessions);
+    }
+
+    private static void RecognizesUnixBuildFlagsAndFallbacks()
+    {
+        using var fixture = new Fixture();
+        fixture.Add("unix", [
+            .. Call(0, 3, "skip", "./eng/build.sh --projects src/Synthetic.csproj --no-build-native --no-build-nodejs -no-build-managed --no-build-java --test", 1, "error MSB1001: Unknown switch"),
+            .. Call(10, 70, "node", "npm ci", 0, ""),
+            .. Call(90, 75, "native", "./eng/build.sh --projects src/Synthetic.csproj --build-native --build-nodejs", 0, ""),
+            .. Call(175, 80, "restore", "./eng/build.sh --restore --no-build", 0, "")
+        ]);
+        var report = fixture.Scan();
+        Equal(3, report.NetNew.Sum(row => row.Fallbacks));
+        var flagFailure = report.NetNew.Single(row => row.Subsystem == "Script/flag friction");
+        Equal("eng/build.sh --projects <proj> --no-build-native --no-build-nodejs --no-build-managed --no-build-java --test", flagFailure.TopCommandShapes.Single().Value);
+        Equal(true, report.NetNew.Any(row => row.TopCommandShapes.Any(clue => clue.Value == "eng/build.sh --restore --no-build")));
+        Equal(true, report.NetNew.Any(row => row.TopCommandShapes.Any(clue => clue.Value == "eng/build.sh --projects <proj> --build-native --build-nodejs")));
+    }
+
+    private static void DistinguishesRejectedFlagsAndMissingSdk()
+    {
+        using var fixture = new Fixture();
+        fixture.Add("a", [
+            .. Call(0, 2, "flag", "./eng/build.sh --typo", 1, "MSBUILD : error MSB1001: Unknown switch\nBuildNodeJS error details"),
+            .. Call(5, 2, "direct", "dotnet msbuild --typo", 1, "MSBUILD : error MSB1001: Unknown switch"),
+            .. Call(10, 2, "sdk", "dotnet build", 1, "The .NET SDK could not be found, run ./restore.cmd or ./restore.sh first."),
+            .. Call(15, 2, "global", "dotnet test", 1, "The SDK 'Synthetic.SDK' specified in global.json could not be found.")
+        ]);
+        var rows = fixture.Scan().NetNew;
+        Equal(2, rows.Length);
+        Equal(2, rows.Single(r => r.Subsystem == "Script/flag friction").Failures);
+        Equal(new BuildLoop.Clue("MissingSdk", 2), rows.Single(r => r.Label == "SDK or bootstrap prerequisites").TopSignatures.Single());
+    }
+
+    private static void ExcludesActivationTestAndReadmeNoise()
+    {
+        using var fixture = new Fixture();
+        const string warning = ".NET Core has not been installed yet. Run restore first.";
+        fixture.Add("a", [
+            .. Call(0, 100, "ps", ". ./activate.ps1", 0, warning),
+            .. Call(110, 110, "sh", "source ./activate.sh && Get-Content sample.log", 1, warning + "\nerror NETSDK1226: text from file"),
+            .. Call(230, 120, "compound", ". ./activate.ps1; dotnet test", 1, warning + "\nFailed Example.Test\nFailed! - Failed: 1, Passed: 0, Skipped: 0"),
+            .. Call(360, 120, "test", "dotnet test", 1, "Test summary: total: 3, failed: 1, succeeded: 2, skipped: 0"),
+            .. Call(490, 10, "readme", "dotnet build", 1, "The package Internal.Assets is missing a readme. error CS1002: ; expected"),
+            .. Call(510, 100, "wrapper", "npm ci; dotnet test", 1, "Failed! - Failed: 1, Passed: 0"),
+            .. Call(611, 3, "eval", "npm ci; Write-Output synthetic", 1, "unrelated command failed"),
+            .. Call(615, 3, "opaque-activation", ". ./activate.ps1; Invoke-Expression $synthetic", 1, warning),
+            .. Call(620, 5, "activation-followed-by-build", ". ./activate.ps1; dotnet build", 1, warning + "\nerror NETSDK1004: missing assets"),
+            .. Call(630, 5, "node", "yarn build", 1, "error: unable to build assets"),
+            .. Call(640, 5, "js", "dotnet build", 1, "error MSB3030: Could not copy file wwwroot/app.css because it was not found."),
+            .. Call(650, 5, "test-build", "dotnet test", 1, "Failed! - Failed: 1, Passed: 0\nerror NETSDK1226: bootstrap")
+        ]);
+
+        var rows = fixture.Scan().NetNew;
+        Equal(3, rows.Length);
+        Equal(2, rows.Single(r => r.Subsystem == "Node/JS/Assets").Failures);
+        Equal(1, rows.Single(r => r.Label == "Missing restore assets (NETSDK1004)").Failures);
+        Equal(1, rows.Single(r => r.Label == "SDK or bootstrap prerequisites").Failures);
+    }
+
+    private static void RecognizesFastNativePrerequisiteFailures()
+    {
+        using var fixture = new Fixture();
+        fixture.Add("native", [
+            .. Call(0, 1, "msbuild", "./eng/build.cmd", 1, "Unable to find MSBuild"),
+            .. Call(5, 1, "vs", "./eng/build.cmd", 1, "Could not find Visual Studio"),
+            .. Call(10, 1, "module", "./eng/build.sh", 1, "Native submodules have not been initialized"),
+            .. Call(15, 1, "cmake", "./eng/build.sh", 1, "cmake: command not found")
+        ]);
+        var row = fixture.Scan().NetNew.Single();
+        Equal("Native/IIS/VS", row.Subsystem);
+        Equal(4, row.Failures);
+        Equal(4d, row.WastedSeconds);
+    }
+
+    private static void AgentContract()
+    {
+        var agent = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "build-loop-auditor.agent.md"));
+        var frontmatter = agent.ReplaceLineEndings("\n").Split("---\n", 3)[1];
+        foreach (var entry in new[] { "name: Build Loop Auditor", "user-invocable: true", "disable-model-invocation: true" })
+        {
+            Equal(true, frontmatter.Split('\n').Contains(entry));
+        }
+
+        using var help = new StringWriter();
+        var original = Console.Out;
+        try
+        {
+            Console.SetOut(help);
+            Equal(0, BuildLoop.Run(["--help"]));
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+
+        foreach (System.Text.RegularExpressions.Match option in System.Text.RegularExpressions.Regex.Matches(help.ToString(), @"--[a-z][a-z-]+"))
+        {
+            Equal(true, agent.Contains(option.Value, StringComparison.Ordinal));
+        }
+
+        foreach (var instruction in new[] { ".NET 10", "outside the repository", "not raw transcripts", "do not recover private values",
+            "Top signatures", "Top command shapes", "Only when asked", "skeptic gate", "current `main`", "cold worktree", "git blame",
+            "design-time builds", "clean restore", "another affected area", "repo bug", "docs gap", "intentional contract", "paper-cut" })
+        {
+            Equal(true, agent.Contains(instruction, StringComparison.Ordinal));
+        }
+    }
+
     private static void Reject(Action action)
     {
         try
@@ -299,7 +436,7 @@ internal static class BuildLoopTests
 
     private sealed class Fixture : IDisposable
     {
-        internal string Root { get; } = Directory.CreateTempSubdirectory("build-loop-tests-").FullName;
+        internal string Root { get; } = BuildLoop.ResolveDirectory(Directory.CreateTempSubdirectory("build-loop-tests-").FullName);
         internal string State => Path.Combine(Root, "session-state");
 
         internal void Add(string session, IEnumerable<string> lines) => Add(session, "repository: dotnet/aspnetcore", lines);
