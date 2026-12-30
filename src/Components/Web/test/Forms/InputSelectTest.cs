@@ -266,6 +266,7 @@ public class InputSelectTest
         var idAttribute = frames.Array.First(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "id");
         Assert.Equal("custom-select-id", idAttribute.AttributeValue);
     }
+
     [Fact]
     public async Task MultiSelectInStaticSsrRendersHiddenMarkerInput()
     {
@@ -273,6 +274,7 @@ public class InputSelectTest
         var rootComponent = new TestInputHostComponent<string[], TestInputSelect<string[]>>
         {
             EditContext = new EditContext(model),
+            Value = model.StringArray,
             ValueExpression = () => model.StringArray,
             AdditionalAttributes = new Dictionary<string, object>
             {
@@ -285,7 +287,7 @@ public class InputSelectTest
         var componentId = await RenderAndGetInputSelectComponentIdAsync(rootComponent);
         var frames = _testRenderer.GetCurrentRenderTreeFrames(componentId);
 
-        var hiddenInputIndex = Array.FindIndex(frames.Array, f =>
+        var hiddenInputIndex = Array.FindIndex(frames.Array, 0, frames.Count, f =>
             f.FrameType == RenderTreeFrameType.Element &&
             f.ElementName == "input");
         Assert.True(hiddenInputIndex >= 0);
@@ -294,8 +296,8 @@ public class InputSelectTest
             .TakeWhile(f => f.FrameType == RenderTreeFrameType.Attribute)
             .ToList();
         Assert.Contains(hiddenInputFrames, f => f.AttributeName == "type" && (string)f.AttributeValue == "hidden");
-       Assert.Contains(hiddenInputFrames, f => f.AttributeName == "name" && (string)f.AttributeValue == "model.StringArray.__InputSelect");  Assert.Contains(hiddenInputFrames, f => f.AttributeName == "value" && (string)f.AttributeValue == "true");
-        Assert.Contains(hiddenInputFrames, f => f.AttributeName == "value" && (string)f.AttributeValue == "true");
+        Assert.Contains(hiddenInputFrames, f => f.AttributeName == "name" && (string)f.AttributeValue == "__BlazorInputSelect");
+        Assert.Contains(hiddenInputFrames, f => f.AttributeName == "value" && (string)f.AttributeValue == "model.StringArray");
         Assert.Contains(hiddenInputFrames, f => f.AttributeName == "disabled" && (bool)f.AttributeValue);
         Assert.Contains(hiddenInputFrames, f => f.AttributeName == "form" && (string)f.AttributeValue == "my-form");
         Assert.DoesNotContain(hiddenInputFrames, f => f.AttributeName == "class");
@@ -313,7 +315,7 @@ public class InputSelectTest
 
         var componentId = await RenderAndGetInputSelectComponentIdAsync(rootComponent);
         var frames = _testRenderer.GetCurrentRenderTreeFrames(componentId);
-        Assert.DoesNotContain(frames.Array, f =>
+        Assert.DoesNotContain(frames.Array.Take(frames.Count), f =>
             f.FrameType == RenderTreeFrameType.Element &&
             f.ElementName == "input");
     }
@@ -347,6 +349,7 @@ public class InputSelectTest
         public int NotNullableInt { get; set; }
 
         public int? NullableInt { get; set; }
+
         public string[] StringArray { get; set; } = Array.Empty<string>();
     }
 

@@ -236,7 +236,7 @@ internal struct FormDataReader : IDisposable
 
     internal readonly bool TryGetValue([NotNullWhen(true)] out string? value)
     {
-        var foundSingleValue = _readOnlyMemoryKeys.TryGetValue(new FormKey(_currentPrefixBuffer), out var result) || result.Count == 1;
+        var foundSingleValue = _readOnlyMemoryKeys.TryGetValue(new FormKey(_currentPrefixBuffer), out var result) && result.Count > 0;
         if (foundSingleValue)
         {
             value = result[0];
@@ -251,39 +251,6 @@ internal struct FormDataReader : IDisposable
 
     internal readonly bool TryGetValues(out StringValues values) =>
         _readOnlyMemoryKeys.TryGetValue(new FormKey(_currentPrefixBuffer), out values);
-
-    internal readonly bool TryGetValueWithSuffix(ReadOnlySpan<char> suffix, [NotNullWhen(true)] out string? value)
-    {
-        if (_readOnlyMemoryKeys.Count == 0)
-        {
-            value = null;
-            return false;
-        }
-
-        var separatorLength = _currentPrefixBuffer.Length > 0 ? 1 : 0;
-        var totalLength = _currentPrefixBuffer.Length + separatorLength + suffix.Length;
-        if (totalLength > _prefixBuffer.Length)
-        {
-            value = null;
-            return false;
-        }
-
-        if (separatorLength > 0)
-        {
-            _prefixBuffer.Span[_currentPrefixBuffer.Length] = '.';
-        }
-
-        suffix.CopyTo(_prefixBuffer.Span[(_currentPrefixBuffer.Length + separatorLength)..]);
-
-        if (_readOnlyMemoryKeys.TryGetValue(new FormKey(_prefixBuffer[..totalLength]), out var result) && result.Count == 1)
-        {
-            value = result[0];
-            return true;
-        }
-
-        value = null;
-        return false;
-    }
 
     internal string GetPrefix() => _currentPrefixBuffer.ToString();
 

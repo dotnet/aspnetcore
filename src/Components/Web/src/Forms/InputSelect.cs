@@ -65,13 +65,13 @@ public class InputSelect<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTy
         builder.AddContent(11, ChildContent);
         builder.CloseElement();
 
-        if (_isMultipleSelect && AssignedRenderMode is null && !string.IsNullOrEmpty(NameAttributeValue))
+        if (_isMultipleSelect && AssignedRenderMode is null && NameAttributeValue is { Length: > 0 } fieldName)
         {
-            // An unselected multi-select posts no values. The marker lets form mapping distinguish it from an absent field.
+            // An unselected multi-select posts no values. Post its name as a value to avoid extending the form key.
             builder.OpenElement(12, "input");
             builder.AddAttribute(13, "type", "hidden");
-            builder.AddAttribute(14, "name", $"{NameAttributeValue}.__InputSelect");
-            builder.AddAttribute(15, "value", "true");
+            builder.AddAttribute(14, "name", "__BlazorInputSelect");
+            builder.AddAttribute(15, "value", fieldName);
             if (AdditionalAttributes is not null)
             {
                 foreach (var attribute in AdditionalAttributes)
