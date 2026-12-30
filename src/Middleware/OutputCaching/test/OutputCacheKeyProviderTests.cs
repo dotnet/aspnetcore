@@ -272,14 +272,17 @@ public class OutputCacheKeyProviderTests
             cacheKeyProvider.CreateStorageKey(context));
     }
 
-    [Fact]
-    public void OutputCachingKeyProvider_CreateStorageKey_IncludesAllQueryKeysGivenAsterisk()
+    [Theory]
+    [InlineData("*")]
+    [InlineData("QueryA,*")]
+    [InlineData("*,QueryA")]
+    public void OutputCachingKeyProvider_CreateStorageKey_IncludesAllQueryKeysGivenAsterisk(string queryKeys)
     {
         var cacheKeyProvider = TestUtils.CreateTestKeyProvider();
         var context = TestUtils.CreateTestContext();
         context.HttpContext.Request.QueryString = new QueryString("?QueryA=ValueA&QueryB=ValueB");
         context.CacheVaryByRules.CacheKeyPrefix = Guid.NewGuid().ToString("n");
-        context.CacheVaryByRules.QueryKeys = new string[] { "*" };
+        context.CacheVaryByRules.QueryKeys = queryKeys.Split(',');
 
         // To support case insensitivity, all query keys are converted to upper case.
         // Explicit query keys uses the casing specified in the setting.

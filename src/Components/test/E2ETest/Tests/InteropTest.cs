@@ -231,5 +231,38 @@ public class InteropTest : ServerTestBase<ToggleExecutionModeServerFixture<Progr
                 }
             }
         }
+
+        if (_serverFixture.ExecutionMode == ExecutionMode.Client)
+        {
+            AssertCanInvokeAfterResultReviverThrows();
+        }
+    }
+
+    private void AssertCanInvokeAfterResultReviverThrows()
+    {
+        var js = (IJavaScriptExecutor)Browser;
+        var rejection = js.ExecuteAsyncScript("""
+            const done = arguments[arguments.length - 1];
+            const revivalError = new Error('Test result revival failed');
+            let armed = true;
+            DotNet.attachReviver((key, value) => {
+                if (armed && key === '' && Array.isArray(value) && value.length === 2 && value[0] === 0.1 && value[1] === 0.2) {
+                    armed = false;
+                    throw revivalError;
+                }
+                return value;
+            });
+            DotNet.invokeMethodAsync('BasicTestApp', 'ReturnArrayAsync').then(
+                () => done('Invocation unexpectedly succeeded'),
+                error => done(error === revivalError ? error.message : String(error)));
+            """);
+        Assert.Equal("Test result revival failed", rejection);
+
+        js.ExecuteScript("""
+            DotNet.invokeMethodAsync('BasicTestApp', 'ReturnArrayAsync').then(
+                result => { window.resultAfterReviverFailure = JSON.stringify(result); },
+                error => { window.resultAfterReviverFailure = String(error); });
+            """);
+        Browser.Equal("[0.1,0.2]", () => js.ExecuteScript("return window.resultAfterReviverFailure;") as string);
     }
 }

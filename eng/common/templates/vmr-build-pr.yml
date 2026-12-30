@@ -33,7 +33,7 @@ resources:
   - repository: vmr
     type: github
     name: dotnet/dotnet
-    endpoint: public
+    endpoint: 'GitHub - dotnet + NuGet'
     ref: refs/heads/main # Set to whatever VMR branch the PR build should insert into
 
 stages:

@@ -172,7 +172,8 @@ steps:
         WaitForWorkItemCompletion: ${{ parameters.WaitForWorkItemCompletion }}
         HelixBaseUri: ${{ parameters.HelixBaseUri }}
         Creator: ${{ parameters.Creator }}
-        SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+        ${{ if ne(parameters.UseHelixMonitor, true) }}:
+          SYSTEM_ACCESSTOKEN: $(System.AccessToken)
       condition: and(${{ parameters.condition }}, eq(variables['Agent.Os'], 'Windows_NT'))
       continueOnError: ${{ parameters.continueOnError }}
     - script: >
@@ -211,6 +212,7 @@ steps:
         WaitForWorkItemCompletion: ${{ parameters.WaitForWorkItemCompletion }}
         HelixBaseUri: ${{ parameters.HelixBaseUri }}
         Creator: ${{ parameters.Creator }}
-        SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+        ${{ if ne(parameters.UseHelixMonitor, true) }}:
+          SYSTEM_ACCESSTOKEN: $(System.AccessToken)
       condition: and(${{ parameters.condition }}, ne(variables['Agent.Os'], 'Windows_NT'))
       continueOnError: ${{ parameters.continueOnError }}

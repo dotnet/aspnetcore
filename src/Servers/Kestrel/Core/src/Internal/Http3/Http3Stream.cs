@@ -126,6 +126,7 @@ internal abstract partial class Http3Stream : HttpProtocol, IHttp3Stream, IHttpS
         _eagerRequestHeadersParsedLimit = ServerOptions.Limits.MaxRequestHeaderCount * 2;
         _isMethodConnect = false;
         _completionState = default;
+        _requestBodyStarted = false;
         _abortCompletedTcs = null;
         IsReceivingTrailerHeaders = false;
         StreamTimeoutTimestamp = 0;
@@ -706,6 +707,14 @@ internal abstract partial class Http3Stream : HttpProtocol, IHttp3Stream, IHttpS
 
                     if (result.IsCompleted)
                     {
+                        if (isContinuedFrame || !readableBuffer.IsEmpty)
+                        {
+                            // RFC 9114, Section 7.1: "When a stream terminates cleanly, if the last frame on the stream was
+                            // truncated, this MUST be treated as a connection error of type H3_FRAME_ERROR."
+                            // https://www.rfc-editor.org/rfc/rfc9114#section-7.1
+                            throw new Http3ConnectionErrorException(CoreStrings.Http3ErrorTruncatedFrame, Http3ErrorCode.FrameError, ConnectionEndReason.InvalidFrameLength);
+                        }
+
                         await OnEndStreamReceived();
                         return;
                     }
@@ -931,6 +940,26 @@ internal abstract partial class Http3Stream : HttpProtocol, IHttp3Stream, IHttpS
             if (!_parsedPseudoHeaderFields.HasFlag(PseudoHeaderFields.Authority) || !_parsedPseudoHeaderFields.HasFlag(PseudoHeaderFields.Path))
             {
                 throw new Http3StreamErrorException(CoreStrings.Http3MissingAuthorityOrPathPseudoHeaders, Http3ErrorCode.ProtocolError);
+            }
+
+            // The client SETTINGS frame is delivered on the control stream, which is
+            // processed independently of request streams. An extended CONNECT can
+            // therefore be processed before SETTINGS has been applied, in which case
+            // ClientPeerSettings still holds the protocol defaults. Wait for SETTINGS
+            // (or for the control stream to end) before evaluating the mismatch below,
+            // otherwise a compliant client is aborted with H3_SETTINGS_ERROR.
+            var settingsReceived = _context.ClientPeerSettings.SettingsReceived;
+            if (!settingsReceived.IsCompleted)
+            {
+                var abortedToken = RequestAborted;
+                try
+                {
+                    await settingsReceived.WaitAsync(abortedToken);
+                }
+                catch (OperationCanceledException) when (abortedToken.IsCancellationRequested)
+                {
+                    return;
+                }
             }
 
             if (_context.ClientPeerSettings.EnableWebTransport != _context.ServerPeerSettings.EnableWebTransport)

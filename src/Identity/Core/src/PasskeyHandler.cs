@@ -282,6 +282,10 @@ public sealed class PasskeyHandler<TUser> : IPasskeyHandler<TUser>
     public async Task<PasskeyAttestationResult> PerformAttestationAsync(PasskeyAttestationContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        if (context.CredentialJson.Length > 64 * 1024)
+        {
+            return PasskeyAttestationResult.Fail(new PasskeyException("The credential JSON is too large."));
+        }
 
         try
         {
@@ -306,6 +310,10 @@ public sealed class PasskeyHandler<TUser> : IPasskeyHandler<TUser>
     public async Task<PasskeyAssertionResult<TUser>> PerformAssertionAsync(PasskeyAssertionContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        if (context.CredentialJson.Length > 64 * 1024)
+        {
+            return PasskeyAssertionResult.Fail<TUser>(new PasskeyException("The credential JSON is too large."));
+        }
 
         try
         {
@@ -369,6 +377,35 @@ public sealed class PasskeyHandler<TUser> : IPasskeyHandler<TUser>
 
         // 3. Let response be credential.response.
         var response = credential.Response;
+
+        // https://www.w3.org/TR/webauthn-3/#iface-authenticatorattestationresponse
+        // [[transports]]
+        // This internal slot contains a sequence of zero or more unique DOMStrings in lexicographical order. These
+        // values are the transports that the authenticator is believed to support, or an empty sequence if the
+        // information is unavailable. The values SHOULD be members of AuthenticatorTransport but Relying
+        // Parties SHOULD accept and store unknown values.
+        //
+        // Bound stored transport values while leaving room for future transport names.
+        if (response.Transports is not null)
+        {
+            if (response.Transports.Length > 10)
+            {
+                throw PasskeyException.TooManyTransports();
+            }
+
+            for (int i = 0; i < response.Transports.Length; i++)
+            {
+                if (response.Transports[i].Length > 50)
+                {
+                    throw PasskeyException.TransportTooLong();
+                }
+            }
+
+            if (response.Transports.Distinct().Count() != response.Transports.Length)
+            {
+                throw PasskeyException.InvalidTransports();
+            }
+        }
 
         // 4. Let clientExtensionResults be the result of calling credential.getClientExtensionResults().
         // NOTE: Not currently supported.

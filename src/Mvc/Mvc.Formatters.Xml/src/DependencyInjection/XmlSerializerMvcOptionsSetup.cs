@@ -4,6 +4,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.AspNetCore.Mvc.Formatters.Xml;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -49,5 +50,8 @@ internal sealed class XmlSerializerMvcOptionsSetup : IConfigureOptions<MvcOption
         var outputFormatter = new XmlSerializerOutputFormatter(_loggerFactory);
         outputFormatter.WrapperProviderFactories.Add(new ProblemDetailsWrapperProviderFactory());
         options.OutputFormatters.Add(outputFormatter);
+
+        options.ModelMetadataDetailsProviders.Add(new SuppressChildValidationMetadataProvider("System.Xml.Linq.XObject"));
+        options.ModelMetadataDetailsProviders.Add(new SuppressChildValidationMetadataProvider("System.Xml.XmlNode"));
     }
 }

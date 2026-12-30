@@ -20,6 +20,29 @@ using static CredentialHelpers;
 
 public class PasskeyHandlerAssertionTest
 {
+    [Theory]
+    [InlineData(65535, true)]
+    [InlineData(65536, true)]
+    [InlineData(65537, false)]
+    public async Task CredentialJsonSizeLimit(int length, bool expectedSuccess)
+    {
+        var test = new AssertionTest();
+        test.CredentialJson.Transform(json =>
+        {
+            Assert.NotNull(json);
+            return json.PadRight(length);
+        });
+
+        var result = await test.RunAsync();
+
+        Assert.Equal(expectedSuccess, result.Succeeded);
+        if (!expectedSuccess)
+        {
+            Assert.NotNull(result.Failure);
+            Assert.Equal("The credential JSON is too large.", result.Failure.Message);
+        }
+    }
+
     [Fact]
     public async Task CanSucceed()
     {

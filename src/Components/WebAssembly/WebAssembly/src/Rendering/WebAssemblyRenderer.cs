@@ -230,11 +230,9 @@ internal sealed partial class WebAssemblyRenderer : WebRenderer
             // The key mitigation is that the JS-side code always processes renderbatches synchronously
             // and never calls back into .NET during that process, so GC cannot run (assuming it would
             // only run on the current thread).
-            // As an early-warning system in case we accidentally introduce bugs and violate that rule,
-            // or for edge cases where user code can be invoked during rendering (e.g., DOM mutation
-            // observers) we further enforce it on the JS side using a notion of "locking the heap"
-            // during rendering, which prevents any JS-to-.NET calls that go through Blazor APIs such
-            // as DotNet.invokeMethod or event handlers.
+            // While applying this batch, Blazor's JS interop rejects reentrant calls and defers
+            // event dispatch. This does not suspend GC on other threads; multithreaded rendering
+            // must use the serialized out-of-process batch instead.
             var batchCopy = batch;
             RenderBatch(RendererId, Unsafe.AsPointer(ref batchCopy));
         }
@@ -260,7 +258,7 @@ internal sealed partial class WebAssemblyRenderer : WebRenderer
     private void UpdateDisplayOutOfProcess(in RenderBatch batch)
     {
         // Serialize the render batch using the same binary format as Server rendering.
-        // This creates a self-contained byte[] copy that JS can process without a heap lock.
+        // This creates a self-contained byte[] copy that JS can process without reading the managed heap.
         var arrayBuilder = new ArrayBuilder<byte>(2048);
         try
         {

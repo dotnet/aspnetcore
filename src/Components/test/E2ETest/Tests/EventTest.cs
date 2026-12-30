@@ -385,7 +385,7 @@ public class EventTest : ServerTestBase<ToggleExecutionModeServerFixture<Program
 
         Browser.Exists(By.Id("add-web-component")).Click();
         var expectedMessage = _serverFixture.ExecutionMode == ExecutionMode.Client
-            ? "Assertion failed - heap is currently locked"
+            ? "Cannot call .NET or start another shared-memory render while a shared-memory batch is being applied."
             : "There was an exception invoking 'SomeMethodThatDoesntNeedToExistForThisTest' on assembly 'SomeAssembly'";
 
         Browser.Contains(expectedMessage, () => errorLog.Text);

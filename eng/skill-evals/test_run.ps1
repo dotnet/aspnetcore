@@ -86,15 +86,23 @@ if ($args[0] -eq 'experiment' -and $args -notcontains '--dry-run') {
             $variants = @($args[$index].Substring('--variant='.Length))
         }
     }
+    $skilledScores = if ($env:SKILL_EVAL_FAKE_SKILLED_SCORES) { $env:SKILL_EVAL_FAKE_SKILLED_SCORES } else { '1' }
     @{
         evals = @($variants | ForEach-Object {
-            @{ variant = $_; plannedStimulusNames = @('s'); plannedStimulusCount = 1; runs = 1; threshold = $(if ($env:SKILL_EVAL_FAKE_EXPERIMENT_INVALID) { 'invalid' } else { 0.6 }) }
+            $plan = @{ variant = $_; plannedStimulusNames = @('s'); plannedStimulusCount = 1; runs = $skilledScores.Length }
+            if ($env:SKILL_EVAL_FAKE_EXPERIMENT_INVALID) {
+                $plan.threshold = 'invalid'
+            }
+            $plan
         })
     } | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $run 'plan-snapshot.json')
     foreach ($variant in $variants) {
         New-Item -ItemType Directory -Path (Join-Path $run $variant) | Out-Null
-        @{ type = 'trial-result'; variant = $variant; stimulus = 's'; status = 'success'; gradeResult = @{ score = $(if ($variant -eq 'baseline') { 0.1 } else { 1 }) } } |
-            ConvertTo-Json -Depth 10 -Compress |
+        @(for ($trialIndex = 0; $trialIndex -lt $skilledScores.Length; $trialIndex++) {
+            $score = if ($variant -eq 'baseline') { 0 } else { [int]::Parse($skilledScores[$trialIndex]) }
+            @{ type = 'trial-result'; variant = $variant; stimulus = 's'; trialIndex = $trialIndex; status = 'success'; gradeResult = @{ score = $score } } |
+                ConvertTo-Json -Depth 10 -Compress
+        }) |
             Set-Content (Join-Path $run "$variant/results.jsonl")
     }
 }
@@ -204,6 +212,36 @@ if ($env:SKILL_EVAL_FAKE_EXIT_CODE) {
         Remove-Item Env:SKILL_EVAL_FAKE_EXIT_CODE
     }
     Assert-True ($failureDiagnostics.Count -eq 0) ($failureDiagnostics -join "`n")
+
+    foreach ($case in @(
+        @{ Suite = 'review-public-api'; Pass = '11100'; Fail = '11000'; Minimum = 0.6 },
+        @{ Suite = 'validate-blazor-feature'; Pass = '11100'; Fail = '11000'; Minimum = 0.6 },
+        @{ Suite = 'port-components-platform-api'; Pass = '11110'; Fail = '11100'; Minimum = 0.8 },
+        @{ Suite = 'pr-attention-queue'; Pass = '11110'; Fail = '11100'; Minimum = 0.8 },
+        @{ Suite = 'code-review'; Pass = '11111'; Fail = '11110'; Minimum = 1.0 }
+    )) {
+        foreach ($outcome in 'Pass', 'Fail') {
+            $env:SKILL_EVAL_FAKE_SKILLED_SCORES = $case[$outcome]
+            $message = ''
+            try {
+                & $runner Run -Suite $case.Suite -Vally $fakeVally -VallyPrefix @() `
+                    -OutputDirectory (Join-Path $testRoot "pass-rate-$($case.Suite)-$outcome")
+            } catch {
+                $message = $_.Exception.Message
+            } finally {
+                Remove-Item Env:SKILL_EVAL_FAKE_SKILLED_SCORES
+            }
+            $caseName = "PassRate-$($case.Suite)-$outcome"
+            if ($outcome -eq 'Pass') {
+                Assert-True ($message -eq '' -and $LASTEXITCODE -eq 0) "$caseName unexpectedly failed: $message"
+            } else {
+                Assert-True ($message -like "*'skilled' score * is below threshold $($case.Minimum).") (
+                    "$caseName did not reject the result with the expected threshold: $message"
+                )
+            }
+            Write-Host "$caseName passed."
+        }
+    }
 
     $allOptionsRoot = Join-Path $testRoot 'all-options-root'
     $allOptionsEvalRoot = Join-Path $allOptionsRoot 'eng/skill-evals'

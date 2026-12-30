@@ -28,7 +28,6 @@ describe("Message size", () => {
             const hubConnection = createHubConnection(connection, logger);
             try {
                 // We don't actually care to wait for the send.
-                // eslint-disable-next-line @typescript-eslint/no-floating-promises
                 hubConnection.send("target", 1)
                     .catch((_) => { }); // Suppress exception and unhandled promise rejection warning.
 
@@ -50,7 +49,6 @@ describe("Message size", () => {
             const hubConnection = createHubConnection(connection, logger);
             try {
                 // We don't actually care to wait for the invoke.
-                // eslint-disable-next-line @typescript-eslint/no-floating-promises
                 hubConnection.invoke("target", 1)
                     .catch((_) => { }); // Suppress exception and unhandled promise rejection warning.
 
@@ -91,7 +89,6 @@ describe("Message size", () => {
             const hubConnection = createHubConnection(connection, logger);
             try {
                 // We don't actually care to wait for the invoke.
-                // eslint-disable-next-line @typescript-eslint/no-floating-promises
                 hubConnection.invoke("target", 1, new Subject())
                     .catch((_) => { }); // Suppress exception and unhandled promise rejection warning.
 

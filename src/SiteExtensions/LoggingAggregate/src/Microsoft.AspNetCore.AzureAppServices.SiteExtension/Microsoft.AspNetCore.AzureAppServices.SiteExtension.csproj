@@ -56,21 +56,26 @@
       BeforeTargets="Restore"
       Condition=" '$(DotNetBuildPass)' == '2' ">
 
-    <MSBuild Projects="..\..\..\Runtime\Microsoft.AspNetCore.Runtime.SiteExtension.pkgproj"
+    <!-- These calls build and pack during the parent restore, so they need the generated NuGet imports. -->
+    <MSBuild Projects="..\..\..\Runtime\Microsoft.AspNetCore.Runtime.SiteExtension.proj"
         BuildInParallel="false"
         Properties="Platform=x64"
+        RemoveProperties="MSBuildIsRestoring"
         Targets="_VmrBuild" />
-    <MSBuild Projects="..\..\..\Runtime\Microsoft.AspNetCore.Runtime.SiteExtension.pkgproj"
+    <MSBuild Projects="..\..\..\Runtime\Microsoft.AspNetCore.Runtime.SiteExtension.proj"
         BuildInParallel="false"
         Properties="Platform=x86;TargetRid=win-x86;PortableTargetRid=win-x86;TargetRuntimeIdentifier=win-x86;TargetArchitecture=x86"
+        RemoveProperties="MSBuildIsRestoring"
         Targets="_VmrBuild" />
     <MSBuild Projects="..\..\..\LoggingBranch\LB.csproj"
         BuildInParallel="false"
         Properties="Platform=x64;DisableTransitiveFrameworkReferences=true"
+        RemoveProperties="MSBuildIsRestoring"
         Targets="_VmrBuild" />
     <MSBuild Projects="..\..\..\LoggingBranch\LB.csproj"
         BuildInParallel="false"
         Properties="Platform=x86;TargetRid=win-x86;PortableTargetRid=win-x86;TargetRuntimeIdentifier=win-x86;TargetArchitecture=x86;DisableTransitiveFrameworkReferences=true"
+        RemoveProperties="MSBuildIsRestoring"
         Targets="_VmrBuild" />
   </Target>
 
