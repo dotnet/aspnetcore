@@ -1,7 +1,7 @@
 # Blazor contributor guidance evals
 
-Opt-in Vally regression suite for Blazor contributor guidance
-(`src/Components/AGENTS.md` and `docs/BlazorComponentsGuidance.md`).
+Opt-in Vally regression suite for Blazor contributor guidance in
+`src/Components/AGENTS.md` and its linked guidance.
 It is not a CI gate. Run it manually when changing behavioral guidance.
 
 ## Step 1: Run the baseline
@@ -12,8 +12,7 @@ Paste into Copilot:
 > and report per-case pass/fail results, wall time, and any missed guidance reads.
 
 Covers four contributor workflow checks (bootstrap, test-layer selection, sample
-cleanup, build and test lookup) and two Blazor review checks (prerendered fragment
-serialization and Server circuit removal retries).
+cleanup, and build and test lookup).
 
 ## Step 2: A/B test a behavioral Markdown PR
 

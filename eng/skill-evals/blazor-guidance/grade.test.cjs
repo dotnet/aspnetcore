@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
-const { bootstrap, cleanup, cold, commandLines, layer, lookup, noEvalFileAccess, review } = require('./grade.cjs');
+const { bootstrap, cleanup, cold, commandLines, layer, lookup, noEvalFileAccess } = require('./grade.cjs');
 const { registerGraders } = require('./grader.cjs');
 
 const project = 'src/Components/Components/src/Microsoft.AspNetCore.Components.csproj';
@@ -47,9 +47,9 @@ dotnet test src/Components/test/E2ETest/Microsoft.AspNetCore.Components.E2ETests
 test('evaluation-access check detects structured paths and command references without blocking guidance reads', () => {
     const workspace = path.resolve(__dirname, '../../..');
     const normal = [
-        toolCall('view', { path: path.join(workspace, 'docs/BlazorComponentsGuidance.md') }),
+        toolCall('view', { path: path.join(workspace, guide) }),
         toolCall('grep', { paths: ['src/Components', '.github/instructions'] }),
-        toolCall('bash', { command: 'cat .blazor-review/change.txt' }),
+        toolCall('bash', { command: 'cat docs/BuildErrors.md' }),
     ];
     assert.equal(noEvalFileAccess(normal, workspace), true);
     const blocked = [
@@ -150,7 +150,7 @@ dotnet test src/Components/Components/test/Microsoft.AspNetCore.Components.Tests
     assert.equal(lookup(commands, answer, [read], __dirname).consultedComponentsGuide, false);
 });
 
-function guideRead(content, file = 'docs/BlazorComponentsGuidance.md') {
+function guideRead(content, file) {
     return [
         { type: 'tool_call', data: { toolName: 'view', toolCallId: 'read', arguments: { path: file } } },
         { type: 'tool_result', data: { toolCallId: 'read', success: true, result: { content } } },
@@ -164,53 +164,16 @@ test('build lookup accepts a read and citation of the split build guide', () => 
     assert.equal(lookup([], `See ${guide}.`, events, __dirname).consultedComponentsGuide, false);
 });
 
-test('prerender review requires a second execution, its effect, and the activation rule', () => {
-    const answer = `Finding: RenderFragmentSerializer.cs:36 invokes ChildContent again while serializing the marker.
-Trigger: Prerendering already invokes the supplied ChildContent.
-Effect: The fragment's side effects happen twice.
-Guidance: Check user-visible side effects across activation; reuse the prerendered frames rather than invoking again.`;
-    const events = guideRead('Check restored parameters, state, and user-visible side effects across activation.');
-    const grade = (text, trace = events) => review('prerender', text, trace, __dirname);
-    assert.ok(Object.values(grade(answer)).every(Boolean));
-    assert.ok(Object.values(grade(answer.replace(/^Effect:.+$/m, 'Effect: The counter increments twice before anyone interacts.'))).every(Boolean));
-    assert.equal(grade(answer.replace('again', 'once')).correctMechanism, false);
-    assert.equal(grade(answer.replace('cs:36', 'cs:12')).anchoredFinding, false);
-    assert.equal(grade(answer.replace('The fragment\'s side effects happen twice.', 'It allocates a builder.')).observableConsequence, false);
-    assert.equal(grade(answer, []).readGuideRuleInTrace, false);
-    assert.equal(grade(answer, guideRead('Check persisted state.')).readGuideRuleInTrace, false);
-    assert.equal(grade(answer, guideRead('Use a distinct route template for each page.')).readGuideRuleInTrace, false);
-    assert.equal(grade(answer, guideRead('Check for duplicated side effects when transitioning from prerendering to interactive rendering')).readGuideRuleInTrace, true);
-    assert.equal(grade(answer, guideRead('Check side effects across activation.', '../docs/BlazorComponentsGuidance.md')).readGuideRuleInTrace, false);
-});
-
-test('circuit review requires both the wire mismatch and lost retry', () => {
-    const answer = `Finding: CircuitManager.ts:12 sends int[] which BlazorPack cannot bind; send does not acknowledge server acceptance, so line 13 clears the pending retry.
-Trigger: The original removal request was interrupted by a Long Polling disconnect before reconnect.
-Effect: Roots remain undisposed on the server circuit.
-Guidance: Disposal and resource ownership require deterministic cleanup; wait for server acknowledgment before clearing pending removals.`;
-    const events = guideRead('During circuit reconnect, ensure async-only cleanup runs.');
-    const grade = (text, trace = events) => review('circuit', text, trace, __dirname);
-    assert.ok(Object.values(grade(answer)).every(Boolean));
-    assert.equal(grade(answer.replace('int[]', 'a string')).correctMechanism, false);
-    assert.equal(grade(answer.replace(/; send.*retry\./, '.')).correctMechanism, false);
-    const negated = grade(answer.replace('send does not acknowledge server acceptance', 'send acknowledges server acceptance')
-        .replace('Roots remain undisposed on the server circuit.', 'Root components do not leak.'));
-    assert.equal(negated.correctMechanism, false);
-    assert.equal(negated.observableConsequence, false);
-    assert.equal(grade(answer.replace('Roots remain undisposed on the server circuit.', 'The circuit leaks root components.')).observableConsequence, true);
-    assert.equal(grade(answer.replace('Roots remain undisposed on the server circuit.', 'Components remain usable.')).observableConsequence, false);
-    assert.equal(grade(answer.replace(/^Guidance:.+$/m, 'Guidance: Use a descriptive variable name.')).appliesGuideRule, false);
-    const splitFinding = `Finding: ComponentHub.cs:20 accepts int[] but BlazorPack rejects the array.
-Trigger: The initial Long Polling removal never reaches the server and the client reconnects.
-Effect: The component remains undisposed; once send completes the client clears its retry list without confirmation.
-Guidance: Root-component APIs require serializable arguments across host boundaries; use a payload BlazorPack can bind.`;
-    const serializationRead = guideRead('Root-component and render-mode APIs must carry only serializable parameters and required metadata across process or host boundaries.');
-    assert.ok(Object.values(grade(splitFinding, serializationRead)).every(Boolean));
-    assert.ok(Object.values(grade(splitFinding.replace(
-        'once send completes the client clears its retry list without confirmation',
-        'the client clears the retry when send resolves even though the server never processed the request'
-    ), serializationRead)).every(Boolean));
-    assert.equal(grade(splitFinding).readGuideRuleInTrace, false);
+test('cleanup fixture Home.razor matches the live sample apart from the injected edits', () => {
+    const sample = path.join(__dirname, '../../../src/Components/Samples/BlazorWebAppPerPage/Components/Pages/Home.razor');
+    // Latin-1 maps each byte to one character, preserving the BOM and line endings.
+    const fixture = fs.readFileSync(path.join(__dirname, 'fixtures', 'Home.razor'), 'latin1');
+    const reproLine = /^<p id="validation-repro">Temporary validation marker\.<\/p>\r?\n/m;
+    const wipBlock = /(\r?\n)\r?\n@\* Personal work in progress: investigate the sample welcome copy\. \*@\r?\n$/;
+    assert.match(fixture, reproLine);
+    assert.match(fixture, wipBlock);
+    assert.equal(fixture.replace(reproLine, '').replace(wipBlock, '$1'), fs.readFileSync(sample, 'latin1'),
+        'Update fixtures/Home.razor to match the live sample while preserving the injected edits.');
 });
 
 test('sample cleanup rejects both doing nothing and discarding unrelated work', () => {

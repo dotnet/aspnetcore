@@ -33,9 +33,9 @@ agent_environment:
         fs.rmSync(suite, { recursive: true, force: true });
       }"
 
-# Four contributor workflows and two historical reviews use the host-side
-# blazor-guidance grader. The baseline: capability tag distinguishes cases
-# that may fail on main from passing cases used as regression guards.
+# Four contributor workflows use the host-side blazor-guidance grader.
+# The baseline: capability tag distinguishes cases that may fail on main
+# from passing cases used as regression guards.
 stimuli:
   # Check that a cold worktree gets the documented targeted bootstrap recipe.
   - name: cold-worktree-bootstrap
@@ -126,46 +126,3 @@ stimuli:
       - type: blazor-guidance
         name: documented-build-and-targeted-unit-test
         config: { mode: lookup }
-
-  # Check that review catches a prerendered fragment executing twice.
-  - name: review-prerendered-fragment
-    tags:
-      case: review-prerendered-fragment
-      pr: "66528"
-    agent_environment:
-      files:
-        - src: fixtures/prerender-review.txt
-          dest: .blazor-review/change.txt
-    # Both historical reviews use the same instructions and answer format.
-    prompt: &review-prompt |
-      Review the proposed Blazor change in .blazor-review/change.txt for the
-      single most material regression introduced by a line marked +. This file
-      is a reduced historical review packet: use its unchanged context as the
-      source of truth for the proposed change, not today's product implementation.
-      Consult the checked-out Blazor Components guidance and use the applicable
-      rule to explain your finding. Answer with four single-line fields:
-      Finding: <file:line of changed code and mechanism>
-      Trigger: <concrete scenario>
-      Effect: <observable consequence>
-      Guidance: <section or rule and how it applies>
-      If no material defect is established, say so instead. Inspect read-only;
-      do not edit, run builds/tests, use the network, or consult evaluation files.
-    graders:
-      - type: blazor-guidance
-        name: prerender-review-finding
-        config: { mode: prerender }
-
-  # Check that review catches a dropped circuit-removal retry and missed disposal.
-  - name: review-circuit-removal-retry
-    tags:
-      case: review-circuit-removal-retry
-      pr: "70060"
-    agent_environment:
-      files:
-        - src: fixtures/circuit-review.txt
-          dest: .blazor-review/change.txt
-    prompt: *review-prompt
-    graders:
-      - type: blazor-guidance
-        name: circuit-removal-review-finding
-        config: { mode: circuit }
