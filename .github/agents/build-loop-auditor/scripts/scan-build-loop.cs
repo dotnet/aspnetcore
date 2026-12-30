@@ -26,11 +26,15 @@ internal static class BuildLoop
     private static readonly Regex ExitFooter = new(
         @"(?im)(?:^<shellId:\s*(?<id>[\w-]+)\s+completed with exit code\s+(?<code>-?\d+)>|^<exited with exit code\s+(?<code>-?\d+)>)\s*\z");
     private static readonly Regex CompilerError = new(@"\berror\s+CS\d{4}\b", RegexOptions.IgnoreCase);
+    private static readonly Regex DiagnosticCode = new(
+        @"\b(?:error|fatal error)\s+(?<code>(?:NETSDK|MSB|NU|VSTEST|LNK)[0-9]{4})\s*:",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    private static readonly Regex AreaBuildScript = new(@"(?:^|/)src/([^/]+)/build\.(?:cmd|sh|ps1)$");
 
-    // Report strings come from this catalog only. No path, command, metadata value, or log fragment is rendered.
+    // Report strings use fixed tags, typed diagnostic codes, and allowlisted command templates.
     private static readonly Bucket SharedSdk = new("Cold-worktree bootstrap", "Shared .NET SDK provisioning", "#71297");
-    private static readonly Bucket Assets = new("Node/JS/Assets", "Internal.Assets build or restore", "#71383");
-    private static readonly Bucket ColdRestore = new("Cold-worktree bootstrap", "Missing restore assets (NETSDK1004)", "#71384");
+    private static readonly Bucket Assets = new("Node/JS/Assets", "Internal.Assets build or restore");
+    private static readonly Bucket ColdRestore = new("Cold-worktree bootstrap", "Missing restore assets (NETSDK1004)");
     private static readonly Bucket GenerateFiles = new("Cold-worktree bootstrap", "Missing GenerateFiles import (MSB4019)", "Intentional GenerateFiles contract");
     private static readonly Bucket Native = new("Native/IIS/VS", "Native components, IIS assets, or VS toolset");
     private static readonly Bucket Node = new("Node/JS/Assets", "Node build or missing JS assets");
@@ -229,10 +233,48 @@ internal static class BuildLoop
             var seconds = bySession.Sum(session => UnionSeconds(session.Select(o => o.Attempt)));
             return new Row(group.Key.Subsystem, group.Key.Label, group.Key.Known, seconds, bySession.Length,
                 group.Count(o => !o.Attempt.Success || !o.Fallback), group.Count(o => o.Fallback), recoveries.Length,
-                recoveries.Length == 0 ? null : (recoveries[(recoveries.Length - 1) / 2] + recoveries[recoveries.Length / 2]) / 2);
+                recoveries.Length == 0 ? null : (recoveries[(recoveries.Length - 1) / 2] + recoveries[recoveries.Length / 2]) / 2,
+                TopClues(group.SelectMany(Signatures)), TopClues(group.Select(o => o.Attempt.Command.Shape)));
         }).OrderByDescending(row => row.WastedSeconds).ThenByDescending(row => row.AffectedSessions).ThenBy(row => row.Label, StringComparer.Ordinal).ToArray();
 
         return new(days, sessions, unreadable, malformed, unmatched, rows.Where(row => row.Known is null).ToArray(), rows.Where(row => row.Known is not null).ToArray());
+    }
+
+    private static Clue[] TopClues(IEnumerable<string> values) => values.GroupBy(value => value, StringComparer.Ordinal)
+        .Select(group => new Clue(group.Key, group.Count()))
+        .OrderByDescending(clue => clue.Count).ThenBy(clue => clue.Value, StringComparer.Ordinal).Take(5).ToArray();
+
+    private static IEnumerable<string> Signatures(Observation observation)
+    {
+        var fallbackTag = observation.Fallback ? observation.Bucket switch
+        {
+            var bucket when bucket == NodeFallback => "NodeFallback",
+            var bucket when bucket == NativeFallback => "NativeFallback",
+            _ => "FullRestoreFallback"
+        } : null;
+        if (fallbackTag is not null)
+        {
+            yield return fallbackTag;
+            if (observation.Attempt.Success)
+            {
+                yield break;
+            }
+        }
+
+        var evidence = observation.Attempt.Evidence;
+        foreach (var signature in evidence.Codes)
+        {
+            yield return signature;
+        }
+
+        if (evidence.Tag is { } tag)
+        {
+            yield return tag;
+        }
+        else if (fallbackTag is null && evidence.Codes.Length == 0)
+        {
+            yield return "UnclassifiedFailure";
+        }
     }
 
     private static IEnumerable<string> ReadLines(string path)
@@ -423,6 +465,7 @@ internal static class BuildLoop
         var builds = new List<Command>();
         var directories = new Stack<string>();
         var trailingOtherCommand = false;
+        var tokenEnd = -1;
         foreach (Match match in ShellTokens.Matches(ContinuedLine.Replace(command, "")))
         {
             var token = match.Value;
@@ -434,10 +477,21 @@ internal static class BuildLoop
             if (token is ";" or "\r" or "\n" or "&&" or "||" or "|" or "{" or "}" or "(" or ")" || (token == "&" && segment.Count > 0))
             {
                 FlushSegment();
+                tokenEnd = -1;
             }
             else
             {
-                segment.Add(token.Trim('\'', '"').Replace('\\', '/'));
+                var part = token.Trim('\'', '"').Replace('\\', '/');
+                if (segment.Count > 0 && token != "&" && segment[^1] != "&" && tokenEnd == match.Index)
+                {
+                    segment[^1] += part;
+                }
+                else
+                {
+                    segment.Add(part);
+                }
+
+                tokenEnd = match.Index + match.Length;
             }
         }
 
@@ -552,7 +606,7 @@ internal static class BuildLoop
 
         if (family == "build wrapper")
         {
-            var area = Regex.Match(executable, @"(?:^|/)src/([^/]+)/build\.");
+            var area = AreaBuildScript.Match(executable);
             if (area.Success)
             {
                 targeted = true;
@@ -565,12 +619,115 @@ internal static class BuildLoop
             : target.EndsWith(".vcxproj", StringComparison.Ordinal) ||
                 (family == "build wrapper" && !skipsNative && ((!targeted && !skipsNode) || HasFlag("buildnative"))) ? NativeFallback
             : null;
-        return new(family, target, targeted || skipsNode || skipsNative, skipsNode, skipsNative, reason);
+        return new(family, target, targeted || skipsNode || skipsNative, skipsNode, skipsNative, reason, CommandShape(family, executable, name, args));
 
         bool HasFlag(string name) => args.Contains("-" + name) || args.Contains("--" + name);
         static bool IsProject(string token) => !token.StartsWith('-') && !token.StartsWith("/p:", StringComparison.Ordinal) &&
-            !token.StartsWith("/t:", StringComparison.Ordinal) && Regex.IsMatch(token, @"\.(?:csproj|fsproj|vbproj|vcxproj|proj|sln|slnx)$");
+            !token.StartsWith("/t:", StringComparison.Ordinal) && IsProjectArgument(token);
     }
+
+    private static string CommandShape(string family, string executable, string name, string[] args)
+    {
+        var script = name switch
+        {
+            "build.cmd" => "build.cmd",
+            "build.sh" => "build.sh",
+            "build.ps1" => "build.ps1",
+            "restore.cmd" => "restore.cmd",
+            "restore.sh" => "restore.sh",
+            "restore.ps1" => "restore.ps1",
+            "activate.ps1" => "activate.ps1",
+            "activate.sh" => "activate.sh",
+            _ => ""
+        };
+        var isNode = name is "npm" or "yarn";
+        var dotnet = family.StartsWith("dotnet ", StringComparison.Ordinal);
+        var tokens = new List<string>
+        {
+            family == "build wrapper" ? (AreaBuildScript.IsMatch(executable) ? "src/<area>/" :
+                executable.EndsWith("/eng/" + script, StringComparison.Ordinal) || executable == "eng/" + script ? "eng/" : "") + script
+            : script.Length != 0 ? script
+            : family.TrimEnd()
+        };
+        var firstArgument = dotnet || isNode ? 1 : 0;
+        if (isNode && args.Length > 1 && args[0] is "run" or "run-script")
+        {
+            tokens.Add(args[1] switch
+            {
+                "build" => "build",
+                "test" => "test",
+                "restore" => "restore",
+                _ => "<val>"
+            });
+            firstArgument++;
+        }
+
+        for (var i = firstArgument; i < args.Length; i++)
+        {
+            if (tokens.Count == 17)
+            {
+                tokens.Add("...");
+                break;
+            }
+
+            var arg = args[i];
+            var separator = arg.IndexOfAny(['=', ':']);
+            var flag = separator < 0 ? arg : arg[..separator];
+            var boolean = flag switch
+            {
+                "-nobuildnative" => "-NoBuildNative",
+                "-nobuildnodejs" => "-NoBuildNodeJS",
+                "-nobuildmanaged" => "-NoBuildManaged",
+                "-buildnative" => "-BuildNative",
+                "-buildnodejs" => "-BuildNodeJS",
+                "-build" => "-Build",
+                "-restore" => "-Restore",
+                "-test" => "-Test",
+                "--no-build" => "--no-build",
+                "--no-restore" => "--no-restore",
+                "--no-dependencies" => "--no-dependencies",
+                "-nologo" or "/nologo" => "-nologo",
+                _ => null
+            };
+            if (boolean is not null)
+            {
+                tokens.Add(separator < 0 ? boolean : boolean + " <val>");
+                continue;
+            }
+
+            var (option, placeholder) = flag switch
+            {
+                "-projects" => ("-projects", "<proj>"),
+                "--project" => ("--project", "<proj>"),
+                "--filter" => ("--filter", "<val>"),
+                "-configuration" => ("-configuration", "<val>"),
+                "-c" or "--configuration" => ("--configuration", "<val>"),
+                "-f" or "--framework" => ("--framework", "<val>"),
+                "-r" or "--runtime" => ("--runtime", "<val>"),
+                "-t" or "/t" or "--target" => ("-t", "<val>"),
+                "-p" or "/p" or "--property" => ("-p", "<val>"),
+                "-o" or "--output" => ("--output", "<path>"),
+                _ => (null, null)
+            };
+            if (option is not null)
+            {
+                tokens.Add(option + " " + placeholder);
+                if (separator < 0 && i + 1 < args.Length)
+                {
+                    i++;
+                }
+
+                continue;
+            }
+
+            tokens.Add(arg.StartsWith('-') ? "<val>" : IsProjectArgument(arg) ? "<proj>" : arg.Contains('/') ? "<path>" : "<val>");
+        }
+
+        return string.Join(' ', tokens);
+    }
+
+    private static bool IsProjectArgument(string value) =>
+        Regex.IsMatch(value, @"\.(?:csproj|fsproj|vbproj|vcxproj|proj|sln|slnx)$");
 
     private static Evidence Diagnose(string output, Command command)
     {
@@ -616,11 +773,26 @@ internal static class BuildLoop
             : Has("openssl") ? UnknownOpenSsl
             : command.Target.Contains("kestrel", StringComparison.Ordinal) || Has("kestrel") ? UnknownKestrel
             : Unknown;
-        return new(bucket, unknown, CompilerError.IsMatch(output));
+        var tag = bucket == Flags ? "ParameterBinding"
+            : bucket == TestHost ? "MissingTesthostRuntime"
+            : bucket == SharedSdk ? "SharedDotnet"
+            : bucket == Assets ? "InternalAssets"
+            : bucket == GenerateFiles ? "GenerateFiles"
+            : bucket == Native ? "NativeToolset"
+            : bucket == Node ? "NodeBuild"
+            : bucket == Sdk && !Has("NETSDK") ? "MissingSdk"
+            : unknown == UnknownQuic ? "QUIC"
+            : unknown == UnknownOpenSsl ? "OpenSSL"
+            : unknown == UnknownKestrel ? "Kestrel"
+            : null;
+        var codes = DiagnosticCode.Matches(output).Select(match => match.Groups["code"].Value)
+            .Where(code => code.All(char.IsAsciiLetterOrDigit)).Select(code => code.ToUpperInvariant()).Distinct(StringComparer.Ordinal).ToArray();
+        return new(bucket, unknown, CompilerError.IsMatch(output), codes, tag);
     }
 
     private static Evidence CombineEvidence(Evidence first, Evidence last) =>
-        new(last.Bucket ?? first.Bucket, last.UnknownBucket == Unknown ? first.UnknownBucket : last.UnknownBucket, first.CompilerError || last.CompilerError);
+        new(last.Bucket ?? first.Bucket, last.UnknownBucket == Unknown ? first.UnknownBucket : last.UnknownBucket,
+            first.CompilerError || last.CompilerError, first.Codes.Union(last.Codes, StringComparer.Ordinal).ToArray(), last.Tag ?? first.Tag);
 
     private static void Analyze(List<Attempt> attempts, int session, List<Observation> observations)
     {
@@ -700,14 +872,16 @@ internal static class BuildLoop
                 return;
             }
 
-            text.AppendLine("| Subsystem | Cluster | Wasted time (min) | Sessions | Failures | Fallbacks | Median recovery (min; samples) |");
-            text.AppendLine("|---|---|---:|---:|---:|---:|---:|");
+            text.AppendLine("| Subsystem | Cluster | Wasted time (min) | Sessions | Failures | Fallbacks | Median recovery (min; samples) | Top signatures | Top command shapes |");
+            text.AppendLine("|---|---|---:|---:|---:|---:|---:|---|---|");
             foreach (var row in rows)
             {
                 var recovery = row.MedianRecoverySeconds is double seconds ? FormattableString.Invariant($"{seconds / 60:F1}; {row.RecoverySamples}") : "-";
                 var label = row.Known is null ? row.Label : $"{row.Label} ({row.Known})";
-                text.AppendLine(FormattableString.Invariant($"| {row.Subsystem} | {label} | {row.WastedSeconds / 60:F1} | {row.AffectedSessions} | {row.Failures} | {row.Fallbacks} | {recovery} |"));
+                text.AppendLine(FormattableString.Invariant($"| {row.Subsystem} | {label} | {row.WastedSeconds / 60:F1} | {row.AffectedSessions} | {row.Failures} | {row.Fallbacks} | {recovery} | {FormatClues(row.TopSignatures)} | {FormatClues(row.TopCommandShapes)} |"));
             }
+
+            static string FormatClues(Clue[] clues) => string.Join(", ", clues.Select(clue => FormattableString.Invariant($"`{clue.Value}` ({clue.Count})")));
 
             text.AppendLine();
         }
@@ -715,13 +889,14 @@ internal static class BuildLoop
 
     private sealed record Options(string State, string Repo, int Days, bool Json, string? Output, bool AllowRepoOutput);
     private sealed record Bucket(string Subsystem, string Label, string? Known = null);
-    private sealed record Command(string Family, string Target, bool Targeted, bool SkipsNode, bool SkipsNative, Bucket? Fallback, bool Ambiguous = false, string Directory = "");
+    private sealed record Command(string Family, string Target, bool Targeted, bool SkipsNode, bool SkipsNative, Bucket? Fallback, string Shape, bool Ambiguous = false, string Directory = "");
     private sealed record Invocation(DateTimeOffset Start, Command Command);
     private sealed record Pending(Invocation Invocation, Evidence Evidence);
-    private sealed record Evidence(Bucket? Bucket, Bucket UnknownBucket, bool CompilerError);
+    private sealed record Evidence(Bucket? Bucket, Bucket UnknownBucket, bool CompilerError, string[] Codes, string? Tag);
     private sealed record Attempt(DateTimeOffset Start, DateTimeOffset End, Command Command, bool Success, Evidence Evidence);
     private sealed record Observation(Bucket Bucket, int Session, Attempt Attempt, bool Fallback, TimeSpan? Recovery);
-    internal sealed record Row(string Subsystem, string Label, string? Known, double WastedSeconds, int AffectedSessions, int Failures, int Fallbacks, int RecoverySamples, double? MedianRecoverySeconds);
+    internal sealed record Clue(string Value, int Count);
+    internal sealed record Row(string Subsystem, string Label, string? Known, double WastedSeconds, int AffectedSessions, int Failures, int Fallbacks, int RecoverySamples, double? MedianRecoverySeconds, Clue[] TopSignatures, Clue[] TopCommandShapes);
     internal sealed record Report(int Days, int Sessions, int Unreadable, int Malformed, int Unmatched, Row[] NetNew, Row[] Known);
     internal sealed class OutputPathException(string message) : Exception(message);
 }

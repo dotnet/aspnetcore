@@ -17,6 +17,7 @@ internal static class BuildLoopTests
             ParsesPairsAndBackgroundShells,
             FiltersReadOnlyCommandsAndCompilerErrors,
             ReportsOnlyFixedLabelsAndAggregates,
+            CountsNormalizedDiagnosticClues,
             MeasuresComparableRecoveryAndUnionsOverlaps,
             RanksTimeThenAffectedSessions,
             DetectsExpensiveFallbacksWithoutCountingOrdinaryWork,
@@ -97,21 +98,53 @@ internal static class BuildLoopTests
         const string value = "synthetic-secret-canary";
         var sensitive = $"{user} {session} {windowsPath} {unixPath} GH_TOKEN={value} COPILOT_GH_ACCOUNT_SAMPLE={value} Authorization: Bearer {value}";
         sensitive += string.Concat(new[] { "ghp_", "gho_", "github_pat_" }.Select(prefix => $" {prefix}{value}"));
+        sensitive += " FAKED1234 error PRIVATE9876: do not copy; branch-with-secret";
         fixture.Add(session, [
             Event(0, "user.message", new { content = prompt + sensitive }),
-            .. Call(1, 100, session, $"""dotnet build "{windowsPath}\Demo.csproj" """, 1, "Unexpected failure: " + sensitive)
+            .. Call(1, 100, session, $"""dotnet test "{windowsPath}\Demo.csproj" --filter "Name~{user}|Name~{value}" --no-restore --{user}="{unixPath}" --unknown {value} -p:Secret={value} --output "{unixPath}" """,
+                1, "Unexpected failure: " + sensitive)
         ]);
 
         var report = fixture.Scan();
-        Equal(1, report.NetNew.Single().Failures);
+        var row = report.NetNew.Single();
+        Equal(1, row.Failures);
+        Equal("dotnet test <proj> --filter <val> --no-restore <val> <val> <val> -p <val> --output <path>", row.TopCommandShapes.Single().Value);
+        Equal("UnclassifiedFailure", row.TopSignatures.Single().Value);
         foreach (var json in new[] { false, true })
         {
             var rendered = BuildLoop.Render(report, json);
-            foreach (var canary in new[] { user, windowsPath, unixPath, "private-repo", "Demo.csproj", session, "GH_TOKEN", "COPILOT_GH_ACCOUNT", "Bearer", value, prompt })
+            foreach (var canary in new[] { user, windowsPath, unixPath, "private-repo", "Demo.csproj", "Name~", "--unknown", "Secret=", "FAKED1234", "PRIVATE9876",
+                "branch-with-secret", session, "GH_TOKEN", "COPILOT_GH_ACCOUNT", "Bearer", value, prompt })
             {
                 Equal(false, rendered.Contains(canary, StringComparison.Ordinal));
             }
         }
+    }
+
+    private static void CountsNormalizedDiagnosticClues()
+    {
+        using var fixture = new Fixture();
+        fixture.Add("a", [
+            .. Call(0, 100, "one", @"& .\eng\build.cmd -projects 'Z:\fake\One.csproj' -NoBuildNative", 1,
+                "error NU5019: build dependency unavailable\nerror NU5019: repeated summary\nerror MSB9999: build failed"),
+            .. Call(150, 100, "two", "./eng/build.cmd -Projects /home/example/Other.csproj -nobuildnative", 1,
+                "error nu5019: build dependency unavailable"),
+            .. Call(300, 100, "three", "./src/Synthetic/build.cmd", 1, "error MSB9999: build failed"),
+            .. Call(450, 15, "flags", "./eng/build.cmd -FakeSwitch", 1, "NamedParameterNotFound")
+        ]);
+        var report = fixture.Scan();
+        var row = report.NetNew.Single(r => r.Subsystem == "Uncategorized high-cost");
+        Equal("MSB9999 (2)|NU5019 (2)", string.Join('|', row.TopSignatures.Select(c => $"{c.Value} ({c.Count})")));
+        Equal(new BuildLoop.Clue("eng/build.cmd -projects <proj> -NoBuildNative", 2), row.TopCommandShapes[0]);
+        Equal(new BuildLoop.Clue("src/<area>/build.cmd", 1), row.TopCommandShapes[1]);
+        Equal(new BuildLoop.Clue("ParameterBinding", 1), report.NetNew.Single(r => r.Subsystem == "Script/flag friction").TopSignatures.Single());
+
+        var markdown = BuildLoop.Render(report, json: false);
+        Equal(true, markdown.Contains("`eng/build.cmd -projects <proj> -NoBuildNative` (2)", StringComparison.Ordinal));
+        using var json = JsonDocument.Parse(BuildLoop.Render(report, json: true));
+        var jsonRow = json.RootElement.GetProperty("netNew")[0];
+        Equal("MSB9999", jsonRow.GetProperty("topSignatures")[0].GetProperty("value").GetString());
+        Equal(2, jsonRow.GetProperty("topCommandShapes")[0].GetProperty("count").GetInt32());
     }
 
     private static void MeasuresComparableRecoveryAndUnionsOverlaps()
@@ -182,6 +215,8 @@ internal static class BuildLoopTests
         Equal(3, rows.Length);
         Equal(5, rows.Sum(r => r.Fallbacks));
         Equal(260d, rows[0].WastedSeconds);
+        Equal(new BuildLoop.Clue("NodeFallback", 2), rows[0].TopSignatures.Single());
+        Equal(new BuildLoop.Clue("npm ci", 2), rows[0].TopCommandShapes.Single());
         Equal(150d, rows.Single(r => r.Subsystem == "Native/IIS/VS").WastedSeconds);
         Equal(100d, rows.Single(r => r.Subsystem == "Cold-worktree bootstrap").WastedSeconds);
     }
@@ -201,8 +236,10 @@ internal static class BuildLoopTests
         ]);
 
         var report = fixture.Scan();
-        Equal("#71297|#71383|#71384|Intentional GenerateFiles contract", string.Join('|', report.Known.Select(r => r.Known).Order(StringComparer.Ordinal)));
-        Equal(4, report.NetNew.Length);
+        Equal("#71297|Intentional GenerateFiles contract", string.Join('|', report.Known.Select(r => r.Known).Order(StringComparer.Ordinal)));
+        Equal(6, report.NetNew.Length);
+        Equal(true, report.NetNew.Any(row => row.Label == "Internal.Assets build or restore"));
+        Equal(true, report.NetNew.Any(row => row.Label == "Missing restore assets (NETSDK1004)"));
         var md = BuildLoop.Render(report, json: false);
         Equal(true, md.IndexOf("## Net-new friction", StringComparison.Ordinal) < md.IndexOf("## Known / recently addressed", StringComparison.Ordinal));
     }
