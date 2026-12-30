@@ -1,10 +1,5 @@
 # Blazor Components guidance
 
-## Goal
-
-Avoid common Blazor regressions across rendering, lifecycle, and hosting boundaries.
-Use this guide to identify what to validate and the [Components workflow](../src/Components/AGENTS.md) to build, choose tests, and clean up sample changes.
-
 This guidance covers ASP.NET Core Blazor and Razor Components work under `src/Components/**` —
 rendering, lifecycle, render modes, JS interop, navigation, forms, and interactive Server circuits.
 Use this guide to decide what Blazor regressions to validate, and use [Components AGENTS.md](../src/Components/AGENTS.md) for build, test-layer, and sample-cleanup workflows.

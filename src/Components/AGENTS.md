@@ -4,11 +4,6 @@ Entry point for ASP.NET Core Components workflow, design invariants, and task-sp
 
 Keep each Components guidance file well below 20 KB (aim for under 16 KB): agent file-read tools can require multiple reads for larger files.
 
-## Goal
-
-Build Components, choose the test layer that owns the behavior, and clean up sample changes without losing unrelated work.
-Use the workflow to catch common Blazor regressions at the boundary where they occur.
-
 ## Working on issues
 
 You MUST follow this workflow when investigating or reviewing behavioral issues, implementing behavioral fixes, or implementing new features in the Components area.
