@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Components.E2ETest.Infrastructure;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure.ServerFixtures;
 using Microsoft.AspNetCore.E2ETesting;
 using OpenQA.Selenium;
+using OpenQA.Selenium.Support.UI;
 using TestServer;
 using Xunit.Abstractions;
 
@@ -119,6 +120,23 @@ public class FormWithParentBindingContextTest : ServerTestBase<BasicTestAppServe
 
         Browser.Equal("stranger", () => Browser.Exists(By.Id("hidden")).GetDomProperty("value"));
         Browser.Equal("Hello stranger!", () => Browser.Exists(By.Id("pass")).Text);
+    }
+
+    [Fact]
+    public void CanDeselectAllOptionsInStaticSsrMultiInputSelect()
+    {
+        Navigate(ServerPathBase + "/forms/default-form-input-select-multiple");
+
+        Browser.Exists(By.Id("send")).Click();
+        Browser.Equal("[Admin, User]", () => Browser.Exists(By.Id("result")).Text);
+
+        var select = new SelectElement(Browser.Exists(By.Id("multi-select")));
+        Assert.Equal(2, select.AllSelectedOptions.Count);
+        select.DeselectAll();
+        Assert.Empty(select.AllSelectedOptions);
+        Browser.Exists(By.Id("send")).Click();
+
+        Browser.Equal("[]", () => Browser.Exists(By.Id("result")).Text);
     }
 
     [Theory]
@@ -1708,19 +1726,5 @@ public class FormWithParentBindingContextTest : ServerTestBase<BasicTestAppServe
         }
         public static TempFile Create(string tempDirectory, string extension, string text)
             => Create(tempDirectory, extension, Encoding.ASCII.GetBytes(text));
-    }
-    
-    [Fact]
-    public void CanDeselectAllOptionsInStaticSsrMultiInputSelect()
-    {
-        Navigate(ServerPathBase + "/forms/default-form-input-select-multiple");
-
-        var selectElement = new OpenQA.Selenium.Support.UI.SelectElement(Browser.Exists(By.Id("multi-select")));
-        Assert.Equal(2, selectElement.AllSelectedOptions.Count);
-        selectElement.DeselectAll();
-        Browser.Exists(By.Id("send")).Click();
-
-        Browser.Equal("Selected: ", () => Browser.Exists(By.Id("result")).Text);
-        Browser.Equal("Count: 0", () => Browser.Exists(By.Id("count")).Text);
     }
 }
