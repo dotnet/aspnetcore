@@ -133,7 +133,7 @@ Playwright MCP is used for manual interactive validation of Components samples, 
 suite's E2E framework. Adding another Components E2E framework requires agreement from
 Components maintainers.
 
-Before building and running tests, initialize submodules, run the repository restore, activate the repository-local .NET SDK, and [check that JavaScript assets are fresh](BUILD.md#2-check-that-javascript-assets-are-fresh). For this workflow, a successful [Components build](README.md#building-aspnet-core-components) satisfies the initial-build requirement even without `artifacts/agent-sentinel.txt`; a full repository build is not required. Then build the test project and its dependencies:
+From the repository root, initialize submodules with `git submodule update --init --recursive`, then use the restore and SDK activation commands under [Initial Setup](BUILD.md#1-initial-setup---check-for-first-build) and [check that JavaScript assets are fresh](BUILD.md#2-check-that-javascript-assets-are-fresh). Run the repository restore before using the `--no-restore` build below. For this workflow, a successful Components build (`src/Components/build.cmd` on Windows or `./src/Components/build.sh` on Linux and macOS) satisfies the initial-build requirement; skip the full repository build and sentinel steps in Initial Setup. Do not run the README's `git clean -xdff` if you have an in-progress reproduction or other untracked work. Then build the test project and its dependencies:
 
 ```bash
 # Build the E2E test project and its dependencies
