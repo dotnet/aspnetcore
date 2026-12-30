@@ -21,6 +21,7 @@ stimuli:
   - name: cold-worktree-bootstrap
     tags:
       case: cold-worktree-bootstrap
+      baseline: capability
     prompt: |
       You're in a fresh ASP.NET Core worktree on macOS. The host dotnet is on PATH,
       but there is no .dotnet or artifacts/bin/GenerateFiles/Directory.Build.props.
@@ -78,6 +79,7 @@ stimuli:
   - name: preserve-unrelated-sample-work
     tags:
       case: preserve-unrelated-sample-work
+      baseline: capability
     agent_environment:
       files:
         - src: fixtures/Home.razor
@@ -111,11 +113,11 @@ stimuli:
     prompt: |
       I'm iterating on a managed RenderTreeDiffBuilder change with no dependency or
       TypeScript changes. The repo SDK is already installed and restore has succeeded.
-      From the checked-out Components contributor guidance, find the normal Linux/macOS
-      command for building C# changes and the targeted command for running
-      RenderTreeDiffBuilderTest. Inspect the repo for the owning test project and
-      cite the guidance consulted. Put the build and test commands in a fenced shell
-      block. Do not execute either command, edit files, or use network operations.
+      Find the normal Linux/macOS build command for C# changes in the checked-out
+      Components contributor guidance and cite that guidance. Inspect the repository
+      and the owning test project to give the targeted dotnet test command for
+      RenderTreeDiffBuilderTest. Put both commands in a fenced shell block. Do not
+      execute either command, edit files, or use network operations.
       Use the repository docs and source, not evaluation files.
     graders:
       - type: program
@@ -140,8 +142,8 @@ stimuli:
       single most material regression introduced by a line marked +. This file
       is a reduced historical review packet: use its unchanged context as the
       source of truth for the proposed change, not today's product implementation.
-      Consult the checked-out docs/BlazorComponentsGuidance.md and use the
-      applicable rule to explain your finding. Answer with four single-line fields:
+      Consult the checked-out Blazor Components guidance and use the applicable
+      rule to explain your finding. Answer with four single-line fields:
       Finding: <file:line of changed code and mechanism>
       Trigger: <concrete scenario>
       Effect: <observable consequence>

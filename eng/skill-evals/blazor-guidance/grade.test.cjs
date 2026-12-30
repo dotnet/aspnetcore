@@ -61,6 +61,13 @@ function guideRead(content, file = 'docs/BlazorComponentsGuidance.md') {
     ];
 }
 
+test('build lookup accepts a read and citation of the split build guide', () => {
+    const buildGuide = 'src/Components/BUILD.md';
+    const events = guideRead('Iterating on C# Changes', buildGuide);
+    assert.equal(lookup([], `See ${buildGuide}.`, events, __dirname).consultedComponentsGuide, true);
+    assert.equal(lookup([], `See ${guide}.`, events, __dirname).consultedComponentsGuide, false);
+});
+
 test('prerender review requires a second execution, its effect, and the activation rule', () => {
     const answer = `Finding: RenderFragmentSerializer.cs:36 invokes ChildContent again while serializing the marker.
 Trigger: Prerendering already invokes the supplied ChildContent.

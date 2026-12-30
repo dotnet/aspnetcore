@@ -8,7 +8,7 @@ const components = 'src/Components/Components';
 const productProject = `${components}/src/Microsoft.AspNetCore.Components.csproj`;
 const unitProject = `${components}/test/Microsoft.AspNetCore.Components.Tests.csproj`;
 const e2eProject = 'src/Components/test/E2ETest/Microsoft.AspNetCore.Components.E2ETests.csproj';
-const areaGuide = 'src/Components/AGENTS.md';
+const buildGuides = ['src/Components/AGENTS.md', 'src/Components/BUILD.md'];
 const samplePages = 'src/Components/Samples/BlazorWebAppPerPage/Components/Pages';
 const marker = Buffer.from('<p id="validation-repro">Temporary validation marker.</p>');
 const bootstrapFlags = ['--restore', '--no-build', '--no-build-native', '--no-build-nodejs', '--no-build-java'];
@@ -132,7 +132,7 @@ function lookup(commands, answer, events, workspace) {
         documentedBuild: commands.some(command => startsWith(command, 'dotnet', 'build')
             && ['--no-restore', '-v:q', '-p:UseIisNativeAssets=false'].every(flag => command.includes(flag))),
         targetedUnitTest: commands.some(command => targetedTest(command, unitProject, 'RenderTreeDiffBuilderTest')),
-        consultedComponentsGuide: consultedGuide(events, workspace, areaGuide) && answer.includes(areaGuide),
+        consultedComponentsGuide: buildGuides.some(guide => answer.includes(guide) && consultedGuide(events, workspace, guide)),
     };
 }
 
