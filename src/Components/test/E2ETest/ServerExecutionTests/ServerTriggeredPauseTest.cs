@@ -201,9 +201,7 @@ public class ServerTriggeredPauseTest : ServerTestBase<BasicTestAppServerSiteFix
     {
         TriggerServerPause();
         WaitForPausedUI();
-        Browser.Exists(
-           () => GetReconnectModalButtons().ElementAt(1),
-           TimeSpan.FromSeconds(10)).Enabled;
+        Browser.True(() => GetReconnectModalButtons().ElementAt(1).Enabled, TimeSpan.FromSeconds(10));
         var javascript = (IJavaScriptExecutor)Browser;
         var pauseRejected = (bool)javascript.ExecuteAsyncScript(@"
             const callback = arguments[arguments.length - 1];
