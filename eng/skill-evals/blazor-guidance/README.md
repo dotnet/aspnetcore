@@ -4,14 +4,6 @@ Opt-in Vally regression suite for Blazor contributor guidance
 (`src/Components/AGENTS.md` and `docs/BlazorComponentsGuidance.md`).
 It is not a CI gate. Run it manually when changing behavioral guidance.
 
-## One-time setup
-
-Paste into Copilot:
-
-> Help me set up `COPILOT_GITHUB_TOKEN` (`Copilot Requests: Read`) in my shell
-> for `eng/skill-evals/blazor-guidance`, without printing or committing the token,
-> and verify the pinned Vally toolchain.
-
 ## Step 1: Run the baseline
 
 Paste into Copilot:
@@ -48,13 +40,14 @@ Typos, link fixes, and pure doc splits do not need a new case.
 ## Agent and CI reference
 
 See [eng/skill-evals/README.md](../README.md) for the locked Vally toolchain and
-runner behavior. Keep run outputs in a scratch directory outside Git, run the same
+runner behavior, and [Vally Runtime Setup](https://microsoft.github.io/vally/get-started/runtime-setup/) for authentication.
+Keep run outputs in a scratch directory outside Git, run the same
 spec and model on both arms, verify guidance reads in `events.jsonl`, and do not
 run product builds, restores, or browser tests. On PowerShell, clear any CLI override
 with `Remove-Item Env:COPILOT_CLI_PATH -ErrorAction SilentlyContinue`.
 
 ```bash
-# From the repository root, with COPILOT_GITHUB_TOKEN set in the terminal session.
+# From the repository root, after completing Vally Runtime Setup.
 npm ci --prefix eng/skill-evals/evaluation-tools
 unset COPILOT_CLI_PATH
 export COPILOT_SDK_DEFAULT_CONNECTION=stdio
