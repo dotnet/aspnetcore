@@ -598,7 +598,7 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
         }
         else
         {
-            var requestMessage = new HttpRequestMessage(HttpMethod.Post, parEndpoint);
+            var requestMessage = new HttpRequestMessage(HttpMethod.Post, EnsureHttpsEndpoint(parEndpoint, "pushed_authorization_request_endpoint"));
             requestMessage.Content = new FormUrlEncodedContent(parRequest.Parameters);
             requestMessage.Version = Backchannel.DefaultRequestVersion;
             var parResponseMessage = await Backchannel.SendAsync(requestMessage, Context.RequestAborted);
@@ -608,6 +608,19 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
         authorizeRequest.Parameters.Clear();
         authorizeRequest.Parameters.Add("client_id", Options.ClientId);
         authorizeRequest.Parameters.Add("request_uri", requestUri);
+    }
+
+    private string? EnsureHttpsEndpoint(string? endpoint, string name)
+    {
+        if (Options.RequireHttpsMetadata
+            && !string.IsNullOrEmpty(endpoint)
+            && !(Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps))
+        {
+            throw new InvalidOperationException(
+                $"The OpenID Connect configuration '{name}' must use HTTPS unless RequireHttpsMetadata is set to false.");
+        }
+
+        return endpoint;
     }
 
     private async Task<string> GetPushedAuthorizationRequestUri(HttpResponseMessage parResponseMessage)
@@ -994,7 +1007,15 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
     {
         Logger.RedeemingCodeForTokens();
 
-        var requestMessage = new HttpRequestMessage(HttpMethod.Post, tokenEndpointRequest.TokenEndpoint ?? _configuration?.TokenEndpoint);
+        var tokenEndpoint = tokenEndpointRequest.TokenEndpoint;
+        if (tokenEndpoint is null)
+        {
+            tokenEndpoint = _configuration?.TokenEndpoint;
+            // Without a token endpoint, HttpClient sends the request to Backchannel.BaseAddress.
+            EnsureHttpsEndpoint(string.IsNullOrEmpty(tokenEndpoint) ? Backchannel.BaseAddress?.OriginalString : tokenEndpoint, "token_endpoint");
+        }
+
+        var requestMessage = new HttpRequestMessage(HttpMethod.Post, tokenEndpoint);
         requestMessage.Content = new FormUrlEncodedContent(tokenEndpointRequest.Parameters);
         requestMessage.Version = Backchannel.DefaultRequestVersion;
         var responseMessage = await Backchannel.SendAsync(requestMessage, Context.RequestAborted);
@@ -1060,7 +1081,7 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
             return HandleRequestResult.Success(new AuthenticationTicket(principal, properties, Scheme.Name));
         }
         Logger.RetrievingClaims();
-        var requestMessage = new HttpRequestMessage(HttpMethod.Get, userInfoEndpoint);
+        var requestMessage = new HttpRequestMessage(HttpMethod.Get, EnsureHttpsEndpoint(userInfoEndpoint, "userinfo_endpoint"));
         requestMessage.Headers.Authorization = new AuthenticationHeaderValue("Bearer", message.AccessToken);
         requestMessage.Version = Backchannel.DefaultRequestVersion;
         var responseMessage = await Backchannel.SendAsync(requestMessage, Context.RequestAborted);

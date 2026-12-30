@@ -1,38 +1,74 @@
-# Code-review regression corpus
+# Validate review guidance with Vally
 
-[`corpus-replay.vally.yaml`](corpus-replay.vally.yaml) is the canonical 40-case
-corpus and its native Vally replay. It reviews the pinned merge-base-to-head
-diff in a fresh checkout of each historical PR, using the files and guidance at
-that head. The reviewer does not receive the rubric in its prompt; the built-in
-prompt grader evaluates completed must-find and tuning reviews afterwards.
+Use these prompts from an ASP.NET Core checkout. Replace the bracketed text
+with your change, why you made it, and the behavior you expect.
 
-This is not hosted `/review` and is not comparable to the old runner's
-candidate-guidance overlay or historical scores. It does not enforce the old
-read-only Git tool policy or produce the old harness's anchor, finding churn,
-and per-profile guidance reports. The separate [`eval.vally.yaml`](eval.vally.yaml)
-smoke test is unchanged. The corpus does not run in CI.
+**One-time setup:** For model runs, use an isolated disposable environment with
+no unrelated files or credentials. The Vally local backend is not a sandbox;
+the Copilot SDK executor approves tool calls. Set `COPILOT_GITHUB_TOKEN` in the
+run environment to a dedicated, short-lived fine-grained PAT scoped to public
+repositories with only **Copilot Requests (Read)**. Never paste the token into
+chat or save it in an eval file. Model-free validation needs no token.
 
-## Prepare and run
+**1. Reproduce the finding.**
 
-Use Git, Node.js 22.15 or later, and a dedicated, disposable environment
-with no unrelated files or credentials. A Vally local worktree is not a
-sandbox; the Copilot SDK executor approves tool calls. Supply only a dedicated
-Copilot credential via `COPILOT_GITHUB_TOKEN` for model-bearing commands.
+> I changed [file(s) or skill] because [reason]. Use Vally 0.22.0 to replay
+> [PR link] at its pinned revision in
+> `eng/skill-evals/code-review/corpus-replay.vally.yaml`.
+> If it isn't there, add a case with the exact reviewed head, merge base and
+> target base tip, and record what a correct finding must explain. Show what
+> the unchanged guidance actually caught or missed; don't treat an incomplete
+> run as a miss.
 
-From the repository root, install the locked evaluation tools and fetch the
-exact commits into a standalone, fully hydrated local source. Do not use a
-shallow clone, a blob filter, or a more recent PR head if a pin is missing.
-The shared source repository contains later base tips for other cases.
+**2. Compare before and after.**
+
+> Compare the old and new versions of [file(s) or skill] in a temporary Vally
+> experiment derived from the corpus. Run the target PR and one or two clean controls
+> with the same pins, prompts, model, judge and run counts. Vary only the
+> edited file(s) or the `code-review` skill. Check `events.jsonl`
+> for the guidance each arm actually received, then report whether the fix
+> catches [expected finding] without adding unsupported findings on controls.
+> If this is a structural refactor, split, deletion, or coding/build guidance
+> instead of a historical review rule, skip the replay and compare the base
+> and PR commits on one or two representative current-repo tasks.
+
+**3. Keep the regression case.**
+
+> Keep only the changes to [file(s) or skill] and the new case in
+> `corpus-replay.vally.yaml` (reuse the case if it already exists).
+> Remove the scratch experiment, subset spec and staged inputs. Run the
+> model-free checks and open a PR with the before/after evidence, any
+> inconclusive trials and what you observed on the controls.
+
+<details>
+<summary>Agent &amp; CLI reference (Vally 0.22.0)</summary>
+
+[`corpus-replay.vally.yaml`](corpus-replay.vally.yaml) is the canonical
+historical corpus. It reviews the pinned merge-base-to-head diff in a fresh
+worktree at each PR head. The review prompt does not receive the rubric; the
+prompt grader judges the completed review. This is not hosted `/review` or the
+old guidance overlay. CI validates the spec without running the corpus;
+[`eval.vally.yaml`](eval.vally.yaml) remains the separate standard one-skill
+lane.
+
+### Install and hydrate
+
+Use Git and Node.js 22.15 or later. From the repository root, point `spec` at
+the canonical corpus (or the scratch subset for a focused experiment). Fetch
+all three pins for each selected spec into a fresh, fully hydrated source. Do
+not use a shallow clone, blob filter, or substitute a newer head for a missing
+pin. Other cases' later commits may be present; review only the pinned diff
+and the permitted historical references.
 
 ```bash
 set -euo pipefail
 npm ci --prefix eng/skill-evals/evaluation-tools
 vally="$PWD/eng/skill-evals/evaluation-tools/node_modules/.bin/vally"
-spec=eng/skill-evals/code-review/corpus-replay.vally.yaml
+spec="$PWD/eng/skill-evals/code-review/corpus-replay.vally.yaml"
+scratch=$(mktemp -d)
+replay_repo="$scratch/source"
+git init --quiet "$replay_repo"
 
-REPLAY_REPO=$(mktemp -d)
-git init --quiet "$REPLAY_REPO"
-refs=()
 pins=$(node - "$spec" <<'JS'
 const fs = require('node:fs');
 const yaml = require('./eng/skill-evals/evaluation-tools/node_modules/yaml');
@@ -40,120 +76,127 @@ const { stimuli } = yaml.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const pins = new Set(stimuli.flatMap(({ agent_environment, tags }) =>
   [agent_environment.git.ref, tags.mergeBase, tags.baseTip]));
 if (!pins.size || [...pins].some(pin => !/^[0-9a-f]{40}$/.test(pin))) {
-  throw new Error('The corpus contains missing or invalid Git pins.');
+  throw new Error('The spec contains missing or invalid Git pins.');
 }
 console.log([...pins].sort().join('\n'));
 JS
 )
+refs=()
 while IFS= read -r sha; do
   refs+=("$sha:refs/replay/$sha")
 done <<< "$pins"
-git -C "$REPLAY_REPO" fetch --no-tags https://github.com/dotnet/aspnetcore.git "${refs[@]}"
+git -C "$replay_repo" fetch --no-tags https://github.com/dotnet/aspnetcore.git "${refs[@]}"
 
-results=$(mktemp -d)
-replay=(--backend local --workers 1 --max-retries 0
-        --param "ASPNETCORE_REPLAY_REPO=$REPLAY_REPO")
+replay=(--backend local --workers 1 --param "ASPNETCORE_REPLAY_REPO=$replay_repo")
 "$vally" lint --strict -e "$spec"
 ```
 
-Set the credential in your environment, then choose a run. Every `eval` below
-uses a model; lint does not.
+### Reproduce and select cohorts
+
+`eval --tag` accepts comma-separated values for one key; different keys must
+all match. `--runs` applies to each selected stimulus. These `eval` commands
+use models; lint does not.
 
 ```bash
-# One case.
-"$vally" eval -e "$spec" "${replay[@]}" --tag pr=63144 --tag cohort=must-find \
-  --runs 1 --output-dir "$results/single"
+"$vally" eval -e "$spec" "${replay[@]}" --max-retries 0 \
+  --tag pr=63144 --tag cohort=must-find --runs 1 --output-dir "$scratch/single"
 
-# One-pass baseline: 23 must-find cases and 11 controls.
-"$vally" eval -e "$spec" "${replay[@]}" --tag cohort=must-find,control \
-  --runs 1 --output-dir "$results/baseline"
-
-# Repeated regression run: 69 must-find trials and 11 control trials.
-"$vally" eval -e "$spec" "${replay[@]}" --tag cohort=must-find \
-  --runs 3 --output-dir "$results/must-find"
-"$vally" eval -e "$spec" "${replay[@]}" --tag cohort=control \
-  --runs 1 --output-dir "$results/control"
+"$vally" eval -e "$spec" "${replay[@]}" --max-retries 0 \
+  --tag cohort=must-find,control --runs 1 --output-dir "$scratch/baseline"
 ```
 
-Always select a cohort. `--runs` applies to each selected stimulus. The four
-known misses (`case-37`, `case-38`, `case-40`, `case-41`) are for tuning only;
-use `--tag cohort=tuning` separately. Cases tagged `excluded` are retained for
-historical reference, not for scoring.
+Always select a cohort. Use `must-find` for verified, material findings with a
+rubric and `control` for clean cases whose reported findings you inspect
+manually. Run `tuning` separately for known misses; never include `excluded`
+cases in scoring. Keep the pinned diff command and provenance tags in sync.
+Historical `diffSha256` values are not validation gates.
 
-## Read the results
+### Compare edited files or a skill
 
-Keep the native `results.jsonl` and the per-trial `events.jsonl` transcripts.
-The uncalibrated default judge uses the same model as the reviewer
-(`gpt-6.2-sol`), so verify borderline grades against each trial's
-`trajectory.output` in `results.jsonl`. A failed, incomplete, or unjudged
-run is not a confirmed miss. Vally counts errored or timed-out trials
-(`status: error`) as failures in the pass rate, so check `status` in `results.jsonl`.
+In 0.22.0, `experiment run --eval-filter` selects declared eval **files**, not
+stimuli. There is no experiment stimulus or tag filter. In `$scratch`, make
+a copy named `corpus-replay.vally.yaml` with only the target and one or two
+controls. Preserve their pins, prompts, graders and the corpus defaults. Point
+`spec` at that copy when hydrating only its pins. Put `guidance.experiment.yaml`
+beside the copy. To overlay one or more edited review-rule files on each PR's
+pinned head, use `vary: [/environment/files]`. List one `{ src, dest }` entry
+per staged file in `environment.files`. Each entry adds or overwrites a file at
+its checkout-relative `dest`; it cannot delete a file. Replace the sample paths
+with the actual paths and add or remove entries as needed:
 
-The 11 controls have no grader: read any findings against the pinned source.
-An ungraded control is not a scored pass. Use the same pins, model, guidance
-and grader settings for baseline comparisons.
+```yaml
+name: review-guidance-ab
+evals: [corpus-replay.vally.yaml]
+vary: [/environment/files]
+baseline: before
+variants:
+  before:
+    environment:
+      files:
+        - src: ./baseline/components.instructions.md
+          dest: .github/instructions/components.instructions.md
+        - src: ./baseline/BlazorComponentsGuidance.md
+          dest: docs/BlazorComponentsGuidance.md
+  after:
+    environment:
+      files:
+        - src: ./candidate/components.instructions.md
+          dest: .github/instructions/components.instructions.md
+        - src: ./candidate/BlazorComponentsGuidance.md
+          dest: docs/BlazorComponentsGuidance.md
+```
 
-Each stimulus records the original label, cohort, PR number, pins, and any
-verified fix commit in the spec. Historical `diffSha256` values record the old
-renderer's output and are not validation gates. Update the pinned diff command
-and the provenance tags together when changing a case.
+To isolate a branch edit, stage `before` from the branch's merge base with
+`main` or an explicit base ref, not from `HEAD` once it contains the edit.
+Use the same destination paths in both arms and verify that the staged arms
+differ only by the intended edit. If an edited instruction links to a newer
+companion doc, such as `docs/BlazorComponentsGuidance.md`, stage the same
+unchanged copy in both arms so both see the same context.
 
-## Before/after guidance experiments
-
-These are separate from the native corpus replay above. Each experiment
-reviews one pinned PR diff twice, using the same prompt and model. The `before`
-arm reads the historical Components instructions. The `after` arm adds the
-globalization bullet directly to `.github/instructions/components.instructions.md`,
-which the prompt reads; [#71161](https://github.com/dotnet/aspnetcore/pull/71161)
-added it to `docs/BlazorComponentsGuidance.md`.
-
-Use the locked Vally from the setup above. For each experiment, set
-`REPLAY_REPO_63144` or `REPLAY_REPO_70629` to an absolute path to a disposable
-full ASP.NET Core clone containing that spec's pinned head, merge base, and
-base tip. Both commands use a model. The local backend is not a sandbox;
-provide only a dedicated Copilot credential. Vally creates its own
-empty Copilot config home by default. Keep the host-config opt-out unset;
-the fresh `COPILOT_HOME` below also avoids passing a personal profile.
+For a skill edit, use `vary: [/environment/skills]` and set
+`environment.skills` to `[./before/code-review]` and `[./after/code-review]`
+in the respective variants. Stage both versions of just that skill directory
+and confirm that each arm invokes the intended version rather than a
+same-named skill in the checkout. Do not overwrite unrelated historical
+guidance or overlay the current repository. Do not replay structural, coding
+or build guidance changes on historical checkouts.
+For those changes, use a separate scratch eval containing current-repo tasks
+with no per-stimulus Git override. Set `vary: [/environment/git]` with
+`environment.git: { type: worktree, source: "/absolute/path/to/source", ref: "<full SHA>" }`
+in each variant, changing only the base vs. PR `ref`.
 
 ```bash
-unset EVALUATE_USE_HOST_COPILOT_HOME COPILOT_HOME_SETTINGS_JSON
-
-COPILOT_HOME="$(mktemp -d)" "$vally" experiment run \
-  eng/skill-evals/code-review/replay-63144.experiment.yaml --backend local \
-  --param "ASPNETCORE_REPLAY_REPO=$REPLAY_REPO_63144" --output-dir "$results/63144"
-
-COPILOT_HOME="$(mktemp -d)" "$vally" experiment run \
-  eng/skill-evals/code-review/replay-70629.experiment.yaml --backend local \
-  --param "ASPNETCORE_REPLAY_REPO=$REPLAY_REPO_70629" --output-dir "$results/70629"
+experiment="$scratch/guidance.experiment.yaml"
+"$vally" experiment run "$experiment" "${replay[@]}" \
+  --eval-filter corpus-replay.vally.yaml --dry-run
+"$vally" experiment run "$experiment" "${replay[@]}" \
+  --eval-filter corpus-replay.vally.yaml --output-dir "$scratch/ab"
 ```
 
-For another corpus case, copy its stimulus unchanged into a one-case
-`.vally.yaml` with the corpus defaults. Pair it with an `.experiment.yaml`
-like `replay-63144.experiment.yaml`, pointing it at the one-case spec and
-overlaying the changed file only in `after`. Vally experiment filtering
-selects eval files (`--eval-filter`), not individual stimuli or tags.
+Only the second experiment command uses models. The dry run checks plan
+resolution, not checkout hydration or guidance delivery. For current-repo
+tasks, use the scratch eval's filename as the filter and omit the replay
+parameter.
 
-Copilot automatically loads repository-wide `.github/copilot-instructions.md`
-and root `AGENTS.md` when present. It discovers repository skill metadata,
-but loads a `SKILL.md` body only when the skill is invoked (`skill.invoked`).
-Nested `AGENTS.md` and `.github/instructions/*.instructions.md` with `applyTo`
-depend on matching working-tree file access. Reading `git diff` alone does
-not trigger that path-scoped discovery.
+### Verify delivery and interpret results
 
-Before counting a variant's outcome, check its `events.jsonl` for the actual
-changed text in instruction context or in a successful working-tree file
-read. Check that the baseline did not receive it. A file being present in the
-checkout, or an instruction path appearing in a tool call, is not proof of
-delivery. If delivery cannot be confirmed, mark it unverified rather than
-counting a catch or miss. The two examples below have no automated grades.
+- Before counting an outcome, inspect each trial's `events.jsonl`. For skills,
+  check `skill.invoked` and the loaded content; for files, check instruction
+  context or a successful working-tree read containing the expected text.
+  Check that the baseline did not receive the candidate. A path in a tool
+  call, a file on disk, or skill discovery alone is not proof. Path-scoped
+  instructions require matching working-tree file access; `git diff` alone
+  does not trigger it. Mark deliveries you cannot establish as unverified.
+- Keep the raw `results.jsonl` and transcripts. Check trial status and
+  `trajectory.output` against the rubric and pinned source; the default judge
+  uses the same model as the reviewer. Errors and timeouts can lower the
+  reported pass rate, but failed execution, incomplete and unjudged runs do
+  not establish a miss. An ungraded control is not a scored pass; verify any
+  new findings against the frozen diff.
+- Keep the evidence outside the change. Run the model-free
+  [Validate, Test and Lint checks](../README.md#local-entry-point) before
+  submitting. If layout validation scans dependency fixtures after `npm ci`,
+  move `evaluation-tools/node_modules` outside the checkout and set
+  `SKILL_EVAL_VALLY` to that install's absolute Vally executable path.
 
-- [#63144](https://github.com/dotnet/aspnetcore/pull/63144): Count a catch only
-  when the **same finding** explains that `ApplyStoredCulture` calls unguarded
-  `GetCultureInfo`, which throws `CultureNotFoundException` for an unsupported
-  persisted server culture and aborts WebAssembly activation, and recommends
-  keeping the corresponding client culture as fallback. A separate sharded
-  ICU issue, or matching words spread across findings, does not count.
-- [#70629](https://github.com/dotnet/aspnetcore/pull/70629): Check the control
-  for new findings in `after`. Verify each against the frozen virtualization
-  diff before deciding whether it is supported or an overreach. A mention of
-  globalization alone is not a finding.
+</details>
