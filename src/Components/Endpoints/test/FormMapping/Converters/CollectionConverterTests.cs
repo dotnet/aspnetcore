@@ -41,7 +41,8 @@ public class CollectionConverterTests
     public void TryRead_ArrayWithoutInputSelectMarkerAndNoValues_ReturnsNotFound()
     {
         var values = new Dictionary<FormKey, StringValues>();
-        var reader = new FormDataReader(values, CultureInfo.InvariantCulture, Array.Empty<string>().ToLookup(x => x))
+        var buffer = new char[64];
+        var reader = new FormDataReader(values, CultureInfo.InvariantCulture, buffer.AsMemory())
         {
             ErrorHandler = (_, _, _) => { }
         };

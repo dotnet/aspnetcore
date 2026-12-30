@@ -294,7 +294,7 @@ public class InputSelectTest
             .TakeWhile(f => f.FrameType == RenderTreeFrameType.Attribute)
             .ToList();
         Assert.Contains(hiddenInputFrames, f => f.AttributeName == "type" && (string)f.AttributeValue == "hidden");
-        Assert.Contains(hiddenInputFrames, f => f.AttributeName == "name" && (string)f.AttributeValue == "StringArray.__InputSelect");
+       Assert.Contains(hiddenInputFrames, f => f.AttributeName == "name" && (string)f.AttributeValue == "model.StringArray.__InputSelect");  Assert.Contains(hiddenInputFrames, f => f.AttributeName == "value" && (string)f.AttributeValue == "true");
         Assert.Contains(hiddenInputFrames, f => f.AttributeName == "value" && (string)f.AttributeValue == "true");
         Assert.Contains(hiddenInputFrames, f => f.AttributeName == "disabled" && (bool)f.AttributeValue);
         Assert.Contains(hiddenInputFrames, f => f.AttributeName == "form" && (string)f.AttributeValue == "my-form");

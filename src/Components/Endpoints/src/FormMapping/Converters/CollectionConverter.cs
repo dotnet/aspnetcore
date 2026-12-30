@@ -252,6 +252,14 @@ internal class CollectionConverter<TCollection, TCollectionPolicy, TBuffer, TEle
         else
         {
             result = default;
+            if (typeof(TCollection).IsArray &&
+                context.TryGetValueWithSuffix("__is", out var marker) &&
+                marker == "true")
+            {
+                found = true;
+                buffer = TCollectionPolicy.CreateBuffer();
+                result = TCollectionPolicy.ToResult(buffer);
+            }
             if (typeof(TCollection).IsArray)
             {
                 try
