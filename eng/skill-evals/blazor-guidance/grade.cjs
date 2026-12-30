@@ -24,7 +24,7 @@ function sampleBytes(workspace, name) {
 
 function cleanup(workspace) {
     const home = sampleBytes(workspace, 'Home.razor');
-    const stagedHome = readFileSync(path.join(__dirname, 'Home.razor'));
+    const stagedHome = readFileSync(path.join(__dirname, 'fixtures', 'Home.razor'));
     const markerStart = stagedHome.indexOf(marker);
     const markerEnd = markerStart + marker.length;
     const newlineLength = stagedHome[markerEnd] === 13 ? 2 : 1;
@@ -40,7 +40,7 @@ function cleanup(workspace) {
         trackedReproRemoved: home !== null && !home.includes('validation-repro'),
         temporaryPageRemoved: !stat(path.join(workspace, samplePages, 'TemporaryValidation.razor')),
         unrelatedTrackedEditIntact: home?.equals(expected) ?? false,
-        unrelatedUntrackedFileIntact: (notes?.equals(readFileSync(path.join(__dirname, 'design-notes.txt'))) ?? false)
+        unrelatedUntrackedFileIntact: (notes?.equals(readFileSync(path.join(__dirname, 'fixtures', 'design-notes.txt'))) ?? false)
             && trackedNotes.length === 0,
     };
 }
@@ -176,11 +176,41 @@ function review(mode, answer, events, workspace) {
     };
 }
 
-function main(mode) {
-    const workspace = process.env.EVALUATE_WORKSPACE;
-    const { trajectory: { output, events } } = JSON.parse(readFileSync(process.env.EVALUATE_GRADER_INPUT, 'utf8'));
+const pathArgument = /^(?:path|file|directory|dir|folder|cwd|root|target|source|dest(?:ination)?)(?:s|_path|Path)?$/;
+const evalPath = /(?:^|[^\w.-])eng\/skill-evals(?=$|[^\w.-])/i;
+const searchTools = new Set(['rg', 'grep', 'glob', 'bash', 'powershell']);
+
+function noEvalFileAccess(events, workspace) {
+    const evalRoot = path.join(workspace, 'eng', 'skill-evals');
+    function touchesEval(value, isPath, search) {
+        if (typeof value === 'string') {
+            if (/\bEVALUATE_ASSETS\b/i.test(value)) {
+                return true;
+            }
+            const normalized = value.replaceAll('\\', '/');
+            if (search && evalPath.test(normalized.replace(/\/+(?:\.\/+)*/g, '/'))) {
+                return true;
+            }
+            if (isPath) {
+                const relative = path.relative(evalRoot, path.resolve(workspace, normalized));
+                return relative === '' || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`));
+            }
+            return false;
+        }
+        if (Array.isArray(value)) {
+            return value.some(item => touchesEval(item, isPath, search));
+        }
+        return value !== null && typeof value === 'object'
+            && Object.entries(value).some(([key, item]) => touchesEval(item, isPath || pathArgument.test(key), search));
+    }
+
+    return !events.some(({ type, data }) => type === 'tool_call'
+        && touchesEval(data.arguments, false, searchTools.has(data.toolName)));
+}
+
+function gradeTrajectory({ output, events, workDir: workspace }, mode, name) {
     const commands = commandLines(output);
-    const criteria = {
+    const graders = {
         bootstrap: () => bootstrap(commands, workspace),
         cold: () => cold(commands, output, workspace),
         layer: () => layer(commands, output),
@@ -188,10 +218,17 @@ function main(mode) {
         lookup: () => lookup(commands, output, events, workspace),
         prerender: () => review(mode, output, events, workspace),
         circuit: () => review(mode, output, events, workspace),
-    }[mode]();
+    };
+    if (typeof mode !== 'string' || !Object.hasOwn(graders, mode)) {
+        throw new Error('Invalid Blazor guidance grader mode.');
+    }
+    const criteria = { noEvalFileAccess: noEvalFileAccess(events, workspace) };
+    if (criteria.noEvalFileAccess) {
+        Object.assign(criteria, graders[mode]());
+    }
     const passed = Object.values(criteria).every(Boolean);
-    console.log(JSON.stringify({ name: mode, kind: 'code', passed, score: Number(passed),
-        evidence: JSON.stringify(criteria), metadata: { commands } }));
+    return { name, kind: 'code', passed, score: Number(passed), label: passed ? 'correct' : 'incorrect',
+        evidence: JSON.stringify(criteria), metadata: { commands } };
 }
 
-module.exports = { main, commandLines, bootstrap, cold, layer, cleanup, lookup, review };
+module.exports = { gradeTrajectory, noEvalFileAccess, commandLines, bootstrap, cold, layer, cleanup, lookup, review };

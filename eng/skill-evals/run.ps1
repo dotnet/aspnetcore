@@ -126,6 +126,7 @@ function Get-EvalSpecs {
     }
     return @(
         Get-EvalItems $evalRoot @{ File = $true; Filter = '*.vally.yaml' } |
+            Where-Object Name -ne '.vally.yaml' |
             ForEach-Object FullName
     )
 }

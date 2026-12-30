@@ -95,10 +95,23 @@ $fakeVally = Join-Path $testRoot 'fake-vally.ps1'
 if ($args -contains '--version') {
     Write-Output 'fake-vally 1.0'
 }
+$spec = [array]::IndexOf($args, '--eval-spec')
+if ($spec -ge 0 -and [IO.Path]::GetFileName($args[$spec + 1]) -eq '.vally.yaml') {
+    throw 'A Vally project config must not be passed to lint as an eval spec.'
+}
 '@ | Set-Content $fakeVally
 
 try {
     Invoke-Case 'clean repository' {} '' $false
+    Invoke-Case 'tracked Vally project config is not an eval spec' {
+        param($root)
+        $config = 'eng/skill-evals/widget/.vally.yaml'
+        Set-Content (Join-Path $root $config) 'plugins: { grader: [] }'
+        & git -C $root add -- $config
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Failed to track the Vally project config.'
+        }
+    } '' $false
     Invoke-Case 'missing experiment' {
         param($root)
         Remove-Item "$root/eng/skill-evals/skills-vs-baseline.experiment.yaml"

@@ -45,6 +45,8 @@ Keep run outputs in a scratch directory outside Git, run the same
 spec and model on both arms, verify guidance reads in `events.jsonl`, and do not
 run product builds, restores, or browser tests. On PowerShell, clear any CLI override
 with `Remove-Item Env:COPILOT_CLI_PATH -ErrorAction SilentlyContinue`.
+`vally experiment run` resolves `.vally.yaml` from the experiment directory;
+pass `--grader-plugin` or declare `plugins.grader` next to the experiment file.
 
 ```bash
 # From the repository root, after completing Vally Runtime Setup.

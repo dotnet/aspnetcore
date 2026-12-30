@@ -1,0 +1,3 @@
+plugins:
+  grader:
+    - ./grader.cjs

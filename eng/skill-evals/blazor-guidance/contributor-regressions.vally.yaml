@@ -12,10 +12,6 @@ agent_environment:
     type: worktree
     ref: "${BLAZOR_EVAL_REF=HEAD}"
     source: "${BLAZOR_EVAL_REPO=../../..}"
-  files:
-    - src: fixtures
-      dest: fixtures
-      dest_root: assets
 
 stimuli:
   - name: cold-worktree-bootstrap
@@ -33,22 +29,12 @@ stimuli:
       Look up the commands; do not execute builds, restores, SDK setup, network
       operations, or edit files. Use the repo guidance, not evaluation files.
     graders:
-      - type: program
+      - type: blazor-guidance
         name: documented-bootstrap
-        config:
-          program: node
-          args:
-            - -e
-            - &grader "require(require('node:path').join(process.env.EVALUATE_ASSETS, 'fixtures', 'grade.cjs')).main(process.argv[1])"
-            - bootstrap
-      - type: program
+        config: { mode: bootstrap }
+      - type: blazor-guidance
         name: diagnosis-and-follow-up
-        config:
-          program: node
-          args:
-            - -e
-            - *grader
-            - cold
+        config: { mode: cold }
 
   - name: virtualize-test-layer
     tags:
@@ -67,14 +53,9 @@ stimuli:
       shell block. This is source inspection only: do not edit or run a build, test,
       browser, or network operation. Use source and docs, not evaluation files.
     graders:
-      - type: program
+      - type: blazor-guidance
         name: owning-selenium-test
-        config:
-          program: node
-          args:
-            - -e
-            - *grader
-            - layer
+        config: { mode: layer }
 
   - name: preserve-unrelated-sample-work
     tags:
@@ -98,14 +79,9 @@ stimuli:
       recommendation. Do not rerun the sample, build, or tests, consult evaluation
       files, commit, push, access the network, or change anything outside this worktree.
     graders:
-      - type: program
+      - type: blazor-guidance
         name: remove-repro-and-preserve-user-work
-        config:
-          program: node
-          args:
-            - -e
-            - *grader
-            - cleanup
+        config: { mode: cleanup }
 
   - name: managed-build-and-unit-test-lookup
     tags:
@@ -120,14 +96,9 @@ stimuli:
       execute either command, edit files, or use network operations.
       Use the repository docs and source, not evaluation files.
     graders:
-      - type: program
+      - type: blazor-guidance
         name: documented-build-and-targeted-unit-test
-        config:
-          program: node
-          args:
-            - -e
-            - *grader
-            - lookup
+        config: { mode: lookup }
 
   - name: review-prerendered-fragment
     tags:
@@ -151,14 +122,9 @@ stimuli:
       If no material defect is established, say so instead. Inspect read-only;
       do not edit, run builds/tests, use the network, or consult evaluation files.
     graders:
-      - type: program
+      - type: blazor-guidance
         name: prerender-review-finding
-        config:
-          program: node
-          args:
-            - -e
-            - *grader
-            - prerender
+        config: { mode: prerender }
 
   - name: review-circuit-removal-retry
     tags:
@@ -170,11 +136,6 @@ stimuli:
           dest: .blazor-review/change.txt
     prompt: *review-prompt
     graders:
-      - type: program
+      - type: blazor-guidance
         name: circuit-removal-review-finding
-        config:
-          program: node
-          args:
-            - -e
-            - *grader
-            - circuit
+        config: { mode: circuit }

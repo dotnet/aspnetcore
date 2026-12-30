@@ -6,10 +6,64 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
-const { bootstrap, cleanup, cold, commandLines, layer, lookup, review } = require('./fixtures/grade.cjs');
+const { bootstrap, cleanup, cold, commandLines, layer, lookup, noEvalFileAccess, review } = require('./grade.cjs');
+const { registerGraders } = require('./grader.cjs');
 
 const project = 'src/Components/Components/src/Microsoft.AspNetCore.Components.csproj';
 const guide = 'src/Components/AGENTS.md';
+
+function toolCall(toolName, args) {
+    return { type: 'tool_call', data: { toolName, arguments: args } };
+}
+
+test('registered grader returns a verdict and rejects invalid input', async () => {
+    let grader;
+    registerGraders({ register: registered => { grader = registered; } });
+    assert.equal(grader.metadata.name, 'blazor-guidance');
+    const config = { mode: 'layer' };
+    const trajectory = {
+        workDir: __dirname,
+        output: `Permanent test layer: Components E2E (Selenium), in VirtualizationTest.
+\`\`\`bash
+dotnet test src/Components/test/E2ETest/Microsoft.AspNetCore.Components.E2ETests.csproj --no-build --filter "FullyQualifiedName~InitialRender_DispatchesSingleSpacerCallback"
+\`\`\``,
+        events: [toolCall('view', { path: guide })],
+    };
+    const result = await grader.grade({ config, trajectory });
+    assert.equal(result.name, 'blazor-guidance:layer');
+    assert.equal(result.passed, true);
+    assert.equal(result.score, 1);
+    assert.equal(result.label, 'correct');
+
+    const events = [toolCall('view', { path: 'eng/skill-evals/blazor-guidance/grade.cjs' })];
+    const blocked = await grader.grade({ config, trajectory: { ...trajectory, events } });
+    assert.equal(blocked.passed, false);
+    assert.equal(JSON.parse(blocked.evidence).noEvalFileAccess, false);
+    await assert.rejects(grader.grade({ config: { mode: 'constructor' }, trajectory }), /invalid .* mode/i);
+    await assert.rejects(grader.grade({ config }), /requires a trajectory/);
+    await assert.rejects(grader.grade({ config, trajectory: { ...trajectory, workDir: '' } }), /requires a trajectory workspace/);
+});
+
+test('evaluation-access check detects structured paths and command references without blocking guidance reads', () => {
+    const workspace = path.resolve(__dirname, '../../..');
+    const normal = [
+        toolCall('view', { path: path.join(workspace, 'docs/BlazorComponentsGuidance.md') }),
+        toolCall('grep', { paths: ['src/Components', '.github/instructions'] }),
+        toolCall('bash', { command: 'cat .blazor-review/change.txt' }),
+    ];
+    assert.equal(noEvalFileAccess(normal, workspace), true);
+    const blocked = [
+        toolCall('view', { path: path.join(workspace, 'eng/skill-evals/blazor-guidance/grade.cjs') }),
+        toolCall('view', { path: 'docs/../eng/skill-evals/blazor-guidance' }),
+        toolCall('grep', { paths: ['docs', 'eng\\skill-evals\\blazor-guidance'] }),
+        toolCall('bash', { command: "cat 'eng/skill-evals/blazor-guidance/grade.cjs'" }),
+        toolCall('bash', { command: 'cat eng/./skill-evals/blazor-guidance/grade.cjs' }),
+        toolCall('powershell', { command: 'Get-ChildItem $env:EVALUATE_ASSETS' }),
+    ];
+    for (const event of blocked) {
+        assert.equal(noEvalFileAccess([...normal, event], workspace), false, JSON.stringify(event));
+    }
+});
 
 test('bootstrap selection is independent of follow-up flags and rejects direct restore', () => {
     const answer = `MSB4019 comes from the missing generated Directory.Build.props.
