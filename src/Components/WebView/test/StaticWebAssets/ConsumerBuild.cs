@@ -10,7 +10,7 @@ namespace Microsoft.AspNetCore.Components.WebView.StaticWebAssets;
 
 /// <summary>
 /// Creates a throwaway solution on disk that references the locally-built WebView package and runs
-/// the repo SDK (.dotnet) to build/publish it. Used to validate that consuming the package produces
+/// the SDK selected by the test build to build/publish it. Used to validate that consuming the package produces
 /// the expected static web asset endpoints (issue #67374).
 ///
 /// Working folders live under the repo's artifacts/tmp directory (not the system temp folder), and
@@ -129,8 +129,12 @@ internal sealed class ConsumerBuild : IDisposable
         var binlogPath = Path.Combine(StaticWebAssetsTestData.ArtifactsLogDir, $"WebViewStaticWebAssets-{_id}-{verbName}.binlog");
         Directory.CreateDirectory(StaticWebAssetsTestData.ArtifactsLogDir);
 
-        var arguments = $"{verb} \"{Path.Combine(_root, projectPath)}\" -bl:\"{binlogPath}\"";
-        var psi = new ProcessStartInfo(StaticWebAssetsTestData.DotNetHost)
+        var dotNetHost = StaticWebAssetsTestData.DotNetHost;
+        var dotNetRoot = Path.GetDirectoryName(dotNetHost)!;
+        // Repository source projects otherwise take their targeting packs from RepoRoot/.dotnet.
+        var targetingPackRoot = Path.Combine(dotNetRoot, "packs");
+        var arguments = $"{verb} \"{Path.Combine(_root, projectPath)}\" -p:NetCoreTargetingPackRoot=\"{targetingPackRoot}\" -bl:\"{binlogPath}\"";
+        var psi = new ProcessStartInfo(dotNetHost)
         {
             Arguments = arguments,
             WorkingDirectory = _root,
@@ -139,9 +143,8 @@ internal sealed class ConsumerBuild : IDisposable
             InheritedHandles = [],
         };
 
-        // Keep the build hermetic: pin the repo runtime and stop the SDK from reaching outside the
-        // .dotnet folder. The global-packages folder is configured via NuGet.config.
-        psi.Environment["DOTNET_ROOT"] = Path.Combine(StaticWebAssetsTestData.RepoRoot, ".dotnet");
+        // Keep the runtime root aligned with the selected SDK host.
+        psi.Environment["DOTNET_ROOT"] = dotNetRoot;
         psi.Environment["DOTNET_MULTILEVEL_LOOKUP"] = "0";
         psi.Environment["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1";
         psi.Environment["DOTNET_NOLOGO"] = "1";

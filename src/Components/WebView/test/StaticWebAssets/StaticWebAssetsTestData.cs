@@ -61,16 +61,9 @@ internal static class StaticWebAssetsTestData
         RepoRoot, "src", "Components", "WebView", "WebView", "src", "StaticWebAssets.Groups.targets");
 
     /// <summary>
-    /// Path to the locally-built SDK host (.dotnet/dotnet[.exe]) used to run consumer builds.
+    /// Path to the SDK host selected by the test project build.
     /// </summary>
-    public static string DotNetHost
-    {
-        get
-        {
-            var fileName = OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet";
-            return Path.Combine(RepoRoot, ".dotnet", fileName);
-        }
-    }
+    public static string DotNetHost => GetValue("DotNetHost");
 
     /// <summary>
     /// Locates the .nupkg for the given package id (looking in the shipping and non-shipping
