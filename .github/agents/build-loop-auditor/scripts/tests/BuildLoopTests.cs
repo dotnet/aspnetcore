@@ -28,6 +28,12 @@ internal static class BuildLoopTests
             DistinguishesRejectedFlagsAndMissingSdk,
             ExcludesActivationTestAndReadmeNoise,
             RecognizesFastNativePrerequisiteFailures,
+            SeparatesMissingSubmodulesFromNativePrerequisites,
+            ExcludesAssertionFailuresUnderBuildTestWrappers,
+            RecognizesTimedBuildCommands,
+            RetainsDiagnosticsAfterActivationWithoutChargingWarnings,
+            RequiresExplicitNativeOptInForShellBuilds,
+            IgnoresNodeCommandsOutsideTheCheckout,
             AgentContract
         ];
         var failures = 0;
@@ -360,13 +366,121 @@ internal static class BuildLoopTests
         fixture.Add("native", [
             .. Call(0, 1, "msbuild", "./eng/build.cmd", 1, "Unable to find MSBuild"),
             .. Call(5, 1, "vs", "./eng/build.cmd", 1, "Could not find Visual Studio"),
-            .. Call(10, 1, "module", "./eng/build.sh", 1, "Native submodules have not been initialized"),
             .. Call(15, 1, "cmake", "./eng/build.sh", 1, "cmake: command not found")
         ]);
         var row = fixture.Scan().NetNew.Single();
         Equal("Native/IIS/VS", row.Subsystem);
-        Equal(4, row.Failures);
-        Equal(4d, row.WastedSeconds);
+        Equal(3, row.Failures);
+        Equal(3d, row.WastedSeconds);
+    }
+
+    private static void SeparatesMissingSubmodulesFromNativePrerequisites()
+    {
+        using var fixture = new Fixture();
+        fixture.Add("a", [
+            .. Call(0, 4, "msgpack", "dotnet build", 1, "error : MessagePack-CSharp source files are missing. If the submodule is not initialized, run from the repository root: git submodule update --init src/submodules/MessagePack-CSharp"),
+            .. Call(10, 3, "native-module", "./eng/build.sh", 1, "Native submodules have not been initialized"),
+            .. Call(20, 2, "native-tools", "./eng/build.sh", 1, "cmake: command not found")
+        ]);
+        var rows = fixture.Scan().NetNew;
+        var submodule = rows.Single(row => row.Label == "Missing Git submodule");
+        Equal("Cold-worktree bootstrap", submodule.Subsystem);
+        Equal(new BuildLoop.Clue("MissingSubmodule", 2), submodule.TopSignatures.Single());
+        Equal(7d, submodule.WastedSeconds);
+        Equal(1, rows.Single(row => row.Subsystem == "Native/IIS/VS").Failures);
+    }
+
+    private static void ExcludesAssertionFailuresUnderBuildTestWrappers()
+    {
+        using var fixture = new Fixture();
+        const string assertionFailure = "Failed Example.Test\nFailed! - Failed: 1, Passed: 0, Skipped: 0\nerror MSB3073: The test command exited with code 1.";
+        fixture.Add("a", [
+            .. Call(-10, 5, "targeted", @".\eng\build.cmd -NoBuildNative", 0, ""),
+            .. Call(0, 100, "unix", "./eng/build.sh --test", 1, assertionFailure),
+            .. Call(110, 110, "windows", @".\eng\build.cmd -Test", 1, assertionFailure),
+            .. Call(230, 120, "wrapped-build", "./eng/build.sh --test", 1, assertionFailure + "\nerror NU1101: Package was not found."),
+            .. Call(360, 10, "testhost", "./eng/build.sh --test", 1, assertionFailure + "\ntesthost: You must install or update .NET to run this application")
+        ]);
+        var rows = fixture.Scan().NetNew;
+        Equal(2, rows.Length);
+        Equal(120d, rows.Single(row => row.Subsystem == "Uncategorized high-cost").WastedSeconds);
+        Equal(10d, rows.Single(row => row.Label == "Missing testhost runtime").WastedSeconds);
+    }
+
+    private static void RecognizesTimedBuildCommands()
+    {
+        using var fixture = new Fixture();
+        fixture.Add("a", [
+            .. Call(0, 5, "shell-time", "time ./eng/build.sh --test", 1, "error NETSDK1226: SDK bootstrap failed"),
+            .. Call(10, 6, "external-time", "/usr/bin/time -p -l -v -- dotnet build src/Synthetic.csproj", 1, "error NETSDK1226: SDK bootstrap failed"),
+            .. Call(20, 9, "unrelated", "time git status", 1, "error NETSDK1226: SDK bootstrap failed")
+        ]);
+        var row = fixture.Scan().NetNew.Single();
+        Equal(11d, row.WastedSeconds);
+        Equal(2, row.Failures);
+        Equal("dotnet build <proj>|eng/build.sh --test", string.Join('|', row.TopCommandShapes.Select(clue => clue.Value)));
+    }
+
+    private static void RetainsDiagnosticsAfterActivationWithoutChargingWarnings()
+    {
+        using var fixture = new Fixture();
+        const string warning = ".NET Core has not been installed yet. Run restore first.";
+        fixture.Add("a", [
+            .. Call(0, 5, "unix-activation", "source ./activate.sh && ./synthetic-build", 1, "bash: ./activate.sh: No such file or directory"),
+            .. Call(10, 6, "unix-build", "source ./activate.sh && ./synthetic-build", 1, warning + "\nerror NETSDK1004: assets file was not found"),
+            .. Call(20, 7, "powershell-build", @". .\activate.ps1; Invoke-Expression $synthetic", 1, "Unable to find MSBuild"),
+            .. Call(30, 100, "opaque-warning", "source ./activate.sh && ./synthetic-build", 1, warning),
+            .. Call(140, 50, "opaque-success", "source ./activate.sh && ./synthetic-build", 0, warning),
+            .. Call(200, 15, "read-only", "source ./activate.sh && cat synthetic.log", 1, "error NETSDK1004: assets file was not found"),
+            .. Call(230, 70, "opaque-build", "source ./activate.sh && ./synthetic-build", 1, "Build FAILED.")
+        ]);
+        var rows = fixture.Scan().NetNew;
+        Equal(4, rows.Length);
+        Equal(5d, rows.Single(row => row.Label == "SDK or bootstrap prerequisites").WastedSeconds);
+        Equal(6d, rows.Single(row => row.Label == "Missing restore assets (NETSDK1004)").WastedSeconds);
+        Equal(7d, rows.Single(row => row.Subsystem == "Native/IIS/VS").WastedSeconds);
+        Equal(70d, rows.Single(row => row.Subsystem == "Uncategorized high-cost").WastedSeconds);
+    }
+
+    private static void RequiresExplicitNativeOptInForShellBuilds()
+    {
+        using var fixture = new Fixture();
+        fixture.Add("a", [
+            .. Call(0, 5, "targeted", "./eng/build.sh --no-build-native", 0, ""),
+            .. Call(10, 70, "area", "cd src/Synthetic && ./build.sh", 0, ""),
+            .. Call(90, 75, "repo", "./eng/build.sh", 0, ""),
+            .. Call(180, 90, "explicit", "./eng/build.sh --build-native", 0, "")
+        ]);
+        var row = fixture.Scan().NetNew.Single();
+        Equal(1, row.Fallbacks);
+        Equal(90d, row.WastedSeconds);
+        Equal("eng/build.sh --build-native", row.TopCommandShapes.Single().Value);
+    }
+
+    private static void IgnoresNodeCommandsOutsideTheCheckout()
+    {
+        using var fixture = new Fixture();
+        const string metadata = "repository: dotnet/aspnetcore\ncwd: /synthetic/checkout/src\ngit_root: /synthetic/checkout";
+        const string failure = "npm error package install failed";
+        fixture.Add("a", metadata, [
+            .. Call(0, 80, "scratch", "cd /tmp/synthetic-scratch && npm ci", 1, failure),
+            .. Call(90, 80, "sibling", "cd /synthetic/checkout-other && yarn install", 1, failure),
+            .. Call(180, 80, "relative-scratch", "cd ../../scratch && npm ci", 1, failure),
+            .. Call(270, 80, "prefix", "npm ci --prefix /tmp/synthetic-scratch", 1, failure),
+            Event(360, "tool.execution_start", new { toolCallId = "workdir", toolName = "bash", arguments = new { command = "npm ci", workdir = "/tmp/synthetic-scratch" } }),
+            End(440, "workdir", 1, failure),
+            .. Call(450, 15, "src", "cd Synthetic && npm ci", 1, failure),
+            .. Call(480, 20, "root", "cd /synthetic/checkout && yarn install", 1, failure),
+            .. Call(510, 80, "dynamic-scratch", """cd "$TMPDIR/synthetic-scratch" && npm ci""", 1, failure)
+        ]);
+        fixture.Add("windows", "repository: dotnet/aspnetcore\ncwd: Z:\\synthetic\\checkout\ngit_root: Z:\\synthetic\\checkout", [
+            .. Call(0, 80, "windows-scratch", @"cd Z:\scratch && npm ci", 1, failure),
+            .. Call(90, 5, "windows-src", @"Set-Location Z:\SYNTHETIC\checkout\src\Example; npm ci", 1, failure)
+        ]);
+        var row = fixture.Scan().NetNew.Single();
+        Equal("Node/JS/Assets", row.Subsystem);
+        Equal(3, row.Failures);
+        Equal(40d, row.WastedSeconds);
     }
 
     private static void AgentContract()

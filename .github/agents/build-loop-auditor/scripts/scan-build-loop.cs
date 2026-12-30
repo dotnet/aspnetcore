@@ -30,7 +30,12 @@ internal static class BuildLoop
     private static readonly Regex FailedTestSummary = new(
         @"(?im)^\s*(?:Failed![^\r\n]*\bFailed:\s*[1-9][0-9]*|Test summary:[^\r\n]*\bfailed:\s*[1-9][0-9]*|(?:Tests failed:\s*|Failed:\s*)[1-9][0-9]*\s*$)");
     private static readonly Regex MissingNativePrerequisite = new(
-        @"(?im)(?:\b(?:unable to|could not|cannot|failed to) (?:find|locate) (?:an? |the )?(?:MSBuild|Visual Studio)\b|\b(?:MSBuild|Visual Studio)[^\r\n]{0,40}\b(?:not found|not installed)\b|\b(?:native )?submodules?\b[^\r\n]{0,60}\b(?:uninitialized|not initialized|not been initialized)\b|\buninitialized (?:native )?submodules?\b|\b(?:could not find|cannot find|missing) cmake\b|\bcmake\b[^\r\n]{0,35}\b(?:command not found|not installed|not found|is required)\b)");
+        @"(?im)(?:\b(?:unable to|could not|cannot|failed to) (?:find|locate) (?:an? |the )?(?:MSBuild|Visual Studio)\b|\b(?:MSBuild|Visual Studio)[^\r\n]{0,40}\b(?:not found|not installed)\b|\b(?:could not find|cannot find|missing) cmake\b|\bcmake\b[^\r\n]{0,35}\b(?:command not found|not installed|not found|is required)\b)");
+    private static readonly Regex MissingGitSubmodule = new(
+        @"(?i)\b(?:submodules?\b[^\r\n]{0,60}\b(?:uninitialized|not initialized|not been initialized|not found|could not be found|(?:are|is) missing)|(?:uninitialized|missing) (?:native )?submodules?|MessagePack-CSharp source files are missing)\b");
+    private static readonly Regex ActivationError = new(
+        @"(?i)\bactivate\.(?:sh|ps1)\b[^\r\n]{0,80}\b(?:no such file|not found|not recognized|permission denied)\b");
+    private static readonly Regex BuildFailedSummary = new(@"(?im)^\s*(?:Build FAILED\.|The build failed\. Fix the build errors and run again\.)\s*$");
     private static readonly Regex GlobalSdkMissing = new(
         @"(?im)\b(?:(?:the \.NET )?SDK could not be found|(?:the )?SDK [^\r\n]{0,200}specified[^\r\n]{0,100}could not be found)\b");
     private static readonly Regex CompilerError = new(@"\berror\s+CS\d{4}\b", RegexOptions.IgnoreCase);
@@ -47,6 +52,7 @@ internal static class BuildLoop
     private static readonly Bucket Native = new("Native/IIS/VS", "Native components, IIS assets, or VS toolset");
     private static readonly Bucket Node = new("Node/JS/Assets", "Node build or missing JS assets");
     private static readonly Bucket TestHost = new("Cold-worktree bootstrap", "Missing testhost runtime");
+    private static readonly Bucket Submodule = new("Cold-worktree bootstrap", "Missing Git submodule");
     private static readonly Bucket Sdk = new("Cold-worktree bootstrap", "SDK or bootstrap prerequisites");
     private static readonly Bucket Imports = new("Cold-worktree bootstrap", "Other missing MSBuild import (MSB4019)");
     private static readonly Bucket Flags = new("Script/flag friction", "Build wrapper parameter rejected");
@@ -217,12 +223,13 @@ internal static class BuildLoop
             {
                 var workspace = Path.Combine(directory, "workspace.yaml");
                 var events = new FileInfo(Path.Combine(directory, "events.jsonl"));
-                if (!events.Exists || events.LastWriteTimeUtc < staleBefore || !File.Exists(workspace) || !MatchesRepo(ReadLines(workspace), repo))
+                if (!events.Exists || events.LastWriteTimeUtc < staleBefore || !File.Exists(workspace) ||
+                    ReadWorkspace(ReadLines(workspace), repo) is not { } context)
                 {
                     continue;
                 }
 
-                var attempts = Parse(ReadLines(events.FullName), cutoff, now, ref malformed, ref unmatched);
+                var attempts = Parse(ReadLines(events.FullName), context, cutoff, now, ref malformed, ref unmatched);
                 if (attempts.Count > 0)
                 {
                     Analyze(attempts, ++sessions, observations);
@@ -295,16 +302,21 @@ internal static class BuildLoop
         }
     }
 
-    internal static bool MatchesRepo(IEnumerable<string> lines, string repo)
+    private static Workspace? ReadWorkspace(IEnumerable<string> lines, string repo)
     {
+        string? repository = null;
+        var root = "";
+        var cwd = "";
         foreach (var line in lines)
         {
-            if (!line.StartsWith("repository:", StringComparison.Ordinal))
+            var separator = line.IndexOf(':');
+            if (separator < 0 || line[..separator] is not ("repository" or "cwd" or "git_root"))
             {
                 continue;
             }
 
-            var value = line["repository:".Length..].Trim();
+            var key = line[..separator];
+            var value = line[(separator + 1)..].Trim();
             if (value.StartsWith('"') && value.EndsWith('"') && value.Length >= 2)
             {
                 try
@@ -313,7 +325,7 @@ internal static class BuildLoop
                 }
                 catch (JsonException)
                 {
-                    return false;
+                    continue;
                 }
             }
             else
@@ -321,28 +333,39 @@ internal static class BuildLoop
                 value = value.Split(" #", 2, StringSplitOptions.None)[0].TrimEnd().Trim('\'');
             }
 
-            foreach (var prefix in new[] { "https://github.com/", "http://github.com/", "ssh://git@github.com/", "git@github.com:" })
+            switch (key)
             {
-                if (value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                {
-                    value = value[prefix.Length..];
-                    break;
-                }
+                case "repository": repository ??= value; break;
+                case "git_root": root = value; break;
+                case "cwd": cwd = value; break;
             }
-
-            value = value.TrimEnd('/');
-            if (value.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
-            {
-                value = value[..^4];
-            }
-
-            return string.Equals(value, repo, StringComparison.OrdinalIgnoreCase);
         }
 
-        return false;
+        if (repository is null)
+        {
+            return null;
+        }
+
+        foreach (var prefix in new[] { "https://github.com/", "http://github.com/", "ssh://git@github.com/", "git@github.com:" })
+        {
+            if (repository.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                repository = repository[prefix.Length..];
+                break;
+            }
+        }
+
+        repository = repository.TrimEnd('/');
+        if (repository.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
+        {
+            repository = repository[..^4];
+        }
+
+        root = root.Length > 0 ? root : cwd;
+        return string.Equals(repository, repo, StringComparison.OrdinalIgnoreCase) ? new(root, cwd.Length > 0 ? cwd : root) : null;
     }
 
-    private static List<Attempt> Parse(IEnumerable<string> lines, DateTimeOffset cutoff, DateTimeOffset now, ref int malformed, ref int unmatched)
+    private static List<Attempt> Parse(IEnumerable<string> lines, Workspace context, DateTimeOffset cutoff, DateTimeOffset now, ref int malformed, ref int unmatched)
     {
         var starts = new Dictionary<string, Invocation>(StringComparer.Ordinal);
         var polls = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -387,7 +410,7 @@ internal static class BuildLoop
                     if (tool is "powershell" or "shell" or "bash")
                     {
                         if (Text(args, "command") is { } command &&
-                            ParseCommand(command, Text(args, "workdir") ?? Text(args, "cwd") ?? "") is { } classified)
+                            ParseCommand(command, CombineDirectory(context.Cwd, Text(args, "workdir") ?? Text(args, "cwd") ?? ""), context.Root) is { } classified)
                         {
                             starts[id] = new(time, classified);
                         }
@@ -473,12 +496,13 @@ internal static class BuildLoop
         return value.ValueKind == JsonValueKind.String && value.TryGetDateTimeOffset(out time);
     }
 
-    private static Command? ParseCommand(string command, string directory)
+    private static Command? ParseCommand(string command, string directory, string root)
     {
         var segment = new List<string>();
         var builds = new List<Command>();
         var directories = new Stack<string>();
         var trailingOtherCommand = false;
+        var trailingReadOnly = true;
         var tokenEnd = -1;
         foreach (Match match in ShellTokens.Matches(ContinuedLine.Replace(command, "")))
         {
@@ -516,16 +540,13 @@ internal static class BuildLoop
         }
 
         var last = builds[^1];
-        if (last.Family == "activate" && trailingOtherCommand)
-        {
-            return null;
-        }
-
         return last with
         {
             SkipsNode = builds.Any(b => b.SkipsNode),
             SkipsNative = builds.Any(b => b.SkipsNative),
-            Ambiguous = trailingOtherCommand || builds.Count(b => b.Family != "activate") > 1
+            Shape = last.Family == "activate" && trailingOtherCommand ? last.Shape + "; <command>" : last.Shape,
+            Ambiguous = trailingOtherCommand || builds.Count(b => b.Family != "activate") > 1,
+            ReadOnlyAfterActivation = last.Family == "activate" && trailingOtherCommand && trailingReadOnly
         };
 
         void FlushSegment()
@@ -535,10 +556,11 @@ internal static class BuildLoop
                 return;
             }
 
-            if (ClassifySegment(segment) is { } build)
+            if (ClassifySegment(segment, directory.Replace('\\', '/'), root) is { } build)
             {
                 builds.Add(build with { Directory = directory.Replace('\\', '/') });
                 trailingOtherCommand = false;
+                trailingReadOnly = true;
             }
             else if (segment[0].ToLowerInvariant() is "cd" or "set-location" or "push-location" && segment.Count >= 2)
             {
@@ -548,7 +570,7 @@ internal static class BuildLoop
                 }
 
                 var next = segment[^1];
-                directory = directory.Length == 0 || Path.IsPathFullyQualified(next) ? next : directory + "/" + next;
+                directory = CombineDirectory(directory, next);
             }
             else if (segment[0].Equals("pop-location", StringComparison.OrdinalIgnoreCase) && directories.TryPop(out var previous))
             {
@@ -557,18 +579,81 @@ internal static class BuildLoop
             else
             {
                 trailingOtherCommand = true;
+                trailingReadOnly &= segment[0].ToLowerInvariant() is "cat" or "type" or "get-content" or "select-string" or "grep" or "rg" or "git" or "gh" or "echo" or "write-output";
             }
 
             segment.Clear();
         }
     }
 
-    private static Command? ClassifySegment(List<string> tokens)
+    private static string CombineDirectory(string directory, string next)
+    {
+        if (directory.Length == 0 || IsRootedDirectory(next) || next.StartsWith('~') || next.StartsWith('$'))
+        {
+            return next;
+        }
+
+        return next.Length == 0 ? directory : directory + "/" + next;
+    }
+
+    private static bool IsRootedDirectory(string directory) => directory.StartsWith('/') || directory.StartsWith('\\') ||
+        (directory.Length >= 3 && char.IsAsciiLetter(directory[0]) && directory[1] == ':' && directory[2] is '/' or '\\');
+
+    // Recorded paths can come from an OS other than the one running the scanner.
+    private static string NormalizeDirectory(string directory)
+    {
+        directory = directory.Replace('\\', '/');
+        var prefix = directory.StartsWith("//", StringComparison.Ordinal) ? "//" : directory.StartsWith('/') ? "/" : "";
+        var segments = new List<string>();
+        foreach (var part in directory.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part == ".." && segments.Count > 0 && segments[^1] != ".." && !segments[^1].EndsWith(':'))
+            {
+                segments.RemoveAt(segments.Count - 1);
+            }
+            else if (part != ".")
+            {
+                segments.Add(part);
+            }
+        }
+
+        return prefix + string.Join('/', segments);
+    }
+
+    private static bool IsCheckoutDirectory(string directory, string root)
+    {
+        if (directory.StartsWith('~') || directory.StartsWith('$'))
+        {
+            return false;
+        }
+
+        if (root.Length == 0)
+        {
+            return !IsRootedDirectory(directory) && !NormalizeDirectory(directory).StartsWith("..", StringComparison.Ordinal);
+        }
+
+        root = NormalizeDirectory(root);
+        directory = NormalizeDirectory(directory);
+        var comparison = root.Length >= 2 && root[1] == ':' || root.StartsWith("//", StringComparison.Ordinal)
+            ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return directory.Equals(root, comparison) || directory.StartsWith(root.TrimEnd('/') + "/", comparison);
+    }
+
+    private static Command? ClassifySegment(List<string> tokens, string directory, string root)
     {
         var index = 0;
         while (index < tokens.Count && (tokens[index] is "&" or "." or "source" || Regex.IsMatch(tokens[index], @"^\w+=")))
         {
             index++;
+        }
+
+        if (index < tokens.Count && tokens[index] is "time" or "/usr/bin/time")
+        {
+            index++;
+            while (index < tokens.Count && tokens[index] is "-p" or "-l" or "-v" or "--")
+            {
+                index++;
+            }
         }
 
         if (index == tokens.Count)
@@ -624,22 +709,44 @@ internal static class BuildLoop
             return null;
         }
 
+        if (name is "npm" or "yarn")
+        {
+            for (var i = 1; i < args.Length; i++)
+            {
+                var separator = args[i].IndexOf('=');
+                var flag = separator < 0 ? args[i] : args[i][..separator];
+                if (flag is "--prefix" or "--cwd")
+                {
+                    var value = separator >= 0 ? tokens[index + i][(separator + 1)..] : i + 1 < args.Length ? tokens[index + ++i] : "";
+                    directory = CombineDirectory(directory, value);
+                }
+            }
+
+            if (!IsCheckoutDirectory(directory, root))
+            {
+                return null;
+            }
+        }
+
         if (family == "build wrapper")
         {
-            var area = AreaBuildScript.Match(executable);
+            var scriptPath = IsRootedDirectory(executable) ? executable : NormalizeDirectory(CombineDirectory(directory.ToLowerInvariant(), executable));
+            var area = AreaBuildScript.Match(scriptPath);
             if (area.Success)
             {
                 targeted = true;
                 target = area.Groups[1].Value;
+                executable = scriptPath;
             }
         }
 
         var reason = name is "npm" or "yarn" ? NodeFallback
             : family == "restore wrapper" || (!targeted && (family == "dotnet restore" || HasFlag("restore") || args.Contains("/t:restore"))) ? RestoreFallback
             : target.EndsWith(".vcxproj", StringComparison.Ordinal) ||
-                (family == "build wrapper" && !skipsNative && ((!targeted && !skipsNode) || HasFlag("buildnative"))) ? NativeFallback
+                (family == "build wrapper" && !skipsNative && (HasFlag("buildnative") || (name != "build.sh" && !targeted && !skipsNode))) ? NativeFallback
             : null;
-        return new(family, target, targeted || skipsNode || skipsNative, skipsNode, skipsNative, reason, CommandShape(family, executable, name, args));
+        var runsTests = family == "dotnet test" || (family == "build wrapper" && (HasFlag("test") || (name == "build.sh" && args.Contains("-t"))));
+        return new(family, target, targeted || skipsNode || skipsNative, skipsNode, skipsNative, reason, CommandShape(family, executable, name, args), RunsTests: runsTests);
 
         bool HasFlag(string name) => args.Any(arg => arg.StartsWith('-') && FlagKey(arg) == name);
         static bool IsProject(string token) => !token.StartsWith('-') && !token.StartsWith("/p:", StringComparison.Ordinal) &&
@@ -742,6 +849,7 @@ internal static class BuildLoop
                 "-t" or "/t" or "--target" => ("-t", "<val>"),
                 "-p" or "/p" or "--property" => ("-p", "<val>"),
                 "-o" or "--output" => ("--output", "<path>"),
+                "--prefix" or "--cwd" when isNode => (flag == "--prefix" ? "--prefix" : "--cwd", "<path>"),
                 _ => (null, null)
             };
             if (option is not null)
@@ -767,6 +875,12 @@ internal static class BuildLoop
     private static Evidence Diagnose(string output, Command command)
     {
         bool Has(string value) => output.Contains(value, StringComparison.OrdinalIgnoreCase);
+
+        var activationError = command.Family == "activate" && ActivationError.IsMatch(output);
+        if (command.ReadOnlyAfterActivation)
+        {
+            return new(activationError ? Sdk : null, Unknown, false, false, false, [], activationError ? "ActivationFailed" : null);
+        }
 
         bool IsDiagnostic(string marker)
         {
@@ -794,6 +908,7 @@ internal static class BuildLoop
         var bucket = Has("MSB4019") && IsDiagnostic("GenerateFiles") ? GenerateFiles
             : Has("MSB1001") || (command.Family == "build wrapper" && (Has("parameter cannot be found") || Has("ParameterBindingException") ||
                 Has("ParameterBindingValidationException") || Has("NamedParameterNotFound") || Has("unknown argument") || Has("unknown option"))) ? Flags
+            : MissingGitSubmodule.IsMatch(output) ? Submodule
             : IsDiagnostic("ValidateNativeComponentsBuilt") || IsDiagnostic("UseIisNativeAssets") || Has("Microsoft.Cpp.Default.props") || Has("MSB8020") ||
                 Has("C++ toolset") || IsDiagnostic("vswhere") || command.Family == "vswhere" || MissingNativePrerequisite.IsMatch(output) ? Native
             : IsDiagnostic("Internal.Assets") ? Assets
@@ -802,7 +917,7 @@ internal static class BuildLoop
             : Has("testhost") && (Has("hostfxr") || Has("install or update .NET") || Has("framework was not found") || Has("runtime was not found") ||
                 Has("No frameworks were found") || Has("compatible framework version")) ? TestHost
             : Has("NETSDK1226") || Has("NETSDK1045") || Has("A compatible .NET SDK was not found") || GlobalSdkMissing.IsMatch(output) ||
-                (command.Family == "activate" && Has("NET Core has not been installed")) ? Sdk
+                activationError || (command.Family == "activate" && !command.Ambiguous && Has("NET Core has not been installed")) ? Sdk
             : IsDiagnostic("BuildNodeJS") || (Has("MSB3030") && (IsDiagnostic(".js") || IsDiagnostic(".css") || IsDiagnostic("node_modules") || IsDiagnostic("wwwroot"))) ||
                 (!command.Ambiguous && (command.Family.StartsWith("npm ", StringComparison.Ordinal) || command.Family.StartsWith("yarn ", StringComparison.Ordinal))) ? Node
             : Has("MSB4019") ? Imports
@@ -812,12 +927,14 @@ internal static class BuildLoop
             : command.Target.Contains("kestrel", StringComparison.Ordinal) || Has("kestrel") ? UnknownKestrel
             : Unknown;
         var tag = bucket == Flags ? "ParameterBinding"
+            : bucket == Submodule ? "MissingSubmodule"
             : bucket == TestHost ? "MissingTesthostRuntime"
             : bucket == SharedSdk ? "SharedDotnet"
             : bucket == Assets ? "InternalAssets"
             : bucket == GenerateFiles ? "GenerateFiles"
             : bucket == Native ? "NativeToolset"
             : bucket == Node ? "NodeBuild"
+            : activationError ? "ActivationFailed"
             : bucket == Sdk && !Has("NETSDK") ? "MissingSdk"
             : unknown == UnknownQuic ? "QUIC"
             : unknown == UnknownOpenSsl ? "OpenSSL"
@@ -825,12 +942,13 @@ internal static class BuildLoop
             : null;
         var codes = DiagnosticCode.Matches(output).Select(match => match.Groups["code"].Value)
             .Where(code => code.All(char.IsAsciiLetterOrDigit)).Select(code => code.ToUpperInvariant()).Distinct(StringComparer.Ordinal).ToArray();
-        return new(bucket, unknown, CompilerError.IsMatch(output), command.Family == "dotnet test" && FailedTestSummary.IsMatch(output), codes, tag);
+        return new(bucket, unknown, CompilerError.IsMatch(output), command.RunsTests && FailedTestSummary.IsMatch(output),
+            command.Family == "activate" && command.Ambiguous && BuildFailedSummary.IsMatch(output), codes, tag);
     }
 
     private static Evidence CombineEvidence(Evidence first, Evidence last) =>
         new(last.Bucket ?? first.Bucket, last.UnknownBucket == Unknown ? first.UnknownBucket : last.UnknownBucket,
-            first.CompilerError || last.CompilerError, first.TestFailure || last.TestFailure,
+            first.CompilerError || last.CompilerError, first.TestFailure || last.TestFailure, first.BuildFailure || last.BuildFailure,
             first.Codes.Union(last.Codes, StringComparer.Ordinal).ToArray(), last.Tag ?? first.Tag);
 
     private static void Analyze(List<Attempt> attempts, int session, List<Observation> observations)
@@ -840,9 +958,17 @@ internal static class BuildLoop
         {
             var command = attempt.Command;
             var duration = attempt.End - attempt.Start;
+            // MSBuild wrappers can echo a failing test exit without reporting an independent build failure.
+            var hasBuildCode = attempt.Evidence.Codes.Any(code => code is not ("MSB3073" or "MSB4181"));
+            if (attempt.Evidence.TestFailure && attempt.Evidence.Bucket is null && !hasBuildCode)
+            {
+                continue;
+            }
+
             var bucket = !attempt.Success
-                ? attempt.Evidence.Bucket ?? (!attempt.Evidence.CompilerError && !command.Ambiguous &&
-                    (!attempt.Evidence.TestFailure || attempt.Evidence.Codes.Length > 0) && duration >= HighCost ? attempt.Evidence.UnknownBucket : null)
+                ? attempt.Evidence.Bucket ?? (!attempt.Evidence.CompilerError &&
+                    (!command.Ambiguous || (command.Family == "activate" && (hasBuildCode || attempt.Evidence.BuildFailure))) &&
+                    duration >= HighCost ? attempt.Evidence.UnknownBucket : null)
                 : null;
             var fallback = command.Fallback;
             if (targeted is not null && targeted.End <= attempt.Start && attempt.Start - targeted.End <= FallbackWindow && fallback is not null &&
@@ -928,11 +1054,13 @@ internal static class BuildLoop
     }
 
     private sealed record Options(string State, string Repo, int Days, bool Json, string? Output, bool AllowRepoOutput);
+    private sealed record Workspace(string Root, string Cwd);
     private sealed record Bucket(string Subsystem, string Label, string? Known = null);
-    private sealed record Command(string Family, string Target, bool Targeted, bool SkipsNode, bool SkipsNative, Bucket? Fallback, string Shape, bool Ambiguous = false, string Directory = "");
+    private sealed record Command(string Family, string Target, bool Targeted, bool SkipsNode, bool SkipsNative, Bucket? Fallback, string Shape,
+        bool Ambiguous = false, string Directory = "", bool RunsTests = false, bool ReadOnlyAfterActivation = false);
     private sealed record Invocation(DateTimeOffset Start, Command Command);
     private sealed record Pending(Invocation Invocation, Evidence Evidence);
-    private sealed record Evidence(Bucket? Bucket, Bucket UnknownBucket, bool CompilerError, bool TestFailure, string[] Codes, string? Tag);
+    private sealed record Evidence(Bucket? Bucket, Bucket UnknownBucket, bool CompilerError, bool TestFailure, bool BuildFailure, string[] Codes, string? Tag);
     private sealed record Attempt(DateTimeOffset Start, DateTimeOffset End, Command Command, bool Success, Evidence Evidence);
     private sealed record Observation(Bucket Bucket, int Session, Attempt Attempt, bool Fallback, TimeSpan? Recovery);
     internal sealed record Clue(string Value, int Count);
