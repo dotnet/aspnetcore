@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Components.E2ETest.Infrastructure.ServerFixtures;
 using Microsoft.AspNetCore.Components.E2ETest.Tests;
 using Microsoft.AspNetCore.E2ETesting;
 using Microsoft.AspNetCore.InternalTesting;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Components.E2ETest.ServerExecutionTests;
 

@@ -12,7 +12,7 @@ using Microsoft.AspNetCore.E2ETesting;
 using Microsoft.AspNetCore.InternalTesting;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Interactions;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Components.E2ETest.Tests;
 

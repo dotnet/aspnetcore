@@ -3,7 +3,7 @@
 
 using System.Reflection;
 using Microsoft.Extensions.Logging.Testing;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.InternalTesting;
 

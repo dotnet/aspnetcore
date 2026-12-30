@@ -3,7 +3,7 @@
 
 using InteropTests.Helpers;
 using Microsoft.AspNetCore.InternalTesting;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace InteropTests;
 

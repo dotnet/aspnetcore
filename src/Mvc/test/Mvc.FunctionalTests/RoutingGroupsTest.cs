@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using RoutingWebSite;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Mvc.FunctionalTests;
 

@@ -2,7 +2,8 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
-using Xunit.Sdk;
+using System.Collections.Generic;
+using Xunit.v3;
 
 namespace Microsoft.AspNetCore.InternalTesting;
 
@@ -35,7 +36,6 @@ namespace Microsoft.AspNetCore.InternalTesting;
 /// </item>
 /// </list>
 /// </example>
-[TraitDiscoverer("Microsoft.AspNetCore.InternalTesting." + nameof(QuarantinedTestTraitDiscoverer), "Microsoft.AspNetCore.InternalTesting")]
 [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class | AttributeTargets.Assembly)]
 public sealed class QuarantinedTestAttribute : Attribute, ITraitAttribute
 {
@@ -68,4 +68,10 @@ public sealed class QuarantinedTestAttribute : Attribute, ITraitAttribute
         Reason = reason;
         OperatingSystems = operatingSystems;
     }
+
+    /// <inheritdoc />
+    public IReadOnlyCollection<KeyValuePair<string, string>> GetTraits()
+        => QuarantinedTestTraitDiscoverer.IsQuarantined(this)
+            ? [new KeyValuePair<string, string>("Quarantined", "true")]
+            : [];
 }

@@ -1,7 +1,12 @@
 <Project>
-  <PropertyGroup Condition="'$(UseVSTestRunner)' != 'true'">
+  <PropertyGroup Condition="'$(UseVSTestRunner)' != 'true' and '$(UseMicrosoftTestingPlatformRunner)' != 'true'">
     <_QuarantinedTestRunAdditionalArgs>-trait "Quarantined=true"</_QuarantinedTestRunAdditionalArgs>
     <_NonQuarantinedTestRunAdditionalArgs>-notrait "Quarantined=true"</_NonQuarantinedTestRunAdditionalArgs>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(UseMicrosoftTestingPlatformRunner)' == 'true'">
+    <_QuarantinedTestRunAdditionalArgs>--filter-trait "Quarantined=true"</_QuarantinedTestRunAdditionalArgs>
+    <_NonQuarantinedTestRunAdditionalArgs>--filter-not-trait "Quarantined=true"</_NonQuarantinedTestRunAdditionalArgs>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(UseVSTestRunner)' == 'true'">

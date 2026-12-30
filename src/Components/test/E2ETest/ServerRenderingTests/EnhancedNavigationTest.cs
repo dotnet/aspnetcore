@@ -15,7 +15,7 @@ using OpenQA.Selenium.BiDi;
 using OpenQA.Selenium.DevTools;
 using OpenQA.Selenium.Support.Extensions;
 using TestServer;
-using Xunit.Abstractions;
+using Xunit;
 using Xunit.Sdk;
 
 namespace Microsoft.AspNetCore.Components.E2ETests.ServerRenderingTests;

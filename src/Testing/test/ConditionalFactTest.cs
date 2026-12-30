@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Microsoft.AspNetCore.InternalTesting;
 
-[TestCaseOrderer("Microsoft.AspNetCore.InternalTesting.AlphabeticalOrderer", "Microsoft.AspNetCore.InternalTesting.Tests")]
+[TestMethodOrderer(typeof(AlphabeticalOrderer))]
 public class ConditionalFactTest : IClassFixture<ConditionalFactTest.ConditionalFactAsserter>
 {
     public ConditionalFactTest(ConditionalFactAsserter collector)

@@ -4,7 +4,7 @@
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.Extensions.Logging.Testing;
 using Templates.Test.Helpers;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Templates.Test;
 

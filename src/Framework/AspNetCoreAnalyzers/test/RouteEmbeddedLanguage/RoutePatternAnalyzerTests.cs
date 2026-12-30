@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Analyzer.Testing;
 using Microsoft.AspNetCore.Analyzers.RenderTreeBuilder;
 using Microsoft.AspNetCore.Analyzers.RouteEmbeddedLanguage.Infrastructure;
 using Microsoft.CodeAnalysis;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Analyzers.RouteEmbeddedLanguage;
 

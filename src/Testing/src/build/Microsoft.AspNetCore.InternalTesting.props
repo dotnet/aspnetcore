@@ -20,8 +20,8 @@
 
     <ItemGroup>
       <AssemblyAttribute Include="Xunit.TestFramework">
-        <_Parameter1>Microsoft.AspNetCore.InternalTesting.AspNetTestFramework</_Parameter1>
-        <_Parameter2>Microsoft.AspNetCore.InternalTesting</_Parameter2>
+        <_Parameter1>typeof(Microsoft.AspNetCore.InternalTesting.AspNetTestFramework)</_Parameter1>
+        <_Parameter1_IsLiteral>true</_Parameter1_IsLiteral>
       </AssemblyAttribute>
 
       <AssemblyAttribute Include="Microsoft.AspNetCore.InternalTesting.AssemblyTestLogFixtureAttribute" />

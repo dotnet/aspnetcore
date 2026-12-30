@@ -16,7 +16,6 @@ using Microsoft.AspNetCore.DataProtection.Tests.Internal;
 #endif
 using Microsoft.AspNetCore.InternalTesting;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Microsoft.AspNetCore.DataProtection.Cng;
 

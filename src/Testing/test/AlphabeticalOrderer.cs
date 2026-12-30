@@ -4,18 +4,21 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Xunit.Abstractions;
+using Xunit;
 using Xunit.Sdk;
+using Xunit.v3;
+
+#nullable enable
 
 namespace Microsoft.AspNetCore.InternalTesting;
 
-public class AlphabeticalOrderer : ITestCaseOrderer
+public class AlphabeticalOrderer : ITestMethodOrderer
 {
-    public IEnumerable<TTestCase> OrderTestCases<TTestCase>(IEnumerable<TTestCase> testCases)
-            where TTestCase : ITestCase
+    public IReadOnlyCollection<TTestMethod?> OrderTestMethods<TTestMethod>(IReadOnlyCollection<TTestMethod?> testMethods)
+            where TTestMethod : notnull, ITestMethod
     {
-        var result = testCases.ToList();
-        result.Sort((x, y) => StringComparer.OrdinalIgnoreCase.Compare(x.TestMethod.Method.Name, y.TestMethod.Method.Name));
+        var result = testMethods.ToList();
+        result.Sort((x, y) => StringComparer.OrdinalIgnoreCase.Compare(x?.MethodName, y?.MethodName));
         return result;
     }
 }

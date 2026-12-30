@@ -3,7 +3,7 @@
 
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.AspNetCore.Server.IntegrationTesting;
-using Xunit.Abstractions;
+using Xunit;
 
 #if !IIS_FUNCTIONALS
 using Microsoft.AspNetCore.Server.IIS.FunctionalTests;

@@ -13,7 +13,7 @@ using Microsoft.AspNetCore.Components.E2ETest.Infrastructure.ServerFixtures;
 using Microsoft.AspNetCore.E2ETesting;
 using OpenQA.Selenium;
 using TestServer;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Components.E2ETests.ServerRenderingTests;
 

@@ -4,7 +4,7 @@
 using System.Diagnostics;
 using System.Text;
 using Microsoft.AspNetCore.Internal;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace InteropTests.Helpers;
 

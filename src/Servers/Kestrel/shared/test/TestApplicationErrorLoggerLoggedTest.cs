@@ -6,7 +6,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Threading.Tasks;
-using Xunit.Abstractions;
+using Xunit;
 using static Microsoft.AspNetCore.InternalTesting.TestApplicationErrorLogger;
 
 namespace Microsoft.AspNetCore.InternalTesting;

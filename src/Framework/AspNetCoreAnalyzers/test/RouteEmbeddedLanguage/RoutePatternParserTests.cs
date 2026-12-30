@@ -13,7 +13,7 @@ using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Analyzers.RouteEmbeddedLanguage;
 

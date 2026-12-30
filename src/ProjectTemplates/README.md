@@ -198,7 +198,7 @@ the source path exist.
 
 1. From the root of the repo, build the templates: `.\eng\build.cmd -all -pack`
 2. `cd .\src\ProjectTemplates\test\Templates.Blazor.Tests`
-3. `dotnet test .\Templates.Blazor.Tests.csproj` with optional `--filter` arg to run a specific test.
+3. `dotnet test --project .\Templates.Blazor.Tests.csproj` with optional `--filter` arg to run a specific test.
 
 The requisite browsers should be automatically installed. If you encounter browser errors, the browsers can be manually installed via the following script, replacing `[TFM]` with the current target TFM (ex. `net8.0`).
 
@@ -259,21 +259,22 @@ If this timeout is exceeded, the Helix test runner will capture a dump of the te
 2022-05-12T00:27:28.8279660Z Non-quarantined tests exceeded configured timeout: 40m.
 ```
 
-##### Helix runner `dotnet test` timeout
+##### Helix runner test hang timeout
 
-When running in Helix, a test hang timeout, e.g. `dotnet test --blame-hang-timeout 15m` , is configured in [eng\tools\HelixTestRunner\TestRunner.cs](/eng/tools/HelixTestRunner/TestRunner.cs)
+When running in Helix, a test hang timeout, e.g. `--hangdump --hangdump-timeout 15m` , is configured in [eng\tools\HelixTestRunner\TestRunner.cs](/eng/tools/HelixTestRunner/TestRunner.cs)
 
 ```csharp
 public async Task<int> RunTestsAsync()
 {
     ...
-        var commonTestArgs = $"test {Options.Target} --diag:{diagLog} --logger xunit --logger \"console;verbosity=normal\" " +
-                                "--blame-crash --blame-hang-timeout 15m";
+        var arguments = $"exec \"{Path.GetFullPath(target)}\" ... " +
+            "--crashdump --hangdump --hangdump-timeout 15m " +
+            ...;
 ```
 
 This timeout applies to each individual `[Fact]` or `[Theory]`. Note that for `[Theory]` this timeout is **not** reset for each instance of the theory, i.e. the entire `[Theory]` must run within the specified timeout.
 
-If this timeout is triggered, a message will be printed to the `vstest.datacollector.[date-time-stamp].log` file for the test run, e.g.:
+If this timeout is triggered, a hang dump is collected and the test run is aborted. Older VSTest-based runs printed a message to the `vstest.datacollector.[date-time-stamp].log` file, e.g.:
 
 ```
 19:54:18.888, 4653892436493, datacollector.dll, The specified inactivity time of 15 minutes has elapsed. Collecting hang dumps from testhost and its child processes

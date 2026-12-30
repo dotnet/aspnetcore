@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Internal;
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.Extensions.CommandLineUtils;
 using Microsoft.Extensions.Logging;
-using Xunit.Abstractions;
+using Xunit;
 using Xunit.Sdk;
 
 namespace Templates.Test.Helpers;
@@ -631,12 +631,12 @@ public class Project : IDisposable
             {
                 if (numAttemptsRemaining > 1)
                 {
-                    DiagnosticsMessageSink.OnMessage(new DiagnosticMessage($"Failed to delete directory {TemplateOutputDir} because of error {ex.Message}. Will try again {numAttemptsRemaining - 1} more time(s)."));
+                    DiagnosticsMessageSink.OnMessage(new Xunit.v3.DiagnosticMessage($"Failed to delete directory {TemplateOutputDir} because of error {ex.Message}. Will try again {numAttemptsRemaining - 1} more time(s)."));
                     Thread.Sleep(3000);
                 }
                 else
                 {
-                    DiagnosticsMessageSink.OnMessage(new DiagnosticMessage($"Giving up trying to delete directory {TemplateOutputDir} after {NumAttempts} attempts. Most recent error was: {ex.StackTrace}"));
+                    DiagnosticsMessageSink.OnMessage(new Xunit.v3.DiagnosticMessage($"Giving up trying to delete directory {TemplateOutputDir} after {NumAttempts} attempts. Most recent error was: {ex.StackTrace}"));
                 }
             }
         }

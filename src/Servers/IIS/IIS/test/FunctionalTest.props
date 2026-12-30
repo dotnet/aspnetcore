@@ -3,6 +3,11 @@
     <Content Include="..\Common.FunctionalTests\Infrastructure\*.config" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Used by Common.FunctionalTests\Infrastructure\Helpers.cs. -->
+    <PackageReference Include="Newtonsoft.Json" />
+  </ItemGroup>
+
   <!--
     Hook into Build target in addition to Publish (for Helix), RunTests (for Arcade), and VSTest (for dotnet test)
     because VS does not use a target when discovering or executing tests (examines test assembly instead). Need

@@ -10,7 +10,6 @@ using Microsoft.AspNetCore.InternalTesting;
 using Moq;
 using StackExchange.Redis;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Microsoft.AspNetCore.DataProtection.StackExchangeRedis;
 

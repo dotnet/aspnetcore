@@ -8,7 +8,8 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
-using Xunit.Abstractions;
+using Xunit;
+using Xunit.Sdk;
 
 namespace Templates.Test.Helpers;
 

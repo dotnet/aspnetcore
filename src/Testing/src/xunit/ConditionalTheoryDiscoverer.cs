@@ -1,22 +1,17 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System;
 using System.Collections.Generic;
 using System.Linq;
-using Xunit.Abstractions;
+using System.Threading.Tasks;
+using Xunit;
 using Xunit.Sdk;
+using Xunit.v3;
 
-// Do not change this namespace without changing the usage in ConditionalTheoryAttribute
 namespace Microsoft.AspNetCore.InternalTesting;
 
 internal sealed class ConditionalTheoryDiscoverer : TheoryDiscoverer
 {
-    public ConditionalTheoryDiscoverer(IMessageSink diagnosticMessageSink)
-        : base(diagnosticMessageSink)
-    {
-    }
-
     private sealed class OptionsWithPreEnumerationEnabled : ITestFrameworkDiscoveryOptions
     {
         private const string PreEnumerateTheories = "xunit.discovery.PreEnumerateTheories";
@@ -31,90 +26,68 @@ internal sealed class ConditionalTheoryDiscoverer : TheoryDiscoverer
 
         public void SetValue<TValue>(string name, TValue value)
             => _original.SetValue(name, value);
+
+        public string ToJson()
+            => _original.ToJson();
     }
 
-    public override IEnumerable<IXunitTestCase> Discover(ITestFrameworkDiscoveryOptions discoveryOptions, ITestMethod testMethod, IAttributeInfo theoryAttribute)
-        => base.Discover(new OptionsWithPreEnumerationEnabled(discoveryOptions), testMethod, theoryAttribute);
+    public override ValueTask<IReadOnlyCollection<IXunitTestCase>> Discover(ITestFrameworkDiscoveryOptions discoveryOptions, IXunitTestMethod testMethod, IFactAttribute factAttribute)
+        => base.Discover(new OptionsWithPreEnumerationEnabled(discoveryOptions), testMethod, factAttribute);
 
-    protected override IEnumerable<IXunitTestCase> CreateTestCasesForTheory(ITestFrameworkDiscoveryOptions discoveryOptions, ITestMethod testMethod, IAttributeInfo theoryAttribute)
+    protected override async ValueTask<IReadOnlyCollection<IXunitTestCase>> CreateTestCasesForTheory(ITestFrameworkDiscoveryOptions discoveryOptions, IXunitTestMethod testMethod, ITheoryAttribute theoryAttribute)
     {
         var skipReason = testMethod.EvaluateSkipConditions();
-        return skipReason != null
-           ? new[] { new SkippedTestCase(skipReason, DiagnosticMessageSink, discoveryOptions.MethodDisplayOrDefault(), TestMethodDisplayOptions.None, testMethod) }
-           : base.CreateTestCasesForTheory(discoveryOptions, testMethod, theoryAttribute);
+        if (skipReason is null)
+        {
+            return await base.CreateTestCasesForTheory(discoveryOptions, testMethod, theoryAttribute).ConfigureAwait(false);
+        }
+
+        var details = TestIntrospectionHelper.GetTestCaseDetails(discoveryOptions, testMethod, theoryAttribute);
+        var traits = new Dictionary<string, HashSet<string>>(System.StringComparer.OrdinalIgnoreCase);
+        foreach (var trait in testMethod.Traits)
+        {
+            traits[trait.Key] = new HashSet<string>(trait.Value);
+        }
+
+        return
+        [
+            new XunitTestCase(
+                details.ResolvedTestMethod,
+                details.TestCaseDisplayName,
+                details.UniqueID,
+                details.Explicit,
+                details.SkipExceptions,
+                skipReason,
+                traits: traits,
+                sourceFilePath: details.SourceFilePath,
+                sourceLineNumber: details.SourceLineNumber,
+                timeout: details.Timeout)
+        ];
     }
 
-    protected override IEnumerable<IXunitTestCase> CreateTestCasesForDataRow(ITestFrameworkDiscoveryOptions discoveryOptions, ITestMethod testMethod, IAttributeInfo theoryAttribute, object[] dataRow)
-    {
-        QuarantinedTestData quarantinedTestData = null;
-        if (dataRow?.FirstOrDefault() is QuarantinedTestData quarantine)
-        {
-            quarantinedTestData = quarantine;
-            dataRow = dataRow.Skip(1).ToArray();
-        }
-
-        var skipReason = testMethod.EvaluateSkipConditions();
-        if (skipReason == null && dataRow?.Length > 0)
-        {
-            var obj = dataRow[0];
-            if (obj != null)
-            {
-                var type = obj.GetType();
-                var property = type.GetProperty("Skip");
-                if (property != null && property.PropertyType.Equals(typeof(string)))
-                {
-                    skipReason = property.GetValue(obj) as string;
-                }
-            }
-        }
-
-        var testCases = (skipReason != null ?
-            base.CreateTestCasesForSkippedDataRow(discoveryOptions, testMethod, theoryAttribute, dataRow, skipReason)
-            : base.CreateTestCasesForDataRow(discoveryOptions, testMethod, theoryAttribute, dataRow)).ToArray();
-
-        if (quarantinedTestData is not null)
-        {
-            foreach (var testCase in testCases)
-            {
-                AddQuarantinedTrait(testCase.Traits, quarantinedTestData.Attribute);
-            }
-        }
-
-        return testCases;
-    }
-
-    internal static void AddQuarantinedTrait(IDictionary<string, List<string>> traits, QuarantinedTestAttribute attribute)
-    {
-        if (!QuarantinedTestTraitDiscoverer.IsQuarantined(attribute))
-        {
-            return;
-        }
-
-        if (!traits.TryGetValue("Quarantined", out var values))
-        {
-            values = new List<string>();
-            traits.Add("Quarantined", values);
-        }
-
-        values.Add("true");
-    }
-
-    protected override IEnumerable<IXunitTestCase> CreateTestCasesForSkippedDataRow(
+    protected override async ValueTask<IReadOnlyCollection<IXunitTestCase>> CreateTestCasesForDataRow(
         ITestFrameworkDiscoveryOptions discoveryOptions,
-        ITestMethod testMethod,
-        IAttributeInfo theoryAttribute,
-        object[] dataRow,
-        string skipReason)
+        IXunitTestMethod testMethod,
+        ITheoryAttribute theoryAttribute,
+        ITheoryDataRow dataRow,
+        object[] testMethodArguments,
+        string index)
     {
-        return new[]
-        {
-                new WORKAROUND_SkippedDataRowTestCase(DiagnosticMessageSink, discoveryOptions.MethodDisplayOrDefault(), discoveryOptions.MethodDisplayOptionsOrDefault(), testMethod, skipReason, dataRow),
-            };
-    }
+        var testCases = await base.CreateTestCasesForDataRow(discoveryOptions, testMethod, theoryAttribute, dataRow, testMethodArguments, index).ConfigureAwait(false);
 
-    [Obsolete]
-    protected override IXunitTestCase CreateTestCaseForSkippedDataRow(ITestFrameworkDiscoveryOptions discoveryOptions, ITestMethod testMethod, IAttributeInfo theoryAttribute, object[] dataRow, string skipReason)
-    {
-        return new WORKAROUND_SkippedDataRowTestCase(DiagnosticMessageSink, discoveryOptions.MethodDisplayOrDefault(), discoveryOptions.MethodDisplayOptionsOrDefault(), testMethod, skipReason, dataRow);
+        var skipReason = testMethod.EvaluateSkipConditions();
+        if (skipReason is null && testMethodArguments?.Length > 0 && testMethodArguments[0] is { } firstArgument)
+        {
+            // Legacy convention: a data row whose first argument has a string 'Skip' property is skipped with that reason.
+            var property = firstArgument.GetType().GetProperty("Skip");
+            if (property is not null && property.PropertyType == typeof(string))
+            {
+                skipReason = property.GetValue(firstArgument) as string;
+            }
+        }
+
+        return skipReason is null
+            ? testCases
+            : testCases.Select(testCase => testCase.WithSkipReason(skipReason)).ToArray();
     }
 }

@@ -14,7 +14,7 @@ using Microsoft.AspNetCore.Grpc.JsonTranscoding.Internal.Json;
 using Microsoft.AspNetCore.Grpc.JsonTranscoding.Tests.Infrastructure;
 using Microsoft.AspNetCore.Grpc.JsonTranscoding.Tests.TestObjects.ProtobufMessages;
 using Transcoding;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Grpc.JsonTranscoding.Tests.ConverterTests;
 
@@ -1181,14 +1181,14 @@ public class JsonConverterReadTests
         var objectNew = JsonSerializer.Deserialize<TValue>(value, jsonSerializerOptions)!;
 
         _output.WriteLine("New:");
-        _output.WriteLine(objectNew.ToString());
+        _output.WriteLine(objectNew.ToString()!);
 
         if (serializeOld)
         {
             Debug.Assert(objectOld != null);
 
             _output.WriteLine("Old:");
-            _output.WriteLine(objectOld.ToString());
+            _output.WriteLine(objectOld.ToString()!);
 
             Assert.True(objectNew.Equals(objectOld));
         }

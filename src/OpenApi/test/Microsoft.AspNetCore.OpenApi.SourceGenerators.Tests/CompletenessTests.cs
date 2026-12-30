@@ -7,7 +7,6 @@ namespace Microsoft.AspNetCore.OpenApi.SourceGenerators.Tests;
 
 // Test scenarios derived from https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/xmldoc/examples
 
-[UsesVerify]
 public class CompletenessTests
 {
     [Fact]

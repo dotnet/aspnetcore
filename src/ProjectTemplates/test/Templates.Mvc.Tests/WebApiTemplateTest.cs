@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.InternalTesting;
 using Newtonsoft.Json;
 using Templates.Test.Helpers;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Templates.Mvc.Test;
 

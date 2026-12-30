@@ -92,7 +92,7 @@ public class TypeForwardingActivatorTests : MarshalByRefObject
 
     [Theory]
     [InlineData(typeof(List<string>))]
-    [InlineData(typeof(FactAttribute))]
+    [InlineData(typeof(TheoryData<string>))]
     public void CreateInstance_DoesNotForwardingTypesExternalTypes(Type type)
     {
         new TypeForwardingActivator(null).CreateInstance(typeof(object), type.AssemblyQualifiedName, out var forwarded);

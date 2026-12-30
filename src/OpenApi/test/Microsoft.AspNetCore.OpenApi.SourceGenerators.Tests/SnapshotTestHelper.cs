@@ -19,7 +19,6 @@ using Microsoft.Extensions.Hosting;
 
 namespace Microsoft.AspNetCore.OpenApi.SourceGenerators.Tests;
 
-[UsesVerify]
 public static partial class SnapshotTestHelper
 {
     [GeneratedRegex(@"\[global::System\.Runtime\.CompilerServices\.InterceptsLocationAttribute\([^)]*\)\]")]

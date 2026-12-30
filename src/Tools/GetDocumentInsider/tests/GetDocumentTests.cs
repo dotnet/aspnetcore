@@ -2,7 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using Microsoft.Extensions.Tools.Internal;
-using Xunit.Abstractions;
+using Xunit;
 using Microsoft.Extensions.ApiDescription.Tool.Commands;
 using System.Reflection;
 using System.Runtime.Versioning;

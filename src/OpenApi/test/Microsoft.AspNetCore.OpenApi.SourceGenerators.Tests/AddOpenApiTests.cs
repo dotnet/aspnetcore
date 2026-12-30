@@ -5,7 +5,6 @@ using Microsoft.CodeAnalysis;
 
 namespace Microsoft.AspNetCore.OpenApi.SourceGenerators.Tests;
 
-[UsesVerify]
 public class AddOpenApiTests
 {
     [Fact]

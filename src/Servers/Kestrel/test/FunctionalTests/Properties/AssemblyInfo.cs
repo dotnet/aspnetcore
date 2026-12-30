@@ -11,5 +11,5 @@ using Xunit;
 [assembly: ShortClassName]
 [assembly: LogLevel(LogLevel.Trace)]
 #if MACOS
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
+[assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]
 #endif

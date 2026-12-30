@@ -15,7 +15,7 @@ using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Testing;
 using Xunit;
-using Xunit.Abstractions;
+using Xunit.Sdk;
 
 namespace Interop.FunctionalTests;
 

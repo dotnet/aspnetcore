@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
-using System.Collections.Generic;
 using Xunit;
 
 namespace Microsoft.AspNetCore.InternalTesting.Tests;
@@ -29,29 +28,23 @@ public class QuarantinedTestAttributeTest
     [Fact]
     public void QuarantinedTestData_AddsTraitOnlyOnSelectedOperatingSystems()
     {
-        var traits = new Dictionary<string, List<string>>();
         var currentOperatingSystem = TestPlatformHelper.IsWindows
             ? OperatingSystems.Windows
             : TestPlatformHelper.IsLinux
                 ? OperatingSystems.Linux
                 : OperatingSystems.MacOSX;
 
-        ConditionalTheoryDiscoverer.AddQuarantinedTrait(
-            traits,
-            new QuarantinedTestAttribute("reason", currentOperatingSystem));
+        var quarantined = new QuarantinedTestDataAttribute("reason", currentOperatingSystem);
 
-        Assert.Equal(["true"], traits["Quarantined"]);
+        Assert.Equal(["Quarantined", "true"], quarantined.Traits);
 
-        traits.Clear();
         var otherOperatingSystem = currentOperatingSystem == OperatingSystems.Windows
             ? OperatingSystems.Linux
             : OperatingSystems.Windows;
 
-        ConditionalTheoryDiscoverer.AddQuarantinedTrait(
-            traits,
-            new QuarantinedTestAttribute("reason", otherOperatingSystem));
+        var notQuarantined = new QuarantinedTestDataAttribute("reason", otherOperatingSystem);
 
-        Assert.Empty(traits);
+        Assert.Null(notQuarantined.Traits);
     }
 
     [Fact(Skip = "These tests are nice when you need them but annoying when on all the time.")]

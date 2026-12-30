@@ -10,7 +10,7 @@ using System.Reflection;
 using System.Text.Json;
 using BasicWebSite.Models;
 using Microsoft.AspNetCore.InternalTesting;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Mvc.FunctionalTests;
 

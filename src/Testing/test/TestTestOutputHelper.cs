@@ -4,7 +4,7 @@
 using System;
 using System.Globalization;
 using System.Text;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.Extensions.Logging.Testing.Tests;
 
@@ -15,6 +15,24 @@ public class TestTestOutputHelper : ITestOutputHelper
     public bool Throw { get; set; }
 
     public string Output => _output.ToString();
+
+    public void Write(string message)
+    {
+        if (Throw)
+        {
+            throw new Exception("Boom!");
+        }
+        _output.Append(message);
+    }
+
+    public void Write(string format, params object[] args)
+    {
+        if (Throw)
+        {
+            throw new Exception("Boom!");
+        }
+        _output.Append(string.Format(CultureInfo.InvariantCulture, format, args));
+    }
 
     public void WriteLine(string message)
     {

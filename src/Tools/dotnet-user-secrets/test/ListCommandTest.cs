@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using Microsoft.Extensions.SecretManager.Tools.Internal;
 using Microsoft.Extensions.Tools.Internal;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Microsoft.Extensions.SecretManager.Tools.Tests;
 

@@ -5,7 +5,6 @@ using System;
 using System.IO;
 using Microsoft.AspNetCore.InternalTesting;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Microsoft.AspNetCore.Server.Kestrel.FunctionalTests;
 

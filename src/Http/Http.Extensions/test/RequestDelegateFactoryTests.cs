@@ -36,7 +36,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 using Moq;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Routing.Internal;
 

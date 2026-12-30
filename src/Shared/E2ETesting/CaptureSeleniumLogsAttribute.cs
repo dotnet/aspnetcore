@@ -5,7 +5,7 @@ using System;
 using System.Linq;
 using System.Reflection;
 using OpenQA.Selenium;
-using Xunit.Sdk;
+using Xunit.v3;
 
 namespace Microsoft.AspNetCore.E2ETesting;
 
@@ -14,7 +14,7 @@ namespace Microsoft.AspNetCore.E2ETesting;
 // to the test.
 public class CaptureSeleniumLogsAttribute : BeforeAfterTestAttribute
 {
-    public override void Before(MethodInfo methodUnderTest)
+    public override void Before(MethodInfo methodUnderTest, IXunitTest test)
     {
         if (!typeof(BrowserTestBase).IsAssignableFrom(methodUnderTest.DeclaringType))
         {
@@ -22,7 +22,7 @@ public class CaptureSeleniumLogsAttribute : BeforeAfterTestAttribute
         }
     }
 
-    public override void After(MethodInfo methodUnderTest)
+    public override void After(MethodInfo methodUnderTest, IXunitTest test)
     {
         var browser = BrowserTestBase.BrowserAccessor;
         var logs = BrowserTestBase.Logs;

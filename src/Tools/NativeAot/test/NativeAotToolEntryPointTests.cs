@@ -3,7 +3,7 @@
 
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.Extensions.Tools.Internal;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Tools.NativeAot.Tests;
 

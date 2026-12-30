@@ -6,8 +6,11 @@ namespace Microsoft.AspNetCore.Identity.Test;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Xunit.Abstractions;
+using System.Reflection;
 using Xunit.Sdk;
+using Xunit.v3;
+
+#nullable enable
 
 /// <summary>
 /// Test priority
@@ -33,38 +36,39 @@ public class TestPriorityAttribute : Attribute
 /// <summary>
 /// Used to run tests in order.
 /// </summary>
-public class PriorityOrderer : ITestCaseOrderer
+public class PriorityOrderer : ITestMethodOrderer
 {
     /// <summary>
-    /// Orders tests cases
+    /// Orders test methods
     /// </summary>
-    /// <typeparam name="XunitTestCase"></typeparam>
-    /// <param name="testCases"></param>
+    /// <typeparam name="TTestMethod"></typeparam>
+    /// <param name="testMethods"></param>
     /// <returns></returns>
-    public IEnumerable<XunitTestCase> OrderTestCases<XunitTestCase>(IEnumerable<XunitTestCase> testCases) where XunitTestCase : ITestCase
+    public IReadOnlyCollection<TTestMethod?> OrderTestMethods<TTestMethod>(IReadOnlyCollection<TTestMethod?> testMethods) where TTestMethod : notnull, ITestMethod
     {
-        var sortedMethods = new SortedDictionary<int, List<XunitTestCase>>();
+        var sortedMethods = new SortedDictionary<int, List<TTestMethod?>>();
 
-        foreach (XunitTestCase testCase in testCases)
+        foreach (var testMethod in testMethods)
         {
             var priority = 0;
 
-            foreach (IAttributeInfo attr in testCase.TestMethod.Method.GetCustomAttributes((typeof(TestPriorityAttribute)).AssemblyQualifiedName))
+            if (testMethod is IXunitTestMethod xunitTestMethod &&
+                xunitTestMethod.Method.GetCustomAttribute<TestPriorityAttribute>() is { } attr)
             {
-                priority = attr.GetNamedArgument<int>("Priority");
+                priority = attr.Priority;
             }
 
-            GetOrCreate(sortedMethods, priority).Add(testCase);
+            GetOrCreate(sortedMethods, priority).Add(testMethod);
         }
 
+        var result = new List<TTestMethod?>();
         foreach (var list in sortedMethods.Keys.Select(priority => sortedMethods[priority]))
         {
-            list.Sort((x, y) => StringComparer.OrdinalIgnoreCase.Compare(x.TestMethod.Method.Name, y.TestMethod.Method.Name));
-            foreach (XunitTestCase testCase in list)
-            {
-                yield return testCase;
-            }
+            list.Sort((x, y) => StringComparer.OrdinalIgnoreCase.Compare(x?.MethodName, y?.MethodName));
+            result.AddRange(list);
         }
+
+        return result;
     }
 
     static TValue GetOrCreate<TKey, TValue>(IDictionary<TKey, TValue> dictionary, TKey key) where TValue : new()

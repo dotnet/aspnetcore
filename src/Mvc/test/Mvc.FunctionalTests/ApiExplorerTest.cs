@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.InternalTesting;
 using Newtonsoft.Json;
 using Microsoft.Extensions.Logging;
 using System.Reflection;
-using Xunit.Abstractions;
+using Xunit;
 using Microsoft.AspNetCore.Mvc.ApplicationModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;

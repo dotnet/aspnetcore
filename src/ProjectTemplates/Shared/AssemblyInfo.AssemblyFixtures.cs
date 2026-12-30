@@ -6,4 +6,4 @@ using Templates.Test.Helpers;
 using Xunit;
 
 [assembly: AssemblyFixture(typeof(ProjectFactoryFixture))]
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
+[assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]

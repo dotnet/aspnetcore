@@ -9,7 +9,7 @@ namespace Microsoft.AspNetCore.InternalTesting;
 
 // We include a collection and assembly fixture to verify that they both still work.
 [Collection("MyCollection")]
-[TestCaseOrderer("Microsoft.AspNetCore.InternalTesting.AlphabeticalOrderer", "Microsoft.AspNetCore.InternalTesting.Tests")]
+[TestMethodOrderer(typeof(AlphabeticalOrderer))]
 public class AssemblyFixtureTest
 {
     public AssemblyFixtureTest(

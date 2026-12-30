@@ -5,7 +5,7 @@ using System.Buffers;
 using System.IO.Pipelines;
 using Microsoft.Extensions.DependencyInjection;
 using StackExchange.Redis;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.OutputCaching.StackExchangeRedis.Tests;
 

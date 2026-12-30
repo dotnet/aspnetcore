@@ -109,7 +109,7 @@ public class HtmlHelperTest
 
             foreach (var item in RawStringTestData)
             {
-                data.Add(item[0], (string)item[1]);
+                data.Add(item.Data.Item1, item.Data.Item2);
             }
 
             return data;

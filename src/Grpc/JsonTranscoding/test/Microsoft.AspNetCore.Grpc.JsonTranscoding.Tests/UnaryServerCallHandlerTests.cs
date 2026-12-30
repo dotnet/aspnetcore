@@ -26,7 +26,7 @@ using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Primitives;
 using Transcoding;
-using Xunit.Abstractions;
+using Xunit;
 using MethodOptions = Grpc.Shared.Server.MethodOptions;
 using Type = System.Type;
 

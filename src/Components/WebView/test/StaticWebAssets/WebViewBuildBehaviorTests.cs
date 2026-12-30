@@ -3,7 +3,7 @@
 
 using System.Text.Json;
 using Microsoft.AspNetCore.InternalTesting;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Components.WebView.StaticWebAssets;
 

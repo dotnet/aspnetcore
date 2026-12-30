@@ -4,8 +4,10 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
-using Xunit.Abstractions;
+using System.Threading.Tasks;
+using Xunit;
 using Xunit.Sdk;
+using Xunit.v3;
 
 namespace Microsoft.AspNetCore.InternalTesting;
 
@@ -28,6 +30,11 @@ public sealed class QuarantinedTestDataAttribute : DataAttribute
         Reason = reason;
         OperatingSystems = operatingSystems;
         _data = data;
+
+        if (QuarantinedTestTraitDiscoverer.IsQuarantined(new QuarantinedTestAttribute(reason, operatingSystems)))
+        {
+            Traits = ["Quarantined", "true"];
+        }
     }
 
     /// <summary>
@@ -41,42 +48,9 @@ public sealed class QuarantinedTestDataAttribute : DataAttribute
     public OperatingSystems OperatingSystems { get; }
 
     /// <inheritdoc />
-    public override IEnumerable<object[]> GetData(MethodInfo testMethod)
-    {
-        var data = new object[_data.Length + 1];
-        data[0] = new QuarantinedTestData(Reason, OperatingSystems);
-        Array.Copy(_data, 0, data, 1, _data.Length);
+    public override ValueTask<IReadOnlyCollection<ITheoryDataRow>> GetData(MethodInfo testMethod, DisposalTracker disposalTracker)
+        => new([ConvertDataRow(_data)]);
 
-        yield return data;
-    }
-}
-
-internal sealed class QuarantinedTestData : IXunitSerializable
-{
-    private string _reason;
-    private OperatingSystems _operatingSystems;
-
-    public QuarantinedTestData()
-    {
-    }
-
-    public QuarantinedTestData(string reason, OperatingSystems operatingSystems)
-    {
-        _reason = reason;
-        _operatingSystems = operatingSystems;
-    }
-
-    public QuarantinedTestAttribute Attribute => new(_reason, _operatingSystems);
-
-    public void Deserialize(IXunitSerializationInfo info)
-    {
-        _reason = info.GetValue<string>(nameof(_reason));
-        _operatingSystems = info.GetValue<OperatingSystems>(nameof(_operatingSystems));
-    }
-
-    public void Serialize(IXunitSerializationInfo info)
-    {
-        info.AddValue(nameof(_reason), _reason);
-        info.AddValue(nameof(_operatingSystems), _operatingSystems);
-    }
+    /// <inheritdoc />
+    public override bool SupportsDiscoveryEnumeration() => true;
 }

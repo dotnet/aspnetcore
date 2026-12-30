@@ -29,7 +29,6 @@ using Microsoft.Extensions.Validation;
 
 namespace Microsoft.Extensions.Validation.GeneratorTests;
 
-[UsesVerify]
 public partial class ValidationsGeneratorTestBase : LoggedTestBase
 {
     [GeneratedRegex(@"\[global::System\.Runtime\.CompilerServices\.InterceptsLocationAttribute\([^)]*\)\]")]
@@ -85,6 +84,7 @@ public partial class ValidationsGeneratorTestBase : LoggedTestBase
                 : "snapshots")
             // Tests are parameterized on useAsync which is not relevant for the snapshot.
             // We produce a single snapshot for both cases, so we need to disable the unique prefix requirement.
+            .IgnoreParameters()
             .DisableRequireUniquePrefix();
     }
 

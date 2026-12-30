@@ -9,7 +9,7 @@ using System.Runtime.Serialization;
 using System.Text;
 using Microsoft.AspNetCore.InternalTesting;
 using XmlFormattersWebSite;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.Mvc.FunctionalTests;
 

@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <!-- Verify flows from the referenced test project and needs the solution directory, which it cannot discover from this project directory. -->
+    <SolutionDir Condition=" '$(SolutionDir)' == '' OR '$(SolutionDir)' == '*Undefined*' ">$(RepoRoot)</SolutionDir>
+    <SolutionName Condition=" '$(SolutionName)' == '' OR '$(SolutionName)' == '*Undefined*' ">AspNetCore</SolutionName>
     <TargetFramework>$(DefaultNetCoreTargetFramework)</TargetFramework>
     <OutputType>Exe</OutputType>
     <PreserveCompilationContext>true</PreserveCompilationContext>

@@ -2,15 +2,11 @@
 
   <PropertyGroup>
     <TargetFramework>$(DefaultNetCoreTargetFramework)</TargetFramework>
-    <OutputType>Exe</OutputType>
-    <!-- Use xUnit v3 instead of the Arcade SDK's auto-included xUnit v2 -->
-    <UsingToolXUnit>false</UsingToolXUnit>
-    <!-- Disable InternalTesting assembly attribute generation (uses xUnit v2 attributes) -->
+    <!-- Disable InternalTesting assembly attribute generation; this project does not reference InternalTesting -->
     <GenerateLoggingTestingAssemblyAttributes>false</GenerateLoggingTestingAssemblyAttributes>
-    <!-- xunit.v3 requires xunit.analyzers >= 1.27.0 but the repo pins 1.15.0 -->
     <!-- NU1903: Transitive Newtonsoft.Json vulnerability from nuget.org packages -->
     <!-- CA1310: String comparisons in test assertions don't need StringComparison -->
-    <NoWarn>$(NoWarn);NU1605;NU1903;CA1310</NoWarn>
+    <NoWarn>$(NoWarn);NU1903;CA1310</NoWarn>
     <!-- The transitively-referenced Microsoft.AspNetCore.Components.Testing pulls in MSTest.TestFramework
          which injects a Reference to MSTest.TestFramework.Extensions via buildTransitive. The HintPath
          check in ResolveReferences.targets now handles these gracefully, so this flag is kept only
@@ -21,7 +17,12 @@
     <ImplicitUsings>disable</ImplicitUsings>
   </PropertyGroup>
 
-  <!-- Remove auto-added test infra references from CSharp.Common.props that conflict with xUnit v3 -->
+  <PropertyGroup Condition="'$(RunQuarantinedTests)' == 'true'">
+    <!-- This suite currently has no quarantined tests. An empty normal run still fails. -->
+    <TestRunnerAdditionalArguments>$(TestRunnerAdditionalArguments) --ignore-exit-code 8</TestRunnerAdditionalArguments>
+  </PropertyGroup>
+
+  <!-- Remove auto-added test infra references from CSharp.Common.props that this project does not use -->
   <ItemGroup>
     <ProjectReference Remove="$(RepoRoot)src\Testing\src\Microsoft.AspNetCore.InternalTesting.csproj" />
 
@@ -31,7 +32,6 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
-    <PackageReference Include="xunit.v3" />
   </ItemGroup>
 
   <ItemGroup>
@@ -138,16 +138,6 @@
              Properties="$(_PackageConsumerProperties);PackageConsumerAppMode=publish;PackageConsumerEnableNativeAot=true;PackageConsumerRuntimeIdentifiers=$(PackageConsumerRuntimeIdentifier);PackageConsumerRuntimeIdentifier=$(PackageConsumerRuntimeIdentifier);PublishDir=$(_PackageConsumerNativeAotPublishOutput);NoBuild=true"
              RemoveProperties="BuildProjectReferences"
              Condition="'$(_PackageConsumerNativeAotEnabled)' == 'true'" />
-  </Target>
-
-  <!--
-    xUnit v3 projects are self-executing test runners (OutputType=Exe).
-    Arcade's RunTests target is not available because UsingToolXUnit=false
-    prevents importing XUnit.targets. Define a minimal RunTests target
-    so the build -test infrastructure can invoke tests.
-  -->
-  <Target Name="RunTests">
-    <Exec Command="dotnet exec &quot;$(TargetPath)&quot; $(TestRunnerAdditionalArguments)" />
   </Target>
 
 </Project>

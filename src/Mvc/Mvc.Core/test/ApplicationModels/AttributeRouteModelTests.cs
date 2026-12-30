@@ -351,7 +351,7 @@ public class AttributeRouteModelTests
         Assert.True(combined.SuppressPathMatching);
     }
 
-    public static IEnumerable<object[]> CombineNamesTestData
+    public static TheoryData<AttributeRouteModel, AttributeRouteModel, string> CombineNamesTestData
     {
         get
         {
@@ -404,7 +404,7 @@ public class AttributeRouteModelTests
         }
     }
 
-    public static IEnumerable<object[]> CombineOrdersTestData
+    public static TheoryData<AttributeRouteModel, AttributeRouteModel, int?> CombineOrdersTestData
     {
         get
         {
@@ -433,7 +433,7 @@ public class AttributeRouteModelTests
         }
     }
 
-    public static IEnumerable<object[]> RightOverridesReflectedAttributeRouteModelTestData
+    public static TheoryData<AttributeRouteModel, AttributeRouteModel> RightOverridesReflectedAttributeRouteModelTestData
     {
         get
         {
@@ -452,7 +452,7 @@ public class AttributeRouteModelTests
         }
     }
 
-    public static IEnumerable<object[]> NullOrNullTemplateReflectedAttributeRouteModelTestData
+    public static TheoryData<AttributeRouteModel, AttributeRouteModel> NullOrNullTemplateReflectedAttributeRouteModelTestData
     {
         get
         {
@@ -468,7 +468,7 @@ public class AttributeRouteModelTests
         }
     }
 
-    public static IEnumerable<object[]> ValidReflectedAttributeRouteModelsTestData
+    public static TheoryData<AttributeRouteModel, AttributeRouteModel, AttributeRouteModel> ValidReflectedAttributeRouteModelsTestData
     {
         get
         {

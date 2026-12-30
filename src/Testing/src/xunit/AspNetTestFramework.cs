@@ -2,18 +2,26 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Reflection;
-using Xunit.Abstractions;
-using Xunit.Sdk;
+using Xunit.v3;
 
 namespace Microsoft.AspNetCore.InternalTesting;
 
 public class AspNetTestFramework : XunitTestFramework
 {
-    public AspNetTestFramework(IMessageSink messageSink)
-        : base(messageSink)
+    private readonly string _configFileName;
+
+    public AspNetTestFramework()
     {
+        AspNetTestRunner.Install();
     }
 
-    protected override ITestFrameworkExecutor CreateExecutor(AssemblyName assemblyName)
-        => new AspNetTestFrameworkExecutor(assemblyName, SourceInformationProvider, DiagnosticMessageSink);
+    public AspNetTestFramework(string configFileName)
+        : base(configFileName)
+    {
+        _configFileName = configFileName;
+        AspNetTestRunner.Install();
+    }
+
+    protected override ITestFrameworkExecutor CreateExecutor(Assembly assembly)
+        => new AspNetTestFrameworkExecutor(new XunitTestAssembly(assembly, _configFileName));
 }

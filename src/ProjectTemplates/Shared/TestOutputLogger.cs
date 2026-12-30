@@ -3,7 +3,7 @@
 
 using System.Globalization;
 using Microsoft.Extensions.Logging;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Templates.Test.Helpers;
 
@@ -15,6 +15,12 @@ internal sealed class TestOutputLogger : ITestOutputHelper
     {
         _logger = logger;
     }
+
+    public string Output => string.Empty;
+
+    public void Write(string message) => WriteLine(message);
+
+    public void Write(string format, params object[] args) => WriteLine(format, args);
 
     public void WriteLine(string message)
     {

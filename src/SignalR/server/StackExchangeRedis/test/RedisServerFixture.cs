@@ -36,7 +36,7 @@ public class RedisServerFixture<TStartup> : IAsyncLifetime
         Docker.Default.Start(_logger);
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (Docker.Default != null)
         {
@@ -47,7 +47,7 @@ public class RedisServerFixture<TStartup> : IAsyncLifetime
         }
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         if (Docker.Default == null)
         {

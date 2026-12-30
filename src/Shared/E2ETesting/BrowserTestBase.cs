@@ -3,7 +3,7 @@
 
 using System.Runtime.ExceptionServices;
 using OpenQA.Selenium;
-using Xunit.Abstractions;
+using Xunit;
 
 namespace Microsoft.AspNetCore.E2ETesting;
 
@@ -79,6 +79,10 @@ public class BrowserTestBase : IClassFixture<BrowserFixture>, IAsyncLifetime
         InitializeAsyncCore();
         return Task.CompletedTask;
     }
+
+    ValueTask IAsyncLifetime.InitializeAsync() => new(InitializeAsync());
+
+    ValueTask IAsyncDisposable.DisposeAsync() => new(DisposeAsync());
 
     protected virtual void InitializeAsyncCore()
     {

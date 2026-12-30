@@ -12,7 +12,6 @@ using Microsoft.AspNetCore.InternalTesting;
 using Newtonsoft.Json.Linq;
 using Templates.Test.Helpers;
 using Xunit;
-using Xunit.Abstractions;
 using Xunit.Sdk;
 
 namespace Templates.Blazor.Test;
