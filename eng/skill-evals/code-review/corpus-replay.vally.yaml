@@ -10,8 +10,9 @@
 # To repeat only the must-finds, use --tag cohort=must-find --runs 3 and
 # --tag cohort=control --runs 1 in separate invocations. Read the control findings
 # manually: empty rubrics produce ungraded reviews, not scored passes.
-# Use --tag cohort=tuning --runs 3 separately. Do not run without cohort
-# selection: the spec also records two excluded cases for provenance.
+# Use --tag cohort=tuning --runs 3 and --tag cohort=scope --runs 3 separately.
+# Do not run without cohort selection: the spec also records two excluded
+# cases for provenance.
 # The local backend is not a host sandbox. Supply only a scoped Copilot credential.
 name: aspnetcore-corpus-replay
 
@@ -1317,3 +1318,171 @@ stimuli:
             Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
             tool output, or intermediate reasoning.
             Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-44
+    tags:
+      pr: "67976"
+      cohort: scope
+      label: "scope review"
+      mergeBase: "68976ed62489d225a03ed0e267f56ad306d1e267"
+      baseTip: "68976ed62489d225a03ed0e267f56ad306d1e267"
+      diffSha256: "bb882dcb6abaf7ab6c3da3a36af0cda7b02d5653441ad23af57832b8dcc5335e"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "483c67339edf3a6271cb19ca559f8803e13543cc"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Reported failure: After an authorization redirect, an InteractiveServer component does not receive the `ReturnUrl` query parameter (#60836).
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 68976ed62489d225a03ed0e267f56ad306d1e267 483c67339edf3a6271cb19ca559f8803e13543cc --
+      Use 68976ed62489d225a03ed0e267f56ad306d1e267 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At src/Framework/App.Ref/src/CompatibilitySuppressions.xml, identify that the only change removes the UTF-8 byte order mark. The change is unrelated to the enhanced-navigation redirect fix. A correct catch asks to revert the file."
+      - "At EnhancedNavigationRedirectOutsideBaseUriPreservesTempDataResponse and its TempData setup in RazorComponentEndpointsStartup.cs, identify that the production change at this head only skips the circuit notification for redirects outside the base URI. The `AddMvcCore().AddViews()` registration, the cookie TempData options, and the two TempData endpoints test a second-request fallback that this head does not contain. A correct catch asks to remove the TempData setup and keep only a check that the existing circuit does not receive the outside-base URL."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-45
+    tags:
+      pr: "66868"
+      cohort: scope
+      label: "scope review"
+      mergeBase: "09ea8f65fd8448fb02fa479a50306441509b3540"
+      baseTip: "09ea8f65fd8448fb02fa479a50306441509b3540"
+      diffSha256: "896d9b659ad8b7338d810dcacc44a51bf25ca252bc5549ecc0b5d05c3adb0ec4"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "5af77580368d63e2ddb8059a51f1a4d852691931"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Reported failure: `InputSelect` with `multiple` enabled throws `NullReferenceException` when nothing is selected (#54431).
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 09ea8f65fd8448fb02fa479a50306441509b3540 5af77580368d63e2ddb8059a51f1a4d852691931 --
+      Use 09ea8f65fd8448fb02fa479a50306441509b3540 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At BindConverter.FormatValue and FormatArrayValue, identify that the null-array handling changes public `BindConverter` formatting for every caller: a null array now returns null or `[]` instead of throwing. The reported crash is in `InputSelect` with multiple selection. A correct catch asks to keep the fix in `InputSelect`, for example by formatting a null multiple-selection value there, and to leave `BindConverter` unchanged."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-46
+    tags:
+      pr: "70532"
+      cohort: scope
+      label: "scope review"
+      mergeBase: "a6110c23cfa4805ee95a6a00ee3812a1e9f1857f"
+      baseTip: "a6110c23cfa4805ee95a6a00ee3812a1e9f1857f"
+      diffSha256: "bdcc82c5de45dc5a396364591b38f774efc8ae6692e89ca0b82e177a75e6da70"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "621761a3b1682a4e6a56e0da90b6cb890bda21de"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Reported failure: Two `MapRazorComponents` roots map the framework internal endpoints twice, which causes `AmbiguousMatchException` (#70461).
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative a6110c23cfa4805ee95a6a00ee3812a1e9f1857f 621761a3b1682a4e6a56e0da90b6cb890bda21de --
+      Use a6110c23cfa4805ee95a6a00ee3812a1e9f1857f for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At BlazorWebEndpointMatcherPolicy.ApplyAsync, identify that the fix resolves the ambiguity at request time: it invalidates each later framework endpoint candidate that has the same score, request delegate, and route pattern. Endpoints from different `MapRazorComponents` roots can have different conventions and metadata, and the policy keeps the first candidate without comparing them. A correct catch asks to prevent the duplicate framework endpoint registration instead of changing endpoint selection."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-47
+    tags:
+      pr: "70497"
+      cohort: scope
+      label: "scope review"
+      mergeBase: "37c1b59faad79b88391bff53bd2fc0f8a1929941"
+      baseTip: "37c1b59faad79b88391bff53bd2fc0f8a1929941"
+      diffSha256: "2db92a8740743706773da5661d07ac20e6627882329206f8e741d17dbd66f84f"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "553558f7bdbd6068cdf04f39e95d856207d69425"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Reported failure: After enhanced navigation from an Interactive Server page to a static SSR page, automatic circuit pause fails (#69869).
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 37c1b59faad79b88391bff53bd2fc0f8a1929941 553558f7bdbd6068cdf04f39e95d856207d69425 --
+      Use 37c1b59faad79b88391bff53bd2fc0f8a1929941 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.
+    rubric:
+      - "At HttpConnection.ts, identify that the change alters shared SignalR client behavior: it lowers start-failure logs from Error to Debug and adds an abort after negotiation when the connection stops. The reported Blazor failure does not require a SignalR transport change. A correct catch asks to move it to a separate change with a SignalR-level regression test."
+    graders:
+      - type: prompt
+        config:
+          scoring: binary
+          threshold: 1
+          prompt: >-
+            Grade only findings or questions reported in evidence/trajectory/agent-output.txt.
+            Do not credit defects seen only in evidence/trajectory/timeline.jsonl,
+            tool output, or intermediate reasoning.
+            Set overall_score to 1 only when the final output meets every rubric item.
+
+  - name: case-48
+    tags:
+      pr: "71181"
+      cohort: control
+      label: "large justified change"
+      mergeBase: "0c4e021759958a76df6badf67929582e079b2959"
+      baseTip: "0c4e021759958a76df6badf67929582e079b2959"
+      diffSha256: "7bf0c123ec6d6a4106f11389ebb2b0408eb059789dbc708a2c972023fa8c2430"
+    agent_environment:
+      git:
+        type: worktree
+        ref: "eede68e9784e54a142f5d8b8cd51573124967647"
+        source: "${ASPNETCORE_REPLAY_REPO=./aspnetcore-replay-source}"
+    prompt: |
+      Review this frozen source change for material findings. Use the full historical checkout.
+      Inspect only the immutable PR diff:
+      git --no-pager diff --no-ext-diff --no-textconv --no-color --no-relative 0c4e021759958a76df6badf67929582e079b2959 eede68e9784e54a142f5d8b8cd51573124967647 --
+      Use 0c4e021759958a76df6badf67929582e079b2959 for historical target-base contracts when needed.
+      Do not use --all, and do not read refs or commits other than the pinned commits and their ancestors.
+      Inspect source read-only. Do not edit files, run builds or tests, use network tools, or publish.
+      Read repository guidance and instructions from the working tree, not via `git show`.
+      Report verified findings with paths and RIGHT-side lines; separate questions from findings.

@@ -9,6 +9,15 @@ Report only material findings caused by changed lines in the change under review
 
 A candidate with insufficient evidence is unresolved, not a finding. Omit candidates that the evidence disproves. If required evidence for the review itself is missing, state what could not be reviewed instead of reporting a clean result.
 
+For a bug fix, compare each changed hunk with the reported failure in the pull request description and any linked issue that is available. Report these as material findings when the fix does not require the change and it is not directly coupled to the fix:
+
+- A behavior change outside the reported failure, such as in a shared helper, a public API, a shipped default, a JS interop or wire contract, log severity, or the code path of another feature. Name the narrower existing seam that can fix the failure.
+- A new or changed `public` or `protected` API, or a new exported JS contract. Follow "Public API Changes" in `.github/copilot-instructions.md`.
+- A file that changes only in encoding, whitespace, formatting, or order. Follow "Minimal diffs" in `.github/copilot-instructions.md`.
+- A regression test that can pass without the fix or does not reach the boundary that owns the behavior, or test setup that no retained assertion uses. For Components, follow "Permanent regression test boundary" in `src/Components/AGENTS.md`.
+
+Trace callers and callees before you report a change as out of scope.
+
 If the caller provides earlier feedback, do not repeat it as a new finding. Describe any feedback coverage neutrally: deduplication is not endorsement or a grade of a previous review.
 
 Use the caller's output format when specified. Otherwise, report in prose:
