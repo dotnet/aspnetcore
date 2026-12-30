@@ -1,6 +1,6 @@
 # Working on Issues in the Components Area
 
-This guide provides step-by-step instructions for investigating, reviewing, and implementing work in the ASP.NET Core Components area.
+Entry point for ASP.NET Core Components workflow, design invariants, and task-specific guides.
 
 Keep each Components guidance file well below 20 KB (aim for under 16 KB): agent file-read tools can require multiple reads for larger files.
 
@@ -13,6 +13,7 @@ The mandatory sample-validation and permanent-test workflow, including permanent
 
 - Follow the [validation workflow](VALIDATION.md) for investigations, implementation, sample selection, and authoring or running browser tests.
 - Use the [build recipes](BUILD.md) for local setup and targeted builds, or the [relocation checklist](BUILD.md#structural-relocations) for pure source, project, or package moves.
+- Check [Blazor Components guidance](../../docs/BlazorComponentsGuidance.md) for rendering, lifecycle, render-mode, JS interop, and hosting regressions to validate.
 - For Server or Endpoints behavior, follow the [path-scoped instructions](../../.github/instructions/components.server.instructions.md).
 
 ## Design invariants
