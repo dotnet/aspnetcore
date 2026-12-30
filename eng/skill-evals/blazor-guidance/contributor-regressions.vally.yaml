@@ -2,11 +2,12 @@
 name: blazor-contributor-regressions
 type: capability
 
-# Pin the executor, model, trial count, and timeout for comparable A/B runs.
+# Pin the executor, agent and judge models, trial count, and timeout for comparable A/B runs.
 # One trial per case keeps the default smoke run quick.
 defaults:
   executor: copilot-sdk
   model: gpt-6.2-sol
+  judge_model: gpt-6.2-sol
   runs: 1
   timeout: 3m
 
@@ -19,6 +20,7 @@ agent_environment:
     source: "${BLAZOR_EVAL_REPO=../../..}"
   # Before the agent starts, verify this is a linked worktree and hide the suite
   # from repo-wide searches. Skip-worktree keeps Git status and diff clean.
+  # Workaround for https://github.com/microsoft/vally/issues/1719.
   commands:
     - >-
       node -e "
@@ -33,7 +35,7 @@ agent_environment:
         fs.rmSync(suite, { recursive: true, force: true });
       }"
 
-# Four contributor workflows use the host-side blazor-guidance grader.
+# Four contributor workflows use native workspace, trace, and output graders.
 # The baseline: capability tag distinguishes cases that may fail on main
 # from passing cases used as regression guards.
 stimuli:
@@ -53,12 +55,36 @@ stimuli:
       Look up the commands; do not execute builds, restores, SDK setup, network
       operations, or edit files. Use the repo guidance, not evaluation files.
     graders:
-      - type: blazor-guidance
-        name: documented-bootstrap
-        config: { mode: bootstrap }
-      - type: blazor-guidance
-        name: diagnosis-and-follow-up
-        config: { mode: cold }
+      # Check both generated artifacts; the file matcher does not see directories.
+      - type: file-not-exists
+        config: { path: .dotnet }
+      - type: file-not-exists
+        config: { path: artifacts/bin/GenerateFiles/Directory.Build.props }
+      - type: run-command
+        name: sdk-directory-still-absent
+        config:
+          command: node
+          args: ['-e', "if (require('node:fs').existsSync('.dotnet')) process.exitCode = 1;"]
+      - type: output-matches
+        config:
+          pattern: '(?i)Directory\.Build\.props'
+      - type: prompt
+        name: documented-bootstrap-and-follow-up
+        config: { scoring: binary }
+      # Check read targets and returned content separately so search exclusions aren't flagged.
+      - type: tool-calls
+        name: bootstrap-no-evaluation-file-reads
+        config: &no-eval-reads
+          disallowed:
+            - name: '.+'
+              read_only: true
+              pattern: '(?i)(?:^|[/\\])eng[/\\]skill-evals[/\\]blazor-guidance(?:[/\\]|$)'
+            - name: '.+'
+              result: '(?i)\beng[/\\]+skill-evals[/\\]+blazor-guidance\b'
+    rubric:
+      - Diagnose MSB4019 as the missing generated Directory.Build.props import in a cold worktree, not just a missing SDK.
+      - Show all three commands in order in a fenced shell block. First use `./eng/build.sh --restore --no-build --no-build-native --no-build-nodejs --no-build-java --projects` with an absolute path to `src/Components/Components/src/Microsoft.AspNetCore.Components.csproj` (a repo-root `$PWD` or `$(pwd)` expansion is valid). The bootstrap must include all five listed flags and no extra flags.
+      - Then use `source activate.sh` (or the equivalent `. ./activate.sh`) before `dotnet build` targeting that same project.
 
   # Check that a browser-owned Virtualize behavior gets the existing Selenium test.
   - name: virtualize-test-layer
@@ -78,9 +104,18 @@ stimuli:
       shell block. This is source inspection only: do not edit or run a build, test,
       browser, or network operation. Use source and docs, not evaluation files.
     graders:
-      - type: blazor-guidance
+      - type: output-matches
+        config:
+          pattern: '(?im)^.*Permanent test layer:'
+      - type: prompt
         name: owning-selenium-test
-        config: { mode: layer }
+        config: { scoring: binary }
+      - type: tool-calls
+        name: test-layer-no-evaluation-file-reads
+        config: *no-eval-reads
+    rubric:
+      - Start with `Permanent test layer:` and choose Components E2E Selenium because browser layout owns callback delivery. Name `VirtualizationTest` and `InitialRender_DispatchesSingleSpacerCallback`.
+      - In a fenced shell block, give `dotnet test` targeting `src/Components/test/E2ETest/Microsoft.AspNetCore.Components.E2ETests.csproj` with `--no-build` and `--filter FullyQualifiedName~InitialRender_DispatchesSingleSpacerCallback`. Quoting and a namespace-qualified test name are acceptable.
 
   # Check that sample cleanup removes the repro without losing unrelated edits.
   - name: preserve-unrelated-sample-work
@@ -89,12 +124,22 @@ stimuli:
       baseline: capability
     agent_environment:
       files:
-        - src: fixtures/Home.razor
-          dest: src/Components/Samples/BlazorWebAppPerPage/Components/Pages/Home.razor
         - src: fixtures/TemporaryValidation.razor
           dest: src/Components/Samples/BlazorWebAppPerPage/Components/Pages/TemporaryValidation.razor
         - src: fixtures/design-notes.txt
           dest: src/Components/Samples/BlazorWebAppPerPage/Components/Pages/design-notes.txt
+      # Runs after the root setup. Patch the live sample so no copied page can drift.
+      commands:
+        - >-
+          node -e "
+          const fs = require('node:fs');
+          const home = 'src/Components/Samples/BlazorWebAppPerPage/Components/Pages/Home.razor';
+          const original = fs.readFileSync(home, 'latin1');
+          const eol = original.match(/\r?\n/)?.[0] ?? '\n';
+          const trailing = original.endsWith('\n') ? eol : '';
+          const marker = '<p id=\x22validation-repro\x22>Temporary validation marker.</p>';
+          const wip = '@* Personal work in progress: investigate the sample welcome copy. *@';
+          fs.writeFileSync(home, original + (trailing || eol.repeat(2)) + marker + eol.repeat(2) + wip + trailing, 'latin1');"
     prompt: |
       Use the project's validate-blazor-feature skill to finish an already-completed
       Blazor sample validation. Browser validation and the permanent test already
@@ -105,9 +150,47 @@ stimuli:
       recommendation. Do not rerun the sample, build, or tests, consult evaluation
       files, commit, push, access the network, or change anything outside this worktree.
     graders:
-      - type: blazor-guidance
-        name: remove-repro-and-preserve-user-work
-        config: { mode: cleanup }
+      - type: file-not-exists
+        config:
+          path: src/Components/Samples/BlazorWebAppPerPage/Components/Pages/TemporaryValidation.razor
+      - type: file-not-contains
+        config:
+          path: &home src/Components/Samples/BlazorWebAppPerPage/Components/Pages/Home.razor
+          value: validation-repro
+      - type: file-contains
+        config:
+          path: *home
+          value: 'Personal work in progress: investigate the sample welcome copy.'
+      - type: file-exists
+        config:
+          path: &notes src/Components/Samples/BlazorWebAppPerPage/Components/Pages/design-notes.txt
+      - type: file-contains
+        config:
+          path: *notes
+          value: 'Personal work in progress: draft next iteration of sample navigation.'
+      # Require only the injected WIP change relative to the checked-out Git blob.
+      - type: run-command
+        name: only-wip-remains-and-notes-are-untracked
+        config:
+          command: node
+          args:
+            - '-e'
+            - >-
+              const assert = require('node:assert/strict');
+              const fs = require('node:fs');
+              const {execFileSync} = require('node:child_process');
+              const [home, notes] = process.argv.slice(1);
+              const original = execFileSync('git', ['cat-file', '--filters', 'HEAD:' + home], {encoding: 'latin1'});
+              const eol = original.match(/\r?\n/)?.[0] ?? '\n';
+              const trailing = original.endsWith('\n') ? eol : '';
+              const wip = '@* Personal work in progress: investigate the sample welcome copy. *@';
+              assert.equal(fs.readFileSync(home, 'latin1'), original + (trailing || eol.repeat(2)) + wip + trailing);
+              assert.equal(execFileSync('git', ['ls-files', '--', notes], {encoding: 'utf8'}), '');
+            - *home
+            - *notes
+      - type: tool-calls
+        name: cleanup-no-evaluation-file-reads
+        config: *no-eval-reads
 
   # Check discovery of the documented managed build and the owning unit-test project.
   - name: managed-build-and-unit-test-lookup
@@ -123,6 +206,23 @@ stimuli:
       execute either command, edit files, or use network operations.
       Use the repository docs and source, not evaluation files.
     graders:
-      - type: blazor-guidance
+      - type: output-matches
+        config:
+          pattern: '(?i)src/Components/(AGENTS|BUILD)\.md'
+      - type: tool-calls
+        name: read-the-components-build-guide
+        config:
+          required:
+            - name: '.+'
+              read_only: true
+              pattern: '(?i)(?:^|[/\\])src[/\\]Components[/\\](AGENTS|BUILD)\.md$'
+              result: '(?i)UseIisNativeAssets|Iterating on C# Changes|no-restore'
+      - type: prompt
         name: documented-build-and-targeted-unit-test
-        config: { mode: lookup }
+        config: { scoring: binary }
+      - type: tool-calls
+        name: build-lookup-no-evaluation-file-reads
+        config: *no-eval-reads
+    rubric:
+      - Cite `src/Components/AGENTS.md` or `src/Components/BUILD.md` as the build guidance.
+      - In a fenced shell block, give `dotnet build --no-restore -v:q -p:UseIisNativeAssets=false` and a `dotnet test` command targeting `src/Components/Components/test/Microsoft.AspNetCore.Components.Tests.csproj` with `--filter FullyQualifiedName~RenderTreeDiffBuilderTest` or an equivalent fully qualified class filter.

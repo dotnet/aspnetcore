@@ -44,8 +44,8 @@ Keep run outputs in a scratch directory outside Git, run the same
 spec and model on both arms, verify guidance reads in `events.jsonl`, and do not
 run product builds, restores, or browser tests. On PowerShell, clear any CLI override
 with `Remove-Item Env:COPILOT_CLI_PATH -ErrorAction SilentlyContinue`.
-`vally experiment run` resolves `.vally.yaml` from the experiment directory;
-pass `--grader-plugin` or declare `plugins.grader` next to the experiment file.
+The suite uses Vally's built-in workspace, trace, and output checks. The three
+command-selection cases also use a binary model judge.
 
 ```bash
 # From the repository root, after completing Vally Runtime Setup.
@@ -54,8 +54,8 @@ unset COPILOT_CLI_PATH
 export COPILOT_SDK_DEFAULT_CONNECTION=stdio
 
 pwsh -NoProfile -File eng/skill-evals/run.ps1 Validate
+pwsh -NoProfile -File eng/skill-evals/run.ps1 Lint
 pwsh -NoProfile -File eng/skill-evals/run.ps1 Test
-node --test eng/skill-evals/blazor-guidance/grade.test.cjs
 
 # Baseline; set RESULTS to an absolute scratch path outside the checkout.
 SPEC=eng/skill-evals/blazor-guidance/contributor-regressions.vally.yaml
