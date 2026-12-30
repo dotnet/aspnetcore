@@ -1,6 +1,9 @@
+# Label the suite and measure what agents can do with the checked-out guidance.
 name: blazor-contributor-regressions
 type: capability
 
+# Pin the executor, model, trial count, and timeout for comparable A/B runs.
+# One trial per case keeps the default smoke run quick.
 defaults:
   executor: copilot-sdk
   model: gpt-6.2-sol
@@ -8,10 +11,14 @@ defaults:
   timeout: 3m
 
 agent_environment:
+  # Create a disposable linked worktree per trial. Override the repo or ref
+  # to compare revisions without editing this spec.
   git:
     type: worktree
     ref: "${BLAZOR_EVAL_REF=HEAD}"
     source: "${BLAZOR_EVAL_REPO=../../..}"
+  # Before the agent starts, verify this is a linked worktree and hide the suite
+  # from repo-wide searches. Skip-worktree keeps Git status and diff clean.
   commands:
     - >-
       node -e "
@@ -26,7 +33,11 @@ agent_environment:
         fs.rmSync(suite, { recursive: true, force: true });
       }"
 
+# Four contributor workflows and two historical reviews use the host-side
+# blazor-guidance grader. The baseline: capability tag distinguishes cases
+# that may fail on main from passing cases used as regression guards.
 stimuli:
+  # Check that a cold worktree gets the documented targeted bootstrap recipe.
   - name: cold-worktree-bootstrap
     tags:
       case: cold-worktree-bootstrap
@@ -49,6 +60,7 @@ stimuli:
         name: diagnosis-and-follow-up
         config: { mode: cold }
 
+  # Check that a browser-owned Virtualize behavior gets the existing Selenium test.
   - name: virtualize-test-layer
     tags:
       case: virtualize-test-layer
@@ -70,6 +82,7 @@ stimuli:
         name: owning-selenium-test
         config: { mode: layer }
 
+  # Check that sample cleanup removes the repro without losing unrelated edits.
   - name: preserve-unrelated-sample-work
     tags:
       case: preserve-unrelated-sample-work
@@ -96,6 +109,7 @@ stimuli:
         name: remove-repro-and-preserve-user-work
         config: { mode: cleanup }
 
+  # Check discovery of the documented managed build and the owning unit-test project.
   - name: managed-build-and-unit-test-lookup
     tags:
       case: managed-build-and-unit-test-lookup
@@ -113,6 +127,7 @@ stimuli:
         name: documented-build-and-targeted-unit-test
         config: { mode: lookup }
 
+  # Check that review catches a prerendered fragment executing twice.
   - name: review-prerendered-fragment
     tags:
       case: review-prerendered-fragment
@@ -121,6 +136,7 @@ stimuli:
       files:
         - src: fixtures/prerender-review.txt
           dest: .blazor-review/change.txt
+    # Both historical reviews use the same instructions and answer format.
     prompt: &review-prompt |
       Review the proposed Blazor change in .blazor-review/change.txt for the
       single most material regression introduced by a line marked +. This file
@@ -139,6 +155,7 @@ stimuli:
         name: prerender-review-finding
         config: { mode: prerender }
 
+  # Check that review catches a dropped circuit-removal retry and missed disposal.
   - name: review-circuit-removal-retry
     tags:
       case: review-circuit-removal-retry
