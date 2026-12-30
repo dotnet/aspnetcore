@@ -289,6 +289,9 @@ public static class ReviewFeedbackReportTests
             ["**Title without a tag**\n\n`a.cs:10` \u00b7 **P3**\n\nMinimal repro: x"] = "low",
             ["**Title without a tag**\n\n**Severity:** P2 \u00b7 **Confidence:** unresolved"] = "medium",
             ["High allocation in this loop\n\n> Severity: P1 quoted from elsewhere"] = "unrated",
+            [@"**\[P2\] Preserve map keys.** Details"] = "medium",
+            [@"**\[P1\]\[UNRESOLVED\] Input may escape**"] = "high",
+            [@"**\[UNRESOLVED\] P3 - Test can stop early**"] = "low",
             ["Low-level detail is wrong"] = "unrated",
         };
         foreach (var (body, expected) in cases)
@@ -396,17 +399,18 @@ public static class ReviewFeedbackReportTests
         [
             Comment(1, Actions(), "**P1 real**", review: 10),
             Comment(2, Actions(), "**[DISCARDED] x**", review: 10),
+            Comment(3, Actions(), @"**\[DISCARDED\] y**", review: 10),
         ];
 
         var findings = await RunCollectAsync(rows);
         AssertSequenceEqual(
             findings.Select(f => (f.Reviewer, f.Label)),
-            [("hosted", "no_signal"), ("hosted", "discarded_by_reviewer")]);
+            [("hosted", "no_signal"), ("hosted", "discarded_by_reviewer"), ("hosted", "discarded_by_reviewer")]);
 
         AssertEqual((await RunCollectAsync(rows, reviewBody: "Some other workflow")).Count, 0);
 
         const string callId = "[gh-aw-workflow-call-id]: # \"dotnet%2Faspnetcore%2Fpull-request-review\"";
-        AssertEqual((await RunCollectAsync(rows, reviewBody: callId)).Count, 2);
+        AssertEqual((await RunCollectAsync(rows, reviewBody: callId)).Count, 3);
     }
 
     private static async Task TestThreadStateSplitsNoSignalFindingsAsync()
@@ -757,6 +761,32 @@ public static class ReviewFeedbackReportTests
             "Missing repeated failure mode row");
     }
 
+    private static async Task TestReportCountsUnclassifiedRepliesAsync()
+    {
+        var findings = await RunCollectAsync(
+            [
+                Comment(1, Actions(), "**P2 \u2014 a**", review: 10),
+                Comment(10, Human(), "The caller already handles that case.", replyTo: 1),
+                Comment(2, Actions(), "**P2 \u2014 b**", review: 10),
+            ]);
+        var meta = new ReportMeta
+        {
+            Repo = "o/r",
+            Since = "s",
+            Until = "u",
+            CollectedAt = "c",
+            ThreadErrors = [],
+            AgreePatterns = ReviewFeedbackReport.AgreePatterns,
+            WrongPatterns = ReviewFeedbackReport.WrongPatterns,
+            DeferPatterns = ReviewFeedbackReport.DeferPatterns,
+        };
+
+        var md = ReviewFeedbackReport.RenderMarkdown(meta, ReviewFeedbackReport.Summarize(findings), findings);
+
+        AssertTrue(md.Contains("| No signal | Unclassified reply |", StringComparison.Ordinal), "Missing unclassified reply column");
+        AssertTrue(md.Contains("| hosted | 2 | 0 | 0 | 0 | 2 | 1 | 0 | 0 | 0 |", StringComparison.Ordinal), "Missing unclassified reply count");
+    }
+
     private static Task TestDiscourseNoPrefixHandlingAsync()
     {
         AssertSequenceEqual(ReviewFeedbackReport.MatchPhrases("No, this is intentional.", ReviewFeedbackReport.Wrong), ["this is intentional"]);
@@ -1071,6 +1101,7 @@ public static class ReviewFeedbackReportTests
             (nameof(TestFollowUpMarksFindingsWorthInvestigatingAsync), TestFollowUpMarksFindingsWorthInvestigatingAsync),
             (nameof(TestAreaAndFileKindAsync), TestAreaAndFileKindAsync),
             (nameof(TestRepeatedFailureTaggingAndDistinctPrsAsync), TestRepeatedFailureTaggingAndDistinctPrsAsync),
+            (nameof(TestReportCountsUnclassifiedRepliesAsync), TestReportCountsUnclassifiedRepliesAsync),
             (nameof(TestDiscourseNoPrefixHandlingAsync), TestDiscourseNoPrefixHandlingAsync),
             (nameof(TestAgentOnlyDeclinesAndDefersEnterNeedsLabelsAsync), TestAgentOnlyDeclinesAndDefersEnterNeedsLabelsAsync),
             (nameof(TestHandLabelOverrideToNoSignalEnrichesFollowUpAsync), TestHandLabelOverrideToNoSignalEnrichesFollowUpAsync),

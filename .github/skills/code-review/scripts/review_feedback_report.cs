@@ -35,7 +35,7 @@
 // with no such commit, or when such a commit exists. Findings a person replied to, or an agent declined or
 // deferred, are not marked; they need a hand label instead.
 // Hosted findings also record their severity tag, from the title or the start of the body (P0/P1/Critical/High = high,
-// P2/Medium = medium, P3/Low = low, otherwise unrated); CCR findings have none. A merged, unaddressed hosted finding
+// P2/Medium = medium, P3/Low = low, otherwise unrated); CCR severities are not read. A merged, unaddressed hosted finding
 // rated high or medium is marked needs_follow_up and listed first in the report.
 //
 // Phrase lists miss many declines. Use --labels to supply hand labels (CSV: comment_id,label,note) that
@@ -527,7 +527,8 @@ public static class ReviewFeedbackReport
         @"<!--\s*gh-aw-agentic-workflow:[^>]*\bworkflow_id:\s*pull-request-review\b|\[gh-aw-workflow-call-id\]:\s*#\s*""[^""]*%2Fpull-request-review""",
         RegexOptions.Compiled);
 
-    public static readonly Regex Discarded = new(@"\[DISCARDED\]", RegexOptions.Compiled);
+    // Posted comments can contain Markdown-escaped brackets, such as \[P2\].
+    public static readonly Regex Discarded = new(@"\[DISCARDED\\?\]", RegexOptions.Compiled);
 
     public static readonly Regex AgentSignature = new(
         @"🤖 Posted by [^\n]*\(AI Agent\)|Auto-replied by the \[GitHub Copilot app\]",
@@ -551,7 +552,7 @@ public static class ReviewFeedbackReport
     public static readonly string[] Severities = ["high", "medium", "low", "unrated"];
 
     public static readonly Regex SeverityLeadingTag = new(
-        @"^[\s*_`\[]*(?:(?:UNRESOLVED|DISCARDED)\]\s*[\s*_`\[]*)*(P[0-3]|Critical|High|Medium|Low)\b(?=[\]*:,]|\s*[\u2014\u2013\u00b7]|\s+-\s|\s+\[|\s+question\b)",
+        @"^[\s*_`\[\\]*(?:(?:UNRESOLVED|DISCARDED)\\?\]\s*[\s*_`\[\\]*)*(P[0-3]|Critical|High|Medium|Low)\b(?=\\?[\]*:,]|\s*[\u2014\u2013\u00b7]|\s+-\s|\s+\\?\[|\s+question\b)",
         RegexOptions.Compiled);
 
     public static readonly Regex SeverityInlineTag = new(
@@ -2227,15 +2228,17 @@ public static class ReviewFeedbackReport
             "- Labels use people's thumbs-up/down reactions, replies matching fixed phrase lists, and any hand labels.",
             "  `correct` means a person accepted the finding; it is not proof the finding was right.",
             "  `no_signal` means no person reacted or replied with a matching phrase; it is not a judgment of the finding.",
+            "- Unclassified reply counts the `no_signal` findings where a person did reply, but no phrase matched. Those replies",
+            "  may accept or decline the finding, so Correct and Wrong can be too low until these findings are hand-labeled.",
             "",
-            "| Reviewer | Findings | Correct | Wrong | Deferred | No signal | Hand-labeled | Conflicting | Discarded by reviewer |",
-            "|---|---|---|---|---|---|---|---|---|",
+            "| Reviewer | Findings | Correct | Wrong | Deferred | No signal | Unclassified reply | Hand-labeled | Conflicting | Discarded by reviewer |",
+            "|---|---|---|---|---|---|---|---|---|---|",
         };
 
         foreach (var (reviewer, row) in summary)
         {
             lines.Add($"| {reviewer} | {row.Findings} | {row.Correct} | {row.Wrong} | {row.Deferred} | " +
-                      $"{row.NoSignal} | {row.ManuallyLabeled} | {row.ConflictingSignals} | " +
+                      $"{row.NoSignal} | {row.NoSignalWithUnmatchedHumanReply} | {row.ManuallyLabeled} | {row.ConflictingSignals} | " +
                       $"{row.DiscardedByReviewer} |");
         }
 
@@ -2307,7 +2310,7 @@ public static class ReviewFeedbackReport
             lines.AddRange([
                 "",
                 "Hosted findings by their severity tag (P0/P1/Critical/High = high, P2/Medium = medium, P3/Low = low;",
-                "unrated means no tag was found). CCR findings carry no severity.",
+                "unrated means no tag was found). CCR severities are not read by this script.",
                 "",
                 "| Reason | " + string.Join(" | ", Severities) + " |",
                 "|---|" + string.Concat(Enumerable.Repeat("---|", Severities.Length)),
