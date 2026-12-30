@@ -318,7 +318,7 @@ internal partial class CircuitRegistry
 
     private async Task PauseAndDisposeCircuitHost(CircuitHost circuitHost, bool saveStateToClient, CancellationToken clientStateTransferCancellation = default)
     {
-        await _circuitPersistenceManager.PauseCircuitAsync(circuitHost, saveStateToClient, clientStateTransferCancellation: clientStateTransferCancellation);
+        await _circuitPersistenceManager.PauseCircuitAsync(circuitHost, saveStateToClient, default, clientStateTransferCancellation);
         circuitHost.UnhandledException -= CircuitHost_UnhandledException;
         circuitHost.Client.SetDisconnected();
         await circuitHost.DisposeAsync();
@@ -380,7 +380,7 @@ internal partial class CircuitRegistry
         try
         {
             // Persist the circuit state. Once this completes, the state is available for resume on any server.
-            await _circuitPersistenceManager.PauseCircuitAsync(circuitHost, saveStateToClient: true, clientStateTransferCancellation: pendingPause.ClientStateTransferCancellation.Token);
+            await _circuitPersistenceManager.PauseCircuitAsync(circuitHost, saveStateToClient: true, cancellation: default, clientStateTransferCancellation: pendingPause.ClientStateTransferCancellation.Token);
         }
         finally
         {

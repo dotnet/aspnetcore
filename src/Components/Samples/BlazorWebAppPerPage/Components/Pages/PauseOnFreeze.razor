@@ -1,0 +1,17 @@
+@page "/Suspend"
+@rendermode InteractiveServer
+
+<h3>Suspend</h3>
+<p>Id (Should be the same after resume): @Id</p>
+
+@code {
+    private static int _id;
+
+    [PersistentState] public int? Id { get; set; }
+
+    protected override void OnInitialized()
+    {
+        Id ??= ++_id;
+        base.OnInitialized();
+    }
+}
