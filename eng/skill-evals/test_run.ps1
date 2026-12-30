@@ -63,6 +63,8 @@ if ($env:SKILL_EVAL_FAKE_FAILURE) {
 [ordered]@{
     WorkingDirectory = (Get-Location).Path
     Arguments = [string[]]$args
+    CopilotCliPath = $env:COPILOT_CLI_PATH
+    CopilotSdkConnection = $env:COPILOT_SDK_DEFAULT_CONNECTION
 } |
     ConvertTo-Json -Compress |
     Add-Content $env:SKILL_EVAL_RUNNER_RECORD
@@ -441,6 +443,115 @@ if ($env:SKILL_EVAL_FAKE_EXIT_CODE) {
         $failurePropagated = $_.Exception.Message -like '*fake Vally failure*'
     }
     Assert-True $failurePropagated 'Vally invocation failure was not propagated.'
+    Remove-Item Env:SKILL_EVAL_FAKE_FAILURE -ErrorAction SilentlyContinue
+
+    $pinnedRoot = Join-Path $testRoot 'pinned-toolchain'
+    $pinnedEvalRoot = Join-Path $pinnedRoot 'eng/skill-evals'
+    $pinnedRunner = Join-Path $pinnedEvalRoot 'run.ps1'
+    $pinnedBin = Join-Path $pinnedEvalRoot 'evaluation-tools/node_modules/.bin'
+    $pinnedSdkManifest = Join-Path $pinnedEvalRoot 'evaluation-tools/node_modules/@github/copilot-sdk/package.json'
+    New-Item -ItemType Directory -Force -Path `
+        $pinnedBin, `
+        (Split-Path $pinnedSdkManifest -Parent), `
+        (Join-Path $pinnedEvalRoot 'suite-a') | Out-Null
+    Copy-Item $runner $pinnedRunner
+    Copy-Item (Join-Path $PSScriptRoot 'assert_results.ps1') (Join-Path $pinnedEvalRoot 'assert_results.ps1')
+    Set-Content (Join-Path $pinnedEvalRoot 'skills-vs-baseline.experiment.yaml') 'standard'
+    Set-Content (Join-Path $pinnedEvalRoot 'skills-smoke.experiment.yaml') 'smoke'
+    $pinnedSuiteSpec = Join-Path $pinnedEvalRoot 'suite-a/eval.vally.yaml'
+    Set-Content $pinnedSuiteSpec 'name: suite-a'
+    Set-Content $pinnedSdkManifest '{"name":"@github/copilot-sdk"}'
+
+    $rootSpec = Join-Path $pinnedEvalRoot 'root.vally.yaml'
+    Set-Content $rootSpec 'name: root'
+    Set-Content (Join-Path $pinnedBin '../dependency.vally.yaml') 'name: dependency'
+    Remove-Item $record
+    & $pinnedRunner Lint -Root $pinnedRoot -Vally $fakeVally -VallyPrefix @()
+    $lintSpecs = @(Read-Invocations | ForEach-Object {
+        $_.Arguments[([array]::IndexOf($_.Arguments, '--eval-spec') + 1)]
+    })
+    Assert-True ($lintSpecs.Count -eq 2 -and $lintSpecs -contains $rootSpec -and $lintSpecs -contains $pinnedSuiteSpec) (
+        "LintSkipsInstalledDependencies expected the root and suite specs only; got: $($lintSpecs -join ', ')"
+    )
+
+    if ($IsWindows) {
+        Set-Content (Join-Path $pinnedBin 'vally.cmd') "@pwsh -NoProfile -File `"$fakeVally`" %*"
+    } else {
+        $pinnedVally = Join-Path $pinnedBin 'vally'
+        Set-Content $pinnedVally "#!/usr/bin/env pwsh`n& '$fakeVally' @args`n"
+        chmod +x $pinnedVally
+    }
+
+    $savedCliPath = [Environment]::GetEnvironmentVariable('COPILOT_CLI_PATH')
+    $hadSavedCliPath = Test-Path Env:COPILOT_CLI_PATH
+    $savedConnection = [Environment]::GetEnvironmentVariable('COPILOT_SDK_DEFAULT_CONNECTION')
+    $hadSavedConnection = Test-Path Env:COPILOT_SDK_DEFAULT_CONNECTION
+    try {
+        Remove-Item Env:SKILL_EVAL_VALLY -ErrorAction SilentlyContinue
+        Remove-Item Env:COPILOT_CLI_PATH -ErrorAction SilentlyContinue
+        Remove-Item Env:COPILOT_SDK_DEFAULT_CONNECTION -ErrorAction SilentlyContinue
+
+        Remove-Item $record -ErrorAction SilentlyContinue
+        & $pinnedRunner Run -Root $pinnedRoot -Eval $specialized -OutputDirectory (Join-Path $testRoot 'pinned-single')
+        $pinnedSingle = @(Read-Invocations)[-1]
+        Assert-True ($null -eq $pinnedSingle.CopilotCliPath) (
+            'Run set COPILOT_CLI_PATH instead of letting the SDK use its bundled runtime.'
+        )
+        Assert-True ($pinnedSingle.CopilotSdkConnection -eq 'stdio') (
+            "Expected COPILOT_SDK_DEFAULT_CONNECTION 'stdio'; got '$($pinnedSingle.CopilotSdkConnection)'."
+        )
+        Assert-True (-not (Test-Path Env:COPILOT_CLI_PATH)) 'Run leaked COPILOT_CLI_PATH into the caller.'
+        Assert-True (-not (Test-Path Env:COPILOT_SDK_DEFAULT_CONNECTION)) (
+            'Run leaked COPILOT_SDK_DEFAULT_CONNECTION into the caller.'
+        )
+
+        Remove-Item $record -ErrorAction SilentlyContinue
+        & $pinnedRunner Run -Root $pinnedRoot -OutputDirectory (Join-Path $testRoot 'pinned-all')
+        $pinnedAll = @(Read-Invocations)[-1]
+        Assert-True ($null -eq $pinnedAll.CopilotCliPath) (
+            'All-suite Run set COPILOT_CLI_PATH instead of letting the SDK use its bundled runtime.'
+        )
+        Assert-True ($pinnedAll.CopilotSdkConnection -eq 'stdio') (
+            'All-suite Run did not forward COPILOT_SDK_DEFAULT_CONNECTION.'
+        )
+
+        $env:COPILOT_CLI_PATH = '/custom/copilot'
+        $env:COPILOT_SDK_DEFAULT_CONNECTION = 'inprocess'
+        Remove-Item $record -ErrorAction SilentlyContinue
+        & $pinnedRunner Run -Root $pinnedRoot -Eval $specialized -OutputDirectory (Join-Path $testRoot 'pinned-override')
+        $pinnedOverride = @(Read-Invocations)[-1]
+        Assert-True ($pinnedOverride.CopilotCliPath -eq '/custom/copilot') (
+            'Run overwrote an explicit COPILOT_CLI_PATH.'
+        )
+        Assert-True ($env:COPILOT_CLI_PATH -eq '/custom/copilot') (
+            'Run did not preserve caller COPILOT_CLI_PATH.'
+        )
+        Assert-True ($pinnedOverride.CopilotSdkConnection -eq 'inprocess' -and
+            $env:COPILOT_SDK_DEFAULT_CONNECTION -eq 'inprocess') (
+            'Run did not preserve an explicit COPILOT_SDK_DEFAULT_CONNECTION.'
+        )
+        Remove-Item Env:COPILOT_CLI_PATH -ErrorAction SilentlyContinue
+
+        Remove-Item $pinnedSdkManifest
+        $missingSdkRejected = $false
+        try {
+            & $pinnedRunner Run -Root $pinnedRoot -Eval $specialized -OutputDirectory (Join-Path $testRoot 'pinned-missing')
+        } catch {
+            $missingSdkRejected = $_.Exception.Message -like '*Run requires the pinned evaluation tools*'
+        }
+        Assert-True $missingSdkRejected 'Run did not reject a missing pinned Copilot SDK.'
+    } finally {
+        if ($hadSavedCliPath) {
+            $env:COPILOT_CLI_PATH = $savedCliPath
+        } else {
+            Remove-Item Env:COPILOT_CLI_PATH -ErrorAction SilentlyContinue
+        }
+        if ($hadSavedConnection) {
+            $env:COPILOT_SDK_DEFAULT_CONNECTION = $savedConnection
+        } else {
+            Remove-Item Env:COPILOT_SDK_DEFAULT_CONNECTION -ErrorAction SilentlyContinue
+        }
+    }
 
     Write-Host 'Skill-eval runner self-test passed.'
 } finally {
