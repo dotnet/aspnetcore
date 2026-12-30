@@ -19,11 +19,9 @@ Paste into Copilot:
 > Run the `eng/skill-evals/blazor-guidance` baseline once against `origin/main`
 > and report per-case pass/fail results, wall time, and any missed guidance reads.
 
-Covers four workflow checks (cold-worktree bootstrap, `Virtualize` test-layer choice,
-sample cleanup with unrelated edits preserved, managed build and unit-test lookup)
-and two Blazor review regressions
-([#66528](https://github.com/dotnet/aspnetcore/pull/66528) and
-[#70060](https://github.com/dotnet/aspnetcore/pull/70060)).
+Covers four contributor workflow checks (bootstrap, test-layer selection, sample
+cleanup, build and test lookup) and two Blazor review checks (prerendered fragment
+serialization and Server circuit removal retries).
 
 ## Step 2: A/B test a behavioral Markdown PR
 
