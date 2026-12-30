@@ -65,6 +65,8 @@ internal static class StaticWebAssetsTestData
     /// </summary>
     public static string DotNetHost => GetValue("DotNetHost");
 
+    public static string? NetCoreTargetingPackRoot => Metadata.GetValueOrDefault("NetCoreTargetingPackRoot");
+
     /// <summary>
     /// Locates the .nupkg for the given package id (looking in the shipping and non-shipping
     /// package output folders). Returns <see langword="null"/> when the package was not built.

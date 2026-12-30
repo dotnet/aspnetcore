@@ -131,9 +131,13 @@ internal sealed class ConsumerBuild : IDisposable
 
         var dotNetHost = StaticWebAssetsTestData.DotNetHost;
         var dotNetRoot = Path.GetDirectoryName(dotNetHost)!;
-        // Repository source projects otherwise take their targeting packs from RepoRoot/.dotnet.
-        var targetingPackRoot = Path.Combine(dotNetRoot, "packs");
-        var arguments = $"{verb} \"{Path.Combine(_root, projectPath)}\" -p:NetCoreTargetingPackRoot=\"{targetingPackRoot}\" -bl:\"{binlogPath}\"";
+        var targetingPackRoot = StaticWebAssetsTestData.NetCoreTargetingPackRoot;
+        if (string.IsNullOrEmpty(targetingPackRoot) || !Directory.Exists(targetingPackRoot))
+        {
+            targetingPackRoot = Path.Combine(dotNetRoot, "packs");
+        }
+
+        var arguments = $"{verb} \"{Path.Combine(_root, projectPath)}\" -p:NetCoreTargetingPackRoot=\"{targetingPackRoot.TrimEnd('\\', '/')}\" -bl:\"{binlogPath}\"";
         var psi = new ProcessStartInfo(dotNetHost)
         {
             Arguments = arguments,

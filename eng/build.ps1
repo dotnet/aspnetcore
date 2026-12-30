@@ -268,10 +268,10 @@ if ($BuildManaged -or ($All -and (-not $NoBuildManaged))) {
             $NoBuildNodeJS = $true
         }
     }
+}
 
-    if ($NoBuildNodeJS){
-        Write-Warning "Building NodeJS is disabled. Some managed projects will use output from previous builds, which may be out of date. Blazor framework scripts are excluded even if they were built earlier, so apps that serve them will return 404 for those scripts."
-    }
+if (($BuildManaged -or ($All -and (-not $NoBuildManaged)) -or $Projects) -and $NoBuildNodeJS) {
+    Write-Warning "Building NodeJS is disabled. Some managed projects will use output from previous builds, which may be out of date. Blazor framework scripts are excluded even if they were built earlier, so apps that serve them will return 404 for those scripts."
 }
 
 $CommandLineArguments = $MSBuildArguments
