@@ -1,0 +1,2 @@
+# The cleanup grader compares this fixture's exact bytes on every platform.
+design-notes.txt text eol=lf

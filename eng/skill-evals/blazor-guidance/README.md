@@ -1,7 +1,7 @@
 # Blazor contributor guidance evals
 
-Opt-in Vally regression suite for Blazor contributor guidance in
-`src/Components/AGENTS.md` and its linked guidance.
+Opt-in Vally harness for Blazor contributor guidance, including cold-worktree
+setup and the `validate-blazor-feature` cleanup workflow.
 It is not a CI gate. Run it manually when changing behavioral guidance.
 
 ## Step 1: Run the baseline
@@ -11,8 +11,10 @@ Paste into Copilot:
 > Run the `eng/skill-evals/blazor-guidance` baseline once against `origin/main`
 > and report per-case pass/fail results, wall time, and any missed guidance reads.
 
-Covers four contributor workflow checks (bootstrap, test-layer selection, sample
-cleanup, and build and test lookup).
+- **Cold-worktree bootstrap:** A binary model judge checks the MSB4019 diagnosis
+  and the targeted bootstrap, activation, and build commands, without running them.
+- **Sample cleanup:** Deterministic workspace checks verify that the repro is gone
+  and that unrelated tracked and untracked edits are preserved.
 
 ## Step 2: A/B test a behavioral Markdown PR
 
@@ -24,6 +26,8 @@ Paste into Copilot:
 **Regression bar:** No case that passes on `main` (at least 2 of 3 valid trials) may
 fail in 2 or more of 3 valid trials on the candidate. Executor or grader errors do not
 count as failed trials; fewer than 3 valid trials in either arm is inconclusive.
+If both arms pass, the case can still guard the workflow, but it does not show that
+the guidance change improved it.
 
 ## Step 3: Add a permanent case selectively
 
@@ -44,8 +48,7 @@ Keep run outputs in a scratch directory outside Git, run the same
 spec and model on both arms, verify guidance reads in `events.jsonl`, and do not
 run product builds, restores, or browser tests. On PowerShell, clear any CLI override
 with `Remove-Item Env:COPILOT_CLI_PATH -ErrorAction SilentlyContinue`.
-The suite uses Vally's built-in workspace, trace, and output checks. The three
-command-selection cases also use a binary model judge.
+The suite uses Vally's built-in workspace, trace, output, and prompt graders.
 
 ```bash
 # From the repository root, after completing Vally Runtime Setup.

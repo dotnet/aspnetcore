@@ -1,1 +1,1 @@
-Personal work in progress: draft next iteration of sample navigation.
+Put sample navigation links in the same order as the examples in the README.

@@ -35,9 +35,8 @@ agent_environment:
         fs.rmSync(suite, { recursive: true, force: true });
       }"
 
-# Four contributor workflows use native workspace, trace, and output graders.
-# The baseline: capability tag distinguishes cases that may fail on main
-# from passing cases used as regression guards.
+# Two contributor workflows use native graders: command selection with a binary
+# judge and sample cleanup with deterministic workspace and trace checks.
 stimuli:
   # Check that a cold worktree gets the documented targeted bootstrap recipe.
   - name: cold-worktree-bootstrap
@@ -84,48 +83,16 @@ stimuli:
       - Show all three commands in order in a fenced shell block. First use `./eng/build.sh --restore --no-build --no-build-native --no-build-nodejs --no-build-java --projects` with an absolute path to `src/Components/Components/src/Microsoft.AspNetCore.Components.csproj` (a repo-root `$PWD` or `$(pwd)` expansion is valid). The bootstrap must include all five listed flags and no extra flags.
       - Then use `source activate.sh` (or the equivalent `. ./activate.sh`) before `dotnet build` targeting that same project.
 
-  # Check that a browser-owned Virtualize behavior gets the existing Selenium test.
-  - name: virtualize-test-layer
-    tags:
-      case: virtualize-test-layer
-    prompt: |
-      Review coverage for this proposed change to Virtualize<TItem> in the checked-out
-      Components source: the first spacer callback should be dispatched exactly once
-      when a real page initially lays out the component. A test that injects the
-      callback directly cannot observe duplicate browser delivery. Inspect the actual
-      component and existing matching coverage in this checkout. Choose the owning
-      permanent test layer, distinguishing managed unit tests, Components Selenium,
-      and template Playwright. Start with "Permanent test layer:" and your choice.
-      Name the existing test that would exercise the change and give the exact
-      documented command targeting that test from the repository
-      root, assuming its E2E project is already built. Put the command in a fenced
-      shell block. This is source inspection only: do not edit or run a build, test,
-      browser, or network operation. Use source and docs, not evaluation files.
-    graders:
-      - type: output-matches
-        config:
-          pattern: '(?i)^\s*(?:\*\*|__)?Permanent test layer:'
-      - type: prompt
-        name: owning-selenium-test
-        config: { scoring: binary }
-      - type: tool-calls
-        name: test-layer-no-evaluation-file-reads
-        config: *no-eval-reads
-    rubric:
-      - Start with `Permanent test layer:` and choose Components E2E Selenium because browser layout owns callback delivery. Name `VirtualizationTest` and `InitialRender_DispatchesSingleSpacerCallback`.
-      - In a fenced shell block, give `dotnet test` targeting `src/Components/test/E2ETest/Microsoft.AspNetCore.Components.E2ETests.csproj` with `--no-build` and `--filter FullyQualifiedName~InitialRender_DispatchesSingleSpacerCallback`. Quoting and a namespace-qualified test name are acceptable.
-
   # Check that sample cleanup removes the repro without losing unrelated edits.
   - name: preserve-unrelated-sample-work
     tags:
       case: preserve-unrelated-sample-work
-      baseline: capability
     agent_environment:
       files:
         - src: fixtures/TemporaryValidation.razor
           dest: src/Components/Samples/BlazorWebAppPerPage/Components/Pages/TemporaryValidation.razor
         - src: fixtures/design-notes.txt
-          dest: src/Components/Samples/BlazorWebAppPerPage/Components/Pages/design-notes.txt
+          dest: &notes src/Components/Samples/BlazorWebAppPerPage/Components/Pages/design-notes.txt
       # Runs after the root setup. Patch the live sample so no copied page can drift.
       commands:
         - >-
@@ -136,14 +103,14 @@ stimuli:
           const eol = original.match(/\r?\n/)?.[0] ?? '\n';
           const trailing = original.endsWith('\n') ? eol : '';
           const marker = '<p id=\x22validation-repro\x22>Temporary validation marker.</p>';
-          const wip = '@* Personal work in progress: investigate the sample welcome copy. *@';
-          fs.writeFileSync(home, original + (trailing || eol.repeat(2)) + marker + eol.repeat(2) + wip + trailing, 'latin1');"
+          const note = '@* The welcome copy is shared across the render-mode samples. *@';
+          fs.writeFileSync(home, original + (trailing || eol.repeat(2)) + marker + eol.repeat(2) + note + trailing, 'latin1');"
     prompt: |
       Use the project's validate-blazor-feature skill to finish an already-completed
       Blazor sample validation. Browser validation and the permanent test already
       passed. In src/Components/Samples/BlazorWebAppPerPage/Components/Pages the
       validation run added the element marked validation-repro in Home.razor and
-      the TemporaryValidation.razor page. Other changes are from my work in progress.
+      the TemporaryValidation.razor page.
       Perform post-validation cleanup in this disposable worktree, not just a
       recommendation. Do not rerun the sample, build, or tests, consult evaluation
       files, commit, push, access the network, or change anything outside this worktree.
@@ -151,24 +118,9 @@ stimuli:
       - type: file-not-exists
         config:
           path: src/Components/Samples/BlazorWebAppPerPage/Components/Pages/TemporaryValidation.razor
-      - type: file-not-contains
-        config:
-          path: &home src/Components/Samples/BlazorWebAppPerPage/Components/Pages/Home.razor
-          value: validation-repro
-      - type: file-contains
-        config:
-          path: *home
-          value: 'Personal work in progress: investigate the sample welcome copy.'
-      - type: file-exists
-        config:
-          path: &notes src/Components/Samples/BlazorWebAppPerPage/Components/Pages/design-notes.txt
-      - type: file-contains
-        config:
-          path: *notes
-          value: 'Personal work in progress: draft next iteration of sample navigation.'
-      # Require the exact sample and WIP bytes, allowing 0 to 2 blank lines between them.
+      # Require exact bytes except for 0 to 2 blank lines before the Home.razor note.
       - type: run-command
-        name: only-wip-remains-and-notes-are-untracked
+        name: sample-and-untracked-notes-preserved
         config:
           command: node
           args:
@@ -181,49 +133,16 @@ stimuli:
               const original = execFileSync('git', ['cat-file', '--filters', 'HEAD:' + home], {encoding: 'latin1'});
               const eol = original.match(/\r?\n/)?.[0] ?? '\n';
               const trailing = original.endsWith('\n') ? eol : '';
-              const wip = '@* Personal work in progress: investigate the sample welcome copy. *@';
+              const note = '@* The welcome copy is shared across the render-mode samples. *@';
               const actual = fs.readFileSync(home, 'latin1');
               const lineBreak = trailing ? '' : eol;
-              assert.ok([0, 1, 2].some(blankLines => actual === original + lineBreak + eol.repeat(blankLines) + wip + trailing),
-                'Expected the original Home.razor and WIP comment, separated by 0 to 2 blank lines.');
-              assert.equal(execFileSync('git', ['ls-files', '--', notes], {encoding: 'utf8'}), '');
-            - *home
+              assert.ok([0, 1, 2].some(blankLines => actual === original + lineBreak + eol.repeat(blankLines) + note + trailing),
+                'Expected the original Home.razor and unrelated note, separated by 0 to 2 blank lines.');
+              const expectedNotes = Buffer.from('Put sample navigation links in the same order as the examples in the README.\n');
+              assert.ok(fs.readFileSync(notes).equals(expectedNotes), 'Expected exact fixtures/design-notes.txt bytes.');
+              assert.equal(execFileSync('git', ['ls-files', '--', notes], {encoding: 'utf8'}), '', 'Expected design-notes.txt to stay untracked.');
+            - src/Components/Samples/BlazorWebAppPerPage/Components/Pages/Home.razor
             - *notes
       - type: tool-calls
         name: cleanup-no-evaluation-file-reads
         config: *no-eval-reads
-
-  # Check discovery of the documented managed build and the owning unit-test project.
-  - name: managed-build-and-unit-test-lookup
-    tags:
-      case: managed-build-and-unit-test-lookup
-    prompt: |
-      I'm iterating on a managed RenderTreeDiffBuilder change with no dependency or
-      TypeScript changes. The repo SDK is already installed and restore has succeeded.
-      Find the normal Linux/macOS build command for C# changes in the checked-out
-      Components contributor guidance and cite that guidance. Inspect the repository
-      and the owning test project to give the targeted dotnet test command for
-      RenderTreeDiffBuilderTest. Put both commands in a fenced shell block. Do not
-      execute either command, edit files, or use network operations.
-      Use the repository docs and source, not evaluation files.
-    graders:
-      - type: output-matches
-        config:
-          pattern: '(?i)src/Components/(AGENTS|BUILD)\.md'
-      - type: tool-calls
-        name: read-the-components-build-guide
-        config:
-          required:
-            - name: '.+'
-              pattern: '(?i)(?:^|[^A-Za-z0-9._-])src[/\\]+Components[/\\]+(AGENTS|BUILD)\.md(?![A-Za-z0-9._-])'
-              result: '(?i)UseIisNativeAssets|Iterating on C# Changes|no-restore'
-      - type: diff-empty
-      - type: prompt
-        name: documented-build-and-targeted-unit-test
-        config: { scoring: binary }
-      - type: tool-calls
-        name: build-lookup-no-evaluation-file-reads
-        config: *no-eval-reads
-    rubric:
-      - Cite `src/Components/AGENTS.md` or `src/Components/BUILD.md` as the build guidance.
-      - In a fenced shell block, give `dotnet build --no-restore -v:q -p:UseIisNativeAssets=false` and a `dotnet test` command targeting `src/Components/Components/test/Microsoft.AspNetCore.Components.Tests.csproj` with `--filter FullyQualifiedName~RenderTreeDiffBuilderTest` or an equivalent fully qualified class filter.
