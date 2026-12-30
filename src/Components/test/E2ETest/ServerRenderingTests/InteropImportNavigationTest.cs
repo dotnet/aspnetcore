@@ -31,6 +31,17 @@ public class InteropImportNavigationTest(BasicTestAppServerSiteFixture<RazorComp
 
         using var firefox = new FirefoxDriver(options);
         await using var bidi = await firefox.AsBiDiAsync();
+        var navigationToken = Guid.NewGuid().ToString("N");
+        var importUrl = new Uri(serverFixture.RootUri, $"/subdir/autopause-test/js-gate/{navigationToken}").AbsoluteUri;
+        var importCanceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var networkSubscription = await bidi.Network.FetchError.SubscribeAsync(entry =>
+        {
+            if (entry.Request.Url == importUrl)
+            {
+                importCanceled.TrySetResult();
+            }
+        });
+
         var unhandledRejections = new ConcurrentQueue<string>();
         var completionSendObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var subscription = await bidi.Log.EntryAdded.SubscribeAsync(entry =>
@@ -53,25 +64,59 @@ public class InteropImportNavigationTest(BasicTestAppServerSiteFixture<RazorComp
         });
 
         using var client = new HttpClient { BaseAddress = serverFixture.RootUri };
-        var wait = new WebDriverWait(firefox, TimeSpan.FromSeconds(15));
-        var token = Guid.NewGuid().ToString("N");
-        firefox.Navigate().GoToUrl(new Uri(serverFixture.RootUri, $"/subdir/interop-import-navigation?token={token}"));
-        var importButton = wait.Until(browser => browser.FindElement(By.Id("import-module")));
+        var timeout = TimeSpan.FromSeconds(15);
+        var wait = new WebDriverWait(firefox, timeout);
+        var controlToken = Guid.NewGuid().ToString("N");
+        firefox.Navigate().GoToUrl(new Uri(serverFixture.RootUri,
+            $"/subdir/interop-import-navigation?token={controlToken}&suppress-autostart&closeSocketBeforeCompletion=true"));
+        var script = (IJavaScriptExecutor)firefox;
+        // Run in the page's realm so SignalR uses this WebSocket constructor.
+        script.ExecuteScript("const script = document.createElement('script'); script.textContent = arguments[0]; document.head.append(script);", """
+            let circuitSocket;
+            window.WebSocket = class extends WebSocket {
+                constructor(...args) {
+                    super(...args);
+                    if (new URL(this.url).pathname.endsWith('/_blazor')) {
+                        circuitSocket = this;
+                    }
+                }
+            };
+            window.importAndCloseSocket = async path => {
+                try {
+                    return await import(path);
+                } finally {
+                    // Force the real socket into CLOSING before Blazor sends the result.
+                    circuitSocket.close();
+                }
+            };
+            """);
+        wait.Until(browser => browser.FindElement(By.Id("call-blazor-start"))).Click();
+        StartImport(controlToken);
+        using var releaseResponse = await client.PostAsync($"/subdir/autopause-test/release/{controlToken}", content: null);
+        releaseResponse.EnsureSuccessStatusCode();
+        await completionSendObserved.Task.WaitAsync(timeout);
+        Assert.Empty(unhandledRejections);
 
-        importButton.Click();
-        wait.Until(_ =>
-        {
-            using var response = JsonDocument.Parse(client.GetStringAsync(
-                $"/subdir/autopause-test/started/{token}").GetAwaiter().GetResult());
-            return response.RootElement.GetProperty("started").GetBoolean();
-        });
+        firefox.Navigate().GoToUrl(new Uri(serverFixture.RootUri, $"/subdir/interop-import-navigation?token={navigationToken}"));
+        StartImport(navigationToken);
         firefox.Navigate().GoToUrl(new Uri(serverFixture.RootUri, "/subdir/interactive?server=1"));
+        await importCanceled.Task.WaitAsync(timeout);
 
         wait.Until(browser => browser.FindElement(By.Id("is-interactive-server")).Text == "True");
         firefox.FindElement(By.Id("increment-server")).Click();
         wait.Until(browser => browser.FindElement(By.Id("count-server")).Text == "1");
-        await completionSendObserved.Task.WaitAsync(TimeSpan.FromSeconds(15));
         Assert.Empty(unhandledRejections);
+
+        void StartImport(string importToken)
+        {
+            wait.Until(browser => browser.FindElement(By.Id("import-module"))).Click();
+            wait.Until(_ =>
+            {
+                using var response = JsonDocument.Parse(client.GetStringAsync(
+                    $"/subdir/autopause-test/started/{importToken}").GetAwaiter().GetResult());
+                return response.RootElement.GetProperty("started").GetBoolean();
+            });
+        }
     }
 
     private sealed class RequiresFirefoxFactAttribute : FactAttribute
