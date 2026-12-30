@@ -216,6 +216,148 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
     expect(resumeCircuitCalls).toBe(0);
   });
 
+  test('resume succeeds without starting state-based recovery when a joined reconnect succeeds', async () => {
+    const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');
+    const manager: any = Object.create(CircuitManager.prototype);
+
+    manager._circuitId = 'test-circuit-id';
+    manager._logger = { log: () => { } };
+    manager._disconnectingState = createTransitionState(false);
+    manager._pausingState = createTransitionState(true);
+    manager._resumingState = createTransitionState(false);
+    manager._pauseUnconfirmed = true;
+    manager._options = {
+      circuitHandlers: [],
+      reconnectionHandler: { onConnectionUp: () => { } },
+    };
+    manager._componentManager = {};
+
+    let resolveConnectCircuit!: (value: boolean) => void;
+    const connectCircuitGate = new Promise<boolean>((resolve) => {
+      resolveConnectCircuit = resolve;
+    });
+    let signalConnectCircuitStarted!: () => void;
+    const connectCircuitStarted = new Promise<void>((resolve) => {
+      signalConnectCircuitStarted = resolve;
+    });
+    let resumeCircuitCalls = 0;
+    manager._connection = { state: 'Disconnected' };
+    manager.startConnection = () => Promise.resolve({
+      state: 'Connected',
+      invoke: async (method: string) => {
+        if (method === 'ConnectCircuit') {
+          signalConnectCircuitStarted();
+          return await connectCircuitGate;
+        }
+        if (method === 'ResumeCircuit') {
+          resumeCircuitCalls++;
+          return 'new-circuit-id';
+        }
+        return null;
+      },
+    });
+
+    const reconnectPromise = manager.reconnect();
+    await connectCircuitStarted;
+    const resumePromise = manager.resume();
+
+    resolveConnectCircuit(true);
+
+    const [reconnectResult, resumeResult] = await Promise.all([reconnectPromise, resumePromise]);
+    expect(reconnectResult).toBe(true);
+    expect(resumeResult).toBe(true);
+    expect(resumeCircuitCalls).toBe(0);
+    expect(manager._circuitAttached).toBe(true);
+    expect(manager._pauseUnconfirmed).toBe(false);
+    expect(manager._resumingState.lastValue()).toBe(true);
+  });
+
+  test('concurrent resume calls share state-based recovery after a joined reconnect fails', async () => {
+    const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');
+    const manager: any = Object.create(CircuitManager.prototype);
+
+    manager._circuitId = 'test-circuit-id';
+    manager._logger = { log: () => { } };
+    manager._disconnectingState = createTransitionState(false);
+    manager._pausingState = createTransitionState(true);
+    manager._resumingState = createTransitionState(false);
+    manager._pauseUnconfirmed = true;
+    manager._options = {
+      circuitHandlers: [],
+      reconnectionHandler: { onConnectionUp: () => { } },
+    };
+    manager._componentManager = {};
+
+    let resolveConnectCircuit!: (value: boolean) => void;
+    const connectCircuitGate = new Promise<boolean>((resolve) => {
+      resolveConnectCircuit = resolve;
+    });
+    let signalConnectCircuitStarted!: () => void;
+    const connectCircuitStarted = new Promise<void>((resolve) => {
+      signalConnectCircuitStarted = resolve;
+    });
+    let resumeCircuitCalls = 0;
+    manager._connection = { state: 'Disconnected' };
+    manager.startConnection = () => Promise.resolve({
+      state: 'Connected',
+      invoke: async (method: string) => {
+        if (method === 'ConnectCircuit') {
+          signalConnectCircuitStarted();
+          return await connectCircuitGate;
+        }
+        if (method === 'ResumeCircuit') {
+          resumeCircuitCalls++;
+          return 'new-circuit-id';
+        }
+        return null;
+      },
+    });
+
+    const reconnectPromise = manager.reconnect();
+    await connectCircuitStarted;
+    const firstResume = manager.resume();
+    const secondResume = manager.resume();
+
+    resolveConnectCircuit(false);
+
+    const [reconnectResult, firstResult, secondResult] = await Promise.all([reconnectPromise, firstResume, secondResume]);
+    expect(reconnectResult).toBe(false);
+    expect(firstResult).toBe(true);
+    expect(secondResult).toBe(true);
+    expect(resumeCircuitCalls).toBe(1);
+  });
+
+  test('keeps a failed disconnected pause unconfirmed until reconnect determines the circuit state', async () => {
+    const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');
+    const manager: any = Object.create(CircuitManager.prototype);
+    const connection = {
+      state: 'Connected',
+      invoke: (method: string) => {
+        if (method === 'PauseCircuit') {
+          connection.state = 'Disconnected';
+          return Promise.reject(new Error('WebSocket closed'));
+        }
+        return Promise.resolve(null);
+      },
+    };
+
+    manager._circuitId = 'test-circuit-id';
+    manager._logger = { log: () => { } };
+    manager._connection = connection;
+    manager._pausingState = createTransitionState(false);
+    manager._resumingState = createTransitionState(false);
+    manager._options = {
+      circuitHandlers: [],
+      reconnectionHandler: { onConnectionDown: () => { } },
+    };
+    manager.disconnect = () => Promise.resolve();
+
+    await expect(manager.pause()).rejects.toThrow('WebSocket closed');
+
+    expect(manager._pauseUnconfirmed).toBe(true);
+    expect(manager._pausingState.lastValue()).toBe(true);
+  });
+
   test('resume retries ConnectCircuit when prior ConnectCircuit threw without closing transport', async () => {
 
     const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');

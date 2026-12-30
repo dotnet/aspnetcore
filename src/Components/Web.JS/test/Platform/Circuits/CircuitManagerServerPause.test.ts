@@ -1,7 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-import { expect, test, describe, beforeEach } from '@jest/globals';
+import { expect, test, describe, beforeEach, jest } from '@jest/globals';
 import { CircuitManager } from '../../../src/Platform/Circuits/CircuitManager';
 import { resolveOptions, CircuitStartOptions, CircuitHandler } from '../../../src/Platform/Circuits/CircuitStartOptions';
 import { JSEventRegistry } from '../../../src/Services/JSEventRegistry';
@@ -85,5 +85,64 @@ describe('CircuitManager pause deferral', () => {
     expect(order).toContain('a');
     expect(order).toContain('b');
     expect(order[order.length - 1]).toBe('pause');
+  });
+
+  test('forwards external cancellation to deferrals and removes the forwarding listener', async () => {
+    const controller = new AbortController();
+    const addAbortListener = jest.spyOn(controller.signal, 'addEventListener');
+    const removeAbortListener = jest.spyOn(controller.signal, 'removeEventListener');
+    let deferralSignal!: AbortSignal;
+    let finishDeferral!: () => void;
+    const deferral = new Promise<void>((resolve) => {
+      finishDeferral = resolve;
+    });
+
+    onPausing((signal) => {
+      deferralSignal = signal;
+      signal.addEventListener('abort', finishDeferral, { once: true });
+      return deferral;
+    });
+
+    const pausePromise = internal.pauseCircuit(controller.signal);
+    controller.abort('caller cancelled');
+
+    await expect(pausePromise).resolves.toBe(false);
+    expect(deferralSignal).not.toBe(controller.signal);
+    expect(deferralSignal.aborted).toBe(true);
+    expect(addAbortListener).toHaveBeenCalledTimes(1);
+    expect(removeAbortListener).toHaveBeenCalledTimes(1);
+    expect(removeAbortListener).toHaveBeenCalledWith('abort', addAbortListener.mock.calls[0][1]);
+    expect(order).not.toContain('pause');
+  });
+
+  test('passes an already-aborted internal signal without registering a forwarding listener', async () => {
+    const controller = new AbortController();
+    controller.abort('caller cancelled');
+    const addAbortListener = jest.spyOn(controller.signal, 'addEventListener');
+    let deferralSignal!: AbortSignal;
+
+    onPausing((signal) => {
+      deferralSignal = signal;
+    });
+
+    await expect(internal.pauseCircuit(controller.signal)).resolves.toBe(false);
+
+    expect(deferralSignal.aborted).toBe(true);
+    expect(addAbortListener).not.toHaveBeenCalled();
+    expect(order).not.toContain('pause');
+  });
+
+  test('removes the forwarding listener when deferrals finish without caller cancellation', async () => {
+    const controller = new AbortController();
+    const addAbortListener = jest.spyOn(controller.signal, 'addEventListener');
+    const removeAbortListener = jest.spyOn(controller.signal, 'removeEventListener');
+    onPausing(() => Promise.resolve());
+
+    await expect(internal.pauseCircuit(controller.signal)).resolves.toBe(true);
+
+    expect(controller.signal.aborted).toBe(false);
+    expect(addAbortListener).toHaveBeenCalledTimes(1);
+    expect(removeAbortListener).toHaveBeenCalledTimes(1);
+    expect(removeAbortListener).toHaveBeenCalledWith('abort', addAbortListener.mock.calls[0][1]);
   });
 });
