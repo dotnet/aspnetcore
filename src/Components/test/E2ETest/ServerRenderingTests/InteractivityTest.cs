@@ -744,41 +744,67 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AutoRenderMode_UsesBlazorServerWithoutErrorBanner_WhenWebAssemblyPreloadFails(bool hasCachedResourceHash)
+    public void AutoRenderMode_UsesBlazorServer_WhenWebAssemblyPreloadFails(bool hasExplicitWebAssemblyRoot)
     {
+        const string preloadError = "Test WebAssembly preload failure.";
         Navigate($"{ServerPathBase}/streaming-interactivity?suppress-autostart");
+        if (hasExplicitWebAssemblyRoot)
+        {
+            var addWebAssemblyUrl = Browser.Exists(By.Id(AddWebAssemblyPrerenderedId)).GetDomAttribute("href");
+            Navigate($"{ServerPathBase}/{addWebAssemblyUrl}&suppress-autostart");
+            Browser.Exists(By.Id("remove-counter-link-0"));
+        }
+
         var addAutoUrl = Browser.Exists(By.Id(AddAutoPrerenderedId)).GetDomAttribute("href");
         Navigate($"{ServerPathBase}/{addAutoUrl}&suppress-autostart");
+        var startButton = Browser.Exists(By.Id("call-blazor-start"));
         var js = (IJavaScriptExecutor)Browser;
-        js.ExecuteScript("""
-            if (arguments[0]) {
-                localStorage.setItem('blazor-resource-hash', 'cached');
-            } else {
-                localStorage.removeItem('blazor-resource-hash');
-            }
+        var previousResourceHash = js.ExecuteScript("""
+            const previous = localStorage.getItem('blazor-resource-hash');
+            localStorage.setItem('blazor-resource-hash', 'cached');
             const notification = document.createElement('div');
             notification.id = 'blazor-error-ui';
             notification.style.display = 'none';
             document.body.appendChild(notification);
 
+            const preloadError = arguments[0];
             const start = Blazor.start;
             Blazor.start = options => {
                 const loadBootResource = options.webAssembly.loadBootResource;
                 options.webAssembly.loadBootResource = (type, ...args) => {
                     if (type === 'dotnetjs') {
-                        throw new Error('Test WebAssembly preload failure.');
+                        throw new Error(preloadError);
                     }
                     return loadBootResource(type, ...args);
                 };
                 return start(options);
             };
-            """, hasCachedResourceHash);
+            return previous;
+            """, preloadError);
 
-        Browser.Click(By.Id("call-blazor-start"));
-        Browser.Equal("Server", () => Browser.FindElement(By.Id("render-mode-0")).Text);
-        Browser.Click(By.Id("increment-0"));
-        Browser.Equal("1", () => Browser.FindElement(By.Id("count-0")).Text);
-        Assert.Equal("none", Browser.FindElement(By.Id("blazor-error-ui")).GetCssValue("display"));
+        try
+        {
+            Browser.Manage().Logs.GetLog(LogType.Browser);
+            startButton.Click();
+            AssertBrowserLogContainsMessage(preloadError);
+
+            var autoRootId = hasExplicitWebAssemblyRoot ? 1 : 0;
+            Browser.Equal("Server", () => Browser.FindElement(By.Id($"render-mode-{autoRootId}")).Text);
+            Browser.Click(By.Id($"increment-{autoRootId}"));
+            Browser.Equal("1", () => Browser.FindElement(By.Id($"count-{autoRootId}")).Text);
+            Assert.Equal(hasExplicitWebAssemblyRoot ? "block" : "none",
+                Browser.FindElement(By.Id("blazor-error-ui")).GetCssValue("display"));
+        }
+        finally
+        {
+            js.ExecuteScript("""
+                if (arguments[0] === null) {
+                    localStorage.removeItem('blazor-resource-hash');
+                } else {
+                    localStorage.setItem('blazor-resource-hash', arguments[0]);
+                }
+                """, previousResourceHash);
+        }
     }
 
     [Theory]

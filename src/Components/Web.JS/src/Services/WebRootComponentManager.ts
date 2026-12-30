@@ -62,6 +62,8 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
 
   private _didWebAssemblyFailToLoadQuickly = false;
 
+  private _webAssemblyPreloadFailed = false;
+
   private _isComponentRefreshPending = false;
 
   private _circuitInactivityTimeoutId: any;
@@ -169,7 +171,8 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
       this.rootComponentsMayRequireRefresh();
     } catch (error) {
       // Auto can still use the server. An explicit WebAssembly start reports the load failure itself.
-      this.onWebAssemblyFailedToLoadQuickly();
+      this._webAssemblyPreloadFailed = true;
+      this.rootComponentsMayRequireRefresh();
       if (isAuto && !hasStartedWebAssembly()) {
         console.warn('Failed to preload WebAssembly resources for Interactive Auto.', error);
       }
@@ -385,7 +388,7 @@ export class WebRootComponentManager implements DescriptorHandler, RootComponent
   }
 
   private getAutoRenderMode(): 'webassembly' | 'server' | null {
-    if (!browserSupportsNativeWebAssembly()) {
+    if (!browserSupportsNativeWebAssembly() || this._webAssemblyPreloadFailed) {
       return 'server';
     }
 
