@@ -311,6 +311,10 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     if (!this._circuitId) {
       throw new Error('Circuit host not initialized.');
     }
+    if (this._disconnectingState.isInprogress()) {
+      this._logger.log(LogLevel.Trace, 'Waiting for the circuit to finish disconnecting...');
+      await this._disconnectingState.currentProgress();
+    }
 
     if (this._connection!.state === HubConnectionState.Connected) {
       return true;

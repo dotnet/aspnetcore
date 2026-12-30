@@ -192,14 +192,16 @@ public class ServerTriggeredPauseTest : ServerTestBase<BasicTestAppServerSiteFix
         Browser.Equal("2", () => Browser.Exists(By.Id("persistent-counter-count")).Text);
     }
 
-    // resumeCircuit() sets _resumingState synchronously. pauseCircuit() checks it next.
-    // JS single-threading guarantees the order.
+    // WaitForPausedUI() only checks overlay visibility; wait for the Resume button to be enabled
+    // so the pause has finished its transfer and _pausingState has settled. Then resumeCircuit()
+    // sets _resumingState synchronously and pauseCircuit() checks it next (JS single-threading
+    // guarantees the order).
     [Fact]
     public void PauseDuringResume_PauseRejectedByClient()
     {
         TriggerServerPause();
         WaitForPausedUI();
-
+        Browser.True(() => GetReconnectModalButtons().ElementAt(1).Enabled);
         var javascript = (IJavaScriptExecutor)Browser;
         var pauseRejected = (bool)javascript.ExecuteAsyncScript(@"
             const callback = arguments[arguments.length - 1];
