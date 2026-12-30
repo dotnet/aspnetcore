@@ -298,9 +298,10 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
     }
 
     [Fact]
-    public void ActivatesAndUpdatesWebAssemblyRootsWhileTheAfterStartedInitializerIsPending()
+    public void AppliesQueuedWebAssemblyRootUpdateWhileTheAfterStartedInitializerIsPending()
     {
         Navigate($"{InteractiveCallsiteUrl(prerender: false)}&union=true&delay-webassembly-startup");
+        var startButton = Browser.Exists(By.Id("call-blazor-start"));
         var js = (IJavaScriptExecutor)Browser;
         js.ExecuteScript("""
             const startup = window.webAssemblyStartup = {
@@ -316,17 +317,41 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
             };
             """);
 
-        Browser.Click(By.Id("call-blazor-start"));
+        startButton.Click();
         Browser.True(() => (bool)js.ExecuteScript("return typeof webAssemblyStartup.release === 'function'"));
         Assert.False((bool)js.ExecuteScript("return typeof webAssemblyStartup.releaseInitializer === 'function'"));
 
+        js.ExecuteScript("""
+            const startup = window.webAssemblyStartup;
+            const getInitialUpdate = Blazor._internal.getInitialComponentsUpdate;
+            Blazor._internal.getInitialComponentsUpdate = async () => {
+                const batch = await getInitialUpdate();
+                await new Promise(resolve => startup.releaseInitialBatch = resolve);
+                return batch;
+            };
+            const updateRootComponents = Blazor._internal.updateRootComponents;
+            startup.dispatchedUpdates = 0;
+            Blazor._internal.updateRootComponents = (...args) => {
+                startup.dispatchedUpdates++;
+                return updateRootComponents(...args);
+            };
+            Blazor.addEventListener('enhancednavigationend', () => {
+                // Observe completion after the root manager's queued refresh.
+                queueMicrotask(() => startup.navigationComplete = true);
+            });
+            """);
+
         js.ExecuteScript("webAssemblyStartup.release()");
         Browser.True(() => (bool)js.ExecuteScript("return typeof webAssemblyStartup.releaseInitializer === 'function'"));
-        Browser.Equal("True", () => Browser.FindElement(By.Id("is-interactive-union")).Text);
-        Browser.Equal("active null", () => Browser.FindElement(By.Id("value-union")).Text);
+        Browser.True(() => (bool)js.ExecuteScript("return typeof webAssemblyStartup.releaseInitialBatch === 'function'"));
 
         Browser.Click(By.Id("set-union-value"));
+        Browser.True(() => (bool)js.ExecuteScript("return webAssemblyStartup.navigationComplete === true"));
+        Assert.Equal(0L, js.ExecuteScript("return webAssemblyStartup.dispatchedUpdates"));
+
+        js.ExecuteScript("webAssemblyStartup.releaseInitialBatch()");
         Browser.Equal("int:42", () => Browser.FindElement(By.Id("value-union")).Text);
+        Browser.Equal("True", () => Browser.FindElement(By.Id("is-interactive-union")).Text);
         Browser.Click(By.Id("increment-union"));
         Browser.Equal("1", () => Browser.FindElement(By.Id("count-union")).Text);
 
