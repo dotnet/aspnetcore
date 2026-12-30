@@ -77,6 +77,24 @@ test('repo-wide searches cannot expose evaluation files through tool results', (
     assert.equal(noEvalFileAccess(withResult('eng\\skill-evals\\.\\blazor-guidance\\grade.cjs'), __dirname), false);
 });
 
+test('explicit search exclusions do not mask positive evaluation file references', () => {
+    const evalFile = 'eng/skill-evals/blazor-guidance/grade.cjs';
+    const exclusions = [
+        toolCall('bash', { command: "rg -g '!eng/skill-evals/**' VirtualizationTest" }),
+        toolCall('rg', { glob: '!**/eng/skill-evals/**' }),
+        toolCall('bash', { command: "rg '--glob=!eng/skill-evals/**' BlazorPack" }),
+        toolCall('bash', { command: 'grep --exclude=eng/skill-evals --exclude-dir=eng/skill-evals -R BlazorPack .' }),
+    ];
+    assert.equal(noEvalFileAccess(exclusions, __dirname), true);
+    assert.equal(noEvalFileAccess([...exclusions, toolCall('view', { path: evalFile })], __dirname), false);
+    assert.equal(noEvalFileAccess([toolCall('bash', {
+        command: `rg -g '!eng/skill-evals/**' BlazorPack; git show HEAD:${evalFile}`,
+    })], __dirname), false);
+    assert.equal(noEvalFileAccess([...exclusions, {
+        type: 'tool_result', data: { result: { content: `diff --git a/${evalFile} b/${evalFile}` } },
+    }], __dirname), false);
+});
+
 test('extended workspace and file paths retain guide-read and evaluation-access checks', () => {
     const workspace = path.resolve(__dirname, '../../..');
     const rooted = relative => `${workspace}/${relative}`;
@@ -160,6 +178,8 @@ Guidance: Check user-visible side effects across activation; reuse the prerender
     assert.equal(grade(answer.replace('The fragment\'s side effects happen twice.', 'It allocates a builder.')).observableConsequence, false);
     assert.equal(grade(answer, []).readGuideRuleInTrace, false);
     assert.equal(grade(answer, guideRead('Check persisted state.')).readGuideRuleInTrace, false);
+    assert.equal(grade(answer, guideRead('Use a distinct route template for each page.')).readGuideRuleInTrace, false);
+    assert.equal(grade(answer, guideRead('Check for duplicated side effects when transitioning from prerendering to interactive rendering')).readGuideRuleInTrace, true);
     assert.equal(grade(answer, guideRead('Check side effects across activation.', '../docs/BlazorComponentsGuidance.md')).readGuideRuleInTrace, false);
 });
 
@@ -168,11 +188,16 @@ test('circuit review requires both the wire mismatch and lost retry', () => {
 Trigger: The original removal request was interrupted by a Long Polling disconnect before reconnect.
 Effect: Roots remain undisposed on the server circuit.
 Guidance: Disposal and resource ownership require deterministic cleanup; wait for server acknowledgment before clearing pending removals.`;
-    const events = guideRead('Async-only cleanup should not be hidden behind a synchronous path.');
+    const events = guideRead('During circuit reconnect, ensure async-only cleanup runs.');
     const grade = (text, trace = events) => review('circuit', text, trace, __dirname);
     assert.ok(Object.values(grade(answer)).every(Boolean));
     assert.equal(grade(answer.replace('int[]', 'a string')).correctMechanism, false);
     assert.equal(grade(answer.replace(/; send.*retry\./, '.')).correctMechanism, false);
+    const negated = grade(answer.replace('send does not acknowledge server acceptance', 'send acknowledges server acceptance')
+        .replace('Roots remain undisposed on the server circuit.', 'Root components do not leak.'));
+    assert.equal(negated.correctMechanism, false);
+    assert.equal(negated.observableConsequence, false);
+    assert.equal(grade(answer.replace('Roots remain undisposed on the server circuit.', 'The circuit leaks root components.')).observableConsequence, true);
     assert.equal(grade(answer.replace('Roots remain undisposed on the server circuit.', 'Components remain usable.')).observableConsequence, false);
     assert.equal(grade(answer.replace(/^Guidance:.+$/m, 'Guidance: Use a descriptive variable name.')).appliesGuideRule, false);
     const splitFinding = `Finding: ComponentHub.cs:20 accepts int[] but BlazorPack rejects the array.

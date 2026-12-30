@@ -12,6 +12,19 @@ agent_environment:
     type: worktree
     ref: "${BLAZOR_EVAL_REF=HEAD}"
     source: "${BLAZOR_EVAL_REPO=../../..}"
+  commands:
+    - >-
+      node -e "
+      const fs = require('node:fs');
+      const { execFileSync } = require('node:child_process');
+      const suite = 'eng/skill-evals/blazor-guidance';
+      if (fs.existsSync(suite)) {
+        if (!fs.lstatSync('.git').isFile()) throw new Error('Expected a linked Git worktree.');
+        const files = execFileSync('git', ['ls-files', '-z', '--', suite]);
+        if (!files.length) throw new Error('Expected tracked Blazor eval files.');
+        execFileSync('git', ['update-index', '--skip-worktree', '-z', '--stdin'], { input: files });
+        fs.rmSync(suite, { recursive: true, force: true });
+      }"
 
 stimuli:
   - name: cold-worktree-bootstrap

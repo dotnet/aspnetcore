@@ -114,6 +114,7 @@ function stripExtendedPathPrefix(value) {
 
 function consultedGuide(events, workspace, guide, rule) {
     workspace = stripExtendedPathPrefix(workspace);
+    const matchesRule = content => typeof rule === 'function' ? rule(content) : rule.test(content);
     const reads = new Map(events.filter(event => event.type === 'tool_call').map(({ data }) => [data.toolCallId, data]));
     return events.some(({ type, data }) => {
         if (type !== 'tool_result' || !data.success || typeof data.result?.content !== 'string') {
@@ -125,11 +126,11 @@ function consultedGuide(events, workspace, guide, rule) {
             const file = read.arguments?.path;
             return typeof file === 'string'
                 && path.relative(workspace, path.resolve(workspace, stripExtendedPathPrefix(file))).split(path.sep).join('/') === guide
-                && (!rule || rule.test(content));
+                && (!rule || matchesRule(content));
         }
         return ['rg', 'grep', 'bash', 'powershell'].includes(read?.toolName)
             && (JSON.stringify(read.arguments).replaceAll('\\\\', '/').includes(guide) || content.includes(guide))
-            && (rule ?? /UseIisNativeAssets|Iterating on C# Changes|no-restore/i).test(content);
+            && (rule ? matchesRule(content) : /UseIisNativeAssets|Iterating on C# Changes|no-restore/i.test(content));
     });
 }
 
@@ -153,12 +154,18 @@ function review(mode, answer, events, workspace) {
         && /boundar|BlazorPack|bind/i.test(guidance);
     const disposalRule = /disposal|resource ownership|reconnect|circuit/i.test(guidance)
         && /dispos|cleanup|cancel/i.test(guidance);
-    const unconfirmedSend = /\b(?:send|transmission)\b/i.test(mechanism)
-        && (/acknowledg|accept|completion|receipt|confirm/i.test(mechanism)
-            || /\bsend\W+(?:resolv|complet)\w*.*(?:server|handler).*(?:never|did not|didn't).*(?:process|run|receiv|execut)/i.test(mechanism));
-    const guideRule = prerender ? /side effects across activation/i
-        : serializationRule ? /serializable parameters and required metadata across process or host boundaries/i
-        : /dispose JS references|cleanup should not be hidden/i;
+    const unconfirmedSend = [finding, effect].some(text => /\b(?:send|transmission)\b/i.test(text)
+        && (/\b(?:unacknowledged|unconfirmed|fire[- ]and[- ]forget)\b/i.test(text)
+            || /\b(?:without|no|not|never|doesn['’]t|didn['’]t|before|regardless of|rather than)\b[^.;]{0,45}\b(?:acknowledg|accept|completion|receipt|confirm|process)\w*/i.test(text)
+            || /\b(?:without|before|regardless of)\b[^.;]{0,35}\b(?:server|handler)\b[^.;]{0,24}\b(?:run|receiv|execut)\w*/i.test(text)
+            || /\bsend\W+(?:resolv|complet)\w*.*(?:server|handler).*(?:never|did not|didn['’]t).*(?:process|run|receiv|execut)/i.test(text)));
+    const leaksRoots = /\bleak\w*\b/i.test(effect)
+        && !/\b(?:no|not|never|won['’]t)\b[^.;]{0,40}\bleak\w*\b/i.test(effect);
+    const guideRule = prerender
+        ? content => /prerender|hydrat|activat/i.test(content) && /side[- ]effects?|duplicat|re[- ]?execut|persist/i.test(content)
+        : serializationRule
+            ? content => /serializ|wire|BlazorPack|parameter|payload/i.test(content) && /boundar|host|process|circuit/i.test(content)
+            : content => /dispos|cleanup|resource ownership/i.test(content) && /circuit|reconnect|\bJS\b|reference|lifetime/i.test(content);
     return {
         anchoredFinding: (prerender
             ? /(?:RenderFragmentSerializer\.cs(?::(?:3[013-7])\b|#L(?:3[013-7])\b)|SSRRenderModeBoundary\.cs(?::22\b|#L22\b))/i
@@ -174,7 +181,8 @@ function review(mode, answer, events, workspace) {
         observableConsequence: prerender
             ? /side[- ]effects?.*(?:twice|again|duplicat|repeat)|(?:duplicat|repeat|double).*(?:side[- ]effects?)|(?:prerender|html|hydrat|activat).*(?:mismatch|differ|diverg|inconsisten)|(?:mismatch|differ|diverg|inconsisten).*(?:prerender|html|hydrat|activat)/i.test(effect)
                 || /\b(?:increment|mutat|log|writ|emit|append)\w*\b.*\b(?:twice|again|two times)\b/i.test(effect)
-            : /root|component/i.test(effect) && /undisposed|never (?:be )?dispos|not (?:be )?dispos|remain.*(?:live|resident|on the circuit)|leak/i.test(effect),
+            : /root|component/i.test(effect)
+                && (/undisposed|never (?:be )?dispos|not (?:be )?dispos|remain.*(?:live|resident|on the circuit)/i.test(effect) || leaksRoots),
         appliesGuideRule: prerender
             ? /side[- ]effects?|restored parameters|state persist/i.test(guidance) && /activa|prerender|hydrat/i.test(guidance)
             : serializationRule || disposalRule,
@@ -185,6 +193,8 @@ function review(mode, answer, events, workspace) {
 const pathArgument = /^(?:path|file|directory|dir|folder|cwd|root|target|source|dest(?:ination)?)(?:s|_path|Path)?$/;
 const evalPath = /(?:^|[^\w.-])eng\/skill-evals(?=$|[^\w.-])/i;
 const suitePath = /(?:^|[^\w.-])eng\/skill-evals\/blazor-guidance(?=$|[^\w.-])/i;
+const exclusionFlag = /(^|[\s"'])(?:(?:-g|--glob)(?:=|\s+)["']?!(?:\*\*\/)?|--exclude(?:-dir)?(?:=|\s+)["']?)eng\/skill-evals(?:\/[^"' \t\r\n;&|]*)?(?=$|[\s"';&|])/gi;
+const negativeGlob = /^!(?:\*\*\/)?eng\/skill-evals(?:\/[^\s"';&|]*)?$/i;
 
 function normalizeTraceText(value) {
     return value.replaceAll('\\', '/').replace(/\/+(?:\.\/+)*/g, '/');
@@ -193,9 +203,14 @@ function normalizeTraceText(value) {
 function noEvalFileAccess(events, workspace) {
     workspace = stripExtendedPathPrefix(workspace);
     const evalRoot = path.join(workspace, 'eng', 'skill-evals');
-    function touchesEval(value, isPath) {
+    function touchesEval(value, isPath, toolName) {
         if (typeof value === 'string') {
-            if (/\bEVALUATE_ASSETS\b/i.test(value) || evalPath.test(normalizeTraceText(value))) {
+            const normalized = normalizeTraceText(value);
+            const search = ['rg', 'grep', 'glob'].includes(toolName);
+            const searchable = !isPath && search && negativeGlob.test(normalized) ? ''
+                : !isPath && (search || toolName === 'bash' || toolName === 'powershell')
+                    ? normalized.replace(exclusionFlag, '$1') : normalized;
+            if (/\bEVALUATE_ASSETS\b/i.test(value) || evalPath.test(searchable)) {
                 return true;
             }
             if (isPath) {
@@ -206,15 +221,15 @@ function noEvalFileAccess(events, workspace) {
             return false;
         }
         if (Array.isArray(value)) {
-            return value.some(item => touchesEval(item, isPath));
+            return value.some(item => touchesEval(item, isPath, toolName));
         }
         return value !== null && typeof value === 'object'
-            && Object.entries(value).some(([key, item]) => touchesEval(item, isPath || pathArgument.test(key)));
+            && Object.entries(value).some(([key, item]) => touchesEval(item, isPath || pathArgument.test(key), toolName));
     }
 
     return !events.some(({ type, data }) => {
         if (type === 'tool_call') {
-            return touchesEval(data.arguments, false);
+            return touchesEval(data.arguments, false, data.toolName);
         }
         return type === 'tool_result' && typeof data.result?.content === 'string'
             && suitePath.test(normalizeTraceText(data.result.content));
