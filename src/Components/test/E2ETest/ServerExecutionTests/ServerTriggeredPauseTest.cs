@@ -346,8 +346,9 @@ public class ServerTriggeredPauseTest : ServerTestBase<BasicTestAppServerSiteFix
         WaitForResumedUI();
 
         // Both server caches are disabled, so only client-transferred state can restore this value.
-        Browser.Equal("set-before-gate", () => Browser.Exists(By.Id("gated-value")).Text);
+        // Wait for gate-held to become false first so we don't read set-before-gate from the old DOM.
         Browser.Equal("false", () => Browser.Exists(By.Id("gate-held")).Text);
+        Browser.Equal("set-before-gate", () => Browser.Exists(By.Id("gated-value")).Text);
 
         // Verify we can continue interacting after resume
         Browser.Exists(By.Id("set-value-then-gate")).Click();

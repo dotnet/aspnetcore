@@ -463,16 +463,14 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
           true,
           remote
         );
-      } finally {
-        this._resolvePersistedStateSaved = undefined;
-        await this.disconnect();
+      } catch (handlerError) {
+        this._logger.log(LogLevel.Error, `Failed to notify reconnection handler on pause error: ${handlerError}`);
       }
       return pausingPromise;
     } finally {
       this._resolvePersistedStateSaved = undefined;
+      await this.disconnect();
     }
-
-    await this.disconnect();
 
     return pausingPromise;
   }
