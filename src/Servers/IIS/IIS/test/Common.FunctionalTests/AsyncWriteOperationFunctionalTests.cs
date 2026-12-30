@@ -71,6 +71,9 @@ public class AsyncWriteOperationFunctionalTests
             await Task.Delay(1, readTimeout.Token);
         }
 
+        var extraByte = new byte[1];
+        Assert.Equal(0, await stream.ReadAsync(extraByte.AsMemory(), readTimeout.Token));
+
         var expected = new byte[actual.Length];
         for (var chunk = 0; chunk < totalChunks; chunk++)
         {
