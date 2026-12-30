@@ -10,8 +10,9 @@ disable-model-invocation: true
 ## Step 1 — Read-only audit
 
 Audit `dotnet/aspnetcore` and obvious `*/aspnetcore` forks across the full last
-30 days, or the user's specified window. Check the Git remote or repository
-metadata only if ambiguous. Report upstream and fork session counts separately.
+30 days, or the user's specified window. Do not select only recent examples.
+Check the Git remote or repository metadata only if ambiguous. Report upstream
+and fork session counts separately.
 Prefer `session_store_sql` when available: filter by repository and time, then
 inspect relevant tool calls and outcomes in batches. Otherwise, read
 `~/.copilot/session-state` locally.
@@ -25,10 +26,11 @@ Look for recurring patterns:
   comparable commands. Flag clearly over-broad builds or repeated rebuilds
   where `--no-build` or `--no-restore` would have been appropriate.
 
-Pair commands with their results. Report build, restore, or test-infrastructure
-errors with exit code 0 separately from nonzero exits (for example, `Build FAILED`
-or `error MSB...`, `error NU...`, or `error NETSDK...`). Do not assume why the
-command returned 0 or count `0 Error(s)` or error text asserted by tests. Exclude:
+Pair commands with their results and verify what actually failed. Report build,
+restore, or test-infrastructure errors with exit code 0 separately from nonzero
+exits (for example, `Build FAILED` or `error MSB...`, `error NU...`, or
+`error NETSDK...`). Do not assume why the command returned 0 or count
+`0 Error(s)` or error text asserted by tests. Exclude:
 - Benign `activate.ps1` or `activate.sh` warnings on passing or compound runs.
 - Failing unit or integration test assertions, not build, restore, testhost, or bootstrap failures.
 - Commands run in unrelated temp or scratch directories outside ASP.NET Core checkouts.
