@@ -268,7 +268,7 @@ public class InputSelectTest
     }
 
     [Fact]
-    public async Task MultiSelectInStaticSsrRendersHiddenMarkerInput()
+    public async Task MultiSelectInStaticSsrDoesNotRenderMarkerInput()
     {
         var model = new TestModel();
         var rootComponent = new TestInputHostComponent<string[], TestInputSelect<string[]>>
@@ -287,20 +287,9 @@ public class InputSelectTest
         var componentId = await RenderAndGetInputSelectComponentIdAsync(rootComponent);
         var frames = _testRenderer.GetCurrentRenderTreeFrames(componentId);
 
-        var hiddenInputIndex = Array.FindIndex(frames.Array, 0, frames.Count, f =>
+        Assert.DoesNotContain(frames.Array.Take(frames.Count), f =>
             f.FrameType == RenderTreeFrameType.Element &&
             f.ElementName == "input");
-        Assert.True(hiddenInputIndex >= 0);
-        var hiddenInputFrames = frames.Array
-            .Skip(hiddenInputIndex + 1)
-            .TakeWhile(f => f.FrameType == RenderTreeFrameType.Attribute)
-            .ToList();
-        Assert.Contains(hiddenInputFrames, f => f.AttributeName == "type" && (string)f.AttributeValue == "hidden");
-        Assert.Contains(hiddenInputFrames, f => f.AttributeName == "name" && (string)f.AttributeValue == "__BlazorInputSelect");
-        Assert.Contains(hiddenInputFrames, f => f.AttributeName == "value" && (string)f.AttributeValue == "model.StringArray");
-        Assert.Contains(hiddenInputFrames, f => f.AttributeName == "disabled" && (bool)f.AttributeValue);
-        Assert.Contains(hiddenInputFrames, f => f.AttributeName == "form" && (string)f.AttributeValue == "my-form");
-        Assert.DoesNotContain(hiddenInputFrames, f => f.AttributeName == "class");
     }
 
     [Fact]

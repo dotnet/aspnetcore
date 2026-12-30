@@ -19,7 +19,7 @@ internal sealed class HttpContextFormValueMapper : IFormValueMapper
     private readonly HttpContextFormDataProvider _formData;
     private readonly FormDataMapperOptions _options;
     private static readonly ConcurrentDictionary<Type, FormValueSupplier> _cache = new();
-    private static readonly FormKey _emptyMultiSelectKey = new("__BlazorInputSelect".AsMemory());
+    private const int CollectionIndexPrefixLength = 3;
 
     public HttpContextFormValueMapper(
         HttpContextFormDataProvider formData,
@@ -129,24 +129,13 @@ internal sealed class HttpContextFormValueMapper : IFormValueMapper
                     dictionary.Add(new FormKey(key.AsMemory()), value);
                 }
 
-                if (dictionary.Remove(_emptyMultiSelectKey, out var emptyMultiSelects))
-                {
-                    foreach (var fieldName in emptyMultiSelects)
-                    {
-                        if (!string.IsNullOrEmpty(fieldName) && fieldName.Length <= options.MaxKeyBufferSize)
-                        {
-                            // Keep any selected values the browser also submitted for this field.
-                            dictionary.TryAdd(new FormKey(fieldName.AsMemory()), StringValues.Empty);
-                        }
-                    }
-                }
-
-                buffer = ArrayPool<char>.Shared.Rent(options.MaxKeyBufferSize);
+                var bufferSize = checked(options.MaxKeyBufferSize + CollectionIndexPrefixLength);
+                buffer = ArrayPool<char>.Shared.Rent(bufferSize);
 
                 using var reader = new FormDataReader(
                     dictionary,
                     CultureInfo.InvariantCulture,
-                    buffer.AsMemory(0, options.MaxKeyBufferSize),
+                    buffer.AsMemory(0, bufferSize),
                     formFiles)
                 {
                     ErrorHandler = context.OnError,

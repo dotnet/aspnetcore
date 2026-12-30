@@ -45,43 +45,26 @@ public class HttpContextFormValueMapperTest
     }
 
     [Fact]
-    public void Map_EmptyMultiSelectWithLongFieldName_ReturnsEmptyArray()
+    public void Map_FieldNamedBlazorInputSelectPreservesItsValues()
     {
-        const int maxKeySize = 64;
-        var fieldName = new string('a', maxKeySize - "[0]".Length);
-        var values = new Dictionary<string, StringValues> { ["__BlazorInputSelect"] = fieldName };
+        var fieldName = "__BlazorInputSelect";
+        var values = new Dictionary<string, StringValues> { [fieldName] = "Admin" };
 
-        var context = MapArray(values, fieldName, maxKeySize);
+        var context = MapArray(values, fieldName, 64);
 
-        Assert.Empty(Assert.IsType<string[]>(context.Result));
+        Assert.Equal(new[] { "Admin" }, Assert.IsType<string[]>(context.Result));
     }
 
     [Fact]
-    public void Map_AbsentArrayWithLongFieldName_ReturnsNull()
+    public void Map_CollectionFieldAtMaximumKeySizeMapsSingleValue()
     {
         const int maxKeySize = 64;
-        var fieldName = new string('a', maxKeySize - "[0]".Length);
-        var values = new Dictionary<string, StringValues> { ["OtherField"] = "value" };
+        var fieldName = new string('a', maxKeySize);
+        var values = new Dictionary<string, StringValues> { [fieldName] = "Admin" };
 
         var context = MapArray(values, fieldName, maxKeySize);
 
-        Assert.Null(context.Result);
-    }
-
-    [Fact]
-    public void Map_EmptyMultiSelectMarkerPreservesSubmittedValues()
-    {
-        const int maxKeySize = 64;
-        var fieldName = new string('a', maxKeySize - "[0]".Length);
-        var values = new Dictionary<string, StringValues>
-        {
-            ["__BlazorInputSelect"] = fieldName,
-            [fieldName] = new StringValues(["Admin", "User"]),
-        };
-
-        var context = MapArray(values, fieldName, maxKeySize);
-
-        Assert.Equal(new[] { "Admin", "User" }, Assert.IsType<string[]>(context.Result));
+        Assert.Equal(new[] { "Admin" }, Assert.IsType<string[]>(context.Result));
     }
 
     private static FormValueMappingContext MapArray(Dictionary<string, StringValues> values, string fieldName, int maxKeySize)
