@@ -16,13 +16,18 @@ public class CollectionConverterTests
         {
             [new FormKey("items.__InputSelect".AsMemory())] = new StringValues("true")
         };
-        var reader = new FormDataReader(values, CultureInfo.InvariantCulture, Array.Empty<string>().ToLookup(x => x))
+        var buffer = new char[64];
+        var reader = new FormDataReader(values, CultureInfo.InvariantCulture, buffer.AsMemory())
         {
             ErrorHandler = (_, _, _) => { }
         };
         reader.PushPrefix("items");
 
-        var converter = new CollectionConverter<string[], ArrayCollectionPolicy<string[]>, List<string>, string>(new StringConverter());
+        var converter = new CollectionConverter<
+            string[],
+            ArrayPoolBufferAdapter<string[], ArrayCollectionFactory<string>, string>,
+            ArrayPoolBufferAdapter<string[], ArrayCollectionFactory<string>, string>.PooledBuffer,
+            string>(new ParsableConverter<string>());
 
         var succeeded = converter.TryRead(ref reader, typeof(string[]), default, out var result, out var found);
 
