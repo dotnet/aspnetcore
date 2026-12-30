@@ -60,6 +60,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _circuitAttached = true;
 
+  private _reconnectOutcomeUnknown = false;
+
   private _pausingPromise?: Promise<boolean>;
 
   private _resumingState = new CircuitState<boolean>('resuming', false, false);
@@ -312,7 +314,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     if (!this._circuitId) {
       throw new Error('Circuit host not initialized.');
     }
-    if (this._pausingPromise) {
+    const pauseDeferralInProgress = this.abortPauseDeferralsForRecovery();
+    if (!pauseDeferralInProgress && this._pausingPromise) {
       this._logger.log(LogLevel.Trace, 'Waiting for the circuit to finish pausing...');
       try {
         await this._pausingPromise;
@@ -334,13 +337,6 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     }
     if (this._resumingState.isInprogress()) {
       return this._resumingState.currentProgress();
-    }
-
-    // If a pause deferral is waiting, it may be awaiting connection recovery.
-    // Combine connection-close cancellation with the deferral signal to ensure
-    // the deferral completes when either the connection closes or the caller cancels.
-    if (this._pauseDeferralSignal?.aborted) {
-      return false;
     }
 
     if (this._connection!.state === HubConnectionState.Connected && this._circuitAttached) {
@@ -375,7 +371,10 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this._interopMethodsForReconnection = undefined;
     }
 
-    if (!await this._connection!.invoke<boolean>('ConnectCircuit', this._circuitId)) {
+    this._reconnectOutcomeUnknown = true;
+    const circuitConnected = await this._connection!.invoke<boolean>('ConnectCircuit', this._circuitId);
+    this._reconnectOutcomeUnknown = false;
+    if (!circuitConnected) {
       // The original circuit is gone, so an unconfirmed pause can only be recovered by resuming.
       this._pauseUnconfirmed = false;
       if (isRendererAttached(WebRendererId.Server)) {
@@ -399,7 +398,15 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
   private abortPauseDeferrals(reason?: string): void {
     this._activePauseDeferral?.abort(reason);
     this._activePauseDeferral = undefined;
-    this._pauseDeferralSignal = undefined;
+  }
+
+  private abortPauseDeferralsForRecovery(): boolean {
+    if (!this._pauseDeferralSignal) {
+      return false;
+    }
+
+    this.abortPauseDeferrals('circuit recovery requested');
+    return true;
   }
 
   // Client-initiated pause: runs the registered pause deferrals, then pauses unless the wait was aborted.
@@ -419,8 +426,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
   }
 
   private async pauseCircuitCore(externalSignal?: AbortSignal): Promise<boolean> {
-    await this.runPauseDeferrals(externalSignal);
-    if (externalSignal?.aborted) {
+    const deferralSignal = await this.runPauseDeferrals(externalSignal);
+    if (externalSignal?.aborted || deferralSignal?.aborted) {
       return false;
     }
     if (!(await this.pauseCore())) {
@@ -430,10 +437,10 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     return true;
   }
 
-  private async runPauseDeferrals(externalSignal?: AbortSignal): Promise<void> {
+  private async runPauseDeferrals(externalSignal?: AbortSignal): Promise<AbortSignal | undefined> {
     const handlers = this._options.circuitHandlers.filter(h => h.onCircuitPausing);
     if (handlers.length === 0) {
-      return;
+      return undefined;
     }
 
     this._activePauseDeferral?.abort('superseded by new pause request');
@@ -460,17 +467,20 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       if (externalSignal) {
         externalSignal.removeEventListener('abort', onExternalAbort);
       }
-      if (this._activePauseDeferral === ownController) {
+      if (this._pauseDeferralSignal === signal) {
         this._activePauseDeferral = undefined;
         this._pauseDeferralSignal = undefined;
       }
     }
+
+    return signal;
   }
 
   private async handleServerInitiatedPause(): Promise<void> {
-    // Runs the registered pause deferrals, then pauses.
-    await this.runPauseDeferrals();
-    await this.pause(true);
+    const deferralSignal = await this.runPauseDeferrals();
+    if (!deferralSignal?.aborted) {
+      await this.startPause(true);
+    }
   }
 
   public pause(remote?: boolean): Promise<boolean> {
@@ -479,6 +489,10 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       return this._pausingPromise;
     }
 
+    return this.startPause(remote);
+  }
+
+  private startPause(remote?: boolean): Promise<boolean> {
     const promise = this.pauseCore(remote).finally(() => {
       if (this._pausingPromise === promise) {
         this._pausingPromise = undefined;
@@ -550,7 +564,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       this._logger.log(LogLevel.Error, 'Circuit host not initialized.');
       throw new Error('Circuit host not initialized.');
     }
-    if (this._pausingPromise) {
+    const pauseDeferralInProgress = this.abortPauseDeferralsForRecovery();
+    if (!pauseDeferralInProgress && this._pausingPromise) {
       this._logger.log(LogLevel.Trace, 'Waiting for the circuit to finish pausing...');
       try {
         await this._pausingPromise;
@@ -591,11 +606,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     let reconnectSucceeded = false;
     if (this._reconnectingPromise) {
       this._logger.log(LogLevel.Trace, 'Waiting for reconnect to complete before resuming...');
-      try {
-        reconnectSucceeded = await this._reconnectingPromise;
-      } catch {
-        // Ignore reconnect errors; resume will establish a new connection if needed.
-      }
+      reconnectSucceeded = await this._reconnectingPromise;
     }
 
     if (this._resumingState.isInprogress()) {
@@ -607,7 +618,13 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     const resumingPromise = this._resumingState.currentProgress();
 
     try {
+      if (this._reconnectOutcomeUnknown) {
+        this._logger.log(LogLevel.Trace, 'Reconnect outcome is unknown. Retrying the connection to the original circuit...');
+        reconnectSucceeded = await this.reconnectInternal();
+      }
+
       if (reconnectSucceeded) {
+        this._pausingState.transitionTo(false);
         this._resumingState.complete(true);
         return resumingPromise;
       }

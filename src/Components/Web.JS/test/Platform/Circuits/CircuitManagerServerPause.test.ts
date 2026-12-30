@@ -11,6 +11,8 @@ interface InternalServerPause {
   pauseCircuit(externalSignal?: AbortSignal): Promise<boolean>;
   pause(remote?: boolean): Promise<boolean>;
   pauseCore?(remote?: boolean): Promise<boolean>;
+  reconnect(): Promise<boolean>;
+  resume(): Promise<boolean>;
 }
 
 describe('CircuitManager pause deferral', () => {
@@ -144,5 +146,102 @@ describe('CircuitManager pause deferral', () => {
     expect(addAbortListener).toHaveBeenCalledTimes(1);
     expect(removeAbortListener).toHaveBeenCalledTimes(1);
     expect(removeAbortListener).toHaveBeenCalledWith('abort', addAbortListener.mock.calls[0][1]);
+  });
+
+  test('allows reconnect and resume from a pending pause deferral', async () => {
+    const manager = circuit as unknown as {
+      _circuitId: string;
+      _connection: { state: string };
+      _circuitAttached: boolean;
+    };
+    manager._circuitId = 'test-circuit-id';
+    manager._connection = { state: 'Connected' };
+    manager._circuitAttached = true;
+
+    const externalController = new AbortController();
+    let recoveryPromise!: Promise<[boolean, boolean]>;
+    let recoveryCompleted = false;
+
+    onPausing(async (signal) => {
+      await Promise.resolve();
+      recoveryPromise = Promise.all([internal.reconnect(), internal.resume()]);
+      recoveryPromise.then(() => { recoveryCompleted = true; });
+
+      const deferralAborted = new Promise<void>((resolve) => {
+        signal.addEventListener('abort', () => resolve(), { once: true });
+      });
+      await Promise.race([recoveryPromise.then(() => undefined), deferralAborted]);
+    });
+
+    const pausePromise = internal.pauseCircuit(externalController.signal);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    const recoveredBeforeCleanup = recoveryCompleted;
+
+    if (!recoveredBeforeCleanup) {
+      externalController.abort('test cleanup');
+    }
+
+    await expect(pausePromise).resolves.toBe(false);
+    const recoveryResults = await recoveryPromise;
+
+    expect(recoveredBeforeCleanup).toBe(true);
+    expect(recoveryResults).toEqual([true, false]);
+    expect(externalController.signal.aborted).toBe(false);
+    expect(order).not.toContain('pause');
+  });
+
+  test('a superseded client deferral does not pause after the server deferral', async () => {
+    let finishClientDeferral!: () => void;
+    let finishServerDeferral!: () => void;
+    let signalClientDeferralStarted!: () => void;
+    let signalServerDeferralStarted!: () => void;
+    const clientDeferralStarted = new Promise<void>((resolve) => {
+      signalClientDeferralStarted = resolve;
+    });
+    const serverDeferralStarted = new Promise<void>((resolve) => {
+      signalServerDeferralStarted = resolve;
+    });
+    const clientDeferral = new Promise<void>((resolve) => {
+      finishClientDeferral = resolve;
+    });
+    const serverDeferral = new Promise<void>((resolve) => {
+      finishServerDeferral = resolve;
+    });
+    let deferralCount = 0;
+
+    onPausing(() => {
+      deferralCount++;
+      if (deferralCount === 1) {
+        signalClientDeferralStarted();
+        return clientDeferral;
+      }
+
+      signalServerDeferralStarted();
+      return serverDeferral;
+    });
+
+    internal.pause = () => {
+      order.push('server-pause');
+      return Promise.resolve(true);
+    };
+    internal.pauseCore = (remote) => {
+      order.push(remote ? 'server-pause' : 'client-pause');
+      return Promise.resolve(true);
+    };
+
+    const externalController = new AbortController();
+    const clientPause = internal.pauseCircuit(externalController.signal);
+    await clientDeferralStarted;
+
+    const serverPause = internal.handleServerInitiatedPause();
+    await serverDeferralStarted;
+    finishServerDeferral();
+    await serverPause;
+
+    finishClientDeferral();
+    await expect(clientPause).resolves.toBe(false);
+
+    expect(externalController.signal.aborted).toBe(false);
+    expect(order).toEqual(['server-pause']);
   });
 });

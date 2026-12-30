@@ -272,6 +272,74 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
     expect(manager._resumingState.lastValue()).toBe(true);
   });
 
+  test('resume propagates a joined reconnect failure and retries ConnectCircuit before state recovery', async () => {
+    const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');
+    const manager: any = Object.create(CircuitManager.prototype);
+    attachWebRendererInterop(WebRendererId.Server, createMockInteropMethods('original-circuit'));
+    const savedMethods = detachWebRendererInterop(WebRendererId.Server);
+
+    manager._circuitId = 'test-circuit-id';
+    manager._logger = { log: () => { } };
+    manager._disconnectingState = createTransitionState(false);
+    manager._pausingState = createTransitionState(true);
+    manager._resumingState = createTransitionState(false);
+    manager._pauseUnconfirmed = false;
+    manager._circuitAttached = false;
+    manager._options = {
+      circuitHandlers: [],
+      reconnectionHandler: { onConnectionUp: () => { } },
+    };
+    manager._componentManager = {};
+    manager._interopMethodsForReconnection = savedMethods;
+
+    let rejectConnectCircuit!: (error: Error) => void;
+    const connectCircuitGate = new Promise<boolean>((_, reject) => {
+      rejectConnectCircuit = reject;
+    });
+    let signalConnectCircuitStarted!: () => void;
+    const connectCircuitStarted = new Promise<void>((resolve) => {
+      signalConnectCircuitStarted = resolve;
+    });
+    let connectCircuitCalls = 0;
+    let resumeCircuitCalls = 0;
+    manager._connection = {
+      state: 'Connected',
+      invoke: async (method: string) => {
+        if (method === 'ConnectCircuit') {
+          connectCircuitCalls++;
+          if (connectCircuitCalls === 1) {
+            signalConnectCircuitStarted();
+            return await connectCircuitGate;
+          }
+          return true;
+        }
+        if (method === 'ResumeCircuit') {
+          resumeCircuitCalls++;
+          attachWebRendererInterop(WebRendererId.Server, createMockInteropMethods('replacement-circuit'));
+          return 'new-circuit-id';
+        }
+        return null;
+      },
+    };
+
+    const reconnectPromise = manager.reconnect();
+    await connectCircuitStarted;
+    const resumePromise = manager.resume();
+    rejectConnectCircuit(new Error('ConnectCircuit outcome is unknown'));
+
+    await expect(reconnectPromise).rejects.toThrow('ConnectCircuit outcome is unknown');
+    await expect(resumePromise).rejects.toThrow('ConnectCircuit outcome is unknown');
+    expect(resumeCircuitCalls).toBe(0);
+
+    await expect(manager.resume()).resolves.toBe(true);
+
+    expect(connectCircuitCalls).toBe(2);
+    expect(resumeCircuitCalls).toBe(0);
+    expect(manager._circuitAttached).toBe(true);
+    expect(manager._pausingState.lastValue()).toBe(false);
+    expect(isRendererAttached(WebRendererId.Server)).toBe(true);
+  });
+
   test('concurrent resume calls share state-based recovery after a joined reconnect fails', async () => {
     const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');
     const manager: any = Object.create(CircuitManager.prototype);
@@ -582,7 +650,7 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
     expect(resumeCircuitCalls).toBe(1);
   });
 
-  test('reconnect and resume wait for pending onCircuitPausing deferral through final disconnect', async () => {
+  test('reconnect and resume supersede a pending onCircuitPausing deferral', async () => {
     const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');
     const manager: any = Object.create(CircuitManager.prototype);
 
@@ -691,14 +759,14 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
     resumePromise.then(() => { resumeSettled = true; });
 
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    expect(reconnectSettled).toBe(false);
-    expect(resumeSettled).toBe(false);
+    expect(reconnectSettled).toBe(true);
+    expect(resumeSettled).toBe(true);
 
     resolveDeferral();
-    expect(await pausePromise).toBe(true);
-    expect(disconnected).toBe(true);
-    expect(await reconnectPromise).toBe(false);
-    expect(await resumePromise).toBe(true);
-    expect(resumeCircuitCalls).toBe(1);
+    expect(await pausePromise).toBe(false);
+    expect(disconnected).toBe(false);
+    expect(await reconnectPromise).toBe(true);
+    expect(await resumePromise).toBe(false);
+    expect(resumeCircuitCalls).toBe(0);
   });
 });
