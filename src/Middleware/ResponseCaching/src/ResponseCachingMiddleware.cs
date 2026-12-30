@@ -371,7 +371,8 @@ public class ResponseCachingMiddleware
 
     internal void FinalizeCacheBody(ResponseCachingContext context)
     {
-        if (context.ShouldCacheResponse && context.ResponseCachingStream.BufferingEnabled)
+        if (context.ShouldCacheResponse && context.ResponseCachingStream.BufferingEnabled
+            && !context.HttpContext.RequestAborted.IsCancellationRequested)
         {
             var contentLength = context.HttpContext.Response.ContentLength;
             var cachedResponseBody = context.ResponseCachingStream.GetCachedResponseBody();
@@ -525,12 +526,11 @@ public class ResponseCachingMiddleware
         }
         else
         {
-            var originalArray = stringValues.ToArray();
-            var newArray = new string[originalArray.Length];
+            var newArray = new string[stringValues.Count];
 
-            for (var i = 0; i < originalArray.Length; i++)
+            for (var i = 0; i < newArray.Length; i++)
             {
-                newArray[i] = originalArray[i]!.ToUpperInvariant();
+                newArray[i] = stringValues[i]!.ToUpperInvariant();
             }
 
             // Since the casing has already been normalized, use Ordinal comparison

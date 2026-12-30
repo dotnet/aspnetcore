@@ -100,8 +100,7 @@ Build the repository in product mode (short: -pb).
 Set when building from within the VMR.
 
 .PARAMETER MSBuildMultiThreaded
-Sets MSBuild's multi-threaded mode, i.e. the -mt switch (short: -mt). Defaults to on for local builds and is not
-run on CI unless explicitly requested.
+Sets MSBuild's multi-threaded mode, i.e. the -mt switch (short: -mt). Defaults to on for both local and CI builds.
 
 .PARAMETER NodeReuse
 Sets the nodereuse msbuild parameter. Node reuse is disabled by default in this repository as a workaround for
@@ -359,11 +358,6 @@ $performDotnetBuild = $msBuildEngine -ne 'vs' -and ($BuildJava -or $BuildManaged
 # Initialize global variables need to be set before the import of Arcade is imported
 $restore = $RunRestore
 
-# MSBuild's multi-threaded mode isn't run on CI unless it was explicitly requested via -msbuildMultiThreaded.
-if ($CI -and -not $PSBoundParameters.ContainsKey('msbuildMultiThreaded')) {
-    $msbuildMultiThreaded = $false
-}
-
 # Ensure passing neither -bl nor -nobl on CI avoids errors in tools.ps1. This is needed because both parameters are
 # $false by default i.e. they always exist. (We currently avoid binary logs but that is made visible in the YAML.)
 if ($CI -and -not $excludeCIBinarylog) {
@@ -375,6 +369,17 @@ Remove-Item variable:global:_BuildTool -ea Ignore
 Remove-Item variable:global:_DotNetInstallDir -ea Ignore
 Remove-Item variable:global:_ToolsetBuildProj -ea Ignore
 Remove-Item variable:global:_MSBuildExe -ea Ignore
+
+# Optional local-only shared .dotnet directory across git worktrees (never enabled in CI).
+$isLocalBuild = (-not $CI) -and (-not $env:CI) -and (-not $env:TF_BUILD) -and (-not $env:GITHUB_ACTIONS)
+if ($isLocalBuild -and $env:ASPNETCORE_SHARED_DOTNET_DIR) {
+    $localDotNetDir = Join-Path (Split-Path $PSScriptRoot -Parent) ".dotnet"
+    if (-not (Test-Path $localDotNetDir)) {
+        $sharedDotNetDir = (New-Item -ItemType Directory -Force -Path $env:ASPNETCORE_SHARED_DOTNET_DIR).FullName
+        New-Item -ItemType Junction -Path $localDotNetDir -Target $sharedDotNetDir | Out-Null
+        Write-Host -f Magenta "Linked $localDotNetDir -> $sharedDotNetDir (via ASPNETCORE_SHARED_DOTNET_DIR)"
+    }
+}
 
 # Import Arcade
 . "$PSScriptRoot/common/tools.ps1"

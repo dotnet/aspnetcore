@@ -125,6 +125,13 @@ stages:
             demands: ImageOverride -equals windows.vs2026.amd64
 
       steps:
+      - checkout: self
+        fetchDepth: 1
+        fetchTags: false
+        fetchFilter: blob:none
+        # Cone-mode sparse checkout also includes all root-level files (e.g. global.json and NuGet.config).
+        sparseCheckoutDirectories: eng .config
+
       - template: /eng/common/core-templates/post-build/setup-maestro-vars.yml
         parameters:
           BARBuildId: ${{ parameters.BARBuildId }}
@@ -182,6 +189,13 @@ stages:
             name: $(DncEngInternalBuildPool)
             demands: ImageOverride -equals windows.vs2026.amd64
       steps:
+      - checkout: self
+        fetchDepth: 1
+        fetchTags: false
+        fetchFilter: blob:none
+        # Cone-mode sparse checkout also includes all root-level files (e.g. global.json and NuGet.config).
+        sparseCheckoutDirectories: eng .config
+
       - template: /eng/common/core-templates/post-build/setup-maestro-vars.yml
         parameters:
           BARBuildId: ${{ parameters.BARBuildId }}
@@ -286,6 +300,13 @@ stages:
             name: NetCore1ESPool-Publishing-Internal
             demands: ImageOverride -equals windows.vs2026.amd64
       steps:
+      - checkout: self
+        fetchDepth: 1
+        fetchTags: false
+        fetchFilter: blob:none
+        # Cone-mode sparse checkout also includes all root-level files (e.g. global.json and NuGet.config).
+        sparseCheckoutDirectories: eng .config
+
       - template: /eng/common/core-templates/post-build/setup-maestro-vars.yml
         parameters:
           BARBuildId: ${{ parameters.BARBuildId }}
@@ -301,7 +322,7 @@ stages:
 
       - task: UseDotNet@2
         inputs:
-          version: 8.0.x
+          version: 10.0.x
 
       - task: AzureCLI@2
         displayName: Publish Using Darc
@@ -312,7 +333,7 @@ stages:
           scriptPath: $(System.DefaultWorkingDirectory)/eng/common/post-build/publish-using-darc.ps1
           arguments: >
               -BuildId $(BARBuildId)
-              -PublishingInfraVersion 3
+              -PublishingInfraVersion ${{ parameters.publishingInfraVersion }}
               -AzdoToken '$(System.AccessToken)'
               -WaitPublishingFinish true
               -RequireDefaultChannels ${{ parameters.requireDefaultChannels }}

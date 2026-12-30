@@ -34,7 +34,7 @@ internal sealed class RewriteRule : IRule
         }
         else
         {
-            initMatchResults = InitialMatch.Match(path.ToString().Substring(1));
+            initMatchResults = InitialMatch.Match(UrlNormalizer.EscapePath(path).Substring(1));
         }
 
         if (initMatchResults.Success)

@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Reflection;
-using Microsoft.AspNetCore.E2ETesting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -38,10 +37,6 @@ public class AspNetSiteServerFixture : WebHostServerFixture
         var sampleSitePath = GetContentRootMethod(assembly);
 
         var host = "127.0.0.1";
-        if (E2ETestOptions.Instance.SauceTest)
-        {
-            host = E2ETestOptions.Instance.Sauce.HostName;
-        }
 
         var result = BuildWebHostMethod(new[]
         {

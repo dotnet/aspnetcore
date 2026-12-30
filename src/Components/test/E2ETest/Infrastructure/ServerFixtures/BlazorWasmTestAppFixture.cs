@@ -4,7 +4,6 @@
 using System.Reflection;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components.Gateway;
-using Microsoft.AspNetCore.E2ETesting;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -70,10 +69,6 @@ public class BlazorWasmTestAppFixture<TProgram> : WebHostServerFixture
         }
 
         var host = "127.0.0.1";
-        if (E2ETestOptions.Instance.SauceTest)
-        {
-            host = E2ETestOptions.Instance.Sauce.HostName;
-        }
 
         var args = new List<string>
             {

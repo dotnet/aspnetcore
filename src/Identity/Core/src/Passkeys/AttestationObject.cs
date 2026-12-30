@@ -63,7 +63,7 @@ internal sealed class AttestationObject
 
     private static AttestationObject ParseCore(ReadOnlyMemory<byte> data)
     {
-        var reader = new CborReader(data);
+        var reader = new CborReader(data, CborConformanceMode.Ctap2Canonical);
         _ = reader.ReadStartMap();
 
         string? format = null;

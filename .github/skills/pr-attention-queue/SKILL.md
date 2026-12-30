@@ -341,7 +341,7 @@ emitted by the script and never report incomplete discussion evidence as a clean
 
 ## Choosing a different tool
 
-- Use `review-pull-request` or the repository review workflow to deeply review one selected PR.
+- Use the repository review workflow to deeply review one selected PR.
 - Use `aspnetcore-find-prs-to-review` for AI review benchmarks, partner-board candidates,
   validation-scenario candidates, or fix challenges.
 - Use `review-public-api` for API-shape review.

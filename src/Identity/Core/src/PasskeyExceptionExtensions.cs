@@ -134,5 +134,14 @@ internal static class PasskeyExceptionExtensions
 
         public static PasskeyException InvalidAssertionStateJsonFormat(JsonException ex)
             => new($"The assertion state JSON had an invalid format: {ex.Message}", ex);
+
+        public static PasskeyException InvalidTransports()
+            => new("The transports sequence is expected to contain unique elements and be valid.");
+
+        public static PasskeyException TooManyTransports()
+            => new("The transports sequence is expected to contain at most 10 elements.");
+
+        public static PasskeyException TransportTooLong()
+            => new("A transport value is expected to be at most of length 50");
     }
 }

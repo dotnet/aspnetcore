@@ -44,6 +44,11 @@ public:
         BOOL*          pfHandleCreated
         );
 
+    VOID
+    Start(
+        VOID
+        );
+
     REQUEST_NOTIFICATION_STATUS
     OnAsyncCompletion(
         VOID
@@ -207,9 +212,6 @@ private:
 
     volatile
     BOOL                _fIndicateCompletionToIis;
-
-    volatile
-    BOOL                _fHandleClosed;
 
     volatile
     BOOL                _fReceivedCloseMsg;

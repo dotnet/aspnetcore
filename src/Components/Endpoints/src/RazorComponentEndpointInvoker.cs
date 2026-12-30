@@ -120,7 +120,8 @@ internal partial class RazorComponentEndpointInvoker : IRazorComponentEndpointIn
             }
             catch (NavigationException ex)
             {
-                await EndpointHtmlRenderer.HandleNavigationException(context, ex);
+                // Discard the rendered output: the render tree it points at was abandoned mid-diff.
+                htmlContent = await EndpointHtmlRenderer.HandleNavigationException(context, ex);
                 quiesceTask = Task.CompletedTask;
             }
         }
@@ -159,13 +160,17 @@ internal partial class RazorComponentEndpointInvoker : IRazorComponentEndpointIn
         // streaming SSR batches (inside SendStreamingUpdatesAsync). Otherwise some other code might dispatch to the
         // renderer sync context and cause a batch that would get missed.
         htmlContent.WriteTo(bufferWriter, HtmlEncoder.Default); // Don't use WriteToAsync, as per the comment above
+        if (htmlContent != EndpointHtmlRenderer.PrerenderedComponentHtmlContent.Empty)
+        {
+            _renderer.EmitBrowserConfigurationForInitialContent(bufferWriter);
+        }
 
         if (!quiesceTask.IsCompletedSuccessfully)
         {
             await _renderer.SendStreamingUpdatesAsync(context, quiesceTask, bufferWriter);
             if (_renderer.NotFoundEventArgs != null)
             {
-                await _renderer.SetNotFoundWhenResponseHasStarted();
+                await _renderer.SetNotFoundWhenResponseHasStarted(bufferWriter);
             }
         }
         else

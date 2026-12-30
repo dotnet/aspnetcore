@@ -780,6 +780,101 @@ public class OpenIdConnectEventTests
         events.ValidateExpectations();
     }
 
+    [Theory]
+    [InlineData("http://testhost/tokens", "https://testhost/user", true, "token_endpoint")]
+    [InlineData("https://testhost/tokens", "http://testhost/user", true, "userinfo_endpoint")]
+    [InlineData("http://testhost/tokens", "http://testhost/user", false, null)]
+    public async Task HttpBackchannelEndpointsFromConfiguration_RequireHttpsMetadata(string tokenEndpoint, string userInfoEndpoint, bool requireHttpsMetadata, string rejectedEndpoint)
+    {
+        Exception authenticationFailure = null;
+        var ticketReceived = false;
+        var events = new OpenIdConnectEvents()
+        {
+            OnAuthenticationFailed = context =>
+            {
+                authenticationFailure = context.Exception;
+                context.HandleResponse();
+                context.Response.StatusCode = StatusCodes.Status202Accepted;
+                return Task.CompletedTask;
+            },
+            OnTicketReceived = context =>
+            {
+                ticketReceived = true;
+                context.HandleResponse();
+                context.Response.StatusCode = StatusCodes.Status202Accepted;
+                return Task.CompletedTask;
+            },
+        };
+        var server = CreateServer(events, AppNotImpl, o =>
+        {
+            o.RequireHttpsMetadata = requireHttpsMetadata;
+            o.Configuration.TokenEndpoint = tokenEndpoint;
+            o.Configuration.UserInfoEndpoint = userInfoEndpoint;
+        });
+
+        var response = await PostAsync(server, "signin-oidc", "id_token=my_id_token&state=protected_state&code=my_code");
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        if (rejectedEndpoint is null)
+        {
+            Assert.Null(authenticationFailure);
+            Assert.True(ticketReceived);
+        }
+        else
+        {
+            var exception = Assert.IsType<InvalidOperationException>(authenticationFailure);
+            Assert.Contains(rejectedEndpoint, exception.Message);
+            Assert.False(ticketReceived);
+        }
+    }
+
+    [Theory]
+    [InlineData("http://testhost/tokens", true)]
+    [InlineData("https://testhost/tokens", false)]
+    public async Task MissingTokenEndpoint_RequiresHttpsBackchannelBaseAddress(string baseAddress, bool rejected)
+    {
+        Exception authenticationFailure = null;
+        var ticketReceived = false;
+        var events = new OpenIdConnectEvents()
+        {
+            OnAuthenticationFailed = context =>
+            {
+                authenticationFailure = context.Exception;
+                context.HandleResponse();
+                context.Response.StatusCode = StatusCodes.Status202Accepted;
+                return Task.CompletedTask;
+            },
+            OnTicketReceived = context =>
+            {
+                ticketReceived = true;
+                context.HandleResponse();
+                context.Response.StatusCode = StatusCodes.Status202Accepted;
+                return Task.CompletedTask;
+            },
+        };
+        var server = CreateServer(events, AppNotImpl, o =>
+        {
+            o.Configuration.TokenEndpoint = null;
+            o.GetClaimsFromUserInfoEndpoint = false;
+            o.Backchannel = new HttpClient(new TestBackchannel()) { BaseAddress = new Uri(baseAddress) };
+        });
+
+        var response = await PostAsync(server, "signin-oidc", "id_token=my_id_token&state=protected_state&code=my_code");
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        if (rejected)
+        {
+            var exception = Assert.IsType<InvalidOperationException>(authenticationFailure);
+            Assert.Contains("token_endpoint", exception.Message);
+            Assert.False(ticketReceived);
+        }
+        else
+        {
+            Assert.Null(authenticationFailure);
+            Assert.True(ticketReceived);
+        }
+    }
+
     [Fact]
     public async Task OnAccessDenied_Skip_NoMoreEventsRun()
     {
@@ -1261,7 +1356,7 @@ public class OpenIdConnectEventTests
         }
     }
 
-    private TestServer CreateServer(OpenIdConnectEvents events, RequestDelegate appCode)
+    private TestServer CreateServer(OpenIdConnectEvents events, RequestDelegate appCode, Action<OpenIdConnectOptions> configureOptions = null)
     {
         var host = new HostBuilder()
             .ConfigureWebHost(builder =>
@@ -1281,8 +1376,8 @@ public class OpenIdConnectEventTests
                         o.GetClaimsFromUserInfoEndpoint = true;
                         o.Configuration = new OpenIdConnectConfiguration()
                         {
-                            TokenEndpoint = "http://testhost/tokens",
-                            UserInfoEndpoint = "http://testhost/user",
+                            TokenEndpoint = "https://testhost/tokens",
+                            UserInfoEndpoint = "https://testhost/user",
                             EndSessionEndpoint = "http://testhost/end"
                         };
                         o.StateDataFormat = new TestStateDataFormat();
@@ -1292,6 +1387,7 @@ public class OpenIdConnectEventTests
                         o.UseSecurityTokenValidator = true;
                         o.ProtocolValidator = new TestProtocolValidator();
                         o.BackchannelHttpHandler = new TestBackchannel();
+                        configureOptions?.Invoke(o);
                     });
                 })
                 .Configure(app =>

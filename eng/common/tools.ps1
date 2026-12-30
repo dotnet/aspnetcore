@@ -31,8 +31,9 @@
 # Set to true to reuse msbuild nodes. Recommended to not reuse on CI.
 [bool]$nodeReuse = if (Test-Path variable:nodeReuse) { $nodeReuse } else { !$ci }
 
-# Set to true to build with MSBuild's multi-threaded mode (-mt). Enabled by default for local builds and not run on CI.
-[bool]$msbuildMultiThreaded = if (Test-Path variable:msbuildMultiThreaded) { $msbuildMultiThreaded } else { !$ci }
+# Set to true to build with MSBuild's multi-threaded mode (-mt). Enabled by default for both local and CI builds.
+# Not applied when building with msbuild.exe (VS MSBuild).
+[bool]$msbuildMultiThreaded = if (Test-Path variable:msbuildMultiThreaded) { $msbuildMultiThreaded } else { $true }
 
 # Configures warning treatment in msbuild.
 [bool]$warnAsError = if (Test-Path variable:warnAsError) { $warnAsError } else { $true }
@@ -184,30 +185,34 @@ function InitializeDotNetCli([bool]$install, [bool]$createSdkLocationFile) {
     }
   }
 
-  $dotnetSdkVersion = $GlobalJson.tools.dotnet
+  $dotnetSdkVersion = GetDotNetSdkVersion
 
-  # Use dotnet installation specified in DOTNET_INSTALL_DIR if it contains the required SDK version,
+  # Use dotnet installation specified in DOTNET_INSTALL_DIR if it has an SDK that satisfies global.json,
   # otherwise install the dotnet CLI and SDK to repo local .dotnet directory to avoid potential permission issues.
-  if ((-not $globalJsonHasRuntimes) -and (-not [string]::IsNullOrEmpty($env:DOTNET_INSTALL_DIR)) -and (Test-Path(Join-Path $env:DOTNET_INSTALL_DIR "sdk\$dotnetSdkVersion"))) {
-    $dotnetRoot = $env:DOTNET_INSTALL_DIR
-  } else {
+  $dotnetRoot = $null
+  if ((-not $globalJsonHasRuntimes) -and (-not [string]::IsNullOrEmpty($env:DOTNET_INSTALL_DIR))) {
+    $dotnetRoot = GetDotNetSdkRoot $env:DOTNET_INSTALL_DIR
+  }
+
+  if (-not $dotnetRoot) {
     if (-not [string]::IsNullOrEmpty($env:DOTNET_GLOBAL_INSTALL_DIR)) {
       $dotnetRoot = $env:DOTNET_GLOBAL_INSTALL_DIR
     } else {
       $dotnetRoot = Join-Path $RepoRoot '.dotnet'
     }
 
-    if (-not (Test-Path(Join-Path $dotnetRoot "sdk\$dotnetSdkVersion"))) {
-      if ($install) {
-        InstallDotNetSdk $dotnetRoot $dotnetSdkVersion
-      } else {
-        Write-PipelineTelemetryError -Category 'InitializeToolset' -Message "Unable to find dotnet with SDK version '$dotnetSdkVersion'"
-        ExitWithExitCode 1
-      }
+    $sdkRoot = GetDotNetSdkRoot $dotnetRoot
+    if ($sdkRoot) {
+      $dotnetRoot = $sdkRoot
+    } elseif ($install) {
+      InstallDotNetSdk $dotnetRoot $dotnetSdkVersion
+    } else {
+      Write-PipelineTelemetryError -Category 'InitializeToolset' -Message "Unable to find dotnet with SDK version '$dotnetSdkVersion'"
+      ExitWithExitCode 1
     }
-
-    $env:DOTNET_INSTALL_DIR = $dotnetRoot
   }
+
+  $env:DOTNET_INSTALL_DIR = $dotnetRoot
 
   # Creates a temporary file under the toolset dir.
   # The following code block is protecting against concurrent access so that this function can
@@ -238,6 +243,121 @@ function InitializeDotNetCli([bool]$install, [bool]$createSdkLocationFile) {
   Write-PipelineSetVariable -Name 'DOTNET_NOLOGO' -Value '1'
 
   return $global:_DotNetInstallDir = $dotnetRoot
+}
+
+# Returns the dotnet root to use if a .NET SDK that satisfies global.json is installed, otherwise $null. That is
+# $dotnetRoot if it contains the exact version to install. Otherwise, if global.json specifies 'sdk.version', the dotnet
+# host in $dotnetRoot resolves a compatible SDK according to 'sdk.version', 'sdk.rollForward', 'sdk.allowPrerelease' and
+# 'sdk.paths' (https://learn.microsoft.com/dotnet/core/tools/global-json), so that the host's resolution logic doesn't
+# need to be replicated here, and the dotnet root containing that SDK is returned.
+function GetDotNetSdkRoot([string] $dotnetRoot) {
+  # Check for the exact version first to avoid the cost of starting the dotnet host.
+  if (Test-Path (Join-Path $dotnetRoot "sdk\$(GetDotNetSdkVersion)")) {
+    return $dotnetRoot
+  }
+
+  # Without 'sdk.version' the host accepts any SDK, which would ignore the version pinned by 'tools.dotnet'.
+  # The path is made absolute as processes resolve relative paths against the process directory, not the PowerShell location.
+  $dotnetPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath((Join-Path $dotnetRoot (GetExecutableFileName 'dotnet')))
+  if (-not (GetGlobalJsonSdkVersion) -or -not (Test-Path $dotnetPath -PathType Leaf)) {
+    return $null
+  }
+
+  # 'dotnet --version' prints the SDK version that the host resolves, or fails if there's none.
+  $resolvedVersion = GetDotNetHostOutput $dotnetPath '--version'
+  if (-not $resolvedVersion) {
+    return $null
+  }
+
+  $resolvedVersion = $resolvedVersion.Trim()
+  if (Test-Path (Join-Path $dotnetRoot "sdk\$resolvedVersion")) {
+    return $dotnetRoot
+  }
+
+  # Otherwise, the host resolved the SDK from another location in 'sdk.paths'. Runtimes from 'tools.runtimes' are
+  # installed into the dotnet root, so it must contain the SDK.
+  if ($globalJsonHasRuntimes) {
+    return $null
+  }
+
+  # 'dotnet --list-sdks' prints '<version> [<dotnet root>/sdk]' for the SDKs in all 'sdk.paths' locations.
+  $sdks = GetDotNetHostOutput $dotnetPath '--list-sdks'
+  if (-not $sdks) {
+    return $null
+  }
+
+  $prefix = "$resolvedVersion ["
+  foreach ($line in ($sdks -split '\r?\n')) {
+    if ($line.StartsWith($prefix) -and $line.EndsWith(']')) {
+      # Switch to the dotnet executable in that location if it resolves the same SDK, otherwise keep using the one
+      # that resolved the SDK from there.
+      $sdkRoot = Split-Path -Parent $line.Substring($prefix.Length, $line.Length - $prefix.Length - 1)
+      $sdkRootDotnetPath = Join-Path $sdkRoot (GetExecutableFileName 'dotnet')
+      if ((Test-Path $sdkRootDotnetPath -PathType Leaf) -and ("$(GetDotNetHostOutput $sdkRootDotnetPath '--version')".Trim() -eq $resolvedVersion)) {
+        return $sdkRoot
+      }
+
+      return $dotnetRoot
+    }
+  }
+
+  return $null
+}
+
+# Runs the dotnet executable at $dotnetPath from the repo root, so that the host uses the repo's global.json.
+# Returns its standard output, or $null if it can't be started or fails.
+function GetDotNetHostOutput([string] $dotnetPath, [string] $arguments) {
+  $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+  $startInfo.FileName = $dotnetPath
+  $startInfo.Arguments = $arguments
+  $startInfo.UseShellExecute = $false
+  $startInfo.RedirectStandardOutput = $true
+  $startInfo.RedirectStandardError = $true
+  $startInfo.WorkingDirectory = "$RepoRoot"
+
+  try {
+    $process = [System.Diagnostics.Process]::Start($startInfo)
+  }
+  catch {
+    return $null
+  }
+
+  try {
+    $process.BeginErrorReadLine()
+    $output = $process.StandardOutput.ReadToEnd()
+    $process.WaitForExit()
+    if ($process.ExitCode -ne 0) {
+      return $null
+    }
+
+    return $output
+  }
+  finally {
+    $process.Dispose()
+  }
+}
+
+# Returns the .NET SDK version to install: 'tools.dotnet' if specified, otherwise 'sdk.version', otherwise $null.
+function GetDotNetSdkVersion() {
+  if ((Get-Member -InputObject $GlobalJson.tools -Name 'dotnet') -and $GlobalJson.tools.dotnet) {
+    return $GlobalJson.tools.dotnet
+  }
+
+  return GetGlobalJsonSdkVersion
+}
+
+# Returns 'sdk.version' from global.json, or $null if it isn't specified.
+function GetGlobalJsonSdkVersion() {
+  if ((Get-Member -InputObject $GlobalJson -Name 'sdk') -and (Get-Member -InputObject $GlobalJson.sdk -Name 'version') -and $GlobalJson.sdk.version) {
+    return $GlobalJson.sdk.version
+  }
+
+  return $null
+}
+
+# True if global.json specifies a .NET SDK version to install, either via 'tools.dotnet' or via 'sdk.version'.
+function GlobalJsonSpecifiesDotNetSdk() {
+  return [bool](GetDotNetSdkVersion)
 }
 
 function Retry($downloadBlock, $maxRetries = 5) {
@@ -587,15 +707,15 @@ function InitializeBuildTool() {
     $msbuildEngine = GetDefaultMSBuildEngine
   }
 
-  # Initialize dotnet cli if listed in 'tools'
+  # Initialize dotnet cli if global.json specifies a .NET SDK version ('tools.dotnet' or 'sdk.version')
   $dotnetRoot = $null
-  if (Get-Member -InputObject $GlobalJson.tools -Name 'dotnet') {
+  if (GlobalJsonSpecifiesDotNetSdk) {
     $dotnetRoot = InitializeDotNetCli -install:$restore
   }
 
   if ($msbuildEngine -eq 'dotnet') {
     if (!$dotnetRoot) {
-      Write-PipelineTelemetryError -Category 'InitializeToolset' -Message "/global.json must specify 'tools.dotnet'."
+      Write-PipelineTelemetryError -Category 'InitializeToolset' -Message "/global.json must specify 'tools.dotnet' or 'sdk.version'."
       ExitWithExitCode 1
     }
     $dotnetPath = Join-Path $dotnetRoot (GetExecutableFileName 'dotnet')
@@ -624,11 +744,11 @@ function GetDefaultMSBuildEngine() {
     return 'vs'
   }
 
-  if (Get-Member -InputObject $GlobalJson.tools -Name 'dotnet') {
+  if (GlobalJsonSpecifiesDotNetSdk) {
     return 'dotnet'
   }
 
-  Write-PipelineTelemetryError -Category 'InitializeToolset' -Message "-msbuildEngine must be specified, or /global.json must specify 'tools.dotnet' or 'tools.vs'."
+  Write-PipelineTelemetryError -Category 'InitializeToolset' -Message "-msbuildEngine must be specified, or /global.json must specify 'tools.dotnet', 'sdk.version' or 'tools.vs'."
   ExitWithExitCode 1
 }
 
@@ -810,10 +930,13 @@ function MSBuild() {
     }
   }
 
-  $cmdArgs = "$($buildTool.Command) /m /nologo /clp:Summary /v:$verbosity /nr:$nodeReuse /p:ContinuousIntegrationBuild=$ci"
+  $restoreSwitch = if ($restore) { ' /restore' } else { '' }
 
-  # Build with MSBuild's multi-threaded mode.
-  if ($msbuildMultiThreaded) {
+  $cmdArgs = "$($buildTool.Command)$restoreSwitch /m /nologo /clp:Summary /v:$verbosity /nr:$nodeReuse /p:ContinuousIntegrationBuild=$ci"
+
+  # Build with MSBuild's multi-threaded mode, but not with msbuild.exe (VS MSBuild) for now.
+  # TODO: Enable for VS MSBuild as well: https://github.com/dotnet/dotnet/issues/9989
+  if ($msbuildMultiThreaded -and [System.IO.Path]::GetFileName($buildTool.Path) -ne 'msbuild.exe') {
     $cmdArgs += ' -mt'
   }
 
@@ -934,8 +1057,13 @@ $ToolsDir = Join-Path $RepoRoot '.tools'
 $LogDir = Join-Path (Join-Path $ArtifactsDir 'log') $configuration
 $TempDir = Join-Path (Join-Path $ArtifactsDir 'tmp') $configuration
 $GlobalJson = Get-Content -Raw -Path (Join-Path $RepoRoot 'global.json') | ConvertFrom-Json
+# The 'tools' section is optional (the SDK version can come from 'sdk.version'). Default it to an empty object
+# so that code inspecting it doesn't need to handle a missing section.
+if (-not (Get-Member -InputObject $GlobalJson -Name 'tools')) {
+  $GlobalJson | Add-Member -NotePropertyName 'tools' -NotePropertyValue ([pscustomobject]@{})
+}
 # true if global.json contains a "runtimes" section
-$globalJsonHasRuntimes = if ($GlobalJson.tools.PSObject.Properties.Name -Match 'runtimes') { $true } else { $false }
+$globalJsonHasRuntimes = [bool](Get-Member -InputObject $GlobalJson.tools -Name 'runtimes')
 
 Create-Directory $ToolsetDir
 Create-Directory $TempDir

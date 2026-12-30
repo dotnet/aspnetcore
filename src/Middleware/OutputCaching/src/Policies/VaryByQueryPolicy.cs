@@ -39,21 +39,7 @@ internal sealed class VaryByQueryPolicy : IOutputCachePolicy
     /// <inheritdoc />
     ValueTask IOutputCachePolicy.CacheRequestAsync(OutputCacheContext context, CancellationToken cancellationToken)
     {
-        // No vary by query?
-        if (_queryKeys.Count == 0)
-        {
-            context.CacheVaryByRules.QueryKeys = _queryKeys;
-            return ValueTask.CompletedTask;
-        }
-
-        // If the current key is "*" (default) replace it
-        if (context.CacheVaryByRules.QueryKeys.Count == 1 && string.Equals(context.CacheVaryByRules.QueryKeys[0], "*", StringComparison.Ordinal))
-        {
-            context.CacheVaryByRules.QueryKeys = _queryKeys;
-            return ValueTask.CompletedTask;
-        }
-
-        context.CacheVaryByRules.QueryKeys = StringValues.Concat(context.CacheVaryByRules.QueryKeys, _queryKeys);
+        context.CacheVaryByRules.QueryKeys = _queryKeys;
 
         return ValueTask.CompletedTask;
     }

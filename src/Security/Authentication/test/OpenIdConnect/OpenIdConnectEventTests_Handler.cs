@@ -1281,8 +1281,8 @@ public class OpenIdConnectEventTests_Handlers
                         o.GetClaimsFromUserInfoEndpoint = true;
                         o.Configuration = new OpenIdConnectConfiguration()
                         {
-                            TokenEndpoint = "http://testhost/tokens",
-                            UserInfoEndpoint = "http://testhost/user",
+                            TokenEndpoint = "https://testhost/tokens",
+                            UserInfoEndpoint = "https://testhost/user",
                             EndSessionEndpoint = "http://testhost/end"
                         };
                         o.StateDataFormat = new TestStateDataFormat();

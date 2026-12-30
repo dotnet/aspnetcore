@@ -8,35 +8,49 @@
 #     area-infrastructure.
 #   * All distinct areas across the changed files are applied. Labels already on
 #     the PR are left untouched; no labels are ever removed.
+#   * Scheduled runs skip PRs that already have any `area-*` label so manual
+#     relabeling is preserved.
 name: "Labeler: Area paths (deterministic)"
 
 on:
-  # pull_request_target is safe here. We are not checking out untrusted code.
-  pull_request_target:
-    types: [opened, reopened]
-    branches:
-      - main
+  schedule:
+    # Every 15 minutes at off-round minutes to reduce runner contention.
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Optional single PR number to label"
+        required: false
+        type: string
+      lookback_hours:
+        description: "Hours of recently updated open PRs to scan when pr_number is empty"
+        required: false
+        type: number
+        default: 24
 
 permissions:
   contents: read
   pull-requests: write
 
-# Never let two runs label the same PR concurrently.
+# Never let two scheduled/manual runs overlap.
 concurrency:
-  group: area-path-labeler-${{ github.event.pull_request.number || github.run_id }}
+  group: area-path-labeler
   cancel-in-progress: false
 
 jobs:
   label:
-    # Do not run on forks outside the 'dotnet' org.
-    if: ${{ github.repository_owner == 'dotnet' }}
-    runs-on: ubuntu-latest
+    # Do not run scheduled scans on forks outside the 'dotnet' org.
+    if: ${{ github.repository_owner == 'dotnet' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       pull-requests: write
     steps:
       - name: "Apply area labels from changed paths"
         uses: actions/github-script@d746ffe35508b1917358783b479e04febd2b8f71 # v9.0.0
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
+          LOOKBACK_HOURS: ${{ inputs.lookback_hours }}
         with:
           script: |
             // Path prefix -> area label. Sourced from the `Code:` entries in
@@ -127,43 +141,92 @@ jobs:
 
             const { owner, repo } = context.repo;
 
-            const pull_number = context.payload.pull_request.number;
+            async function labelPullRequest(pull_number) {
+              try {
+                const files = await github.paginate(github.rest.pulls.listFiles, {
+                  owner,
+                  repo,
+                  pull_number,
+                  per_page: 100,
+                });
 
-            try {
-              const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number });
-              if (pr.state !== "open") {
-                core.info(`PR #${pull_number}: skipping (state is '${pr.state}').`);
-                return;
-              }
-
-              const files = await github.paginate(github.rest.pulls.listFiles, {
-                owner,
-                repo,
-                pull_number,
-                per_page: 100,
-              });
-
-              const areas = new Set();
-              for (const file of files) {
-                const area = classify(file.filename);
-                if (area) {
-                  areas.add(area);
+                const areas = new Set();
+                for (const file of files) {
+                  const area = classify(file.filename);
+                  if (area) {
+                    areas.add(area);
+                  }
                 }
-              }
 
-              if (areas.size === 0) {
-                core.info(`PR #${pull_number}: no area labels to add.`);
+                if (areas.size === 0) {
+                  core.info(`PR #${pull_number}: no area labels to add.`);
+                  return;
+                }
+
+                await github.rest.issues.addLabels({
+                  owner,
+                  repo,
+                  issue_number: pull_number,
+                  labels: [...areas],
+                });
+                core.info(`PR #${pull_number}: added ${[...areas].join(", ")}.`);
+              } catch (error) {
+                // Never fail the run: labeling must not block workflows.
+                core.warning(`PR #${pull_number}: failed to label - ${error.message}`);
+              }
+            }
+
+            const prNumberRaw = (process.env.PR_NUMBER || "").trim();
+            if (prNumberRaw) {
+              if (!/^[1-9]\d*$/.test(prNumberRaw)) {
+                core.warning(`Invalid pr_number input: '${prNumberRaw}'.`);
+                return;
+              }
+              const pull_number = Number(prNumberRaw);
+
+              try {
+                const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number });
+                if (pr.state !== "open") {
+                  core.info(`PR #${pull_number}: skipping (state is '${pr.state}').`);
+                  return;
+                }
+              } catch (error) {
+                core.warning(`PR #${pull_number}: failed to fetch PR - ${error.message}`);
                 return;
               }
 
-              await github.rest.issues.addLabels({
-                owner,
-                repo,
-                issue_number: pull_number,
-                labels: [...areas],
-              });
-              core.info(`PR #${pull_number}: added ${[...areas].join(", ")}.`);
-            } catch (error) {
-              // Never fail the run: labeling must not block PR workflows.
-              core.warning(`PR #${pull_number}: failed to label - ${error.message}`);
+              await labelPullRequest(pull_number);
+              return;
             }
+
+            const parsedLookback = Number(process.env.LOOKBACK_HOURS);
+            const lookbackHours = Number.isFinite(parsedLookback) && parsedLookback > 0 ? parsedLookback : 24;
+            const cutoffMs = Date.now() - lookbackHours * 60 * 60 * 1000;
+            let scanned = 0;
+            let candidates = 0;
+
+            const iterator = github.paginate.iterator(github.rest.pulls.list, {
+              owner,
+              repo,
+              state: "open",
+              base: "main",
+              sort: "updated",
+              direction: "desc",
+              per_page: 100,
+            });
+
+            outer: for await (const { data: pulls } of iterator) {
+              for (const pr of pulls) {
+                if (Date.parse(pr.updated_at) < cutoffMs) {
+                  break outer;
+                }
+                scanned++;
+                if (pr.labels.some((label) => label.name.startsWith("area-"))) {
+                  continue;
+                }
+                candidates++;
+                await labelPullRequest(pr.number);
+              }
+            }
+
+            core.info(`Scanned ${scanned} recently updated open PR(s) targeting main; processed ${candidates} without an area-* label.`);

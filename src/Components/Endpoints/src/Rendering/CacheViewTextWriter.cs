@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.Extensions.Logging;
 
@@ -9,10 +10,6 @@ namespace Microsoft.AspNetCore.Components.Endpoints;
 
 internal sealed class CacheViewTextWriter : TextWriter
 {
-    // Approximate per-live-cached-component footprint used only for cache size accounting; live cached components
-    // are component nodes rather than strings, so they have no captured length to measure directly.
-    private const int LiveCachedComponentSizeEstimate = 256;
-
     private readonly TextWriter _innerWriter;
     private readonly StringBuilder _buffer = new();
     private readonly List<CacheCaptureEntry> _entries = [];
@@ -86,7 +83,7 @@ internal sealed class CacheViewTextWriter : TextWriter
         _validateOnly = true;
     }
 
-    public void CreateLiveCachedComponent(Type componentType, IComponentRenderMode? renderMode, RenderFragmentCapture capture, ILogger renderFragmentSerializationLogger)
+    public void CreateLiveCachedComponent(Type componentType, RenderFragmentCapture capture, ILogger renderFragmentSerializationLogger)
     {
         ThrowIfLiveCachedComponentHasRenderFragmentParameter(componentType, capture);
 
@@ -104,16 +101,6 @@ internal sealed class CacheViewTextWriter : TextWriter
         {
             throw new InvalidOperationException(
                 $"CacheView could not serialize the live cached component '{componentType.FullName}' from its parent's render tree.");
-        }
-
-        // The serializer fills RenderModeName from an inline @rendermode frame. For components that
-        // declare their render mode via [RenderModeAttribute] instead, the capture has no render-mode
-        // frame, so patch it from the boundary's runtime render mode.
-        var renderModeName = RenderFragmentSerializer.GetRenderModeName(renderMode);
-        if (renderModeName is not null && liveCachedComponentNode.RenderModeName is null)
-        {
-            liveCachedComponentNode.RenderModeName = renderModeName;
-            liveCachedComponentNode.Prerender = RenderFragmentSerializer.GetRenderModePrerender(renderMode);
         }
 
         _entries.Add(CacheCaptureEntry.LiveCachedComponent(liveCachedComponentNode));
@@ -136,14 +123,13 @@ internal sealed class CacheViewTextWriter : TextWriter
         {
             if (entry.LiveCachedComponentNode is { } liveCachedComponentNode)
             {
-                // Live components are component nodes, not strings; charge a flat overhead so
-                // live-cached-component-heavy boundaries still count toward the cache size limit.
-                contentSize += LiveCachedComponentSizeEstimate;
-                nodes.Add(liveCachedComponentNode);
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(liveCachedComponentNode, ServerComponentSerializationSettings.JsonSerializationOptions);
+                contentSize += bytes.Length;
+                nodes.Add(new RenderTreeNode { Type = "component", SerializedNode = bytes });
             }
             else
             {
-                contentSize += entry.Markup?.Length ?? 0;
+                contentSize += (long)(entry.Markup?.Length ?? 0) * sizeof(char);
                 nodes.Add(new RenderTreeNode { Type = "markup", Content = entry.Markup });
             }
         }
