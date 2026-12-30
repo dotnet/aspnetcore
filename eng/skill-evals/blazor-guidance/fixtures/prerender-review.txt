@@ -1,0 +1,29 @@
+Proposed change: support RenderFragment parameters in interactive Server descriptors.
+Numbers are right-side locations in this reduced review packet; + denotes changed code.
+
+SSRRenderModeBoundary.cs
+  10   if (Prerender)
+  11       await renderer.PrerenderComponentAsync(componentType, originalParameters);
+  12   var marker = CreateServerMarker(componentType, originalParameters);
+  ...
+  20   ServerMarker CreateServerMarker(Type componentType, ParameterView parameters)
+  21   {
++ 22       parameters = RenderFragmentSerializer.SerializeParameters(parameters);
+  23       return serverSerializer.CreateMarker(componentType, parameters);
+  24   }
+
+RenderFragmentSerializer.cs
++ 30   static ParameterView SerializeParameters(ParameterView parameters) =>
++ 31       MapParameters(parameters, value => value is RenderFragment fragment ? Serialize(fragment) : value);
++
++ 33   static SerializedFragment Serialize(RenderFragment fragment)
++ 34   {
++ 35       var builder = new RenderTreeBuilder();
++ 36       fragment(builder);
++ 37       return SerializedFragment.FromFrames(builder.GetFrames());
++ 38   }
+
+Unchanged context: PrerenderComponentAsync renders the component using the
+original parameter values. A component that adds its supplied ChildContent to
+its render tree executes that delegate. When the interactive runtime consumes
+the server marker, it reconstructs the fragment from the serialized frames.

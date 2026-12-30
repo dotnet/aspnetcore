@@ -12,17 +12,29 @@ Paste into Copilot:
 ## Step 1: Run the baseline
 
 > Run the Blazor contributor guidance baseline against the current `origin/main` commit.
-> Run each of the four cases once. Use the pinned tools and isolated worktrees.
+> Run each case once. Use the pinned tools and isolated worktrees.
 > Report the commit, completed trials and passes by case, grader details, wall time,
 > and any missing guidance reads in the native traces. Don't run any product build,
 > restore, or browser test. Keep all run output out of Git.
 
-The four cases cover cold-worktree bootstrap selection, selecting a permanent test layer
+The workflow cases cover cold-worktree bootstrap selection, selecting a permanent test layer
 for `Virtualize`, cleaning up a sample without losing unrelated work, and looking up
 the normal managed build and targeted unit-test commands.
 The build lookup checks reads of `src/Components/AGENTS.md`. On revisions that lack a
 unit-test invocation in that guide, use the real owning test project and the
 [repo build and test guidance](../../../docs/BuildFromSource.md).
+
+Two focused review cases adapt the positive historical cases cited in
+[the Components guidance split](https://github.com/dotnet/aspnetcore/pull/71310):
+prerendered fragment serialization ([#66528](https://github.com/dotnet/aspnetcore/pull/66528),
+corpus `case-30`) and Server circuit removal retries
+([#70060](https://github.com/dotnet/aspnetcore/pull/70060), corpus `case-37`).
+The reduced packets keep the relevant changed lines and contracts fixed while the
+guide comes from the selected revision. The three historical controls
+([#68451](https://github.com/dotnet/aspnetcore/pull/68451),
+[#68953](https://github.com/dotnet/aspnetcore/pull/68953), and
+[#69702](https://github.com/dotnet/aspnetcore/pull/69702)) remain unscored in the
+[review corpus](../code-review/README.md); they supply no required finding.
 
 ## Step 2: A/B test a behavioral Markdown PR
 
@@ -38,7 +50,10 @@ For a behavioral `.md` PR that changes a build command, test-boundary rule, clea
 step, or review invariant, include the before/after Vally commands, trial counts, and
 pass/fail results in the PR description. Keep prerequisites and selected model fixed
 across arms. Compare exact commits and disclose any other changes between them.
-Distinguish an executor or grader error from a valid failed trial.
+The regression bar is: **no case that passes on `main` fails in 2 of 3 trials**
+on the candidate. Use a majority of three valid `main` trials to establish a pass.
+Executor or grader errors do not count as failed trials; if either arm has fewer
+than three valid trials, report that case as inconclusive, not a pass or regression.
 
 For cold bootstrap, report `documented-bootstrap` separately: extra flags on the
 later `dotnet build` do not count against it. The check measures selection of the

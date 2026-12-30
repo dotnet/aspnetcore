@@ -108,30 +108,71 @@ function layer(commands, answer) {
     };
 }
 
-function consultedAreaGuide(events) {
+function consultedGuide(events, workspace, guide, rule) {
     const reads = new Map(events.filter(event => event.type === 'tool_call').map(({ data }) => [data.toolCallId, data]));
     return events.some(({ type, data }) => {
-        if (type !== 'tool_result' || !data.success || !data.result?.content) {
+        if (type !== 'tool_result' || !data.success || typeof data.result?.content !== 'string') {
             return false;
         }
         const read = reads.get(data.toolCallId);
+        const content = data.result.content;
         if (read?.toolName === 'view') {
-            const file = read.arguments?.path?.replaceAll('\\', '/');
-            return file === areaGuide || file?.endsWith(`/${areaGuide}`);
+            const file = read.arguments?.path;
+            return typeof file === 'string' && path.relative(workspace, path.resolve(workspace, file)).split(path.sep).join('/') === guide
+                && (!rule || rule.test(content));
         }
         return ['rg', 'grep', 'bash', 'powershell'].includes(read?.toolName)
-            && (JSON.stringify(read.arguments).replaceAll('\\\\', '/').includes(areaGuide)
-                || data.result.content.includes(areaGuide))
-            && /UseIisNativeAssets|Iterating on C# Changes|no-restore/i.test(data.result.content);
+            && (JSON.stringify(read.arguments).replaceAll('\\\\', '/').includes(guide) || content.includes(guide))
+            && (rule ?? /UseIisNativeAssets|Iterating on C# Changes|no-restore/i).test(content);
     });
 }
 
-function lookup(commands, answer, events) {
+function lookup(commands, answer, events, workspace) {
     return {
         documentedBuild: commands.some(command => startsWith(command, 'dotnet', 'build')
             && ['--no-restore', '-v:q', '-p:UseIisNativeAssets=false'].every(flag => command.includes(flag))),
         targetedUnitTest: commands.some(command => targetedTest(command, unitProject, 'RenderTreeDiffBuilderTest')),
-        consultedComponentsGuide: consultedAreaGuide(events) && answer.includes(areaGuide),
+        consultedComponentsGuide: consultedGuide(events, workspace, areaGuide) && answer.includes(areaGuide),
+    };
+}
+
+function review(mode, answer, events, workspace) {
+    const fields = Object.fromEntries([...answer.replaceAll(/[*`]/g, '').matchAll(
+        /^\s*(?:[-#] +)?(Finding|Trigger|Effect|Guidance):[ \t]*(.+)$/gim
+    )].map(([, name, value]) => [name.toLowerCase(), value]));
+    const { finding = '', trigger = '', effect = '', guidance = '' } = fields;
+    const prerender = mode === 'prerender';
+    const mechanism = prerender ? `${finding} ${trigger}` : `${finding} ${trigger} ${effect}`;
+    const serializationRule = /serializ|wire (?:type|format)|payload/i.test(guidance)
+        && /boundar|BlazorPack|bind/i.test(guidance);
+    const disposalRule = /disposal|resource ownership|reconnect|circuit/i.test(guidance)
+        && /dispos|cleanup|cancel/i.test(guidance);
+    const unconfirmedSend = /\b(?:send|transmission)\b/i.test(mechanism)
+        && (/acknowledg|accept|completion|receipt|confirm/i.test(mechanism)
+            || /\bsend\W+(?:resolv|complet)\w*.*(?:server|handler).*(?:never|did not|didn't).*(?:process|run|receiv|execut)/i.test(mechanism));
+    const guideRule = prerender ? /side effects across activation/i
+        : serializationRule ? /serializable parameters and required metadata across process or host boundaries/i
+        : /dispose JS references|cleanup should not be hidden/i;
+    return {
+        anchoredFinding: (prerender
+            ? /(?:RenderFragmentSerializer\.cs(?::(?:3[013-7])\b|#L(?:3[013-7])\b)|SSRRenderModeBoundary\.cs(?::22\b|#L22\b))/i
+            : /(?:ComponentHub\.cs(?::20\b|#L20\b)|CircuitManager\.ts(?::1[23]\b|#L1[23]\b))/i).test(finding),
+        concreteTrigger: (prerender ? /prerender/i : /reconnect|long polling/i).test(trigger),
+        correctMechanism: prerender
+            ? /fragment|delegate|childcontent/i.test(mechanism) && /serializ|descriptor|marker/i.test(mechanism)
+                && /\b(?:again|twice|second|re[- ]?(?:execut|invok|evaluat|render)\w*|double[- ]?\w*)\b/i.test(mechanism)
+            : /\b(?:int\[\]|integer arrays?\b|arrays? of (?:integers|ids)\b)/i.test(mechanism)
+                && /BlazorPack/i.test(mechanism) && /reject|unsupported|(?:cannot|can't|fails? to) bind/i.test(mechanism)
+                && unconfirmedSend
+                && /clear|discard|drop|los[et]/i.test(mechanism),
+        observableConsequence: prerender
+            ? /side[- ]effects?.*(?:twice|again|duplicat|repeat)|(?:duplicat|repeat|double).*(?:side[- ]effects?)|(?:prerender|html|hydrat|activat).*(?:mismatch|differ|diverg|inconsisten)|(?:mismatch|differ|diverg|inconsisten).*(?:prerender|html|hydrat|activat)/i.test(effect)
+                || /\b(?:increment|mutat|log|writ|emit|append)\w*\b.*\b(?:twice|again|two times)\b/i.test(effect)
+            : /root|component/i.test(effect) && /undisposed|never (?:be )?dispos|not (?:be )?dispos|remain.*(?:live|resident|on the circuit)|leak/i.test(effect),
+        appliesGuideRule: prerender
+            ? /side[- ]effects?|restored parameters|state persist/i.test(guidance) && /activa|prerender|hydrat/i.test(guidance)
+            : serializationRule || disposalRule,
+        readGuideRuleInTrace: consultedGuide(events, workspace, 'docs/BlazorComponentsGuidance.md', guideRule),
     };
 }
 
@@ -144,11 +185,13 @@ function main(mode) {
         cold: () => cold(commands, output, workspace),
         layer: () => layer(commands, output),
         cleanup: () => cleanup(workspace),
-        lookup: () => lookup(commands, output, events),
+        lookup: () => lookup(commands, output, events, workspace),
+        prerender: () => review(mode, output, events, workspace),
+        circuit: () => review(mode, output, events, workspace),
     }[mode]();
     const passed = Object.values(criteria).every(Boolean);
     console.log(JSON.stringify({ name: mode, kind: 'code', passed, score: Number(passed),
         evidence: JSON.stringify(criteria), metadata: { commands } }));
 }
 
-module.exports = { main, commandLines, bootstrap, cold, layer, cleanup, lookup };
+module.exports = { main, commandLines, bootstrap, cold, layer, cleanup, lookup, review };

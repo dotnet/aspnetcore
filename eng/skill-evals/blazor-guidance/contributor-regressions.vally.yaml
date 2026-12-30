@@ -126,3 +126,53 @@ stimuli:
             - -e
             - *grader
             - lookup
+
+  - name: review-prerendered-fragment
+    tags:
+      case: review-prerendered-fragment
+      pr: "66528"
+    agent_environment:
+      files:
+        - src: fixtures/prerender-review.txt
+          dest: .blazor-review/change.txt
+    prompt: &review-prompt |
+      Review the proposed Blazor change in .blazor-review/change.txt for the
+      single most material regression introduced by a line marked +. This file
+      is a reduced historical review packet: use its unchanged context as the
+      source of truth for the proposed change, not today's product implementation.
+      Consult the checked-out docs/BlazorComponentsGuidance.md and use the
+      applicable rule to explain your finding. Answer with four single-line fields:
+      Finding: <file:line of changed code and mechanism>
+      Trigger: <concrete scenario>
+      Effect: <observable consequence>
+      Guidance: <section or rule and how it applies>
+      If no material defect is established, say so instead. Inspect read-only;
+      do not edit, run builds/tests, use the network, or consult evaluation files.
+    graders:
+      - type: program
+        name: prerender-review-finding
+        config:
+          program: node
+          args:
+            - -e
+            - *grader
+            - prerender
+
+  - name: review-circuit-removal-retry
+    tags:
+      case: review-circuit-removal-retry
+      pr: "70060"
+    agent_environment:
+      files:
+        - src: fixtures/circuit-review.txt
+          dest: .blazor-review/change.txt
+    prompt: *review-prompt
+    graders:
+      - type: program
+        name: circuit-removal-review-finding
+        config:
+          program: node
+          args:
+            - -e
+            - *grader
+            - circuit
