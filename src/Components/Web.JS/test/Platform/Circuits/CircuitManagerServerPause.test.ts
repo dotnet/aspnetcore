@@ -10,6 +10,7 @@ interface InternalServerPause {
   handleServerInitiatedPause(): Promise<void>;
   pauseCircuit(externalSignal?: AbortSignal): Promise<boolean>;
   pause(remote?: boolean): Promise<boolean>;
+  pauseCore?(remote?: boolean): Promise<boolean>;
 }
 
 describe('CircuitManager pause deferral', () => {
@@ -29,12 +30,14 @@ describe('CircuitManager pause deferral', () => {
     circuit = new CircuitManager({} as never, '', options, { log: () => { /* no-op */ } } as never, new JSEventRegistry());
     internal = circuit as unknown as InternalServerPause;
     order = [];
-    // The package-provided pause hook is absent in these tests, so the handler falls back
-    // to the circuit's own pause(); stub it to record ordering instead of touching SignalR.
-    internal.pause = () => {
+    // Stub both pause() (called by server-initiated pause) and pauseCore() (called by pauseCircuit)
+    // to record ordering instead of touching SignalR. This ensures both code paths are tested.
+    const stubPause = () => {
       order.push('pause');
       return Promise.resolve(true);
     };
+    internal.pause = stubPause;
+    internal.pauseCore = stubPause;
   });
 
   test('awaits a registered pause deferral to completion before pausing', async () => {
