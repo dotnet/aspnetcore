@@ -3,7 +3,7 @@
 
 import { Blazor } from './GlobalExports';
 import * as Environment from './Environment';
-import { wasmPlatform, dispatcher, getInitializer, invokeAfterSharedMemoryRender, withSharedMemoryRender } from './Platform/WasmPlatform';
+import { wasmPlatform, dispatcher, getInitializer, invokeAfterSharedMemoryRender, withSharedMemoryRender, takeByteArraysToDotNet } from './Platform/WasmPlatform';
 import { renderBatch, getRendererer, attachRootComponentToElement, attachRootComponentToLogicalElement } from './Rendering/Renderer';
 import { SharedMemoryRenderBatch } from './Rendering/RenderBatch/SharedMemoryRenderBatch';
 import { OutOfProcessRenderBatch } from './Rendering/RenderBatch/OutOfProcessRenderBatch';
@@ -13,7 +13,7 @@ import { addDispatchEventMiddleware } from './Rendering/WebRendererInteropMethod
 import { WebAssemblyComponentDescriptor, WebAssemblyServerOptions, discoverWebAssemblyPersistedState } from './Services/ComponentDescriptorDiscovery';
 import { receiveDotNetDataStream } from './StreamingInterop';
 import { WebAssemblyComponentAttacher } from './Platform/WebAssemblyComponentAttacher';
-import { LoaderConfig } from '@microsoft/dotnet-runtime';
+import { IMemoryView, LoaderConfig } from '@microsoft/dotnet-runtime';
 import { RootComponentManager } from './Services/RootComponentManager';
 import { WebRendererId } from './Rendering/WebRendererId';
 
@@ -262,7 +262,12 @@ function invokeJSJson(identifier: string, targetInstanceId: number, resultType: 
     dispatcher.beginInvokeJSFromDotNet(asyncHandle, identifier, argsJson, resultType, targetInstanceId, callType);
     return null;
   } else {
-    return dispatcher.invokeJSFromDotNet(identifier, argsJson, resultType, targetInstanceId, callType);
+    const resultJson = dispatcher.invokeJSFromDotNet(identifier, argsJson, resultType, targetInstanceId, callType);
+    const resultByteArrays = takeByteArraysToDotNet();
+    if (resultByteArrays.data) {
+      Blazor._internal.dotNetExports!.ReceiveJSResultByteArrays(resultByteArrays.data, resultByteArrays.lengths!);
+    }
+    return resultJson;
   }
 }
 
@@ -270,8 +275,9 @@ function endInvokeDotNetFromJS(callId: string, success: boolean, resultJsonOrErr
   dispatcher.endInvokeDotNetFromJS(callId, success, resultJsonOrErrorMessage);
 }
 
-function receiveWebAssemblyDotNetDataStream(streamId: number, data: Uint8Array, bytesRead: number, errorMessage: string): void {
-  receiveDotNetDataStream(dispatcher, streamId, data, bytesRead, errorMessage);
+function receiveWebAssemblyDotNetDataStream(streamId: number, data: IMemoryView, errorMessage: string | null): void {
+  const chunk = data.slice() as Uint8Array;
+  receiveDotNetDataStream(dispatcher, streamId, chunk, chunk.length, errorMessage!);
 }
 
 function receiveByteArray(id: number, data: Uint8Array): void {

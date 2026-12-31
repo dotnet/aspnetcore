@@ -17,6 +17,21 @@ const dispatcher: DotNet.ICallDispatcher = DotNet.attachDispatcher(dotNetCallDis
 const getObjectReferenceId = (obj: any) => DotNet.createJSObjectReference(obj)[jsObjectId];
 
 describe("CallDispatcher", () => {
+    test("DotNetCall: Failed serialization does not send byte arrays", async () => {
+        const sentByteArrays: Uint8Array[] = [];
+        const byteArrayDispatcher = DotNet.attachDispatcher({
+            ...dotNetCallDispatcher,
+            sendByteArray: (id, data) => sentByteArrays.push(data),
+        });
+        const serializationError = new Error("Cannot serialize argument");
+
+        await expect(byteArrayDispatcher.invokeDotNetStaticMethodAsync("Assembly", "Method",
+            new Uint8Array([1, 2]),
+            { toJSON() { throw serializationError; } }
+        )).rejects.toBe(serializationError);
+        expect(sentByteArrays).toEqual([]);
+    });
+
     test("DotNetCall: Async invocation rejects when result revival fails", async () => {
         const reference = DotNet.createJSObjectReference({});
         const resultJson = JSON.stringify(reference);

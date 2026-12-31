@@ -20,6 +20,12 @@ public class ByteArrayInterop
     }
 
     [JSInvokable]
+    public static Task<byte[][]> RoundTripByteArraysAsync(byte[][] byteArrays)
+    {
+        return Task.FromResult(byteArrays);
+    }
+
+    [JSInvokable]
     public static ByteArrayWrapper RoundTripByteArrayWrapperObject(ByteArrayWrapper byteArrayWrapper)
     {
         return byteArrayWrapper;
