@@ -22,6 +22,7 @@ public class InteropImportNavigationTest(BasicTestAppServerSiteFixture<RazorComp
     public async Task LeavingDuringModuleImportDoesNotCauseUnhandledWebSocketRejection()
     {
         const string closedSocketMessage = "WebSocket is not in the OPEN state";
+        const string disposedDispatcherMessage = "The circuit associated with this dispatcher is no longer available";
         var options = new FirefoxOptions { PageLoadStrategy = PageLoadStrategy.Eager, UseWebSocketUrl = true };
         options.AddArgument("-headless");
         if (Environment.GetEnvironmentVariable("TEST_FIREFOX_BINARY") is { Length: > 0 } firefoxBinary)
@@ -46,17 +47,22 @@ public class InteropImportNavigationTest(BasicTestAppServerSiteFixture<RazorComp
         var completionSendObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var subscription = await bidi.Log.EntryAdded.SubscribeAsync(entry =>
         {
-            if (entry.Text is not { } text || !text.Contains(closedSocketMessage, StringComparison.Ordinal))
+            if (entry.Text is not { } text)
             {
                 return;
             }
 
-            if (entry is JavascriptEntryAddedEventArgs)
+            var isClosedSocket = text.Contains(closedSocketMessage, StringComparison.Ordinal);
+            if (entry is JavascriptEntryAddedEventArgs &&
+                (isClosedSocket || text.Contains(disposedDispatcherMessage, StringComparison.Ordinal)))
             {
                 unhandledRejections.Enqueue(text);
-                completionSendObserved.TrySetResult();
+                if (isClosedSocket)
+                {
+                    completionSendObserved.TrySetResult();
+                }
             }
-            else if (entry is ConsoleEntryAddedEventArgs &&
+            else if (isClosedSocket && entry is ConsoleEntryAddedEventArgs &&
                 text.Contains("Failed to send the JS interop result:", StringComparison.Ordinal))
             {
                 completionSendObserved.TrySetResult();
