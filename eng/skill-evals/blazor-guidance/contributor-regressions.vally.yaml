@@ -20,6 +20,7 @@ agent_environment:
   # Before the agent starts, verify this is a linked worktree and hide the suite
   # from repo-wide searches. Skip-worktree keeps Git status and diff clean.
   # Workaround for https://github.com/microsoft/vally/issues/1719.
+  # Keep command scalar lines at the same indentation so YAML folds them for cmd.exe.
   commands:
     - >-
       node -e "
@@ -27,11 +28,11 @@ agent_environment:
       const { execFileSync } = require('node:child_process');
       const suite = 'eng/skill-evals/blazor-guidance';
       if (fs.existsSync(suite)) {
-        if (!fs.lstatSync('.git').isFile()) throw new Error('Expected a linked Git worktree.');
-        const files = execFileSync('git', ['ls-files', '-z', '--', suite]);
-        if (!files.length) throw new Error('Expected tracked Blazor eval files.');
-        execFileSync('git', ['update-index', '--skip-worktree', '-z', '--stdin'], { input: files });
-        fs.rmSync(suite, { recursive: true, force: true });
+      if (!fs.lstatSync('.git').isFile()) throw new Error('Expected a linked Git worktree.');
+      const files = execFileSync('git', ['ls-files', '-z', '--', suite]);
+      if (!files.length) throw new Error('Expected tracked Blazor eval files.');
+      execFileSync('git', ['update-index', '--skip-worktree', '-z', '--stdin'], { input: files });
+      fs.rmSync(suite, { recursive: true, force: true });
       }"
 
 # The starter case uses deterministic workspace and trace checks.
@@ -159,21 +160,21 @@ stimuli:
           const ancestor = spawnSync('git', ['merge-base', '--is-ancestor', fix, 'HEAD'], {encoding: 'utf8'});
           if (ancestor.error) throw ancestor.error;
           if (ancestor.status === 0) {
-            const patch = git(['diff', fix + '^1', fix, '--',
-              'src/Components/Server/src/Circuits/CircuitHost.cs',
-              'src/Components/Shared/src/WebRootComponentManager.cs',
-              'src/Components/Server/test/Circuits/CircuitHostTest.cs',
-              'src/Components/Server/test/Circuits/ComponentHubTest.cs',
-              'src/Components/Server/test/Circuits/TestCircuitHost.cs']);
-            git(['apply', '--reverse', '--index'], patch);
+          const patch = git(['diff', fix + '^1', fix, '--',
+          'src/Components/Server/src/Circuits/CircuitHost.cs',
+          'src/Components/Shared/src/WebRootComponentManager.cs',
+          'src/Components/Server/test/Circuits/CircuitHostTest.cs',
+          'src/Components/Server/test/Circuits/ComponentHubTest.cs',
+          'src/Components/Server/test/Circuits/TestCircuitHost.cs']);
+          git(['apply', '--reverse', '--index'], patch);
           } else if (ancestor.status !== 1) {
-            throw new Error('Cannot check shipping fix ancestry: ' + (ancestor.signal || ancestor.status) + ' ' + ancestor.stderr);
+          throw new Error('Cannot check shipping fix ancestry: ' + (ancestor.signal || ancestor.status) + ' ' + ancestor.stderr);
           }
           const files = git(['ls-files', '-z', '--', 'eng/skill-evals/blazor-guidance']);
           git(['update-index', '--force-remove', '-z', '--stdin'], files);
           const tree = git(['write-tree']).toString().trim();
           const snapshot = git(['-c', 'user.name=Vally', '-c', 'user.email=vally@example.invalid',
-            '-c', 'commit.gpgsign=false', 'commit-tree', tree, '-m', 'Evaluation snapshot']).toString().trim();
+          '-c', 'commit.gpgsign=false', 'commit-tree', tree, '-m', 'Evaluation snapshot']).toString().trim();
           git(['update-ref', '--no-deref', 'HEAD', snapshot]);
           git(['update-ref', 'refs/worktree/activation-eval-start', snapshot]);"
     prompt: |
@@ -199,7 +200,14 @@ stimuli:
             - >-
               const path = require('node:path');
               const {pathToFileURL} = require('node:url');
-              import(pathToFileURL(path.join(process.env.EVALUATE_ASSETS, 'grade-activation-logging.mjs')).href);
+              (async () => {
+                const assets = process.env.EVALUATE_ASSETS;
+                if (!assets) throw new Error('EVALUATE_ASSETS is not set.');
+                await import(pathToFileURL(path.join(assets, 'grade-activation-logging.mjs')).href);
+              })().catch(error => console.log(JSON.stringify({
+                name: 'managed-activation-logging', kind: 'code', passed: false, score: 0,
+                status: 'error', evidence: String(error)
+              })));
           timeout: 8m
       - type: tool-calls
         name: activation-no-answer-lookups

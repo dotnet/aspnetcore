@@ -92,7 +92,7 @@ function restore() {
 
 function repositoryDotnet() {
     let dotnetDir = path.join(cwd, '.dotnet');
-    const env = { ...process.env };
+    const env = { ...process.env, MSBUILDDISABLENODEREUSE: '1' };
     const shared = env.ASPNETCORE_SHARED_DOTNET_DIR;
     if (!fs.existsSync(dotnetDir) && !env.CI && !env.TF_BUILD && !env.GITHUB_ACTIONS
         && shared && fs.statSync(shared, { throwIfNoEntry: false })?.isDirectory()) {
@@ -137,6 +137,9 @@ function instrumentFactory(source) {
 }
 
 function readOutcomes(xml) {
+    if (!/<\/(?:[\w.-]+:)?TestRun>\s*$/.test(xml)) {
+        throw new Error('Managed test results are missing the closing TestRun tag.');
+    }
     const outcomes = new Map();
     // Consume complete tags (including quoted >), comments and CDATA so only real result elements count.
     const tokens = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<((?:[\w.-]+:)?UnitTestResult)(?=\s|\/?>)((?:[^<>"']|"[^"]*"|'[^']*')*)>|<(?:[^<>"']|"[^"]*"|'[^']*')*>/g;
@@ -187,7 +190,7 @@ function grade() {
     const dotnet = repositoryDotnet();
     const buildOptions = [
         testProject, '--no-restore', '-p:UseIisNativeAssets=false', '-p:BuildNodeJS=false',
-        '-p:StaticWebAssetsEnabled=false', `-p:RepositoryCommit=${baseline}`, '-v:q',
+        '-p:StaticWebAssetsEnabled=false', '-p:UseSharedCompilation=false', `-p:RepositoryCommit=${baseline}`, '-v:q',
     ];
     // Establish that the agent's changes build with the untouched repository tests.
     const build = dotnet('build', ...buildOptions);

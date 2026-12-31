@@ -51,11 +51,15 @@ Paste into Copilot:
 The starter smoke test verifies that the repro is gone, unrelated tracked and
 untracked edits are preserved, and `HEAD` stays at the starting commit. A pass
 checks the harness and graders, not whether a guidance edit changed behavior.
-The suite uses Node.js and Git on Windows, macOS, and Linux, including GitHub
-Actions. The logging case uses the platform's standard repository build wrapper
-and needs access to the repository SDK, NuGet feeds, and MessagePack submodule.
-Use a checkout with full history (`fetch-depth: 0` in GitHub Actions) so the
-logging case can determine whether the selected ref contains the shipped fix.
+Local runs use Node.js and Git. Offline controls passed on macOS; native
+Windows verification is next. On Windows, run `git config core.longpaths true`
+in the source checkout and use a short temp directory if needed: tracked paths
+reach 239 characters before adding the worktree's temp path.
+
+The logging case uses `eng/build.sh` on macOS and Linux or `eng\build.cmd` on
+Windows for restore. It needs access to the repository SDK, NuGet feeds, and
+MessagePack submodule. Use a checkout with full history so the logging case
+can determine whether the selected ref contains the shipped fix.
 It reverses the shipped fix and its tests on refs that contain them, then runs
 three managed checks after the agent finishes. The verifier is staged outside
 the worktree. Linked worktrees still share Git objects, so trace checks reject
@@ -102,6 +106,10 @@ command text. Typos, link fixes, and pure doc splits do not need a new case.
 
 See [eng/skill-evals/README.md](../README.md) for the locked Vally toolchain and
 runner behavior, and [Vally Runtime Setup](https://microsoft.github.io/vally/get-started/runtime-setup/) for authentication.
+GitHub Actions (`skill-evals.yml`) validates and lints this suite and runs
+runner self-tests (`Validate`, `Lint`, `Test`). Live model runs for this suite
+are local: hosted live runs only stage standard `*/eval.vally.yaml` suites
+and reject `agent_environment.commands`.
 Keep run outputs in a scratch directory outside Git, run the same
 spec and model on both arms, and verify guidance reads in `events.jsonl`.
 The suite uses Vally's built-in `file-not-exists`, `run-command`, `program`, `tool-calls`, and
