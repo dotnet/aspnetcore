@@ -128,7 +128,6 @@ public class CookieTempDataProviderTest
     [InlineData(true)]
     public void Load_ReturnsUnprotectBufferAndClearsEntireDecodeBuffer(bool throwAfterRental)
     {
-        // Use a non-bucket-sized payload so the rented decode buffer has an unused tail.
         var protectedPayload = new byte[400];
         Array.Fill(protectedPayload, (byte)0x5A);
         var value = new string('x', 300);
@@ -138,16 +137,15 @@ public class CookieTempDataProviderTest
         });
         Assert.True(jsonPayload.Length > 256);
 
-        using var listener = new ArrayPoolTrackingListener();
+        var decodePool = new TrackingDecodePool();
+        using var listener = new WriterRentalListener();
         var protector = new TestSpanDataProtector(listener, jsonPayload, throwAfterRental);
         var provider = CreateProvider(protector);
         var httpContext = CreateHttpContext();
         var encodedPayload = Base64Url.EncodeToString(protectedPayload);
         httpContext.Request.Headers["Cookie"] = $"{CookieTempDataProvider.CookieName}={encodedPayload}";
-        // Parse the request cookies before seeding the decode buffer in the shared pool.
-        _ = httpContext.Request.Cookies.Count;
 
-        var result = listener.Run(protectedPayload.Length, Base64Url.GetMaxDecodedLength(encodedPayload.Length), () => provider.LoadTempData(httpContext));
+        var result = provider.LoadTempData(httpContext, decodePool);
 
         // LoadTempData catches exceptions, so verify that we reached the intended failure point.
         Assert.True(protector.PayloadWritten);
@@ -163,12 +161,14 @@ public class CookieTempDataProviderTest
             Assert.Equal(value, result["Key"]);
         }
 
-        Assert.NotEmpty(listener.WriterRentedIds);
-        Assert.All(listener.WriterRentedIds, id => Assert.Contains(id, listener.ReturnedIds));
-        Assert.NotEqual(0, listener.DecodeBufferId);
-        Assert.Contains(listener.DecodeBufferId, listener.ReturnedIds);
-        Assert.True(listener.ReacquiredDecodeBuffer, "Expected to reacquire the returned decode buffer from ArrayPool<byte>.Shared.");
-        Assert.True(listener.DecodeBufferCleared, "Expected the entire rented decode buffer, including its unused tail, to be cleared when returned.");
+        Assert.True(listener.Rented);
+        Assert.True(listener.Returned);
+        Assert.NotNull(decodePool.Rented);
+        Assert.True(decodePool.Rented.Length > protectedPayload.Length);
+        Assert.Same(decodePool.Rented, decodePool.Returned);
+        Assert.True(decodePool.ClearRequested);
+        Assert.True(decodePool.Returned.AsSpan().IndexOfAnyExcept((byte)0) < 0);
+        Assert.Equal(1, decodePool.ReturnCount);
     }
 
     private static CookieTempDataProvider CreateProvider(IDataProtector protector)
@@ -220,7 +220,7 @@ public class CookieTempDataProviderTest
     }
 
     private sealed class TestSpanDataProtector(
-        ArrayPoolTrackingListener listener,
+        WriterRentalListener listener,
         byte[] plaintextResponse,
         bool throwAfterRental) : ISpanDataProtector
     {
@@ -243,163 +243,64 @@ public class CookieTempDataProviderTest
         public void Unprotect<TWriter>(ReadOnlySpan<byte> protectedData, ref TWriter destination)
             where TWriter : IBufferWriter<byte>, allows ref struct
         {
-            listener.BeginUnprotect();
+            listener.CaptureRent = true;
             try
             {
                 var span = destination.GetSpan(plaintextResponse.Length);
                 plaintextResponse.CopyTo(span);
                 destination.Advance(plaintextResponse.Length);
                 PayloadWritten = true;
-
-                if (throwAfterRental)
-                {
-                    throw new InvalidOperationException("Simulated failure after renting writer buffer.");
-                }
             }
             finally
             {
-                listener.EndUnprotect();
+                listener.CaptureRent = false;
+            }
+
+            if (throwAfterRental)
+            {
+                throw new InvalidOperationException("Simulated failure after renting writer buffer.");
             }
         }
     }
 
-    private sealed class ArrayPoolTrackingListener : EventListener
+    // Observe the return contract directly. Shared can trim a returned array before a second rent.
+    private sealed class TrackingDecodePool : ArrayPool<byte>
     {
-        [ThreadStatic]
-        private static ArrayPoolTrackingListener s_active;
+        public byte[] Rented { get; private set; }
+        public byte[] Returned { get; private set; }
+        public bool ClearRequested { get; private set; }
+        public int ReturnCount { get; private set; }
 
-        [ThreadStatic]
-        private static bool s_inCallback;
-
-        private readonly int _bytePoolId;
-        private readonly int[] _writerRentedIds = new int[32];
-        private readonly int[] _returnedIds = new int[128];
-        private int _writerRentedCount;
-        private int _returnedCount;
-        private int _minDecodeSize;
-        private int _lastRentedByteBufferId;
-        private bool _captureDecode;
-        private bool _inUnprotect;
-        private bool _trackingProbe;
-        private int _probePoolId;
-
-        public ArrayPoolTrackingListener()
+        public override byte[] Rent(int minimumLength)
         {
-            s_active = this;
-            _trackingProbe = true;
-            try
-            {
-                var probe = ArrayPool<byte>.Shared.Rent(16);
-                ArrayPool<byte>.Shared.Return(probe, clearArray: false);
-            }
-            finally
-            {
-                _trackingProbe = false;
-                s_active = null;
-            }
-
-            _bytePoolId = _probePoolId;
+            Rented = new byte[minimumLength + 16];
+            Array.Fill(Rented, (byte)0xCC);
+            return Rented;
         }
 
-        public int DecodeBufferId { get; private set; }
-        public int DecodeBufferSize { get; private set; }
-        public bool ReacquiredDecodeBuffer { get; private set; }
-        public bool DecodeBufferCleared { get; private set; }
-        public int[] WriterRentedIds => _writerRentedIds[.._writerRentedCount];
-        public int[] ReturnedIds => _returnedIds[.._returnedCount];
-
-        public T Run<T>(int payloadLength, int minDecodeSize, Func<T> action)
+        public override void Return(byte[] array, bool clearArray = false)
         {
-            _minDecodeSize = minDecodeSize;
-            _captureDecode = false;
-            _inUnprotect = false;
-            _writerRentedCount = 0;
-            _returnedCount = 0;
-            DecodeBufferId = 0;
-            DecodeBufferSize = 0;
-            ReacquiredDecodeBuffer = false;
-            DecodeBufferCleared = false;
-
-            s_active = this;
-            try
+            Returned = array;
+            ClearRequested = clearArray;
+            ReturnCount++;
+            if (clearArray)
             {
-                // Seed the exact decode bucket with nonzero bytes, including the unused tail.
-                _lastRentedByteBufferId = 0;
-                var seededBuffer = ArrayPool<byte>.Shared.Rent(minDecodeSize);
-                var seededBufferId = _lastRentedByteBufferId;
-                try
-                {
-                    Assert.True(seededBuffer.Length > payloadLength, "Expected an unused decode buffer tail.");
-                    seededBuffer.AsSpan().Fill(0xCC);
-                }
-                finally
-                {
-                    ArrayPool<byte>.Shared.Return(seededBuffer, clearArray: false);
-                }
-
-                Assert.NotEqual(0, seededBufferId);
-                // The seeding return is not a return performed by LoadTempData.
-                _returnedCount = 0;
-                _captureDecode = true;
-
-                var result = action();
-                Assert.Equal(seededBufferId, DecodeBufferId);
-                CheckDecodeBufferCleared(seededBuffer);
-                return result;
-            }
-            finally
-            {
-                _captureDecode = false;
-                _inUnprotect = false;
-                s_active = null;
+                Array.Clear(array);
             }
         }
+    }
 
-        public void BeginUnprotect()
-        {
-            _captureDecode = false;
-            _inUnprotect = true;
-        }
+    // The writer uses ArrayPool<byte>.Shared internally. Match its synchronous rent and
+    // return events without requiring the pool to retain or reissue the array.
+    private sealed class WriterRentalListener : EventListener
+    {
+        private readonly int _threadId = Environment.CurrentManagedThreadId;
+        private bool _inCallback;
+        private (int PoolId, int BufferId)? _rental;
 
-        public void EndUnprotect()
-        {
-            _inUnprotect = false;
-        }
-
-        private void CheckDecodeBufferCleared(byte[] seededBuffer)
-        {
-            if (DecodeBufferId == 0)
-            {
-                return;
-            }
-
-            var held = new byte[16][];
-            var heldCount = 0;
-            try
-            {
-                for (var i = 0; i < held.Length; i++)
-                {
-                    _lastRentedByteBufferId = 0;
-                    var buffer = ArrayPool<byte>.Shared.Rent(DecodeBufferSize);
-                    held[heldCount++] = buffer;
-
-                    if (_lastRentedByteBufferId == DecodeBufferId)
-                    {
-                        Assert.Same(seededBuffer, buffer);
-                        ReacquiredDecodeBuffer = true;
-                        DecodeBufferCleared = buffer.AsSpan().IndexOfAnyExcept((byte)0) < 0;
-                        return;
-                    }
-                }
-            }
-            finally
-            {
-                for (var i = 0; i < heldCount; i++)
-                {
-                    ArrayPool<byte>.Shared.Return(held[i], clearArray: true);
-                }
-            }
-        }
+        public bool CaptureRent { get; set; }
+        public bool Rented => _rental.HasValue;
+        public bool Returned { get; private set; }
 
         protected override void OnEventSourceCreated(EventSource eventSource)
         {
@@ -411,61 +312,32 @@ public class CookieTempDataProviderTest
 
         protected override void OnEventWritten(EventWrittenEventArgs eventData)
         {
-            if (s_inCallback)
+            if (Environment.CurrentManagedThreadId != _threadId || _inCallback || Returned)
             {
                 return;
             }
 
-            var active = s_active;
-            if (active is null || !ReferenceEquals(active, this))
-            {
-                return;
-            }
-
-            s_inCallback = true;
+            _inCallback = true;
             try
             {
-                if (eventData.EventId == 1 && eventData.Payload is { Count: >= 3 } &&
-                    eventData.Payload[0] is int rentedId &&
-                    eventData.Payload[1] is int bufferSize &&
-                    eventData.Payload[2] is int poolId)
+                if (eventData.Payload is not { Count: >= 3 } payload ||
+                    payload[0] is not int bufferId || payload[2] is not int poolId)
                 {
-                    if (_trackingProbe)
-                    {
-                        _probePoolId = poolId;
-                        return;
-                    }
-
-                    if (poolId != _bytePoolId)
-                    {
-                        return;
-                    }
-
-                    _lastRentedByteBufferId = rentedId;
-
-                    if (_captureDecode && DecodeBufferId == 0 && bufferSize >= _minDecodeSize)
-                    {
-                        DecodeBufferId = rentedId;
-                        DecodeBufferSize = bufferSize;
-                    }
-                    else if (_inUnprotect && _writerRentedCount < _writerRentedIds.Length)
-                    {
-                        _writerRentedIds[_writerRentedCount++] = rentedId;
-                    }
+                    return;
                 }
-                else if (eventData.EventId == 3 && eventData.Payload is { Count: >= 3 } &&
-                    eventData.Payload[0] is int returnedId &&
-                    eventData.Payload[2] is int returnedPoolId &&
-                    returnedPoolId == _bytePoolId &&
-                    !_trackingProbe &&
-                    _returnedCount < _returnedIds.Length)
+
+                if (eventData.EventId == 1 && CaptureRent && !Rented)
                 {
-                    _returnedIds[_returnedCount++] = returnedId;
+                    _rental = (poolId, bufferId);
+                }
+                else if (eventData.EventId == 3 && _rental == (poolId, bufferId))
+                {
+                    Returned = true;
                 }
             }
             finally
             {
-                s_inCallback = false;
+                _inCallback = false;
             }
         }
     }
