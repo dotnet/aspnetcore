@@ -16,7 +16,10 @@ public static class UrlHelperExtensions
     /// Generates a URL with a path for an action method.
     /// </summary>
     /// <param name="helper">The <see cref="IUrlHelper"/>.</param>
-    /// <returns>The generated URL.</returns>
+    /// <returns>
+    /// The generated URL, or <see langword="null"/> if
+    /// a URL cannot be generated for the supplied values.
+    /// </returns>
     public static string? Action(this IUrlHelper helper)
     {
         ArgumentNullException.ThrowIfNull(helper);
