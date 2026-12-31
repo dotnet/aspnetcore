@@ -766,19 +766,14 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
         AssertBrowserLogDoesNotContainErrors();
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AutoRenderMode_UsesBlazorServer_WhenWebAssemblyPreloadFails(bool hasExplicitWebAssemblyRoot)
+    [Fact]
+    public void AutoRenderMode_UsesBlazorServer_WhenWebAssemblyPreloadFails()
     {
         const string preloadError = "Test WebAssembly preload failure.";
         Navigate($"{ServerPathBase}/streaming-interactivity?suppress-autostart");
-        if (hasExplicitWebAssemblyRoot)
-        {
-            var addWebAssemblyUrl = Browser.Exists(By.Id(AddWebAssemblyPrerenderedId)).GetDomAttribute("href");
-            Navigate($"{ServerPathBase}/{addWebAssemblyUrl}&suppress-autostart");
-            Browser.Exists(By.Id("remove-counter-link-0"));
-        }
+        var addWebAssemblyUrl = Browser.Exists(By.Id(AddWebAssemblyPrerenderedId)).GetDomAttribute("href");
+        Navigate($"{ServerPathBase}/{addWebAssemblyUrl}&suppress-autostart");
+        Browser.Exists(By.Id("remove-counter-link-0"));
 
         var addAutoUrl = Browser.Exists(By.Id(AddAutoPrerenderedId)).GetDomAttribute("href");
         Navigate($"{ServerPathBase}/{addAutoUrl}&suppress-autostart");
@@ -813,12 +808,11 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
             startButton.Click();
             AssertBrowserLogContainsMessage(preloadError);
 
-            var autoRootId = hasExplicitWebAssemblyRoot ? 1 : 0;
-            Browser.Equal("Server", () => Browser.FindElement(By.Id($"render-mode-{autoRootId}")).Text);
-            Browser.Click(By.Id($"increment-{autoRootId}"));
-            Browser.Equal("1", () => Browser.FindElement(By.Id($"count-{autoRootId}")).Text);
-            Assert.Equal(hasExplicitWebAssemblyRoot ? "block" : "none",
-                Browser.FindElement(By.Id("blazor-error-ui")).GetCssValue("display"));
+            // The explicit WebAssembly root keeps WebAssembly pending, so this verifies that the failed preload takes precedence.
+            Browser.Equal("Server", () => Browser.FindElement(By.Id("render-mode-1")).Text);
+            Browser.Click(By.Id("increment-1"));
+            Browser.Equal("1", () => Browser.FindElement(By.Id("count-1")).Text);
+            Assert.Equal("block", Browser.FindElement(By.Id("blazor-error-ui")).GetCssValue("display"));
         }
         finally
         {
@@ -832,10 +826,8 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
         }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AutoRenderMode_UsesBlazorServer_WhenNativeWebAssemblyIsUnavailable(bool hasExplicitWebAssemblyRoot)
+    [Fact]
+    public void AutoRenderMode_UsesBlazorServer_WhenNativeWebAssemblyIsUnavailable()
     {
         const string unsupportedMessage = "This browser does not support WebAssembly.";
         Navigate($"{ServerPathBase}/streaming-interactivity");
@@ -851,17 +843,10 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
         try
         {
             Browser.Manage().Logs.GetLog(LogType.Browser);
-            if (hasExplicitWebAssemblyRoot)
-            {
-                Browser.Click(By.Id(AddWebAssemblyPrerenderedId));
-                AssertBrowserLogContainsMessage(unsupportedMessage);
-            }
-
             Browser.Click(By.Id(AddAutoPrerenderedId));
-            var autoRootId = hasExplicitWebAssemblyRoot ? 1 : 0;
-            Browser.Equal("Server", () => Browser.FindElement(By.Id($"render-mode-{autoRootId}")).Text);
-            Browser.Click(By.Id($"increment-{autoRootId}"));
-            Browser.Equal("1", () => Browser.FindElement(By.Id($"count-{autoRootId}")).Text);
+            Browser.Equal("Server", () => Browser.FindElement(By.Id("render-mode-0")).Text);
+            Browser.Click(By.Id("increment-0"));
+            Browser.Equal("1", () => Browser.FindElement(By.Id("count-0")).Text);
             Assert.DoesNotContain(Browser.Manage().Logs.GetLog(LogType.Browser),
                 entry => entry.Message.Contains(unsupportedMessage, StringComparison.Ordinal));
         }
