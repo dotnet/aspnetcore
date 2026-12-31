@@ -75,9 +75,16 @@ internal sealed partial class CookieTempDataProvider : ITempDataProvider
 
                 if (_spanDataProtector is not null)
                 {
-                    using var unprotectBuffer = new RefPooledArrayBufferWriter<byte>(stackalloc byte[256]);
-                    _spanDataProtector.Unprotect(protectedBytes, ref unprotectBuffer);
-                    dataFromCookie = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(unprotectBuffer.WrittenSpan);
+                    var unprotectBuffer = new RefPooledArrayBufferWriter<byte>(stackalloc byte[256]);
+                    try
+                    {
+                        _spanDataProtector.Unprotect(protectedBytes, ref unprotectBuffer);
+                        dataFromCookie = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(unprotectBuffer.WrittenSpan);
+                    }
+                    finally
+                    {
+                        unprotectBuffer.Dispose();
+                    }
                 }
                 else
                 {
