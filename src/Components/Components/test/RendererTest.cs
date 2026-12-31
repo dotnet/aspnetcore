@@ -2277,6 +2277,78 @@ public class RendererTest
     }
 
     [Fact]
+    public void RemovesUnmatchedAttributeWhenCascadingUpdateRebuildsParameterView()
+    {
+        using var renderer = new TestRenderer();
+        var darkMode = true;
+        RenderFragment childContent = builder =>
+        {
+            builder.OpenComponent<ComponentThatRebuildsParametersFromCascade>(0);
+            builder.AddComponentParameter(1, nameof(ComponentThatRebuildsParametersFromCascade.Text), "Connected");
+            builder.CloseComponent();
+        };
+        var parent = new TestComponent(builder =>
+        {
+            builder.OpenComponent<CascadingValue<bool>>(0);
+            builder.AddComponentParameter(1, nameof(CascadingValue<bool>.Value), darkMode);
+            builder.AddComponentParameter(2, nameof(CascadingValue<bool>.ChildContent), childContent);
+            builder.CloseComponent();
+        });
+        renderer.AssignRootComponentId(parent);
+        parent.TriggerRender();
+        var childFrame = renderer.Batches.Single().ReferenceFrames
+            .Single(frame => frame.FrameType == RenderTreeFrameType.Component &&
+                frame.ComponentType == typeof(ComponentThatRebuildsParametersFromCascade));
+        var child = (ComponentThatRebuildsParametersFromCascade)childFrame.Component;
+        Assert.Equal("dark-badge", child.Attributes["class"]);
+
+        darkMode = false;
+        parent.TriggerRender();
+
+        Assert.Empty(child.Attributes);
+        var edit = Assert.Single(renderer.Batches[1].DiffsByComponentId[childFrame.ComponentId].Single().Edits);
+        Assert.Equal(RenderTreeEditType.RemoveAttribute, edit.Type);
+        Assert.Equal("class", edit.RemovedAttributeName);
+    }
+
+    [Fact]
+    public void RemovesUnmatchedAttributeWhenCascadingUpdateRebuildsEmptyParameterView()
+    {
+        using var renderer = new TestRenderer();
+        bool? darkMode = true;
+        RenderFragment childContent = builder =>
+        {
+            builder.OpenComponent<ComponentThatRebuildsEmptyParametersFromCascade>(0);
+            builder.CloseComponent();
+        };
+        var parent = new TestComponent(builder =>
+        {
+            builder.OpenComponent<CascadingValue<bool?>>(0);
+            builder.AddComponentParameter(1, nameof(CascadingValue<bool?>.Value), darkMode);
+            builder.AddComponentParameter(2, nameof(CascadingValue<bool?>.ChildContent), childContent);
+            builder.CloseComponent();
+        });
+        renderer.AssignRootComponentId(parent);
+        parent.TriggerRender();
+        var childFrame = renderer.Batches.Single().ReferenceFrames.Single(frame =>
+            frame.FrameType == RenderTreeFrameType.Component && frame.ComponentType == typeof(ComponentThatRebuildsEmptyParametersFromCascade));
+        var child = (ComponentThatRebuildsEmptyParametersFromCascade)childFrame.Component;
+        Assert.Equal("dark-badge", child.Attributes["class"]);
+
+        darkMode = null;
+        parent.TriggerRender();
+        Assert.Equal("dark-badge", child.Attributes["class"]);
+
+        darkMode = false;
+        parent.TriggerRender();
+
+        Assert.Empty(child.Attributes);
+        var edit = Assert.Single(renderer.Batches[^1].DiffsByComponentId[childFrame.ComponentId].Single().Edits);
+        Assert.Equal(RenderTreeEditType.RemoveAttribute, edit.Type);
+        Assert.Equal("class", edit.RemovedAttributeName);
+    }
+
+    [Fact]
     public async Task RemovesUnmatchedAttributeWhenOverlappingParentUpdatesApplyInOrder()
     {
         using var renderer = new TestRenderer();
@@ -5668,6 +5740,47 @@ public class RendererTest
             }
             builder.AddContent(2, Text);
             builder.CloseElement();
+        }
+    }
+
+    private sealed class ComponentThatRebuildsParametersFromCascade : ComponentWithInitializedCaptureUnmatchedValues
+    {
+        [CascadingParameter] public bool DarkMode { get; set; }
+
+        public override Task SetParametersAsync(ParameterView parameters)
+        {
+            var forwarded = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
+            {
+                [nameof(Text)] = parameters.GetValueOrDefault<string>(nameof(Text)),
+            };
+            if (parameters.GetValueOrDefault<bool>(nameof(DarkMode)))
+            {
+                forwarded["class"] = "dark-badge";
+            }
+
+            return base.SetParametersAsync(ParameterView.FromDictionary(forwarded));
+        }
+    }
+
+    private sealed class ComponentThatRebuildsEmptyParametersFromCascade : ComponentWithInitializedCaptureUnmatchedValues
+    {
+        [CascadingParameter] public bool? DarkMode { get; set; }
+
+        public override Task SetParametersAsync(ParameterView parameters)
+        {
+            var darkMode = parameters.GetValueOrDefault<bool?>(nameof(DarkMode));
+            if (darkMode is null)
+            {
+                return base.SetParametersAsync(ParameterView.Empty);
+            }
+
+            var forwarded = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            if (darkMode.Value)
+            {
+                forwarded["class"] = "dark-badge";
+            }
+
+            return base.SetParametersAsync(ParameterView.FromDictionary(forwarded));
         }
     }
 

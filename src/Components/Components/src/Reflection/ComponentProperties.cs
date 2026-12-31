@@ -32,27 +32,28 @@ internal static class ComponentProperties
     // Remember pre-capture values without keeping component instances alive.
     private static readonly ConditionalWeakTable<object, CaptureUnmatchedValuesState> _capturedUnmatchedValues = new();
 
-    private static readonly AsyncLocal<DirectParameterDelivery?> _currentDirectDelivery = new();
+    private static readonly AsyncLocal<ParameterDelivery?> _currentDelivery = new();
 
     internal readonly struct ParameterDeliveryScope : IDisposable
     {
-        private readonly DirectParameterDelivery? _previous;
+        private readonly ParameterDelivery? _previous;
 
         internal ParameterDeliveryScope(object target, bool isDirectUpdate)
         {
-            _previous = _currentDirectDelivery.Value;
+            _previous = _currentDelivery.Value;
             // The marker follows this call's continuations even when the component rebuilds the ParameterView.
-            _currentDirectDelivery.Value = isDirectUpdate && _capturedUnmatchedValues.TryGetValue(target, out _)
-                ? new DirectParameterDelivery(target)
+            _currentDelivery.Value = _capturedUnmatchedValues.TryGetValue(target, out _)
+                ? new ParameterDelivery(target, isDirectUpdate)
                 : null;
         }
 
-        public void Dispose() => _currentDirectDelivery.Value = _previous;
+        public void Dispose() => _currentDelivery.Value = _previous;
     }
 
-    private sealed class DirectParameterDelivery(object target)
+    private sealed class ParameterDelivery(object target, bool isDirectUpdate)
     {
         public object? Target = target;
+        public bool IsDirectUpdate { get; } = isDirectUpdate;
     }
 
     public static void ClearCache() => _cachedWritersByType.Clear();
@@ -126,18 +127,20 @@ internal static class ComponentProperties
             // Logic with components with a CaptureUnmatchedValues parameter
             var captureProperty = writers.CaptureUnmatchedValuesProperty!;
             var isCaptureUnmatchedValuesParameterSetExplicitly = false;
-            // Only the first call is the parent's delivery; later lifecycle-only calls (such as InputBase's
-            // base.SetParametersAsync(ParameterView.Empty)) must not reset captured values.
-            var isPendingDirectUpdate = false;
-            if (_currentDirectDelivery.Value is { } delivery && ReferenceEquals(delivery.Target, target))
+            var isReplacementDelivery = false;
+            if (_currentDelivery.Value is { } delivery && ReferenceEquals(delivery.Target, target))
             {
                 delivery.Target = null;
-                isPendingDirectUpdate = true;
+                // A rebuilt empty view replaces the previous attributes even on a cascading update.
+                // A lifecycle-only ParameterView.Empty does not.
+                isReplacementDelivery = delivery.IsDirectUpdate || parameters.IsEmptyFromDictionary;
             }
 
+            var hasDirectParameters = false;
             Dictionary<string, object>? unmatched = null;
             foreach (var parameter in parameters)
             {
+                hasDirectParameters |= !parameter.Cascading;
                 var parameterName = parameter.Name;
                 if (string.Equals(parameterName, writers.CaptureUnmatchedValuesPropertyName, StringComparison.OrdinalIgnoreCase))
                 {
@@ -219,7 +222,7 @@ internal static class ComponentProperties
             {
                 _capturedUnmatchedValues.Remove(target);
             }
-            else if (isPendingDirectUpdate && !isCaptureUnmatchedValuesParameterSetExplicitly &&
+            else if ((isReplacementDelivery || hasDirectParameters) && !isCaptureUnmatchedValuesParameterSetExplicitly &&
                 _capturedUnmatchedValues.TryGetValue(target, out var previousCapture) &&
                 previousCapture.Property.HasSameMetadataDefinitionAs(captureProperty))
             {

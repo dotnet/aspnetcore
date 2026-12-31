@@ -20,6 +20,7 @@ public readonly struct ParameterView
     };
 
     private static readonly ParameterView _empty = new ParameterView(ParameterViewLifetime.Unbound, _emptyFrames, 0, Array.Empty<CascadingParameterState>());
+    private static readonly ParameterView _emptyFromDictionary = new ParameterViewBuilder(0).ToParameterView();
 
     private readonly ParameterViewLifetime _lifetime;
     private readonly RenderTreeFrame[] _frames;
@@ -45,6 +46,8 @@ public readonly struct ParameterView
     public static ParameterView Empty => _empty;
 
     internal ParameterViewLifetime Lifetime => _lifetime;
+
+    internal bool IsEmptyFromDictionary => ReferenceEquals(_frames, _emptyFromDictionary._frames);
 
     /// <summary>
     /// Returns an enumerator that iterates through the <see cref="ParameterView"/>.
@@ -302,7 +305,13 @@ public readonly struct ParameterView
     /// <returns>A <see cref="ParameterView"/>.</returns>
     public static ParameterView FromDictionary(IDictionary<string, object?> parameters)
     {
-        var builder = new ParameterViewBuilder(parameters.Count);
+        var count = parameters.Count;
+        if (count == 0)
+        {
+            return _emptyFromDictionary;
+        }
+
+        var builder = new ParameterViewBuilder(count);
         foreach (var kvp in parameters)
         {
             builder.Add(kvp.Key, kvp.Value);
