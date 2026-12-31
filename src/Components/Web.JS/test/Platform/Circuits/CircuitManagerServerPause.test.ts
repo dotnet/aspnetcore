@@ -11,6 +11,7 @@ interface InternalServerPause {
   pauseCircuit(externalSignal?: AbortSignal): Promise<boolean>;
   pause(remote?: boolean): Promise<boolean>;
   pauseCore?(remote?: boolean): Promise<boolean>;
+  startPause(remote?: boolean): Promise<boolean>;
   reconnect(): Promise<boolean>;
   resume(): Promise<boolean>;
 }
@@ -190,6 +191,130 @@ describe('CircuitManager pause deferral', () => {
     expect(recoveryResults).toEqual([true, false]);
     expect(externalController.signal.aborted).toBe(false);
     expect(order).not.toContain('pause');
+  });
+
+  test('recovery releases a superseded pause deferral without letting it pause later', async () => {
+    const manager = circuit as unknown as {
+      _circuitId: string;
+      _connection: {
+        state: string;
+        invoke: (method: string) => Promise<unknown>;
+      };
+      _pausingState: { transitionTo(value: boolean): void };
+    };
+    manager._circuitId = 'test-circuit-id';
+    manager._connection = {
+      state: 'Connected',
+      invoke: (method) => Promise.resolve(method === 'ResumeCircuit' ? 'replacement-circuit-id' : null),
+    };
+    manager._pausingState.transitionTo(true);
+    options.reconnectionHandler = {
+      onConnectionDown: () => { },
+      onConnectionUp: () => { },
+    };
+
+    let finishSupersededDeferral!: () => void;
+    const supersededDeferral = new Promise<void>((resolve) => {
+      finishSupersededDeferral = resolve;
+    });
+    let deferralCount = 0;
+    onPausing(() => {
+      deferralCount++;
+      return deferralCount === 1 ? supersededDeferral : Promise.resolve();
+    });
+
+    let pauseCoreCalls = 0;
+    internal.pauseCore = () => {
+      pauseCoreCalls++;
+      return Promise.resolve(true);
+    };
+
+    const supersededPause = internal.pauseCircuit();
+    expect(deferralCount).toBe(1);
+
+    try {
+      await expect(internal.resume()).resolves.toBe(true);
+
+      const nextPause = internal.pauseCircuit();
+      expect(deferralCount).toBe(2);
+      await expect(nextPause).resolves.toBe(true);
+      expect(pauseCoreCalls).toBe(1);
+    } finally {
+      finishSupersededDeferral();
+    }
+
+    await expect(supersededPause).resolves.toBe(false);
+    expect(pauseCoreCalls).toBe(1);
+  });
+
+  test('resume waits for disconnect started by a reentrant pause callback', async () => {
+    const manager = circuit as unknown as {
+      _circuitId: string;
+      _connection: {
+        state: string;
+        invoke: (method: string) => Promise<unknown>;
+        stop: () => Promise<void>;
+      };
+      startConnection: () => Promise<{
+        state: string;
+        invoke: (method: string) => Promise<unknown>;
+      }>;
+    };
+    manager._circuitId = 'test-circuit-id';
+
+    let releaseDisconnect!: () => void;
+    const disconnectGate = new Promise<void>((resolve) => {
+      releaseDisconnect = resolve;
+    });
+    let signalDisconnectStarted!: () => void;
+    const disconnectStarted = new Promise<void>((resolve) => {
+      signalDisconnectStarted = resolve;
+    });
+    const callOrder: string[] = [];
+    manager._connection = {
+      state: 'Connected',
+      invoke: (method) => {
+        callOrder.push(method);
+        return Promise.resolve(method === 'PauseCircuit' ? true : 'replacement-circuit-id');
+      },
+      stop: async () => {
+        callOrder.push('disconnect-started');
+        signalDisconnectStarted();
+        await disconnectGate;
+        manager._connection.state = 'Disconnected';
+        callOrder.push('disconnect-completed');
+      },
+    };
+    manager.startConnection = () => Promise.resolve({
+      state: 'Connected',
+      invoke: (method) => {
+        callOrder.push(method);
+        return Promise.resolve('replacement-circuit-id');
+      },
+    });
+
+    let resumePromise!: Promise<boolean>;
+    options.reconnectionHandler = {
+      onConnectionDown: () => {
+        callOrder.push('connection-down');
+        resumePromise = internal.resume();
+      },
+      onConnectionUp: () => { },
+    };
+
+    internal.pauseCore = originalPauseCore;
+    const pausePromise = internal.startPause();
+    await disconnectStarted;
+
+    try {
+      expect(callOrder).not.toContain('ResumeCircuit');
+    } finally {
+      releaseDisconnect();
+    }
+
+    await expect(pausePromise).resolves.toBe(true);
+    await expect(resumePromise).resolves.toBe(true);
+    expect(callOrder.indexOf('disconnect-completed')).toBeLessThan(callOrder.indexOf('ResumeCircuit'));
   });
 
   test('reconnect waits for a client core pause while a server deferral is pending', async () => {

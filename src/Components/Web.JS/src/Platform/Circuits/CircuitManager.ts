@@ -82,6 +82,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _pauseDeferralSignal?: AbortSignal;
 
+  private _pauseCircuitDeferral?: { signal: AbortSignal, promise: Promise<boolean> };
+
   public constructor(
     componentManager: RootComponentManager<ServerComponentDescriptor>,
     appState: string,
@@ -398,8 +400,13 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
   }
 
   private abortPauseDeferrals(reason?: string): void {
+    const signal = this._pauseDeferralSignal;
     this._activePauseDeferral?.abort(reason);
     this._activePauseDeferral = undefined;
+    if (signal && this._pauseCircuitDeferral?.signal === signal && this._pausingPromise === this._pauseCircuitDeferral.promise) {
+      this._pausingPromise = undefined;
+      this._pauseCircuitDeferral = undefined;
+    }
   }
 
   private abortPauseDeferralsForRecovery(): boolean {
@@ -418,12 +425,21 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       return this._pausingPromise;
     }
 
+    const previousDeferralSignal = this._pauseDeferralSignal;
     const promise = this.pauseCircuitCore(externalSignal).finally(() => {
       if (this._pausingPromise === promise) {
         this._pausingPromise = undefined;
       }
     });
     this._pausingPromise = promise;
+    const deferralSignal = this._pauseDeferralSignal;
+    if (deferralSignal && deferralSignal !== previousDeferralSignal) {
+      if (deferralSignal.aborted) {
+        this._pausingPromise = undefined;
+      } else {
+        this._pauseCircuitDeferral = { signal: deferralSignal, promise };
+      }
+    }
     return promise;
   }
 
@@ -472,6 +488,9 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       if (this._pauseDeferralSignal === signal) {
         this._activePauseDeferral = undefined;
         this._pauseDeferralSignal = undefined;
+      }
+      if (this._pauseCircuitDeferral?.signal === signal) {
+        this._pauseCircuitDeferral = undefined;
       }
     }
 
@@ -593,6 +612,11 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       } catch {
         // Ignore pause errors; resume will recover if _pauseUnconfirmed or _pausingState was set.
       }
+    }
+
+    if (this._disconnectingState.isInprogress()) {
+      this._logger.log(LogLevel.Trace, 'Waiting for the circuit to finish disconnecting...');
+      await this._disconnectingState.currentProgress();
     }
 
     if (!this._pausingState.lastValue()) {
