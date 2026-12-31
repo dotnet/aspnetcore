@@ -80,21 +80,25 @@
     </ItemGroup>
   </Target>
 
+  <PropertyGroup>
+    <_GetCustomAssemblyAttributesDependsOn Condition="'$(SkipLocalCommitStamp)' != 'true'">InitializeSourceControlInformation</_GetCustomAssemblyAttributesDependsOn>
+  </PropertyGroup>
+
   <Target Name="GetCustomAssemblyAttributes"
           BeforeTargets="GetAssemblyAttributes"
-          DependsOnTargets="InitializeSourceControlInformation">
+          DependsOnTargets="$(_GetCustomAssemblyAttributesDependsOn)">
     <ItemGroup>
-      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="'$(SourceRevisionId)' != ''">
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="'$(SkipLocalCommitStamp)' != 'true' and '$(SourceRevisionId)' != ''">
         <_Parameter1>CommitHash</_Parameter1>
         <_Parameter2>$(SourceRevisionId)</_Parameter2>
       </AssemblyAttribute>
 
-      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="$(RepositoryUrl.StartsWith('https://github.com'))">
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="'$(SkipLocalCommitStamp)' != 'true' and $(RepositoryUrl.StartsWith('https://github.com'))">
         <_Parameter1>SourceCommitUrl</_Parameter1>
         <_Parameter2>$(RepositoryUrl)/tree/$(SourceRevisionId)</_Parameter2>
       </AssemblyAttribute>
 
-      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="'$(RepoOriginalSourceRevisionId)' != ''">
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute" Condition="'$(SkipLocalCommitStamp)' != 'true' and '$(RepoOriginalSourceRevisionId)' != ''">
         <_Parameter1>OriginalRepoCommitHash</_Parameter1>
         <_Parameter2>$(RepoOriginalSourceRevisionId)</_Parameter2>
       </AssemblyAttribute>
