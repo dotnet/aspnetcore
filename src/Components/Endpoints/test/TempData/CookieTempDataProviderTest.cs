@@ -4,7 +4,6 @@
 using System.Buffers;
 using System.Buffers.Text;
 using System.Diagnostics.Tracing;
-using System.Text;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -129,7 +128,10 @@ public class CookieTempDataProviderTest
     {
         var protectedPayload = new byte[512];
         Array.Fill(protectedPayload, (byte)0x5A);
-        var jsonPayload = Encoding.UTF8.GetBytes("""{"Key":"Value"}""");
+        var jsonPayload = new JsonStoredDataSerializer().SerializeData(new Dictionary<string, object>
+        {
+            { "Key", "Value" }
+        });
 
         using var listener = new ArrayPoolTrackingListener();
         var provider = CreateProvider(new TestSpanDataProtector(listener, jsonPayload, minimumWriterRentSize: 512, throwAfterRental: false));
@@ -152,7 +154,10 @@ public class CookieTempDataProviderTest
     {
         var protectedPayload = new byte[512];
         Array.Fill(protectedPayload, (byte)0x5A);
-        var jsonPayload = Encoding.UTF8.GetBytes("""{"Key":"Value"}""");
+        var jsonPayload = new JsonStoredDataSerializer().SerializeData(new Dictionary<string, object>
+        {
+            { "Key", "Value" }
+        });
 
         using var listener = new ArrayPoolTrackingListener();
         var provider = CreateProvider(new TestSpanDataProtector(listener, jsonPayload, minimumWriterRentSize: 512, throwAfterRental: true));
@@ -272,7 +277,7 @@ public class CookieTempDataProviderTest
     private sealed class ArrayPoolTrackingListener : EventListener
     {
         [ThreadStatic]
-        private static ArrayPoolTrackingListener? s_active;
+        private static ArrayPoolTrackingListener s_active;
 
         [ThreadStatic]
         private static bool s_inCallback;
