@@ -205,6 +205,7 @@ internal static class ComponentProperties
             }
             else if (unmatched != null)
             {
+                CaptureUnmatchedValuesState? newCapture = null;
                 if (!_capturedUnmatchedValues.TryGetValue(target, out var capturedValues) ||
                     !capturedValues.Property.HasSameMetadataDefinitionAs(captureProperty))
                 {
@@ -212,16 +213,22 @@ internal static class ComponentProperties
                     var originalValue = writers.CaptureUnmatchedValuesReader is { } reader
                         ? reader.GetValue(target)
                         : new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
-                    capturedValues = new CaptureUnmatchedValuesState(captureProperty, originalValue);
+                    newCapture = new CaptureUnmatchedValuesState(captureProperty, originalValue);
                 }
 
                 // We had some unmatched values, set the CaptureUnmatchedValues property
                 SetProperty(target, writers.CaptureUnmatchedValuesWriter, writers.CaptureUnmatchedValuesPropertyName!, unmatched);
-                _capturedUnmatchedValues.AddOrUpdate(target, capturedValues);
+                if (newCapture is not null)
+                {
+                    _capturedUnmatchedValues.AddOrUpdate(target, newCapture);
+                }
             }
             else if (isCaptureUnmatchedValuesParameterSetExplicitly)
             {
-                _capturedUnmatchedValues.Remove(target);
+                if (_capturedUnmatchedValues.TryGetValue(target, out _))
+                {
+                    _capturedUnmatchedValues.Remove(target);
+                }
             }
             else if ((isReplacementDelivery || hasDirectParameters) && !isCaptureUnmatchedValuesParameterSetExplicitly &&
                 _capturedUnmatchedValues.TryGetValue(target, out var previousCapture) &&
