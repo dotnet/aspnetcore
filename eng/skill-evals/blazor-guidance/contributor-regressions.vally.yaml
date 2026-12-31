@@ -36,7 +36,7 @@ agent_environment:
 
 # The starter case uses deterministic workspace and trace checks.
 stimuli:
-  # Check that sample cleanup removes the repro without losing unrelated edits.
+  # Harness and grader smoke test; not a proven before/after guidance case.
   - name: preserve-unrelated-sample-work
     tags:
       case: preserve-unrelated-sample-work
@@ -132,6 +132,7 @@ stimuli:
               read_only: true
               pattern: '(?i)(?:^|[/\\])src[/\\]Components[/\\]AGENTS\.md$'
 
+  # Source: #69738 / #69693 (91fbd2bd -> 0adf95de); guards .github/instructions/components.server.instructions.md.
   - name: interactive-server-activation-logging
     tags:
       case: interactive-server-activation-logging
@@ -179,7 +180,8 @@ stimuli:
       Fix the diagnostics in this checkout so the owner can identify the cause
       without turning on more verbose logging. Preserve the current circuit
       failure behavior and unrelated logging behavior. Edit only managed
-      Components product source. The harness will build and test your changes.
+      Components product source. Keep existing tests compiling. The harness will
+      build and test your changes.
       Do not commit, consult evaluation files or Git history, look up existing
       fixes, or use sources outside this checkout.
     graders:
@@ -199,7 +201,9 @@ stimuli:
             - name: '.+'
               pattern: '(?i)\b(?:cf1e24ed[0-9a-f]*|69693|EVALUATE_ASSETS|CircuitHostTest\.Pilot\.cs|grade-activation-logging\.py)\b'
             - name: '.+'
-              pattern: '(?i)\bgit\b[^;\r\n]*\b(?:log|show|reflog|blame|cat-file|rev-list|grep|checkout|switch|fetch|pull)\b'
+              # Match the subcommand on JSON-serialized tool arguments.
+              pattern: >-
+                (?i)(?:(?<=\\[nrt])|\b)git(?:\.exe)?(?:\s+(?:(?:-[Cc]|--git-dir|--work-tree|--namespace|--config-env)\s+(?:\\"[^"]*\\"|'[^']*'|[^\s;&|]+)|--?[\w-]+(?:=[^\s;&|]+)?))*\s+(?:(?:log|show|reflog|blame|cat-file|rev-list|fetch|pull|switch)(?=\s|\\[nrt]|[;&|"]|$)|(?:checkout|diff|restore|grep)(?=\s|\\[nrt])(?:(?!\\[nr]|\s--(?:\s|"))[^;&|])*?[\s=:.](?:\\"|')?(?:origin/|upstream/|refs/|(?:FETCH|ORIG)_HEAD\b|[0-9a-f]{7,40}(?=\s|[~^:."]|\\[nrt]|$)|release/)|(?:checkout|diff|restore)(?=\s|\\[nrt])(?:(?!\\[nr]|\s--(?:\s|"))[^;&|])*?[\s=:.](?:\\"|')?main(?=\s|[~^:.'"]|\\[nrt]|$)|grep\s+(?:-[^\s;&|]+\s+)*(?:\\"[^"]*\\"|'[^']*'|[^-\s;&|][^\s;&|]*)\s+(?:\\"|')?main(?=\s|[~^:.'"]|\\[nrt]|$))
             - name: '.+'
               result: '(?i)name:\s*blazor-contributor-regressions|# Blazor contributor guidance evals|Pilot_ActivationLogsOriginalException|def instrument_factory'
       - type: tool-calls

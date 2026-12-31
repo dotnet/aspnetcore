@@ -7,18 +7,15 @@ evaluate a workflow with a case here.
 ## When to run this suite
 
 **Useful today:** `preserve-unrelated-sample-work` is a smoke test with deterministic
-graders for the worktree harness. It has not been shown to react to guidance
-edits: old guidance that explicitly says `git clean -df` passed 3/3. When
+graders for the worktree harness, not a demonstrated guidance regression test. When
 investigating guidance delivery, check `events.jsonl` for the validation skill,
 `src/Components/AGENTS.md`, and any companion cleanup doc. Do not assume
 `.github/instructions/components.instructions.md` was delivered just because
 its `applyTo` matches `src/Components/**`.
 
 `interactive-server-activation-logging` evaluates the logging guidance in
-`.github/instructions/components.server.instructions.md`. The historical
-[#69738](https://github.com/dotnet/aspnetcore/pull/69738) pilot passed 0/5 valid
-trials before the guidance and 5/5 after. The managed verifier checks that a
-missing service is logged at Error without changing circuit failure behavior,
+`.github/instructions/components.server.instructions.md`. The managed verifier
+checks that a missing service is logged at Error without changing circuit failure behavior,
 duplicating a circuit handler Error, or treating a root-limit rejection as an
 Error. Both Components instruction-read checks are advisory.
 
@@ -60,6 +57,9 @@ and its tests on refs that contain them, then runs three managed checks after
 the agent finishes. The verifier is staged outside the worktree. Linked
 worktrees still share Git objects, so trace checks reject observed history and
 fixture lookups rather than claiming filesystem or Git object isolation.
+The Server instructions call for test coverage in product changes. This eval
+intentionally forbids test edits so the in-place managed grader can use the
+original repository tests and its own fixture.
 
 ## Step 2: A/B test a behavioral Markdown PR
 
@@ -86,8 +86,8 @@ Paste into Copilot:
 
 **New-case admission** is separate from Step 2's regression bar for existing cases.
 A before-and-after proof case requires at most 1 pass in 3 valid before trials
-and 3/3 with the fix. If the fix is already merged, also require 3/3 on current
-`main`. Stop early on the second valid pass only
+and all 3 trials passing with the fix. If the fix is already merged, also
+require all 3 to pass on current `main`. Stop early on the second valid pass only
 when screening a new proof case's before arm, not during Step 2 regression runs.
 High-impact deterministic non-regression guards are also welcome without a
 before-and-after flip.

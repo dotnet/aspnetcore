@@ -4,6 +4,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -17,6 +18,13 @@ EXPECTED = {
     "Pilot_CircuitHandlerLogsOnlyOneError",
     "Pilot_InitialRootLimitRejectsWithoutError",
 }
+BUILD_ERROR = re.compile(r"^(?:.*?:\s*)?error(?:\s+([a-z][a-z0-9]*\d))?\s*:\s*(.*)$", re.IGNORECASE | re.MULTILINE)
+INFRASTRUCTURE_FAILURE = re.compile(
+    r"no space left on device|disk (?:is full|full)|input/output error|(?:system\.)?ioexception|"
+    r"cannot allocate memory|out of memory|permission denied|access .* denied|"
+    r"failed to (?:start|launch) (?:the )?process|process (?:was killed|terminated unexpectedly)",
+    re.IGNORECASE,
+)
 
 
 def git(*args):
@@ -30,6 +38,18 @@ def run(*args):
 def require_success(result):
     if result.returncode:
         raise ValueError(result.stdout[-4000:])
+
+
+def is_build_infrastructure_failure(result):
+    errors = BUILD_ERROR.findall(result.stdout)
+    if errors:
+        return all(
+            code.upper().startswith(("MSB", "NU", "NETSDK"))
+            or code.upper() in {"CS0016", "CS2012"}
+            or (not code and INFRASTRUCTURE_FAILURE.search(message))
+            for code, message in errors
+        )
+    return result.returncode < 0 or bool(INFRASTRUCTURE_FAILURE.search(result.stdout))
 
 
 def instrument_factory(source):
@@ -77,6 +97,18 @@ def grade():
         "--no-build-nodejs", "--no-build-java", "--projects", str(Path.cwd() / TEST_PROJECT),
     ))
 
+    dotnet = ("bash", "-c", 'source activate.sh >/dev/null && exec "$@"', "activation-logging", "dotnet")
+    build_options = (
+        str(TEST_PROJECT), "--no-restore", "-p:UseIisNativeAssets=false",
+        "-p:BuildNodeJS=false", "-p:StaticWebAssetsEnabled=false", f"-p:RepositoryCommit={baseline.decode()}", "-v:q",
+    )
+    # Establish that the agent's changes build with the untouched repository tests.
+    build = run(*dotnet, "build", *build_options)
+    if build.returncode:
+        if is_build_infrastructure_failure(build):
+            require_success(build)
+        return False, f"Agent changes did not compile:\n{build.stdout[-4000:]}"
+
     factory = TEST_DIR / "Circuits/TestCircuitHost.cs"
     fixture = factory.with_name("CircuitHostTest.Pilot.cs")
     tests = factory.with_name("CircuitHostTest.cs")
@@ -89,11 +121,9 @@ def grade():
             tests.write_bytes(original_tests.replace(b"public class CircuitHostTest", b"public partial class CircuitHostTest", 1))
             shutil.copyfile(Path(os.environ["EVALUATE_ASSETS"]) / fixture.name, fixture)
             result = run(
-                "bash", "-c", 'source activate.sh >/dev/null && exec "$@"', "activation-logging",
-                "dotnet", "test", str(TEST_PROJECT), "--no-restore", "-p:UseIisNativeAssets=false",
-                "-p:BuildNodeJS=false", "-p:StaticWebAssetsEnabled=false", f"-p:RepositoryCommit={baseline.decode()}",
+                *dotnet, "test", *build_options,
                 "--filter", "FullyQualifiedName~CircuitHostTest.Pilot_",
-                "--results-directory", results, "--logger", "trx;LogFileName=behavior.trx", "-v:q",
+                "--results-directory", results, "--logger", "trx;LogFileName=behavior.trx",
             )
             trx = Path(results) / "behavior.trx"
             if not trx.is_file():
