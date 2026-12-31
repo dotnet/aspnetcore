@@ -148,9 +148,9 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
         }
         if (method === 'ResumeCircuit') {
           resumeCircuitCalls++;
-          return 'new-circuit-id';
+          return Promise.resolve('new-circuit-id');
         }
-        return null;
+        return Promise.resolve(null);
       },
     });
 
@@ -611,15 +611,16 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
     let disconnected = false;
     const initialConnection = {
       state: 'Connected',
-      invoke: async (method: string) => {
+      invoke: (method: string) => {
         if (method === 'PauseCircuit') {
-          return true;
+          return Promise.resolve(true);
         }
-        return null;
+        return Promise.resolve(null);
       },
-      stop: async () => {
+      stop: () => {
         disconnected = true;
         initialConnection.state = 'Disconnected';
+        return Promise.resolve();
       },
       on: () => { },
       send: () => Promise.resolve(),
@@ -648,9 +649,9 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
     let resumeCircuitCalls = 0;
     manager.startConnection = () => Promise.resolve({
       state: 'Connected',
-      invoke: async (method: string) => {
+      invoke: (method: string) => {
         if (method === 'ConnectCircuit') {
-          return false;
+          return Promise.resolve(false);
         }
         if (method === 'ResumeCircuit') {
           resumeCircuitCalls++;

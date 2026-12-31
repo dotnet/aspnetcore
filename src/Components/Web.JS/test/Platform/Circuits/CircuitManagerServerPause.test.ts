@@ -355,15 +355,16 @@ describe('CircuitManager pause deferral', () => {
     };
     manager._circuitId = 'test-circuit-id';
     manager._circuitAttached = true;
-    manager.reconnectInternal = async () => true;
+    manager.reconnectInternal = () => Promise.resolve(true);
     manager._connection = {
       state: 'Connected',
-      invoke: async () => {
+      invoke: () => {
         pauseInvocationStarted();
         return pauseInvocation;
       },
-      stop: async () => {
+      stop: () => {
         manager._connection.state = 'Disconnected';
+        return Promise.resolve();
       },
     };
     internal.pauseCore = originalPauseCore;
