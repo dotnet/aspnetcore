@@ -64,6 +64,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _pausingPromise?: Promise<boolean>;
 
+  private _pauseCoreInProgress = false;
+
   private _resumingState = new CircuitState<boolean>('resuming', false, false);
 
   private _disconnectingState = new CircuitState<void>('disconnecting');
@@ -315,7 +317,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       throw new Error('Circuit host not initialized.');
     }
     const pauseDeferralInProgress = this.abortPauseDeferralsForRecovery();
-    if (!pauseDeferralInProgress && this._pausingPromise) {
+    if ((!pauseDeferralInProgress || this._pauseCoreInProgress) && this._pausingPromise) {
       this._logger.log(LogLevel.Trace, 'Waiting for the circuit to finish pausing...');
       try {
         await this._pausingPromise;
@@ -529,34 +531,39 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       return true;
     }
 
-    this._pausingState.reset();
-    const pausingPromise = this._pausingState.currentProgress();
-    const connection = this._connection!;
-
+    this._pauseCoreInProgress = true;
     try {
-      this._logger.log(LogLevel.Trace, 'Pausing the circuit...');
+      this._pausingState.reset();
+      const pausingPromise = this._pausingState.currentProgress();
+      const connection = this._connection!;
 
-      // Notify the reconnection handler that we are pausing the circuit.
-      // This is used to trigger the UI display.
-      this._options.reconnectionHandler?.onConnectionDown(this._options.reconnectionOptions, undefined, true, remote);
+      try {
+        this._logger.log(LogLevel.Trace, 'Pausing the circuit...');
 
-      // Indicate to the server that we want to pause the circuit.
-      // The server will initiate the pause on the circuit associated with the current connection.
-      const paused = await connection.invoke<boolean>('PauseCircuit')!;
-      this._pausingState.complete(paused);
-    } catch (error) {
-      this._logger.log(LogLevel.Error, `Failed to pause the circuit: ${error}`);
-      this._pausingState.fail(error);
-      // The server may or may not have received the pause request (e.g. a failed long-polling
-      // POST while the hub still reports Connected). Allow resume to reconnect to the original
-      // circuit or retrieve the state persisted by the server.
-      this._pauseUnconfirmed = true;
-      this._pausingState.transitionTo(true);
+        // Notify the reconnection handler that we are pausing the circuit.
+        // This is used to trigger the UI display.
+        this._options.reconnectionHandler?.onConnectionDown(this._options.reconnectionOptions, undefined, true, remote);
+
+        // Indicate to the server that we want to pause the circuit.
+        // The server will initiate the pause on the circuit associated with the current connection.
+        const paused = await connection.invoke<boolean>('PauseCircuit')!;
+        this._pausingState.complete(paused);
+      } catch (error) {
+        this._logger.log(LogLevel.Error, `Failed to pause the circuit: ${error}`);
+        this._pausingState.fail(error);
+        // The server may or may not have received the pause request (e.g. a failed long-polling
+        // POST while the hub still reports Connected). Allow resume to reconnect to the original
+        // circuit or retrieve the state persisted by the server.
+        this._pauseUnconfirmed = true;
+        this._pausingState.transitionTo(true);
+      }
+
+      await this.disconnect();
+
+      return pausingPromise;
+    } finally {
+      this._pauseCoreInProgress = false;
     }
-
-    await this.disconnect();
-
-    return pausingPromise;
   }
 
   public async resume(): Promise<boolean> {
@@ -565,7 +572,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       throw new Error('Circuit host not initialized.');
     }
     const pauseDeferralInProgress = this.abortPauseDeferralsForRecovery();
-    if (!pauseDeferralInProgress && this._pausingPromise) {
+    if ((!pauseDeferralInProgress || this._pauseCoreInProgress) && this._pausingPromise) {
       this._logger.log(LogLevel.Trace, 'Waiting for the circuit to finish pausing...');
       try {
         await this._pausingPromise;

@@ -68,6 +68,77 @@ public class ServerPauseRecoveryTests : ServerTestBase<BasicTestAppServerSiteFix
         Browser.Equal("7", () => Browser.Exists(By.Id("non-persisted-counter")).Text);
     }
 
+    [Fact]
+    public void ResumeRequestedWhilePauseIsPendingRestoresStateAndInteractivity()
+    {
+        var javascript = NavigateAndIncrementCounters("lose-pause-response");
+        var previousRender = Browser.Exists(By.Id("persistent-counter-render")).Text;
+
+        StartPause(javascript);
+
+        Browser.True(() => (bool)javascript.ExecuteScript("return window.simulatedFreezeSocket.droppedPersistedState"));
+        Assert.Null(javascript.ExecuteScript("return window.pauseResult"));
+
+        StartResume(javascript);
+        Assert.Null(javascript.ExecuteScript("return window.resumeResult"));
+
+        javascript.ExecuteScript("window.simulatedFreezeSocket.timeOut(false)");
+        AssertPauseFailed(javascript);
+        var resumeResult = WaitForResume(javascript);
+
+        Assert.Equal(true, resumeResult);
+        Browser.True(() => Browser.Exists(By.Id("persistent-counter-render")).Text != previousRender);
+        Browser.Equal("1", () => Browser.Exists(By.Id("persistent-counter-count")).Text);
+        Browser.Equal("0", () => Browser.Exists(By.Id("non-persisted-counter")).Text);
+
+        Browser.Exists(By.Id("increment-persistent-counter-count")).Click();
+        Browser.Equal("2", () => Browser.Exists(By.Id("persistent-counter-count")).Text);
+    }
+
+    [Fact]
+    public void ResumeRetriesFailedConnectCircuitPostWithLongPolling()
+    {
+        Navigate("/subdir/persistent-state/disconnection?long-polling=true&fail-connect-circuit-post=true");
+        Browser.Exists(By.Id("render-mode-interactive"));
+
+        var javascript = (IJavaScriptExecutor)Browser;
+        Browser.True(() => (long)javascript.ExecuteScript("return window.activeLongPollingReceivePolls") > 0);
+        Browser.Equal("5", () => Browser.Exists(By.Id("non-persisted-counter")).Text);
+
+        Browser.Exists(By.Id("increment-persistent-counter-count")).Click();
+        Browser.Exists(By.Id("increment-non-persisted-counter")).Click();
+        Browser.Equal("1", () => Browser.Exists(By.Id("persistent-counter-count")).Text);
+        Browser.Equal("6", () => Browser.Exists(By.Id("non-persisted-counter")).Text);
+
+        StartPause(javascript);
+        Browser.True(() => javascript.ExecuteScript("return window.pauseResult") is not null);
+        Assert.Null(javascript.ExecuteScript("return window.pauseResult.error"));
+        Assert.Equal(true, javascript.ExecuteScript("return window.pauseResult.value"));
+
+        javascript.ExecuteScript("window.failNextConnectCircuitPost = true");
+        javascript.ExecuteScript("""
+            window.firstReconnectResult = null;
+            Blazor.reconnect().then(
+                value => window.firstReconnectResult = { value },
+                error => window.firstReconnectResult = { error: String(error) });
+            """);
+
+        Browser.True(() => javascript.ExecuteScript("return window.firstReconnectResult") is not null);
+        var failedConnectCircuitPostCount = (long)javascript.ExecuteScript("return window.failedConnectCircuitPostCount");
+        Assert.Equal(1L, failedConnectCircuitPostCount);
+        Assert.NotNull(javascript.ExecuteScript("return window.firstReconnectResult.error"));
+        Browser.True(() =>
+            (bool)javascript.ExecuteScript("return window.longPollingReceivePollObserved") &&
+            (long)javascript.ExecuteScript("return window.activeLongPollingReceivePolls") > 0);
+
+        Assert.Equal(true, Resume(javascript));
+        Browser.Equal("1", () => Browser.Exists(By.Id("persistent-counter-count")).Text);
+        Browser.Equal("0", () => Browser.Exists(By.Id("non-persisted-counter")).Text);
+
+        Browser.Exists(By.Id("increment-persistent-counter-count")).Click();
+        Browser.Equal("2", () => Browser.Exists(By.Id("persistent-counter-count")).Text);
+    }
+
     private IJavaScriptExecutor NavigateAndIncrementCounters(string freezeMode)
     {
         Navigate($"/subdir/persistent-state/disconnection?simulate-freeze={freezeMode}");
@@ -102,12 +173,22 @@ public class ServerPauseRecoveryTests : ServerTestBase<BasicTestAppServerSiteFix
 
     private object Resume(IJavaScriptExecutor javascript)
     {
+        StartResume(javascript);
+        return WaitForResume(javascript);
+    }
+
+    private static void StartResume(IJavaScriptExecutor javascript)
+    {
         javascript.ExecuteScript("""
             window.resumeResult = null;
             Blazor.resumeCircuit().then(
                 value => window.resumeResult = { value },
                 error => window.resumeResult = { error: String(error) });
             """);
+    }
+
+    private object WaitForResume(IJavaScriptExecutor javascript)
+    {
         Browser.True(() => javascript.ExecuteScript("return window.resumeResult") is not null);
         Assert.Null(javascript.ExecuteScript("return window.resumeResult.error"));
         return javascript.ExecuteScript("return window.resumeResult.value");

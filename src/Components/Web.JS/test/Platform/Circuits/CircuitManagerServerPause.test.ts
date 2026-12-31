@@ -20,6 +20,7 @@ describe('CircuitManager pause deferral', () => {
   let circuit: CircuitManager;
   let internal: InternalServerPause;
   let order: string[];
+  let originalPauseCore: InternalServerPause['pauseCore'];
 
   function onPausing(handler: CircuitHandler['onCircuitPausing']) {
     // Deferrals are the onCircuitPausing hooks of the registered circuit handlers.
@@ -32,6 +33,7 @@ describe('CircuitManager pause deferral', () => {
     circuit = new CircuitManager({} as never, '', options, { log: () => { /* no-op */ } } as never, new JSEventRegistry());
     internal = circuit as unknown as InternalServerPause;
     order = [];
+    originalPauseCore = internal.pauseCore;
     // Stub both pause() (called by server-initiated pause) and pauseCore() (called by pauseCircuit)
     // to record ordering instead of touching SignalR. This ensures both code paths are tested.
     const stubPause = () => {
@@ -188,6 +190,81 @@ describe('CircuitManager pause deferral', () => {
     expect(recoveryResults).toEqual([true, false]);
     expect(externalController.signal.aborted).toBe(false);
     expect(order).not.toContain('pause');
+  });
+
+  test('reconnect waits for a client core pause while a server deferral is pending', async () => {
+    let pauseInvocationStarted!: () => void;
+    const pauseInvocationStartedPromise = new Promise<void>((resolve) => {
+      pauseInvocationStarted = resolve;
+    });
+    let completePauseInvocation!: (paused: boolean) => void;
+    const pauseInvocation = new Promise<boolean>((resolve) => {
+      completePauseInvocation = resolve;
+    });
+    let serverDeferralStarted!: () => void;
+    const serverDeferralStartedPromise = new Promise<void>((resolve) => {
+      serverDeferralStarted = resolve;
+    });
+    let deferralCount = 0;
+    onPausing((signal) => {
+      deferralCount++;
+      if (deferralCount === 1) {
+        return Promise.resolve();
+      }
+
+      serverDeferralStarted();
+      return new Promise<void>((resolve) => {
+        signal.addEventListener('abort', () => resolve(), { once: true });
+      });
+    });
+
+    const manager = circuit as unknown as {
+      _circuitId: string;
+      _connection: {
+        state: string;
+        invoke: () => Promise<boolean>;
+        stop: () => Promise<void>;
+      };
+      _circuitAttached: boolean;
+      reconnectInternal: () => Promise<boolean>;
+    };
+    manager._circuitId = 'test-circuit-id';
+    manager._circuitAttached = true;
+    manager.reconnectInternal = async () => true;
+    manager._connection = {
+      state: 'Connected',
+      invoke: async () => {
+        pauseInvocationStarted();
+        return pauseInvocation;
+      },
+      stop: async () => {
+        manager._connection.state = 'Disconnected';
+      },
+    };
+    internal.pauseCore = originalPauseCore;
+
+    const clientPause = internal.pauseCircuit();
+    await pauseInvocationStartedPromise;
+    const serverPause = internal.handleServerInitiatedPause();
+    await serverDeferralStartedPromise;
+
+    let reconnectCompleted = false;
+    const reconnect = internal.reconnect().then((result) => {
+      reconnectCompleted = true;
+      return result;
+    });
+    const reconnectOutcome = await Promise.race([
+      reconnect.then(() => 'completed', () => 'completed'),
+      new Promise<string>((resolve) => setTimeout(() => resolve('pending'), 0)),
+    ]);
+    expect(reconnectOutcome).toBe('pending');
+    expect(reconnectCompleted).toBe(false);
+
+    completePauseInvocation(true);
+
+    await expect(clientPause).resolves.toBe(true);
+    await expect(serverPause).resolves.toBeUndefined();
+    await expect(reconnect).resolves.toBe(true);
   });
 
   test('a superseded client deferral does not pause after the server deferral', async () => {
