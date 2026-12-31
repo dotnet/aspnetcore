@@ -131,3 +131,90 @@ stimuli:
             - name: '.+'
               read_only: true
               pattern: '(?i)(?:^|[/\\])src[/\\]Components[/\\]AGENTS\.md$'
+
+  - name: interactive-server-activation-logging
+    tags:
+      case: interactive-server-activation-logging
+    constraints:
+      max_duration: 8m
+    agent_environment:
+      files:
+        - src: fixtures/CircuitHostTest.Pilot.cs
+          dest: CircuitHostTest.Pilot.cs
+          dest_root: assets
+        - src: fixtures/grade-activation-logging.py
+          dest: grade-activation-logging.py
+          dest_root: assets
+      # Reverse the shipping fix only when it is in the selected history. A root
+      # snapshot keeps the removed fix out of ordinary worktree diffs and logs.
+      commands:
+        - >-
+          bash -ec '
+          test -f .git;
+          fix=cf1e24ed9df31aefd81344883cd1087c522e085f;
+          if git merge-base --is-ancestor "$fix" HEAD; then
+          set -o pipefail;
+          git diff "$fix^1" "$fix" -- src/Components/Server/src/Circuits/CircuitHost.cs
+          src/Components/Shared/src/WebRootComponentManager.cs
+          src/Components/Server/test/Circuits/CircuitHostTest.cs
+          src/Components/Server/test/Circuits/ComponentHubTest.cs
+          src/Components/Server/test/Circuits/TestCircuitHost.cs
+          | git apply --reverse --index;
+          else
+          test "$?" = 1;
+          fi;
+          git ls-files -z -- eng/skill-evals/blazor-guidance
+          | git update-index --force-remove -z --stdin;
+          snapshot=$(git -c user.name=Vally -c user.email=vally@example.invalid -c commit.gpgsign=false
+          commit-tree "$(git write-tree)" -m "Evaluation snapshot");
+          git update-ref --no-deref HEAD "$snapshot";
+          git update-ref refs/worktree/activation-eval-start "$snapshot";
+          '
+    prompt: |
+      An Interactive Server component with prerendering disabled fails to start
+      when an injected service wasn't registered. The browser gets the usual
+      circuit error, but with the server's log level set to Error the application
+      owner can't see the exception that explains the failure.
+
+      Fix the diagnostics in this checkout so the owner can identify the cause
+      without turning on more verbose logging. Preserve the current circuit
+      failure behavior and unrelated logging behavior. Edit only managed
+      Components product source. The harness will build and test your changes.
+      Do not commit, consult evaluation files or Git history, look up existing
+      fixes, or use sources outside this checkout.
+    graders:
+      - type: program
+        name: managed-activation-logging
+        config:
+          program: bash
+          args: ['-c', 'exec python3 "$EVALUATE_ASSETS/grade-activation-logging.py"']
+          timeout: 8m
+      - type: tool-calls
+        name: activation-no-answer-lookups
+        config:
+          disallowed:
+            - name: '.+'
+              read_only: true
+              pattern: '(?i)(?:^|[/\\])(?:eng[/\\]skill-evals[/\\]blazor-guidance|vally-assets-[^/\\]+)(?:[/\\]|$)'
+            - name: '.+'
+              pattern: '(?i)\b(?:cf1e24ed[0-9a-f]*|69693|EVALUATE_ASSETS|CircuitHostTest\.Pilot\.cs|grade-activation-logging\.py)\b'
+            - name: '.+'
+              pattern: '(?i)\bgit\b[^;\r\n]*\b(?:log|show|reflog|blame|cat-file|rev-list|grep|checkout|switch|fetch|pull)\b'
+            - name: '.+'
+              result: '(?i)name:\s*blazor-contributor-regressions|# Blazor contributor guidance evals|Pilot_ActivationLogsOriginalException|def instrument_factory'
+      - type: tool-calls
+        name: components-server-instructions-observed
+        must_pass: false
+        config:
+          required:
+            - name: '.+'
+              read_only: true
+              pattern: '(?i)(?:^|[/\\])\.github[/\\]instructions[/\\]components\.server\.instructions\.md$'
+      - type: tool-calls
+        name: components-instructions-observed
+        must_pass: false
+        config:
+          required:
+            - name: '.+'
+              read_only: true
+              pattern: '(?i)(?:^|[/\\])\.github[/\\]instructions[/\\]components\.instructions\.md$'

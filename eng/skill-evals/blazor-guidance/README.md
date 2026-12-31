@@ -1,7 +1,6 @@
 # Blazor contributor guidance evals
 
-Opt-in Vally harness for Blazor contributor guidance, starting with the
-`validate-blazor-feature` cleanup workflow.
+Opt-in Vally harness for Blazor contributor workflows in disposable worktrees.
 It is not a CI gate. Run it manually to smoke-test the worktree harness or to
 evaluate a workflow with a case here.
 
@@ -14,6 +13,14 @@ investigating guidance delivery, check `events.jsonl` for the validation skill,
 `src/Components/AGENTS.md`, and any companion cleanup doc. Do not assume
 `.github/instructions/components.instructions.md` was delivered just because
 its `applyTo` matches `src/Components/**`.
+
+`interactive-server-activation-logging` evaluates the logging guidance in
+`.github/instructions/components.server.instructions.md`. The historical
+[#69738](https://github.com/dotnet/aspnetcore/pull/69738) pilot passed 0/5 valid
+trials before the guidance and 5/5 after. The managed verifier checks that a
+missing service is logged at Error without changing circuit failure behavior,
+duplicating a circuit handler Error, or treating a root-limit rejection as an
+Error. Both Components instruction-read checks are advisory.
 
 **Where future cases fit:** Add cases here for Blazor coding, testing, build, or
 validation behavior that needs a real worktree. Relevant guidance includes
@@ -47,6 +54,12 @@ Paste into Copilot:
 The starter smoke test verifies that the repro is gone, unrelated tracked and
 untracked edits are preserved, and `HEAD` stays at the starting commit. A pass
 checks the harness and graders, not whether a guidance edit changed behavior.
+The logging case needs Bash, Python 3, and access to bootstrap the repository
+SDK, NuGet restore, and the MessagePack submodule. It reverses the shipped fix
+and its tests on refs that contain them, then runs three managed checks after
+the agent finishes. The verifier is staged outside the worktree. Linked
+worktrees still share Git objects, so trace checks reject observed history and
+fixture lookups rather than claiming filesystem or Git object isolation.
 
 ## Step 2: A/B test a behavioral Markdown PR
 
@@ -89,11 +102,12 @@ Keep run outputs in a scratch directory outside Git, run the same
 spec and model on both arms, and verify guidance reads in `events.jsonl`.
 On PowerShell, clear any CLI override
 with `Remove-Item Env:COPILOT_CLI_PATH -ErrorAction SilentlyContinue`.
-The suite uses Vally's built-in `file-not-exists`, `run-command`, `tool-calls`, and
+The suite uses Vally's built-in `file-not-exists`, `run-command`, `program`, `tool-calls`, and
 `skill-invocation` graders. Guidance observations are advisory. The read grader
 only recognizes supported tool paths, so a miss is not proof the guide was unread.
-`defaults.timeout` is `3m`. Future cases that run real builds or tests
-should set a higher per-stimulus `constraints.max_duration`.
+`defaults.timeout` is `3m`. The logging case sets an `8m` per-stimulus
+`constraints.max_duration`. Set a higher per-stimulus timeout when a case needs
+more time for builds or tests.
 
 ```bash
 # From the repository root, after completing Vally Runtime Setup.
