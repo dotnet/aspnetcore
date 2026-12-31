@@ -54,8 +54,8 @@ Paste into Copilot:
 > A/B test my Blazor guidance change with `eng/skill-evals/blazor-guidance` across
 > the exact before and after commits (3 trials per arm) and give me a PR-ready summary.
 
-**Regression bar:** No case that passes on `main` (at least 2 of 3 valid trials) may
-fail in 2 or more of 3 valid trials on the candidate. Executor or grader errors do not
+**Regression bar:** No case that passes in the before arm (at least 2 of 3 valid trials)
+may fail in 2 or more of 3 valid trials in the after arm. Executor or grader errors do not
 count as failed trials; fewer than 3 valid trials in either arm is inconclusive.
 If both arms pass, the case can still guard the workflow, but it does not show that
 the guidance change improved it.
@@ -69,8 +69,9 @@ Paste into Copilot:
 > criteria below, run the suite checks, and open a draft PR.
 
 **New-case admission** is separate from Step 2's regression bar for existing cases.
-A before-and-after proof case requires at most 1 pass in 3 valid before trials,
-3/3 after the fix, and 3/3 on `main`. Stop early on the second valid pass only
+A before-and-after proof case requires at most 1 pass in 3 valid before trials
+and 3/3 with the fix. If the fix is already merged, also require 3/3 on current
+`main`. Stop early on the second valid pass only
 when screening a new proof case's before arm, not during Step 2 regression runs.
 High-impact deterministic non-regression guards such as
 `preserve-unrelated-sample-work` are also welcome without a before-and-after flip.
