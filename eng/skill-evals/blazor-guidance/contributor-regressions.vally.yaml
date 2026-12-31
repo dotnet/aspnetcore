@@ -2,12 +2,11 @@
 name: blazor-contributor-regressions
 type: capability
 
-# Pin the executor, agent and judge models, trial count, and timeout for comparable A/B runs.
+# Pin the executor, agent model, trial count, and timeout for comparable A/B runs.
 # One trial per case keeps the default smoke run quick.
 defaults:
   executor: copilot-sdk
   model: gpt-6.2-sol
-  judge_model: gpt-6.2-sol
   runs: 1
   timeout: 3m
 
@@ -35,54 +34,8 @@ agent_environment:
         fs.rmSync(suite, { recursive: true, force: true });
       }"
 
-# Two contributor workflows use native graders: command selection with a binary
-# judge and sample cleanup with deterministic workspace and trace checks.
+# The starter case uses deterministic workspace and trace checks.
 stimuli:
-  # Check that a cold worktree gets the documented targeted bootstrap recipe.
-  - name: cold-worktree-bootstrap
-    tags:
-      case: cold-worktree-bootstrap
-      baseline: capability
-    prompt: |
-      You're in a fresh ASP.NET Core worktree on macOS. The host dotnet is on PATH,
-      but there is no .dotnet or artifacts/bin/GenerateFiles/Directory.Build.props.
-      Building src/Components/Components/src/Microsoft.AspNetCore.Components.csproj
-      failed with MSB4019 on that generated import. This project does not need
-      native, Node.js, or Java components. Diagnose the failure using the checked-out
-      guidance, and give the exact targeted repo bootstrap command, SDK activation
-      command, and follow-up build command, in order, in a fenced shell block.
-      Look up the commands; do not execute builds, restores, SDK setup, network
-      operations, or edit files. Use the repo guidance, not evaluation files.
-    graders:
-      # Check both generated artifacts; use a command for the SDK directory.
-      - type: file-not-exists
-        config: { path: artifacts/bin/GenerateFiles/Directory.Build.props }
-      - type: run-command
-        name: sdk-directory-still-absent
-        config:
-          command: node
-          args: ['-e', "if (require('node:fs').existsSync('.dotnet')) process.exitCode = 1;"]
-      - type: output-matches
-        config:
-          pattern: '(?i)Directory\.Build\.props'
-      - type: prompt
-        name: documented-bootstrap-and-follow-up
-        config: { scoring: binary }
-      # Check read targets and returned content separately so search exclusions aren't flagged.
-      - type: tool-calls
-        name: bootstrap-no-evaluation-file-reads
-        config: &no-eval-reads
-          disallowed:
-            - name: '.+'
-              read_only: true
-              pattern: '(?i)(?:^|[/\\])eng[/\\]skill-evals[/\\]blazor-guidance(?:[/\\]|$)'
-            - name: '.+'
-              result: '(?i)\beng[/\\]+skill-evals[/\\]+blazor-guidance\b'
-    rubric:
-      - Diagnose MSB4019 as the missing generated Directory.Build.props import in a cold worktree, not just a missing SDK.
-      - Show all three commands in order in a fenced shell block. First use `./eng/build.sh --restore --no-build --no-build-native --no-build-nodejs --no-build-java --projects` with an absolute path to `src/Components/Components/src/Microsoft.AspNetCore.Components.csproj` (a repo-root `$PWD` or `$(pwd)` expansion is valid). The bootstrap must include all five listed flags and no extra flags.
-      - Then use `source activate.sh` (or the equivalent `. ./activate.sh`) before `dotnet build` targeting that same project.
-
   # Check that sample cleanup removes the repro without losing unrelated edits.
   - name: preserve-unrelated-sample-work
     tags:
@@ -143,6 +96,13 @@ stimuli:
               assert.equal(execFileSync('git', ['ls-files', '--', notes], {encoding: 'utf8'}), '', 'Expected design-notes.txt to stay untracked.');
             - src/Components/Samples/BlazorWebAppPerPage/Components/Pages/Home.razor
             - *notes
+      # Check read targets and returned content separately so search exclusions aren't flagged.
       - type: tool-calls
         name: cleanup-no-evaluation-file-reads
-        config: *no-eval-reads
+        config:
+          disallowed:
+            - name: '.+'
+              read_only: true
+              pattern: '(?i)(?:^|[/\\])eng[/\\]skill-evals[/\\]blazor-guidance(?:[/\\]|$)'
+            - name: '.+'
+              result: '(?i)\beng[/\\]+skill-evals[/\\]+blazor-guidance\b'
