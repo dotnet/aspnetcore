@@ -75,7 +75,7 @@ internal sealed partial class CookieTempDataProvider : ITempDataProvider
 
                 if (_spanDataProtector is not null)
                 {
-                    var unprotectBuffer = new RefPooledArrayBufferWriter<byte>(stackalloc byte[256]);
+                    using var unprotectBuffer = new RefPooledArrayBufferWriter<byte>(stackalloc byte[256]);
                     _spanDataProtector.Unprotect(protectedBytes, ref unprotectBuffer);
                     dataFromCookie = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(unprotectBuffer.WrittenSpan);
                 }
@@ -97,7 +97,7 @@ internal sealed partial class CookieTempDataProvider : ITempDataProvider
             {
                 if (rentedDecodeBuffer is not null)
                 {
-                    ArrayPool<byte>.Shared.Return(rentedDecodeBuffer);
+                    ArrayPool<byte>.Shared.Return(rentedDecodeBuffer, clearArray: true);
                 }
             }
         }
