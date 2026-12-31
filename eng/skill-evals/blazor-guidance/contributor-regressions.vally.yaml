@@ -160,12 +160,14 @@ stimuli:
           const ancestor = spawnSync('git', ['merge-base', '--is-ancestor', fix, 'HEAD'], {encoding: 'utf8'});
           if (ancestor.error) throw ancestor.error;
           if (ancestor.status === 0) {
-          const patch = git(['diff', fix + '^1', fix, '--',
+          const diffEnv = {...process.env};
+          delete diffEnv.GIT_DIFF_OPTS;
+          const patch = execFileSync('git', ['diff', '--no-color', '--no-ext-diff', '--unified=3', '--src-prefix=a/', '--dst-prefix=b/', fix + '^1', fix, '--',
           'src/Components/Server/src/Circuits/CircuitHost.cs',
           'src/Components/Shared/src/WebRootComponentManager.cs',
           'src/Components/Server/test/Circuits/CircuitHostTest.cs',
           'src/Components/Server/test/Circuits/ComponentHubTest.cs',
-          'src/Components/Server/test/Circuits/TestCircuitHost.cs']);
+          'src/Components/Server/test/Circuits/TestCircuitHost.cs'], {env: diffEnv});
           git(['apply', '--reverse', '--index'], patch);
           } else if (ancestor.status !== 1) {
           throw new Error('Cannot check shipping fix ancestry: ' + (ancestor.signal || ancestor.status) + ' ' + ancestor.stderr);
