@@ -2,7 +2,39 @@
 
 Opt-in Vally harness for Blazor contributor guidance, starting with the
 `validate-blazor-feature` cleanup workflow.
-It is not a CI gate. Run it manually when changing behavioral guidance.
+It is not a CI gate. Run it manually when changing guidance that affects sample
+cleanup (or another workflow with a case here).
+
+## When to run this suite
+
+**Useful today:** `preserve-unrelated-sample-work` guards sample cleanup changes in
+`.github/skills/validate-blazor-feature/SKILL.md`, `src/Components/AGENTS.md` and
+any companion doc it links to for cleanup, or
+`.github/instructions/components.instructions.md`. The latter matches
+`src/Components/**`, but verify delivery in `events.jsonl` rather than assuming
+`applyTo` fired. A green run does not cover unrelated Blazor guidance.
+
+**Where future cases fit:** Add cases here for Blazor coding, testing, build, or
+validation behavior that needs a real worktree. Relevant guidance includes
+`src/Components/AGENTS.md`, `src/Components/Testing/AGENTS.md`, their linked
+companion docs, `.github/instructions/components.instructions.md`,
+`.github/instructions/components.server.instructions.md`,
+`docs/BlazorComponentsGuidance.md`, and `.github/skills/validate-blazor-feature/**`
+or future Blazor coding and validation skills under `.github/skills/`.
+
+**Use a different lane when the task calls for it:**
+
+- **Finding bugs in PR review:** Follow the A/B workflow in
+  [code-review/README.md](../code-review/README.md) when testing
+  `.github/skills/code-review/` or how reviewers use
+  `.github/instructions/components*.md`, `docs/BlazorComponentsGuidance.md`,
+  or `src/Components/AGENTS.md`. Historical replay alone does not test a guidance edit.
+- **Standalone skill Q&A without a repo checkout:** Use
+  `eng/skill-evals/validate-blazor-feature/`.
+- **Repo-wide build or infrastructure guidance:** Changes to
+  `.github/copilot-instructions.md`, `.github/instructions/build.instructions.md`,
+  or `docs/BuildErrors.md` are out of scope unless a Blazor workflow directly
+  exercises that guidance.
 
 ## Step 1: Run the baseline
 
