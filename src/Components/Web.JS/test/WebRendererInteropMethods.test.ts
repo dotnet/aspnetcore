@@ -8,6 +8,9 @@ import {
   isRendererAttached,
 } from '../src/Rendering/WebRendererInteropMethods';
 import { WebRendererId } from '../src/Rendering/WebRendererId';
+import { CircuitManager } from '../src/Platform/Circuits/CircuitManager';
+import { resolveOptions } from '../src/Platform/Circuits/CircuitStartOptions';
+import { JSEventRegistry } from '../src/Services/JSEventRegistry';
 
 function createMockInteropMethods(label?: string): any {
   return {
@@ -18,36 +21,14 @@ function createMockInteropMethods(label?: string): any {
   };
 }
 
-function createTransitionState(initial: boolean) {
-  let current = initial;
-  let inProgress = false;
-  let resolveFn: ((value: boolean) => void) | undefined;
-  let rejectFn: ((reason?: unknown) => void) | undefined;
-  let promise = Promise.resolve(initial);
-  return {
-    isInprogress: () => inProgress,
-    lastValue: () => current,
-    currentProgress: () => promise,
-    reset: () => {
-      inProgress = true;
-      promise = new Promise<boolean>((resolve, reject) => {
-        resolveFn = resolve;
-        rejectFn = reject;
-      });
-    },
-    complete: (value: boolean) => {
-      current = value;
-      inProgress = false;
-      resolveFn?.(value);
-    },
-    fail: (reason?: unknown) => {
-      inProgress = false;
-      rejectFn?.(reason);
-    },
-    transitionTo: (value: boolean) => {
-      current = value;
-    },
-  };
+function createCircuitManager(): any {
+  return new CircuitManager(
+    {} as never,
+    '',
+    resolveOptions({ circuitHandlers: [] }),
+    { log: () => { } } as never,
+    new JSEventRegistry(),
+  );
 }
 
 describe('Issue #64738 - reconnect then resume double registration', () => {
@@ -74,14 +55,10 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
     // 3–4. CircuitManager.reconnect() runs: re-attaches saved methods,
     //       then ConnectCircuit returns false. With the fix, reconnect()
     //       detaches interop before returning false.
-    const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');
-    const manager: any = Object.create(CircuitManager.prototype);
+    const manager: any = createCircuitManager();
     manager._circuitId = 'test-circuit-id';
     manager._interopMethodsForReconnection = savedMethods;
     manager._logger = { log: () => { } };
-    manager._pausingState = createTransitionState(false);
-    manager._resumingState = createTransitionState(false);
-    manager._disconnectingState = createTransitionState(false);
     manager._connection = { state: 'Disconnected' };
     manager.startConnection = () => Promise.resolve({
       state: 'Connected',
@@ -113,14 +90,10 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
     // Blazor.reconnect() without a prior connection drop, so
     // _interopMethodsForReconnection is undefined and the renderer
     // was never attached on the JS side.
-    const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');
-    const manager: any = Object.create(CircuitManager.prototype);
+    const manager: any = createCircuitManager();
     manager._circuitId = 'test-circuit-id';
     manager._interopMethodsForReconnection = undefined; // no saved methods
     manager._logger = { log: () => { } };
-    manager._pausingState = createTransitionState(false);
-    manager._resumingState = createTransitionState(false);
-    manager._disconnectingState = createTransitionState(false);
     manager._connection = { state: 'Disconnected' };
     manager.startConnection = () => Promise.resolve({
       state: 'Connected',
@@ -141,15 +114,12 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
 
   });
   test('Concurrent resume() calls during gated ConnectCircuit wait for the same recovery result', async () => {
-    const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');
-    const manager: any = Object.create(CircuitManager.prototype);
+    const manager: any = createCircuitManager();
 
 
     manager._circuitId = 'test-circuit-id';
     manager._logger = { log: () => { } };
-    manager._disconnectingState = createTransitionState(false);
-    manager._pausingState = createTransitionState(true);
-    manager._resumingState = createTransitionState(false);
+    manager._pausingState.transitionTo(true);
     manager._pauseUnconfirmed = true;
     manager._options = {
       circuitHandlers: [],
@@ -217,14 +187,11 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
   });
 
   test('resume succeeds without starting state-based recovery when a joined reconnect succeeds', async () => {
-    const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');
-    const manager: any = Object.create(CircuitManager.prototype);
+    const manager: any = createCircuitManager();
 
     manager._circuitId = 'test-circuit-id';
     manager._logger = { log: () => { } };
-    manager._disconnectingState = createTransitionState(false);
-    manager._pausingState = createTransitionState(true);
-    manager._resumingState = createTransitionState(false);
+    manager._pausingState.transitionTo(true);
     manager._pauseUnconfirmed = true;
     manager._options = {
       circuitHandlers: [],
@@ -273,16 +240,13 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
   });
 
   test('resume propagates a joined reconnect failure and retries ConnectCircuit before state recovery', async () => {
-    const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');
-    const manager: any = Object.create(CircuitManager.prototype);
+    const manager: any = createCircuitManager();
     attachWebRendererInterop(WebRendererId.Server, createMockInteropMethods('original-circuit'));
     const savedMethods = detachWebRendererInterop(WebRendererId.Server);
 
     manager._circuitId = 'test-circuit-id';
     manager._logger = { log: () => { } };
-    manager._disconnectingState = createTransitionState(false);
-    manager._pausingState = createTransitionState(true);
-    manager._resumingState = createTransitionState(false);
+    manager._pausingState.transitionTo(true);
     manager._pauseUnconfirmed = false;
     manager._circuitAttached = false;
     manager._options = {
@@ -341,14 +305,11 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
   });
 
   test('concurrent resume calls share state-based recovery after a joined reconnect fails', async () => {
-    const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');
-    const manager: any = Object.create(CircuitManager.prototype);
+    const manager: any = createCircuitManager();
 
     manager._circuitId = 'test-circuit-id';
     manager._logger = { log: () => { } };
-    manager._disconnectingState = createTransitionState(false);
-    manager._pausingState = createTransitionState(true);
-    manager._resumingState = createTransitionState(false);
+    manager._pausingState.transitionTo(true);
     manager._pauseUnconfirmed = true;
     manager._options = {
       circuitHandlers: [],
@@ -396,8 +357,7 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
   });
 
   test('keeps a failed disconnected pause unconfirmed until reconnect determines the circuit state', async () => {
-    const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');
-    const manager: any = Object.create(CircuitManager.prototype);
+    const manager: any = createCircuitManager();
     const connection = {
       state: 'Connected',
       invoke: (method: string) => {
@@ -412,8 +372,6 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
     manager._circuitId = 'test-circuit-id';
     manager._logger = { log: () => { } };
     manager._connection = connection;
-    manager._pausingState = createTransitionState(false);
-    manager._resumingState = createTransitionState(false);
     manager._options = {
       circuitHandlers: [],
       reconnectionHandler: { onConnectionDown: () => { } },
@@ -428,14 +386,11 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
 
   test('resume retries ConnectCircuit when prior ConnectCircuit threw without closing transport', async () => {
 
-    const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');
-    const manager: any = Object.create(CircuitManager.prototype);
+    const manager: any = createCircuitManager();
 
     manager._circuitId = 'test-circuit-id';
     manager._logger = { log: () => { } };
-    manager._disconnectingState = createTransitionState(false);
-    manager._pausingState = createTransitionState(true);
-    manager._resumingState = createTransitionState(false);
+    manager._pausingState.transitionTo(true);
     manager._pauseUnconfirmed = true;
     manager._circuitAttached = true;
     manager._options = {
@@ -479,15 +434,12 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
   });
 
   test('resume() after unconfirmed pause awaits in-flight reconnect() and falls back to ResumeCircuit when rejected', async () => {
-    const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');
-    const manager: any = Object.create(CircuitManager.prototype);
+    const manager: any = createCircuitManager();
 
 
     manager._circuitId = 'test-circuit-id';
     manager._logger = { log: () => { } };
-    manager._disconnectingState = createTransitionState(false);
-    manager._pausingState = createTransitionState(true);
-    manager._resumingState = createTransitionState(false);
+    manager._pausingState.transitionTo(true);
     manager._pauseUnconfirmed = true;
     manager._options = {
       circuitHandlers: [],
@@ -553,8 +505,7 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
   });
 
   test('resume waits for pending pause and its final disconnect before recovering', async () => {
-    const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');
-    const manager: any = Object.create(CircuitManager.prototype);
+    const manager: any = createCircuitManager();
 
 
 
@@ -587,9 +538,6 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
 
     manager._circuitId = 'test-circuit-id';
     manager._logger = { log: () => { } };
-    manager._disconnectingState = createTransitionState(false);
-    manager._pausingState = createTransitionState(false);
-    manager._resumingState = createTransitionState(false);
     manager._pauseUnconfirmed = false;
     manager._circuitAttached = true;
     manager._connection = initialConnection;
@@ -651,40 +599,9 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
   });
 
   test('reconnect and resume supersede a pending onCircuitPausing deferral', async () => {
-    const { CircuitManager } = await import('../src/Platform/Circuits/CircuitManager');
-    const manager: any = Object.create(CircuitManager.prototype);
-
-    const createTransitionState = (initial: boolean) => {
-      let current = initial;
-      let inProgress = false;
-      let resolveFn: ((v: boolean) => void) | undefined;
-      let rejectFn: ((reason?: unknown) => void) | undefined;
-      let promise = Promise.resolve(initial);
-      return {
-        isInprogress: () => inProgress,
-        lastValue: () => current,
-        currentProgress: () => promise,
-        reset: () => {
-          inProgress = true;
-          promise = new Promise<boolean>((resolve, reject) => {
-            resolveFn = resolve;
-            rejectFn = reject;
-          });
-        },
-        complete: (val: boolean) => {
-          current = val;
-          inProgress = false;
-          resolveFn?.(val);
-        },
-        fail: (reason?: unknown) => {
-          inProgress = false;
-          rejectFn?.(reason);
-        },
-        transitionTo: (val: boolean) => {
-          current = val;
-        },
-      };
-    };
+    const manager: any = createCircuitManager();
+    const pausingState = manager._pausingState;
+    const resumingState = manager._resumingState;
 
     let resolveDeferral!: () => void;
     const deferralPromise = new Promise<void>((resolve) => {
@@ -710,9 +627,6 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
 
     manager._circuitId = 'test-circuit-id';
     manager._logger = { log: () => { } };
-    manager._disconnectingState = createTransitionState(false);
-    manager._pausingState = createTransitionState(false);
-    manager._resumingState = createTransitionState(false);
     manager._pauseUnconfirmed = false;
     manager._circuitAttached = true;
     manager._connection = initialConnection;
@@ -768,5 +682,7 @@ describe('Issue #64738 - reconnect then resume double registration', () => {
     expect(await reconnectPromise).toBe(true);
     expect(await resumePromise).toBe(false);
     expect(resumeCircuitCalls).toBe(0);
+    expect(pausingState.isInprogress()).toBe(false);
+    expect(resumingState.isInprogress()).toBe(false);
   });
 });

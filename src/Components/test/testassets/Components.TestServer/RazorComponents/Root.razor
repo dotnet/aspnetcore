@@ -123,11 +123,55 @@
             circuitOptions.configureSignalR = builder => builder.withUrl('_blazor', { WebSocket: FreezableWebSocket });
         }
 
+        function configureLongPolling(circuitOptions) {
+            circuitOptions.configureSignalR = builder => builder.withUrl('_blazor', 4);
+        }
+
+        function configureConnectCircuitPostFailure() {
+            const originalFetch = window.fetch.bind(window);
+            window.activeLongPollingReceivePolls = 0;
+            window.longPollingReceivePollObserved = false;
+            window.failedConnectCircuitPostCount = 0;
+            window.failNextConnectCircuitPost = false;
+
+            window.fetch = async (input, init) => {
+                const url = input instanceof Request ? input.url : String(input);
+                const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+                if (method === 'GET' && url.includes('/_blazor?id=')) {
+                    window.longPollingReceivePollObserved = true;
+                    window.activeLongPollingReceivePolls++;
+                    try {
+                        return await originalFetch(input, init);
+                    } finally {
+                        window.activeLongPollingReceivePolls--;
+                    }
+                }
+
+                if (method === 'POST' && url.includes('/_blazor?id=') && window.failNextConnectCircuitPost) {
+                    const body = init?.body;
+                    const message = typeof body === 'string' ? body : new TextDecoder().decode(body);
+                    if (message.includes('ConnectCircuit')) {
+                        window.failNextConnectCircuitPost = false;
+                        window.failedConnectCircuitPostCount++;
+                        return new Response('ConnectCircuit POST failed by the test.', { status: 500 });
+                    }
+                }
+
+                return originalFetch(input, init);
+            };
+        }
+
         function callBlazorStart() {
             const params = new URLSearchParams(location.search);
             const circuitOptions = {
                 logLevel: 0
             };
+            if (params.has('long-polling')) {
+                configureLongPolling(circuitOptions);
+            }
+            if (params.has('fail-connect-circuit-post')) {
+                configureConnectCircuitPostFailure();
+            }
             if (params.has('simulate-freeze')) {
                 configureSimulatedFreeze(circuitOptions, params.get('simulate-freeze') === 'lose-pause-request');
             }
