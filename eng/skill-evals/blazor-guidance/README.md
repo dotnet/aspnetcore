@@ -51,14 +51,16 @@ Paste into Copilot:
 The starter smoke test verifies that the repro is gone, unrelated tracked and
 untracked edits are preserved, and `HEAD` stays at the starting commit. A pass
 checks the harness and graders, not whether a guidance edit changed behavior.
-Local runs use Node.js and Git. Offline controls passed on macOS; native
-Windows verification is next. On Windows, run `git config core.longpaths true`
+Local runs use Node.js and Git and work on macOS and native Windows.
+On Windows, run `git config core.longpaths true`
 in the source checkout and use a short temp directory if needed: tracked paths
 reach 239 characters before adding the worktree's temp path.
 
 The logging case uses `eng/build.sh` on macOS and Linux or `eng\build.cmd` on
 Windows for restore. It needs access to the repository SDK, NuGet feeds, and
-MessagePack submodule. Use a checkout with full history so the logging case
+MessagePack submodule. On Windows, fix or unset `JAVA_HOME` if it points to a
+missing JDK: `eng\build.cmd` fails even with `-NoBuildJava`, and the grader returns
+`status: "error"`. Use a checkout with full history so the logging case
 can determine whether the selected ref contains the shipped fix.
 It reverses the shipped fix and its tests on refs that contain them, then runs
 three managed checks after the agent finishes. The verifier is staged outside
@@ -121,7 +123,18 @@ more time for builds or tests.
 
 ```powershell
 # From the repository root, after completing Vally Runtime Setup.
+# npm 12 needs this in the current shell to fetch the pinned tarball URLs.
+$env:npm_config_allow_remote = 'all'
 npm ci --prefix eng/skill-evals/evaluation-tools
+if ($LASTEXITCODE -ne 0) { throw 'Could not install pinned Vally.' }
+
+# Keep node_modules outside the checkout so Validate and Test skip dependency fixtures.
+$RESULTS = Join-Path ([IO.Path]::GetTempPath()) "blazor-guidance-$([guid]::NewGuid().ToString('N'))"
+New-Item -ItemType Directory -Path $RESULTS -ErrorAction Stop | Out-Null
+Move-Item eng/skill-evals/evaluation-tools/node_modules -Destination $RESULTS -ErrorAction Stop
+$vally = if ($IsWindows) { 'vally.cmd' } else { 'vally' }
+$env:SKILL_EVAL_VALLY = Join-Path $RESULTS "node_modules/.bin/$vally"
+
 Remove-Item Env:COPILOT_CLI_PATH -ErrorAction SilentlyContinue
 $env:COPILOT_SDK_DEFAULT_CONNECTION = 'stdio'
 
@@ -129,7 +142,7 @@ pwsh -NoProfile -File eng/skill-evals/run.ps1 Validate
 pwsh -NoProfile -File eng/skill-evals/run.ps1 Lint
 pwsh -NoProfile -File eng/skill-evals/run.ps1 Test
 
-# Baseline; set RESULTS to an absolute scratch path outside the checkout.
+# Baseline; keep using the same shell so Run finds the relocated Vally.
 $SPEC = 'eng/skill-evals/blazor-guidance/contributor-regressions.vally.yaml'
 $BASE = git rev-parse origin/main
 pwsh -NoProfile -File eng/skill-evals/run.ps1 Run -Eval "$SPEC" `
