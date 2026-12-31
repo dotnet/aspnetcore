@@ -86,6 +86,10 @@ The execution and red/green verification requirements below apply to authoring o
   * On Linux/Mac: `source activate.sh` (from repository root)
 * If not in the repository root, navigate there first or use the full path to the activation script.
 * This ensures that the correct version of .NET SDK is used for the repository.
+* In a fresh worktree missing `.dotnet` or `artifacts/bin/GenerateFiles/Directory.Build.props`, bootstrap before activating. Activation can use a configured shared SDK, but it does not install the SDK or flowed runtime or generate the required build files. From the repository root, replace the example path with the project you want to build or test:
+  * On Windows: `.\eng\build.cmd -restore -noBuild -noBuildNative -noBuildNodeJS -noBuildJava -projects path\to\project.csproj`. Pass a repository-relative project path so the wrapper works even if the checkout path contains spaces. If the project path itself contains spaces, call `.\eng\build.ps1` directly from PowerShell with the same flags and quote the project path.
+  * On Linux/macOS: `./eng/build.sh --restore --no-build --no-build-native --no-build-nodejs --no-build-java --projects "$(pwd)/path/to/project.csproj"`
+  * Use these skip flags only if the project does not need native, Node.js, or Java components. See [Build from source](../docs/BuildFromSource.md) for full setup.
 
 ## CI investigation
 

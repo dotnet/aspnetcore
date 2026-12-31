@@ -3,6 +3,8 @@ parameters:
   logsPath: '$(System.DefaultWorkingDirectory)/artifacts/log'
   # Additional secrets to redact, one per line. Lines starting with '# ' are comments.
   tokensFilePath: '$(System.DefaultWorkingDirectory)/eng/BinlogSecretsRedactionFile.txt'
+  # Condition under which redaction runs.
+  runCondition: always()
 
 steps:
 - task: PowerShell@2
@@ -30,7 +32,7 @@ steps:
         exit $LASTEXITCODE
       }
   continueOnError: true
-  condition: and(always(), eq(variables['Agent.OS'], 'Windows_NT'))
+  condition: and(${{ parameters.runCondition }}, eq(variables['Agent.OS'], 'Windows_NT'))
 
 - bash: |
     redact_script='$(System.DefaultWorkingDirectory)/eng/common/redact-logs.sh'
@@ -55,4 +57,4 @@ steps:
     fi
   displayName: Redact binlogs
   continueOnError: true
-  condition: and(always(), ne(variables['Agent.OS'], 'Windows_NT'))
+  condition: and(${{ parameters.runCondition }}, ne(variables['Agent.OS'], 'Windows_NT'))
