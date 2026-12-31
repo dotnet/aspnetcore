@@ -179,7 +179,7 @@ internal partial class CircuitRegistry
         CircuitHost circuitHost;
         bool previouslyConnected;
 
-        Task circuitHandlerTask = null;
+        Task circuitHandlerTask;
 
         // We don't expect any of the logic inside the lock to throw, or run user code.
         lock (CircuitRegistryLock)
@@ -189,33 +189,30 @@ internal partial class CircuitRegistry
             // Transferring also wires up the client to the new set.
             (circuitHost, previouslyConnected) = ConnectCore(circuitId, clientProxy, connectionId);
 
-            if (circuitHost != null)
+            if (circuitHost == null)
             {
-                // CircuitHandler events do not need to be executed inside the critical section, however we
-                // a) do not want concurrent execution of handler events i.e. a  OnConnectionDownAsync occurring in tandem with a OnConnectionUpAsync for a single circuit.
-                // b) out of order connection-up \ connection-down events e.g. a client that disconnects as soon it finishes reconnecting.
-
-                // Dispatch the circuit handlers inside the sync context to ensure the order of execution. CircuitHost executes circuit handlers inside of
-                // the sync context.
-                circuitHandlerTask = circuitHost.Renderer.Dispatcher.InvokeAsync(async () =>
-                {
-                    if (previouslyConnected)
-                    {
-                        // During reconnects, we may transition from Connect->Connect i.e.without ever having invoking OnConnectionDownAsync during
-                        // a formal client disconnect. To allow authors of CircuitHandlers to have reasonable expectations will pair the connection up with a connection down.
-                        await circuitHost.OnConnectionDownAsync(cancellationToken);
-                    }
-
-                    await circuitHost.OnConnectionUpAsync(cancellationToken);
-                });
+                Log.FailedToFindCircuit(_logger, circuitId);
+                // Failed to find a matching circuit. Nothing to do here.
+                return null;
             }
-        }
 
-        // If the circuit wasn't found on this server, return null promptly.
-        if (circuitHost == null)
-        {
-            Log.FailedToFindCircuit(_logger, circuitId);
-            return null;
+            // CircuitHandler events do not need to be executed inside the critical section, however we
+            // a) do not want concurrent execution of handler events i.e. a  OnConnectionDownAsync occurring in tandem with a OnConnectionUpAsync for a single circuit.
+            // b) out of order connection-up \ connection-down events e.g. a client that disconnects as soon it finishes reconnecting.
+
+            // Dispatch the circuit handlers inside the sync context to ensure the order of execution. CircuitHost executes circuit handlers inside of
+            // the sync context.
+            circuitHandlerTask = circuitHost.Renderer.Dispatcher.InvokeAsync(async () =>
+            {
+                if (previouslyConnected)
+                {
+                    // During reconnects, we may transition from Connect->Connect i.e.without ever having invoking OnConnectionDownAsync during
+                    // a formal client disconnect. To allow authors of CircuitHandlers to have reasonable expectations will pair the connection up with a connection down.
+                    await circuitHost.OnConnectionDownAsync(cancellationToken);
+                }
+
+                await circuitHost.OnConnectionUpAsync(cancellationToken);
+            });
         }
 
         try
@@ -316,9 +313,9 @@ internal partial class CircuitRegistry
         return Task.CompletedTask;
     }
 
-    private async Task PauseAndDisposeCircuitHost(CircuitHost circuitHost, bool saveStateToClient, CancellationToken clientStateTransferCancellation = default)
+    private async Task PauseAndDisposeCircuitHost(CircuitHost circuitHost, bool saveStateToClient)
     {
-        await _circuitPersistenceManager.PauseCircuitAsync(circuitHost, saveStateToClient, default, clientStateTransferCancellation);
+        await _circuitPersistenceManager.PauseCircuitAsync(circuitHost, saveStateToClient);
         circuitHost.UnhandledException -= CircuitHost_UnhandledException;
         circuitHost.Client.SetDisconnected();
         await circuitHost.DisposeAsync();
@@ -389,18 +386,10 @@ internal partial class CircuitRegistry
             pendingPause.PersistenceCompletion.TrySetResult();
         }
 
-        try
-        {
-            // Dispose the circuit host after persistence completes. This may take time and should not block resume.
-            circuitHost.UnhandledException -= CircuitHost_UnhandledException;
-            circuitHost.Client.SetDisconnected();
-            await circuitHost.DisposeAsync();
-        }
-        finally
-        {
-            // Signal that disposal is complete.
-            pendingPause.DisposalCompletion.TrySetResult();
-        }
+        // Dispose the circuit host after persistence completes. This may take time and should not block resume.
+        circuitHost.UnhandledException -= CircuitHost_UnhandledException;
+        circuitHost.Client.SetDisconnected();
+        await circuitHost.DisposeAsync();
     }
 
     // A client resuming without state has lost the state the server pushes while pausing. Stop waiting for
@@ -425,7 +414,6 @@ internal partial class CircuitRegistry
 
         public TaskCompletionSource PersistenceCompletion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public TaskCompletionSource DisposalCompletion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     private void DisposeTokenSource(DisconnectedCircuitEntry entry)

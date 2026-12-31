@@ -461,7 +461,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       return undefined;
     }
 
-    this._activePauseDeferral?.abort('superseded by new pause request');
+    this.abortPauseDeferrals('superseded by new pause request');
     const ownController = new AbortController();
     this._activePauseDeferral = ownController;
     const signal = ownController.signal;

@@ -21,6 +21,8 @@
     try {
       await pausePromise;
       setStatus(`paused from ${reason}`);
+    } catch {
+      setStatus(`pause failed from ${reason}`);
     } finally {
       pausePromise = null;
     }

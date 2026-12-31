@@ -446,4 +446,54 @@ describe('CircuitManager pause deferral', () => {
     expect(externalController.signal.aborted).toBe(false);
     expect(order).toEqual(['server-pause']);
   });
+
+  test('server recovery clears the promise for a superseded client deferral', async () => {
+    const manager = circuit as unknown as {
+      _circuitId: string;
+      _connection: { state: string };
+      _circuitAttached: boolean;
+    };
+    manager._circuitId = 'test-circuit-id';
+    manager._connection = { state: 'Connected' };
+    manager._circuitAttached = true;
+
+    let finishClientDeferral!: () => void;
+    let signalServerDeferralStarted!: () => void;
+    const serverDeferralStarted = new Promise<void>((resolve) => {
+      signalServerDeferralStarted = resolve;
+    });
+    let deferralCount = 0;
+    onPausing((signal) => {
+      deferralCount++;
+      if (deferralCount === 1) {
+        return new Promise<void>((resolve) => {
+          finishClientDeferral = resolve;
+        });
+      }
+      if (deferralCount === 2) {
+        signalServerDeferralStarted();
+        return new Promise<void>((resolve) => {
+          signal.addEventListener('abort', () => resolve(), { once: true });
+        });
+      }
+      return Promise.resolve();
+    });
+
+    const clientPause = internal.pauseCircuit();
+    const serverPause = internal.handleServerInitiatedPause();
+    await serverDeferralStarted;
+
+    try {
+      await expect(internal.reconnect()).resolves.toBe(true);
+      await serverPause;
+
+      const nextPause = internal.pauseCircuit();
+      expect(deferralCount).toBe(3);
+      await expect(nextPause).resolves.toBe(true);
+    } finally {
+      finishClientDeferral();
+    }
+
+    await expect(clientPause).resolves.toBe(false);
+  });
 });
