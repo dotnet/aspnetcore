@@ -1973,6 +1973,45 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
         Browser.True(() => GetElementCount(container, ".subgrid-item") > 0);
     }
 
+    [Theory]
+    [InlineData("ScrollToItem")]
+    [InlineData("InitialItemIndex")]
+    [InlineData("Prepend")]
+    public void DisplayModes_ContentsRows_PreserveItemPosition(string operation)
+    {
+        Browser.MountTestComponent<VirtualizationDisplayModes>();
+        var container = Browser.Exists(By.Id("contents-container"));
+        var js = (IJavaScriptExecutor)Browser;
+
+        Browser.Exists(By.Id(operation == "InitialItemIndex" ? "contents-load-initial" : "contents-load")).Click();
+        Browser.Exists(By.CssSelector("#contents-table .contents-cell"));
+        var target = 500;
+        var expectedTop = container.Location.Y;
+
+        if (operation == "ScrollToItem")
+        {
+            Browser.Exists(By.Id("contents-scroll")).Click();
+            Browser.Equal("Scrolled to 500", () => Browser.Exists(By.Id("contents-status")).Text);
+        }
+        else if (operation == "Prepend")
+        {
+            target = 300;
+            js.ExecuteScript("arguments[0].scrollTop = 9030;", container);
+            Browser.Exists(By.CssSelector(".contents-cell[data-index='300']"));
+            WaitForRenderToSettle(container, js, ".contents-cell");
+            Browser.True(() => Math.Abs(Browser.FindElement(By.CssSelector(".contents-cell[data-index='300']")).Location.Y - container.Location.Y) <= 1);
+            expectedTop = Browser.FindElement(By.CssSelector(".contents-cell[data-index='300']")).Location.Y;
+            Browser.Exists(By.Id("contents-prepend")).Click();
+            Browser.Equal("Prepended 5 rows", () => Browser.Exists(By.Id("contents-status")).Text);
+        }
+
+        bool TargetIsAligned() => Math.Abs(Browser.FindElement(By.CssSelector($".contents-cell[data-index='{target}']")).Location.Y - expectedTop) <= 1;
+        Browser.True(TargetIsAligned,
+            $"{operation} should keep item {target} at the expected viewport position.");
+        WaitForRenderToSettle(container, js, ".contents-cell");
+        Assert.True(TargetIsAligned());
+    }
+
     [Fact]
     public void BimodalHeightDistribution_CanScrollThroughItems()
     {
