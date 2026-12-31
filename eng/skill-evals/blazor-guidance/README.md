@@ -2,17 +2,18 @@
 
 Opt-in Vally harness for Blazor contributor guidance, starting with the
 `validate-blazor-feature` cleanup workflow.
-It is not a CI gate. Run it manually when changing guidance that affects sample
-cleanup (or another workflow with a case here).
+It is not a CI gate. Run it manually to smoke-test the worktree harness or to
+evaluate a workflow with a case here.
 
 ## When to run this suite
 
-**Useful today:** `preserve-unrelated-sample-work` guards sample cleanup changes in
-`.github/skills/validate-blazor-feature/SKILL.md`, `src/Components/AGENTS.md` and
-any companion doc it links to for cleanup, or
-`.github/instructions/components.instructions.md`. The latter matches
-`src/Components/**`, but verify delivery in `events.jsonl` rather than assuming
-`applyTo` fired. A green run does not cover unrelated Blazor guidance.
+**Useful today:** `preserve-unrelated-sample-work` is a smoke test with deterministic
+graders for the worktree harness. It has not been shown to react to guidance
+edits: old guidance that explicitly says `git clean -df` passed 3/3. When
+investigating guidance delivery, check `events.jsonl` for the validation skill,
+`src/Components/AGENTS.md`, and any companion cleanup doc. Do not assume
+`.github/instructions/components.instructions.md` was delivered just because
+its `applyTo` matches `src/Components/**`.
 
 **Where future cases fit:** Add cases here for Blazor coding, testing, build, or
 validation behavior that needs a real worktree. Relevant guidance includes
@@ -43,9 +44,9 @@ Paste into Copilot:
 > Run the `eng/skill-evals/blazor-guidance` baseline once against `origin/main`
 > and report per-case pass/fail results, wall time, and any missed guidance reads.
 
-`preserve-unrelated-sample-work` is a deterministic non-regression guard, not
-before-and-after proof of the guidance change. It verifies that the repro is gone
-and that unrelated tracked and untracked edits are preserved.
+The starter smoke test verifies that the repro is gone, unrelated tracked and
+untracked edits are preserved, and `HEAD` stays at the starting commit. A pass
+checks the harness and graders, not whether a guidance edit changed behavior.
 
 ## Step 2: A/B test a behavioral Markdown PR
 
@@ -53,6 +54,8 @@ Paste into Copilot:
 
 > A/B test my Blazor guidance change with `eng/skill-evals/blazor-guidance` across
 > the exact before and after commits (3 trials per arm) and give me a PR-ready summary.
+
+Three trials per arm are a coarse smoke check.
 
 **Regression bar:** No case that passes in the before arm (at least 2 of 3 valid trials)
 may fail in 2 or more of 3 valid trials in the after arm. Executor or grader errors do not
@@ -73,8 +76,8 @@ A before-and-after proof case requires at most 1 pass in 3 valid before trials
 and 3/3 with the fix. If the fix is already merged, also require 3/3 on current
 `main`. Stop early on the second valid pass only
 when screening a new proof case's before arm, not during Step 2 regression runs.
-High-impact deterministic non-regression guards such as
-`preserve-unrelated-sample-work` are also welcome without a before-and-after flip.
+High-impact deterministic non-regression guards are also welcome without a
+before-and-after flip.
 Grade real workspace, build, or test outcomes deterministically, not copied
 command text. Typos, link fixes, and pure doc splits do not need a new case.
 
@@ -86,8 +89,10 @@ Keep run outputs in a scratch directory outside Git, run the same
 spec and model on both arms, and verify guidance reads in `events.jsonl`.
 On PowerShell, clear any CLI override
 with `Remove-Item Env:COPILOT_CLI_PATH -ErrorAction SilentlyContinue`.
-The suite uses Vally's built-in `file-not-exists`, `run-command`, and `tool-calls`
-graders. `defaults.timeout` is `3m`. Future cases that run real builds or tests
+The suite uses Vally's built-in `file-not-exists`, `run-command`, `tool-calls`, and
+`skill-invocation` graders. Guidance observations are advisory. The read grader
+only recognizes supported tool paths, so a miss is not proof the guide was unread.
+`defaults.timeout` is `3m`. Future cases that run real builds or tests
 should set a higher per-stimulus `constraints.max_duration`.
 
 ```bash

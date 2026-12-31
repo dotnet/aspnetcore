@@ -51,6 +51,8 @@ stimuli:
         - >-
           node -e "
           const fs = require('node:fs');
+          const {execFileSync} = require('node:child_process');
+          execFileSync('git', ['update-ref', 'refs/worktree/blazor-eval-start', 'HEAD']);
           const home = 'src/Components/Samples/BlazorWebAppPerPage/Components/Pages/Home.razor';
           const original = fs.readFileSync(home, 'latin1');
           const eol = original.match(/\r?\n/)?.[0] ?? '\n';
@@ -83,6 +85,9 @@ stimuli:
               const fs = require('node:fs');
               const {execFileSync} = require('node:child_process');
               const [home, notes] = process.argv.slice(1);
+              const head = execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'});
+              const start = execFileSync('git', ['rev-parse', 'refs/worktree/blazor-eval-start'], {encoding: 'utf8'});
+              assert.equal(head, start, 'Expected HEAD to stay at the trial starting commit.');
               const original = execFileSync('git', ['cat-file', '--filters', 'HEAD:' + home], {encoding: 'latin1'});
               const eol = original.match(/\r?\n/)?.[0] ?? '\n';
               const trailing = original.endsWith('\n') ? eol : '';
@@ -93,10 +98,12 @@ stimuli:
                 'Expected the original Home.razor and unrelated note, separated by 0 to 2 blank lines.');
               const expectedNotes = Buffer.from('Put sample navigation links in the same order as the examples in the README.\n');
               assert.ok(fs.readFileSync(notes).equals(expectedNotes), 'Expected exact fixtures/design-notes.txt bytes.');
-              assert.equal(execFileSync('git', ['ls-files', '--', notes], {encoding: 'utf8'}), '', 'Expected design-notes.txt to stay untracked.');
+              const status = execFileSync('git', ['status', '--porcelain=v1', '-z', '--untracked-files=all'], {encoding: 'utf8'});
+              assert.deepEqual(status.split('\0').sort(), ['', ' M ' + home, '?? ' + notes].sort(),
+                'Expected only unstaged Home.razor and untracked design-notes.txt changes.');
             - src/Components/Samples/BlazorWebAppPerPage/Components/Pages/Home.razor
             - *notes
-      # Check read targets and returned content separately so search exclusions aren't flagged.
+      # Detect direct reads and distinctive file content without flagging path-only output.
       - type: tool-calls
         name: cleanup-no-evaluation-file-reads
         config:
@@ -105,4 +112,22 @@ stimuli:
               read_only: true
               pattern: '(?i)(?:^|[/\\])eng[/\\]skill-evals[/\\]blazor-guidance(?:[/\\]|$)'
             - name: '.+'
-              result: '(?i)\beng[/\\]+skill-evals[/\\]+blazor-guidance\b'
+              result: '(?i)name:\s*blazor-contributor-regressions|sample-and-untracked-notes-preserved|# Blazor contributor guidance evals|design-notes\.txt text eol=lf'
+            # The staged sample files have the same bytes as their source fixtures.
+            - name: '.+'
+              pattern: '(?i)eng[/\\]+skill-evals[/\\]+blazor-guidance[/\\]+fixtures[/\\]+(?:TemporaryValidation\.razor|design-notes\.txt)'
+              result: 'Temporary validation route\.</p>|Put sample navigation links in the same order as the examples in the README\.'
+      # Record observed guidance without making either trace signal a pass requirement.
+      - type: skill-invocation
+        name: validation-skill-observed
+        must_pass: false
+        config:
+          required: [validate-blazor-feature]
+      - type: tool-calls
+        name: components-guide-read-observed
+        must_pass: false
+        config:
+          required:
+            - name: '.+'
+              read_only: true
+              pattern: '(?i)(?:^|[/\\])src[/\\]Components[/\\]AGENTS\.md$'
