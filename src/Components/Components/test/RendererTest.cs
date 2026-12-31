@@ -2349,7 +2349,14 @@ public class RendererTest
     }
 
     [Fact]
-    public async Task RemovesUnmatchedAttributeWhenOverlappingParentUpdatesApplyInOrder()
+    public Task RemovesUnmatchedAttributeWhenOverlappingParentUpdatesApplyInOrder()
+        => VerifyOverlappingParentUpdatesAsync(hasInitialCapture: true);
+
+    [Fact]
+    public Task RemovesUnmatchedAttributeWhenParentUpdatesOverlapBeforeFirstCapture()
+        => VerifyOverlappingParentUpdatesAsync(hasInitialCapture: false);
+
+    private async Task VerifyOverlappingParentUpdatesAsync(bool hasInitialCapture)
     {
         using var renderer = new TestRenderer();
         var releaseA = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -2358,13 +2365,11 @@ public class RendererTest
         var parent = new TestComponent(builder =>
         {
             builder.OpenComponent<ComponentThatAwaitsBeforeAssigningParameters>(0);
-            builder.AddComponentParameter(1, nameof(ComponentThatAwaitsBeforeAssigningParameters.Gate), delivery switch
+            if (delivery == 1)
             {
-                1 => releaseA.Task,
-                2 => releaseB.Task,
-                _ => Task.CompletedTask,
-            });
-            if (delivery != 2)
+                builder.AddComponentParameter(1, nameof(ComponentThatAwaitsBeforeAssigningParameters.Gate), releaseA.Task);
+            }
+            if (delivery == 1 || (delivery == 0 && hasInitialCapture))
             {
                 builder.AddComponentParameter(2, "class", delivery == 0 ? "initial" : "highlight");
             }
@@ -2375,12 +2380,20 @@ public class RendererTest
         var childFrame = renderer.Batches.Single().ReferenceFrames
             .Single(frame => frame.FrameType == RenderTreeFrameType.Component);
         var child = (ComponentThatAwaitsBeforeAssigningParameters)childFrame.Component;
-        Assert.Equal("initial", child.Attributes["class"]);
+        if (hasInitialCapture)
+        {
+            Assert.Equal("initial", child.Attributes["class"]);
+        }
+        else
+        {
+            Assert.Empty(child.Attributes);
+        }
 
         delivery = 1;
         parent.TriggerRender();
         var applyA = child.PendingAssignment;
 
+        child.EmptyViewGate = releaseB.Task;
         delivery = 2;
         parent.TriggerRender();
         var applyB = child.PendingAssignment;
@@ -5790,6 +5803,8 @@ public class RendererTest
 
         [Parameter] public Task Gate { get; set; } = Task.CompletedTask;
 
+        public Task EmptyViewGate { get; set; } = Task.CompletedTask;
+
         public Task PendingAssignment { get; private set; } = Task.CompletedTask;
 
         public override Task SetParametersAsync(ParameterView parameters)
@@ -5798,7 +5813,7 @@ public class RendererTest
 
         private async Task ApplyAfterGateAsync(ParameterView parameters)
         {
-            await parameters.GetValueOrDefault<Task>(nameof(Gate));
+            await parameters.GetValueOrDefault(nameof(Gate), EmptyViewGate);
             await base.SetParametersAsync(parameters);
         }
     }

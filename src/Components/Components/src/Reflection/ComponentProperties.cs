@@ -42,7 +42,8 @@ internal static class ComponentProperties
         {
             _previous = _currentDelivery.Value;
             // The marker follows this call's continuations even when the component rebuilds the ParameterView.
-            _currentDelivery.Value = _capturedUnmatchedValues.TryGetValue(target, out _)
+            // A pending direct delivery may create the first capture.
+            _currentDelivery.Value = isDirectUpdate || _capturedUnmatchedValues.TryGetValue(target, out _)
                 ? new ParameterDelivery(target, isDirectUpdate)
                 : null;
         }
