@@ -123,19 +123,24 @@ public class CookieTempDataProviderTest
         Assert.Equal(42, loadedTempData["IntKey"]);
     }
 
-    [Fact]
-    public void Load_ReturnsUnprotectBufferAndClearsDecodeBuffer_WhenPayloadExceedsStackallocThreshold()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Load_ReturnsUnprotectBufferAndClearsEntireDecodeBuffer(bool throwAfterRental)
     {
         // Use a non-bucket-sized payload so the rented decode buffer has an unused tail.
         var protectedPayload = new byte[400];
         Array.Fill(protectedPayload, (byte)0x5A);
+        var value = new string('x', 300);
         var jsonPayload = new JsonStoredDataSerializer().SerializeData(new Dictionary<string, object>
         {
-            { "Key", "Value" }
+            { "Key", value }
         });
+        Assert.True(jsonPayload.Length > 256);
 
         using var listener = new ArrayPoolTrackingListener();
-        var provider = CreateProvider(new TestSpanDataProtector(listener, jsonPayload, minimumWriterRentSize: 512, throwAfterRental: false));
+        var protector = new TestSpanDataProtector(listener, jsonPayload, throwAfterRental);
+        var provider = CreateProvider(protector);
         var httpContext = CreateHttpContext();
         var encodedPayload = Base64Url.EncodeToString(protectedPayload);
         httpContext.Request.Headers["Cookie"] = $"{CookieTempDataProvider.CookieName}={encodedPayload}";
@@ -144,40 +149,20 @@ public class CookieTempDataProviderTest
 
         var result = listener.Run(protectedPayload.Length, Base64Url.GetMaxDecodedLength(encodedPayload.Length), () => provider.LoadTempData(httpContext));
 
-        Assert.Equal("Value", result["Key"]);
-        Assert.NotEmpty(listener.WriterRentedIds);
-        Assert.All(listener.WriterRentedIds, id => Assert.Contains(id, listener.ReturnedIds));
-        Assert.NotEqual(0, listener.DecodeBufferId);
-        Assert.Contains(listener.DecodeBufferId, listener.ReturnedIds);
-        Assert.True(listener.ReacquiredDecodeBuffer, "Expected to reacquire the returned decode buffer from ArrayPool<byte>.Shared.");
-        Assert.True(listener.DecodeBufferCleared, "Expected the entire rented decode buffer, including its unused tail, to be cleared when returned.");
-    }
-
-    [Fact]
-    public void Load_ReturnsUnprotectBufferAndClearsDecodeBuffer_WhenUnprotectThrowsAfterRental()
-    {
-        // Use a non-bucket-sized payload so the rented decode buffer has an unused tail.
-        var protectedPayload = new byte[400];
-        Array.Fill(protectedPayload, (byte)0x5A);
-        var jsonPayload = new JsonStoredDataSerializer().SerializeData(new Dictionary<string, object>
+        // LoadTempData catches exceptions, so verify that we reached the intended failure point.
+        Assert.True(protector.PayloadWritten);
+        if (throwAfterRental)
         {
-            { "Key", "Value" }
-        });
+            Assert.Empty(result);
+            var cookieFeature = httpContext.Features.Get<TestResponseCookiesFeature>();
+            Assert.NotNull(cookieFeature);
+            Assert.Contains(CookieTempDataProvider.CookieName, cookieFeature.DeletedCookies);
+        }
+        else
+        {
+            Assert.Equal(value, result["Key"]);
+        }
 
-        using var listener = new ArrayPoolTrackingListener();
-        var provider = CreateProvider(new TestSpanDataProtector(listener, jsonPayload, minimumWriterRentSize: 512, throwAfterRental: true));
-        var httpContext = CreateHttpContext();
-        var encodedPayload = Base64Url.EncodeToString(protectedPayload);
-        httpContext.Request.Headers["Cookie"] = $"{CookieTempDataProvider.CookieName}={encodedPayload}";
-        // Parse the request cookies before seeding the decode buffer in the shared pool.
-        _ = httpContext.Request.Cookies.Count;
-
-        var result = listener.Run(protectedPayload.Length, Base64Url.GetMaxDecodedLength(encodedPayload.Length), () => provider.LoadTempData(httpContext));
-
-        Assert.Empty(result);
-        var cookieFeature = httpContext.Features.Get<TestResponseCookiesFeature>();
-        Assert.NotNull(cookieFeature);
-        Assert.Contains(CookieTempDataProvider.CookieName, cookieFeature.DeletedCookies);
         Assert.NotEmpty(listener.WriterRentedIds);
         Assert.All(listener.WriterRentedIds, id => Assert.Contains(id, listener.ReturnedIds));
         Assert.NotEqual(0, listener.DecodeBufferId);
@@ -188,7 +173,7 @@ public class CookieTempDataProviderTest
 
     private static CookieTempDataProvider CreateProvider(IDataProtector protector)
         => new(
-            new FixedDataProtectionProvider(protector),
+            protector,
             Options.Create<RazorComponentsServiceOptions>(new()),
             new JsonStoredDataSerializer(),
             NullLogger<CookieTempDataProvider>.Instance);
@@ -234,17 +219,13 @@ public class CookieTempDataProviderTest
         }
     }
 
-    private sealed class FixedDataProtectionProvider(IDataProtector protector) : IDataProtectionProvider
-    {
-        public IDataProtector CreateProtector(string purpose) => protector;
-    }
-
     private sealed class TestSpanDataProtector(
         ArrayPoolTrackingListener listener,
         byte[] plaintextResponse,
-        int minimumWriterRentSize,
         bool throwAfterRental) : ISpanDataProtector
     {
+        public bool PayloadWritten { get; private set; }
+
         public IDataProtector CreateProtector(string purpose) => this;
 
         public byte[] Protect(byte[] plaintext) => plaintext;
@@ -265,10 +246,10 @@ public class CookieTempDataProviderTest
             listener.BeginUnprotect();
             try
             {
-                var size = Math.Max(minimumWriterRentSize, plaintextResponse.Length);
-                var span = destination.GetSpan(size);
+                var span = destination.GetSpan(plaintextResponse.Length);
                 plaintextResponse.CopyTo(span);
                 destination.Advance(plaintextResponse.Length);
+                PayloadWritten = true;
 
                 if (throwAfterRental)
                 {
