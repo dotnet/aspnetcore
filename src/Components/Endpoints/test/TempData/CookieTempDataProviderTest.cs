@@ -126,7 +126,8 @@ public class CookieTempDataProviderTest
     [Fact]
     public void Load_ReturnsUnprotectBufferAndClearsDecodeBuffer_WhenPayloadExceedsStackallocThreshold()
     {
-        var protectedPayload = new byte[512];
+        // Use a non-bucket-sized payload so the rented decode buffer has an unused tail.
+        var protectedPayload = new byte[400];
         Array.Fill(protectedPayload, (byte)0x5A);
         var jsonPayload = new JsonStoredDataSerializer().SerializeData(new Dictionary<string, object>
         {
@@ -136,9 +137,12 @@ public class CookieTempDataProviderTest
         using var listener = new ArrayPoolTrackingListener();
         var provider = CreateProvider(new TestSpanDataProtector(listener, jsonPayload, minimumWriterRentSize: 512, throwAfterRental: false));
         var httpContext = CreateHttpContext();
-        httpContext.Request.Headers["Cookie"] = $"{CookieTempDataProvider.CookieName}={Base64Url.EncodeToString(protectedPayload)}";
+        var encodedPayload = Base64Url.EncodeToString(protectedPayload);
+        httpContext.Request.Headers["Cookie"] = $"{CookieTempDataProvider.CookieName}={encodedPayload}";
+        // Parse the request cookies before seeding the decode buffer in the shared pool.
+        _ = httpContext.Request.Cookies.Count;
 
-        var result = listener.Run(protectedPayload.Length, () => provider.LoadTempData(httpContext));
+        var result = listener.Run(protectedPayload.Length, Base64Url.GetMaxDecodedLength(encodedPayload.Length), () => provider.LoadTempData(httpContext));
 
         Assert.Equal("Value", result["Key"]);
         Assert.NotEmpty(listener.WriterRentedIds);
@@ -146,13 +150,14 @@ public class CookieTempDataProviderTest
         Assert.NotEqual(0, listener.DecodeBufferId);
         Assert.Contains(listener.DecodeBufferId, listener.ReturnedIds);
         Assert.True(listener.ReacquiredDecodeBuffer, "Expected to reacquire the returned decode buffer from ArrayPool<byte>.Shared.");
-        Assert.True(listener.DecodeBufferCleared, "Expected the rented decode buffer to be cleared when returned.");
+        Assert.True(listener.DecodeBufferCleared, "Expected the entire rented decode buffer, including its unused tail, to be cleared when returned.");
     }
 
     [Fact]
     public void Load_ReturnsUnprotectBufferAndClearsDecodeBuffer_WhenUnprotectThrowsAfterRental()
     {
-        var protectedPayload = new byte[512];
+        // Use a non-bucket-sized payload so the rented decode buffer has an unused tail.
+        var protectedPayload = new byte[400];
         Array.Fill(protectedPayload, (byte)0x5A);
         var jsonPayload = new JsonStoredDataSerializer().SerializeData(new Dictionary<string, object>
         {
@@ -162,9 +167,12 @@ public class CookieTempDataProviderTest
         using var listener = new ArrayPoolTrackingListener();
         var provider = CreateProvider(new TestSpanDataProtector(listener, jsonPayload, minimumWriterRentSize: 512, throwAfterRental: true));
         var httpContext = CreateHttpContext();
-        httpContext.Request.Headers["Cookie"] = $"{CookieTempDataProvider.CookieName}={Base64Url.EncodeToString(protectedPayload)}";
+        var encodedPayload = Base64Url.EncodeToString(protectedPayload);
+        httpContext.Request.Headers["Cookie"] = $"{CookieTempDataProvider.CookieName}={encodedPayload}";
+        // Parse the request cookies before seeding the decode buffer in the shared pool.
+        _ = httpContext.Request.Cookies.Count;
 
-        var result = listener.Run(protectedPayload.Length, () => provider.LoadTempData(httpContext));
+        var result = listener.Run(protectedPayload.Length, Base64Url.GetMaxDecodedLength(encodedPayload.Length), () => provider.LoadTempData(httpContext));
 
         Assert.Empty(result);
         var cookieFeature = httpContext.Features.Get<TestResponseCookiesFeature>();
@@ -175,7 +183,7 @@ public class CookieTempDataProviderTest
         Assert.NotEqual(0, listener.DecodeBufferId);
         Assert.Contains(listener.DecodeBufferId, listener.ReturnedIds);
         Assert.True(listener.ReacquiredDecodeBuffer, "Expected to reacquire the returned decode buffer from ArrayPool<byte>.Shared.");
-        Assert.True(listener.DecodeBufferCleared, "Expected the rented decode buffer to be cleared when returned.");
+        Assert.True(listener.DecodeBufferCleared, "Expected the entire rented decode buffer, including its unused tail, to be cleared when returned.");
     }
 
     private static CookieTempDataProvider CreateProvider(IDataProtector protector)
@@ -319,10 +327,10 @@ public class CookieTempDataProviderTest
         public int[] WriterRentedIds => _writerRentedIds[.._writerRentedCount];
         public int[] ReturnedIds => _returnedIds[.._returnedCount];
 
-        public T Run<T>(int minDecodeSize, Func<T> action)
+        public T Run<T>(int payloadLength, int minDecodeSize, Func<T> action)
         {
             _minDecodeSize = minDecodeSize;
-            _captureDecode = true;
+            _captureDecode = false;
             _inUnprotect = false;
             _writerRentedCount = 0;
             _returnedCount = 0;
@@ -334,8 +342,28 @@ public class CookieTempDataProviderTest
             s_active = this;
             try
             {
+                // Seed the exact decode bucket with nonzero bytes, including the unused tail.
+                _lastRentedByteBufferId = 0;
+                var seededBuffer = ArrayPool<byte>.Shared.Rent(minDecodeSize);
+                var seededBufferId = _lastRentedByteBufferId;
+                try
+                {
+                    Assert.True(seededBuffer.Length > payloadLength, "Expected an unused decode buffer tail.");
+                    seededBuffer.AsSpan().Fill(0xCC);
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(seededBuffer, clearArray: false);
+                }
+
+                Assert.NotEqual(0, seededBufferId);
+                // The seeding return is not a return performed by LoadTempData.
+                _returnedCount = 0;
+                _captureDecode = true;
+
                 var result = action();
-                CheckDecodeBufferCleared(minDecodeSize);
+                Assert.Equal(seededBufferId, DecodeBufferId);
+                CheckDecodeBufferCleared(seededBuffer);
                 return result;
             }
             finally
@@ -357,7 +385,7 @@ public class CookieTempDataProviderTest
             _inUnprotect = false;
         }
 
-        private void CheckDecodeBufferCleared(int length)
+        private void CheckDecodeBufferCleared(byte[] seededBuffer)
         {
             if (DecodeBufferId == 0)
             {
@@ -376,8 +404,9 @@ public class CookieTempDataProviderTest
 
                     if (_lastRentedByteBufferId == DecodeBufferId)
                     {
+                        Assert.Same(seededBuffer, buffer);
                         ReacquiredDecodeBuffer = true;
-                        DecodeBufferCleared = buffer.AsSpan(0, length).IndexOfAnyExcept((byte)0) < 0;
+                        DecodeBufferCleared = buffer.AsSpan().IndexOfAnyExcept((byte)0) < 0;
                         return;
                     }
                 }
@@ -386,7 +415,7 @@ public class CookieTempDataProviderTest
             {
                 for (var i = 0; i < heldCount; i++)
                 {
-                    ArrayPool<byte>.Shared.Return(held[i], clearArray: false);
+                    ArrayPool<byte>.Shared.Return(held[i], clearArray: true);
                 }
             }
         }
