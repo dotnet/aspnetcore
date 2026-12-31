@@ -53,7 +53,9 @@ lane.
 
 ### Install and hydrate
 
-Use Git and Node.js 22.15 or later. From the repository root, point `spec` at
+Use Git and Node.js 22.15 or later. Use the pinned Vally install and let the
+Copilot SDK select its bundled CLI over stdio; do not set `COPILOT_CLI_PATH`
+for this setup. From the repository root, point `spec` at
 the canonical corpus (or the scratch subset for a focused experiment). Fetch
 all three pins for each selected spec into a fresh, fully hydrated source. Do
 not use a shallow clone, blob filter, or substitute a newer head for a missing
@@ -64,6 +66,7 @@ and the permitted historical references.
 set -euo pipefail
 npm ci --prefix eng/skill-evals/evaluation-tools
 vally="$PWD/eng/skill-evals/evaluation-tools/node_modules/.bin/vally"
+export COPILOT_SDK_DEFAULT_CONNECTION=stdio
 spec="$PWD/eng/skill-evals/code-review/corpus-replay.vally.yaml"
 scratch=$(mktemp -d)
 replay_repo="$scratch/source"
@@ -195,8 +198,6 @@ parameter.
   new findings against the frozen diff.
 - Keep the evidence outside the change. Run the model-free
   [Validate, Test and Lint checks](../README.md#local-entry-point) before
-  submitting. If layout validation scans dependency fixtures after `npm ci`,
-  move `evaluation-tools/node_modules` outside the checkout and set
-  `SKILL_EVAL_VALLY` to that install's absolute Vally executable path.
+  submitting.
 
 </details>

@@ -24,6 +24,19 @@ export async function beforeStart(options) {
 }
 
 export async function afterStarted() {
+    const startup = window.afterStartedTest;
+    if (startup) {
+        await new Promise((resolve, reject) => {
+            startup.finishInitializer = fail => {
+                if (fail) {
+                    reject(new Error('Test after-start initializer failure.'));
+                } else {
+                    resolve();
+                }
+            };
+        });
+    }
+
     if (runInitializer) {
         const end = document.createElement('p');
         end.setAttribute('id', 'initializer-end');
