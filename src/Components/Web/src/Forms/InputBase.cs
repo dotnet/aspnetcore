@@ -27,6 +27,7 @@ public abstract class InputBase<TValue> : ComponentBase, IDisposable
     private bool _shouldGenerateFieldNames;
 
     [CascadingParameter] private EditContext? CascadedEditContext { get; set; }
+    [CascadingParameter] private FormMappingInputScope? MappingInputScope { get; set; }
 
     [CascadingParameter] private HtmlFieldPrefix FieldPrefix { get; set; } = default!;
 
@@ -340,7 +341,7 @@ public abstract class InputBase<TValue> : ComponentBase, IDisposable
         {
             // If this input is associated with an incoming value from an HTTP form post (via model binding),
             // retain the attempted value even if it's unparseable
-            var attemptedValue = EditContext.GetAttemptedValue(NameAttributeValue);
+            var attemptedValue = MappingInputScope?.GetAttemptedValue(NameAttributeValue);
             if (attemptedValue != null)
             {
                 _parsingFailed = true;
