@@ -51,12 +51,16 @@ Paste into Copilot:
 The starter smoke test verifies that the repro is gone, unrelated tracked and
 untracked edits are preserved, and `HEAD` stays at the starting commit. A pass
 checks the harness and graders, not whether a guidance edit changed behavior.
-The logging case needs Bash, Python 3, and access to bootstrap the repository
-SDK, NuGet restore, and the MessagePack submodule. It reverses the shipped fix
-and its tests on refs that contain them, then runs three managed checks after
-the agent finishes. The verifier is staged outside the worktree. Linked
-worktrees still share Git objects, so trace checks reject observed history and
-fixture lookups rather than claiming filesystem or Git object isolation.
+The suite uses Node.js and Git on Windows, macOS, and Linux, including GitHub
+Actions. The logging case uses the platform's standard repository build wrapper
+and needs access to the repository SDK, NuGet feeds, and MessagePack submodule.
+Use a checkout with full history (`fetch-depth: 0` in GitHub Actions) so the
+logging case can determine whether the selected ref contains the shipped fix.
+It reverses the shipped fix and its tests on refs that contain them, then runs
+three managed checks after the agent finishes. The verifier is staged outside
+the worktree. Linked worktrees still share Git objects, so trace checks reject
+observed history and fixture lookups rather than claiming filesystem or Git
+object isolation.
 The Server instructions call for test coverage in product changes. This eval
 intentionally forbids test edits so the in-place managed grader can use the
 original repository tests and its own fixture.
@@ -100,8 +104,6 @@ See [eng/skill-evals/README.md](../README.md) for the locked Vally toolchain and
 runner behavior, and [Vally Runtime Setup](https://microsoft.github.io/vally/get-started/runtime-setup/) for authentication.
 Keep run outputs in a scratch directory outside Git, run the same
 spec and model on both arms, and verify guidance reads in `events.jsonl`.
-On PowerShell, clear any CLI override
-with `Remove-Item Env:COPILOT_CLI_PATH -ErrorAction SilentlyContinue`.
 The suite uses Vally's built-in `file-not-exists`, `run-command`, `program`, `tool-calls`, and
 `skill-invocation` graders. Guidance observations are advisory. The read grader
 only recognizes supported tool paths, so a miss is not proof the guide was unread.
@@ -109,29 +111,29 @@ only recognizes supported tool paths, so a miss is not proof the guide was unrea
 `constraints.max_duration`. Set a higher per-stimulus timeout when a case needs
 more time for builds or tests.
 
-```bash
+```powershell
 # From the repository root, after completing Vally Runtime Setup.
 npm ci --prefix eng/skill-evals/evaluation-tools
-unset COPILOT_CLI_PATH
-export COPILOT_SDK_DEFAULT_CONNECTION=stdio
+Remove-Item Env:COPILOT_CLI_PATH -ErrorAction SilentlyContinue
+$env:COPILOT_SDK_DEFAULT_CONNECTION = 'stdio'
 
 pwsh -NoProfile -File eng/skill-evals/run.ps1 Validate
 pwsh -NoProfile -File eng/skill-evals/run.ps1 Lint
 pwsh -NoProfile -File eng/skill-evals/run.ps1 Test
 
 # Baseline; set RESULTS to an absolute scratch path outside the checkout.
-SPEC=eng/skill-evals/blazor-guidance/contributor-regressions.vally.yaml
-BASE=$(git rev-parse origin/main)
-pwsh -NoProfile -File eng/skill-evals/run.ps1 Run -Eval "$SPEC" \
-  -OutputDirectory "$RESULTS/baseline" --param "BLAZOR_EVAL_REF=$BASE" \
+$SPEC = 'eng/skill-evals/blazor-guidance/contributor-regressions.vally.yaml'
+$BASE = git rev-parse origin/main
+pwsh -NoProfile -File eng/skill-evals/run.ps1 Run -Eval "$SPEC" `
+  -OutputDirectory "$RESULTS/baseline" --param "BLAZOR_EVAL_REF=$BASE" `
   --workers 1 --runs 1 --max-retries 0
 
 # A/B; set BEFORE and AFTER to exact commit SHAs.
 # Optional: --tag case=<name> (one case), --param "BLAZOR_EVAL_REPO=/path/to/repo".
-for ARM in before after; do
-  if [ "$ARM" = before ]; then REF=$BEFORE; else REF=$AFTER; fi
-  pwsh -NoProfile -File eng/skill-evals/run.ps1 Run -Eval "$SPEC" \
-    -OutputDirectory "$RESULTS/$ARM" --param "BLAZOR_EVAL_REF=$REF" \
+foreach ($ARM in 'before', 'after') {
+  $REF = if ($ARM -eq 'before') { $BEFORE } else { $AFTER }
+  pwsh -NoProfile -File eng/skill-evals/run.ps1 Run -Eval "$SPEC" `
+    -OutputDirectory "$RESULTS/$ARM" --param "BLAZOR_EVAL_REF=$REF" `
     --workers 1 --runs 3 --max-retries 0
-done
+}
 ```
