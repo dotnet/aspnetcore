@@ -1096,8 +1096,8 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
         }
         else if (contentType?.MediaType?.Equals("application/jwt", StringComparison.OrdinalIgnoreCase) ?? false)
         {
-            var userInfoEndpointJwt = new JwtSecurityToken(userInfoResponse);
-            user = JsonDocument.Parse(userInfoEndpointJwt.Payload.SerializeToJson());
+            var userInfoPayload = await ValidateUserInfoJwtAsync(userInfoResponse);
+            user = JsonDocument.Parse(userInfoPayload);
         }
         else
         {
@@ -1131,6 +1131,79 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
         }
 
         return HandleRequestResult.Success(new AuthenticationTicket(principal, properties, Scheme.Name));
+    }
+
+    private async Task<string> ValidateUserInfoJwtAsync(string userInfoResponse)
+    {
+        var validationParameters = Options.TokenValidationParameters.Clone();
+        validationParameters.ValidateIssuerSigningKey = true;
+        validationParameters.RequireExpirationTime = false;
+
+        if (Options.UseSecurityTokenValidator)
+        {
+#pragma warning disable CS0618 // Type or member is obsolete
+            if (!Options.SecurityTokenValidator.CanReadToken(userInfoResponse))
+            {
+                Logger.UnableToReadIdToken(userInfoResponse);
+                throw new SecurityTokenException(string.Format(CultureInfo.InvariantCulture, Resources.UnableToValidateToken, userInfoResponse));
+            }
+#pragma warning restore CS0618 // Type or member is obsolete
+
+            if (_configuration != null)
+            {
+                var issuer = new[] { _configuration.Issuer };
+                validationParameters.ValidIssuers = validationParameters.ValidIssuers?.Concat(issuer) ?? issuer;
+
+                validationParameters.IssuerSigningKeys = validationParameters.IssuerSigningKeys?.Concat(_configuration.SigningKeys)
+                    ?? _configuration.SigningKeys;
+            }
+
+#pragma warning disable CS0618 // Type or member is obsolete
+            Options.SecurityTokenValidator.ValidateToken(userInfoResponse, validationParameters, out SecurityToken validatedToken);
+#pragma warning restore CS0618 // Type or member is obsolete
+            if (validatedToken is JwtSecurityToken validatedJwt)
+            {
+                return validatedJwt.Payload.SerializeToJson();
+            }
+
+            Logger.InvalidSecurityTokenType(validatedToken?.GetType().ToString());
+            throw new SecurityTokenException(string.Format(CultureInfo.InvariantCulture, Resources.ValidatedSecurityTokenNotJwt, validatedToken?.GetType()));
+        }
+
+        if (Options.ConfigurationManager is BaseConfigurationManager baseConfigurationManager)
+        {
+            validationParameters.ConfigurationManager = baseConfigurationManager;
+        }
+        else if (_configuration != null)
+        {
+            var issuer = new[] { _configuration.Issuer };
+            validationParameters.ValidIssuers = validationParameters.ValidIssuers?.Concat(issuer) ?? issuer;
+
+            validationParameters.IssuerSigningKeys = validationParameters.IssuerSigningKeys?.Concat(_configuration.SigningKeys)
+                ?? _configuration.SigningKeys;
+        }
+
+        var validationResult = await Options.TokenHandler.ValidateTokenAsync(userInfoResponse, validationParameters);
+
+        if (validationResult.Exception != null)
+        {
+            throw validationResult.Exception;
+        }
+
+        var validatedHandlerToken = validationResult.SecurityToken;
+        if (!validationResult.IsValid || validatedHandlerToken == null)
+        {
+            Logger.UnableToValidateIdTokenFromHandler(userInfoResponse);
+            throw new SecurityTokenException(string.Format(CultureInfo.InvariantCulture, Resources.UnableToValidateTokenFromHandler, userInfoResponse));
+        }
+
+        if (validatedHandlerToken is not JsonWebToken validatedUserInfoJwt)
+        {
+            Logger.InvalidSecurityTokenTypeFromHandler(validatedHandlerToken?.GetType());
+            throw new SecurityTokenException(string.Format(CultureInfo.InvariantCulture, Resources.ValidatedSecurityTokenNotJsonWebToken, validatedHandlerToken?.GetType()));
+        }
+
+        return Base64UrlEncoder.Decode(validatedUserInfoJwt.EncodedPayload);
     }
 
     /// <summary>
