@@ -32,7 +32,7 @@ public class SecurityStampValidator<TUser> : ISecurityStampValidator where TUser
         Options = options.Value;
         TimeProvider = Options.TimeProvider ?? TimeProvider.System;
         Clock = new TimeProviderClock(TimeProvider);
-        Logger = logger.CreateLogger(GetType());
+        Logger = CreateLogger(logger);
     }
 
     /// <summary>
@@ -51,7 +51,17 @@ public class SecurityStampValidator<TUser> : ISecurityStampValidator where TUser
 #pragma warning disable CS0618 // Type or member is obsolete
         Clock = new TimeProviderClock(TimeProvider);
 #pragma warning restore CS0618 // Type or member is obsolete
-        Logger = logger.CreateLogger(GetType());
+        Logger = CreateLogger(logger);
+    }
+
+    private ILogger CreateLogger(ILoggerFactory loggerFactory)
+    {
+        if (loggerFactory is not null && GetType() == typeof(SecurityStampValidator<TUser>))
+        {
+            return loggerFactory.CreateLogger("Microsoft.AspNetCore.Identity.SecurityStampValidator");
+        }
+
+        return loggerFactory!.CreateLogger(GetType());
     }
 
     /// <summary>
