@@ -20,6 +20,7 @@ public class ServerTriggeredPauseTest : ServerTestBase<BasicTestAppServerSiteFix
         : base(browserFixture, serverFixture, output)
     {
         serverFixture.AdditionalArguments.AddRange("--DisableReconnectionCache", "true");
+        serverFixture.AdditionalArguments.AddRange("--DisableCircuitPersistence", "true");
     }
 
     protected override void InitializeAsyncCore()
@@ -191,14 +192,16 @@ public class ServerTriggeredPauseTest : ServerTestBase<BasicTestAppServerSiteFix
         Browser.Equal("2", () => Browser.Exists(By.Id("persistent-counter-count")).Text);
     }
 
-    // resumeCircuit() sets _resumingState synchronously. pauseCircuit() checks it next.
-    // JS single-threading guarantees the order.
+    // WaitForPausedUI() only checks overlay visibility; wait for the Resume button to be enabled
+    // so the pause has finished its transfer and _pausingState has settled. Then resumeCircuit()
+    // sets _resumingState synchronously and pauseCircuit() checks it next (JS single-threading
+    // guarantees the order).
     [Fact]
     public void PauseDuringResume_PauseRejectedByClient()
     {
         TriggerServerPause();
         WaitForPausedUI();
-
+        Browser.True(() => GetReconnectModalButtons().ElementAt(1).Enabled, TimeSpan.FromSeconds(10));
         var javascript = (IJavaScriptExecutor)Browser;
         var pauseRejected = (bool)javascript.ExecuteAsyncScript(@"
             const callback = arguments[arguments.length - 1];
@@ -298,9 +301,58 @@ public class ServerTriggeredPauseTest : ServerTestBase<BasicTestAppServerSiteFix
             () =>
             {
                 var buttons = GetReconnectModalButtons();
-                return buttons.Count >= 2 ? buttons.ElementAt(1) : null;
+                Assert.True(buttons.Count >= 2);
+                var resumeButton = buttons.ElementAt(1);
+                Assert.True(resumeButton.Displayed && resumeButton.Enabled);
+                return resumeButton;
             },
-            TimeSpan.FromSeconds(1)).Click();
+            TimeSpan.FromSeconds(10)).Click();
+    }
+
+    [Fact]
+    public void GatedDispatcherWork_PausePreservesStateWithoutServerFallback()
+    {
+        // Navigate to the gated dispatcher test page
+        Navigate("/subdir/persistent-state/server-pause-gated-dispatcher");
+        Browser.Exists(By.Id("render-mode-interactive"));
+
+        // Set the gated value and hold the gate
+        Browser.Exists(By.Id("set-value-then-gate")).Click();
+        Browser.Equal("true", () => Browser.Exists(By.Id("gate-held")).Text);
+        Browser.Equal("set-before-gate", () => Browser.Exists(By.Id("gated-value")).Text);
+
+        var circuitId = GetCircuitId();
+        var javascript = (IJavaScriptExecutor)Browser;
+
+        Assert.True((bool)javascript.ExecuteAsyncScript($@"
+            const callback = arguments[arguments.length - 1];
+            DotNet.invokeMethodAsync('Components.TestServer', 'TriggerServerPauseDuringGate', '{circuitId}').then(callback);
+        "));
+
+        WaitForPausedUI();
+        Browser.True(() => (bool)javascript.ExecuteAsyncScript($@"
+            const callback = arguments[arguments.length - 1];
+            fetch('autopause-test/started/{circuitId}').then(response => response.json()).then(result => callback(result.started));
+        "));
+        Browser.True(() => GetReconnectModalButtons().ElementAt(1).Displayed
+            && !GetReconnectModalButtons().ElementAt(1).Enabled);
+
+        // WebDriver cannot click the test gate button through the pause overlay.
+        javascript.ExecuteScript("document.getElementById('release-gate').click()");
+        Browser.True(() => GetReconnectModalButtons().ElementAt(1).Enabled);
+
+        // Now resume from the client
+        ClickResumeButton();
+        WaitForResumedUI();
+
+        // Both server caches are disabled, so only client-transferred state can restore this value.
+        // Wait for gate-held to become false first so we don't read set-before-gate from the old DOM.
+        Browser.Equal("false", () => Browser.Exists(By.Id("gate-held")).Text);
+        Browser.Equal("set-before-gate", () => Browser.Exists(By.Id("gated-value")).Text);
+
+        // Verify we can continue interacting after resume
+        Browser.Exists(By.Id("set-value-then-gate")).Click();
+        Browser.Equal("true", () => Browser.Exists(By.Id("gate-held")).Text);
     }
 }
 

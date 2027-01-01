@@ -1,0 +1,71 @@
+@page "/persistent-state/server-pause-gated-dispatcher"
+@rendermode RenderMode.InteractiveServer
+@using Microsoft.AspNetCore.Components.Server.Circuits
+@using Microsoft.JSInterop
+@using TestServer
+@implements IDisposable
+
+@inject PauseTrackingHandler PauseTracker
+@inject PersistentComponentState State
+@inject AutoPauseTestStreamGate Gate
+
+<p>Regression: Server pause while state persistence is gated</p>
+
+<TestContentPackage.PersistentCounter />
+
+<p>Circuit ID: <span id="circuit-id">@_circuitId</span></p>
+<p>Gated value: <span id="gated-value">@_gatedState.Value</span></p>
+<p>Gate held: <span id="gate-held">@_gateHeld.ToString().ToLowerInvariant()</span></p>
+<button id="set-value-then-gate" @onclick="SetValueThenHoldGate">Set Value, Hold Gate</button>
+<button id="release-gate" onclick="fetch('autopause-test/release/@_circuitId', { method: 'POST' }).then(response => { if (!response.ok) throw new Error('Gate release failed'); })">Release Gate</button>
+
+@code {
+    private string _circuitId = "";
+    private bool _gateHeld;
+    private PersistingComponentStateSubscription _subscription;
+
+    [PersistentState]
+    public GatedState _gatedState { get; set; }
+
+    public class GatedState
+    {
+        public string Value { get; set; } = "initial";
+    }
+
+    protected override void OnInitialized()
+    {
+        _circuitId = PauseTracker.CurrentCircuit?.Id ?? "";
+        _gatedState ??= new GatedState();
+        _subscription = State.RegisterOnPersisting(WaitForGate, RenderMode.InteractiveServer);
+    }
+
+    private void SetValueThenHoldGate()
+    {
+        _gatedState.Value = "set-before-gate";
+        _gateHeld = true;
+    }
+
+    private async Task WaitForGate()
+    {
+        if (_gateHeld)
+        {
+            Gate.MarkStarted(_circuitId);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            await Gate.WaitAsync(_circuitId, timeout.Token);
+            Gate.MarkCompleted(_circuitId);
+        }
+    }
+
+    public void Dispose() => _subscription.Dispose();
+
+    [JSInvokable]
+    public static async Task<bool> TriggerServerPauseDuringGate(string circuitId)
+    {
+        var circuit = PauseTrackingHandler.GetCircuit(circuitId);
+        if (circuit is null)
+        {
+            return false;
+        }
+        return await circuit.RequestCircuitPauseAsync();
+    }
+}

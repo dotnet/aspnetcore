@@ -122,7 +122,7 @@ public class ServerReconnectionWithoutStateTest : ServerTestBase<BasicTestAppSer
             TimeSpan.FromSeconds(1));
 
         Browser.False(() => retry.Displayed);
-        Browser.True(() => resume.Displayed);
+        Browser.True(() => resume.Displayed && resume.Enabled);
 
         resume.Click();
 

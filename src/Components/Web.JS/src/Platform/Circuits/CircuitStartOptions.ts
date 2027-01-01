@@ -48,6 +48,7 @@ export interface CircuitHandler {
 export interface ReconnectionHandler {
   onConnectionDown(options: ReconnectionOptions, error?: Error, isClientPause?: boolean, remotePause?: boolean): void;
   onConnectionUp(): void;
+  onConnectionPaused?(): void;
 }
 
 function computeDefaultRetryInterval(previousAttempts: number, maxRetries?: number): number | null {
