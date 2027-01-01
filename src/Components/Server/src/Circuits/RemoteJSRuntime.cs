@@ -223,6 +223,9 @@ internal partial class RemoteJSRuntime : JSRuntime
         return false;
     }
 
+    internal virtual Task ResumeJSDataStreamAsync(long streamId)
+        => _clientProxy.SendAsync("JS.ResumeJSDataStream", streamId);
+
     public void MarkPermanentlyDisconnected()
     {
         _permanentlyDisconnected = true;

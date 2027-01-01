@@ -28,6 +28,24 @@ public class RemoteJSDataStreamTest
     }
 
     [Fact]
+    public async Task CreateRemoteJSDataStreamAsync_StartsJavaScriptTransfer()
+    {
+        var jsRuntime = new TestRemoteJSRuntime(Options.Create(new CircuitOptions()), Options.Create(new HubOptions<ComponentHub>()), Mock.Of<ILogger<RemoteJSRuntime>>());
+        var jsStreamReference = Mock.Of<IJSStreamReference>();
+        using var remoteJSDataStream = await RemoteJSDataStream.CreateRemoteJSDataStreamAsync(
+            jsRuntime,
+            jsStreamReference,
+            totalLength: 100,
+            signalRMaximumIncomingBytes: 10_000,
+            jsInteropDefaultCallTimeout: TimeSpan.FromMilliseconds(500),
+            cancellationToken: CancellationToken.None).DefaultTimeout();
+
+        Assert.Equal(3, jsRuntime.LastInvocationArguments.Length);
+        Assert.Same(jsStreamReference, jsRuntime.LastInvocationArguments[0]);
+        Assert.Equal(9_488, Assert.IsType<int>(jsRuntime.LastInvocationArguments[2]));
+    }
+
+    [Fact]
     public async Task ReceiveData_DoesNotFindStream()
     {
         // Arrange
@@ -38,7 +56,7 @@ public class RemoteJSDataStreamTest
         var success = await RemoteJSDataStream.ReceiveData(_jsRuntime, streamId: unrecognizedGuid, chunkId: 0, chunk, error: null).DefaultTimeout();
 
         // Assert
-        Assert.False(success);
+        Assert.Equal(RemoteJSDataStreamResult.StreamDisposed, success);
     }
 
     [Fact]
@@ -66,7 +84,7 @@ public class RemoteJSDataStreamTest
 
         // Act & Assert 3
         var sendDataCompleted = await sendDataTask.DefaultTimeout();
-        Assert.True(sendDataCompleted);
+        Assert.Equal(RemoteJSDataStreamResult.ChunkAccepted, sendDataCompleted);
     }
 
     [Fact]
@@ -94,7 +112,7 @@ public class RemoteJSDataStreamTest
 
         // Act & Assert 3
         var sendDataCompleted = await sendDataTask.DefaultTimeout();
-        Assert.True(sendDataCompleted);
+        Assert.Equal(RemoteJSDataStreamResult.ChunkAccepted, sendDataCompleted);
     }
 
     [Fact]
@@ -107,7 +125,7 @@ public class RemoteJSDataStreamTest
 
         // Act & Assert 1
         var success = await RemoteJSDataStream.ReceiveData(jsRuntime, streamId, chunkId: 0, chunk: null, error: "some error").DefaultTimeout();
-        Assert.False(success);
+        Assert.Equal(RemoteJSDataStreamResult.StreamDisposed, success);
 
         // Act & Assert 2
         using var mem = new MemoryStream();
@@ -198,6 +216,83 @@ public class RemoteJSDataStreamTest
     }
 
     [Fact]
+    public async Task ReceiveData_WithBackpressure_PausesAndResumesChunk()
+    {
+        var jsRuntime = new TestRemoteJSRuntime(Options.Create(new CircuitOptions()), Options.Create(new HubOptions<ComponentHub>()), Mock.Of<ILogger<RemoteJSRuntime>>());
+        var jsStreamReference = Mock.Of<IJSStreamReference>();
+        const int chunkSize = 9_488;
+        var remoteJSDataStream = await RemoteJSDataStream.CreateRemoteJSDataStreamAsync(
+            jsRuntime,
+            jsStreamReference,
+            totalLength: chunkSize * 20,
+            signalRMaximumIncomingBytes: 10_000,
+            jsInteropDefaultCallTimeout: TimeSpan.FromMinutes(1),
+            cancellationToken: CancellationToken.None);
+        var streamId = GetStreamId(remoteJSDataStream, jsRuntime);
+        var acceptedChunks = 0;
+
+        while (true)
+        {
+            var chunk = Enumerable.Repeat((byte)acceptedChunks, chunkSize).ToArray();
+            var result = await RemoteJSDataStream.ReceiveData(jsRuntime, streamId, acceptedChunks, chunk, error: null).DefaultTimeout();
+            if (result == RemoteJSDataStreamResult.StreamPaused)
+            {
+                break;
+            }
+
+            Assert.Equal(RemoteJSDataStreamResult.ChunkAccepted, result);
+            acceptedChunks++;
+            Assert.True(acceptedChunks < 20);
+        }
+
+        var bufferedData = new byte[acceptedChunks * chunkSize];
+        var bytesRead = 0;
+        while (bytesRead < bufferedData.Length)
+        {
+            bytesRead += await remoteJSDataStream.ReadAsync(bufferedData.AsMemory(bytesRead)).DefaultTimeout();
+        }
+
+        var retriedChunk = Enumerable.Repeat((byte)acceptedChunks, chunkSize).ToArray();
+        Assert.Equal(streamId, await jsRuntime.StreamResumed.Task.DefaultTimeout());
+        var retryResult = await RemoteJSDataStream.ReceiveData(jsRuntime, streamId, acceptedChunks, retriedChunk, error: null).DefaultTimeout();
+        Assert.Equal(RemoteJSDataStreamResult.ChunkAccepted, retryResult);
+    }
+
+    [Fact]
+    public async Task Dispose_WithPausedStream_ResumesClientSoItCanStop()
+    {
+        var jsRuntime = new TestRemoteJSRuntime(Options.Create(new CircuitOptions()), Options.Create(new HubOptions<ComponentHub>()), Mock.Of<ILogger<RemoteJSRuntime>>());
+        var jsStreamReference = Mock.Of<IJSStreamReference>();
+        const int chunkSize = 9_488;
+        var remoteJSDataStream = await RemoteJSDataStream.CreateRemoteJSDataStreamAsync(
+            jsRuntime,
+            jsStreamReference,
+            totalLength: chunkSize * 20,
+            signalRMaximumIncomingBytes: 10_000,
+            jsInteropDefaultCallTimeout: TimeSpan.FromMinutes(1),
+            cancellationToken: CancellationToken.None);
+        var streamId = GetStreamId(remoteJSDataStream, jsRuntime);
+        var acceptedChunks = 0;
+
+        while (true)
+        {
+            var result = await RemoteJSDataStream.ReceiveData(jsRuntime, streamId, acceptedChunks, new byte[chunkSize], error: null).DefaultTimeout();
+            if (result == RemoteJSDataStreamResult.StreamPaused)
+            {
+                break;
+            }
+
+            acceptedChunks++;
+        }
+
+        remoteJSDataStream.Dispose();
+
+        Assert.Equal(streamId, await jsRuntime.StreamResumed.Task.DefaultTimeout());
+        var resultAfterDispose = await RemoteJSDataStream.ReceiveData(jsRuntime, streamId, acceptedChunks, new byte[chunkSize], error: null).DefaultTimeout();
+        Assert.Equal(RemoteJSDataStreamResult.StreamDisposed, resultAfterDispose);
+    }
+
+    [Fact]
     public async Task ReceiveData_NoDataProvidedBeforeTimeout_StreamDisposed()
     {
         // Arrange
@@ -235,7 +330,7 @@ public class RemoteJSDataStreamTest
         // Act & Assert 3
         // Ensures stream is disposed after the timeout and any additional chunks aren't accepted
         var success = await RemoteJSDataStream.ReceiveData(jsRuntime, streamId, chunkId: 0, chunk, error: null).DefaultTimeout();
-        Assert.False(success);
+        Assert.Equal(RemoteJSDataStreamResult.StreamDisposed, success);
     }
 
     [Fact]
@@ -263,11 +358,11 @@ public class RemoteJSDataStreamTest
 
         // Act & Assert 1
         var success = await RemoteJSDataStream.ReceiveData(jsRuntime, streamId, chunkId: 0, chunk, error: null).DefaultTimeout();
-        Assert.True(success);
+        Assert.Equal(RemoteJSDataStreamResult.ChunkAccepted, success);
 
         // Act & Assert 2
         success = await RemoteJSDataStream.ReceiveData(jsRuntime, streamId, chunkId: 1, chunk, error: null).DefaultTimeout();
-        Assert.True(success);
+        Assert.Equal(RemoteJSDataStreamResult.ChunkAccepted, success);
 
         // Act & Assert 3
         // Trigger timeout and ensure unhandled exception raised to crush circuit
@@ -284,7 +379,7 @@ public class RemoteJSDataStreamTest
         // Act & Assert 5
         // Ensures stream is disposed after the timeout and any additional chunks aren't accepted
         success = await RemoteJSDataStream.ReceiveData(jsRuntime, streamId, chunkId: 2, chunk, error: null).DefaultTimeout();
-        Assert.False(success);
+        Assert.Equal(RemoteJSDataStreamResult.StreamDisposed, success);
     }
 
     [Theory]
@@ -354,6 +449,9 @@ public class RemoteJSDataStreamTest
 
     class TestRemoteJSRuntime : RemoteJSRuntime, IJSRuntime
     {
+        public object[] LastInvocationArguments { get; private set; }
+        public TaskCompletionSource<long> StreamResumed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public TestRemoteJSRuntime(IOptions<CircuitOptions> circuitOptions, IOptions<HubOptions<ComponentHub>> hubOptions, ILogger<RemoteJSRuntime> logger) : base(circuitOptions, hubOptions, logger)
         {
         }
@@ -361,7 +459,14 @@ public class RemoteJSDataStreamTest
         public new ValueTask<TValue> InvokeAsync<TValue>(string identifier, object[] args)
         {
             Assert.Equal("Blazor._internal.sendJSDataStream", identifier);
+            LastInvocationArguments = args;
             return ValueTask.FromResult<TValue>(default);
+        }
+
+        internal override Task ResumeJSDataStreamAsync(long streamId)
+        {
+            StreamResumed.TrySetResult(streamId);
+            return Task.CompletedTask;
         }
     }
 }
