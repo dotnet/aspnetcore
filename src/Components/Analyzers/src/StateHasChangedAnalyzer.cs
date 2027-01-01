@@ -145,7 +145,7 @@ public sealed class StateHasChangedAnalyzer : DiagnosticAnalyzer
                 {
                     foreach (var stateCall in stateCalls)
                     {
-                        if (stateCall.SpanStart < suspensionStart || stateCall.SpanStart > suspensionEnd)
+                        if (stateCall.SpanStart < suspensionStart || stateCall.SpanStart >= suspensionEnd)
                         {
                             // any calls before the first await or after the last one are redundant, because ComponentBase calls StateHasChanged afterwards.
                             AddCallLocation(callLocations, stateCall);
@@ -252,10 +252,62 @@ public sealed class StateHasChangedAnalyzer : DiagnosticAnalyzer
                 span = TextSpan.FromBounds(disposalPoint, disposalPoint);
                 return true;
 
+            case WhileStatementSyntax or DoStatementSyntax or ForStatementSyntax or CommonForEachStatementSyntax
+                when TryGetRepeatedSuspensionStart(node, out var repeatedStart):
+                // A loop that suspends on each iteration runs its calls between awaits from the second iteration on.
+                span = TextSpan.FromBounds(repeatedStart, node.Span.End);
+                return true;
+
             default:
                 span = default;
                 return false;
         }
+    }
+
+    // Only parts evaluated on every iteration count; a for initializer or foreach collection runs once.
+    // The span starts at the first repeated part, so one-time initializer calls stay outside the region.
+    private static bool TryGetRepeatedSuspensionStart(SyntaxNode loop, out int repeatedStart)
+    {
+        var repeatedParts = loop switch
+        {
+            WhileStatementSyntax whileStatement => new SyntaxNode?[] { whileStatement.Condition, whileStatement.Statement },
+            DoStatementSyntax doStatement => new SyntaxNode?[] { doStatement.Statement, doStatement.Condition },
+            ForStatementSyntax forStatement => new SyntaxNode?[] { forStatement.Condition, forStatement.Statement }.Concat(forStatement.Incrementors).ToArray(),
+            CommonForEachStatementSyntax forEachStatement => new SyntaxNode?[] { forEachStatement.Statement },
+            _ => [],
+        };
+
+        var suspends = false;
+        repeatedStart = int.MaxValue;
+        foreach (var part in repeatedParts)
+        {
+            if (part is null)
+            {
+                continue;
+            }
+
+            if (part.SpanStart < repeatedStart)
+            {
+                repeatedStart = part.SpanStart;
+            }
+
+            // Checks each node once without recursing into nested loops, which are covered by their own descendants.
+            suspends |= part.DescendantNodesAndSelf(static node => !IsNestedFunctionLike(node)).Any(static node => IsSuspensionNode(node));
+        }
+
+        return suspends;
+    }
+
+    private static bool IsSuspensionNode(SyntaxNode node)
+    {
+        return node switch
+        {
+            AwaitExpressionSyntax => true,
+            CommonForEachStatementSyntax forEachStatement => IsAwaitKeyword(forEachStatement.AwaitKeyword),
+            UsingStatementSyntax usingStatement => IsAwaitKeyword(usingStatement.AwaitKeyword),
+            LocalDeclarationStatementSyntax declaration => IsAwaitKeyword(declaration.AwaitKeyword),
+            _ => false,
+        };
     }
 
     private static bool IsAwaitKeyword(SyntaxToken token)
