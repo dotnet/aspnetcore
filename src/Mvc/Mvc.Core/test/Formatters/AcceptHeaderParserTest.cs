@@ -83,6 +83,7 @@ public class AcceptHeaderParserTest
                 { new [] { "img/png, /;q=0.9" }, new string[] { "img/png", } },
                 { new [] { "img/png, */;q=0.9" }, new string[] { "img/png", } },
                 { new [] { "img/png;q=1.0, /*;q=0.9" }, new string[] { "img/png;q=1.0", } },
+                { new [] { "text/plain;q=a, application/json" }, new string[] { "application/json", } },
         };
 
     [Theory]
@@ -216,6 +217,33 @@ public class AcceptHeaderParserTest
 
         // Assert
         Assert.Equal(expected, parsed);
+    }
+
+    [Fact]
+    public void ParseAcceptHeader_LimitsNumberOfEntries()
+    {
+        // Arrange
+        var header = string.Join(", ", Enumerable.Repeat("a/b", 300));
+
+        // Act
+        var parsed = AcceptHeaderParser.ParseAcceptHeader(new List<string> { header });
+
+        // Assert
+        Assert.Equal(256, parsed.Count);
+    }
+
+    [Fact]
+    public void ParseAcceptHeader_LimitsNumberOfEntries_AcrossHeaderValuesAndInvalidEntries()
+    {
+        // Arrange
+        var invalid = string.Join(", ", Enumerable.Repeat("a/b;q=x", 250));
+        var valid = string.Join(", ", Enumerable.Repeat("a/b", 10));
+
+        // Act
+        var parsed = AcceptHeaderParser.ParseAcceptHeader(new List<string> { invalid, valid });
+
+        // Assert
+        Assert.Equal(6, parsed.Count);
     }
 
     [Fact]

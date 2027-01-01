@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Primitives;
 using JsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
 
 namespace Microsoft.AspNetCore.Http.Extensions.Tests;
@@ -668,6 +669,46 @@ public partial class DefaultProblemDetailsWriterTest
 
         //Assert
         Assert.False(result);
+    }
+
+    [Theory]
+    [InlineData(255, true)]
+    [InlineData(256, false)]
+    public void CanWrite_IgnoresAcceptEntriesBeyondLimit(int precedingEntries, bool expected)
+    {
+        // Arrange
+        var writer = GetWriter();
+        var stream = new MemoryStream();
+        var accept = string.Join(", ", Enumerable.Repeat("application/xml", precedingEntries).Append("application/json"));
+        var context = CreateContext(stream, contentType: accept);
+
+        //Act
+        var result = writer.CanWrite(new() { HttpContext = context });
+
+        //Assert
+        Assert.Equal(expected, result);
+    }
+
+    [Theory]
+    [InlineData(255, true)]
+    [InlineData(256, false)]
+    public void CanWrite_IgnoresAcceptEntriesBeyondLimit_AcrossHeaderValues(int precedingEntries, bool expected)
+    {
+        // Arrange
+        var writer = GetWriter();
+        var stream = new MemoryStream();
+        var context = CreateContext(stream);
+        context.Request.Headers.Accept = new StringValues(new[]
+        {
+            string.Join(", ", Enumerable.Repeat("application/xml", 200)),
+            string.Join(", ", Enumerable.Repeat("application/xml", precedingEntries - 200).Append("application/json")),
+        });
+
+        //Act
+        var result = writer.CanWrite(new() { HttpContext = context });
+
+        //Assert
+        Assert.Equal(expected, result);
     }
 
     private static HttpContext CreateContext(

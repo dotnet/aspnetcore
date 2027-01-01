@@ -365,4 +365,16 @@ public class MediaTypeTest
         // Assert
         Assert.Equal(0.8d, mediaTypeSegment.Quality);
     }
+
+    [Theory]
+    [InlineData("text/plain;q=a")]
+    [InlineData("text/plain;q=-1")]
+    public void CreateMediaTypeSegmentWithQuality_InvalidQValue_ReturnsDefault(string value)
+    {
+        // Arrange & Act
+        var mediaTypeSegment = MediaType.CreateMediaTypeSegmentWithQuality(value, start: 0);
+
+        // Assert
+        Assert.False(mediaTypeSegment.MediaType.HasValue);
+    }
 }
