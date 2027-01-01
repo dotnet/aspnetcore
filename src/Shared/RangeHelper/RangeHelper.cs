@@ -63,6 +63,14 @@ internal static class RangeHelper
             return (false, null);
         }
 
+        // RFC 9110 14.2: a server MUST ignore a Range header field with a range unit it does not understand.
+        // Range units are compared case-insensitively.
+        if (!StringSegment.Equals(rangeHeader.Unit, "bytes", StringComparison.OrdinalIgnoreCase))
+        {
+            logger.LogDebug("Range unit is not supported.");
+            return (false, null);
+        }
+
         // Already verified above
         Debug.Assert(rangeHeader.Ranges.Count == 1);
 
