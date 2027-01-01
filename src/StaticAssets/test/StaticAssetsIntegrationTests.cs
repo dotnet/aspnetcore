@@ -674,7 +674,53 @@ public class StaticAssetsIntegrationTests
 
         Directory.Delete(webRoot, true);
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AcceptRangesDependsOnCompression(bool compressed)
+    {
+        var appName = $"{nameof(AcceptRangesDependsOnCompression)}_{compressed}";
+        var (contentRoot, webRoot) = ConfigureAppPaths(appName);
 
+        CreateTestManifest(appName, webRoot,
+            [new TestResource("sample.txt", "Hello, World!", true)]);
+
+        var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions
+        {
+            ApplicationName = appName,
+            ContentRootPath = contentRoot,
+            EnvironmentName = "Production",
+            WebRootPath = webRoot
+        });
+
+        builder.Services.AddRouting();
+        builder.WebHost.UseTestServer();
+
+        await using var app = builder.Build();
+        app.MapStaticAssets();
+        await app.StartAsync();
+
+        using var client = app.GetTestClient();
+        if (compressed)
+        {
+            client.DefaultRequestHeaders.AcceptEncoding.ParseAdd("gzip");
+        }
+
+        using var response = await client.GetAsync("/sample.txt");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        if (compressed)
+        {
+            Assert.Contains("gzip", response.Content.Headers.ContentEncoding);
+            Assert.Empty(response.Headers.AcceptRanges);
+        }
+        else
+        {
+            Assert.Empty(response.Content.Headers.ContentEncoding);
+            Assert.Contains("bytes", response.Headers.AcceptRanges);
+        }
+    }
     [Fact]
     public async Task CanModifyAssetsWithCompressedVersionsOnTheFlyInDevelopment()
     {

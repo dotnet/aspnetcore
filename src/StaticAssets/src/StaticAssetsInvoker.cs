@@ -107,11 +107,18 @@ internal class StaticAssetsInvoker
             var responseHeaders = context.Response.Headers;
             responseHeaders.LastModified = _lastModifiedHeaderValue;
             responseHeaders.ETag = _etagHeaderValue;
-            responseHeaders.AcceptRanges = "bytes";
 
             foreach (var header in _remainingHeaders)
             {
                 responseHeaders.Append(header.Name, header.Value);
+            }
+            if (responseHeaders.ContainsKey(HeaderNames.ContentEncoding))
+            {
+                responseHeaders.Remove(HeaderNames.AcceptRanges);
+            }
+            else
+            {
+                responseHeaders.AcceptRanges = "bytes";
             }
         }
 
