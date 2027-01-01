@@ -171,7 +171,18 @@ public class EditForm : ComponentBase
         {
             if (ChildContent != null)
             {
-                childBuilder.AddContent(0, ChildContent(_editContext));
+                if (MappingContext is not null)
+                {
+                    childBuilder.OpenComponent<CascadingValue<FormMappingInputScope>>(0);
+                    childBuilder.AddComponentParameter(1, nameof(CascadingValue<FormMappingInputScope>.Value),
+                        new FormMappingInputScope(MappingContext, FormName));
+                    childBuilder.AddComponentParameter(2, nameof(CascadingValue<FormMappingInputScope>.ChildContent), ChildContent(_editContext));
+                    childBuilder.CloseComponent();
+                }
+                else
+                {
+                    childBuilder.AddContent(0, ChildContent(_editContext));
+                }
             }
             childBuilder.OpenComponent<ClientValidationData>(1);
             childBuilder.CloseComponent();
@@ -189,9 +200,10 @@ public class EditForm : ComponentBase
 
         builder.OpenComponent<FormMappingValidator>(1);
         builder.AddComponentParameter(2, nameof(FormMappingValidator.CurrentEditContext), EditContext);
+        builder.AddComponentParameter(3, nameof(FormMappingValidator.FormName), FormName);
         builder.CloseComponent();
 
-        builder.OpenComponent<AntiforgeryToken>(3);
+        builder.OpenComponent<AntiforgeryToken>(4);
         builder.CloseComponent();
 
         builder.CloseRegion();
