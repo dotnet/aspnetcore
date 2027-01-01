@@ -50,6 +50,13 @@ class WorkflowPolicyTests(unittest.TestCase):
         )
         self.assertIn(expected, self.normalized_source)
 
+    def test_open_pr_duplicate_check_uses_pre_activation_data(self):
+        self.assertIn(
+            "${{ needs.pre_activation.outputs.open_quarantine_prs }}",
+            self.source,
+        )
+        self.assertNotIn("Search all open PRs for any that modify", self.normalized_source)
+
     def test_unquarantine_analysis_is_not_unconditionally_deferred(self):
         self.assertNotIn(
             "Unquarantining is just cleanup — it can always wait until the next run.",

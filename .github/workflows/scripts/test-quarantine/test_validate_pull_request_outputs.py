@@ -8,6 +8,9 @@ import pathlib
 import re
 import subprocess
 import tempfile
+from unittest.mock import Mock
+
+import test_collect_open_quarantine_prs as open_pr_fixture
 
 
 SCRIPT = pathlib.Path(__file__).with_name("validate_pull_request_outputs.py")
@@ -278,6 +281,7 @@ def validate(
     transport,
     current_main=None,
     unquarantine=None,
+    check_open_prs=None,
 ):
     evidence = root / "evidence"
     evidence.mkdir(exist_ok=True)
@@ -312,6 +316,7 @@ def validate(
         commit,
         current_main=current_main or commit,
         unquarantine_path=unquarantine_path,
+        check_open_prs=check_open_prs,
     )
 
 
@@ -836,6 +841,7 @@ def main():
                 "items": [
                     case_a_issue(),
                     request,
+                    {"type": "add_comment", "item_number": "aw_sample", "body": f"Test: {TEST_NAME}\n\nInvestigation."},
                 ],
             },
             transport,
@@ -845,6 +851,27 @@ def main():
             "operation": "case-a",
             "test": TEST_NAME,
         }], result
+
+        def find_new_conflict(paths):
+            assert paths == {TEST_PATH}, paths
+            api = Mock(side_effect=[
+                [open_pr_fixture.page(open_pr_fixture.pr(70275, TEST_PATH))],
+                [[open_pr_fixture.change("+[QuarantinedTest]", adds=1, filename=TEST_PATH)]],
+            ])
+            return MODULE.collect_open_quarantine_prs(paths, api)
+
+        assert_rejected(
+            lambda: validate(
+                root,
+                commit,
+                eligibility,
+                history,
+                {"items": [case_a_issue(), request]},
+                transport,
+                check_open_prs=find_new_conflict,
+            ),
+            "Open pull requests now conflict with validated quarantine changes: [70275]",
+        )
         inherited = case_a_record()
         inherited["source_resolution"]["type"] = (
             "Microsoft.AspNetCore.Tests.DerivedSampleTests"
@@ -954,15 +981,29 @@ def main():
                 ],
             ),
         )
+        test_name = next(iter(eligibility["tests"]))
+        comment = {"type": "add_comment", "item_number": 1, "body": f"Test: {test_name}\n\nInvestigation."}
         result = validate(
             root,
             commit,
             eligibility,
             history,
-            {"items": [pull_request(branch)]},
+            {"items": [pull_request(branch), comment]},
             transport,
         )
         assert result[0]["operation"] == "case-b", result
+        for mismatch in ({"item_number": 2}, {"body": f"Test: {TEST_NAME}.Other\n\nInvestigation."}):
+            assert_rejected(
+                lambda: validate(
+                    root,
+                    commit,
+                    eligibility,
+                    history,
+                    {"items": [pull_request(branch), {**comment, **mismatch}]},
+                    transport,
+                ),
+                "Investigation comment must match a validated quarantine addition and its issue",
+            )
 
     with tempfile.TemporaryDirectory() as directory:
         root = pathlib.Path(directory)
@@ -1002,6 +1043,20 @@ def main():
             transport,
         )
         assert result[0]["operation"] == "unquarantine", result
+        assert_rejected(
+            lambda: validate(
+                root,
+                commit,
+                eligibility,
+                history,
+                {"items": [
+                    pull_request(branch),
+                    {"type": "add_comment", "item_number": 1, "body": f"Test: {TEST_NAME}\n\nInvestigation."},
+                ]},
+                transport,
+            ),
+            "Investigation comment must match a validated quarantine addition and its issue",
+        )
         evidence = json.loads((root / "evidence" / "unquarantine.json").read_text())
         for changed, message in (
             ({**evidence, "targets": []}, "Part 2 eligibility"),
