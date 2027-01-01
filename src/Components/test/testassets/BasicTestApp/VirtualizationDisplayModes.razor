@@ -48,8 +48,58 @@
 </p>
 <p id="subgrid-status">Subgrid items: <span id="subgrid-count">@items.Count</span></p>
 
+<h4>4. Table with display: contents rows</h4>
+<button id="contents-load" @onclick="() => LoadContents(0)">Load rows</button>
+<button id="contents-load-initial" @onclick="() => LoadContents(500)">Load at item 500</button>
+<button id="contents-scroll" @onclick="ScrollContents">Scroll to item 500</button>
+<button id="contents-prepend" @onclick="PrependContents">Prepend 5 rows</button>
+<p id="contents-status">@contentsStatus</p>
+<div id="contents-container" style="height: 400px; overflow-y: auto; margin-top: 100px;">
+    <table id="contents-table">
+        <thead><tr><th>A</th><th>B</th></tr></thead>
+        <tbody>
+            @if (contentsLoaded)
+            {
+                <Virtualize @ref="contentsVirtualize" Items="contentsItems" ItemSize="30" SpacerElement="tr"
+                            InitialItemIndex="contentsInitialItemIndex" ItemComparer="EqualityComparer<int>.Default">
+                    <tr @key="context"><td class="contents-cell" data-index="@context">Item @context</td><td>B</td></tr>
+                </Virtualize>
+            }
+        </tbody>
+    </table>
+</div>
+<style>
+    #contents-table { display: grid; grid-template-columns: 1fr 1fr; border-collapse: collapse; }
+    #contents-table :is(thead, tbody, tr) { display: contents; }
+    #contents-table tr[aria-hidden] { grid-column: 1 / -1; }
+    #contents-table :is(td, th) { height: 30px; padding: 0; box-sizing: border-box; }
+</style>
+
 @code {
     ICollection<DisplayModeItem> items = new List<DisplayModeItem>();
+    private List<int> contentsItems = Enumerable.Range(0, 1000).ToList();
+    private Virtualize<int> contentsVirtualize;
+    private bool contentsLoaded;
+    private int contentsInitialItemIndex;
+    private string contentsStatus = "Not loaded";
+
+    private void LoadContents(int initialItemIndex)
+    {
+        contentsInitialItemIndex = initialItemIndex;
+        contentsLoaded = true;
+    }
+
+    private async Task ScrollContents()
+    {
+        await contentsVirtualize.ScrollToItemAsync(500);
+        contentsStatus = "Scrolled to 500";
+    }
+
+    private void PrependContents()
+    {
+        contentsItems = Enumerable.Range(-5, 5).Concat(contentsItems).ToList();
+        contentsStatus = "Prepended 5 rows";
+    }
 
     protected override void OnInitialized()
     {

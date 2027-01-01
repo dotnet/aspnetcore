@@ -107,6 +107,17 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
   const useNativeAnchoring = !isTable && supportsAnchor;
 
   const rangeBetweenSpacers = document.createRange();
+  let itemRange: Range | undefined;
+
+  function getItemRect(element: Element): DOMRect {
+    const rect = element.getBoundingClientRect();
+    if (rect.height === 0 && getComputedStyle(element).display === 'contents') {
+      itemRange ??= document.createRange();
+      itemRange.selectNodeContents(element);
+      return itemRange.getBoundingClientRect();
+    }
+    return rect;
+  }
 
   if (isTable) {
     spacerBefore.style.display = 'table-row';
@@ -400,7 +411,7 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
         anchoredItems.set(el, newHeight);
 
         if (oldHeight !== undefined && oldHeight !== newHeight) {
-          if (el.getBoundingClientRect().top < containerTop) {
+          if (getItemRect(el).top < containerTop) {
             scrollDelta += (newHeight - oldHeight);
           }
         }
@@ -539,7 +550,7 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
       if (el && el !== spacerAfter) {
         pendingScrollCorrection = false;
         const containerTop = scrollContainer ? scrollContainer.getBoundingClientRect().top : 0;
-        const delta = (el.getBoundingClientRect().top - containerTop) - scrollCorrectionOffset;
+        const delta = (getItemRect(el).top - containerTop) - scrollCorrectionOffset;
         if (Math.abs(delta) > 1) {
           scrollActivity.scrollBy(delta);
         }
@@ -834,7 +845,7 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
     const containerTop = scrollElement === document.documentElement
       ? 0
       : scrollElement.getBoundingClientRect().top;
-    return el.getBoundingClientRect().top - containerTop;
+    return getItemRect(el).top - containerTop;
   }
 
   function reportRenderedContentMeasurement(): void {
@@ -1057,7 +1068,7 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
     for (let el = spacerBefore.nextElementSibling;
       el && el !== spacerAfter;
       el = el.nextElementSibling) {
-      const rect = el.getBoundingClientRect();
+      const rect = getItemRect(el);
       if (rect.bottom > containerTop) {
         const existing = observersByDotNetObjectId[id].anchorSnapshot;
         const nativeAnchoringUnavailable = !useNativeAnchoring || isAtScrollTop();
