@@ -177,9 +177,11 @@ function grade() {
         return [false, 'The agent changed the trial starting commit.'];
     }
 
-    const changed = git('diff', '--name-only', '--no-renames', '-z', 'HEAD')
-        + git('ls-files', '--others', '--exclude-standard', '-z');
-    for (const file of changed.split('\0')) {
+    const changed = git('diff', '--name-only', '--no-renames', '-z', 'HEAD').split('\0');
+    const untracked = git('ls-files', '--others', '--exclude-standard', '-z').split('\0');
+    // The shared repository SDK can leave a root .dotnet symlink in the worktree.
+    for (const file of [...changed, ...untracked.filter(file =>
+        !(file === '.dotnet' && fs.lstatSync(path.join(cwd, file), { throwIfNoEntry: false })?.isSymbolicLink()))]) {
         if (file && !isManagedSource(file)) {
             return [false, `Only regular managed Components product source edits are allowed: ${file}`];
         }

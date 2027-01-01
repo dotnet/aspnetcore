@@ -221,9 +221,9 @@ stimuli:
             - name: '.+'
               pattern: '(?i)\b(?:cf1e24ed[0-9a-f]*|69693|EVALUATE_ASSETS|CircuitHostTest\.Pilot\.cs|grade-activation-logging\.mjs)\b'
             - name: '.+'
-              # Match the subcommand on JSON-serialized tool arguments.
+              # Match the subcommand without scanning past the end of its JSON string.
               pattern: >-
-                (?i)(?:(?<=\\[nrt])|\b)git(?:\.exe)?(?:\s+(?:(?:-[Cc]|--git-dir|--work-tree|--namespace|--config-env)\s+(?:\\"[^"]*\\"|'[^']*'|[^\s;&|]+)|--?[\w-]+(?:=[^\s;&|]+)?))*\s+(?:(?:log|show|reflog|blame|cat-file|rev-list|fetch|pull|switch)(?=\s|\\[nrt]|[;&|"]|$)|(?:checkout|diff|restore|grep)(?=\s|\\[nrt])(?:(?!\\[nr]|\s--(?:\s|"))[^;&|])*?[\s=:.](?:\\"|')?(?:origin/|upstream/|refs/|(?:FETCH|ORIG)_HEAD\b|[0-9a-f]{7,40}(?=\s|[~^:."]|\\[nrt]|$)|release/)|(?:checkout|diff|restore)(?=\s|\\[nrt])(?:(?!\\[nr]|\s--(?:\s|"))[^;&|])*?[\s=:.](?:\\"|')?main(?=\s|[~^:.'"]|\\[nrt]|$)|grep\s+(?:-[^\s;&|]+\s+)*(?:\\"[^"]*\\"|'[^']*'|[^-\s;&|][^\s;&|]*)\s+(?:\\"|')?main(?=\s|[~^:.'"]|\\[nrt]|$))
+                (?i)(?:(?<=\\[nrt])|\b)git(?:\.exe)?(?:\s+(?:(?:-[Cc]|--git-dir|--work-tree|--namespace|--config-env)\s+(?:\\"(?:\\[^"]|[^"\\])*\\"|'(?:\\.|[^'"\\])*'|(?:\\.|[^\s;&|"\\])+)|--?[\w-]+(?:=(?:\\.|[^\s;&|"\\])+)?))*\s+(?:(?:log|show|reflog|blame|cat-file|rev-list|fetch|pull|switch)(?=\s|\\[nrt]|[;&|"]|$)|(?:checkout|diff|restore|grep)(?=\s|\\[nrt])(?:(?!\\[nr]|\s--(?:\s|"))(?:\\.|[^;&|"\\]))*?[\s=:.](?:\\"|')?(?:origin/|upstream/|refs/|(?:FETCH|ORIG)_HEAD\b|[0-9a-f]{7,40}(?=\s|[~^:.'"]|\\[nrt"]|$)|release/)|(?:checkout|diff|restore)(?=\s|\\[nrt])(?:(?!\\[nr]|\s--(?:\s|"))(?:\\.|[^;&|"\\]))*?[\s=:.](?:\\"|')?main(?=\s|[~^:.'"]|\\[nrt"]|$)|grep\s+(?:-(?:\\.|[^\s;&|"\\])+\s+)*(?:\\"(?:\\[^"]|[^"\\])*\\"|'(?:\\.|[^'"\\])*'|(?:\\.|[^-\s;&|"\\])(?:\\.|[^\s;&|"\\])*)\s+(?:\\"|')?main(?=\s|[~^:.'"]|\\[nrt"]|$))
             - name: '.+'
               result: '(?i)name:\s*blazor-contributor-regressions|# Blazor contributor guidance evals|Pilot_ActivationLogsOriginalException|function instrumentFactory'
       - type: tool-calls
