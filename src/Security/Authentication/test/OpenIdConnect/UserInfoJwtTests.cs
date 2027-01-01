@@ -30,7 +30,9 @@ public class UserInfoJwtTests
 
     [Theory]
     [InlineData(false, "refresh")]
+    [InlineData(true, "refresh")]
     [InlineData(false, "last-known-good")]
+    [InlineData(true, "last-known-good")]
     [InlineData(false, "valid")]
     [InlineData(true, "valid")]
     [InlineData(false, "no-exp")]
@@ -119,6 +121,15 @@ public class UserInfoJwtTests
         configuration.SigningKeys.Add(new RsaSecurityKey(rsa.ExportParameters(false)) { KeyId = signingKey.KeyId });
         var tokens = new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false };
         var signing = new SigningCredentials(signingKey, SecurityAlgorithms.RsaSha256);
+        // Only UserInfo uses the rotated key. The ID token must validate against the initial metadata.
+        using var rotatedRsa = scenario is "refresh" or "last-known-good" ? RSA.Create(2048) : null;
+        var userInfoSigning = signing;
+        if (rotatedRsa != null)
+        {
+            var rotatedKey = new RsaSecurityKey(rotatedRsa) { KeyId = "userinfo" };
+            userInfoSigning = new SigningCredentials(rotatedKey, SecurityAlgorithms.RsaSha256);
+        }
+
         var userInfo = scenario switch
         {
             "json" => """{"sub":"alice","name":"Alice"}""",
@@ -139,7 +150,7 @@ public class UserInfoJwtTests
                     "unsigned" => null,
                     "signature" => new SigningCredentials(new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32)), SecurityAlgorithms.HmacSha256),
                     "hs256" or "hs256-no-key" or "hs256-wrong-key" => new SigningCredentials(userInfoKey, SecurityAlgorithms.HmacSha256),
-                    _ => signing,
+                    _ => userInfoSigning,
                 },
                 EncryptingCredentials = scenario is "encrypted" or "encrypted-subject"
                     ? new EncryptingCredentials(encryptionKey, SecurityAlgorithms.Aes256KW, SecurityAlgorithms.Aes256CbcHmacSha512)
@@ -163,9 +174,12 @@ public class UserInfoJwtTests
             options.ClientSecret = clientSecret;
             options.UseSecurityTokenValidator = legacy;
             options.ProtocolValidator = validator;
-            if (scenario is "refresh" or "last-known-good")
+            if (rotatedRsa != null)
             {
-                options.ConfigurationManager = new RotatingConfigurationManager(configuration, scenario == "refresh");
+                var publicKey = new RsaSecurityKey(rotatedRsa.ExportParameters(false)) { KeyId = userInfoSigning.Key.KeyId };
+                var manager = new RotatingConfigurationManager(configuration, publicKey, scenario == "refresh");
+                options.ConfigurationManager = manager;
+                backchannel.OnUserInfoRequest = () => Assert.False(manager.RefreshRequested, "ID-token validation already requested a refresh.");
             }
             else
             {
@@ -202,6 +216,10 @@ public class UserInfoJwtTests
             options.Events.OnUserInformationReceived = context =>
             {
                 events++;
+                if (isJson)
+                {
+                    Assert.Null(validator.Response);
+                }
                 if (scenario == "json-handled")
                 {
                     context.HandleResponse();
@@ -297,16 +315,18 @@ public class UserInfoJwtTests
         private readonly OpenIdConnectConfiguration _stale;
         private readonly OpenIdConnectConfiguration _current;
 
-        public RotatingConfigurationManager(OpenIdConnectConfiguration valid, bool refreshSucceeds)
+        public RotatingConfigurationManager(OpenIdConnectConfiguration initial, SecurityKey rotatedKey, bool refreshSucceeds)
         {
-            _stale = new OpenIdConnectConfiguration
+            _stale = initial;
+            var valid = new OpenIdConnectConfiguration
             {
-                Issuer = valid.Issuer,
-                AuthorizationEndpoint = valid.AuthorizationEndpoint,
-                TokenEndpoint = valid.TokenEndpoint,
-                UserInfoEndpoint = valid.UserInfoEndpoint,
+                Issuer = initial.Issuer,
+                AuthorizationEndpoint = initial.AuthorizationEndpoint,
+                TokenEndpoint = initial.TokenEndpoint,
+                UserInfoEndpoint = initial.UserInfoEndpoint,
+                SigningKeys = { initial.SigningKeys.Single(), rotatedKey },
             };
-            _current = refreshSucceeds ? valid : _stale;
+            _current = refreshSucceeds ? valid : initial;
             if (!refreshSucceeds)
             {
                 LastKnownGoodConfiguration = valid;
@@ -328,6 +348,7 @@ public class UserInfoJwtTests
     {
         public string IdToken { get; set; } = default!;
         public bool UserInfoRequested { get; private set; }
+        public Action? OnUserInfoRequest { get; set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -341,6 +362,7 @@ public class UserInfoJwtTests
 
             Assert.Equal("/userinfo", request.RequestUri.AbsolutePath);
             Assert.Equal("Bearer access", request.Headers.Authorization?.ToString());
+            OnUserInfoRequest?.Invoke();
             UserInfoRequested = true;
             return Task.FromResult(new HttpResponseMessage { Content = new StringContent(userInfo, Encoding.UTF8, mediaType) });
         }
