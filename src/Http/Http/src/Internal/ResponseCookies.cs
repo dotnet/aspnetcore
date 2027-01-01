@@ -87,12 +87,15 @@ internal sealed partial class ResponseCookies : IResponseCookies
             }
         }
 
-        var cookieSuffix = options.CreateCookieHeader(string.Empty, string.Empty).ToString().AsSpan(1);
+        var setHeaderCookie = options.CreateCookieHeader(string.Empty, string.Empty);
+        var cookieSuffix = setHeaderCookie.ToString().AsSpan(1);
         var cookies = new string[keyValuePairs.Length];
         var position = 0;
 
         foreach (var keyValuePair in keyValuePairs)
         {
+            //We set the name to reuse internal validation logic, it aligns the behavior with other Append overloads.
+            setHeaderCookie.Name = keyValuePair.Key;
             cookies[position] = string.Concat(keyValuePair.Key, "=", Uri.EscapeDataString(keyValuePair.Value), cookieSuffix);
             position++;
         }
