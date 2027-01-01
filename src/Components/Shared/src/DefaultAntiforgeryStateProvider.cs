@@ -10,10 +10,12 @@ internal class DefaultAntiforgeryStateProvider : AntiforgeryStateProvider
     [PersistentState]
     public AntiforgeryRequestToken? CurrentToken
     {
-        get => _currentToken ??= GetAntiforgeryToken();
+        get => _currentToken ??= GetAntiforgeryTokenForPersistence();
         set => _currentToken = value;
     }
 
     /// <inheritdoc />
     public override AntiforgeryRequestToken? GetAntiforgeryToken() => _currentToken;
+
+    protected virtual AntiforgeryRequestToken? GetAntiforgeryTokenForPersistence() => GetAntiforgeryToken();
 }
