@@ -144,6 +144,8 @@ internal sealed class HubMethodDescriptor
         }
 
         AuthorizationMetadata = authorizationMetadata.ToArray();
+        (HasAuthorizationMetadata, AllowsAnonymous) =
+            AuthorizationMetadataHelper.GetAuthorizationMetadataPresence(AuthorizationMetadata);
     }
 
     private bool MarkServiceParameter(int index)
@@ -182,10 +184,19 @@ internal sealed class HubMethodDescriptor
     /// </summary>
     public IReadOnlyList<object> AuthorizationMetadata { get; }
 
+    public bool HasAuthorizationMetadata { get; }
+
+    public bool AllowsAnonymous { get; }
+
     public bool HasSyntheticArguments { get; private set; }
 
     public async ValueTask<AuthorizationPolicy?> GetAuthorizationPolicyAsync(IAuthorizationPolicyProvider policyProvider)
     {
+        if (AllowsAnonymous || !HasAuthorizationMetadata)
+        {
+            return null;
+        }
+
         // Keep policies separate by provider identity without retaining scoped or transient providers.
         var policies = policyProvider.AllowsCachingPolicies
             ? LazyInitializer.EnsureInitialized(ref _authorizationPolicies)

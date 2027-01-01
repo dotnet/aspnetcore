@@ -9,6 +9,9 @@ public class TestAuthorizationPolicyProvider : IAuthorizationPolicyProvider
 {
     private readonly AuthorizationOptions options = new AuthorizationOptions();
 
+    public void SetFallbackPolicy(AuthorizationPolicy policy)
+        => options.FallbackPolicy = policy;
+
     public Task<AuthorizationPolicy> GetDefaultPolicyAsync()
         => Task.FromResult(options.DefaultPolicy);
 

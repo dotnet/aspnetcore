@@ -109,6 +109,10 @@ public class AuthorizationMiddleware
             context.Items[AuthorizationMiddlewareInvokedWithEndpointKey] = AuthorizationMiddlewareWithEndpointInvokedValue;
         }
 
+        var endpointMetadata = (IReadOnlyList<object>?)endpoint?.Metadata ?? Array.Empty<object>();
+        var (_, allowsAnonymous) =
+            AuthorizationMetadataHelper.GetAuthorizationMetadataPresence(endpointMetadata);
+
         // Use the computed policy for this endpoint if we can
         AuthorizationPolicy? policy = null;
         var canCachePolicy = _canCache && endpoint != null;
@@ -134,9 +138,7 @@ public class AuthorizationMiddleware
         {
             // The middleware evaluates all the authorization metadata associated with the endpoint at once.
             // IMPORTANT: Changes to authorization logic should be mirrored in MVC's AuthorizeFilter
-            var metadata = (IEnumerable<object>?)endpoint?.Metadata ?? Array.Empty<object>();
-
-            policy = await AuthorizationPolicy.CombineAsync(_policyProvider, metadata);
+            policy = await AuthorizationPolicy.CombineAsync(_policyProvider, endpointMetadata);
 
             // Cache the computed policy
             if (canCachePolicy)
@@ -180,7 +182,7 @@ public class AuthorizationMiddleware
         }
 
         // Allow Anonymous still wants to run authorization to populate the User but skips any failure/challenge handling
-        if (endpoint?.Metadata.GetMetadata<IAllowAnonymous>() != null)
+        if (allowsAnonymous)
         {
             await _next(context);
             return;
