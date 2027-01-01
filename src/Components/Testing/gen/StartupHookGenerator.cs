@@ -95,6 +95,7 @@ internal class StartupHookGenerator : IIncrementalGenerator
 
         ITypeSymbol? overrideType = null;
         ExpressionSyntax? methodNameExpr = null;
+        string? methodName = null;
 
         if (method.IsGenericMethod && method.TypeArguments.Length == 1)
         {
@@ -120,20 +121,48 @@ internal class StartupHookGenerator : IIncrementalGenerator
                 methodNameExpr = invocation.ArgumentList.Arguments[1].Expression;
             }
         }
+        else if (!method.IsGenericMethod && method.Parameters.Length == 1 && invocation.ArgumentList.Arguments.Count == 1)
+        {
+            // Delegate: ConfigureServices(TestServices.UseTestCatalog). A static method group is bound here; the app
+            // finds the method that a lambda compiles to by reflection.
+            if (semanticModel.GetSymbolInfo(invocation.ArgumentList.Arguments[0].Expression, ct).Symbol is
+                IMethodSymbol { IsStatic: true, MethodKind: MethodKind.Ordinary } target)
+            {
+                overrideType = target.ContainingType;
+                methodName = target.Name;
+            }
+        }
 
-        if (overrideType is null || methodNameExpr is null)
+        if (overrideType is null)
         {
             return null;
         }
 
-        // Resolve the method name constant (string literal or nameof)
-        var constantValue = semanticModel.GetConstantValue(methodNameExpr, ct);
-        if (!constantValue.HasValue || constantValue.Value is not string methodName)
+        if (methodName is null)
         {
-            // Non-constant — the analyzer will report E2E002, skip in generator
-            return null;
+            if (methodNameExpr is null)
+            {
+                return null;
+            }
+
+            // Resolve the method name constant (string literal or nameof)
+            var constantValue = semanticModel.GetConstantValue(methodNameExpr, ct);
+            if (!constantValue.HasValue || constantValue.Value is not string constantName)
+            {
+                // Non-constant — the analyzer will report E2E002, skip in generator
+                return null;
+            }
+
+            methodName = constantName;
         }
 
+        return CreateCallsite(semanticModel, overrideType, methodName);
+    }
+
+    // The callsite of a method that the resolver can call, or null if the analyzer reports it or the app finds it by
+    // reflection.
+    static ServiceOverrideCallsite? CreateCallsite(SemanticModel semanticModel, ITypeSymbol overrideType, string methodName)
+    {
         // Validate the target method exists with the correct signature
         var targetMethod = overrideType.GetMembers(methodName)
             .OfType<IMethodSymbol>()
@@ -146,6 +175,12 @@ internal class StartupHookGenerator : IIncrementalGenerator
         if (targetMethod is null)
         {
             // Invalid callsite — the analyzer will report E2E001/E2E003, skip in generator
+            return null;
+        }
+
+        // The resolver calls the method, so it needs access to it. The app finds other methods by reflection.
+        if (!semanticModel.Compilation.IsSymbolAccessibleWithin(targetMethod, semanticModel.Compilation.Assembly))
+        {
             return null;
         }
 
@@ -225,6 +260,21 @@ internal class StartupHookGenerator : IIncrementalGenerator
         {
             public static void Initialize()
             {
+                // Set the AppContext switches that the test requested for this app before any app or framework code
+                // runs, because the framework caches some switches the first time it reads them.
+                // ServerStartOptions.AppContextSwitches formats them as 'name=true;name=false'.
+                var appContextSwitches = Environment.GetEnvironmentVariable("E2E_APPCONTEXT_SWITCHES");
+                if (!string.IsNullOrEmpty(appContextSwitches))
+                {
+                    foreach (var appContextSwitch in appContextSwitches.Split(';', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        var separatorIndex = appContextSwitch.LastIndexOf('=');
+                        AppContext.SetSwitch(
+                            appContextSwitch.Substring(0, separatorIndex),
+                            bool.Parse(appContextSwitch.Substring(separatorIndex + 1)));
+                    }
+                }
+
                 var startupHookAssembly = Assembly.GetExecutingAssembly();
                 var testBinDirectory = Path.GetDirectoryName(startupHookAssembly.Location);
 

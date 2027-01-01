@@ -8,12 +8,16 @@ using TestApp.Components;
 
 namespace TestApp.E2E.Tests.Tests;
 
-// Tests of the server that PageTest<TApp> starts for each test, with the options that the test sets. The test assembly has
-// no fixture that owns a server factory.
+// Tests of the server that PageTest<TApp> starts for each test, with the options that the test declares and sets. The
+// test assembly has no fixture that owns a server factory.
 [UITest]
+[ServerConfiguration(ClassKey, "class")]
 public partial class PageTestWithAppTests : PageTest<App>
 {
+    private const string ClassKey = "PageTestWithAppTests:Class";
     private const string ConfiguredKey = "PageTestWithAppTests:Configured";
+    private const string MethodKey = "PageTestWithAppTests:Method";
+    private const string SwitchName = "TestApp.E2E.Tests.PageTestWithAppSwitch";
 
     protected override Task ConfigureServerAsync(TestOptions options)
     {
@@ -41,14 +45,58 @@ public partial class PageTestWithAppTests : PageTest<App>
     }
 
     [TestMethod]
+    [ServerConfiguration(MethodKey, "method")]
+    public async Task Server_StartsWithTheDeclaredAndConfiguredOptions()
+    {
+        foreach (var (key, expected) in new[] { (ClassKey, "class"), (ConfiguredKey, "configured"), (MethodKey, "method") })
+        {
+            await Page.GotoAsync($"/_test/configuration/{key}");
+            await Expect(Page.Locator("body")).ToHaveTextAsync(expected);
+        }
+
+        StringAssert.Contains(Options.ToString(), $"{MethodKey}=method");
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    [AppContextSwitch(SwitchName, FromParameter = nameof(isEnabled))]
+    public async Task Server_StartsWithTheOptionsOfTheDataRow(bool isEnabled)
+    {
+        await Page.GotoAsync($"/_test/appcontext-switch/{SwitchName}");
+
+        await Expect(Page.Locator("body")).ToHaveTextAsync(isEnabled ? "true" : "false");
+    }
+
+    [TestMethod]
     public async Task Server_IsSharedWithTestsThatHaveTheSameOptions()
     {
-        var sameOptions = await StartServerAsync<App>(options => options.Configuration[ConfiguredKey] = "configured");
+        var sameOptions = await StartServerAsync<App>(options =>
+        {
+            options.Configuration[ClassKey] = "class";
+            options.Configuration[ConfiguredKey] = "configured";
+        });
         var otherOptions = await StartServerAsync<App>(options => options.Configuration[ConfiguredKey] = "other");
 
         Assert.AreSame(Server, sameOptions);
         Assert.AreNotSame(Server, otherOptions);
         Assert.IsFalse(Server.IsDedicated);
+    }
+
+    [TestMethod]
+    [DedicatedServer]
+    public async Task DedicatedServer_GivesTheTestAServerOfItsOwn()
+    {
+        var shared = await StartServerAsync<App>(options =>
+        {
+            options.Configuration[ClassKey] = "class";
+            options.Configuration[ConfiguredKey] = "configured";
+        });
+
+        Assert.IsTrue(Server.IsDedicated);
+        Assert.AreNotSame(shared, Server);
+        await Page.GotoAsync($"/_test/configuration/{ClassKey}");
+        await Expect(Page.Locator("body")).ToHaveTextAsync("class");
     }
 
     [TestMethod]

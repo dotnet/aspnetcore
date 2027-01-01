@@ -129,6 +129,122 @@ public class ServerInstanceTests
         Assert.NotEqual(ServerInstance.ComputeKey("App", new ServerStartOptions()), ServerInstance.ComputeKey("App", options));
     }
 
+    [Theory]
+    [InlineData(null, "Development")]
+    [InlineData("Testing", "Testing")]
+    public void BuildProcessEnvironment_SetsTheEnvironmentName(string environmentName, string expected)
+    {
+        var entry = new E2EAppEntry { EnvironmentVariables = { ["ASPNETCORE_ENVIRONMENT"] = "Development" } };
+
+        var environment = ServerInstance.BuildProcessEnvironment(
+            entry,
+            new ServerStartOptions { EnvironmentName = environmentName },
+            "http://localhost:5001",
+            "C:/tests/TestAssembly.dll",
+            "http://localhost:6001/_ready/token");
+
+        Assert.Equal(expected, environment["ASPNETCORE_ENVIRONMENT"]);
+    }
+
+    [Fact]
+    public void BuildProcessEnvironment_EnvironmentNameAndVariable_FailsClearly()
+    {
+        var options = new ServerStartOptions { EnvironmentName = "Testing" };
+        options.EnvironmentVariables["aspnetcore_environment"] = "Staging";
+
+        var exception = Assert.Throws<InvalidOperationException>(() => ServerInstance.BuildProcessEnvironment(
+            new E2EAppEntry(),
+            options,
+            "http://localhost:5001",
+            "C:/tests/TestAssembly.dll",
+            "http://localhost:6001/_ready/token"));
+
+        Assert.Contains("both the environment name 'Testing' and the ASPNETCORE_ENVIRONMENT environment variable", exception.Message);
+    }
+
+    [Fact]
+    public void ComputeKey_DifferentEnvironmentNames_ProduceDifferentKeys()
+    {
+        Assert.NotEqual(
+            ServerInstance.ComputeKey("App", new ServerStartOptions { EnvironmentName = "Testing" }),
+            ServerInstance.ComputeKey("App", new ServerStartOptions()));
+    }
+
+    [Fact]
+    public void ComputeKey_WithAppContextSwitches_DependsOnValuesButNotOnOrder()
+    {
+        var enabled = new ServerStartOptions();
+        enabled.AppContextSwitches["B.Switch"] = true;
+        enabled.AppContextSwitches["A.Switch"] = false;
+
+        var sameInOtherOrder = new ServerStartOptions();
+        sameInOtherOrder.AppContextSwitches["A.Switch"] = false;
+        sameInOtherOrder.AppContextSwitches["B.Switch"] = true;
+
+        var disabled = new ServerStartOptions();
+        disabled.AppContextSwitches["A.Switch"] = false;
+        disabled.AppContextSwitches["B.Switch"] = false;
+
+        Assert.Equal(ServerInstance.ComputeKey("App", enabled), ServerInstance.ComputeKey("App", sameInOtherOrder));
+        Assert.NotEqual(ServerInstance.ComputeKey("App", enabled), ServerInstance.ComputeKey("App", disabled));
+        Assert.NotEqual(ServerInstance.ComputeKey("App", new ServerStartOptions()), ServerInstance.ComputeKey("App", disabled));
+    }
+
+    [Fact]
+    public void BuildProcessEnvironment_WithAppContextSwitches_PassesThemToTheStartupHook()
+    {
+        var options = new ServerStartOptions();
+        options.AppContextSwitches["B.Switch"] = false;
+        options.AppContextSwitches["A.Switch"] = true;
+
+        var environment = ServerInstance.BuildProcessEnvironment(
+            new E2EAppEntry(),
+            options,
+            "http://localhost:5006",
+            "C:/tests/TestAssembly.dll",
+            "http://localhost:6006/_ready/token");
+
+        Assert.Equal("A.Switch=true;B.Switch=false", environment["E2E_APPCONTEXT_SWITCHES"]);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("A;B")]
+    [InlineData("A=B")]
+    public void BuildProcessEnvironment_InvalidAppContextSwitchName_FailsClearly(string name)
+    {
+        var options = new ServerStartOptions();
+        options.AppContextSwitches[name] = true;
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            ServerInstance.BuildProcessEnvironment(
+                new E2EAppEntry(),
+                options,
+                "http://localhost:5007",
+                "C:/tests/TestAssembly.dll",
+                "http://localhost:6007/_ready/token"));
+
+        Assert.Contains("isn't a valid AppContext switch name", exception.Message);
+    }
+
+    [Fact]
+    public void BuildProcessEnvironment_CompiledHarnessWithAppContextSwitches_FailsClearly()
+    {
+        var entry = new E2EAppEntry { HarnessMode = E2EAppEntry.CompiledHarnessMode };
+        var options = new ServerStartOptions();
+        options.AppContextSwitches["A.Switch"] = true;
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            ServerInstance.BuildProcessEnvironment(
+                entry,
+                options,
+                "http://localhost:5008",
+                "C:/tests/TestAssembly.dll",
+                "http://localhost:6008/_ready/token"));
+
+        Assert.Contains("AppContextSwitches cannot be used with a compiled E2E harness", exception.Message);
+    }
+
     [Fact]
     public void WriteStartupFailureArtifacts_WritesStartupStdoutAndStderrFiles()
     {

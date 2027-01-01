@@ -35,8 +35,8 @@ public abstract class PageTest : ContextTest
 /// test.
 /// </summary>
 /// <remarks>
-/// Before each test, the class starts the app with the options that the test sets, or gets the server that already runs
-/// with them, and opens <see cref="Page"/> in a browser context whose requests reach the server (see
+/// Before each test, the class starts the app with the options that the test declares, or gets the server that already
+/// runs with them, and opens <see cref="Page"/> in a browser context whose requests reach the server (see
 /// <see cref="ContextTest{TApp}"/>).
 /// </remarks>
 /// <example>

@@ -27,8 +27,8 @@ public abstract class ContextTest : BrowserTest
     /// <see cref="Context"/>. Default returns an empty options object.
     /// </summary>
     /// <remarks>
-    /// The class calls it before each test, so the options can depend on the test and its data row, which the test class
-    /// reads from MSTest's <c>TestContext</c>.
+    /// The class calls it before each test, so the options can depend on the test and its data row (see
+    /// <see cref="UITest.TestCase"/>).
     /// </remarks>
     /// <example>
     /// <code>
@@ -45,9 +45,9 @@ public abstract class ContextTest : BrowserTest
     /// public override BrowserNewContextOptions GetContextOptions()
     /// {
     ///     var options = base.GetContextOptions();
-    ///     if (TestContext.TestName == nameof(NavigationMenu_CollapsesOnNarrowScreens))
+    ///     if (TestCase.Method.Name == nameof(NavigationMenu_CollapsesOnNarrowScreens))
     ///     {
-    ///         options.ViewportSize = new() { Width = (int)TestContext.TestData![0]!, Height = 800 };
+    ///         options.ViewportSize = new() { Width = TestCase.GetArgument&lt;int&gt;("width"), Height = 800 };
     ///     }
     ///
     ///     return options;
@@ -68,7 +68,26 @@ public abstract class ContextTest : BrowserTest
         => new($"{member} is available once the test has started. A [TestInitialize] method of a base class runs before that: " +
             "override InitializeCoreAsync instead, and call base.InitializeCoreAsync() first.");
 
-    private protected virtual Task<IBrowserContext> CreateContextAsync() => NewContext(GetContextOptions());
+    private protected virtual Task<IBrowserContext> CreateContextAsync()
+    {
+        ResolveOptionsWithoutApp(GetType(), TestCase);
+        return NewContext(GetContextOptions());
+    }
+
+    // A test without an app can declare options for its test suite, but not for a server. The assembly's server options are
+    // for its tests with an app.
+    internal static TestOptions ResolveOptionsWithoutApp(Type testClass, UITestCase testCase)
+    {
+        var options = TestOptions.Resolve(testClass, testCase, withAssemblyServerOptions: false);
+        if (!options.Server.IsEmpty)
+        {
+            throw new InvalidOperationException(
+                $"{testClass.Name} declares options for its server ({options.Server}), but it has no app that the test " +
+                $"infrastructure starts. Derive from ContextTest<TApp> or PageTest<TApp> to start the server with these options.");
+        }
+
+        return options;
+    }
 }
 
 /// <summary>
@@ -76,9 +95,9 @@ public abstract class ContextTest : BrowserTest
 /// <see cref="IBrowserContext"/> per test. Derive from <see cref="PageTest{TApp}"/> when the test needs one page.
 /// </summary>
 /// <remarks>
-/// Before each test, the class starts the app with the options that the test sets in
-/// <see cref="ConfigureServerAsync(TestOptions)"/>, or gets the server that already runs with them. Then it creates a
-/// traced browser context whose requests reach the server, with the server's URL as
+/// Before each test, the class starts the app with the options that the test declares (see
+/// <see cref="TestOptionAttribute"/> and <see cref="ConfigureServerAsync(TestOptions)"/>), or gets the server that already
+/// runs with them. Then it creates a traced browser context whose requests reach the server, with the server's URL as
 /// <see cref="BrowserNewContextOptions.BaseURL"/>, so tests navigate with relative URLs. The trace is kept when the test
 /// fails.
 /// </remarks>
@@ -112,14 +131,35 @@ public abstract class ContextTest<TApp> : ContextTest
     /// <summary>The test's server.</summary>
     public ServerInstance Server => _server ?? throw NotStarted(nameof(Server));
 
-    /// <summary>The options that the test's server started with.</summary>
+    /// <summary>The options that the test declared (see <see cref="TestOptionAttribute"/>), which its server started with.</summary>
     public TestOptions Options => _options ?? throw NotStarted(nameof(Options));
 
     /// <summary>
     /// Override to set the options that the test's server starts with, before it starts. The options can depend on
-    /// values that are only known at run time, such as the URL of another server that the test starts.
+    /// values that are only known at run time, such as the URL of another server that the test starts. Runs after the
+    /// options that <see cref="TestOptionAttribute"/> attributes declare.
     /// </summary>
-    /// <param name="options">The options to set.</param>
+    /// <remarks>
+    /// <para>
+    /// The values that it sets replace those that the attributes set. To set a default that a test's attribute can change,
+    /// set it only when it's missing, for example with <c>options.Server.Configuration.TryAdd(key, value)</c>.
+    /// </para>
+    /// <para>
+    /// The attributes configure only the test's server. Start the other servers that the test needs here, with their own
+    /// options, and pass their URLs to the test's server.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// protected override async Task ConfigureServerAsync(TestOptions options)
+    /// {
+    ///     var api = await StartServerAsync&lt;CatalogApi.CatalogDb&gt;(api =&gt;
+    ///         api.ConfigureServices(static services =&gt; services.AddSingleton&lt;IPayments, FakePayments&gt;()));
+    ///     options.Server.Configuration.TryAdd("services:catalogapi:http:0", api.AppUrl);
+    /// }
+    /// </code>
+    /// </example>
+    /// <param name="options">The options that the test declared, to add to.</param>
     /// <returns>A task that completes when the options are set.</returns>
     protected virtual Task ConfigureServerAsync(TestOptions options) => Task.CompletedTask;
 
@@ -154,7 +194,8 @@ public abstract class ContextTest<TApp> : ContextTest
 
     private protected override async Task<IBrowserContext> CreateContextAsync()
     {
-        var options = _options = new TestOptions();
+        // The test's browser contexts can read the options, so they're resolved first.
+        var options = _options = TestOptions.Resolve(GetType(), TestCase);
         await ConfigureServerAsync(options).ConfigureAwait(false);
         _server = await StartServerAsync(options.Server, TestCancellation).ConfigureAwait(false);
         return await NewTracedContextAsync().ConfigureAwait(false);

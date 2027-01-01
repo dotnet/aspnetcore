@@ -6,7 +6,10 @@ using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.StaticWebAssets;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
@@ -26,6 +29,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 ///   <item>Readiness notification service that POSTs to the test harness when the app starts</item>
 ///   <item>Parent PID watcher for auto-termination on test crash</item>
 ///   <item><see cref="TestSessionContext"/> + <see cref="TestLockProvider"/> + middleware for deterministic async state control, before the middleware of the app's other startup filters</item>
+///   <item>The static web assets of the app's build output in every environment, not only in Development</item>
 /// </list>
 /// <para>In every host, it applies:</para>
 /// <list type="bullet">
@@ -47,11 +51,11 @@ public static class TestHarness
     }
 
     // Runs after the app has registered its own services.
-    internal static void ConfigureHost(IServiceCollection services, Assembly testAssembly)
+    internal static void ConfigureHost(HostBuilderContext context, IServiceCollection services, Assembly testAssembly)
     {
         if (services.Any(descriptor => descriptor.ServiceType == typeof(IWebHostEnvironment)))
         {
-            AddWebHostInfrastructure(services);
+            AddWebHostInfrastructure(services, context.Configuration);
         }
 
         foreach (var configureServices in ResolveServiceOverrides(testAssembly))
@@ -60,8 +64,18 @@ public static class TestHarness
         }
     }
 
-    static void AddWebHostInfrastructure(IServiceCollection services)
+    static void AddWebHostInfrastructure(IServiceCollection services, IConfiguration configuration)
     {
+        // The test infrastructure runs apps from their build output, which serves the static web assets of the app's
+        // packages and referenced projects, such as the Blazor script, only when the web defaults enable them, in
+        // Development. Tests can run an app in another environment (see ServerStartOptions.EnvironmentName). Web hosts
+        // register their environment as an instance.
+        if (services.LastOrDefault(descriptor => descriptor.ServiceType == typeof(IWebHostEnvironment))?.ImplementationInstance is
+            IWebHostEnvironment environment && !environment.IsDevelopment())
+        {
+            StaticWebAssetsLoader.UseStaticWebAssets(environment, configuration);
+        }
+
         services.AddHostedService<ReadinessNotificationService>();
         services.AddHostedService<ParentProcessWatcher>();
 
@@ -103,15 +117,18 @@ public static class TestHarness
                 $"Could not resolve service override type '{overrideTypeName}'. " +
                 "Ensure the type name is assembly-qualified and the assembly is loadable.");
 
+        // A static method, or the method that a lambda that captures nothing compiles to, which is an instance
+        // method of a stateless class that the compiler emits.
         var method = type.GetMethod(overrideMethodName,
-                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
+                BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
                 null, [typeof(IServiceCollection)], null)
             ?? throw new InvalidOperationException(
-                $"Could not find static method '{overrideMethodName}(IServiceCollection)' on type '{type.FullName}'.");
+                $"Could not find method '{overrideMethodName}(IServiceCollection)' on type '{type.FullName}'.");
+        var target = method.IsStatic ? null : Activator.CreateInstance(type, nonPublic: true);
 
         return services =>
         {
-            method.Invoke(null, [services]);
+            method.Invoke(target, [services]);
         };
     }
 

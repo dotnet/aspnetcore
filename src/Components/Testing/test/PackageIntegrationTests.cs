@@ -74,6 +74,11 @@ public class PackageIntegrationTests
         Assert.Contains("__UITestInitializeAsync", generatedSource);
         Assert.Contains("__UITestCleanupAsync", generatedSource);
 
+        var resolverSource = File.ReadAllText(Directory
+            .EnumerateFiles(TestData.GeneratedSourcesPath, "ServiceOverrideResolver.g.cs", SearchOption.AllDirectories)
+            .Single());
+        Assert.Contains("\"UseConsumerServices\" => global::PackageConsumer.Tests.PackageConsumerUITest.UseConsumerServices,", resolverSource);
+
         var entry = ReadSingleManifestEntry(TestData.BuildManifestPath);
         Assert.Equal("dotnet", entry.Executable);
         Assert.Equal("run --no-build --no-restore --no-launch-profile", entry.Arguments);

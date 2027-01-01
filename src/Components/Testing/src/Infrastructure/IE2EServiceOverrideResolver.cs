@@ -15,9 +15,10 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// <remarks>
 /// <para>
 /// The source generator detects <c>ConfigureServices&lt;T&gt;("MethodName")</c>
-/// call sites at compile time, validates the method signature, and emits a
+/// call sites, and calls that pass a static method group, at compile time, validates the method signature, and emits a
 /// <c>ServiceOverrideResolver</c> that maps (type name, method name) pairs to
-/// direct delegate references — eliminating reflection at runtime.
+/// direct delegate references — eliminating reflection at runtime. The app finds lambdas, and methods that the
+/// resolver can't access, by reflection.
 /// </para>
 /// <para>
 /// <see cref="TestHarness"/> discovers the generated resolver

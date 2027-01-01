@@ -31,6 +31,14 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    internal static readonly DiagnosticDescriptor ServiceOverrideCapturesState = new(
+        "E2E004",
+        "Service override captures state",
+        "The service override captures {0}, but it runs in the app's process, which can't use the test's state. Use a static lambda or a static method.",
+        "Microsoft.AspNetCore.Components.Testing",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     // E2E005 has a message for each reason why a test class doesn't run with the test infrastructure.
     internal static readonly DiagnosticDescriptor TestClassNotMarked = new(
         "E2E005",
@@ -48,6 +56,46 @@ internal static class DiagnosticDescriptors
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    internal static readonly DiagnosticDescriptor ServerOptionWithoutApp = new(
+        "E2E006",
+        "Server option on a test without an app",
+        "[{0}] configures the test's server, but '{1}' has no app that the test infrastructure starts. Derive from ContextTest<TApp> or PageTest<TApp>.",
+        "Microsoft.AspNetCore.Components.Testing",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor TestOptionHasNoEffect = new(
+        "E2E007",
+        "Test option has no effect",
+        "[{0}] has no effect on '{1}', because only ContextTest and PageTest apply the options that tests declare. Derive from one of them, or set the option in code.",
+        "Microsoft.AspNetCore.Components.Testing",
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor FromParameterNotFound = new(
+        "E2E008",
+        "Test option takes its value from a parameter that the test doesn't have",
+        "[{0}] takes its value from parameter '{1}', but test method '{2}' has no parameter with that name",
+        "Microsoft.AspNetCore.Components.Testing",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor TestOptionValueSource = new(
+        "E2E009",
+        "Test option needs either a value or FromParameter",
+        "[{0}] needs either a value or FromParameter, but not both",
+        "Microsoft.AspNetCore.Components.Testing",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor FromParameterTypeMismatch = new(
+        "E2E010",
+        "Test option takes its value from a parameter of the wrong type",
+        "[{0}] needs a {1} value, but parameter '{2}' of test method '{3}' is a {4}",
+        "Microsoft.AspNetCore.Components.Testing",
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     internal static readonly DiagnosticDescriptor GenericTestClass = new(
         "E2E011",
         "Test class is generic",
@@ -55,6 +103,15 @@ internal static class DiagnosticDescriptors
         "Microsoft.AspNetCore.Components.Testing",
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    internal static readonly DiagnosticDescriptor PlaywrightTestFrameworkReferenced = new(
+        "E2E012",
+        "Playwright's test base classes are referenced",
+        "The project references {0}, whose base classes PlaywrightTest, BrowserTest, ContextTest and PageTest have the same names as those of Components.Testing. Remove the reference: Components.Testing's classes create the browser and its contexts themselves.",
+        "Microsoft.AspNetCore.Components.Testing",
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        customTags: WellKnownDiagnosticTags.CompilationEnd);
 
     internal static readonly DiagnosticDescriptor LifecycleMethodInBoundClass = new(
         "E2E013",

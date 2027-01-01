@@ -37,9 +37,16 @@ public abstract class UITest : IAsyncDisposable
 
     // Identifies the test's dedicated servers, so that no other test gets them.
     private readonly string _dedicatedServerSession = Guid.NewGuid().ToString("N");
+    private UITestCase? _testCase;
     private TestArtifacts? _artifacts;
     private int _initializeStarted;
     private int _cleanupStarted;
+
+    /// <summary>
+    /// Gets the test method that is running and its arguments, from the test framework, so base classes can set up a
+    /// test from its attributes and arguments.
+    /// </summary>
+    protected UITestCase TestCase => _testCase ??= new(Binding.TestMethod, Binding.TestArguments);
 
     // The test framework binding that the source generator emits into the test class.
     internal ITestFrameworkBinding Binding => this as ITestFrameworkBinding ?? throw new InvalidOperationException(
