@@ -353,7 +353,10 @@ internal abstract partial class Http3Stream : HttpProtocol, IHttp3Stream, IHttpS
         // Allow a 2x grace before aborting the stream. We'll check the size limit again later where we can send a 431.
         if (_totalParsedHeaderSize > ServerOptions.Limits.MaxRequestHeadersTotalSize * 2)
         {
-            throw new Http3StreamErrorException(CoreStrings.BadRequest_HeadersExceedMaxTotalSize, Http3ErrorCode.RequestRejected);
+            // Trailers arrive after the request was dispatched to the app, so it may have been processed.
+            // RFC 9114 4.1.1: H3_REQUEST_REJECTED MUST NOT be used for partially or fully processed requests.
+            var errorCode = _requestHeaderParsingState == RequestHeaderParsingState.Trailers ? Http3ErrorCode.RequestCancelled : Http3ErrorCode.RequestRejected;
+            throw new Http3StreamErrorException(CoreStrings.BadRequest_HeadersExceedMaxTotalSize, errorCode);
         }
 
         try
