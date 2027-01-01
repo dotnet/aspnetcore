@@ -187,7 +187,16 @@ public class ComponentStatePersistenceManager
                 continue;
             }
 
-            if (registration.Callback.Target is IComponent component)
+            var component = registration.Callback.Target switch
+            {
+                IComponent target => target,
+                // A [PersistentState] property registers its callback on the subscription, not on the
+                // component that declares the property.
+                PersistentValueProviderComponentSubscription subscription => subscription.Component,
+                _ => null,
+            };
+
+            if (component is not null)
             {
                 var componentRenderMode = renderer.GetComponentRenderMode(component);
                 if (componentRenderMode != null)
