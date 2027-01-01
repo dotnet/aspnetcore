@@ -10,7 +10,7 @@ namespace Microsoft.AspNetCore.Components.WebView.StaticWebAssets;
 
 /// <summary>
 /// Creates a throwaway solution on disk that references the locally-built WebView package and runs
-/// the repo SDK (.dotnet) to build/publish it. Used to validate that consuming the package produces
+/// the SDK selected by the test build to build/publish it. Used to validate that consuming the package produces
 /// the expected static web asset endpoints (issue #67374).
 ///
 /// Working folders live under the repo's artifacts/tmp directory (not the system temp folder), and
@@ -112,21 +112,33 @@ internal sealed class ConsumerBuild : IDisposable
     }
 
     /// <param name="verb">The dotnet verb plus its options, e.g. "publish -c Release".</param>
-    /// <param name="projectRelativePath">Project to build, relative to the working folder.</param>
-    public ProcessResult Run(string verb, string projectRelativePath)
+    /// <param name="projectPath">Project to build, absolute or relative to the working folder.</param>
+    /// <param name="evictWebViewPackage">Whether the build needs the freshly packed WebView package.</param>
+    public ProcessResult Run(string verb, string projectPath, bool evictWebViewPackage = true)
     {
         // The package version under test is constant (e.g. 12.0.0-dev). Make sure a previously
         // extracted copy in the shared repo cache (used as a fallback folder) can't shadow the
         // freshly built package; restore will then pull it from the local feed.
-        EvictFromFallbackCache("Microsoft.AspNetCore.Components.WebView");
+        if (evictWebViewPackage)
+        {
+            EvictFromFallbackCache("Microsoft.AspNetCore.Components.WebView");
+        }
 
         // Capture a binary log under artifacts/log so CI uploads it and failures can be analyzed.
         var verbName = verb.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "build";
         var binlogPath = Path.Combine(StaticWebAssetsTestData.ArtifactsLogDir, $"WebViewStaticWebAssets-{_id}-{verbName}.binlog");
         Directory.CreateDirectory(StaticWebAssetsTestData.ArtifactsLogDir);
 
-        var arguments = $"{verb} \"{Path.Combine(_root, projectRelativePath)}\" -bl:\"{binlogPath}\"";
-        var psi = new ProcessStartInfo(StaticWebAssetsTestData.DotNetHost)
+        var dotNetHost = StaticWebAssetsTestData.DotNetHost;
+        var dotNetRoot = Path.GetDirectoryName(dotNetHost)!;
+        var targetingPackRoot = StaticWebAssetsTestData.NetCoreTargetingPackRoot;
+        if (string.IsNullOrEmpty(targetingPackRoot) || !Directory.Exists(targetingPackRoot))
+        {
+            targetingPackRoot = Path.Combine(dotNetRoot, "packs");
+        }
+
+        var arguments = $"{verb} \"{Path.Combine(_root, projectPath)}\" -p:NetCoreTargetingPackRoot=\"{targetingPackRoot.TrimEnd('\\', '/')}\" -bl:\"{binlogPath}\"";
+        var psi = new ProcessStartInfo(dotNetHost)
         {
             Arguments = arguments,
             WorkingDirectory = _root,
@@ -135,9 +147,8 @@ internal sealed class ConsumerBuild : IDisposable
             InheritedHandles = [],
         };
 
-        // Keep the build hermetic: pin the repo runtime and stop the SDK from reaching outside the
-        // .dotnet folder. The global-packages folder is configured via NuGet.config.
-        psi.Environment["DOTNET_ROOT"] = Path.Combine(StaticWebAssetsTestData.RepoRoot, ".dotnet");
+        // Keep the runtime root aligned with the selected SDK host.
+        psi.Environment["DOTNET_ROOT"] = dotNetRoot;
         psi.Environment["DOTNET_MULTILEVEL_LOOKUP"] = "0";
         psi.Environment["DOTNET_SKIP_FIRST_TIME_EXPERIENCE"] = "1";
         psi.Environment["DOTNET_NOLOGO"] = "1";

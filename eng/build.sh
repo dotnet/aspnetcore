@@ -324,10 +324,10 @@ if [ "$build_managed" = true ] || ([ "$build_all" = true ] && [ "$build_managed"
             build_nodejs=false
         fi
     fi
+fi
 
-    if [ "$build_nodejs" = false ]; then
-        __warn "Some managed projects depend on NodeJS projects. Building NodeJS is disabled so the managed projects will fallback to using the output from previous builds. The output may not be correct or up to date."
-    fi
+if [ "$build_nodejs" = false ] && { [ "$build_managed" = true ] || ([ "$build_all" = true ] && [ "$build_managed" != false ]) || [ -n "$build_projects" ]; }; then
+    __warn "Building NodeJS is disabled. Some managed projects will use output from previous builds, which may be out of date. Blazor framework scripts are excluded even if they were built earlier, so apps that serve them will return 404 for those scripts."
 fi
 
 # Only set these MSBuild properties if they were explicitly set by build parameters.
