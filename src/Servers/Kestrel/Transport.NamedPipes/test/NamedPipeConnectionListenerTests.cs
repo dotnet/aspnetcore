@@ -120,6 +120,50 @@ public class NamedPipeConnectionListenerTests : TestApplicationErrorLoggerLogged
     }
 
     [ConditionalFact]
+    public async Task DisposeAsync_IsExactlyOnce_RepeatedDisposeReturnsStreamOnce()
+    {
+        // Arrange
+        var testObjectPoolProvider = new TestObjectPoolProvider();
+        var options = new NamedPipeTransportOptions
+        {
+            ListenerQueueCount = 2
+        };
+        await using var connectionListener = await NamedPipeTestHelpers.CreateConnectionListenerFactory(LoggerFactory, options: options, objectPoolProvider: testObjectPoolProvider);
+        var pool = Assert.Single(testObjectPoolProvider.Pools);
+        Assert.Equal(options.ListenerQueueCount, pool.GetCount);
+
+        // Act: dispose the same connection more than once, sequentially and
+        // concurrently, as the connection-limit rejection path can. Only the
+        // first disposal may return the stream to the listener pool.
+        var acceptTask1 = connectionListener.AcceptAsync();
+        await using var clientStream1 = NamedPipeTestHelpers.CreateClientStream(connectionListener.EndPoint);
+        await clientStream1.ConnectAsync();
+        var serverConnection1 = await acceptTask1.DefaultTimeout();
+        await serverConnection1.DisposeAsync().AsTask().DefaultTimeout();
+        await serverConnection1.DisposeAsync().AsTask().DefaultTimeout();
+        await Task.WhenAll(
+            serverConnection1.DisposeAsync().AsTask(),
+            serverConnection1.DisposeAsync().AsTask(),
+            serverConnection1.DisposeAsync().AsTask()).DefaultTimeout();
+
+        // Assert: the stream was returned to the pool exactly once.
+        Assert.Equal(1, pool.ReturnSuccessCount);
+        Assert.Equal(0, pool.ReturnFailureCount);
+
+        // The listener must still accept a new connection afterwards.
+        var acceptTask2 = connectionListener.AcceptAsync();
+        await using var clientStream2 = NamedPipeTestHelpers.CreateClientStream(connectionListener.EndPoint);
+        await clientStream2.ConnectAsync();
+        var serverConnection2 = await acceptTask2.DefaultTimeout();
+        await serverConnection2.DisposeAsync().AsTask().DefaultTimeout();
+
+        Assert.Equal(2, pool.ReturnSuccessCount);
+        Assert.Equal(0, pool.ReturnFailureCount);
+
+        await connectionListener.DisposeAsync().DefaultTimeout();
+    }
+
+    [ConditionalFact]
     public async Task AcceptAsync_UnbindAfterCall_CleanExit()
     {
         // Arrange
