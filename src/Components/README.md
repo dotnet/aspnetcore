@@ -29,7 +29,9 @@ The following contains a description of each sub-directory in the `Components` d
 
 ## Development Setup
 
-**Note**: To build other specific projects from source, follow the instructions [on building the project](../../docs/BuildFromSource.md#step-3-build-the-repo).
+For targeted iteration and troubleshooting, see the [Components build recipes](BUILD.md).
+
+**Note**: To build other specific projects from source, follow the [guide to the build script](../../docs/BuildFromSource.md#guide-to-the-build-script).
 
 ### Building ASP.NET Core Components
 
@@ -86,45 +88,24 @@ The following contains a description of each sub-directory in the `Components` d
 
 ### Test
 
-This project contains a collection of unit tests implemented with XUnit and E2E tests implemented using Selenium. In order to run the E2E tests, you will need to have [Node v16](https://nodejs.org/en/) installed on your machine.
+Components unit tests use xUnit.
 
-The E2E tests are located in the `tests/E2ETest` folder. The E2E test assets are located in the `test/testassets` directory, and it contains a top-level `TestServer` which instantiates different app servers for specific scenarios:
+In order to run the [Components E2E tests](VALIDATION.md#e2e-testing-structure), you will need to have [Node v16](https://nodejs.org/en/) installed on your machine.
+
+The test server instantiates different app servers for specific scenarios:
 
 - Standalone Blazor WASM
 - Hosted Blazor WASM
 - Blazor Server
 - Blazor Server with pre-rendering
 
-Each app server mounts the same `BasicTestApp` application under each scenario (located at `tests/testassets/BasicTestApp`).
+Each app server mounts the same [BasicTestApp](test/testassets/BasicTestApp) application under each scenario.
 
 These tests are run in the CI as part of the [`aspnetcore-components-e2e`](https://dev.azure.com/dnceng/public/_build?definitionId=1026) pipeline.
 
 #### How to run the E2E Tests
 
-The E2E tests can be run and debugged directly from Visual Studio (as explained in the previous section). To run the tests from the command line,
-follow the previous build steps and then these commands:
-
-1. Activate the locally installed .NET by running the following command.
-
-     ```bash
-     # Linux or Mac
-     source activate.sh
-     ```
-
-     ```powershell
-     # Windows
-     . ./activate.ps1
-     ```
-
-1. Start the tests.
-
-     ```powershell
-     dotnet test ./src/Components/test/E2ETest
-     ```
-
-Note, you may wish to filter tests using the `--filter` command (ie. `dotnet test --filter <TEST_NAME> ./src/Components/test/E2ETest`).
-
-Please see the [`Build From Source`](https://github.com/dotnet/aspnetcore/blob/main/docs/BuildFromSource.md) docs for more information on building and testing from source.
+The E2E tests can be run and debugged directly from Visual Studio. For the command line, follow the [targeted E2E build and test recipes](VALIDATION.md#running-e2e-tests).
 
 ##### WebAssembly Trimming
 
