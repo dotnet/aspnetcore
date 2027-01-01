@@ -5817,6 +5817,69 @@ public class Http2ConnectionTests : Http2TestBase
         AssertConnectionNoError();
     }
 
+    [Fact]
+    public async Task RequestBodyReadCanceledByToken_ResetsAndDrainsRequest_ConnectionServesNextStream()
+    {
+        var postHeaders = new[]
+        {
+            new KeyValuePair<string, string>(InternalHeaderNames.Method, "POST"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+        };
+        await InitializeConnectionAsync(async context =>
+        {
+            if (HttpMethods.IsGet(context.Request.Method))
+            {
+                return;
+            }
+
+            using var cts = new CancellationTokenSource();
+            var readTask = context.Request.BodyReader.ReadAsync(cts.Token);
+            Assert.False(readTask.IsCompleted);
+
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await readTask).DefaultTimeout();
+
+            await context.Response.WriteAsync("Read cancelled");
+        });
+
+        await StartStreamAsync(1, postHeaders, endStream: false);
+
+        var firstHeadersFrame = await ExpectAsync(Http2FrameType.HEADERS,
+            withLength: 32,
+            withFlags: (byte)Http2HeadersFrameFlags.END_HEADERS,
+            withStreamId: 1);
+        _hpackDecoder.Decode(firstHeadersFrame.PayloadSequence, endHeaders: true, handler: this);
+        Assert.Equal("200", _decodedHeaders[InternalHeaderNames.Status]);
+        _decodedHeaders.Clear();
+        var dataFrame = await ExpectAsync(Http2FrameType.DATA,
+            withLength: 14,
+            withFlags: (byte)Http2DataFrameFlags.NONE,
+            withStreamId: 1);
+        Assert.Equal("Read cancelled", Encoding.ASCII.GetString(dataFrame.PayloadSequence.ToArray()));
+        await ExpectAsync(Http2FrameType.DATA,
+            withLength: 0,
+            withFlags: (byte)Http2DataFrameFlags.END_STREAM,
+            withStreamId: 1);
+        await WaitForStreamErrorAsync(1, Http2ErrorCode.NO_ERROR, null);
+
+        await SendDataAsync(1, _helloWorldBytes, endStream: true);
+
+        await StartStreamAsync(3, _browserRequestHeaders, endStream: true);
+
+        var headersFrame = await ReceiveFrameAsync();
+        Assert.Equal(Http2FrameType.HEADERS, headersFrame.Type);
+        Assert.Equal(3, headersFrame.StreamId);
+        Assert.Equal((byte)(Http2HeadersFrameFlags.END_HEADERS | Http2HeadersFrameFlags.END_STREAM), headersFrame.Flags);
+        _hpackDecoder.Decode(headersFrame.PayloadSequence, endHeaders: true, handler: this);
+        Assert.Equal("200", _decodedHeaders[InternalHeaderNames.Status]);
+
+        await StopConnectionAsync(expectedLastStreamId: 3, ignoreNonGoAwayFrames: false);
+
+        AssertConnectionNoError();
+        Assert.DoesNotContain(LogMessages, m => m.LogLevel >= LogLevel.Warning);
+    }
+
     [Theory]
     [InlineData((int)(Http2FrameType.DATA))]
     [InlineData((int)(Http2FrameType.WINDOW_UPDATE))]

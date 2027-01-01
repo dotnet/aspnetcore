@@ -67,6 +67,13 @@ internal sealed class Http1ContentLengthMessageBody : Http1MessageBody
                 _isReading = false;
                 throw new TaskCanceledException("The request was aborted", ex);
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Reset the reading state so the remaining request body can still be drained after the caller cancels a read.
+                _isReading = false;
+                StopTimingRead(0);
+                throw;
+            }
 
             void ResetReadingState()
             {

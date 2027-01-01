@@ -174,6 +174,66 @@ public class RequestTests : TestApplicationErrorLoggerLoggedTest
         }
     }
 
+    [Theory]
+    [InlineData("Content-Length: 11", "Hello World")]
+    [InlineData("Transfer-Encoding: chunked", "B\r\nHello World\r\n0\r\n\r\n")]
+    public async Task RequestBodyReadCanceledByTokenDrainsRequestAndKeepsConnectionAlive(string framingHeader, string body)
+    {
+        await using (var server = new TestServer(async context =>
+        {
+            if (HttpMethods.IsGet(context.Request.Method))
+            {
+                context.Response.ContentLength = 6;
+                await context.Response.WriteAsync("Second");
+                return;
+            }
+
+            using var cts = new CancellationTokenSource();
+            var readTask = context.Request.BodyReader.ReadAsync(cts.Token);
+            Assert.False(readTask.IsCompleted);
+
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await readTask).DefaultTimeout();
+
+            context.Response.ContentLength = 14;
+            await context.Response.WriteAsync("Read cancelled");
+        }, new TestServiceContext(LoggerFactory)))
+        {
+            using (var connection = server.CreateConnection())
+            {
+                await connection.Send(
+                    "POST / HTTP/1.1",
+                    "Host:",
+                    framingHeader,
+                    "",
+                    "");
+
+                await connection.Receive(
+                    "HTTP/1.1 200 OK",
+                    "Content-Length: 14",
+                    $"Date: {server.Context.DateHeaderValue}",
+                    "",
+                    "Read cancelled");
+
+                await connection.Send(body);
+                await connection.Send(
+                    "GET / HTTP/1.1",
+                    "Host:",
+                    "",
+                    "");
+
+                await connection.Receive(
+                    "HTTP/1.1 200 OK",
+                    "Content-Length: 6",
+                    $"Date: {server.Context.DateHeaderValue}",
+                    "",
+                    "Second");
+            }
+        }
+
+        Assert.DoesNotContain(TestSink.Writes, w => w.EventId.Name == "RequestBodyDrainBodyReaderInvalidState");
+    }
+
     [Fact]
     public async Task CanUpgradeRequestWithConnectionKeepAliveUpgradeHeader()
     {

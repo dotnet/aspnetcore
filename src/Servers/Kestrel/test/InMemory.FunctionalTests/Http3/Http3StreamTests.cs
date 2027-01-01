@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Internal;
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Http3;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Primitives;
 using Microsoft.Net.Http.Headers;
 
@@ -804,6 +805,54 @@ public class Http3StreamTests : Http3TestBase
         Assert.Contains("date", responseHeaders.Keys, StringComparer.OrdinalIgnoreCase);
         Assert.Equal("200", responseHeaders[InternalHeaderNames.Status]);
         Assert.Equal("0", responseHeaders[HeaderNames.ContentLength]);
+    }
+
+    [Fact]
+    public async Task RequestBodyReadCanceledByToken_ResponseCompletes_ConnectionServesNextStream()
+    {
+        var postHeaders = new[]
+        {
+            new KeyValuePair<string, string>(InternalHeaderNames.Method, "POST"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+        };
+        var getHeaders = new[]
+        {
+            new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+        };
+
+        var requestStream = await Http3Api.InitializeConnectionAndStreamsAsync(async context =>
+        {
+            if (HttpMethods.IsGet(context.Request.Method))
+            {
+                return;
+            }
+
+            using var cts = new CancellationTokenSource();
+            var readTask = context.Request.BodyReader.ReadAsync(cts.Token);
+            Assert.False(readTask.IsCompleted);
+
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await readTask).DefaultTimeout();
+
+            await context.Response.WriteAsync("Read cancelled");
+        }, postHeaders, endStream: false);
+
+        var responseHeaders = await requestStream.ExpectHeadersAsync();
+        Assert.Equal("200", responseHeaders[InternalHeaderNames.Status]);
+        var responseData = await requestStream.ExpectDataAsync();
+        Assert.Equal("Read cancelled", Encoding.ASCII.GetString(responseData.ToArray()));
+        await requestStream.ExpectReceiveEndOfStream();
+        await requestStream.OnDisposedTask.DefaultTimeout();
+
+        var secondStream = await Http3Api.CreateRequestStream(getHeaders, endStream: true);
+        var secondResponseHeaders = await secondStream.ExpectHeadersAsync();
+        Assert.Equal("200", secondResponseHeaders[InternalHeaderNames.Status]);
+        await secondStream.ExpectReceiveEndOfStream();
+
+        Assert.DoesNotContain(LogMessages, m => m.LogLevel >= LogLevel.Warning);
     }
 
     [Fact]
