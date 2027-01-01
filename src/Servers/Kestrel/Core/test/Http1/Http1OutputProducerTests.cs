@@ -3,7 +3,9 @@
 
 using System;
 using System.Buffers;
+using System.Collections.Generic;
 using System.IO.Pipelines;
+using System.Text;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
@@ -161,6 +163,58 @@ public class Http1OutputProducerTests : IDisposable
     }
 
     [Fact]
+    public void GetMemory_WhenRentingNewSegmentThrows_DoesNotCountOrDisposeCurrentSegmentTwice()
+    {
+        using var memoryPool = new ThrowOnSecondRentMemoryPool();
+        var output = CreateOutputProducer(memoryPool: memoryPool);
+
+        output.GetMemory(1);
+        output.Advance(1);
+
+        // The current segment doesn't have enough space left, so this completes it and rents another one.
+        Assert.Throws<OutOfMemoryException>(() => { output.GetMemory(memoryPool.MaxBufferSize); });
+
+        Assert.Equal(1, output.UnflushedBytes);
+
+        output.Dispose();
+
+        var owner = Assert.Single(memoryPool.Owners);
+        Assert.Equal(1, owner.DisposeCount);
+    }
+
+    [Fact]
+    public async Task WriteAfterRentingNewSegmentThrows_PreservesPreviouslyWrittenData()
+    {
+        using var memoryPool = new ThrowOnSecondRentMemoryPool();
+        var output = CreateOutputProducer(memoryPool: memoryPool);
+
+        "first"u8.CopyTo(output.GetSpan(5));
+        output.Advance(5);
+
+        Assert.Throws<OutOfMemoryException>(() => { output.GetMemory(memoryPool.MaxBufferSize); });
+
+        // This would fit in the first segment, but that segment is already completed so it must not be reused.
+        "second"u8.CopyTo(output.GetSpan(6));
+        output.Advance(6);
+
+        output.WriteResponseHeaders(200, "OK", new HttpResponseHeaders(), ResponseBodyMode.ContentLength, appComplete: false);
+        await output.FlushAsync();
+
+        var result = await output.Pipe.Reader.ReadAsync();
+        var response = Encoding.ASCII.GetString(result.Buffer.ToArray());
+        output.Pipe.Reader.AdvanceTo(result.Buffer.End);
+
+        Assert.EndsWith("\r\n\r\nfirstsecond", response);
+
+        output.Dispose();
+        output.Pipe.Writer.Complete();
+        output.Pipe.Reader.Complete();
+
+        Assert.Equal(2, memoryPool.Owners.Count);
+        Assert.All(memoryPool.Owners, owner => Assert.Equal(1, owner.DisposeCount));
+    }
+
+    [Fact]
     public void AllocatesFakeMemorySmallerThanMaxBufferSize()
     {
         var pipeOptions = new PipeOptions
@@ -266,6 +320,40 @@ public class Http1OutputProducerTests : IDisposable
             Mock.Of<IHttpOutputAborter>());
 
         return socketOutput;
+    }
+
+    private sealed class ThrowOnSecondRentMemoryPool : MemoryPool<byte>
+    {
+        private int _rentCount;
+
+        public override int MaxBufferSize => 4096;
+
+        public List<TrackingMemoryOwner> Owners { get; } = [];
+
+        public override IMemoryOwner<byte> Rent(int minBufferSize = -1)
+        {
+            if (++_rentCount == 2)
+            {
+                throw new OutOfMemoryException();
+            }
+
+            var owner = new TrackingMemoryOwner(MaxBufferSize);
+            Owners.Add(owner);
+            return owner;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+        }
+    }
+
+    private sealed class TrackingMemoryOwner(int size) : IMemoryOwner<byte>
+    {
+        public Memory<byte> Memory { get; } = new byte[size];
+
+        public int DisposeCount { get; private set; }
+
+        public void Dispose() => DisposeCount++;
     }
 
     private sealed class TestConnectionMetricsContextFeature : IConnectionMetricsContextFeature
