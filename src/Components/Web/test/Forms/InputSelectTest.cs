@@ -267,6 +267,48 @@ public class InputSelectTest
         Assert.Equal("custom-select-id", idAttribute.AttributeValue);
     }
 
+    [Fact]
+    public async Task MultiSelectInStaticSsrDoesNotRenderMarkerInput()
+    {
+        var model = new TestModel();
+        var rootComponent = new TestInputHostComponent<string[], TestInputSelect<string[]>>
+        {
+            EditContext = new EditContext(model),
+            Value = model.StringArray,
+            ValueExpression = () => model.StringArray,
+            AdditionalAttributes = new Dictionary<string, object>
+            {
+                { "disabled", true },
+                { "form", "my-form" },
+                { "class", "my-class" }
+            }
+        };
+
+        var componentId = await RenderAndGetInputSelectComponentIdAsync(rootComponent);
+        var frames = _testRenderer.GetCurrentRenderTreeFrames(componentId);
+
+        Assert.DoesNotContain(frames.Array.Take(frames.Count), f =>
+            f.FrameType == RenderTreeFrameType.Element &&
+            f.ElementName == "input");
+    }
+
+    [Fact]
+    public async Task SingleSelectInStaticSsrDoesNotRenderHiddenMarkerInput()
+    {
+        var model = new TestModel();
+        var rootComponent = new TestInputHostComponent<TestEnum, TestInputSelect<TestEnum>>
+        {
+            EditContext = new EditContext(model),
+            ValueExpression = () => model.NotNullableEnum
+        };
+
+        var componentId = await RenderAndGetInputSelectComponentIdAsync(rootComponent);
+        var frames = _testRenderer.GetCurrentRenderTreeFrames(componentId);
+        Assert.DoesNotContain(frames.Array.Take(frames.Count), f =>
+            f.FrameType == RenderTreeFrameType.Element &&
+            f.ElementName == "input");
+    }
+
     private async Task<int> RenderAndGetInputSelectComponentIdAsync<TValue>(TestInputHostComponent<TValue, TestInputSelect<TValue>> hostComponent)
     {
         var hostComponentId = _testRenderer.AssignRootComponentId(hostComponent);
@@ -296,6 +338,8 @@ public class InputSelectTest
         public int NotNullableInt { get; set; }
 
         public int? NullableInt { get; set; }
+
+        public string[] StringArray { get; set; } = Array.Empty<string>();
     }
 
     class TestInputSelect<TValue> : InputSelect<TValue>

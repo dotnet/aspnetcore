@@ -1,0 +1,30 @@
+@page "/forms/default-form-input-select-multiple"
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Mvc
+@attribute [RequestFormLimits(KeyLengthLimit = 32)]
+
+<EditForm Model="this" FormName="multi-select" OnValidSubmit="HandleSubmit">
+    <InputSelect id="multi-select" name="@FieldName" @bind-Value="SelectedOptions">
+        <option value="Admin" selected="@(SelectedOptions?.Contains("Admin") == true)">Admin</option>
+        <option value="User" selected="@(SelectedOptions?.Contains("User") == true)">User</option>
+    </InputSelect>
+    <button id="send" type="submit">Send</button>
+</EditForm>
+
+@if (_result is not null)
+{
+    <p id="result">@_result</p>
+}
+
+@code {
+    private const string FieldName = "InitializedMultipleSelectOptions";
+    private string? _result;
+
+    [SupplyParameterFromForm(Name = FieldName)]
+    private string[]? SelectedOptions { get; set; }
+
+    protected override void OnInitialized() => SelectedOptions ??= ["Admin", "User"];
+
+    private void HandleSubmit() =>
+        _result = SelectedOptions is null ? "null" : $"[{string.Join(", ", SelectedOptions)}]";
+}

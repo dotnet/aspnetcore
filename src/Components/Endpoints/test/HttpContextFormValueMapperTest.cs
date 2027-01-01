@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using Microsoft.AspNetCore.Components.Forms.Mapping;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -41,5 +42,43 @@ public class HttpContextFormValueMapperTest
 
         var canMap = mapper.CanMap(typeof(string), scopeName, formNameOrNull);
         Assert.Equal(expectedResult, canMap);
+    }
+
+    [Fact]
+    public void Map_FieldNamedBlazorInputSelectPreservesItsValues()
+    {
+        var fieldName = "__BlazorInputSelect";
+        var values = new Dictionary<string, StringValues> { [fieldName] = "Admin" };
+
+        var context = MapArray(values, fieldName, 64);
+
+        Assert.Equal(new[] { "Admin" }, Assert.IsType<string[]>(context.Result));
+    }
+
+    [Fact]
+    public void Map_CollectionFieldAtMaximumKeySizeMapsSingleValue()
+    {
+        const int maxKeySize = 64;
+        var fieldName = new string('a', maxKeySize);
+        var values = new Dictionary<string, StringValues> { [fieldName] = "Admin" };
+
+        var context = MapArray(values, fieldName, maxKeySize);
+
+        Assert.Equal(new[] { "Admin" }, Assert.IsType<string[]>(context.Result));
+    }
+
+    private static FormValueMappingContext MapArray(Dictionary<string, StringValues> values, string fieldName, int maxKeySize)
+    {
+        var formData = new HttpContextFormDataProvider();
+        formData.SetFormData("some-form", values, new FormFileCollection());
+        var mapper = new HttpContextFormValueMapper(formData, Options.Create(new RazorComponentsServiceOptions
+        {
+            MaxFormMappingKeySize = maxKeySize,
+        }));
+        var context = new FormValueMappingContext("", "some-form", typeof(string[]), fieldName);
+
+        mapper.Map(context);
+
+        return context;
     }
 }

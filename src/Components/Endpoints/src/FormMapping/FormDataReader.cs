@@ -236,7 +236,7 @@ internal struct FormDataReader : IDisposable
 
     internal readonly bool TryGetValue([NotNullWhen(true)] out string? value)
     {
-        var foundSingleValue = _readOnlyMemoryKeys.TryGetValue(new FormKey(_currentPrefixBuffer), out var result) || result.Count == 1;
+        var foundSingleValue = _readOnlyMemoryKeys.TryGetValue(new FormKey(_currentPrefixBuffer), out var result) && result.Count > 0;
         if (foundSingleValue)
         {
             value = result[0];

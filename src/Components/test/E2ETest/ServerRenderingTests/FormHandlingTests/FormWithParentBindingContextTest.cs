@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Components.E2ETest.Infrastructure;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure.ServerFixtures;
 using Microsoft.AspNetCore.E2ETesting;
 using OpenQA.Selenium;
+using OpenQA.Selenium.Support.UI;
 using TestServer;
 using Xunit.Abstractions;
 
@@ -119,6 +120,23 @@ public class FormWithParentBindingContextTest : ServerTestBase<BasicTestAppServe
 
         Browser.Equal("stranger", () => Browser.Exists(By.Id("hidden")).GetDomProperty("value"));
         Browser.Equal("Hello stranger!", () => Browser.Exists(By.Id("pass")).Text);
+    }
+
+    [Fact]
+    public void CanDeselectAllOptionsInStaticSsrMultiInputSelect()
+    {
+        Navigate(ServerPathBase + "/forms/default-form-input-select-multiple");
+
+        Browser.Exists(By.Id("send")).Click();
+        Browser.Equal("[Admin, User]", () => Browser.Exists(By.Id("result")).Text);
+
+        var select = new SelectElement(Browser.Exists(By.Id("multi-select")));
+        Assert.Equal(2, select.AllSelectedOptions.Count);
+        select.DeselectAll();
+        Assert.Empty(select.AllSelectedOptions);
+        Browser.Exists(By.Id("send")).Click();
+
+        Browser.Equal("[]", () => Browser.Exists(By.Id("result")).Text);
     }
 
     [Theory]
