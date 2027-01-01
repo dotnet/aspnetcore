@@ -19,11 +19,13 @@ using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.AspNetCore.Components.Test.Helpers;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Html;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.DotNet.RemoteExecutor;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
@@ -1148,6 +1150,37 @@ public class EndpointHtmlRendererTest
     }
 
     [Fact]
+    public async Task CacheView_AsyncParentInitialization_CachesFinalContentForSameKey()
+    {
+        await using var provider = new ServiceCollection().AddRazorComponents().Services
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+            .AddSingleton(Mock.Of<IWebHostEnvironment>(environment => environment.WebRootFileProvider == new NullFileProvider()))
+            .AddSingleton(_dataprotectorProvider)
+            .BuildServiceProvider();
+
+        Assert.Equal("first-final", await RenderRequestAsync(isFirstRequest: true));
+        Assert.Equal("first-final", await RenderRequestAsync(isFirstRequest: false));
+
+        async Task<string> RenderRequestAsync(bool isFirstRequest)
+        {
+            await using var scope = provider.CreateAsyncScope();
+            var httpContext = GetHttpContext(new DefaultHttpContext { RequestServices = scope.ServiceProvider });
+            httpContext.Request.Method = HttpMethods.Get;
+            var requestRenderer = scope.ServiceProvider.GetRequiredService<EndpointHtmlRenderer>();
+            var parameters = ParameterView.FromDictionary(new Dictionary<string, object>
+            {
+                [nameof(AsyncCacheViewParent.IsFirstRequest)] = isFirstRequest,
+            });
+
+            return await requestRenderer.Dispatcher.InvokeAsync(async () =>
+            {
+                var result = await requestRenderer.PrerenderComponentAsync(httpContext, typeof(AsyncCacheViewParent), null, parameters);
+                return HtmlContentToString(result);
+            }).DefaultTimeout();
+        }
+    }
+
+    [Fact]
     public async Task Duplicate_NamedEventHandlers_AcrossComponents_ThowsOnDispatch()
     {
         // Arrange
@@ -1917,6 +1950,29 @@ public class EndpointHtmlRendererTest
         {
             await Continue;
             hasRendered = true;
+        }
+    }
+
+    private class AsyncCacheViewParent : ComponentBase
+    {
+        private readonly TaskCompletionSource _firstContentRendered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        [Parameter] public bool IsFirstRequest { get; set; }
+
+        protected override Task OnInitializedAsync() => IsFirstRequest ? _firstContentRendered.Task : Task.CompletedTask;
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            var text = !IsFirstRequest ? "second-fresh" : _firstContentRendered.Task.IsCompleted ? "first-final" : "initializing";
+            builder.OpenComponent<CacheView>(0);
+            builder.AddAttribute(1, nameof(CacheView.CacheKey), "async-parent");
+            builder.AddAttribute(2, nameof(CacheView.ChildContent), (RenderFragment)(childBuilder =>
+            {
+                childBuilder.AddContent(0, text);
+                // Finish initialization only after CacheView has started its fill and rendered fresh content.
+                _firstContentRendered.TrySetResult();
+            }));
+            builder.CloseComponent();
         }
     }
 
