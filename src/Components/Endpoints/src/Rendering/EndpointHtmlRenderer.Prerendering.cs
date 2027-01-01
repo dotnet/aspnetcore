@@ -175,9 +175,22 @@ internal partial class EndpointHtmlRenderer
             }
             else
             {
-                await WaitForNonStreamingPendingTasks();
+                try
+                {
+                    await WaitForNonStreamingPendingTasks();
+                }
+                catch
+                {
+                    // The renderer also tracks the same component work in the full quiescence task.
+                    // Observe the abandoned task while allowing the original exception to propagate.
+                    _ = ObserveQuiescenceAsync(result.QuiescenceTask);
+                    throw;
+                }
             }
         }
+
+        static async Task ObserveQuiescenceAsync(Task quiescenceTask)
+            => await quiescenceTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     public void HandleNonStreamingTasks()
