@@ -499,7 +499,9 @@ internal sealed partial class HttpConnectionContext : ConnectionContext,
         {
             if (User is not null)
             {
-                return IsUserRefreshAcceptedByDefault(User, user);
+                return UserIdentitySnapshot.Matches(
+                    UserIdentitySnapshot.Capture(User),
+                    UserIdentitySnapshot.Capture(user));
             }
 
             if (!_hasNegotiatedUser)
@@ -627,8 +629,8 @@ internal sealed partial class HttpConnectionContext : ConnectionContext,
         }
 
         return UserIdentitySnapshot.Matches(
-            UserIdentitySnapshot.Capture(currentUser),
-            UserIdentitySnapshot.Capture(user));
+            UserIdentitySnapshot.CaptureForAuthenticationRefresh(currentUser),
+            UserIdentitySnapshot.CaptureForAuthenticationRefresh(user));
     }
 
     internal static bool ClaimsPrincipalContentEquals(ClaimsPrincipal current, ClaimsPrincipal incoming)

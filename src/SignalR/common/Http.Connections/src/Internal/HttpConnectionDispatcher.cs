@@ -1173,8 +1173,12 @@ internal sealed partial class HttpConnectionDispatcher
 
     private void LogUserChanged(ClaimsPrincipal? originalUser, ClaimsPrincipal newUser)
     {
-        var originalIdentity = originalUser is null ? null : UserIdentitySnapshot.GetUserIdentityKey(originalUser);
-        var newIdentity = UserIdentitySnapshot.GetUserIdentityKey(newUser);
+        var originalIdentity = originalUser is null
+            ? null
+            : UserIdentitySnapshot.GetUserIdentityKeyForAuthenticationRefresh(originalUser);
+
+        var newIdentity = UserIdentitySnapshot.GetUserIdentityKeyForAuthenticationRefresh(newUser);
+
         Log.UserNameChangedRejected(_logger, originalIdentity?.Value, newIdentity?.Value);
     }
 
