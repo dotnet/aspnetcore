@@ -1,0 +1,48 @@
+@page "/forms/client-validation/model-level-summary"
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Components.Forms
+
+<h2 id="page-title">Model-level validation summary</h2>
+
+<style>
+    .validation-message { color: red; }
+    .validation-summary-errors { color: red; }
+    .validation-summary-valid { display: none; }
+</style>
+
+<EditForm Model="Form" FormName="model-level-summary" method="post">
+    <DataAnnotationsValidator />
+
+    @* Scoped to the model, so it lists model-level messages only. Those come from the server
+       (IValidatableObject below); the JS engine has no rule for them and must leave this list alone. *@
+    <ValidationSummary id="model-summary" Model="Form" />
+
+    <div>
+        <label for="email">Email</label>
+        <InputText id="email" @bind-Value="Form!.Email" />
+        <ValidationMessage For="() => Form!.Email" />
+    </div>
+
+    <button type="submit" id="submit">Submit</button>
+</EditForm>
+
+@code {
+    [SupplyParameterFromForm] private ModelLevelSummaryModel? Form { get; set; }
+
+    protected override void OnInitialized() => Form ??= new ModelLevelSummaryModel();
+
+    public class ModelLevelSummaryModel : IValidatableObject
+    {
+        [Required(ErrorMessage = "Email is required.")]
+        public string? Email { get; set; }
+
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
+            if (string.Equals(Email, "taken@example.com", StringComparison.OrdinalIgnoreCase))
+            {
+                // A model-level error (not attached to a property), only the server can produce it.
+                yield return new ValidationResult("That email address is already registered.");
+            }
+        }
+    }
+}
