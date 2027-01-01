@@ -58,6 +58,21 @@ export function discoverWebAssemblyPersistedState(node: Node): string | null | u
   return discoverBlazorComment(node, blazorWebAssemblyStateCommentRegularExpression);
 }
 
+export function discardUnreadPersistedState(root: Node): void {
+  const iterator = document.createNodeIterator(root, NodeFilter.SHOW_COMMENT);
+  const unreadStateComments: Node[] = [];
+  while (iterator.nextNode()) {
+    const content = iterator.referenceNode.textContent || '';
+    if (blazorServerStateCommentRegularExpression.test(content) || blazorWebAssemblyStateCommentRegularExpression.test(content)) {
+      unreadStateComments.push(iterator.referenceNode);
+    }
+  }
+
+  for (const comment of unreadStateComments) {
+    comment.parentNode?.removeChild(comment);
+  }
+}
+
 export function discoverWebInitializers(node: Node): string | null | undefined {
   return discoverBlazorComment(node, blazorWebInitializerCommentRegularExpression, 'initializers');
 }
