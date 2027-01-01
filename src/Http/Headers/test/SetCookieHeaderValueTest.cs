@@ -477,6 +477,29 @@ public class SetCookieHeaderValueTest
     }
 
     [Theory]
+    [InlineData("name=value; max-age=invalid, valid=value")]
+    [InlineData("name=value; expires=invalid, valid=value")]
+    [InlineData("name=value; expires=Sun, 06 Nov 1994 08:49:37 ZZZ, valid=value")]
+    public void SetCookieHeaderValue_ParseList_InvalidAttributeRecoversFollowingValue(string input)
+    {
+        var result = SetCookieHeaderValue.ParseList(new[] { input });
+
+        Assert.Equal(new[] { new SetCookieHeaderValue("valid", "value") }, result);
+    }
+
+    [Theory]
+    [InlineData("name=value; max-age=invalid, valid=value")]
+    [InlineData("name=value; expires=invalid, valid=value")]
+    [InlineData("name=value; expires=Sun, 06 Nov 1994 08:49:37 ZZZ, valid=value")]
+    public void SetCookieHeaderValue_TryParseList_InvalidAttributeRecoversFollowingValue(string input)
+    {
+        var result = SetCookieHeaderValue.TryParseList(new[] { input }, out var parsedValues);
+
+        Assert.True(result);
+        Assert.Equal(new[] { new SetCookieHeaderValue("valid", "value") }, parsedValues);
+    }
+
+    [Theory]
     [MemberData(nameof(ListWithInvalidSetCookieHeaderDataSet))]
     public void SetCookieHeaderValue_ParseStrictList_ThrowsForAnyInvalidValues(
 #pragma warning disable xUnit1026 // Theory methods should use all of their parameters
@@ -504,9 +527,11 @@ public class SetCookieHeaderValueTest
     [InlineData("name=value; max-age=922337203686")] // One more than TimeSpan.MaxValue.TotalSeconds
     [InlineData("name=value; max-age=999999999999999999999")] // Much larger value
     [InlineData("name=value; max-age=-922337203686")] // Negative overflow
-    public void SetCookieHeaderValue_TryParse_MaxAgeOverflow_ReturnsFalse(string value)
+    [InlineData("name=value; max-age=")] // Empty value
+    [InlineData("name=value; max-age=-")] // Missing value after negative sign
+    public void SetCookieHeaderValue_TryParse_MaxAgeInvalid_ReturnsFalse(string value)
     {
-        // Should return false instead of throwing ArgumentOutOfRangeException
+        // Should return false instead of throwing an exception
         bool result = SetCookieHeaderValue.TryParse(value, out var parsedValue);
         Assert.False(result);
         Assert.Null(parsedValue);
