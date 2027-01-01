@@ -1,1 +1,3 @@
 #nullable enable
+Microsoft.AspNetCore.Authentication.Cookies.CookieValidatePrincipalContext.SlidingExpirationRenewed.get -> bool
+Microsoft.AspNetCore.Authentication.Cookies.CookieValidatePrincipalContext.SlidingExpirationRenewed.init -> void

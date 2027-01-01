@@ -17,6 +17,11 @@ public class CookieAuthenticationEvents
     /// <summary>
     /// Invoked to validate the principal.
     /// </summary>
+    /// <remarks>
+    /// Custom implementations that periodically revalidate the principal when <see cref="CookieAuthenticationOptions.SlidingExpiration"/>
+    /// is enabled should inspect <see cref="CookieValidatePrincipalContext.SlidingExpirationRenewed"/> to preserve the previous validation
+    /// timestamp across sliding renewals.
+    /// </remarks>
     public Func<CookieValidatePrincipalContext, Task> OnValidatePrincipal { get; set; } = context => Task.CompletedTask;
 
     /// <summary>
@@ -126,6 +131,11 @@ public class CookieAuthenticationEvents
     /// <summary>
     /// Invoked to validate the principal.
     /// </summary>
+    /// <remarks>
+    /// Custom overrides that periodically revalidate the principal when <see cref="CookieAuthenticationOptions.SlidingExpiration"/>
+    /// is enabled should inspect <see cref="CookieValidatePrincipalContext.SlidingExpirationRenewed"/> to preserve the previous validation
+    /// timestamp across sliding renewals.
+    /// </remarks>
     /// <param name="context">The <see cref="CookieValidatePrincipalContext"/>.</param>
     public virtual Task ValidatePrincipal(CookieValidatePrincipalContext context) => OnValidatePrincipal(context);
 

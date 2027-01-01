@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.Net.Http.Headers;
 
@@ -431,6 +432,698 @@ public class FunctionalTest : LoggedTest
         // rejected by the two-factor security stamp validator, otherwise the ceremony state is lost.
         var transaction3 = await SendAsync(server, "http://example.com/hasTwoFactorUserId", transaction2.CookieNameValue);
         Assert.Equal(HttpStatusCode.OK, transaction3.Response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SlidingRenewalWithShortExpirationStillRevalidatesSecurityStamp(bool testCore)
+    {
+        var timeProvider = new FakeTimeProvider();
+        var server = await CreateServer(services =>
+        {
+            services.AddSingleton<TimeProvider>(timeProvider);
+            services.ConfigureApplicationCookie(options =>
+            {
+                options.ExpireTimeSpan = TimeSpan.FromMinutes(20);
+                options.SlidingExpiration = true;
+            });
+            services.Configure<SecurityStampValidatorOptions>(options =>
+            {
+                options.ValidationInterval = TimeSpan.FromMinutes(30);
+            });
+        }, testCore: testCore);
+
+        var create = await SendAsync(server, "http://example.com/createMe");
+        Assert.Equal(HttpStatusCode.OK, create.Response.StatusCode);
+
+        var sessionA = await SendAsync(server, "http://example.com/pwdLogin/false");
+        Assert.Equal(HttpStatusCode.OK, sessionA.Response.StatusCode);
+        Assert.NotNull(sessionA.CookieNameValue);
+
+        var sessionB = await SendAsync(server, "http://example.com/pwdLogin/false");
+        Assert.Equal(HttpStatusCode.OK, sessionB.Response.StatusCode);
+        Assert.NotNull(sessionB.CookieNameValue);
+        var activeCookie = sessionB.CookieNameValue;
+
+        timeProvider.Advance(TimeSpan.FromMinutes(12));
+        var renewal1 = await SendAsync(server, "http://example.com/me", activeCookie);
+        Assert.Equal("hao", FindClaimValue(renewal1, ClaimTypes.Name));
+        Assert.NotNull(renewal1.CookieNameValue);
+        activeCookie = renewal1.CookieNameValue;
+
+        var passwordChange = await SendAsync(server, "http://example.com/changePassword", sessionA.CookieNameValue);
+        Assert.Equal(HttpStatusCode.OK, passwordChange.Response.StatusCode);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(12));
+        var renewal2 = await SendAsync(server, "http://example.com/me", activeCookie);
+        Assert.Equal("hao", FindClaimValue(renewal2, ClaimTypes.Name));
+        Assert.NotNull(renewal2.CookieNameValue);
+        activeCookie = renewal2.CookieNameValue;
+
+        timeProvider.Advance(TimeSpan.FromMinutes(6));
+        var atBoundary = await SendAsync(server, "http://example.com/me", activeCookie);
+        Assert.Equal("hao", FindClaimValue(atBoundary, ClaimTypes.Name));
+        if (atBoundary.CookieNameValue is not null)
+        {
+            activeCookie = atBoundary.CookieNameValue;
+        }
+
+        timeProvider.Advance(TimeSpan.FromSeconds(1));
+        var afterInterval = await SendAsync(server, "http://example.com/me", activeCookie);
+        Assert.Null(FindClaimValue(afterInterval, ClaimTypes.Name));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SlidingRenewalBetweenValidationIntervalAndDoubleValidationIntervalStillRevalidatesSecurityStamp(bool testCore)
+    {
+        var timeProvider = new FakeTimeProvider();
+        var server = await CreateServer(services =>
+        {
+            services.AddSingleton<TimeProvider>(timeProvider);
+            services.ConfigureApplicationCookie(options =>
+            {
+                options.ExpireTimeSpan = TimeSpan.FromMinutes(45);
+                options.SlidingExpiration = true;
+            });
+            services.Configure<SecurityStampValidatorOptions>(options =>
+            {
+                options.ValidationInterval = TimeSpan.FromMinutes(30);
+            });
+        }, testCore: testCore);
+
+        var create = await SendAsync(server, "http://example.com/createMe");
+        Assert.Equal(HttpStatusCode.OK, create.Response.StatusCode);
+
+        var login = await SendAsync(server, "http://example.com/pwdLogin/false");
+        Assert.Equal(HttpStatusCode.OK, login.Response.StatusCode);
+        Assert.NotNull(login.CookieNameValue);
+
+        var rotate = await SendAsync(server, "http://example.com/signoutEverywhere");
+        Assert.Equal(HttpStatusCode.OK, rotate.Response.StatusCode);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(25));
+        var renewal = await SendAsync(server, "http://example.com/me", login.CookieNameValue);
+        Assert.Equal("hao", FindClaimValue(renewal, ClaimTypes.Name));
+        Assert.NotNull(renewal.CookieNameValue);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(6));
+        var afterInterval = await SendAsync(server, "http://example.com/me", renewal.CookieNameValue);
+        Assert.Null(FindClaimValue(afterInterval, ClaimTypes.Name));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SlidingRenewalClearsTrackingMetadataAfterSuccessfulSecurityStampValidation(bool testCore)
+    {
+        var timeProvider = new FakeTimeProvider();
+        var server = await CreateServer(services =>
+        {
+            services.AddSingleton<TimeProvider>(timeProvider);
+            services.ConfigureApplicationCookie(options =>
+            {
+                options.ExpireTimeSpan = TimeSpan.FromMinutes(20);
+                options.SlidingExpiration = true;
+            });
+            services.Configure<SecurityStampValidatorOptions>(options =>
+            {
+                options.ValidationInterval = TimeSpan.FromMinutes(30);
+            });
+        }, testCore: testCore);
+
+        var create = await SendAsync(server, "http://example.com/createMe");
+        Assert.Equal(HttpStatusCode.OK, create.Response.StatusCode);
+
+        var login = await SendAsync(server, "http://example.com/pwdLogin/false");
+        Assert.Equal(HttpStatusCode.OK, login.Response.StatusCode);
+        var initialTicket = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, login.CookieNameValue);
+        Assert.Equal(2, initialTicket.Properties.Items.Count);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(12));
+        var renewal1 = await SendAsync(server, "http://example.com/me", login.CookieNameValue);
+        Assert.NotNull(renewal1.CookieNameValue);
+        var renewedTicket1 = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, renewal1.CookieNameValue);
+        Assert.Equal(3, renewedTicket1.Properties.Items.Count);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(12));
+        var renewal2 = await SendAsync(server, "http://example.com/me", renewal1.CookieNameValue);
+        Assert.NotNull(renewal2.CookieNameValue);
+        var renewedTicket2 = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, renewal2.CookieNameValue);
+        Assert.Equal(3, renewedTicket2.Properties.Items.Count);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(12));
+        var validated = await SendAsync(server, "http://example.com/me", renewal2.CookieNameValue);
+        Assert.Equal("hao", FindClaimValue(validated, ClaimTypes.Name));
+        Assert.NotNull(validated.CookieNameValue);
+        var postValidationTicket = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, validated.CookieNameValue);
+        Assert.Equal(2, postValidationTicket.Properties.Items.Count);
+
+        var rotate = await SendAsync(server, "http://example.com/signoutEverywhere");
+        Assert.Equal(HttpStatusCode.OK, rotate.Response.StatusCode);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(12));
+        var nextCycleRenewal = await SendAsync(server, "http://example.com/me", validated.CookieNameValue);
+        Assert.Equal("hao", FindClaimValue(nextCycleRenewal, ClaimTypes.Name));
+        Assert.NotNull(nextCycleRenewal.CookieNameValue);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(19));
+        var nextCycleAfterInterval = await SendAsync(server, "http://example.com/me", nextCycleRenewal.CookieNameValue);
+        Assert.Null(FindClaimValue(nextCycleAfterInterval, ClaimTypes.Name));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task TwoFactorRememberClientSlidingRenewalStillRevalidatesSecurityStamp(bool testCore, bool validateDuringSlidingRenewal)
+    {
+        var timeProvider = new FakeTimeProvider();
+        var server = await CreateServer(services =>
+        {
+            services.AddSingleton<TimeProvider>(timeProvider);
+            services.Configure<CookieAuthenticationOptions>(IdentityConstants.TwoFactorRememberMeScheme, options =>
+            {
+                options.ExpireTimeSpan = TimeSpan.FromMinutes(20);
+                options.SlidingExpiration = true;
+            });
+            services.Configure<SecurityStampValidatorOptions>(options =>
+            {
+                options.ValidationInterval = TimeSpan.FromMinutes(30);
+            });
+        }, testCore: testCore);
+
+        var create = await SendAsync(server, "http://example.com/createMe");
+        Assert.Equal(HttpStatusCode.OK, create.Response.StatusCode);
+
+        var remember = await SendAsync(server, "http://example.com/twofactorRememeber");
+        Assert.Equal(HttpStatusCode.OK, remember.Response.StatusCode);
+        Assert.NotNull(remember.CookieNameValue);
+
+        var rotate = await SendAsync(server, "http://example.com/signoutEverywhere");
+        Assert.Equal(HttpStatusCode.OK, rotate.Response.StatusCode);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(12));
+        var check1 = await SendAsync(server, "http://example.com/isTwoFactorRememebered", remember.CookieNameValue);
+        Assert.Equal(HttpStatusCode.OK, check1.Response.StatusCode);
+        Assert.NotNull(check1.CookieNameValue);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(12));
+        var check2 = await SendAsync(server, "http://example.com/isTwoFactorRememebered", check1.CookieNameValue);
+        Assert.Equal(HttpStatusCode.OK, check2.Response.StatusCode);
+        Assert.NotNull(check2.CookieNameValue);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(validateDuringSlidingRenewal ? 11 : 7));
+        var checkAfterInterval = await SendAsync(server, "http://example.com/isTwoFactorRememebered", check2.CookieNameValue);
+        Assert.Equal(HttpStatusCode.InternalServerError, checkAfterInterval.Response.StatusCode);
+
+        var setCookies = checkAfterInterval.Response.Headers.GetValues("Set-Cookie").ToArray();
+        Assert.Contains(setCookies, header => header.StartsWith(IdentityConstants.TwoFactorRememberMeScheme + "=; expires=", StringComparison.Ordinal));
+        Assert.DoesNotContain(setCookies, header =>
+            header.StartsWith(IdentityConstants.TwoFactorRememberMeScheme + "=", StringComparison.Ordinal)
+            && !header.StartsWith(IdentityConstants.TwoFactorRememberMeScheme + "=;", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TwoFactorRememberClientSlidingRenewalClearsTrackingMetadataAfterValidation(bool testCore)
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var timeProvider = new FakeTimeProvider(start);
+        var server = await CreateServer(services =>
+        {
+            services.AddSingleton<TimeProvider>(timeProvider);
+            services.Configure<CookieAuthenticationOptions>(IdentityConstants.TwoFactorRememberMeScheme, options =>
+            {
+                options.ExpireTimeSpan = TimeSpan.FromMinutes(20);
+                options.SlidingExpiration = true;
+            });
+            services.Configure<SecurityStampValidatorOptions>(options =>
+            {
+                options.ValidationInterval = TimeSpan.FromMinutes(30);
+            });
+        }, testCore: testCore);
+
+        var create = await SendAsync(server, "http://example.com/createMe");
+        Assert.Equal(HttpStatusCode.OK, create.Response.StatusCode);
+
+        var remember = await SendAsync(server, "http://example.com/twofactorRememeber");
+        Assert.Equal(HttpStatusCode.OK, remember.Response.StatusCode);
+        var initialTicket = UnprotectCookieTicket(server, IdentityConstants.TwoFactorRememberMeScheme, remember.CookieNameValue);
+        Assert.Equal(3, initialTicket.Properties.Items.Count);
+        Assert.Equal(start.AddMinutes(20), initialTicket.Properties.ExpiresUtc);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(12));
+        var check1 = await SendAsync(server, "http://example.com/isTwoFactorRememebered", remember.CookieNameValue);
+        Assert.Equal(HttpStatusCode.OK, check1.Response.StatusCode);
+        var renewedTicket1 = UnprotectCookieTicket(server, IdentityConstants.TwoFactorRememberMeScheme, check1.CookieNameValue);
+        Assert.Equal(4, renewedTicket1.Properties.Items.Count);
+        Assert.Equal(start.AddMinutes(32), renewedTicket1.Properties.ExpiresUtc);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(12));
+        var check2 = await SendAsync(server, "http://example.com/isTwoFactorRememebered", check1.CookieNameValue);
+        Assert.Equal(HttpStatusCode.OK, check2.Response.StatusCode);
+        var renewedTicket2 = UnprotectCookieTicket(server, IdentityConstants.TwoFactorRememberMeScheme, check2.CookieNameValue);
+        Assert.Equal(4, renewedTicket2.Properties.Items.Count);
+        Assert.Equal(start.AddMinutes(44), renewedTicket2.Properties.ExpiresUtc);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(7));
+        var validatedBeforeHalfLife = await SendAsync(server, "http://example.com/isTwoFactorRememebered", check2.CookieNameValue);
+        Assert.Equal(HttpStatusCode.OK, validatedBeforeHalfLife.Response.StatusCode);
+        Assert.Null(validatedBeforeHalfLife.SetCookie);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(4));
+        var validatedWithSlidingRenewal = await SendAsync(server, "http://example.com/isTwoFactorRememebered", check2.CookieNameValue);
+        Assert.Equal(HttpStatusCode.OK, validatedWithSlidingRenewal.Response.StatusCode);
+        Assert.NotNull(validatedWithSlidingRenewal.CookieNameValue);
+        var postValidationTicket = UnprotectCookieTicket(server, IdentityConstants.TwoFactorRememberMeScheme, validatedWithSlidingRenewal.CookieNameValue);
+        Assert.Equal(3, postValidationTicket.Properties.Items.Count);
+        Assert.False(postValidationTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+        Assert.Equal(start.AddMinutes(55), postValidationTicket.Properties.ExpiresUtc);
+        Assert.Equal(initialTicket.Principal.Claims.Count(), postValidationTicket.Principal.Claims.Count());
+        Assert.DoesNotContain(postValidationTicket.Principal.Claims, c => c.Type == ClaimTypes.Role);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(13));
+        var expiredUnrenewedCookie = await SendAsync(server, "http://example.com/isTwoFactorRememebered", check2.CookieNameValue);
+        Assert.Equal(HttpStatusCode.InternalServerError, expiredUnrenewedCookie.Response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SlidingRenewalWithOneThirdExpirationToValidationRatioRevalidatesSecurityStamp(bool testCore)
+    {
+        var timeProvider = new FakeTimeProvider();
+        var server = await CreateServer(services =>
+        {
+            services.AddSingleton<TimeProvider>(timeProvider);
+            services.ConfigureApplicationCookie(options =>
+            {
+                options.ExpireTimeSpan = TimeSpan.FromMinutes(10);
+                options.SlidingExpiration = true;
+            });
+            services.Configure<SecurityStampValidatorOptions>(options =>
+            {
+                options.ValidationInterval = TimeSpan.FromMinutes(30);
+            });
+        }, testCore: testCore);
+
+        var create = await SendAsync(server, "http://example.com/createMe");
+        Assert.Equal(HttpStatusCode.OK, create.Response.StatusCode);
+
+        var login = await SendAsync(server, "http://example.com/pwdLogin/false");
+        Assert.Equal(HttpStatusCode.OK, login.Response.StatusCode);
+        Assert.NotNull(login.CookieNameValue);
+        var activeCookie = login.CookieNameValue;
+
+        var rotate = await SendAsync(server, "http://example.com/signoutEverywhere");
+        Assert.Equal(HttpStatusCode.OK, rotate.Response.StatusCode);
+
+        for (var step = 1; step <= 5; step++)
+        {
+            timeProvider.Advance(TimeSpan.FromMinutes(6));
+            var renewal = await SendAsync(server, "http://example.com/me", activeCookie);
+            Assert.Equal("hao", FindClaimValue(renewal, ClaimTypes.Name));
+            Assert.NotNull(renewal.CookieNameValue);
+            activeCookie = renewal.CookieNameValue;
+
+            var renewedTicket = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, activeCookie);
+            Assert.True(renewedTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+        }
+
+        timeProvider.Advance(TimeSpan.FromSeconds(1));
+        var afterInterval = await SendAsync(server, "http://example.com/me", activeCookie);
+        Assert.Null(FindClaimValue(afterInterval, ClaimTypes.Name));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SlidingRenewalWithOneHalfExpirationToValidationRatioRevalidatesSecurityStamp(bool testCore)
+    {
+        var timeProvider = new FakeTimeProvider();
+        var server = await CreateServer(services =>
+        {
+            services.AddSingleton<TimeProvider>(timeProvider);
+            services.ConfigureApplicationCookie(options =>
+            {
+                options.ExpireTimeSpan = TimeSpan.FromMinutes(15);
+                options.SlidingExpiration = true;
+            });
+            services.Configure<SecurityStampValidatorOptions>(options =>
+            {
+                options.ValidationInterval = TimeSpan.FromMinutes(30);
+            });
+        }, testCore: testCore);
+
+        var create = await SendAsync(server, "http://example.com/createMe");
+        Assert.Equal(HttpStatusCode.OK, create.Response.StatusCode);
+
+        var login = await SendAsync(server, "http://example.com/pwdLogin/false");
+        Assert.Equal(HttpStatusCode.OK, login.Response.StatusCode);
+        Assert.NotNull(login.CookieNameValue);
+        var activeCookie = login.CookieNameValue;
+
+        var rotate = await SendAsync(server, "http://example.com/signoutEverywhere");
+        Assert.Equal(HttpStatusCode.OK, rotate.Response.StatusCode);
+
+        for (var step = 1; step <= 3; step++)
+        {
+            timeProvider.Advance(TimeSpan.FromMinutes(8));
+            var renewal = await SendAsync(server, "http://example.com/me", activeCookie);
+            Assert.Equal("hao", FindClaimValue(renewal, ClaimTypes.Name));
+            Assert.NotNull(renewal.CookieNameValue);
+            activeCookie = renewal.CookieNameValue;
+
+            var renewedTicket = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, activeCookie);
+            Assert.True(renewedTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+        }
+
+        timeProvider.Advance(TimeSpan.FromMinutes(6));
+        var atBoundary = await SendAsync(server, "http://example.com/me", activeCookie);
+        Assert.Equal("hao", FindClaimValue(atBoundary, ClaimTypes.Name));
+        Assert.Null(atBoundary.SetCookie);
+
+        timeProvider.Advance(TimeSpan.FromSeconds(1));
+        var afterInterval = await SendAsync(server, "http://example.com/me", activeCookie);
+        Assert.Null(FindClaimValue(afterInterval, ClaimTypes.Name));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SlidingRenewalWithDoubleExpirationToValidationRatioNeverWritesTrackingMetadataAndRevalidates(bool testCore)
+    {
+        var timeProvider = new FakeTimeProvider();
+        var server = await CreateServer(services =>
+        {
+            services.AddSingleton<TimeProvider>(timeProvider);
+            services.ConfigureApplicationCookie(options =>
+            {
+                options.ExpireTimeSpan = TimeSpan.FromMinutes(60);
+                options.SlidingExpiration = true;
+            });
+            services.Configure<SecurityStampValidatorOptions>(options =>
+            {
+                options.ValidationInterval = TimeSpan.FromMinutes(30);
+            });
+        }, testCore: testCore);
+
+        var create = await SendAsync(server, "http://example.com/createMe");
+        Assert.Equal(HttpStatusCode.OK, create.Response.StatusCode);
+
+        var sessionStale = await SendAsync(server, "http://example.com/pwdLogin/false");
+        Assert.Equal(HttpStatusCode.OK, sessionStale.Response.StatusCode);
+        Assert.NotNull(sessionStale.CookieNameValue);
+        var initialStaleTicket = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, sessionStale.CookieNameValue);
+        Assert.Equal(2, initialStaleTicket.Properties.Items.Count);
+        Assert.False(initialStaleTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+
+        var sessionValidLogin = await SendAsync(server, "http://example.com/pwdLogin/false");
+        Assert.Equal(HttpStatusCode.OK, sessionValidLogin.Response.StatusCode);
+        var passwordChange = await SendAsync(server, "http://example.com/changePassword", sessionValidLogin.CookieNameValue);
+        Assert.Equal(HttpStatusCode.OK, passwordChange.Response.StatusCode);
+        Assert.NotNull(passwordChange.CookieNameValue);
+        var initialValidTicket = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, passwordChange.CookieNameValue);
+        Assert.Equal(2, initialValidTicket.Properties.Items.Count);
+        Assert.False(initialValidTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+
+        timeProvider.Advance(TimeSpan.FromMinutes(20));
+        var beforeHalfLifeValid = await SendAsync(server, "http://example.com/me", passwordChange.CookieNameValue);
+        Assert.Equal("hao", FindClaimValue(beforeHalfLifeValid, ClaimTypes.Name));
+        Assert.Null(beforeHalfLifeValid.SetCookie);
+        var beforeHalfLifeStale = await SendAsync(server, "http://example.com/me", sessionStale.CookieNameValue);
+        Assert.Equal("hao", FindClaimValue(beforeHalfLifeStale, ClaimTypes.Name));
+        Assert.Null(beforeHalfLifeStale.SetCookie);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(10));
+        var atHalfLifeValid = await SendAsync(server, "http://example.com/me", passwordChange.CookieNameValue);
+        Assert.Equal("hao", FindClaimValue(atHalfLifeValid, ClaimTypes.Name));
+        Assert.Null(atHalfLifeValid.SetCookie);
+        var atHalfLifeStale = await SendAsync(server, "http://example.com/me", sessionStale.CookieNameValue);
+        Assert.Equal("hao", FindClaimValue(atHalfLifeStale, ClaimTypes.Name));
+        Assert.Null(atHalfLifeStale.SetCookie);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(1));
+        var afterIntervalValid = await SendAsync(server, "http://example.com/me", passwordChange.CookieNameValue);
+        Assert.Equal("hao", FindClaimValue(afterIntervalValid, ClaimTypes.Name));
+        Assert.NotNull(afterIntervalValid.CookieNameValue);
+        var renewedValidTicket = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, afterIntervalValid.CookieNameValue);
+        Assert.Equal(2, renewedValidTicket.Properties.Items.Count);
+        Assert.False(renewedValidTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+
+        var afterIntervalStale = await SendAsync(server, "http://example.com/me", sessionStale.CookieNameValue);
+        Assert.Null(FindClaimValue(afterIntervalStale, ClaimTypes.Name));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CustomOnCheckSlidingExpirationPreservesSecurityStampValidationWindow(bool testCore)
+    {
+        var timeProvider = new FakeTimeProvider();
+        var customInvocations = 0;
+        var server = await CreateServer(services =>
+        {
+            services.AddSingleton<TimeProvider>(timeProvider);
+            services.ConfigureApplicationCookie(options =>
+            {
+                options.ExpireTimeSpan = TimeSpan.FromMinutes(60);
+                options.SlidingExpiration = true;
+                options.Events.OnCheckSlidingExpiration = context =>
+                {
+                    customInvocations++;
+                    context.ShouldRenew = context.ElapsedTime > context.Options.ExpireTimeSpan / 4;
+                    return Task.CompletedTask;
+                };
+            });
+            services.Configure<SecurityStampValidatorOptions>(options =>
+            {
+                options.ValidationInterval = TimeSpan.FromMinutes(30);
+            });
+        }, testCore: testCore);
+
+        var create = await SendAsync(server, "http://example.com/createMe");
+        Assert.Equal(HttpStatusCode.OK, create.Response.StatusCode);
+
+        var staleLogin = await SendAsync(server, "http://example.com/pwdLogin/false");
+        Assert.Equal(HttpStatusCode.OK, staleLogin.Response.StatusCode);
+        Assert.NotNull(staleLogin.CookieNameValue);
+
+        var validLogin = await SendAsync(server, "http://example.com/pwdLogin/false");
+        Assert.Equal(HttpStatusCode.OK, validLogin.Response.StatusCode);
+        var passwordChange = await SendAsync(server, "http://example.com/changePassword", validLogin.CookieNameValue);
+        Assert.Equal(HttpStatusCode.OK, passwordChange.Response.StatusCode);
+        Assert.NotNull(passwordChange.CookieNameValue);
+        customInvocations = 0;
+
+        timeProvider.Advance(TimeSpan.FromMinutes(10));
+        var beforeQuarter = await SendAsync(server, "http://example.com/me", staleLogin.CookieNameValue);
+        Assert.Equal("hao", FindClaimValue(beforeQuarter, ClaimTypes.Name));
+        Assert.Null(beforeQuarter.SetCookie);
+        Assert.Equal(1, customInvocations);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(6));
+        var earlyStaleRenewal = await SendAsync(server, "http://example.com/me", staleLogin.CookieNameValue);
+        Assert.Equal("hao", FindClaimValue(earlyStaleRenewal, ClaimTypes.Name));
+        Assert.NotNull(earlyStaleRenewal.CookieNameValue);
+        var earlyStaleTicket = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, earlyStaleRenewal.CookieNameValue);
+        Assert.True(earlyStaleTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+
+        var earlyValidRenewal = await SendAsync(server, "http://example.com/me", passwordChange.CookieNameValue);
+        Assert.Equal("hao", FindClaimValue(earlyValidRenewal, ClaimTypes.Name));
+        Assert.NotNull(earlyValidRenewal.CookieNameValue);
+        var earlyValidTicket = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, earlyValidRenewal.CookieNameValue);
+        Assert.True(earlyValidTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+        Assert.Equal(3, customInvocations);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(14));
+        var atBoundary = await SendAsync(server, "http://example.com/me", earlyStaleRenewal.CookieNameValue);
+        Assert.Equal("hao", FindClaimValue(atBoundary, ClaimTypes.Name));
+        Assert.Null(atBoundary.SetCookie);
+        Assert.Equal(4, customInvocations);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(1));
+        var afterIntervalStale = await SendAsync(server, "http://example.com/me", earlyStaleRenewal.CookieNameValue);
+        Assert.Null(FindClaimValue(afterIntervalStale, ClaimTypes.Name));
+
+        var afterIntervalValid = await SendAsync(server, "http://example.com/me", earlyValidRenewal.CookieNameValue);
+        Assert.Equal("hao", FindClaimValue(afterIntervalValid, ClaimTypes.Name));
+        Assert.NotNull(afterIntervalValid.CookieNameValue);
+        var postValidationValidTicket = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, afterIntervalValid.CookieNameValue);
+        Assert.False(postValidationValidTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+        Assert.Equal(2, postValidationValidTicket.Properties.Items.Count);
+        Assert.Equal(6, customInvocations);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CustomOnCheckSlidingExpirationVetoPreventsRenewalAndExpiresCookie(bool testCore)
+    {
+        var timeProvider = new FakeTimeProvider();
+        var customInvocations = 0;
+        var server = await CreateServer(services =>
+        {
+            services.AddSingleton<TimeProvider>(timeProvider);
+            services.ConfigureApplicationCookie(options =>
+            {
+                options.ExpireTimeSpan = TimeSpan.FromMinutes(20);
+                options.SlidingExpiration = true;
+                options.Events.OnCheckSlidingExpiration = context =>
+                {
+                    customInvocations++;
+                    context.ShouldRenew = false;
+                    return Task.CompletedTask;
+                };
+            });
+            services.Configure<SecurityStampValidatorOptions>(options =>
+            {
+                options.ValidationInterval = TimeSpan.FromMinutes(30);
+            });
+        }, testCore: testCore);
+
+        var create = await SendAsync(server, "http://example.com/createMe");
+        Assert.Equal(HttpStatusCode.OK, create.Response.StatusCode);
+
+        var login = await SendAsync(server, "http://example.com/pwdLogin/false");
+        Assert.Equal(HttpStatusCode.OK, login.Response.StatusCode);
+        Assert.NotNull(login.CookieNameValue);
+        var initialTicket = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, login.CookieNameValue);
+        Assert.Equal(2, initialTicket.Properties.Items.Count);
+        Assert.False(initialTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+
+        timeProvider.Advance(TimeSpan.FromMinutes(12));
+        var vetoedPastHalfLife = await SendAsync(server, "http://example.com/me/" + IdentityConstants.ApplicationScheme, login.CookieNameValue);
+        Assert.Equal("hao", FindClaimValue(vetoedPastHalfLife, ClaimTypes.Name));
+        Assert.Null(vetoedPastHalfLife.SetCookie);
+        Assert.DoesNotContain(vetoedPastHalfLife.ResponseElement.Elements("extra"), elt => elt.Attribute("type").Value == SecurityStampValidator.LastValidatedKey);
+        Assert.Equal(1, customInvocations);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(8));
+        var atExactExpiration = await SendAsync(server, "http://example.com/me", login.CookieNameValue);
+        Assert.Equal("hao", FindClaimValue(atExactExpiration, ClaimTypes.Name));
+        Assert.Null(atExactExpiration.SetCookie);
+        Assert.Equal(2, customInvocations);
+
+        timeProvider.Advance(TimeSpan.FromSeconds(1));
+        var afterExpiration = await SendAsync(server, "http://example.com/me", login.CookieNameValue);
+        Assert.Null(FindClaimValue(afterExpiration, ClaimTypes.Name));
+        Assert.Null(afterExpiration.SetCookie);
+        Assert.Equal(2, customInvocations);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DefaultExpirationNeverWritesTrackingMetadataToCookie(bool testCore)
+    {
+        var timeProvider = new FakeTimeProvider();
+        var server = await CreateServer(services =>
+        {
+            services.AddSingleton<TimeProvider>(timeProvider);
+        }, testCore: testCore);
+
+        var create = await SendAsync(server, "http://example.com/createMe");
+        Assert.Equal(HttpStatusCode.OK, create.Response.StatusCode);
+
+        var login = await SendAsync(server, "http://example.com/pwdLogin/true");
+        Assert.Equal(HttpStatusCode.OK, login.Response.StatusCode);
+        var initialTicket = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, login.CookieNameValue);
+        Assert.Equal(3, initialTicket.Properties.Items.Count);
+        Assert.False(initialTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+
+        var remember = await SendAsync(server, "http://example.com/twofactorRememeber");
+        Assert.Equal(HttpStatusCode.OK, remember.Response.StatusCode);
+        var initialRememberTicket = UnprotectCookieTicket(server, IdentityConstants.TwoFactorRememberMeScheme, remember.CookieNameValue);
+        Assert.Equal(3, initialRememberTicket.Properties.Items.Count);
+        Assert.False(initialRememberTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+
+        timeProvider.Advance(TimeSpan.FromMinutes(31));
+        var afterValidation = await SendAsync(server, "http://example.com/me", login.CookieNameValue);
+        Assert.NotNull(afterValidation.CookieNameValue);
+        var afterValidationTicket = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, afterValidation.CookieNameValue);
+        Assert.Equal(3, afterValidationTicket.Properties.Items.Count);
+        Assert.False(afterValidationTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+
+        var rememberAfterValidation = await SendAsync(server, "http://example.com/isTwoFactorRememebered", remember.CookieNameValue);
+        Assert.Equal(HttpStatusCode.OK, rememberAfterValidation.Response.StatusCode);
+        Assert.Null(rememberAfterValidation.SetCookie);
+
+        timeProvider.Advance(TimeSpan.FromDays(8));
+        var afterHalfLife = await SendAsync(server, "http://example.com/me", afterValidation.CookieNameValue);
+        Assert.NotNull(afterHalfLife.CookieNameValue);
+        var afterHalfLifeTicket = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, afterHalfLife.CookieNameValue);
+        Assert.Equal(3, afterHalfLifeTicket.Properties.Items.Count);
+        Assert.False(afterHalfLifeTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+
+        var rememberAfterHalfLife = await SendAsync(server, "http://example.com/isTwoFactorRememebered", remember.CookieNameValue);
+        Assert.Equal(HttpStatusCode.OK, rememberAfterHalfLife.Response.StatusCode);
+        Assert.NotNull(rememberAfterHalfLife.CookieNameValue);
+        var rememberAfterHalfLifeTicket = UnprotectCookieTicket(server, IdentityConstants.TwoFactorRememberMeScheme, rememberAfterHalfLife.CookieNameValue);
+        Assert.Equal(3, rememberAfterHalfLifeTicket.Properties.Items.Count);
+        Assert.False(rememberAfterHalfLifeTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SlidingRenewalDoesNotPersistRequestOnlyClaimsAddedInOnValidatePrincipal(bool testCore)
+    {
+        var timeProvider = new FakeTimeProvider();
+        var server = await CreateServer(services =>
+        {
+            services.AddSingleton<TimeProvider>(timeProvider);
+            services.ConfigureApplicationCookie(options =>
+            {
+                options.ExpireTimeSpan = TimeSpan.FromMinutes(20);
+                options.SlidingExpiration = true;
+                options.Events.OnValidatePrincipal = async context =>
+                {
+                    await SecurityStampValidator.ValidatePrincipalAsync(context);
+                    if (context.Principal?.Identity is ClaimsIdentity identity)
+                    {
+                        identity.AddClaim(new Claim("request-only", "ephemeral"));
+                    }
+                };
+            });
+            services.Configure<SecurityStampValidatorOptions>(options =>
+            {
+                options.ValidationInterval = TimeSpan.FromMinutes(30);
+            });
+        }, testCore: testCore);
+
+        var create = await SendAsync(server, "http://example.com/createMe");
+        Assert.Equal(HttpStatusCode.OK, create.Response.StatusCode);
+
+        var login = await SendAsync(server, "http://example.com/pwdLogin/false");
+        Assert.Equal(HttpStatusCode.OK, login.Response.StatusCode);
+        Assert.NotNull(login.CookieNameValue);
+
+        timeProvider.Advance(TimeSpan.FromMinutes(12));
+        var renewal1 = await SendAsync(server, "http://example.com/me", login.CookieNameValue);
+        Assert.Equal("hao", FindClaimValue(renewal1, ClaimTypes.Name));
+        Assert.Equal("ephemeral", FindClaimValue(renewal1, "request-only"));
+        Assert.NotNull(renewal1.CookieNameValue);
+
+        var renewedTicket = UnprotectCookieTicket(server, IdentityConstants.ApplicationScheme, renewal1.CookieNameValue);
+        Assert.True(renewedTicket.Properties.Items.ContainsKey(SecurityStampValidator.LastValidatedKey));
+        Assert.DoesNotContain(renewedTicket.Principal.Claims, c => c.Type == "request-only");
+    }
+
+    private static AuthenticationTicket UnprotectCookieTicket(TestServer server, string scheme, string cookieNameValue)
+    {
+        var options = server.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(scheme);
+        var separatorIndex = cookieNameValue.IndexOf('=');
+        var rawValue = Uri.UnescapeDataString(cookieNameValue[(separatorIndex + 1)..]);
+        var ticket = options.TicketDataFormat.Unprotect(rawValue);
+        Assert.NotNull(ticket);
+
+        return ticket;
     }
 
     private sealed class TestPasskeyHandler : IPasskeyHandler<PocoUser>
