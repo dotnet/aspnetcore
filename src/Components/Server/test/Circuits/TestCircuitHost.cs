@@ -30,12 +30,14 @@ internal class TestCircuitHost : CircuitHost
         CircuitHandler[] handlers = null,
         CircuitClientProxy clientProxy = null,
         ILogger<CircuitHost> logger = null,
-        CircuitOptions options = null)
+        CircuitOptions options = null,
+        RemoteJSRuntime jsRuntime = null,
+        RemoteNavigationManager navigationManager = null)
     {
         clientProxy = clientProxy ?? new CircuitClientProxy(Mock.Of<ISingleClientProxy>(), Guid.NewGuid().ToString());
         options ??= new CircuitOptions();
-        var jsRuntime = new RemoteJSRuntime(Options.Create(options), Options.Create(new HubOptions<ComponentHub>()), Mock.Of<ILogger<RemoteJSRuntime>>());
-        var navigationManager = new RemoteNavigationManager(Mock.Of<ILogger<RemoteNavigationManager>>());
+        jsRuntime ??= new RemoteJSRuntime(Options.Create(options), Options.Create(new HubOptions<ComponentHub>()), Mock.Of<ILogger<RemoteJSRuntime>>());
+        navigationManager ??= new RemoteNavigationManager(Mock.Of<ILogger<RemoteNavigationManager>>());
         var componentsActivitySource = new ComponentsActivitySource();
         var circuitActivitySource = new CircuitActivitySource();
         var persistenceManager = new ComponentStatePersistenceManager(
