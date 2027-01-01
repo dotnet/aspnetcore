@@ -105,12 +105,12 @@ public class BufferedReadStream : Stream
             if (value <= _inner.Position)
             {
                 // Forward within the buffer?
-                var innerOffset = (int)(_inner.Position - value);
+                var innerOffset = _inner.Position - value;
                 if (innerOffset <= _bufferCount)
                 {
                     // Yes, just skip some of the buffered data
-                    _bufferOffset += _bufferCount - innerOffset;
-                    _bufferCount = innerOffset;
+                    _bufferOffset += _bufferCount - (int)innerOffset;
+                    _bufferCount = (int)innerOffset;
                 }
                 else
                 {
