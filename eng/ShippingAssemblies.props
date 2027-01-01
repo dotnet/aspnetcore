@@ -146,7 +146,6 @@
     <AspNetCoreShippingAssembly Include="Microsoft.AspNetCore.SpaProxy" ProjectPath="$(RepoRoot)src/Middleware/Spa/SpaProxy/src/Microsoft.AspNetCore.SpaProxy.csproj" />
     <AspNetCoreShippingAssembly Include="Microsoft.AspNetCore.SpaServices.Extensions" ProjectPath="$(RepoRoot)src/Middleware/Spa/SpaServices.Extensions/src/Microsoft.AspNetCore.SpaServices.Extensions.csproj" />
     <AspNetCoreShippingAssembly Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" ProjectPath="$(RepoRoot)src/Mvc/Mvc.NewtonsoftJson/src/Microsoft.AspNetCore.Mvc.NewtonsoftJson.csproj" />
-    <AspNetCoreShippingAssembly Include="Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation" ProjectPath="$(RepoRoot)src/Mvc/Mvc.Razor.RuntimeCompilation/src/Microsoft.AspNetCore.Mvc.Razor.RuntimeCompilation.csproj" />
     <AspNetCoreShippingAssembly Include="Microsoft.AspNetCore.Mvc.Testing" ProjectPath="$(RepoRoot)src/Mvc/Mvc.Testing/src/Microsoft.AspNetCore.Mvc.Testing.csproj" />
     <AspNetCoreShippingAssembly Include="Microsoft.AspNetCore.OpenApi" ProjectPath="$(RepoRoot)src/OpenApi/src/Microsoft.AspNetCore.OpenApi.csproj" />
     <AspNetCoreShippingAssembly Include="Microsoft.AspNetCore.Authentication.Certificate" ProjectPath="$(RepoRoot)src/Security/Authentication/Certificate/src/Microsoft.AspNetCore.Authentication.Certificate.csproj" />

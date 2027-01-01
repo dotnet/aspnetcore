@@ -9,13 +9,7 @@ public class Startup
 {
     public void ConfigureServices(IServiceCollection services)
     {
-        var fileProvider = new UpdateableFileProvider();
-        services.AddSingleton(fileProvider);
-
-#pragma warning disable ASPDEPR003 // Type or member is obsolete
-        services.AddMvc()
-            .AddRazorRuntimeCompilation(options => options.FileProviders.Add(fileProvider));
-#pragma warning restore ASPDEPR003 // Type or member is obsolete
+        services.AddMvc();
     }
 
     public void Configure(IApplicationBuilder app)
@@ -27,6 +21,12 @@ public class Startup
             endpoints.MapRazorPages();
             endpoints.MapFallbackToPage("/Fallback");
         });
+    }
+
+    public static void Main(string[] args)
+    {
+        using var host = CreateHostBuilder(args).Build();
+        host.Run();
     }
 
     public static IHostBuilder CreateHostBuilder(string[] args) =>
