@@ -39,6 +39,9 @@ internal sealed partial class CookieTempDataProvider : ITempDataProvider
     }
 
     public IDictionary<string, object?> LoadTempData(HttpContext context)
+        => LoadTempData(context, ArrayPool<byte>.Shared);
+
+    internal IDictionary<string, object?> LoadTempData(HttpContext context, ArrayPool<byte> decodeBufferPool)
     {
         ArgumentNullException.ThrowIfNull(context);
         var cookieName = _options.TempDataCookie.Name ?? CookieName;
@@ -61,7 +64,7 @@ internal sealed partial class CookieTempDataProvider : ITempDataProvider
             var maxDecodedSize = Base64Url.GetMaxDecodedLength(serializedDataFromCookie.Length);
             var decodeBuffer = maxDecodedSize <= 256
                 ? stackalloc byte[256]
-                : (rentedDecodeBuffer = ArrayPool<byte>.Shared.Rent(maxDecodedSize));
+                : (rentedDecodeBuffer = decodeBufferPool.Rent(maxDecodedSize));
 
             try
             {
@@ -76,8 +79,15 @@ internal sealed partial class CookieTempDataProvider : ITempDataProvider
                 if (_spanDataProtector is not null)
                 {
                     var unprotectBuffer = new RefPooledArrayBufferWriter<byte>(stackalloc byte[256]);
-                    _spanDataProtector.Unprotect(protectedBytes, ref unprotectBuffer);
-                    dataFromCookie = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(unprotectBuffer.WrittenSpan);
+                    try
+                    {
+                        _spanDataProtector.Unprotect(protectedBytes, ref unprotectBuffer);
+                        dataFromCookie = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(unprotectBuffer.WrittenSpan);
+                    }
+                    finally
+                    {
+                        unprotectBuffer.Dispose();
+                    }
                 }
                 else
                 {
@@ -97,7 +107,7 @@ internal sealed partial class CookieTempDataProvider : ITempDataProvider
             {
                 if (rentedDecodeBuffer is not null)
                 {
-                    ArrayPool<byte>.Shared.Return(rentedDecodeBuffer);
+                    decodeBufferPool.Return(rentedDecodeBuffer, clearArray: true);
                 }
             }
         }
