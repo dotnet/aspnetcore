@@ -15,6 +15,64 @@ namespace Microsoft.AspNetCore.JsonPatch.SystemTextJson;
 public class JsonPatchDocumentTest
 {
     [Fact]
+    public void ApplyToObjectWithErrorCallback_DoesNotApplyOperationsAfterTheFirstError()
+    {
+        // Arrange
+        var targetObject = new SimpleObject { StringProperty = "before" };
+        var patchDocument = new JsonPatchDocument();
+        // The first operation fails: the target value does not match.
+        patchDocument.Operations.Add(new Operation("test", "/StringProperty", "", "not-the-value"));
+        // The second operation must not run once the first one has reported an error.
+        patchDocument.Operations.Add(new Operation("replace", "/StringProperty", "", "after"));
+
+        var errors = new List<JsonPatchError>();
+
+        // Act
+        patchDocument.ApplyTo(targetObject, error => errors.Add(error));
+
+        // Assert
+        Assert.Single(errors);
+        Assert.Equal("before", targetObject.StringProperty);
+    }
+
+    [Fact]
+    public void ApplyToTypedObjectWithErrorCallback_DoesNotApplyOperationsAfterTheFirstError()
+    {
+        // Arrange
+        var targetObject = new SimpleObject { StringProperty = "before" };
+        var patchDocument = new JsonPatchDocument<SimpleObject>();
+        patchDocument.Operations.Add(new Operation<SimpleObject>("test", "/StringProperty", "", "not-the-value"));
+        patchDocument.Operations.Add(new Operation<SimpleObject>("replace", "/StringProperty", "", "after"));
+
+        var errors = new List<JsonPatchError>();
+
+        // Act
+        patchDocument.ApplyTo(targetObject, error => errors.Add(error));
+
+        // Assert
+        Assert.Single(errors);
+        Assert.Equal("before", targetObject.StringProperty);
+    }
+
+    [Fact]
+    public void ApplyToObjectWithErrorCallback_ReportsOnlyTheFirstError()
+    {
+        // Arrange
+        var targetObject = new SimpleObject { StringProperty = "before" };
+        var patchDocument = new JsonPatchDocument();
+        patchDocument.Operations.Add(new Operation("test", "/StringProperty", "", "not-the-value"));
+        patchDocument.Operations.Add(new Operation("test", "/StringProperty", "", "also-not-the-value"));
+
+        var errors = new List<JsonPatchError>();
+
+        // Act
+        patchDocument.ApplyTo(targetObject, error => errors.Add(error));
+
+        // Assert
+        Assert.Single(errors);
+    }
+
+    [Fact]
     public void DoubleSlashAtBeginningShouldParseCorrectly()
     {
         // Arrange

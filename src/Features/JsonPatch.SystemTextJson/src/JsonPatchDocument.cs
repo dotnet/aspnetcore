@@ -152,7 +152,17 @@ public class JsonPatchDocument : IJsonPatchDocument, IEndpointParameterMetadataP
     /// <param name="logErrorAction">Action to log errors</param>
     public void ApplyTo(object objectToApplyTo, Action<JsonPatchError> logErrorAction)
     {
-        ApplyTo(objectToApplyTo, new ObjectAdapter(SerializerOptions, logErrorAction, AdapterFactory.Default), logErrorAction);
+        ArgumentNullThrowHelper.ThrowIfNull(objectToApplyTo);
+
+        // Errors reported through the callback do not throw, so track them to stop after the first failed operation.
+        var hasError = false;
+        Action<JsonPatchError> trackingAction = error =>
+        {
+            hasError = true;
+            (logErrorAction ?? ErrorReporter.Default)(error);
+        };
+
+        ApplyOperations(objectToApplyTo, new ObjectAdapter(SerializerOptions, trackingAction, AdapterFactory.Default), logErrorAction, () => hasError);
     }
 
     /// <summary>
@@ -166,6 +176,11 @@ public class JsonPatchDocument : IJsonPatchDocument, IEndpointParameterMetadataP
         ArgumentNullThrowHelper.ThrowIfNull(objectToApplyTo);
         ArgumentNullThrowHelper.ThrowIfNull(adapter);
 
+        ApplyOperations(objectToApplyTo, adapter, logErrorAction, static () => false);
+    }
+
+    private void ApplyOperations(object objectToApplyTo, IObjectAdapter adapter, Action<JsonPatchError> logErrorAction, Func<bool> hasError)
+    {
         foreach (var op in Operations)
         {
             try
@@ -178,6 +193,11 @@ public class JsonPatchDocument : IJsonPatchDocument, IEndpointParameterMetadataP
                 errorReporter(new JsonPatchError(objectToApplyTo, op, jsonPatchException.Message));
 
                 // As per JSON Patch spec if an operation results in error, further operations should not be executed.
+                break;
+            }
+
+            if (hasError())
+            {
                 break;
             }
         }
