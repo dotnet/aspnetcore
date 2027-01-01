@@ -2682,20 +2682,23 @@ public partial class HubConnectionTests : FunctionalTestBase
         var protocol = HubProtocols["json"];
         await using (var server = await StartServer<Startup>())
         {
+            using var tokenClient = new HttpClient();
+            var tokenEndpoint = server.Url + "/generateJwtToken/";
             var websocket = new ClientWebSocket();
             var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-            var userName = "test1";
+            const string initialUserName = "test1";
+            var userName = initialUserName;
             var connectionBuilder = new HubConnectionBuilder()
                 .WithLoggerFactory(LoggerFactory)
                 .WithUrl(server.Url + "/default", HttpTransportType.WebSockets, o =>
                 {
+                    // Negotiation and the initial WebSocket must authenticate as the same user.
+                    o.AccessTokenProvider = () => tokenClient.GetStringAsync(tokenEndpoint + initialUserName);
                     o.WebSocketFactory = async (context, token) =>
                     {
-                        var httpResponse = await new HttpClient().GetAsync(server.Url + $"/generateJwtToken/{userName}");
-                        httpResponse.EnsureSuccessStatusCode();
-                        var authHeader = await httpResponse.Content.ReadAsStringAsync();
-                        websocket.Options.SetRequestHeader("Authorization", $"Bearer {authHeader}");
+                        var accessToken = await tokenClient.GetStringAsync(tokenEndpoint + userName, token);
+                        websocket.Options.SetRequestHeader("Authorization", $"Bearer {accessToken}");
 
                         await websocket.ConnectAsync(context.Uri, token);
                         tcs.SetResult();
