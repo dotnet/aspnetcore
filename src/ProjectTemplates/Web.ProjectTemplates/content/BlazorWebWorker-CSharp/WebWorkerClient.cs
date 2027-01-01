@@ -7,6 +7,10 @@ public sealed class WebWorkerClient(IJSObjectReference worker) : IAsyncDisposabl
     private const int DefaultTimeoutMs = 60000;
     private static readonly string DefaultAssemblyName = typeof(WebWorkerClient).Assembly.GetName().Name!;
 
+    /// <summary>
+    /// Creates a worker that invokes exports from the worker library and falls back to the app assembly
+    /// when a method isn't found. Specify <paramref name="assemblyName"/> to use only that assembly.
+    /// </summary>
     public static async Task<WebWorkerClient> CreateAsync(IJSRuntime jsRuntime, int timeoutMs = DefaultTimeoutMs, string? assemblyName = null, CancellationToken cancellationToken = default)
     {
         try
@@ -15,7 +19,7 @@ public sealed class WebWorkerClient(IJSObjectReference worker) : IAsyncDisposabl
                 "import", cancellationToken, "./_content/Company.WebWorker1/dotnet-web-worker-client.js");
 
             var resolvedName = assemblyName ?? DefaultAssemblyName;
-            var options = new { assemblyName = resolvedName };
+            var options = new { assemblyName = resolvedName, useMainAssemblyFallback = assemblyName is null };
             var workerRef = await module.InvokeAsync<IJSObjectReference>("create", cancellationToken, timeoutMs, options);
 
             return new WebWorkerClient(workerRef);
@@ -27,7 +31,7 @@ public sealed class WebWorkerClient(IJSObjectReference worker) : IAsyncDisposabl
     }
 
     // Invokes a [JSExport] method from the web worker.
-    // The method string is the fully qualified path: "AssemblyName.ClassName.MethodName".
+    // The method string is the fully qualified path: "Namespace.ClassName.MethodName".
     // Arguments and return values must be primitive types or strings.
     public async Task<TResult> InvokeAsync<TResult>(string method, object[] args, int timeoutMs = DefaultTimeoutMs, CancellationToken cancellationToken = default)
     {
