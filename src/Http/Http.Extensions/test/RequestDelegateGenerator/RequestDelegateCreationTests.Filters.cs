@@ -11,6 +11,49 @@ namespace Microsoft.AspNetCore.Http.Generators.Tests;
 
 public abstract partial class RequestDelegateCreationTests : RequestDelegateCreationTestBase
 {
+    [Theory]
+    [InlineData(399, false)]
+    [InlineData(399, true)]
+    [InlineData(400, false)]
+    [InlineData(400, true)]
+    [InlineData(422, false)]
+    [InlineData(422, true)]
+    [InlineData(500, false)]
+    [InlineData(500, true)]
+    public async Task RequestDelegateSkipsHandler_WhenFilterSetsErrorStatusCode(int statusCode, bool isAsync)
+    {
+        var source = $$"""
+app.MapGet("/", (HttpContext httpContext, string name) =>
+{
+    httpContext.Items["invoked"] = true;
+    return {{(isAsync ? "Task.FromResult(name)" : "name")}};
+})
+.AddEndpointFilterFactory((_, next) => async context =>
+{
+    context.HttpContext.Items["filterInvoked"] = true;
+    context.HttpContext.Response.StatusCode = {{statusCode}};
+    return await next(context);
+});
+""";
+        var (_, compilation) = await RunGeneratorAsync(source);
+        var endpoint = GetEndpointFromCompilation(compilation);
+        var httpContext = CreateHttpContext();
+        httpContext.Request.QueryString = new QueryString("?name=TestName");
+
+        await endpoint.RequestDelegate(httpContext);
+
+        Assert.True(httpContext.Items["filterInvoked"] as bool?);
+        if (statusCode < 400)
+        {
+            Assert.True(httpContext.Items["invoked"] as bool?);
+        }
+        else
+        {
+            Assert.Null(httpContext.Items["invoked"]);
+        }
+        await VerifyResponseBodyAsync(httpContext, statusCode < 400 ? "TestName" : string.Empty, statusCode);
+    }
+
     [Fact]
     public async Task RequestDelegateInvokesFiltersButNotHandler_OnArgumentError()
     {

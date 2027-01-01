@@ -95,7 +95,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
@@ -208,7 +208,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
@@ -308,7 +308,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
@@ -409,7 +409,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
@@ -509,7 +509,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
@@ -622,7 +622,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
@@ -722,7 +722,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
@@ -823,7 +823,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
@@ -922,7 +922,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
@@ -1034,7 +1034,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
@@ -1133,7 +1133,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
@@ -1233,7 +1233,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
@@ -1333,7 +1333,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
@@ -1446,7 +1446,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
@@ -1545,7 +1545,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
@@ -1657,7 +1657,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
@@ -1757,7 +1757,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
@@ -1870,7 +1870,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
@@ -1969,7 +1969,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
@@ -2081,7 +2081,7 @@ namespace Microsoft.AspNetCore.Http.Generated
                 {
                     filteredInvocation = GeneratedRouteBuilderExtensionsCore.BuildFilterDelegate(ic =>
                     {
-                        if (ic.HttpContext.Response.StatusCode == 400)
+                        if (ic.HttpContext.Response.StatusCode >= 400)
                         {
                             return ValueTask.FromResult<object?>(Results.Empty);
                         }
