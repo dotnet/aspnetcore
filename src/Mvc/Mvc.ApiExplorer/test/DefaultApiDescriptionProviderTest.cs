@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Binders;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Constraints;
@@ -1962,6 +1963,228 @@ public class DefaultApiDescriptionProviderTest
     }
 
     [Fact]
+    public void GetApiDescription_ParameterDescription_SkipsPropertiesThatDoNotAllowBinding()
+    {
+        var action = CreateActionDescriptor(nameof(AcceptsHasBindNeverProperties));
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+
+        var id = Assert.Single(description.ParameterDescriptions);
+        Assert.Same(BindingSource.Query, id.Source);
+        Assert.Equal("Id", id.Name);
+        Assert.Equal(typeof(int), id.Type);
+    }
+
+    [Fact]
+    public void GetApiDescription_ParameterDescription_SkipsRecordPropertiesNotBoundByConstructor()
+    {
+        var action = CreateActionDescriptor(nameof(AcceptsRecordWithSystemType));
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+
+        var name = Assert.Single(description.ParameterDescriptions);
+        Assert.Equal("Name", name.Name);
+    }
+
+    [Fact]
+    public void GetApiDescription_ParameterDescription_KeepsRecordPropertiesBoundByConstructor()
+    {
+        var action = CreateActionDescriptor(nameof(AcceptsRecordWithBindNeverProperty));
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+        Assert.Equal(["CreatedBy", "Id"], description.ParameterDescriptions.Select(p => p.Name).Order());
+    }
+
+    [Fact]
+    public void GetApiDescription_ParameterDescription_KeepsKeyValuePairPropertiesThatDoNotAllowBinding()
+    {
+        var action = CreateActionDescriptor(nameof(AcceptsKeyValuePair));
+        var modelMetadataProvider = TestModelMetadataProvider.CreateDefaultProvider(
+            [new ExcludeBindingMetadataProvider(typeof(string))]);
+
+        var descriptions = GetApiDescriptions(action, modelMetadataProvider: modelMetadataProvider);
+
+        var description = Assert.Single(descriptions);
+        Assert.Equal(["Key", "Value"], description.ParameterDescriptions.Select(p => p.Name).Order());
+    }
+
+    [Theory]
+    [InlineData(nameof(AcceptsBindNeverParameter))]
+    [InlineData(nameof(AcceptsType))]
+    public void GetApiDescription_ParameterDescription_SkipsParametersThatDoNotAllowBinding(string methodName)
+    {
+        var action = CreateActionDescriptor(methodName);
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+        Assert.Empty(description.ParameterDescriptions);
+    }
+
+    [Fact]
+    public void GetApiDescription_ParameterDescription_KeepsRouteParameterThatDoesNotAllowBinding()
+    {
+        var action = CreateActionDescriptor(nameof(AcceptsBindNeverParameter));
+        action.AttributeRouteInfo = new AttributeRouteInfo { Template = "api/products/{name}" };
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+
+        var name = Assert.Single(description.ParameterDescriptions);
+        Assert.Same(BindingSource.Path, name.Source);
+        Assert.Equal("name", name.Name);
+        Assert.Null(name.Type);
+    }
+
+    [Theory]
+    [InlineData(nameof(AcceptsBindNeverRouteParameter), "id", typeof(int))]
+    [InlineData(nameof(AcceptsHasBindNeverRouteProperty), "Id", typeof(int))]
+    [InlineData(nameof(AcceptsBindNeverRouteParameterWithCustomBinder), "id", typeof(int))]
+    [InlineData(nameof(AcceptsHasBindNeverRoutePropertyWithCustomBinder), "Id", typeof(int))]
+    [InlineData(nameof(AcceptsSystemTypeRouteParameter), "id", null)]
+    public void GetApiDescription_ParameterDescription_KeepsSimpleTypeOfRouteParameterThatDoesNotAllowBinding(
+        string methodName,
+        string expectedName,
+        Type expectedType)
+    {
+        var action = CreateActionDescriptor(methodName);
+        action.AttributeRouteInfo = new AttributeRouteInfo { Template = "api/products/{id}" };
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+
+        var id = Assert.Single(description.ParameterDescriptions);
+        Assert.Same(BindingSource.Path, id.Source);
+        Assert.Equal(expectedName, id.Name);
+        Assert.Equal(expectedType, id.Type);
+        Assert.NotNull(id.RouteInfo);
+    }
+
+    [Theory]
+    [InlineData(nameof(AcceptsRouteParameterAndHasBindNeverRouteProperty))]
+    [InlineData(nameof(AcceptsHasBindNeverRoutePropertyAndRouteParameter))]
+    public void GetApiDescription_ParameterDescription_PrefersRouteParameterThatAllowsBinding(string methodName)
+    {
+        var action = CreateActionDescriptor(methodName);
+        action.AttributeRouteInfo = new AttributeRouteInfo { Template = "api/products/{id}" };
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+
+        var id = Assert.Single(description.ParameterDescriptions);
+        Assert.Same(BindingSource.Path, id.Source);
+        Assert.Equal("id", id.Name);
+        Assert.Equal(typeof(int), id.Type);
+        Assert.NotNull(id.RouteInfo);
+    }
+
+    [Fact]
+    public void GetApiDescription_ParameterDescription_KeepsOrderOfRouteParameterThatDoesNotAllowBinding()
+    {
+        var action = CreateActionDescriptor(nameof(AcceptsBindNeverRouteParameterAndQuery));
+        action.AttributeRouteInfo = new AttributeRouteInfo { Template = "api/products/{id}" };
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+        Assert.Equal(["id", "name"], description.ParameterDescriptions.Select(p => p.Name));
+    }
+
+    [Fact]
+    public void GetApiDescription_ParameterDescription_KeepsSourceOfOptionalRouteParameterThatDoesNotAllowBinding()
+    {
+        var action = CreateActionDescriptor(nameof(AcceptsBindNeverRouteParameter));
+        action.AttributeRouteInfo = new AttributeRouteInfo { Template = "api/products/{id?}" };
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+
+        var id = Assert.Single(description.ParameterDescriptions);
+        Assert.Same(BindingSource.ModelBinding, id.Source);
+        Assert.Equal(typeof(int), id.Type);
+        Assert.True(id.RouteInfo.IsOptional);
+    }
+
+    [Fact]
+    public void GetApiDescription_ParameterDescription_UsesPathForOptionalRouteParameterWithCustomBinderThatDoesNotAllowBinding()
+    {
+        var action = CreateActionDescriptor(nameof(AcceptsBindNeverRouteParameterWithCustomBinder));
+        action.AttributeRouteInfo = new AttributeRouteInfo { Template = "api/products/{id?}" };
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+
+        var id = Assert.Single(description.ParameterDescriptions);
+        Assert.Same(BindingSource.Path, id.Source);
+        Assert.Equal(typeof(int), id.Type);
+        Assert.True(id.RouteInfo.IsOptional);
+        Assert.False(id.IsRequired);
+    }
+
+    [Theory]
+    [InlineData(nameof(AcceptsBindNeverRouteParameter))]
+    [InlineData(nameof(AcceptsBindNeverRouteParameterWithCustomBinder))]
+    public void GetApiDescription_ParameterDescription_SkipsParameterThatDoesNotAllowBindingAndIsNotInRoute(string methodName)
+    {
+        var action = CreateActionDescriptor(methodName);
+        action.AttributeRouteInfo = new AttributeRouteInfo { Template = "api/products/{name}" };
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+
+        var name = Assert.Single(description.ParameterDescriptions);
+        Assert.Equal("name", name.Name);
+    }
+
+    [Fact]
+    public void GetApiDescription_ParameterDescription_DoesNotExpandSystemType()
+    {
+        var action = CreateActionDescriptor(nameof(AcceptsHasSystemType));
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+
+        var name = Assert.Single(description.ParameterDescriptions);
+        Assert.Equal("Name", name.Name);
+    }
+
+    [Fact]
+    public void GetApiDescription_ParameterDescription_DescribesException()
+    {
+        var action = CreateActionDescriptor(nameof(AcceptsException));
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+        Assert.Single(description.ParameterDescriptions, p => p.Name == nameof(Exception.Message));
+        Assert.DoesNotContain(description.ParameterDescriptions, p => p.Type == typeof(Type));
+    }
+
+    [Fact]
+    public void GetApiDescription_WithControllerProperties_SkipsPropertiesThatDoNotAllowBinding()
+    {
+        var action = CreateActionDescriptor(nameof(BindNeverController.FromQueryName), typeof(BindNeverController));
+
+        var descriptions = GetApiDescriptions(action);
+
+        var description = Assert.Single(descriptions);
+        Assert.Equal(["name", "Id"], description.ParameterDescriptions.Select(p => p.Name));
+    }
+
+    [Fact]
     public void GetApiDescription_ParameterDescription_DTOWithCollection()
     {
         // Arrange
@@ -2285,7 +2508,8 @@ public class DefaultApiDescriptionProviderTest
         ActionDescriptor action,
         List<MockInputFormatter> inputFormatters = null,
         List<MockOutputFormatter> outputFormatters = null,
-        RouteOptions routeOptions = null)
+        RouteOptions routeOptions = null,
+        IModelMetadataProvider modelMetadataProvider = null)
     {
         var context = new ApiDescriptionProviderContext(new ActionDescriptor[] { action });
 
@@ -2306,7 +2530,7 @@ public class DefaultApiDescriptionProviderTest
         constraintResolver.Setup(c => c.ResolveConstraint("int"))
             .Returns(new IntRouteConstraint());
 
-        var modelMetadataProvider = TestModelMetadataProvider.CreateDefaultProvider();
+        modelMetadataProvider ??= TestModelMetadataProvider.CreateDefaultProvider();
 
         var provider = new DefaultApiDescriptionProvider(
             optionsAccessor,
@@ -2608,6 +2832,70 @@ public class DefaultApiDescriptionProviderTest
     {
     }
 
+    private void AcceptsHasBindNeverProperties([FromQuery] HasBindNeverProperties model)
+    {
+    }
+
+    private void AcceptsRecordWithSystemType([FromQuery] RecordWithSystemType model)
+    {
+    }
+
+    private void AcceptsRecordWithBindNeverProperty([FromQuery] RecordWithBindNeverProperty model)
+    {
+    }
+
+    private void AcceptsBindNeverRouteParameter([BindNever] int id)
+    {
+    }
+
+    private void AcceptsHasBindNeverRouteProperty(HasBindNeverRouteProperty model)
+    {
+    }
+
+    private void AcceptsBindNeverRouteParameterWithCustomBinder([BindNever, ModelBinder<BodyModelBinder>] int id)
+    {
+    }
+
+    private void AcceptsHasBindNeverRoutePropertyWithCustomBinder(HasBindNeverRoutePropertyWithCustomBinder model)
+    {
+    }
+
+    private void AcceptsRouteParameterAndHasBindNeverRouteProperty(int id, HasBindNeverRouteProperty model)
+    {
+    }
+
+    private void AcceptsHasBindNeverRoutePropertyAndRouteParameter(HasBindNeverRouteProperty model, int id)
+    {
+    }
+
+    private void AcceptsBindNeverRouteParameterAndQuery([BindNever] int id, [FromQuery] string name)
+    {
+    }
+
+    private void AcceptsSystemTypeRouteParameter(Type id)
+    {
+    }
+
+    private void AcceptsKeyValuePair([FromQuery] KeyValuePair<string, int> pair)
+    {
+    }
+
+    private void AcceptsBindNeverParameter([BindNever, FromQuery] string name)
+    {
+    }
+
+    private void AcceptsType(Type type)
+    {
+    }
+
+    private void AcceptsHasSystemType(HasSystemType model)
+    {
+    }
+
+    private void AcceptsException(Exception exception)
+    {
+    }
+
     private void AcceptsHasCollection(HasCollection c)
     {
     }
@@ -2830,6 +3118,63 @@ public class DefaultApiDescriptionProviderTest
     {
         [FromQuery]
         public Cycle1 C { get; set; }
+    }
+
+    private class HasBindNeverProperties
+    {
+        public int Id { get; set; }
+
+        [BindNever]
+        public string CreatedBy { get; set; }
+
+        [BindNever]
+        public Product Product { get; set; }
+
+        [BindNever]
+        [FromHeader]
+        public string Token { get; set; }
+    }
+
+    private record RecordWithSystemType(string Name, Type Type)
+    {
+        [BindNever]
+        public string CreatedBy { get; set; }
+    }
+
+    private class HasBindNeverRouteProperty
+    {
+        [BindNever]
+        public int Id { get; set; }
+    }
+
+    private class HasBindNeverRoutePropertyWithCustomBinder
+    {
+        [BindNever]
+        [ModelBinder<BodyModelBinder>]
+        public int Id { get; set; }
+    }
+
+    private record RecordWithBindNeverProperty(int Id, [property: BindNever] string CreatedBy);
+
+    private class HasSystemType
+    {
+        public string Name { get; set; }
+
+        public Type Type { get; set; }
+    }
+
+    private class BindNeverController
+    {
+        [FromQuery]
+        public int Id { get; set; }
+
+        [BindNever]
+        [FromQuery]
+        public string CreatedBy { get; set; }
+
+        public void FromQueryName([FromQuery] string name)
+        {
+        }
     }
 
     private class HasCollection
