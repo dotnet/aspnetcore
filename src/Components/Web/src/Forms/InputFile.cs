@@ -22,6 +22,11 @@ public class InputFile : ComponentBase, IInputFileJsCallbacks, IDisposable
     /// <summary>
     /// Gets or sets the event callback that will be invoked when the collection of selected files changes.
     /// </summary>
+    /// <remarks>
+    /// With server-side interactivity, notifications raised while disconnected are deferred until the existing
+    /// circuit reconnects. Only the latest pending selection or cancellation is retained for each input.
+    /// Notifications aren't preserved when the circuit is replaced or the page is reloaded.
+    /// </remarks>
     [Parameter]
     public EventCallback<InputFileChangeEventArgs> OnChange { get; set; }
 

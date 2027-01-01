@@ -1,0 +1,38 @@
+@implements IDisposable
+@using Microsoft.AspNetCore.Components.Forms
+@inject InputFileRemovalGate Gate
+
+@if (showInput)
+{
+    <InputFile id="removable-input-file" OnChange="OnChange" />
+}
+else
+{
+    <p id="input-file-removed">Input removed on the server</p>
+}
+
+<p id="removed-file-change-count">@changeCount</p>
+
+@code {
+    private bool showInput = true;
+    private int changeCount;
+
+    protected override void OnInitialized()
+    {
+        Gate.RemoveAsync = () => InvokeAsync(() =>
+        {
+            showInput = false;
+            StateHasChanged();
+        });
+    }
+
+    private void OnChange(InputFileChangeEventArgs args)
+    {
+        changeCount++;
+    }
+
+    public void Dispose()
+    {
+        Gate.RemoveAsync = null;
+    }
+}

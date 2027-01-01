@@ -41,6 +41,7 @@ public class ServerStartup
 
         // Interactive host registers the gate so the async validation E2E tests control settling deterministically.
         services.AddSingleton<BasicTestApp.FormsTest.AsyncValidationGate>();
+        services.AddSingleton<BasicTestApp.FormsTest.InputFileRemovalGate>();
 
         var circuitContextAccessor = new TestCircuitContextAccessor();
         services.AddSingleton<CircuitHandler>(circuitContextAccessor);
