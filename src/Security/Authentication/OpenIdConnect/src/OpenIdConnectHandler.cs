@@ -1099,9 +1099,11 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
         }
         else if (isJwt)
         {
-            var payload = await ValidateUserInfoJwtAsync(userInfoResponse, jwt.Issuer);
-            // Check the subject of the authenticated payload before exposing any JWT claims to the event.
-            ValidateUserInfoResponse(payload);
+            var token = await ValidateUserInfoJwtAsync(userInfoResponse, jwt.Issuer);
+            var payload = Base64UrlEncoder.Decode((token.InnerToken ?? token).EncodedPayload);
+            // Preserve the compact JWS for protocol validator overrides. For JWE, check the
+            // decrypted claims because the protocol validator cannot decrypt the outer token.
+            ValidateUserInfoResponse(token.InnerToken == null ? userInfoResponse : payload);
             user = JsonDocument.Parse(payload);
         }
         else
@@ -1147,7 +1149,7 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
         }
     }
 
-    private async Task<string> ValidateUserInfoJwtAsync(string response, string issuer)
+    private async Task<JsonWebToken> ValidateUserInfoJwtAsync(string response, string issuer)
     {
         // UserInfo and ID tokens have different requirements. In particular, exp is optional
         // for UserInfo, and its validation must not invoke an ID-token-only validator.
@@ -1166,7 +1168,21 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
             parameters.IssuerSigningKeyResolver == null && parameters.IssuerSigningKeyResolverUsingConfiguration == null &&
             parameters.ConfigurationManager == null)
         {
-            parameters.IssuerSigningKeys = _configuration?.SigningKeys;
+            if (Options.ConfigurationManager is BaseConfigurationManager manager)
+            {
+                // Use live keys (including refresh and last-known-good recovery) without adding
+                // the metadata issuer as an alternative to the expected UserInfo issuer.
+                if (parameters.IssuerValidator == null && parameters.IssuerValidatorUsingConfiguration == null)
+                {
+                    var issuerParameters = parameters.Clone();
+                    parameters.IssuerValidator = (value, token, _) => Validators.ValidateIssuer(value, token, issuerParameters);
+                }
+                parameters.ConfigurationManager = manager;
+            }
+            else
+            {
+                parameters.IssuerSigningKeys = _configuration?.SigningKeys;
+            }
         }
 
         var result = await _userInfoTokenHandler.ValidateTokenAsync(response, parameters);
@@ -1175,8 +1191,7 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
             throw result.Exception ?? new SecurityTokenException("The UserInfo JWT could not be validated.");
         }
 
-        // For a signed and encrypted response the outer JWE has no encoded claims payload.
-        return Base64UrlEncoder.Decode((token.InnerToken ?? token).EncodedPayload);
+        return token;
     }
 
     /// <summary>

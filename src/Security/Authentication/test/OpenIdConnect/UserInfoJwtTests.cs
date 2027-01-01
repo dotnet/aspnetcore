@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+#nullable enable
+
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -13,6 +15,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.Net.Http.Headers;
@@ -26,6 +29,8 @@ public class UserInfoJwtTests
     private const string Scheme = "oidc";
 
     [Theory]
+    [InlineData(false, "refresh")]
+    [InlineData(false, "last-known-good")]
     [InlineData(false, "valid")]
     [InlineData(true, "valid")]
     [InlineData(false, "no-exp")]
@@ -45,6 +50,10 @@ public class UserInfoJwtTests
     }
 
     [Theory]
+    [InlineData(false, "explicit-issuer")]
+    [InlineData(true, "explicit-issuer")]
+    [InlineData(false, "resolver")]
+    [InlineData(true, "resolver")]
     [InlineData(false, "signature")]
     [InlineData(true, "signature")]
     [InlineData(false, "unsigned")]
@@ -77,6 +86,22 @@ public class UserInfoJwtTests
         Assert.Equal(0, result.Events);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task JsonSubjectMismatchIsValidatedAfterEventUnlessHandled(bool legacy)
+    {
+        var rejected = await SignInAsync(legacy, "json-subject");
+        Assert.Equal(1, rejected.Events);
+        Assert.IsAssignableFrom<OpenIdConnectProtocolException>(rejected.Failure);
+        Assert.Null(rejected.Principal);
+
+        var handled = await SignInAsync(legacy, "json-handled");
+        Assert.Equal(1, handled.Events);
+        Assert.Null(handled.Failure);
+        Assert.Null(handled.Principal);
+    }
+
     private static async Task<(ClaimsPrincipal? Principal, Exception? Failure, int Events)> SignInAsync(bool legacy, string scenario)
     {
         using var rsa = RSA.Create(2048);
@@ -97,6 +122,7 @@ public class UserInfoJwtTests
         var userInfo = scenario switch
         {
             "json" => """{"sub":"alice","name":"Alice"}""",
+            "json-subject" or "json-handled" => """{"sub":"bob","name":"Alice"}""",
             "malformed" => "not-a-token",
             _ => tokens.CreateToken(new SecurityTokenDescriptor
             {
@@ -124,7 +150,9 @@ public class UserInfoJwtTests
         ClaimsPrincipal? principal = null;
         Exception? failure = null;
         var events = 0;
-        var backchannel = new UserInfoBackchannel(userInfo, scenario == "json" ? "application/json" : "application/jwt");
+        var validator = new RecordingProtocolValidator { RequireStateValidation = false };
+        var isJson = scenario is "json" or "json-subject" or "json-handled";
+        var backchannel = new UserInfoBackchannel(userInfo, isJson ? "application/json" : "application/jwt");
         using var client = new HttpClient(backchannel);
         var services = new ServiceCollection();
         services.AddLogging();
@@ -134,7 +162,15 @@ public class UserInfoJwtTests
             options.ClientId = ClientId;
             options.ClientSecret = clientSecret;
             options.UseSecurityTokenValidator = legacy;
-            options.Configuration = configuration;
+            options.ProtocolValidator = validator;
+            if (scenario is "refresh" or "last-known-good")
+            {
+                options.ConfigurationManager = new RotatingConfigurationManager(configuration, scenario == "refresh");
+            }
+            else
+            {
+                options.Configuration = configuration;
+            }
             options.ResponseType = OpenIdConnectResponseType.Code;
             options.Backchannel = client;
             options.GetClaimsFromUserInfoEndpoint = true;
@@ -151,6 +187,14 @@ public class UserInfoJwtTests
             {
                 userInfoParameters.IssuerSigningKey = userInfoKey;
             }
+            if (scenario == "explicit-issuer")
+            {
+                userInfoParameters.ValidIssuer = Issuer + "/other";
+            }
+            if (scenario == "resolver")
+            {
+                userInfoParameters.IssuerSigningKeyResolver = (_, _, _, _) => [userInfoKey];
+            }
             if (scenario == "require-exp")
             {
                 userInfoParameters.RequireExpirationTime = true;
@@ -158,6 +202,10 @@ public class UserInfoJwtTests
             options.Events.OnUserInformationReceived = context =>
             {
                 events++;
+                if (scenario == "json-handled")
+                {
+                    context.HandleResponse();
+                }
                 Assert.Equal("Alice", context.User.RootElement.GetProperty("name").GetString());
                 return Task.CompletedTask;
             };
@@ -214,10 +262,66 @@ public class UserInfoJwtTests
         Assert.Null(parameters.IssuerSigningKey);
         Assert.Null(parameters.TokenDecryptionKey);
         Assert.Equal(SecurityAlgorithms.RsaSha256, Assert.Single(parameters.ValidAlgorithms));
-        Assert.Null(options.UserInfoTokenValidationParameters.ValidIssuer);
+        if (scenario == "json-handled")
+        {
+            Assert.Null(validator.Response);
+        }
+        else if (scenario is "valid" or "json-subject")
+        {
+            Assert.Equal(userInfo, validator.Response);
+        }
+        else if (scenario is "refresh" or "last-known-good")
+        {
+            Assert.True(((RotatingConfigurationManager)options.ConfigurationManager!).RefreshRequested);
+        }
+        Assert.Equal(scenario == "explicit-issuer" ? Issuer + "/other" : null, options.UserInfoTokenValidationParameters.ValidIssuer);
+        Assert.Null(options.UserInfoTokenValidationParameters.ConfigurationManager);
         Assert.Null(options.UserInfoTokenValidationParameters.ValidAudience);
         Assert.Null(options.UserInfoTokenValidationParameters.IssuerSigningKeys);
         return (principal, failure, events);
+    }
+
+    private sealed class RecordingProtocolValidator : OpenIdConnectProtocolValidator
+    {
+        public string? Response { get; private set; }
+
+        public override void ValidateUserInfoResponse(OpenIdConnectProtocolValidationContext validationContext)
+        {
+            Response = validationContext.UserInfoEndpointResponse;
+            base.ValidateUserInfoResponse(validationContext);
+        }
+    }
+
+    private sealed class RotatingConfigurationManager : BaseConfigurationManager, IConfigurationManager<OpenIdConnectConfiguration>
+    {
+        private readonly OpenIdConnectConfiguration _stale;
+        private readonly OpenIdConnectConfiguration _current;
+
+        public RotatingConfigurationManager(OpenIdConnectConfiguration valid, bool refreshSucceeds)
+        {
+            _stale = new OpenIdConnectConfiguration
+            {
+                Issuer = valid.Issuer,
+                AuthorizationEndpoint = valid.AuthorizationEndpoint,
+                TokenEndpoint = valid.TokenEndpoint,
+                UserInfoEndpoint = valid.UserInfoEndpoint,
+            };
+            _current = refreshSucceeds ? valid : _stale;
+            if (!refreshSucceeds)
+            {
+                LastKnownGoodConfiguration = valid;
+            }
+        }
+
+        public bool RefreshRequested { get; private set; }
+
+        public override void RequestRefresh() => RefreshRequested = true;
+
+        public Task<OpenIdConnectConfiguration> GetConfigurationAsync(CancellationToken cancel)
+            => Task.FromResult(RefreshRequested ? _current : _stale);
+
+        public override async Task<BaseConfiguration> GetBaseConfigurationAsync(CancellationToken cancel)
+            => await GetConfigurationAsync(cancel);
     }
 
     private sealed class UserInfoBackchannel(string userInfo, string mediaType) : HttpMessageHandler
