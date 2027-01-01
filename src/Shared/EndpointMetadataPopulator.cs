@@ -5,6 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Internal;
 using Microsoft.Extensions.Internal;
 
 #nullable enable
@@ -18,7 +19,7 @@ internal static class EndpointMetadataPopulator
     private static readonly MethodInfo PopulateMetadataForParameterMethod = typeof(EndpointMetadataPopulator).GetMethod(nameof(PopulateMetadataForParameter), BindingFlags.NonPublic | BindingFlags.Static)!;
     internal static readonly MethodInfo PopulateMetadataForEndpointMethod = typeof(EndpointMetadataPopulator).GetMethod(nameof(PopulateMetadataForEndpoint), BindingFlags.NonPublic | BindingFlags.Static)!;
 
-    public static void PopulateMetadata(MethodInfo methodInfo, EndpointBuilder builder, IEnumerable<ParameterInfo>? parameters = null)
+    public static void PopulateMetadata(MethodInfo methodInfo, EndpointBuilder builder, IEnumerable<ParameterInfo>? parameters = null, bool populateUnionCaseMetadata = false)
     {
         object?[]? invokeArgs = null;
         parameters ??= methodInfo.GetParameters();
@@ -59,6 +60,20 @@ internal static class EndpointMetadataPopulator
             invokeArgs[0] = methodInfo;
             invokeArgs[1] = builder;
             PopulateMetadataForEndpointMethod.MakeGenericMethod(returnType).Invoke(null, invokeArgs);
+        }
+        else if (populateUnionCaseMetadata && returnType is not null && UnionResultClassifier.GetCaseTypes(returnType) is { } unionCaseTypes)
+        {
+            foreach (var unionCaseType in unionCaseTypes)
+            {
+                if (typeof(IEndpointMetadataProvider).IsAssignableFrom(unionCaseType))
+                {
+                    // Union case type implements IEndpointMetadataProvider
+                    invokeArgs ??= new object[2];
+                    invokeArgs[0] = methodInfo;
+                    invokeArgs[1] = builder;
+                    PopulateMetadataForEndpointMethod.MakeGenericMethod(unionCaseType).Invoke(null, invokeArgs);
+                }
+            }
         }
     }
 
