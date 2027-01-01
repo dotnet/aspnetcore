@@ -1,1 +1,5 @@
 #nullable enable
+Microsoft.AspNetCore.Components.Media.Audio
+Microsoft.AspNetCore.Components.Media.Audio.Audio() -> void
+Microsoft.AspNetCore.Components.Media.Audio.ChildContent.get -> Microsoft.AspNetCore.Components.RenderFragment<Microsoft.AspNetCore.Components.Media.MediaContext!>?
+Microsoft.AspNetCore.Components.Media.Audio.ChildContent.set -> void

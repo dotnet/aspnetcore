@@ -41,6 +41,9 @@
     <ProjectReference Include="$(RepoRoot)src\Components\AI\testassets\DojoClient\DojoClient.csproj">
       <E2EApp>true</E2EApp>
     </ProjectReference>
+    <ProjectReference Include="$(RepoRoot)src\Components\AI\samples\ClaimApp\ClaimApp.csproj">
+      <E2EApp>true</E2EApp>
+    </ProjectReference>
   </ItemGroup>
 
   <!--
