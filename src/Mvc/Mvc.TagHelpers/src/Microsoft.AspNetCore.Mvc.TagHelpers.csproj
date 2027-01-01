@@ -14,6 +14,7 @@
   <ItemGroup>
     <EmbeddedResource Include="compiler\resources\**\*" />
     <Compile Include="$(SharedSourceRoot)SecurityHelper\**\*.cs" LinkBase="Shared" />
+    <Compile Include="$(SharedSourceRoot)CompositeIdentifierBuilder.cs" LinkBase="Shared" />
   </ItemGroup>
 
   <ItemGroup>

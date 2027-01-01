@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Primitives;
@@ -21,6 +22,7 @@ public class CacheViewKeyResolverTest
         var key2 = CacheViewKeyResolver.ComputeKey(component, httpContext);
 
         Assert.Equal(key1, key2);
+        Assert.Equal(SHA256.HashSizeInBytes, Convert.FromBase64String(key1).Length);
     }
 
     [Fact]
@@ -34,6 +36,18 @@ public class CacheViewKeyResolverTest
         var key2 = CacheViewKeyResolver.ComputeKey(component2, httpContext);
 
         Assert.NotEqual(key1, key2);
+    }
+
+    [Fact]
+    public void ComputeKey_VaryByQuery_RetainsSelectedNamesWhenValuesAreAbsent()
+    {
+        var httpContext = CreateHttpContext();
+        var key = CacheViewKeyResolver.ComputeKey(CreateComponent(varyByQuery: "category,page"), httpContext);
+
+        Assert.Equal(key, CacheViewKeyResolver.ComputeKey(CreateComponent(varyByQuery: " page, , category "), httpContext));
+        Assert.NotEqual(key, CacheViewKeyResolver.ComputeKey(CreateComponent(varyByQuery: "category,sort"), httpContext));
+        Assert.NotEqual(key, CacheViewKeyResolver.ComputeKey(CreateComponent(varyByQuery: "category"), httpContext));
+        Assert.NotEqual(key, CacheViewKeyResolver.ComputeKey(CreateComponent(), httpContext));
     }
 
     [Fact]

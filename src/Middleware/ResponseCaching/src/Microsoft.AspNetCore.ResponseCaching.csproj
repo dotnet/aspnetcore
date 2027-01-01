@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <Compile Include="$(RepoRoot)src\Shared\SegmentWriteStream.cs" Link="Streams\SegmentWriteStream.cs" />
+    <Compile Include="$(SharedSourceRoot)CompositeIdentifierBuilder.cs" LinkBase="Shared" />
   </ItemGroup>
 
   <ItemGroup>
