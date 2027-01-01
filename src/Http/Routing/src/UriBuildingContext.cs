@@ -84,6 +84,13 @@ internal sealed class UriBuildingContext
             value = value.ToLowerInvariant();
         }
 
+        // A first segment value of "/" followed by another segment would produce a leading "//",
+        // which is read as a scheme-relative URL. Encode the value's slash and keep the separator.
+        if (UriState == SegmentState.Beginning && _path.Length == 1 && _path[0] == '/')
+        {
+            _path.Append("%2F");
+        }
+
         var buffer = _buffer;
         for (var i = 0; i < buffer.Count; i++)
         {
@@ -234,6 +241,8 @@ internal sealed class UriBuildingContext
             _path.Insert(0, '/');
         }
 
+        EnsureNoLeadingDoubleSlash();
+
         return _path.ToString() + _query.ToString();
     }
 
@@ -275,6 +284,18 @@ internal sealed class UriBuildingContext
         }
 
         return new QueryString(_query.ToString());
+    }
+
+    // A path starting with "//" would be interpreted as a scheme-relative URL (another host),
+    // so percent-encode the second slash to keep the generated path an absolute path.
+    // Endpoint routing applies this in DefaultLinkGenerator, where the path base is known.
+    private void EnsureNoLeadingDoubleSlash()
+    {
+        if (_path.Length >= 2 && _path[0] == '/' && _path[1] == '/')
+        {
+            _path.Remove(1, 1);
+            _path.Insert(1, "%2F");
+        }
     }
 
     private void EncodeValue(string value)

@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing.Constraints;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.AspNetCore.Routing.TestObjects;
@@ -644,6 +645,38 @@ public class TemplateBinderTests
             new RouteValueDictionary(new { controller = "/home", action = "/my/index" }),
             new RouteValueDictionary(),
             "/home/%2Fmy%2Findex");
+    }
+
+    [Theory]
+    [InlineData("{**slug}", "//external.example", null, "/%2Fexternal.example")]
+    [InlineData("{**slug}", "///external.example", null, "/%2F/external.example")]
+    [InlineData("{**slug}", "//", null, "/%2F")]
+    [InlineData("{*slug}", "//external.example", null, "/%2Fexternal.example")]
+    [InlineData("{category}/{slug}", "/", "external.example", "/%2F/external.example")]
+    [InlineData("{**slug}", "docs/guide", null, "/docs/guide")]
+    [InlineData("{**slug}", "/docs/guide", null, "/docs/guide")]
+    [InlineData("{category}/{slug}", "/docs", "guide", "/docs/guide")]
+    public void BindValues_GeneratedPathDoesNotStartWithDoubleSlash(string template, string first, string second, string expected)
+    {
+        // Arrange
+        var values = template.Contains("category", StringComparison.Ordinal)
+            ? new RouteValueDictionary(new { category = first, slug = second })
+            : new RouteValueDictionary(new { slug = first });
+        var pattern = RoutePatternFactory.Parse(template);
+        var binder = new TemplateBinder(
+            UrlEncoder.Default,
+            new DefaultObjectPoolProvider().Create(new UriBuilderContextPooledObjectPolicy()),
+            pattern,
+            defaults: null,
+            requiredKeys: null,
+            parameterPolicies: null);
+
+        // Act
+        var boundTemplate = binder.BindValues(binder.GetValues(ambientValues: null, values).AcceptedValues);
+
+        // Assert
+        Assert.Equal(expected, boundTemplate);
+        Assert.True(new RoutePatternMatcher(pattern, new RouteValueDictionary()).TryMatch(new PathString(boundTemplate), new RouteValueDictionary()));
     }
 
     [Fact]
