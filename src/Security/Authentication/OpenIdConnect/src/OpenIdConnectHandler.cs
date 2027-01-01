@@ -19,6 +19,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using JwtRegisteredClaimNames = Microsoft.IdentityModel.JsonWebTokens.JwtRegisteredClaimNames;
@@ -36,6 +37,7 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
     private static readonly JsonWebTokenHandler _userInfoTokenHandler = new();
 
     private OpenIdConnectConfiguration? _configuration;
+    private bool _userInfoKeyNotFoundHandled;
 
     /// <summary>
     /// Gets the <see cref="HttpClient"/> used to communicate with the remote identity provider.
@@ -951,7 +953,7 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
             Logger.ExceptionProcessingMessage(exception);
 
             // Refresh the configuration for exceptions that may be caused by key rollovers. The user can also request a refresh in the event.
-            if (Options.RefreshOnIssuerKeyNotFound && exception is SecurityTokenSignatureKeyNotFoundException)
+            if (Options.RefreshOnIssuerKeyNotFound && !_userInfoKeyNotFoundHandled && exception is SecurityTokenSignatureKeyNotFoundException)
             {
                 if (Options.ConfigurationManager != null)
                 {
@@ -1163,6 +1165,7 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
             parameters.ValidAudience ??= Options.ClientId;
         }
 
+        IConfigurationManager<OpenIdConnectConfiguration>? discoveryManager = null;
         // Explicit UserInfo keys or resolvers must not implicitly trust additional discovery keys.
         if (parameters.IssuerSigningKey == null && parameters.IssuerSigningKeys == null &&
             parameters.IssuerSigningKeyResolver == null && parameters.IssuerSigningKeyResolverUsingConfiguration == null &&
@@ -1181,13 +1184,29 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
             }
             else
             {
+                discoveryManager = Options.ConfigurationManager;
                 parameters.IssuerSigningKeys = _configuration?.SigningKeys;
             }
         }
 
         var result = await _userInfoTokenHandler.ValidateTokenAsync(response, parameters);
+        if (!result.IsValid && result.Exception is SecurityTokenSignatureKeyNotFoundException &&
+            Options.RefreshOnIssuerKeyNotFound && discoveryManager != null)
+        {
+            // IdentityModel handles BaseConfigurationManager itself. For interface-only managers,
+            // refresh once and revalidate the same response without repeating the HTTP request.
+            Logger.ConfigurationManagerRequestRefreshCalled();
+            discoveryManager.RequestRefresh();
+            var refreshed = await discoveryManager.GetConfigurationAsync(Context.RequestAborted);
+            parameters.IssuerSigningKeys = refreshed.SigningKeys;
+            result = await _userInfoTokenHandler.ValidateTokenAsync(response, parameters);
+        }
+
         if (!result.IsValid || result.SecurityToken is not JsonWebToken token)
         {
+            // Do not request another refresh in the outer ID-token failure path, or refresh
+            // discovery for a failure involving independently configured UserInfo keys.
+            _userInfoKeyNotFoundHandled = result.Exception is SecurityTokenSignatureKeyNotFoundException;
             throw result.Exception ?? new SecurityTokenException("The UserInfo JWT could not be validated.");
         }
 

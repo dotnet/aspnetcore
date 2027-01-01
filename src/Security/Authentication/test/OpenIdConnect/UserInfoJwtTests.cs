@@ -29,6 +29,8 @@ public class UserInfoJwtTests
     private const string Scheme = "oidc";
 
     [Theory]
+    [InlineData(false, "interface-refresh")]
+    [InlineData(true, "interface-refresh")]
     [InlineData(false, "refresh")]
     [InlineData(true, "refresh")]
     [InlineData(false, "last-known-good")]
@@ -52,6 +54,16 @@ public class UserInfoJwtTests
     }
 
     [Theory]
+    [InlineData(false, "interface-disabled")]
+    [InlineData(true, "interface-disabled")]
+    [InlineData(false, "interface-stale")]
+    [InlineData(true, "interface-stale")]
+    [InlineData(false, "interface-pinned")]
+    [InlineData(true, "interface-pinned")]
+    [InlineData(false, "interface-resolver")]
+    [InlineData(true, "interface-resolver")]
+    [InlineData(false, "interface-issuer")]
+    [InlineData(true, "interface-issuer")]
     [InlineData(false, "explicit-issuer")]
     [InlineData(true, "explicit-issuer")]
     [InlineData(false, "resolver")]
@@ -122,7 +134,8 @@ public class UserInfoJwtTests
         var tokens = new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false };
         var signing = new SigningCredentials(signingKey, SecurityAlgorithms.RsaSha256);
         // Only UserInfo uses the rotated key. The ID token must validate against the initial metadata.
-        using var rotatedRsa = scenario is "refresh" or "last-known-good" ? RSA.Create(2048) : null;
+        var interfaceOnly = scenario.StartsWith("interface-", StringComparison.Ordinal);
+        using var rotatedRsa = interfaceOnly || scenario is "refresh" or "last-known-good" ? RSA.Create(2048) : null;
         var userInfoSigning = signing;
         if (rotatedRsa != null)
         {
@@ -137,7 +150,7 @@ public class UserInfoJwtTests
             "malformed" => "not-a-token",
             _ => tokens.CreateToken(new SecurityTokenDescriptor
             {
-                Issuer = scenario == "issuer" ? Issuer + "/other" : Issuer,
+                Issuer = scenario is "issuer" or "interface-issuer" ? Issuer + "/other" : Issuer,
                 Audience = scenario == "audience" ? "other-client" : ClientId,
                 Claims = new Dictionary<string, object>
                 {
@@ -177,8 +190,9 @@ public class UserInfoJwtTests
             if (rotatedRsa != null)
             {
                 var publicKey = new RsaSecurityKey(rotatedRsa.ExportParameters(false)) { KeyId = userInfoSigning.Key.KeyId };
-                var manager = new RotatingConfigurationManager(configuration, publicKey, scenario == "refresh");
-                options.ConfigurationManager = manager;
+                var manager = new RotatingConfigurationManager(configuration, publicKey, scenario is not ("last-known-good" or "interface-stale"));
+                options.ConfigurationManager = interfaceOnly ? new InterfaceConfigurationManager(manager) : manager;
+                options.RefreshOnIssuerKeyNotFound = scenario != "interface-disabled";
                 backchannel.OnUserInfoRequest = () => Assert.False(manager.RefreshRequested, "ID-token validation already requested a refresh.");
             }
             else
@@ -197,7 +211,7 @@ public class UserInfoJwtTests
                 userInfoParameters.ValidAlgorithms = [SecurityAlgorithms.HmacSha256];
                 userInfoParameters.IssuerSigningKey = scenario == "hs256" ? userInfoKey : new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
             }
-            if (scenario == "pinned-key")
+            if (scenario is "pinned-key" or "interface-pinned")
             {
                 userInfoParameters.IssuerSigningKey = userInfoKey;
             }
@@ -205,7 +219,7 @@ public class UserInfoJwtTests
             {
                 userInfoParameters.ValidIssuer = Issuer + "/other";
             }
-            if (scenario == "resolver")
+            if (scenario is "resolver" or "interface-resolver")
             {
                 userInfoParameters.IssuerSigningKeyResolver = (_, _, _, _) => [userInfoKey];
             }
@@ -271,7 +285,7 @@ public class UserInfoJwtTests
             .Select(cookie => $"{cookie.Name}={cookie.Value}"));
         var handler = await scope.ServiceProvider.GetRequiredService<IAuthenticationHandlerProvider>().GetHandlerAsync(callback, Scheme);
         Assert.True(await Assert.IsAssignableFrom<IAuthenticationRequestHandler>(handler).HandleRequestAsync());
-        Assert.True(backchannel.UserInfoRequested, failure?.ToString());
+        Assert.Equal(1, backchannel.UserInfoRequestCount);
         Assert.Same(parameters, options.TokenValidationParameters);
         Assert.Same(lifetimeValidator, parameters.LifetimeValidator);
         Assert.True(parameters.RequireExpirationTime);
@@ -291,6 +305,20 @@ public class UserInfoJwtTests
         else if (scenario is "refresh" or "last-known-good")
         {
             Assert.True(((RotatingConfigurationManager)options.ConfigurationManager!).RefreshRequested);
+        }
+        else if (options.ConfigurationManager is InterfaceConfigurationManager manager)
+        {
+            var expectedRefreshes = scenario is "interface-refresh" or "interface-stale" ? 1 : 0;
+            Assert.Equal(expectedRefreshes, manager.RefreshCount);
+            Assert.Equal(expectedRefreshes, manager.ReadsAfterRefresh);
+            if (scenario == "interface-issuer")
+            {
+                Assert.IsType<SecurityTokenInvalidIssuerException>(failure);
+            }
+            else if (scenario is "interface-disabled" or "interface-stale")
+            {
+                Assert.IsType<SecurityTokenSignatureKeyNotFoundException>(failure);
+            }
         }
         Assert.Equal(scenario == "explicit-issuer" ? Issuer + "/other" : null, options.UserInfoTokenValidationParameters.ValidIssuer);
         Assert.Null(options.UserInfoTokenValidationParameters.ConfigurationManager);
@@ -344,10 +372,32 @@ public class UserInfoJwtTests
             => await GetConfigurationAsync(cancel);
     }
 
+    // Do not expose BaseConfigurationManager: the handler must perform the refresh itself.
+    private sealed class InterfaceConfigurationManager(RotatingConfigurationManager inner) : IConfigurationManager<OpenIdConnectConfiguration>
+    {
+        public int RefreshCount { get; private set; }
+        public int ReadsAfterRefresh { get; private set; }
+
+        public void RequestRefresh()
+        {
+            RefreshCount++;
+            inner.RequestRefresh();
+        }
+
+        public Task<OpenIdConnectConfiguration> GetConfigurationAsync(CancellationToken cancel)
+        {
+            if (inner.RefreshRequested)
+            {
+                ReadsAfterRefresh++;
+            }
+            return inner.GetConfigurationAsync(cancel);
+        }
+    }
+
     private sealed class UserInfoBackchannel(string userInfo, string mediaType) : HttpMessageHandler
     {
         public string IdToken { get; set; } = default!;
-        public bool UserInfoRequested { get; private set; }
+        public int UserInfoRequestCount { get; private set; }
         public Action? OnUserInfoRequest { get; set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -363,7 +413,7 @@ public class UserInfoJwtTests
             Assert.Equal("/userinfo", request.RequestUri.AbsolutePath);
             Assert.Equal("Bearer access", request.Headers.Authorization?.ToString());
             OnUserInfoRequest?.Invoke();
-            UserInfoRequested = true;
+            UserInfoRequestCount++;
             return Task.FromResult(new HttpResponseMessage { Content = new StringContent(userInfo, Encoding.UTF8, mediaType) });
         }
     }
