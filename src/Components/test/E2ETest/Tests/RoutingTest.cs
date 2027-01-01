@@ -1395,6 +1395,49 @@ public class RoutingTest : ServerTestBase<ToggleExecutionModeServerFixture<Progr
     }
 
     [Fact]
+    public void ResetsScrollPositionOfMarkedElementWhenPerformingInternalNavigation()
+    {
+        SetUrlViaPushState("/ScrollAreaPage1");
+        var app = Browser.MountTestComponent<TestRouter>();
+        Browser.Equal("This is page 1 in a scroll area.", () => app.FindElement(By.Id("test-info")).Text);
+        var markedArea = app.FindElement(By.Id("marked-scroll-area"));
+        var unmarkedArea = app.FindElement(By.Id("unmarked-scroll-area"));
+        SetScrollTop(markedArea, 500);
+        SetScrollTop(unmarkedArea, 500);
+
+        // Like the window, the marked element keeps its position when the path stays the same
+        app.FindElement(By.LinkText("Scroll area page 1 with query")).Click();
+        Browser.Equal("Color: green", () => app.FindElement(By.Id("color")).Text);
+        Assert.Equal("500", markedArea.GetDomProperty("scrollTop"));
+
+        // The element has smooth scrolling. An animated reset would pass through the positions in between.
+        ((IJavaScriptExecutor)Browser).ExecuteScript(@"
+            const area = arguments[0];
+            area.intermediateScrollCount = 0;
+            area.addEventListener('scroll', () => {
+                if (area.scrollTop > 0 && area.scrollTop < 500) {
+                    area.intermediateScrollCount++;
+                }
+            });", markedArea);
+        app.FindElement(By.LinkText("Scroll area page 2")).Click();
+        Browser.Equal("This is page 2 in a scroll area.", () => app.FindElement(By.Id("test-info")).Text);
+        Browser.Equal("0", () => markedArea.GetDomProperty("scrollTop"));
+        Assert.Equal("0", markedArea.GetDomProperty("intermediateScrollCount"));
+        Assert.Equal("500", unmarkedArea.GetDomProperty("scrollTop"));
+
+        // Back/forward navigation doesn't reset it
+        SetScrollTop(markedArea, 300);
+        Browser.Navigate().Back();
+        Browser.Equal("This is page 1 in a scroll area.", () => app.FindElement(By.Id("test-info")).Text);
+        Assert.Equal("300", markedArea.GetDomProperty("scrollTop"));
+
+        // A fragment is scrolled into view after the reset
+        app.FindElement(By.LinkText("Scroll area page 2 with fragment")).Click();
+        Browser.Equal("This is page 2 in a scroll area.", () => app.FindElement(By.Id("test-info")).Text);
+        Browser.Equal(markedArea.Location.Y, () => app.FindElement(By.Id("fragment")).Location.Y);
+    }
+
+    [Fact]
     public void Refresh_FullyReloadsTheCurrentPage()
     {
         SetUrlViaPushState("/");
@@ -1881,6 +1924,9 @@ public class RoutingTest : ServerTestBase<ToggleExecutionModeServerFixture<Progr
         get => Convert.ToInt64(((IJavaScriptExecutor)Browser).ExecuteScript("return window.scrollY"), CultureInfo.CurrentCulture);
         set => ((IJavaScriptExecutor)Browser).ExecuteScript($"window.scrollTo(0, {value})");
     }
+
+    private void SetScrollTop(IWebElement element, int value)
+        => ((IJavaScriptExecutor)Browser).ExecuteScript("arguments[0].scrollTo({ top: arguments[1], behavior: 'instant' });", element, value);
 
     private string SetUrlViaPushState(string relativeUri, bool forceLoad = false)
     {

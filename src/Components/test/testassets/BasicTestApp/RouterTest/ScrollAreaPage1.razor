@@ -1,0 +1,10 @@
+@page "/ScrollAreaPage1"
+@layout RouterTestLayoutWithScrollAreas
+
+<div id="test-info">This is page 1 in a scroll area.</div>
+<div id="color">Color: @Color</div>
+<div style="height: 1500px; border: 2px dashed red;">spacer</div>
+
+@code {
+    [SupplyParameterFromQuery] public string Color { get; set; }
+}

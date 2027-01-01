@@ -1,0 +1,13 @@
+@page "/nav/scroll-area/{PageNumber:int}"
+@layout Components.TestServer.RazorComponents.Shared.EnhancedNavLayoutWithScrollAreas
+
+<h1>Scroll area page @PageNumber</h1>
+<div id="color">Color: @Color</div>
+<div style="height: 1000px; border: 2px dashed red;">top spacer</div>
+<div id="fragment">Fragment</div>
+<div style="height: 1000px; border: 2px dashed red;">bottom spacer</div>
+
+@code {
+    [Parameter] public int PageNumber { get; set; }
+    [SupplyParameterFromQuery] public string Color { get; set; }
+}
