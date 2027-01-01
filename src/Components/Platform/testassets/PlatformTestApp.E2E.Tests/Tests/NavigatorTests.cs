@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PlatformTestApp.Components;
-using PlatformTestApp.E2E.Tests.Fixtures;
 
 namespace PlatformTestApp.E2E.Tests.Tests;
 
@@ -22,7 +21,7 @@ public partial class NavigatorTests : BrowserTest
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
+        _server = await StartServerAsync<App>();
         // Values other than the defaults show that each one comes from the browser.
         var options = new BrowserNewContextOptions
         {

@@ -33,6 +33,10 @@ public abstract class UITest : IAsyncDisposable
     private readonly object _disposablesLock = new();
     private readonly List<IAsyncDisposable> _disposables = new();
     private readonly List<ServerInstance> _diagnosticServers = new();
+    private readonly HashSet<ServerInstance> _dedicatedServers = new();
+
+    // Identifies the test's dedicated servers, so that no other test gets them.
+    private readonly string _dedicatedServerSession = Guid.NewGuid().ToString("N");
 
     internal ITestArtifactManager ArtifactManager
         => this as ITestArtifactManager
@@ -51,25 +55,77 @@ public abstract class UITest : IAsyncDisposable
     }
 
     /// <summary>
-    /// Starts an application server and automatically captures its output when startup or the test fails.
+    /// Starts the app that contains <typeparamref name="TApp"/> with <paramref name="options"/>, or gets the server that
+    /// already runs with the same options. The test captures the server's output if startup or the test fails.
     /// </summary>
+    /// <remarks>
+    /// Tests with the same options share a server, unless the options ask for one that is dedicated to the test
+    /// (<see cref="ServerStartOptions.Dedicated"/>), which stops when the test ends. Shared servers stop when the test
+    /// process exits.
+    /// </remarks>
     /// <typeparam name="TApp">Any public type from the application assembly.</typeparam>
-    /// <param name="factory">The assembly-scoped server factory.</param>
-    /// <param name="configure">Optional server-start configuration.</param>
+    /// <param name="options">The options to start the server with, or <see langword="null"/> for the defaults.</param>
+    /// <param name="cancellationToken">
+    /// Stops waiting for the server. Another test that waits for the same server still gets it.
+    /// </param>
     /// <returns>The running server instance.</returns>
-    protected async Task<ServerInstance> StartServerAsync<TApp>(
-        ServerFactory factory,
-        Action<ServerStartOptions>? configure = null)
+    protected Task<ServerInstance> StartServerAsync<TApp>(
+        ServerStartOptions? options = null,
+        CancellationToken cancellationToken = default)
+        => StartServerCoreAsync<TApp>(options is null ? null : target => target.Override(options), cancellationToken);
+
+    /// <summary>
+    /// Starts the app that contains <typeparamref name="TApp"/> with the options that <paramref name="configure"/> sets,
+    /// or gets the server that already runs with the same options.
+    /// </summary>
+    /// <remarks>
+    /// See <see cref="StartServerAsync{TApp}(ServerStartOptions?, CancellationToken)"/>.
+    /// </remarks>
+    /// <typeparam name="TApp">Any public type from the application assembly.</typeparam>
+    /// <param name="configure">Sets the options to start the server with.</param>
+    /// <param name="cancellationToken">
+    /// Stops waiting for the server. Another test that waits for the same server still gets it.
+    /// </param>
+    /// <returns>The running server instance.</returns>
+    protected Task<ServerInstance> StartServerAsync<TApp>(
+        Action<ServerStartOptions> configure,
+        CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentNullException.ThrowIfNull(configure);
+        return StartServerCoreAsync<TApp>(configure, cancellationToken);
+    }
+
+    private async Task<ServerInstance> StartServerCoreAsync<TApp>(
+        Action<ServerStartOptions>? configure,
+        CancellationToken cancellationToken)
+    {
+        var factory = await ServerFactories.GetAsync(GetType().Assembly).WaitAsync(cancellationToken).ConfigureAwait(false);
 
         var appName = typeof(TApp).Assembly.GetName().Name
             ?? throw new InvalidOperationException(
                 $"Could not determine assembly name for type '{typeof(TApp).FullName}'.");
-        var server = await factory.StartServerAsync(appName, configure, ArtifactManager).ConfigureAwait(false);
+
+        // The start is shared with other tests that start the same server, so cancelling stops only this test's wait.
+        var server = await factory.StartServerAsync(appName, options =>
+        {
+            configure?.Invoke(options);
+            if (options.Dedicated)
+            {
+                options.DedicatedTestSession = _dedicatedServerSession;
+            }
+        }, ArtifactManager).WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        bool isNewDedicatedServer;
         lock (_disposablesLock)
         {
             _diagnosticServers.Add(server);
+            isNewDedicatedServer = server.IsDedicated && _dedicatedServers.Add(server);
+        }
+
+        if (isNewDedicatedServer)
+        {
+            // Stops after the artifacts of a failed test include its output.
+            RegisterForDisposal(server);
         }
 
         return server;

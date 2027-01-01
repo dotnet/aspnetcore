@@ -4,7 +4,6 @@
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using TestApp.E2E.Tests.Fixtures;
 using TestApp.E2E.Tests.ServiceOverrides;
 
 namespace TestApp.E2E.Tests.Tests;
@@ -17,7 +16,7 @@ public partial class SlimBuilderTests : BrowserTest
     [TestMethod]
     public async Task StartsTheApp()
     {
-        var server = await StartServerAsync<SlimBuilderTestApp.Program>(TestRoot.Servers);
+        var server = await StartServerAsync<SlimBuilderTestApp.Program>();
         var page = await OpenPageAsync(server);
 
         await Expect(page.Locator("#greeting")).ToHaveTextAsync("Hello, app!");
@@ -26,7 +25,7 @@ public partial class SlimBuilderTests : BrowserTest
     [TestMethod]
     public async Task AppliesTheServiceOverridesInOrder()
     {
-        var server = await StartServerAsync<SlimBuilderTestApp.Program>(TestRoot.Servers, options =>
+        var server = await StartServerAsync<SlimBuilderTestApp.Program>(options =>
         {
             options.ConfigureServices<TestOverrides>(nameof(TestOverrides.AddFirstGreeting));
             options.ConfigureServices<TestOverrides>(nameof(TestOverrides.AddSecondGreeting));

@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using TestApp.Components;
-using TestApp.E2E.Tests.Fixtures;
 
 namespace TestApp.E2E.Tests.Tests;
 
@@ -19,7 +18,7 @@ public partial class TracingTests : BrowserTest
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
+        _server = await StartServerAsync<App>();
     }
 
     [TestMethod]
@@ -107,7 +106,6 @@ public partial class TracingTests : BrowserTest
 
         var exception = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
             () => StartServerAsync<App>(
-                TestRoot.Servers,
                 options => options.EnvironmentVariables["E2E_FAIL_ON_STARTUP"] = "1"));
 
         Assert.Contains("Intentional startup failure", exception.Message);

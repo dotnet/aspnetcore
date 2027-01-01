@@ -104,4 +104,28 @@ public class ServerStartOptionsTests
         // Assert
         Assert.Equal(120_000, options.ReadinessTimeoutMs);
     }
+
+    [Fact]
+    public void Override_ReplacesValuesWithTheSameKeyAndAddsTheServiceOverridesAfterTheTargets()
+    {
+        var source = new ServerStartOptions { Dedicated = true, ReadinessTimeoutMs = 120_000 };
+        source.EnvironmentVariables["KEY"] = "source";
+        source.Configuration["Section:Key"] = "source";
+        source.ConfigureServices<string>("Second");
+        var target = new ServerStartOptions();
+        target.EnvironmentVariables["KEY"] = "target";
+        target.EnvironmentVariables["OTHER"] = "target";
+        target.ConfigureServices<int>("First");
+
+        target.Override(source);
+
+        Assert.Equal(new Dictionary<string, string> { ["KEY"] = "source", ["OTHER"] = "target" }, target.EnvironmentVariables);
+        Assert.Equal("source", target.Configuration["section:key"]);
+        Assert.True(target.Dedicated);
+        Assert.Equal(120_000, target.ReadinessTimeoutMs);
+        Assert.Equal(
+            [new(typeof(int).AssemblyQualifiedName!, "First"), new(typeof(string).AssemblyQualifiedName!, "Second")],
+            target.ServiceOverrides);
+        Assert.Single(source.ServiceOverrides);
+    }
 }
