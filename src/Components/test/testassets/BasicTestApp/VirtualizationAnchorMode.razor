@@ -109,6 +109,7 @@
 </div>
 
 <p id="status">@statusMessage</p>
+<p id="provider-request-count" data-value="@providerRequestCount">@providerRequestCount</p>
 <p id="current-mode">@((int)anchorMode)</p>
 <p id="provider-call-index" data-value="@providerCallIndex">@providerCallIndex</p>
 <p id="provider-events" data-value="@string.Join("|", providerEvents)">@string.Join("|", providerEvents)</p>
@@ -125,6 +126,7 @@
     private int overscanCount = 15;
     private int maxItemCount = 100;
     private bool useProviderDelay = false;
+    private int providerRequestCount;
     private bool useProviderGate = false;
     private TaskCompletionSource providerGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int providerCallIndex;
@@ -451,6 +453,8 @@
 
     private async ValueTask<ItemsProviderResult<DynamicItem>> GetItemsAsync(ItemsProviderRequest request)
     {
+        providerRequestCount++;
+        await InvokeAsync(StateHasChanged);
         await Task.Yield();
         if (useProviderDelay)
         {
