@@ -53,8 +53,6 @@ namespace Microsoft.AspNetCore.OpenApi.Generated
         private static global::System.Collections.Generic.Dictionary<string, XmlComment> GenerateCacheEntries()
         {
             var cache = new global::System.Collections.Generic.Dictionary<string, XmlComment>();
-
-
             return cache;
         }
     }

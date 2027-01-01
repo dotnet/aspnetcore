@@ -53,11 +53,15 @@ namespace Microsoft.AspNetCore.OpenApi.Generated
         private static global::System.Collections.Generic.Dictionary<string, XmlComment> GenerateCacheEntries()
         {
             var cache = new global::System.Collections.Generic.Dictionary<string, XmlComment>();
+            AddCacheEntries0(cache);
+            return cache;
+        }
 
+        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void AddCacheEntries0(global::System.Collections.Generic.Dictionary<string, XmlComment> cache)
+        {
             cache.Add(@"P:BaseQuery.Filter", new XmlComment(@"The base filter value.", null, null, null, null, false, null, null, null));
             cache.Add(@"P:DerivedQuery.Filter", new XmlComment(@"The filter to apply to the search.", null, null, null, null, false, null, null, null));
-
-            return cache;
         }
     }
 
