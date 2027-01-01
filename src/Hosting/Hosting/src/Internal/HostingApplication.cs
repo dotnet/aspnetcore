@@ -93,7 +93,24 @@ internal sealed class HostingApplication : IHttpApplication<HostingApplication.C
             hostContext.HttpContext = httpContext;
         }
 
-        _diagnostics.BeginRequest(httpContext, hostContext);
+        try
+        {
+            _diagnostics.BeginRequest(httpContext, hostContext);
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                DisposeHttpContext(hostContext, httpContext);
+            }
+            catch (Exception disposeEx)
+            {
+                throw ex is AggregateException agg
+                    ? new AggregateException([.. agg.InnerExceptions, disposeEx])
+                    : new AggregateException(ex, disposeEx);
+            }
+            throw;
+        }
         return hostContext;
     }
 
@@ -107,8 +124,28 @@ internal sealed class HostingApplication : IHttpApplication<HostingApplication.C
     public void DisposeContext(Context context, Exception? exception)
     {
         var httpContext = context.HttpContext!;
-        _diagnostics.RequestEnd(httpContext, exception, context);
+        try
+        {
+            _diagnostics.RequestEnd(httpContext, exception, context);
+        }
+        finally
+        {
+            try
+            {
+                DisposeHttpContext(context, httpContext);
+            }
+            finally
+            {
+                _diagnostics.ContextDisposed(context);
 
+                // Reset the context as it may be pooled
+                context.Reset();
+            }
+        }
+    }
+
+    private void DisposeHttpContext(Context context, HttpContext httpContext)
+    {
         if (_defaultHttpContextFactory != null)
         {
             _defaultHttpContextFactory.Dispose((DefaultHttpContext)httpContext);
@@ -125,11 +162,6 @@ internal sealed class HostingApplication : IHttpApplication<HostingApplication.C
         {
             _httpContextFactory!.Dispose(httpContext);
         }
-
-        _diagnostics.ContextDisposed(context);
-
-        // Reset the context as it may be pooled
-        context.Reset();
     }
 
     internal sealed class Context

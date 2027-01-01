@@ -42,6 +42,16 @@ internal sealed class HostingMetrics : IDisposable
         _activeRequestsCounter.Add(1, tags);
     }
 
+    public void DecrementActiveRequests(string scheme, string method)
+    {
+        if (_activeRequestsCounter.Enabled)
+        {
+            var tags = new TagList();
+            InitializeRequestTags(ref tags, scheme, method);
+            _activeRequestsCounter.Add(-1, tags);
+        }
+    }
+
     public void RequestEnd(string protocol, string scheme, string method, string? route, int statusCode, bool unhandledRequest, Exception? exception, List<KeyValuePair<string, object?>>? customTags, long startTimestamp, long currentTimestamp, bool disableHttpRequestDurationMetric)
     {
         var tags = new TagList();
