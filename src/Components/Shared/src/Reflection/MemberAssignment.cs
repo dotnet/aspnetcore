@@ -10,6 +10,9 @@ namespace Microsoft.AspNetCore.Components.Reflection;
 
 internal sealed class MemberAssignment
 {
+    internal static bool AcceptsDirectParameters(ParameterAttribute? parameter, CascadingParameterAttributeBase? cascadingParameter)
+        => parameter is not null && cascadingParameter is null or SupplyParameterFromQueryAttribute;
+
     public static IEnumerable<PropertyInfo> GetPropertiesIncludingInherited(
         [DynamicallyAccessedMembers(Component)] Type type,
         BindingFlags bindingFlags)

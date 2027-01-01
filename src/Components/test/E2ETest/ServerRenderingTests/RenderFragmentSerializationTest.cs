@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Net;
+using System.Net.Http;
 using Components.TestServer.RazorComponents;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure;
 using Microsoft.AspNetCore.Components.E2ETest.Infrastructure.ServerFixtures;
@@ -23,6 +25,35 @@ public class RenderFragmentSerializationTest : ServerTestBase<BasicTestAppServer
 
     public override Task InitializeAsync()
         => InitializeAsync(BrowserFixture.StreamingContext);
+
+    [Theory]
+    [InlineData("server")]
+    [InlineData("wasm")]
+    public void RenderFragmentCrossesBoundary_WhenSkippedDuringPrerendering(string mode)
+    {
+        Navigate($"{ServerPathBase}/render-fragment-interactive?test=8&mode={mode}");
+
+        Browser.Equal("True", () => Browser.FindElement(By.Id("conditional-fragment-interactive")).Text);
+        Browser.Click(By.Id("show-conditional-fragment"));
+        Browser.Equal("Conditional child content", () => Browser.FindElement(By.Id("conditional-fragment-content")).Text);
+    }
+
+    [Fact]
+    public async Task UnannotatedRenderFragmentFailsWhenSkippedDuringPrerendering()
+    {
+        await using var server = new BasicTestAppServerSiteFixture<RazorComponentEndpointsStartup<App>>
+        {
+            Environment = AspNetEnvironment.Development,
+        };
+        using var client = new HttpClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(server.RootUri, $"{ServerPathBase}/render-fragment-interactive?test=9&mode=server"));
+        request.Headers.Accept.ParseAdd("text/plain");
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Contains("System.InvalidOperationException: Cannot retrieve captured frames because the RenderFragment was not invoked during rendering.",
+            await response.Content.ReadAsStringAsync());
+    }
 
     [Theory]
     [InlineData("server")]
