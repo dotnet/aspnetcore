@@ -83,7 +83,6 @@ __FreeBSDPkg="2.8.0"
 __FreeBSDABI="14"
 __FreeBSDPackages="libunwind"
 __FreeBSDPackages+=" icu"
-__FreeBSDPackages+=" libinotify"
 __FreeBSDPackages+=" openssl"
 __FreeBSDPackages+=" krb5"
 __FreeBSDPackages+=" terminfo-db"
@@ -362,6 +361,8 @@ while :; do
             ;;
         freebsd14)
             __CodeName=freebsd
+            # FreeBSD 14 needs libinotify; FreeBSD 15+ provides inotify in libc.
+            __FreeBSDPackages+=" libinotify"
             __SkipUnmount=1
             ;;
         freebsd15)
