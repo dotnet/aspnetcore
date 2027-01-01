@@ -11,6 +11,8 @@ namespace Microsoft.AspNetCore.Components.WebAssembly.Rendering;
 internal sealed class WebAssemblyComponentState : ComponentState
 {
     private readonly WebAssemblyRenderer _renderer;
+    private TaskCompletionSource? _disposalStarted;
+    private bool _disposed;
 
     public WebAssemblyComponentState(
         WebAssemblyRenderer renderer,
@@ -20,6 +22,16 @@ internal sealed class WebAssemblyComponentState : ComponentState
         : base(renderer, componentId, component, parentComponentState)
     {
         _renderer = renderer;
+    }
+
+    internal Task DisposalStarted
+        => _disposed ? Task.CompletedTask : (_disposalStarted ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+
+    public override ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        _disposalStarted?.TrySetResult();
+        return base.DisposeAsync();
     }
 
     protected override object? GetComponentKey()

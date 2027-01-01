@@ -169,7 +169,7 @@ public sealed class WebAssemblyHost : IAsyncDisposable
             var collectionProvider = Services.GetRequiredService<ResourceCollectionProvider>();
             var collection = await collectionProvider.GetResourceCollection();
             var useOutOfProcessRenderer = Environment.GetEnvironmentVariable("__BLAZOR_WEBASSEMBLY_OUT_OF_PROCESS_RENDERER") == "true";
-            _renderer = new WebAssemblyRenderer(Services, collection, loggerFactory, jsComponentInterop, useOutOfProcessRenderer);
+            _renderer = new WebAssemblyRenderer(Services, collection, loggerFactory, jsComponentInterop, store, useOutOfProcessRenderer);
 
             WebAssemblyNavigationManager.Instance.CreateLogger(loggerFactory);
 
@@ -195,7 +195,8 @@ public sealed class WebAssemblyHost : IAsyncDisposable
                 navigationManager.SetLocation(uri, state: null, isInterceptedLink: false);
             }
 
-            var initializationTcs = new TaskCompletionSource();
+            // A removal can finish a component's initialization during a root update.
+            var initializationTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             WebAssemblyCallQueue.Schedule((_rootComponents, _renderer, initializationTcs), async state =>
             {
                 var (rootComponents, renderer, initializationTcs) = state;
@@ -243,7 +244,7 @@ public sealed class WebAssemblyHost : IAsyncDisposable
             });
 
             await initializationTcs.Task;
-            store.ExistingState.Clear();
+            _renderer.ClearInitialStateAndApplyPendingUpdates();
 
             await tcs.Task;
         }
