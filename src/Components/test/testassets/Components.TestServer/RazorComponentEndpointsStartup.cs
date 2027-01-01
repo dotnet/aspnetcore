@@ -132,6 +132,7 @@ public class RazorComponentEndpointsStartup<TRootComponent>
 
         services.AddScoped<PauseTrackingHandler>();
         services.AddScoped<CircuitHandler>(sp => sp.GetRequiredService<PauseTrackingHandler>());
+        services.AddScoped<CircuitHandler, NavigationLockResumeGate>();
 
         services.AddSingleton<AutoPauseTestStreamGate>();
     }
@@ -299,6 +300,9 @@ public class RazorComponentEndpointsStartup<TRootComponent>
 
             MapEnhancedNavigationEndpoints(endpoints);
             endpoints.MapAutoPauseTestEndpoints();
+            endpoints.MapGet("/navigation-lock-resume-gate/{id}/arm", (string id) => NavigationLockResumeGate.Arm(id));
+            endpoints.MapGet("/navigation-lock-resume-gate/{id}/entered", (string id) => NavigationLockResumeGate.IsEntered(id));
+            endpoints.MapGet("/navigation-lock-resume-gate/{id}/release", (string id) => NavigationLockResumeGate.Release(id));
         });
     }
 

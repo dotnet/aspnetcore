@@ -87,7 +87,7 @@ public sealed class NavigationLock : IComponent, IHandleAfterRender, IAsyncDispo
             _confirmExternalNavigation = ConfirmExternalNavigation;
             if (_confirmExternalNavigation)
             {
-                await JSRuntime.InvokeVoidAsync(NavigationLockInterop.EnableNavigationPrompt, _id);
+                await JSRuntime.InvokeVoidAsync(NavigationLockInterop.EnableNavigationPrompt, _id, _renderHandle.RendererInfo.Name);
             }
             else
             {

@@ -34,6 +34,69 @@ public class RemoteRendererTest
     private readonly IDataProtectionProvider _ephemeralDataProtectionProvider = new EphemeralDataProtectionProvider();
 
     [Fact]
+    public async Task RenderAcknowledgementsWaitForSynchronousAfterRenderCallbacks()
+    {
+        var renderer = GetRemoteRenderer(CreateServiceProvider());
+        var afterRenderCalled = false;
+        var component = new TestComponent
+        {
+            OnAfterRenderComplete = () => afterRenderCalled = true
+        };
+        Task acknowledgement = Task.CompletedTask;
+        await renderer.Dispatcher.InvokeAsync(() =>
+        {
+            renderer.AssignRootComponentId(component);
+            component.TriggerRender();
+            acknowledgement = renderer.WaitForRenderAcknowledgementsAsync();
+        });
+
+        Assert.False(acknowledgement.IsCompleted);
+        Assert.False(afterRenderCalled);
+
+        await renderer.OnRenderCompletedAsync(2, null);
+        await acknowledgement;
+
+        Assert.True(afterRenderCalled);
+        await renderer.Dispatcher.InvokeAsync(renderer.WaitForRenderAcknowledgementsAsync);
+    }
+
+    [Fact]
+    public async Task RenderAcknowledgementsWaitForBackpressuredRenders()
+    {
+        var renderer = GetRemoteRenderer(CreateServiceProvider());
+        var afterRenderCount = 0;
+        var component = new TestComponent
+        {
+            OnAfterRenderComplete = () => afterRenderCount++
+        };
+        Task acknowledgement = Task.CompletedTask;
+        await renderer.Dispatcher.InvokeAsync(() =>
+        {
+            renderer.AssignRootComponentId(component);
+            for (var i = 0; i < 11; i++)
+            {
+                component.TriggerRender();
+            }
+
+            acknowledgement = renderer.WaitForRenderAcknowledgementsAsync();
+        });
+
+        Assert.Equal(10, renderer._unacknowledgedRenderBatches.Count);
+        await renderer.OnRenderCompletedAsync(11, null);
+        await renderer.Dispatcher.InvokeAsync(() =>
+        {
+            Assert.Single(renderer._unacknowledgedRenderBatches);
+            Assert.False(acknowledgement.IsCompleted);
+            Assert.Equal(10, afterRenderCount);
+        });
+
+        await renderer.OnRenderCompletedAsync(12, null);
+        await acknowledgement;
+
+        Assert.Equal(11, afterRenderCount);
+    }
+
+    [Fact]
     public void WritesAreBufferedWhenTheClientIsOffline()
     {
         // Arrange
