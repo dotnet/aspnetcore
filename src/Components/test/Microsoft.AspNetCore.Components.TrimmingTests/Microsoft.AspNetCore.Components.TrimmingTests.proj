@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <TestConsoleAppSourceFiles Include="BindConverterArrayMetadataTest.cs" />
+  </ItemGroup>
+
+</Project>

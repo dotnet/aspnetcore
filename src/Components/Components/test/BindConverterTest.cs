@@ -3,6 +3,7 @@
 
 using System.ComponentModel;
 using System.Globalization;
+using System.Reflection;
 using System.Text.Json;
 
 namespace Microsoft.AspNetCore.Components;
@@ -488,6 +489,101 @@ public class BindConverterTest
 
         Assert.False(successfullyConverted);
         Assert.Equal(default(uint), actual);
+    }
+
+    [Fact]
+    public void TryConvertTo_PrimitiveArray_ConvertsEachElement()
+    {
+        var successfullyConverted = BindConverter.TryConvertTo<int[]>(new[] { "1", "2" }, CultureInfo.InvariantCulture, out var actual);
+
+        Assert.True(successfullyConverted);
+        Assert.Equal(new[] { 1, 2 }, actual);
+    }
+
+    [Fact]
+    public void TryConvertTo_PrimitiveArray_InvalidElementReturnsFalse()
+    {
+        var successfullyConverted = BindConverter.TryConvertTo<int[]>(new[] { "1", "x" }, CultureInfo.InvariantCulture, out _);
+
+        Assert.False(successfullyConverted);
+    }
+
+    [Fact]
+    public void TryConvertTo_EnumArray_ConvertsDefinedValuesOnly()
+    {
+        Assert.True(BindConverter.TryConvertTo<SomeLetters[]>(new[] { "A", "Q", "1" }, CultureInfo.InvariantCulture, out var actual));
+        Assert.Equal(new[] { SomeLetters.A, SomeLetters.Q, SomeLetters.B }, actual);
+
+        Assert.False(BindConverter.TryConvertTo<SomeLetters[]>(new[] { "Z" }, CultureInfo.InvariantCulture, out _));
+        Assert.False(BindConverter.TryConvertTo<SomeLetters[]>(new[] { "7" }, CultureInfo.InvariantCulture, out _));
+    }
+
+    [Fact]
+    public void TryConvertTo_NullableEnumArray_EmptyElementIsNull()
+    {
+        var successfullyConverted = BindConverter.TryConvertTo<SomeLetters?[]>(new[] { "B", "" }, CultureInfo.InvariantCulture, out var actual);
+
+        Assert.True(successfullyConverted);
+        Assert.Equal(new SomeLetters?[] { SomeLetters.B, null }, actual);
+    }
+
+    [Fact]
+    public void TryConvertTo_TypeConverterArray_ConvertsEachElement()
+    {
+        var successfullyConverted = BindConverter.TryConvertTo<ConvertibleStruct[]>(new[] { "1", "2" }, CultureInfo.InvariantCulture, out var actual);
+
+        Assert.True(successfullyConverted);
+        Assert.Equal(new[] { 1, 2 }, actual.Select(e => e.Value));
+    }
+
+    [Fact]
+    public void TryConvertTo_TypeConverterArray_InvalidElementReturnsFalse()
+    {
+        var successfullyConverted = BindConverter.TryConvertTo<ConvertibleStruct[]>(new[] { "1", "x" }, CultureInfo.InvariantCulture, out _);
+
+        Assert.False(successfullyConverted);
+    }
+
+    [Fact]
+    public void TryConvertTo_ArrayOfTypeWithoutConverter_Throws()
+    {
+        // MethodInfo.Invoke wraps the failure when the dynamic-code path builds the element parser.
+        var exception = Assert.ThrowsAny<Exception>(
+            () => BindConverter.TryConvertTo<UnconvertibleStruct[]>(new[] { "1" }, CultureInfo.InvariantCulture, out _));
+
+        Assert.IsType<InvalidOperationException>(exception is TargetInvocationException ? exception.InnerException : exception);
+    }
+
+    [Fact]
+    public void FormatValue_Arrays_FormatsEachElement()
+    {
+        Assert.Equal("[\"1\", \"2\"]", BindConverter.FormatValue(new[] { 1, 2 }, CultureInfo.InvariantCulture));
+        Assert.Equal("[\"B\", \"\"]", BindConverter.FormatValue(new SomeLetters?[] { SomeLetters.B, null }, CultureInfo.InvariantCulture));
+        Assert.Equal("[\"S1\", \"S2\"]", BindConverter.FormatValue(new[] { new ConvertibleStruct(1), new ConvertibleStruct(2) }, CultureInfo.InvariantCulture));
+        Assert.Equal("[]", BindConverter.FormatValue(Array.Empty<int>(), CultureInfo.InvariantCulture));
+    }
+
+    [TypeConverter(typeof(ConvertibleStructConverter))]
+    private readonly struct ConvertibleStruct(int value)
+    {
+        public int Value { get; } = value;
+    }
+
+    private struct UnconvertibleStruct
+    {
+    }
+
+    private class ConvertibleStructConverter : TypeConverter
+    {
+        public override bool CanConvertFrom(ITypeDescriptorContext context, Type sourceType) => sourceType == typeof(string);
+
+        public override bool CanConvertTo(ITypeDescriptorContext context, Type destinationType) => destinationType == typeof(string);
+
+        public override object ConvertFrom(ITypeDescriptorContext context, CultureInfo culture, object value)
+            => value is string text && int.TryParse(text, out var parsed) ? new ConvertibleStruct(parsed) : throw new FormatException();
+
+        public override object ConvertTo(ITypeDescriptorContext context, CultureInfo culture, object value, Type destinationType)
+            => "S" + ((ConvertibleStruct)value).Value;
     }
 
     private enum SomeLetters
