@@ -74,7 +74,7 @@ After a short header, each line has the time in seconds since the test started, 
 
 | Source | What it lists |
 |---|---|
-| `test` | The test infrastructure's steps: the test's start, the servers that it started and when they were ready, the browser contexts that it created, the end of the test method, and a failing cleanup. |
+| `test` | The test infrastructure's steps: the test's start, the servers that it started and when they were ready, the browser contexts that it created, a new shared browser when the old one had disconnected, the end of the test method, and a failing cleanup. |
 | `context-N` | The Playwright calls in the Nth browser context, from its trace, with their durations. A failed call has a line when it started and one when it failed, with the last line of its call log. A call that was still running when the trace stopped is marked as not finished. |
 | Others | What the test suite adds with `TestCompletion.AddTimelineEvent`, such as the messages of a browser console or what an app logged. |
 
