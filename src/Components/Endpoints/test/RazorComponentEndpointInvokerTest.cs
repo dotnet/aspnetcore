@@ -228,14 +228,332 @@ public class RazorComponentEndpointInvokerTest
         Assert.Empty(await ReadBody(context));
     }
 
-    private static ServiceProvider CreateRedirectingPageServices()
-        => new ServiceCollection().AddRazorComponents()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Invoker_OverlappingCacheViewFills_CompleteBothResponses(bool useHybridCache)
+    {
+        await using var services = CreateRedirectingPageServices(useHybridCache, trackPersistence: true);
+        using var requestAbort = new CancellationTokenSource();
+        var firstPage = new CacheViewPageState("first");
+        var secondPage = new CacheViewPageState("second");
+        secondPage.AllowSecondBoundary.SetResult();
+
+        var firstResponse = RenderCacheViewPageAsync(firstPage);
+        Task<string>? secondResponse = null;
+        try
+        {
+            await firstPage.FirstBoundaryRendered.Task.DefaultTimeout();
+
+            secondResponse = RenderCacheViewPageAsync(secondPage);
+            await secondPage.SecondBoundaryRendered.Task.DefaultTimeout();
+            firstPage.AllowSecondBoundary.SetResult();
+            await firstPage.ReachedEnd.Task.DefaultTimeout();
+            secondPage.AllowResponse.SetResult();
+
+            var html = await Task.WhenAll(firstResponse, secondResponse).DefaultTimeout();
+            Assert.Contains("A:first", html[0]);
+            Assert.Contains("B:first", html[0]);
+            Assert.Contains("A:second", html[1]);
+            Assert.Contains("B:second", html[1]);
+
+            var store = (PersistenceTrackingCacheViewStore)services.GetRequiredService<ICacheViewStore>();
+            await store.TwoEntriesPersisted.Task.DefaultTimeout();
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            string warmHtml;
+            do
+            {
+                var warmPage = new CacheViewPageState("warm");
+                warmPage.AllowSecondBoundary.SetResult();
+                warmHtml = await RenderCacheViewPageAsync(warmPage).DefaultTimeout();
+                await Task.Yield();
+            }
+            while (!timeout.IsCancellationRequested &&
+                   (!warmHtml.Contains("A:first", StringComparison.Ordinal) ||
+                    !warmHtml.Contains("B:second", StringComparison.Ordinal)));
+
+            Assert.Contains("A:first", warmHtml);
+            Assert.Contains("B:second", warmHtml);
+            Assert.DoesNotContain("A:warm", warmHtml);
+            Assert.DoesNotContain("B:warm", warmHtml);
+        }
+        finally
+        {
+            firstPage.AllowSecondBoundary.TrySetResult();
+            secondPage.AllowResponse.TrySetResult();
+            await requestAbort.CancelAsync();
+            try
+            {
+                await Task.WhenAll(firstResponse, (Task?)secondResponse ?? Task.CompletedTask).DefaultTimeout();
+            }
+            catch (OperationCanceledException) when (requestAbort.IsCancellationRequested)
+            {
+            }
+        }
+
+        async Task<string> RenderCacheViewPageAsync(CacheViewPageState page)
+        {
+            await using var scope = services.CreateAsyncScope();
+            var invoker = scope.ServiceProvider.GetRequiredService<IRazorComponentEndpointInvoker>();
+            var context = CreateRedirectingPageContext(scope.ServiceProvider, typeof(OverlappingCacheViewPage));
+            context.Request.Method = HttpMethods.Get;
+            context.RequestAborted = requestAbort.Token;
+            context.Items[typeof(CacheViewPageState)] = page;
+            await invoker.Render(context);
+            return await ReadBody(context);
+        }
+    }
+
+    [Fact]
+    public async Task Invoker_OverlappingHybridCacheViewFill_WithSlidingExpiration_Throws()
+    {
+        await using var services = CreateRedirectingPageServices(useHybridCache: true);
+        using var requestAbort = new CancellationTokenSource();
+        var firstPage = new CacheViewPageState("first");
+        var secondPage = new CacheViewPageState("second") { ExpiresSliding = TimeSpan.FromMinutes(1) };
+        secondPage.AllowSecondBoundary.SetResult();
+        secondPage.AllowResponse.SetResult();
+
+        var firstResponse = RenderCacheViewPageAsync(firstPage);
+        try
+        {
+            await firstPage.FirstBoundaryRendered.Task.DefaultTimeout();
+
+            var exception = await Assert.ThrowsAsync<NotSupportedException>(
+                () => RenderCacheViewPageAsync(secondPage).DefaultTimeout());
+            Assert.Contains(nameof(CacheView.ExpiresSliding), exception.Message);
+        }
+        finally
+        {
+            firstPage.AllowSecondBoundary.TrySetResult();
+            await requestAbort.CancelAsync();
+            try
+            {
+                await firstResponse.DefaultTimeout();
+            }
+            catch (OperationCanceledException) when (requestAbort.IsCancellationRequested)
+            {
+            }
+        }
+
+        async Task RenderCacheViewPageAsync(CacheViewPageState page)
+        {
+            await using var scope = services.CreateAsyncScope();
+            var invoker = scope.ServiceProvider.GetRequiredService<IRazorComponentEndpointInvoker>();
+            var context = CreateRedirectingPageContext(scope.ServiceProvider, typeof(OverlappingCacheViewPage));
+            context.Request.Method = HttpMethods.Get;
+            context.RequestAborted = requestAbort.Token;
+            context.Items[typeof(CacheViewPageState)] = page;
+            await invoker.Render(context);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Invoker_CacheViewRerenderBeforeResponse_ReplaysFinalContent(bool useHybridCache)
+    {
+        await using var services = CreateRedirectingPageServices(useHybridCache);
+        using var requestAbort = new CancellationTokenSource();
+        try
+        {
+            var firstHtml = await RenderAsync(isFirstRequest: true).DefaultTimeout();
+            Assert.Contains("first-final", firstHtml);
+            Assert.DoesNotContain("initializing", firstHtml);
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            using var poll = new PeriodicTimer(TimeSpan.FromMilliseconds(20));
+            string warmHtml;
+            do
+            {
+                warmHtml = await RenderAsync(isFirstRequest: false).DefaultTimeout();
+            }
+            while (!timeout.IsCancellationRequested &&
+                !warmHtml.Contains("first-final", StringComparison.Ordinal) &&
+                await poll.WaitForNextTickAsync());
+
+            Assert.Contains("first-final", warmHtml);
+            Assert.DoesNotContain("later-fresh", warmHtml);
+        }
+        finally
+        {
+            await requestAbort.CancelAsync();
+        }
+
+        async Task<string> RenderAsync(bool isFirstRequest)
+        {
+            await using var scope = services.CreateAsyncScope();
+            var invoker = scope.ServiceProvider.GetRequiredService<IRazorComponentEndpointInvoker>();
+            var context = CreateRedirectingPageContext(scope.ServiceProvider, typeof(RerenderingCacheViewPage));
+            context.Request.Method = HttpMethods.Get;
+            context.RequestAborted = requestAbort.Token;
+            context.Items[typeof(RerenderingCacheViewPage)] = isFirstRequest;
+            await invoker.Render(context);
+            return await ReadBody(context);
+        }
+    }
+
+    private sealed class RerenderingCacheViewPage : ComponentBase
+    {
+        private readonly TaskCompletionSource _initialContentRendered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private bool _isFirstRequest;
+        private bool _initialized;
+
+        [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+        protected override async Task OnInitializedAsync()
+        {
+            _isFirstRequest = HttpContext.Items[typeof(RerenderingCacheViewPage)] is true;
+            if (_isFirstRequest)
+            {
+                await _initialContentRendered.Task.WaitAsync(HttpContext.RequestAborted);
+            }
+            _initialized = true;
+        }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            var content = _isFirstRequest ? (_initialized ? "first-final" : "initializing") : "later-fresh";
+            builder.OpenComponent<CacheView>(0);
+            builder.AddComponentParameter(1, nameof(CacheView.CacheKey), "rerender");
+            builder.AddComponentParameter(2, nameof(CacheView.ChildContent), (RenderFragment)(child =>
+            {
+                child.AddContent(0, content);
+                _initialContentRendered.TrySetResult();
+            }));
+            builder.CloseComponent();
+        }
+    }
+
+    private sealed class CacheViewPageState(string requestId)
+    {
+        public string RequestId { get; } = requestId;
+        public TimeSpan? ExpiresSliding { get; init; }
+        public TaskCompletionSource FirstBoundaryRendered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource SecondBoundaryRendered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource AllowSecondBoundary { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReachedEnd { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource AllowResponse { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
+    private sealed class OverlappingCacheViewPage : ComponentBase
+    {
+        [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            var page = (CacheViewPageState)HttpContext.Items[typeof(CacheViewPageState)]!;
+            builder.OpenComponent<CacheView>(0);
+            builder.AddComponentParameter(1, nameof(CacheView.CacheKey), "A");
+            builder.AddComponentParameter(2, nameof(CacheView.ExpiresSliding), page.ExpiresSliding);
+            builder.AddComponentParameter(3, nameof(CacheView.ChildContent), (RenderFragment)(child =>
+            {
+                child.AddContent(0, $"A:{page.RequestId}");
+                page.FirstBoundaryRendered.TrySetResult();
+            }));
+            builder.CloseComponent();
+            builder.OpenComponent<SecondCacheViewBoundary>(4);
+            builder.AddComponentParameter(5, nameof(SecondCacheViewBoundary.Page), page);
+            builder.CloseComponent();
+        }
+    }
+
+    private sealed class SecondCacheViewBoundary : ComponentBase
+    {
+        [Parameter] public CacheViewPageState Page { get; set; } = default!;
+        private bool _ready;
+
+        protected override async Task OnInitializedAsync()
+        {
+            await Page.AllowSecondBoundary.Task;
+            _ready = true;
+        }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            if (!_ready)
+            {
+                return;
+            }
+
+            builder.OpenComponent<CacheView>(0);
+            builder.AddComponentParameter(1, nameof(CacheView.CacheKey), "B");
+            builder.AddComponentParameter(2, nameof(CacheView.ChildContent), (RenderFragment)(child =>
+            {
+                child.AddContent(0, $"B:{Page.RequestId}");
+                Page.SecondBoundaryRendered.TrySetResult();
+            }));
+            builder.CloseComponent();
+            builder.OpenComponent<AfterCacheViewBoundary>(3);
+            builder.AddComponentParameter(4, nameof(AfterCacheViewBoundary.Page), Page);
+            builder.CloseComponent();
+        }
+    }
+
+    private sealed class AfterCacheViewBoundary : ComponentBase
+    {
+        [Parameter] public CacheViewPageState Page { get; set; } = default!;
+
+        protected override Task OnInitializedAsync()
+        {
+            Page.ReachedEnd.TrySetResult();
+            return Page.RequestId == "second" ? Page.AllowResponse.Task : Task.CompletedTask;
+        }
+    }
+
+    private static ServiceProvider CreateRedirectingPageServices(bool useHybridCache = false, bool trackPersistence = false)
+    {
+        var services = new ServiceCollection();
+        if (useHybridCache)
+        {
+            services.AddHybridCache();
+        }
+
+        var razorComponents = services.AddRazorComponents();
+        if (trackPersistence)
+        {
+            var descriptor = services.Single(service => service.ServiceType == typeof(ICacheViewStore));
+            services.AddSingleton<ICacheViewStore>(sp =>
+                new PersistenceTrackingCacheViewStore((ICacheViewStore)descriptor.ImplementationFactory!(sp)));
+        }
+
+        return razorComponents
             .Services.AddAntiforgery()
             .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
             .AddSingleton<IWebHostEnvironment>(new TestWebHostEnvironment())
             .AddSingleton<IHostEnvironment>(sp => sp.GetRequiredService<IWebHostEnvironment>())
             .AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider())
             .BuildServiceProvider();
+    }
+
+    private sealed class PersistenceTrackingCacheViewStore(ICacheViewStore inner) : ICacheViewStore
+    {
+        private int _completed;
+
+        public TaskCompletionSource TwoEntriesPersisted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void ValidateOptions(CacheStoreOptions options) => inner.ValidateOptions(options);
+
+        public async ValueTask<SerializedRenderFragment> GetOrCreateAsync(
+            string key,
+            Func<CancellationToken, ValueTask<SerializedRenderFragment>> factory,
+            CacheStoreOptions options,
+            CancellationToken cancellationToken)
+        {
+            var result = await inner.GetOrCreateAsync(key, factory, options, cancellationToken);
+            if (Interlocked.Increment(ref _completed) == 2)
+            {
+                TwoEntriesPersisted.TrySetResult();
+            }
+
+            return result;
+        }
+
+        public void Clear() => inner.Clear();
+
+        public void Dispose() => inner.Dispose();
+    }
 
     private static DefaultHttpContext CreateRedirectingPageContext(
         IServiceProvider services,

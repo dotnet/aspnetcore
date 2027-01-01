@@ -19,6 +19,10 @@ namespace Microsoft.AspNetCore.Components;
 /// versions. Existing entries written by an earlier version may become cache misses and expire normally.
 /// </para>
 /// </summary>
+/// <remarks>
+/// If another request is still rendering the content for the same cache entry,
+/// the component renders its child content without waiting for that cache fill.
+/// </remarks>
 public sealed class CacheView : IComponent, IDisposable
 {
     private RenderHandle _renderHandle;
@@ -158,7 +162,7 @@ public sealed class CacheView : IComponent, IDisposable
     {
         if (RenderState is { } state)
         {
-            CacheService?.OnCacheViewDisposed(state);
+            CacheViewService.OnCacheViewDisposed(state);
         }
     }
 }

@@ -21,7 +21,5 @@ internal sealed class CacheViewRenderState
 
     public TaskCompletionSource<SerializedRenderFragment>? CaptureCompletion { get; set; }
 
-    public Task<SerializedRenderFragment>? PendingStoreTask { get; set; }
-
     public CacheViewTextWriter? ActiveWriter { get; set; }
 }
