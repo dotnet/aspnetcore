@@ -27,7 +27,7 @@ internal sealed class WebTransportSession : IWebTransportSession
 
     private readonly Http3Connection _connection;
     private readonly Http3Stream _connectStream = default!;
-    private bool _isClosing;
+    private volatile bool _isClosing;
 
     private static readonly ReadOnlyMemory<byte> OutputStreamHeader = new(new byte[] {
             0x40 /*quic variable-length integer length*/,
@@ -64,14 +64,15 @@ internal sealed class WebTransportSession : IWebTransportSession
         Abort(new(), (Http3ErrorCode)errorCode);
     }
 
+    // The stream and the connection can close the session from different threads, but only one of them may do the cleanup.
+    private bool TryStartClosing() => !Interlocked.Exchange(ref _isClosing, true);
+
     internal void OnClientConnectionClosed()
     {
-        if (_isClosing)
+        if (!TryStartClosing())
         {
             return;
         }
-
-        _isClosing = true;
 
         _connectionClosedRegistration.Dispose();
 
@@ -91,12 +92,10 @@ internal sealed class WebTransportSession : IWebTransportSession
 
     internal void Abort(ConnectionAbortedException exception, Http3ErrorCode error)
     {
-        if (_isClosing)
+        if (!TryStartClosing())
         {
             return;
         }
-
-        _isClosing = true;
 
         _connectionClosedRegistration.Dispose();
 

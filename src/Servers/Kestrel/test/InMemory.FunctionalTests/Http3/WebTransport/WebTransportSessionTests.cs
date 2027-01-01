@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.InternalTesting;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Http3;
+using Microsoft.AspNetCore.Server.Kestrel.Core.Internal.WebTransport;
 using Microsoft.AspNetCore.Server.Kestrel.Core.WebTransport;
 
 namespace Microsoft.AspNetCore.Server.Kestrel.Core.Tests;
@@ -90,6 +91,61 @@ public class WebTransportSessionTests : Http3TestBase
         Assert.Equal(0, Http3Api.Connection.WebTransportSessionCount);
 
         exitTcs.SetResult();
+    }
+
+    [Fact]
+    public async Task WebTransportSession_ConcurrentAbortAndConnectionClosed_DoesNotThrow()
+    {
+        Http3Api._serviceContext.ServerOptions.EnableWebTransportAndH3Datagrams = true;
+
+        var exitTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var acceptedSession = await WebTransportTestUtilities.GenerateSession(Http3Api, exitTcs);
+        var connectStream = (Http3Stream)Http3Api.Connection._streams[acceptedSession.SessionId];
+
+        try
+        {
+            // The two methods overlap only sometimes, so race them on many sessions.
+            const int sessionCount = 20_000;
+            var sessions = new WebTransportSession[sessionCount];
+            for (var i = 0; i < sessionCount; i++)
+            {
+                sessions[i] = new WebTransportSession(Http3Api.Connection, connectStream);
+            }
+
+            using var barrier = new Barrier(participantCount: 2);
+            var abortTask = Task.Factory.StartNew(
+                () => CloseAll(session => session.Abort(new(), System.Net.Http.Http3ErrorCode.InternalError)),
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            var connectionClosedTask = Task.Factory.StartNew(
+                () => CloseAll(session => session.OnClientConnectionClosed()),
+                CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+            var exceptions = await Task.WhenAll(abortTask, connectionClosedTask).DefaultTimeout();
+
+            Assert.Empty(exceptions.SelectMany(e => e));
+
+            List<Exception> CloseAll(Action<WebTransportSession> close)
+            {
+                var exceptions = new List<Exception>();
+                foreach (var session in sessions)
+                {
+                    barrier.SignalAndWait();
+                    try
+                    {
+                        close(session);
+                    }
+                    catch (Exception ex)
+                    {
+                        exceptions.Add(ex);
+                    }
+                }
+                return exceptions;
+            }
+        }
+        finally
+        {
+            exitTcs.SetResult();
+        }
     }
 
     [Fact]
