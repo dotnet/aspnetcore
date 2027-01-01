@@ -38,15 +38,6 @@ public partial class TwitterHandler : RemoteAuthenticationHandler<TwitterOptions
     /// Initializes a new instance of <see cref="TwitterHandler"/>.
     /// </summary>
     /// <inheritdoc />
-    [Obsolete("ISystemClock is obsolete, use TimeProvider on AuthenticationSchemeOptions instead.")]
-    public TwitterHandler(IOptionsMonitor<TwitterOptions> options, ILoggerFactory logger, UrlEncoder encoder, ISystemClock clock)
-        : base(options, logger, encoder, clock)
-    { }
-
-    /// <summary>
-    /// Initializes a new instance of <see cref="TwitterHandler"/>.
-    /// </summary>
-    /// <inheritdoc />
     public TwitterHandler(IOptionsMonitor<TwitterOptions> options, ILoggerFactory logger, UrlEncoder encoder)
         : base(options, logger, encoder)
     { }
