@@ -24,8 +24,12 @@ Run restore.
 .PARAMETER NoRestore
 Suppress running restore on projects.
 
+.PARAMETER Build
+Compile projects (enabled by default; short: -b). -NoBuild takes precedence.
+Use -NoBuild with build.cmd. When calling build.ps1 directly from PowerShell, -Build:$false also disables compilation.
+
 .PARAMETER NoBuild
-Suppress re-compile projects. (Implies -NoRestore)
+Suppress compiling projects. Also skips restore unless -Restore is specified.
 
 .PARAMETER NoBuildDeps
 Do not build project-to-project references and only build the specified project.
@@ -146,6 +150,8 @@ param(
     # Build lifecycle options
     [switch]$Restore,
     [switch]$NoRestore, # Suppress restore
+    [Alias('b')]
+    [switch]$Build = $true,
     [switch]$NoBuild, # Suppress compiling
     [switch]$NoBuildDeps, # Suppress project to project dependencies
     [switch]$Pack, # Produce packages
@@ -278,13 +284,13 @@ $CommandLineArguments = $MSBuildArguments
 
 if ($NoBuildDeps) { $MSBuildArguments += "/p:BuildProjectReferences=false" }
 
-$RunBuild = if ($NoBuild) { $false } else { $true }
+$RunBuild = $Build -and -not $NoBuild
 
 # Run restore by default unless -NoRestore is set.
-# -NoBuild implies -NoRestore, unless -Restore is explicitly set (as in restore.cmd)
+# Skipping the build also skips restore, unless -Restore is explicitly set (as in restore.cmd).
 $RunRestore = if ($NoRestore) { $false }
     elseif ($Restore) { $true }
-    elseif ($NoBuild) { $false }
+    elseif (-not $RunBuild) { $false }
     else { $true }
 
 # Target selection
