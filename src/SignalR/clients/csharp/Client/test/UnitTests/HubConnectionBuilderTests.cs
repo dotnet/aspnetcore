@@ -40,6 +40,7 @@ public class HubConnectionBuilderTests
 
         var actualProtocol = Assert.IsType<NewtonsoftJsonHubProtocol>(serviceProvider.GetService<IHubProtocol>());
         Assert.IsType<CamelCasePropertyNamesContractResolver>(actualProtocol.PayloadSerializer.ContractResolver);
+        Assert.Equal(64, actualProtocol.PayloadSerializer.MaxDepth);
     }
 
     [Fact]
