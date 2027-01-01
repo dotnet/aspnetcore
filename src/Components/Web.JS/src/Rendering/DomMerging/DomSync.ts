@@ -34,7 +34,7 @@ export function registerAllComponentDescriptors(root: Node) {
 
 export { preprocessAndSynchronizeDomContent as synchronizeDomContent };
 
-function preprocessAndSynchronizeDomContent(destination: CommentBoundedRange | Node, newContent: Node, preserveExisting = true) {
+function preprocessAndSynchronizeDomContent(destination: CommentBoundedRange | Node, newContent: Node, preserveExisting = true, isForHotReload = false) {
   // Strip any WebAssembly metadata comments from the new content before building
   // the logical tree, so they don't end up as orphaned nodes in the logical children array
   discoverWebAssemblyOptions(newContent);
@@ -51,10 +51,10 @@ function preprocessAndSynchronizeDomContent(destination: CommentBoundedRange | N
   upgradeComponentCommentsToLogicalRootComments(newContent);
 
   // Then, synchronize the preprocessed DOM content
-  synchronizeDomContentCore(destination, newContent, preserveExisting);
+  synchronizeDomContentCore(destination, newContent, preserveExisting, isForHotReload);
 }
 
-function synchronizeDomContentCore(destination: CommentBoundedRange | Node, newContent: Node, preserveExisting = true) {
+function synchronizeDomContentCore(destination: CommentBoundedRange | Node, newContent: Node, preserveExisting = true, isForHotReload = false) {
   // Determine the destination's parent node, i.e., the node containing the children
   // we intend to synchronize. This might sometimes be a logical parent.
   let destinationParent: Node;
@@ -111,7 +111,7 @@ function synchronizeDomContentCore(destination: CommentBoundedRange | Node, newC
 
   // Handle any common leading items
   for (let i = 0; i < editScript.skipCount; i++) {
-    treatAsMatch(destinationWalker.current, sourceWalker.current);
+    treatAsMatch(destinationWalker.current, sourceWalker.current, isForHotReload);
     destinationWalker.advance();
     sourceWalker.advance();
   }
@@ -125,7 +125,7 @@ function synchronizeDomContentCore(destination: CommentBoundedRange | Node, newC
       const operation = edits[editIndex];
       switch (operation) {
         case Operation.Keep: {
-          treatAsMatch(destinationWalker.current, sourceWalker.current);
+          treatAsMatch(destinationWalker.current, sourceWalker.current, isForHotReload);
           destinationWalker.advance();
           sourceWalker.advance();
           break;
@@ -157,7 +157,7 @@ function synchronizeDomContentCore(destination: CommentBoundedRange | Node, newC
     // These can only exist if there were some edits, otherwise everything would be in the set of common leading items
     const endAtNodeExclOrNull = destination instanceof Node ? null : destination.endExclusive;
     while (destinationWalker.current !== endAtNodeExclOrNull) {
-      treatAsMatch(destinationWalker.current, sourceWalker.current);
+      treatAsMatch(destinationWalker.current, sourceWalker.current, isForHotReload);
       destinationWalker.advance();
       sourceWalker.advance();
     }
@@ -169,7 +169,7 @@ function synchronizeDomContentCore(destination: CommentBoundedRange | Node, newC
   }
 }
 
-function treatAsMatch(destination: Node, source: Node) {
+function treatAsMatch(destination: Node, source: Node, isForHotReload: boolean) {
   switch (destination.nodeType) {
     case Node.TEXT_NODE:
       break;
@@ -184,27 +184,29 @@ function treatAsMatch(destination: Node, source: Node) {
       }
 
       if (destinationRootDescriptor) {
-        // Update the existing descriptor with the new descriptor's data
-        mergeDescriptors(destinationRootDescriptor, sourceRootDescriptor);
-
         const isDestinationInteractive = isInteractiveRootComponentElement(destinationAsLogicalElement);
+        // Changing an unkeyed root's SSR parameters would recreate it, losing its live state.
+        if (!isForHotReload || !isDestinationInteractive || destinationRootDescriptor.key?.formattedComponentKey) {
+          mergeDescriptors(destinationRootDescriptor, sourceRootDescriptor);
+        }
+
         if (isDestinationInteractive) {
           // Don't sync DOM content for already-interactive components because their content is managed
           // by the renderer.
         } else {
-          synchronizeDomContentCore(destination, source);
+          synchronizeDomContentCore(destination, source, /* preserveExisting */ true, isForHotReload);
         }
       }
       break;
     }
     case Node.ELEMENT_NODE: {
-      if (isDataPermanentElement(destination as Element)) {
+      if (!isForHotReload && isDataPermanentElement(destination as Element)) {
         // The destination element's content and attributes should be retained.
       } else {
         const editableElementValue = getEditableElementValue(source as Element);
         synchronizeAttributes(destination as Element, source as Element);
         applyAnyDeferredValue(destination as Element);
-        synchronizeDomContentCore(destination as Element, source as Element);
+        synchronizeDomContentCore(destination as Element, source as Element, /* preserveExisting */ true, isForHotReload);
 
         // This is a much simpler alternative to the deferred-value-assignment logic we use in interactive rendering.
         // Because this sync algorithm goes depth-first, we know all the attributes and descendants are fully in sync
