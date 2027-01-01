@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Globalization;
+using System.Linq;
 
 namespace Microsoft.AspNetCore.Components.Forms.Mapping;
 
@@ -9,14 +10,14 @@ internal static class EditContextFormMappingExtensions
 {
     private static readonly object _key = new();
 
-    public static IDisposable EnableFormMappingContextExtensions(this EditContext context, FormMappingContext mappingContext)
+    public static IDisposable EnableFormMappingContextExtensions(this EditContext context, FormMappingContext mappingContext, string? formName)
     {
         ArgumentNullException.ThrowIfNull(context, nameof(context));
         ArgumentNullException.ThrowIfNull(mappingContext, nameof(mappingContext));
 
         context.Properties[_key] = mappingContext;
 
-        return new MappingContextEventSubscriptions(context, mappingContext);
+        return new MappingContextEventSubscriptions(context, mappingContext, formName);
     }
 
     public static string? GetAttemptedValue(this EditContext context, string fieldName)
@@ -36,13 +37,15 @@ internal static class EditContextFormMappingExtensions
     {
         private readonly EditContext _editContext;
         private readonly FormMappingContext _mappingContext;
+        private readonly string? _formName;
         private ValidationMessageStore? _messages;
         private bool _hasmessages;
 
-        public MappingContextEventSubscriptions(EditContext editContext, FormMappingContext mappingContext)
+        public MappingContextEventSubscriptions(EditContext editContext, FormMappingContext mappingContext, string? formName)
         {
             _editContext = editContext;
             _mappingContext = mappingContext;
+            _formName = formName;
 
             _editContext.OnValidationRequested += OnValidationRequested;
         }
@@ -58,7 +61,11 @@ internal static class EditContextFormMappingExtensions
 
             _messages = new ValidationMessageStore(_editContext);
             var adddedMessages = false;
-            foreach (var error in _mappingContext.GetAllErrors())
+            var mappingErrors = string.IsNullOrEmpty(_formName)
+                ? _mappingContext.GetAllErrors()
+                : _mappingContext.GetAllErrors().Concat(_mappingContext.GetAllErrors(_formName));
+
+            foreach (var error in mappingErrors)
             {
                 var owner = error.Container;
                 var key = error.Name;

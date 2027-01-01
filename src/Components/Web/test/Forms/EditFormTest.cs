@@ -147,8 +147,8 @@ public class EditFormTest
 
         // Assert
         Assert.Collection(editFormFrames.AsEnumerable(),
-            frame => AssertFrame.Region(frame, 13),
-            frame => AssertFrame.Element(frame, "form", 12),
+            frame => AssertFrame.Region(frame, 14),
+            frame => AssertFrame.Element(frame, "form", 13),
 
             // Sets "method" to "post" by default
             frame => AssertFrame.Attribute(frame, "method", "post"),
@@ -157,11 +157,12 @@ public class EditFormTest
             frame => AssertFrame.Attribute(frame, "onsubmit"),
             frame => AssertFrame.NamedEvent(frame, "onsubmit", "my-form"),
 
-            frame => AssertFrame.Region(frame, 4),
+            frame => AssertFrame.Region(frame, 5),
 
             // Adds FormMappingValidator child
-            frame => AssertFrame.Component<FormMappingValidator>(frame, 2),
+            frame => AssertFrame.Component<FormMappingValidator>(frame, 3),
             frame => AssertFrame.Attribute(frame, nameof(FormMappingValidator.CurrentEditContext), editContext),
+            frame => AssertFrame.Attribute(frame, nameof(FormMappingValidator.FormName), "my-form"),
 
             // Adds AntiforgeryToken child
             frame => AssertFrame.Component<AntiforgeryToken>(frame, 1),
