@@ -843,7 +843,7 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
     rangeBetweenSpacers.setEndBefore(spacerAfter);
     const spacerSeparation = rangeBetweenSpacers.getBoundingClientRect().height / scaleFactor;
     const containerSize = scrollElement.getBoundingClientRect().height / scaleFactor;
-    dotNetHelper.invokeMethodAsync('OnSpacerBeforeVisible', 0, spacerSeparation, containerSize, SpacerVisibilityReason.RenderedContentMeasurement);
+    dotNetHelper.invokeMethodAsync('OnSpacerBeforeVisible', 0, spacerSeparation, containerSize, SpacerVisibilityReason.RenderedContentMeasurement, 0);
   }
 
   // Measures the target's viewport-relative top and aligns it to containerTop.
@@ -1140,6 +1140,7 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
     rangeBetweenSpacers.setEndBefore(spacerAfter);
     const spacerSeparation = rangeBetweenSpacers.getBoundingClientRect().height / scaleFactor;
 
+    const observerMargin = 2 * rootMargin / scaleFactor;
     intersectingEntries.forEach((entry): void => {
       const containerSize = (entry.rootBounds?.height ?? 0) / scaleFactor;
       const reason = source === ScrollSource.UserScroll
@@ -1168,7 +1169,7 @@ function init(dotNetHelper: DotNet.DotNetObject, spacerBefore: HTMLElement, spac
         ? (entry.intersectionRect.top - entry.boundingClientRect.top) / scaleFactor
         : (entry.boundingClientRect.bottom - entry.intersectionRect.bottom) / scaleFactor;
       const methodName = isBefore ? 'OnSpacerBeforeVisible' : 'OnSpacerAfterVisible';
-      dotNetHelper.invokeMethodAsync(methodName, spacerSize, spacerSeparation, containerSize, reason);
+      dotNetHelper.invokeMethodAsync(methodName, spacerSize, spacerSeparation, containerSize, reason, observerMargin);
     });
 
     if (source === ScrollSource.AlignToItem) {
