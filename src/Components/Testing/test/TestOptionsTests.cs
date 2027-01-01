@@ -270,7 +270,13 @@ public class TestOptionsTests
 
         IReadOnlyList<object> ITestFrameworkBinding.TestArguments => [];
 
+        string ITestFrameworkBinding.TestDisplayName => nameof(CreateContextForTestAsync);
+
+        int ITestFrameworkBinding.TestAttempt => 1;
+
         TestOutcome ITestFrameworkBinding.Outcome => TestOutcome.NotCompleted;
+
+        Exception ITestFrameworkBinding.TestException => null;
 
         CancellationToken ITestFrameworkBinding.TestCancellation => CancellationToken.None;
 

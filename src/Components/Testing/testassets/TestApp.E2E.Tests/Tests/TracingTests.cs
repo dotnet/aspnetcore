@@ -63,15 +63,29 @@ public partial class TracingTests : BrowserTest
     }
 
     [TestMethod]
-    public async Task ManualTracing_RegistersContextForArtifacts()
+    public async Task NewContext_IsTraced()
     {
+        if (string.Equals(Environment.GetEnvironmentVariable("PLAYWRIGHT_TRACE"), "off", StringComparison.OrdinalIgnoreCase))
+        {
+            Assert.Inconclusive("PLAYWRIGHT_TRACE=off turns tracing off.");
+        }
+
         var context = await NewContext();
 
-        await TraceAsync(context);
+        // Playwright rejects a second trace of the same context.
+        var exception = await Assert.ThrowsExactlyAsync<PlaywrightException>(() => context.Tracing.StartAsync());
+        Assert.Contains("already started", exception.Message);
+    }
 
+    [TestMethod]
+    public async Task NewContext_ThatTheTestCloses_EndsWithoutAnError()
+    {
+        // The test stops the context's trace when it ends, which a closed context doesn't have anymore.
+        var context = await NewContext();
         var page = await context.NewPageAsync();
         await page.GotoAsync(_server.AppUrl);
-        await Expect(page.Locator("h1")).ToHaveTextAsync("Hello, world!");
+
+        await context.CloseAsync();
     }
 
     [TestMethod]
@@ -94,7 +108,7 @@ public partial class TracingTests : BrowserTest
     {
         const string stdoutMarker = "Intentional startup failure stdout";
         const string stderrMarker = "Intentional startup failure stderr";
-        var artifactRoot = Path.Combine(GetArtifactDirectory(), "server-output");
+        var artifactRoot = GetArtifactDirectory();
         var existingFiles = Directory.Exists(artifactRoot)
             ? Directory.GetFiles(artifactRoot, "*", SearchOption.AllDirectories).ToHashSet()
             : [];
@@ -118,7 +132,8 @@ public partial class TracingTests : BrowserTest
             File.ReadAllText(path).Contains(stderrMarker, StringComparison.Ordinal)));
     }
 
-    // The test's artifact directory: under E2E_ARTIFACTS_DIR, or else the build's E2EArtifactsPath, by test method name.
+    // The test's artifact directory: under E2E_ARTIFACTS_DIR, or else the build's E2EArtifactsPath, by the test class's
+    // name without the assembly's name, and the test method's name.
     private string GetArtifactDirectory()
     {
         var root = Environment.GetEnvironmentVariable("E2E_ARTIFACTS_DIR") is { Length: > 0 } directory
@@ -127,6 +142,7 @@ public partial class TracingTests : BrowserTest
                 AppContext.BaseDirectory,
                 typeof(TracingTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
                     .Single(metadata => metadata.Key == "Microsoft.AspNetCore.Components.Testing.ArtifactsPath").Value!);
-        return Path.Combine(root, TestContext.TestName!);
+        var className = typeof(TracingTests).FullName![(typeof(TracingTests).Assembly.GetName().Name!.Length + 1)..];
+        return Path.Combine(root, $"{className}.{TestContext.TestName}");
     }
 }

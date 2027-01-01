@@ -24,8 +24,19 @@ public interface ITestFrameworkBinding
     /// <summary>Gets the arguments of a data-driven test, in parameter order, or an empty list.</summary>
     IReadOnlyList<object?> TestArguments { get; }
 
+    /// <summary>Gets the name that the test framework shows for the test, including the arguments of a data-driven test.</summary>
+    string TestDisplayName { get; }
+
+    /// <summary>Gets which attempt of the test runs, from 1, when the test framework retries failed tests.</summary>
+    int TestAttempt { get; }
+
     /// <summary>Gets the outcome of the test method, which is final once the method has run.</summary>
     TestOutcome Outcome { get; }
+
+    /// <summary>
+    /// Gets the exception that failed the test's initialization or the test method, once the method has run, if any.
+    /// </summary>
+    Exception? TestException { get; }
 
     /// <summary>Gets the token that the test framework cancels when the test times out or the run stops.</summary>
     CancellationToken TestCancellation { get; }
