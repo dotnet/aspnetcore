@@ -1,0 +1,9 @@
+<h3>Large Component</h3>
+<p id="@Id">@content</p>
+<p id="@(Id)-renderer">@RendererInfo.Name</p>
+
+@code {
+    private readonly string content = new string('*', 50000);
+
+    [Parameter] public string Id { get; set; }
+}

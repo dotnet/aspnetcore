@@ -1,0 +1,12 @@
+@page "/router-test/WithParameters/Name/{firstName}"
+@page "/router-test/WithParameters/Name/{firstName}/LastName/{lastName}"
+@layout RouterTestLayout
+
+<div id="test-info" data-focus-on-navigate>Your full name is @FirstName @LastName.</div>
+
+@code
+{
+    [Parameter] public string FirstName { get; set; }
+
+    [Parameter] public string LastName { get; set; }
+}

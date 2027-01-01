@@ -1,0 +1,61 @@
+@page "/circuit/reconnection"
+@implements IDisposable
+
+@* From the Selenium suite's ReconnectionComponent. *@
+
+@if (StrictStyleCsp)
+{
+    @* Checks that the app's reconnection UI works without inline styles. *@
+    <HeadContent>
+        <meta http-equiv="Content-Security-Policy" content="style-src 'self';">
+    </HeadContent>
+}
+
+<h3>Reconnection Component</h3>
+
+<a id="circuit-context-link" href="circuit/circuit-context">Circuit context</a>
+
+<div>
+    <p><span id="count">@count</span></p>
+    <button id="increment" @onclick="Increment">Increment count</button>
+</div>
+
+<div>
+    @* A server-side timer renders the component on its own, without any event from the browser. *@
+    <p id="ticker">@tickCount</p>
+</div>
+
+<div>
+    @if (causeError)
+    {
+        throw new InvalidOperationException("Exception while rendering");
+    }
+
+    <button id="cause-error" @onclick="CauseError">Cause error</button>
+</div>
+
+@code {
+    int count;
+    int tickCount;
+    System.Timers.Timer timer;
+    bool causeError;
+
+    void Increment() => count++;
+
+    protected override void OnInitialized()
+    {
+        if (RendererInfo.IsInteractive)
+        {
+            timer = new System.Timers.Timer(100) { AutoReset = true };
+            timer.Elapsed += (s, a) => InvokeAsync(() => { tickCount++; StateHasChanged(); });
+            timer.Start();
+        }
+    }
+
+    [SupplyParameterFromQuery(Name = "strict-style-csp")]
+    public bool StrictStyleCsp { get; set; }
+
+    void CauseError() => causeError = true;
+
+    public void Dispose() => timer?.Dispose();
+}

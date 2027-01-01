@@ -1,0 +1,32 @@
+@page "/mixed-render-modes/persist-multiple-state-declaratively"
+@attribute [ExcludeFromInteractiveRouting]
+
+@* Two persisting components of the same type, each below its own interactive root and told apart by @key. *@
+
+<h1>Persist multiple state components declaratively</h1>
+
+@foreach (var (enabled, name, renderMode) in Modes)
+{
+    @if (enabled)
+    {
+        <DeclarativePersistStateComponentWrapper KeyDirective="1" InitialValue="restored 1" KeyName="@($"{name}-1")" @rendermode="renderMode" />
+        <hr />
+        <DeclarativePersistStateComponentWrapper KeyDirective="2" InitialValue="restored 2" KeyName="@($"{name}-2")" @rendermode="renderMode" />
+        <hr />
+    }
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "server")] public bool Server { get; set; }
+
+    [SupplyParameterFromQuery(Name = "wasm")] public bool WebAssembly { get; set; }
+
+    [SupplyParameterFromQuery(Name = "auto")] public bool Auto { get; set; }
+
+    private (bool Enabled, string Name, IComponentRenderMode RenderMode)[] Modes =>
+    [
+        (Server, "server", RenderMode.InteractiveServer),
+        (WebAssembly, "wasm", RenderMode.InteractiveWebAssembly),
+        (Auto, "auto", RenderMode.InteractiveAuto),
+    ];
+}

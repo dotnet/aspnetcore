@@ -1,0 +1,7 @@
+@page "/localization/localized-text"
+
+@* From the Selenium suite's LocalizedText: a resource string in the culture that the test runs the scenarios in. *@
+
+<h3 id="culture-name-display">Culture is: @System.Globalization.CultureInfo.CurrentCulture.Name</h3>
+<h3 id="culture-ui-display">CultureUI is: @System.Globalization.CultureInfo.CurrentUICulture.Name</h3>
+<p id="message-display">@LocalizedResources.Message</p>

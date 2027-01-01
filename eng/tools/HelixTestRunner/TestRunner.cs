@@ -111,9 +111,16 @@ public class TestRunner
     {
         try
         {
-            ProcessUtil.PrintMessage($"Installing Playwright Browsers to {Environment.GetEnvironmentVariable("PLAYWRIGHT_BROWSERS_PATH")}");
+            // A test project can install only the browsers that its tests use, with the arguments of 'playwright install'
+            // in PLAYWRIGHT_INSTALL_ARGUMENTS (a variable of this runner, not of Playwright), such as
+            // "chromium --only-shell". Every browser by default.
+            var installArguments = Environment.GetEnvironmentVariable("PLAYWRIGHT_INSTALL_ARGUMENTS");
+            var arguments = new[] { "install" }
+                .Concat(installArguments?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? Array.Empty<string>())
+                .ToArray();
+            ProcessUtil.PrintMessage($"Installing Playwright Browsers to {Environment.GetEnvironmentVariable("PLAYWRIGHT_BROWSERS_PATH")}: playwright {string.Join(" ", arguments)}");
 
-            var exitCode = Microsoft.Playwright.Program.Main(new[] { "install" });
+            var exitCode = Microsoft.Playwright.Program.Main(arguments);
 
             DisplayContents(Environment.GetEnvironmentVariable("PLAYWRIGHT_BROWSERS_PATH"));
             return true;

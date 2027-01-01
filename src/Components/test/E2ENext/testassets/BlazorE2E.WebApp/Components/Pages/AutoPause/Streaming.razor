@@ -1,0 +1,22 @@
+@page "/auto-pause/streaming"
+@attribute [ExcludeFromInteractiveRouting]
+@attribute [StreamRendering]
+
+@if (_ready)
+{
+    <BlazorE2E.Scenarios.Circuits.PersistentCounter @rendermode="RenderMode.InteractiveServer" />
+}
+else
+{
+    <p id="streaming-status">Streaming</p>
+}
+
+@code {
+    private bool _ready;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Task.Yield();
+        _ready = true;
+    }
+}

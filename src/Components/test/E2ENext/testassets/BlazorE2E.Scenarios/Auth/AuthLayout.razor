@@ -1,0 +1,48 @@
+@inherits LayoutComponentBase
+@layout ScenarioLayout
+@implements IDisposable
+@inject AsyncAuthorizationGate Gate
+
+@* The layout of the auth scenarios. The app's router renders them through one AuthorizeRouteView with this layout as its
+   default, so it stays the same instance while a test navigates between them, also while an authorization is pending. *@
+
+@Body
+
+<hr />
+<ul id="auth-links">
+    <li><a href="auth/home">Home</a></li>
+    <li><a href="auth/cascading-authentication-state">Cascading authentication state</a></li>
+    <li><a href="auth/authorize-view-cases">AuthorizeView cases</a></li>
+    <li><a href="auth/page-allowing-anonymous">Page allowing anonymous</a></li>
+    <li><a href="auth/page-requiring-authorization">Page requiring any authentication</a></li>
+    <li><a href="auth/page-requiring-policy">Page requiring policy</a></li>
+    <li><a href="auth/page-requiring-role">Page requiring role</a></li>
+    <li><a href="auth/page-requiring-slow-async-policy">Page requiring slow async policy</a></li>
+</ul>
+
+<button id="release-slow-auth" @onclick="Release">Release slow authorization</button>
+<span id="slow-auth-settled">@Gate.IsSettled</span>
+@* A test that releases again knows that the app has processed everything that the previous release started. *@
+<span id="slow-auth-releases">@releases</span>
+
+@code {
+    private int releases;
+
+    protected override void OnInitialized()
+    {
+        Gate.Reset();
+        Gate.OnProgressChanged += OnProgressChanged;
+    }
+
+    private void Release()
+    {
+        releases++;
+        Gate.Release();
+    }
+
+    private void OnProgressChanged()
+        => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+        => Gate.OnProgressChanged -= OnProgressChanged;
+}

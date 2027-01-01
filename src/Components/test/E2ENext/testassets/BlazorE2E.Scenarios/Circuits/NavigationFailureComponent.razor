@@ -1,0 +1,26 @@
+@page "/circuit/navigation-failure"
+@implements IDisposable
+@inject NavigationManager Navigation
+
+<p>A LocationChanged handler that throws is a failure in user code rather than invalid input.</p>
+
+<button @onclick="NavigateToPage" id="navigate-to-page">Navigate to page</button>
+
+@code {
+    protected override void OnInitialized()
+    {
+        Navigation.LocationChanged += NavigationManager_LocationChanged;
+    }
+
+    private void NavigationManager_LocationChanged(object sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        throw new InvalidTimeZoneException();
+    }
+
+    public void NavigateToPage()
+    {
+        Navigation.NavigateTo("circuit/navigation-failure/target");
+    }
+
+    void IDisposable.Dispose() => Navigation.LocationChanged -= NavigationManager_LocationChanged;
+}

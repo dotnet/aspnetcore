@@ -1,0 +1,15 @@
+@if (loaded)
+{
+    <ChildComponentThatDelaysLoading />
+}
+
+@code {
+    private bool loaded;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Asynchronous, so the server renders the page's end state only if it waits for the component.
+        await Task.Yield();
+        loaded = true;
+    }
+}

@@ -1,0 +1,99 @@
+@page "/http/requests"
+@using System.Net.Http
+@using System.Net
+@implements IDisposable
+
+@* From the Selenium suite's HttpRequestsComponent: sends a request with HttpClient, which uses the browser's fetch on
+   WebAssembly, and shows the response. *@
+
+<p>URI: <input id="request-uri" @bind="uri" @bind:event="oninput" /></p>
+<p>
+    Method:
+    <select id="request-method" @bind="method">
+        <option value="GET">GET</option>
+        <option value="POST">POST</option>
+        <option value="PUT">PUT</option>
+        <option value="DELETE">DELETE</option>
+    </select>
+</p>
+<p>Request body: <textarea id="request-body" @bind="requestBody" @bind:event="oninput"></textarea></p>
+<div>
+    Request headers:
+    @foreach (var header in requestHeaders)
+    {
+        <div class="header-entry">
+            Name: <input @bind="header.Name" @bind:event="oninput" />
+            Value: <input @bind="header.Value" @bind:event="oninput" />
+        </div>
+    }
+    <button id="add-header" @onclick="AddHeader">Add</button>
+</div>
+
+<button id="send-request" @onclick="SendRequestAsync">Request</button>
+
+@if (responseStatus is not null)
+{
+    <p>Status: <span id="response-status">@responseStatus</span></p>
+    <p>Body: <textarea id="response-body" readonly>@responseBody</textarea></p>
+    <p>Headers: <textarea id="response-headers" readonly>@responseHeaders</textarea></p>
+}
+
+@code {
+    private readonly HttpClient http = new();
+    private readonly List<RequestHeader> requestHeaders = new();
+    private string uri = "";
+    private string method = "GET";
+    private string requestBody = "";
+    private string? responseStatus;
+    private string? responseBody;
+    private string? responseHeaders;
+
+    private async Task SendRequestAsync()
+    {
+        responseStatus = null;
+        try
+        {
+            using var request = new HttpRequestMessage(new HttpMethod(method), uri)
+            {
+                Content = string.IsNullOrEmpty(requestBody) ? null : new StringContent(requestBody),
+            };
+
+            foreach (var header in requestHeaders)
+            {
+                // StringContent has a text/plain Content-Type, which an explicit one replaces.
+                if (header.Name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase) && request.Content is not null)
+                {
+                    request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(header.Value);
+                }
+                else if (!request.Headers.TryAddWithoutValidation(header.Name, header.Value))
+                {
+                    request.Content?.Headers.TryAddWithoutValidation(header.Name, header.Value);
+                }
+            }
+
+            using var response = await http.SendAsync(request);
+            responseBody = await response.Content.ReadAsStringAsync();
+            responseHeaders = string.Join(
+                Environment.NewLine,
+                response.Headers.Concat(response.Content.Headers).Select(pair => $"{pair.Key}: {pair.Value.First()}"));
+            responseStatus = response.StatusCode.ToString();
+        }
+        catch (Exception ex)
+        {
+            responseBody = ex.ToString();
+            responseHeaders = "";
+            responseStatus = "Error";
+        }
+    }
+
+    private void AddHeader() => requestHeaders.Add(new RequestHeader());
+
+    public void Dispose() => http.Dispose();
+
+    private sealed class RequestHeader
+    {
+        public string Name { get; set; } = "";
+
+        public string Value { get; set; } = "";
+    }
+}

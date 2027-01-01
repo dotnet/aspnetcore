@@ -1,0 +1,9 @@
+@page "/interactivity/navigateto"
+@inject NavigationManager Nav
+
+<h1>Interactive NavigateTo</h1>
+
+<p>Shows that NavigateTo from an interactive event handler works, with and without enhanced navigation.</p>
+
+<button id="perform-navigateto" @onclick="@(() => Nav.NavigateTo("nav", forceLoad: false))">Navigate</button>
+<button id="perform-navigateto-force" @onclick="@(() => Nav.NavigateTo("nav", forceLoad: true))">Navigate (force load)</button>

@@ -3,7 +3,7 @@
 
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using Microsoft.AspNetCore.Components.Testing.Infrastructure;
+using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.AspNetCore.Components.Testing.Tasks;
 using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
@@ -142,6 +142,38 @@ public class GenerateE2EManifestTaskTests : IDisposable
         Assert.NotNull(entry);
         Assert.Equal("dotnet", entry!.Executable);
         Assert.Equal("MyApp.dll", entry.Arguments);
+    }
+
+    // ── publish mode + Publish scenario (an app that the Blazor gateway runs) ─
+    [Fact]
+    public void PublishMode_Publish_AppThatTheGatewayRuns_StartsTheGateway()
+    {
+        var projectDir = CreateFakeProjectDir("MyApp");
+        var appsOutputDir = Path.Combine(_tempDir, "e2e-apps");
+        // A published standalone WebAssembly app has no executable or dll of its own.
+        Directory.CreateDirectory(Path.Combine(appsOutputDir, "MyApp"));
+        var manifestPath = Path.Combine(_tempDir, "manifest.json");
+        var app = CreateAppItem("MyApp", projectDir);
+        var gatewayApp = new TaskItem(app.ItemSpec);
+        gatewayApp.SetMetadata("GatewayPath", Path.Combine(_tempDir, "gateway", "blazor-gateway.dll"));
+
+        var task = CreateTask(
+            apps: [app],
+            manifestPath: manifestPath,
+            mode: "publish",
+            isPublishing: true,
+            appsOutputDir: appsOutputDir);
+        task.BlazorGatewayApps = [gatewayApp];
+
+        Assert.True(task.Execute());
+
+        var entry = ReadManifest(manifestPath).GetApp("MyApp");
+        Assert.NotNull(entry);
+        Assert.Equal("dotnet", entry!.Executable);
+        Assert.Equal(
+            $"{Path.Combine("blazor-gateway", "blazor-gateway.dll")} --ClientApps:app:EndpointsManifest {Path.Combine("..", "MyApp.staticwebassets.endpoints.json")}",
+            entry.Arguments);
+        Assert.Equal(Path.Combine("e2e-apps", "MyApp"), entry.WorkingDirectory);
     }
 
     // ── all mode + Build scenario (local dev — build entry only, publish fails) ─

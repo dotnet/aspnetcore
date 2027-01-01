@@ -1,0 +1,30 @@
+@page "/not-found-cases/redirection-not-found-ssr-streaming"
+@attribute [StreamRendering(true)]
+@attribute [ExcludeFromInteractiveRouting]
+@inject NavigationManager NavigationManager
+
+@* Navigates to a path that no endpoint handles, programmatically or with a link. The Web App re-executes the request
+   to its not-found page. *@
+
+<h1>Redirection to a page that doesn't exist</h1>
+
+<a id="link-to-not-existing-page" href="not-found-cases/not-existing-page">Go to a page that doesn't exist</a>
+
+@code {
+    [SupplyParameterFromQuery(Name = "navigate-programmatically")] public bool NavigateProgrammatically { get; set; }
+
+    [SupplyParameterFromQuery(Name = "doAsync")] public bool DoAsync { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (DoAsync)
+        {
+            await Task.Yield();
+        }
+
+        if (NavigateProgrammatically)
+        {
+            NavigationManager.NavigateTo("not-found-cases/not-existing-page");
+        }
+    }
+}

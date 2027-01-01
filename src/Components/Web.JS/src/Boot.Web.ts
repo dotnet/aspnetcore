@@ -60,6 +60,7 @@ function boot(options?: Partial<WebStartOptions>) : Promise<void> {
   options.logLevel ??= LogLevel.Error;
   options.ssr ??= {};
   Blazor._internal.isBlazorWeb = true;
+  Blazor._internal.isWebStartCompleted = false;
 
   // Defined here to avoid inadvertently imported enhanced navigation
   // related APIs in WebAssembly or Blazor Server contexts.
@@ -199,6 +200,10 @@ function onInitialDomContentLoaded(options: Partial<WebStartOptions>) {
     },
   });
   const initializersPromise = fetchAndInvokeInitializers(initializerOptions, logger);
+  const completeWebStart = () => {
+    Blazor._internal.isWebStartCompleted = true;
+  };
+  initializersPromise.then(completeWebStart, completeWebStart);
   setCircuitOptions(resolveConfiguredOptions(initializersPromise, initialCircuitOptions));
   setWebAssemblyOptions(resolveConfiguredOptions(initializersPromise, options.webAssembly));
 

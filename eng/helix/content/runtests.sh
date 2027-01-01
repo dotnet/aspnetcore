@@ -22,44 +22,14 @@ export PATH="$PATH:$DIR:$DIR/node/bin"
 
 # Set playwright stuff
 export PLAYWRIGHT_BROWSERS_PATH="$DIR/ms-playwright"
-if [[ "$helixQueue" == *"OSX"* ]]; then
-    PLAYWRIGHT_NODE_PATH=$DIR/.playwright/osx/native/node
-else
-    export PLAYWRIGHT_DRIVER_PATH="$DIR/.playwright/unix/native/playwright.sh"
-    PLAYWRIGHT_NODE_PATH=$DIR/.playwright/unix/native/node
-fi
-
-if [ -f "$PLAYWRIGHT_DRIVER_PATH" ]; then
-    if [[ "$helixQueue" != *"OSX"* ]]; then
-        echo "Installing Playwright requirements..."
-        sudo apt-get install -y libdbus-glib-1-2
-        sudo apt-get install -y libbrotli1
-        sudo apt-get install -y libegl1
-        sudo apt-get install -y libnotify4
-        sudo apt-get install -y libvpx5
-        sudo apt-get install -y libopus0
-        sudo apt-get install -y libwoff1
-        sudo apt-get install -y libgstreamer-plugins-base1.0-0
-        sudo apt-get install -y libgstreamer1.0-0
-        sudo apt-get install -y libgstreamer-gl1.0-0
-        sudo apt-get install -y libgstreamer-plugins-bad1.0-0
-        sudo apt-get install -y libopenjp2-7
-        sudo apt-get install -y libwebpdemux2
-        sudo apt-get install -y libwebp6
-        sudo apt-get install -y libenchant1c2a
-        sudo apt-get install -y libsecret-1-0
-        sudo apt-get install -y libhyphen0
-        sudo apt-get install -y libgles2
-        sudo apt-get install -y gstreamer1.0-libav
-        sudo apt-get install -y libxkbcommon0
-        sudo apt-get install -y libgtk-3-0
-        sudo apt-get install -y libharfbuzz-icu0
+# Playwright runs its driver with the Node.js that its package ships for each platform, which the payload doesn't
+# always keep executable: the test's and HelixTestRunner's, which installs the browsers.
+for playwrightNode in "$DIR"/.playwright/node/*/node "$HELIX_CORRELATION_PAYLOAD"/HelixTestRunner/.playwright/node/*/node; do
+    if [ -f "$playwrightNode" ] && [ ! -x "$playwrightNode" ]; then
+        echo "chmod +x $playwrightNode"
+        chmod +x "$playwrightNode"
     fi
-    echo "chmod +x $PLAYWRIGHT_DRIVER_PATH"
-    chmod +x $PLAYWRIGHT_DRIVER_PATH
-    echo "chmod +x $PLAYWRIGHT_NODE_PATH"
-    chmod +x $PLAYWRIGHT_NODE_PATH
-fi
+done
 
 RESET="\033[0m"
 RED="\033[0;31m"

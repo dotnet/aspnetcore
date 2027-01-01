@@ -1,0 +1,14 @@
+@page "/routing/constraints/{parameter:int}"
+
+<h3>Constraints</h3>
+
+<p id="parameter-value">@Parameter</p>
+
+@if (RendererInfo.IsInteractive)
+{
+    <p id="interactive">Rendered interactive.</p>
+}
+
+@code {
+    [Parameter] public int Parameter { get; set; }
+}

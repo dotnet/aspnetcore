@@ -1,0 +1,21 @@
+@* A parameter of a C# union type, which crosses the render mode boundary. *@
+<p>Value: <span id="value-union">@DescribeValue()</span></p>
+<p>Interactive: <span id="is-interactive-union">@RendererInfo.IsInteractive</span></p>
+<p>Render mode: <span id="render-mode-union">@RendererInfo.Name</span></p>
+<p>Current count: <span id="count-union">@currentCount</span></p>
+<button id="increment-union" @onclick="() => currentCount++">Click me</button>
+
+@code {
+    private int currentCount;
+
+    [Parameter] public NullableIntOrString Value { get; set; }
+
+    private string DescribeValue() => Value switch
+    {
+        int number => $"int:{number}",
+        string text => $"string:{text}",
+        null => "active null",
+    };
+
+    public union NullableIntOrString(int?, string);
+}

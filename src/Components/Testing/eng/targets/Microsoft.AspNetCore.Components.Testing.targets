@@ -37,9 +37,27 @@
     Configure and restore the app project for Native AOT and its supported RuntimeIdentifiers.
     Set E2ENativeAot=true and E2ERuntimeIdentifier=<selected RID> on the ProjectReference.
 
+  Standalone Blazor WebAssembly apps:
+    The Blazor gateway runs a standalone app made from the template: its package's targets make 'dotnet run' start it.
+    Build mode works the same way. In publish mode, the gateway is copied into the folder blazor-gateway of the app's
+    published output, and the manifest starts it there.
+
+  .NET version:
+    The process of each app (except Native AOT apps) loads the test assembly, so each app must target the test
+    project's .NET version or a later one. The build fails with an explanation otherwise.
+
   The test fixture reads the manifest at runtime to determine how to launch each app.
 -->
 <Project>
+
+  <!--
+    Imports the library's namespace in every file of a project that uses implicit usings, as MSTest does for its own
+    namespace. It's in the targets, not the props, so that it sees the ImplicitUsings value that the project sets.
+    Set ComponentsTestingImplicitUsings to false to opt out.
+  -->
+  <ItemGroup Condition="'$(ComponentsTestingImplicitUsings)' != 'false' and ('$(ImplicitUsings)' == 'true' or '$(ImplicitUsings)' == 'enable')">
+    <Using Include="Microsoft.AspNetCore.Components.Testing" />
+  </ItemGroup>
 
   <!--
     MSBuild task: GenerateE2EManifest (from compiled task assembly).
@@ -130,6 +148,17 @@
       Condition="'@(_E2ENativeAotAppProjects)' != '' and '%(_E2ENativeAotAppProjects.E2ERuntimeIdentifier)' == ''" />
 
     <!--
+      The process of a managed app loads the test assembly (a startup hook), so the app must run on
+      the test project's .NET version or later. Native AOT apps compile the harness in instead.
+    -->
+    <ItemGroup>
+      <_E2EManagedAppProjects Include="@(_E2EAppProjects)" Condition="'%(_E2EAppProjects.E2ENativeAot)' != 'true' and '%(_E2EAppProjects.NearestTargetFramework)' != ''" />
+    </ItemGroup>
+    <Error
+      Text="E2E app '%(_E2EManagedAppProjects.Filename)' targets %(_E2EManagedAppProjects.NearestTargetFramework), but this test project targets $(TargetFramework). The app's process loads the test assembly, so the app must target the test project's .NET version or a later one. Target the app at $(TargetFramework) or later."
+      Condition="'@(_E2EManagedAppProjects)' != '' and $([MSBuild]::VersionLessThan($([MSBuild]::GetTargetFrameworkVersion('%(_E2EManagedAppProjects.NearestTargetFramework)')), $([MSBuild]::GetTargetFrameworkVersion('$(TargetFramework)'))))" />
+
+    <!--
       Copy project source for build/all modes.
       During Publish, source is copied into the output so 'dotnet run' works after deployment.
       During Build (local dev), source is NOT copied — the manifest uses absolute paths.
@@ -151,12 +180,14 @@
       Publish each E2E app project for publish/all modes.
       publish mode: output goes to e2e-apps/<name>/
       all mode:     output goes to e2e-apps/publish/<name>/
+      The build has built each app and its references. Building them again here would build them in other project
+      instances (other global properties), which write the same intermediate files as the first ones.
     -->
     <MSBuild
       Condition="'@(_E2EManagedPrimaryAppProjects)' != ''"
       Projects="@(_E2EManagedPrimaryAppProjects)"
       Targets="Publish"
-      Properties="Configuration=$(Configuration);%(_E2EManagedPrimaryAppProjects.SetConfiguration);%(_E2EManagedPrimaryAppProjects.SetPlatform);%(_E2EManagedPrimaryAppProjects.SetTargetFramework)" />
+      Properties="Configuration=$(Configuration);NoBuild=true;%(_E2EManagedPrimaryAppProjects.SetConfiguration);%(_E2EManagedPrimaryAppProjects.SetPlatform);%(_E2EManagedPrimaryAppProjects.SetTargetFramework)" />
     <MSBuild
       Condition="'@(_E2ENativeAotAppProjects)' != ''"
       Projects="@(_E2ENativeAotAppProjects)"
@@ -167,7 +198,50 @@
       Condition="'@(_E2EPublishSecondaryAppProjects)' != ''"
       Projects="@(_E2EPublishSecondaryAppProjects)"
       Targets="Publish"
-      Properties="Configuration=$(Configuration);%(_E2EPublishSecondaryAppProjects.SetConfiguration);%(_E2EPublishSecondaryAppProjects.SetPlatform);%(_E2EPublishSecondaryAppProjects.SetTargetFramework)" />
+      Properties="Configuration=$(Configuration);NoBuild=true;%(_E2EPublishSecondaryAppProjects.SetConfiguration);%(_E2EPublishSecondaryAppProjects.SetPlatform);%(_E2EPublishSecondaryAppProjects.SetTargetFramework)" />
+
+    <!--
+      A standalone WebAssembly app that the Blazor gateway runs has nothing to run in its published output: the gateway
+      package's targets make 'dotnet run' start the gateway. Those targets name the gateway, which is copied into a folder
+      of the app's published output, where the manifest starts it.
+    -->
+    <MSBuild
+      Condition="'@(_E2EManagedPrimaryAppProjects)' != ''"
+      Projects="@(_E2EManagedPrimaryAppProjects)"
+      Targets="GetBlazorGateway"
+      SkipNonexistentTargets="true"
+      Properties="Configuration=$(Configuration);%(_E2EManagedPrimaryAppProjects.SetConfiguration);%(_E2EManagedPrimaryAppProjects.SetPlatform);%(_E2EManagedPrimaryAppProjects.SetTargetFramework)">
+      <Output TaskParameter="TargetOutputs" ItemName="_E2EPrimaryBlazorGateways" />
+    </MSBuild>
+    <MSBuild
+      Condition="'@(_E2EPublishSecondaryAppProjects)' != ''"
+      Projects="@(_E2EPublishSecondaryAppProjects)"
+      Targets="GetBlazorGateway"
+      SkipNonexistentTargets="true"
+      Properties="Configuration=$(Configuration);%(_E2EPublishSecondaryAppProjects.SetConfiguration);%(_E2EPublishSecondaryAppProjects.SetPlatform);%(_E2EPublishSecondaryAppProjects.SetTargetFramework)">
+      <Output TaskParameter="TargetOutputs" ItemName="_E2ESecondaryBlazorGateways" />
+    </MSBuild>
+    <!-- Batching over an empty item list still runs once, with empty metadata: '**\*' would copy the test project. -->
+    <ItemGroup>
+      <_E2EBlazorGatewayApps Include="%(_E2EPrimaryBlazorGateways.MSBuildSourceProjectFile)"
+                             GatewayPath="%(_E2EPrimaryBlazorGateways.FullPath)"
+                             GatewayDirectory="%(_E2EPrimaryBlazorGateways.RootDir)%(_E2EPrimaryBlazorGateways.Directory)"
+                             AppSubPath=""
+                             Condition="'@(_E2EPrimaryBlazorGateways)' != ''" />
+      <_E2EBlazorGatewayApps Include="%(_E2ESecondaryBlazorGateways.MSBuildSourceProjectFile)"
+                             GatewayPath="%(_E2ESecondaryBlazorGateways.FullPath)"
+                             GatewayDirectory="%(_E2ESecondaryBlazorGateways.RootDir)%(_E2ESecondaryBlazorGateways.Directory)"
+                             AppSubPath="publish"
+                             Condition="'@(_E2ESecondaryBlazorGateways)' != ''" />
+      <_E2EBlazorGatewayFiles Include="%(_E2EBlazorGatewayApps.GatewayDirectory)**\*"
+                              DestinationDirectory="$([System.IO.Path]::Combine('$(_E2EAppsOutputDir)', '%(_E2EBlazorGatewayApps.AppSubPath)', '%(_E2EBlazorGatewayApps.Filename)', 'blazor-gateway'))"
+                              Condition="'@(_E2EBlazorGatewayApps)' != ''" />
+    </ItemGroup>
+    <Copy
+      Condition="'@(_E2EBlazorGatewayFiles)' != ''"
+      SourceFiles="@(_E2EBlazorGatewayFiles)"
+      DestinationFiles="@(_E2EBlazorGatewayFiles->'%(DestinationDirectory)\%(RecursiveDir)%(Filename)%(Extension)')"
+      SkipUnchangedFiles="true" />
 
     <!-- Warn loudly if E2E app projects are declared but the task assembly is missing -->
     <Warning
@@ -177,6 +251,7 @@
     <!-- Generate manifest -->
     <GenerateE2EManifest
       AppItems="@(_E2EAppProjects)"
+      BlazorGatewayApps="@(_E2EBlazorGatewayApps)"
       ManifestPath="$(_ManifestPath)"
       E2EAppsOutputDir="$(_E2EAppsOutputDir)"
       E2EAppsRelativeDir="$(E2EAppsRelativeDir)"

@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+
+  <PropertyGroup>
+    <TargetFramework>$(DefaultNetCoreTargetFramework)</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Serves index.html for the app's routes, including the root, as a standalone app does. -->
+    <StaticWebAssetSpaFallbackEnabled>true</StaticWebAssetSpaFallbackEnabled>
+    <!-- OpenTelemetry in WebAssembly needs the diagnostics that trimming removes otherwise. -->
+    <MetricsSupport>true</MetricsSupport>
+    <EventSourceSupport>true</EventSourceSupport>
+    <HttpActivityPropagationSupport>true</HttpActivityPropagationSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.ServiceDiscovery" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+    <ProjectReference Include="$(RepoRoot)src\Components\WebAssembly\WebAssembly\src\Microsoft.AspNetCore.Components.WebAssembly.csproj" />
+  </ItemGroup>
+
+  <!-- The service defaults of the Blazor WebAssembly template: OpenTelemetry and service discovery, and the JS initializer
+       that reads the configuration that the gateway serves. -->
+  <ItemGroup>
+    <Compile Include="$(RepoRoot)src\ProjectTemplates\Web.ProjectTemplates\content\BlazorWasmServiceDefaults-CSharp\Extensions.cs"
+             Link="ServiceDefaults\Extensions.cs" />
+  </ItemGroup>
+
+  <!-- A project's JS initializer must be the file {AssemblyName}.lib.module.js in its wwwroot, so the build keeps a copy of
+       the template's in sync, like the Selenium suite's StandaloneApp. -->
+  <Target Name="_CopyServiceDefaultsJsInitializer" BeforeTargets="StaticWebAssetsPrepareForRun;Build">
+    <Copy SourceFiles="$(RepoRoot)src\ProjectTemplates\Web.ProjectTemplates\content\BlazorWasmServiceDefaults-CSharp\wwwroot\BlazorWasm.ServiceDefaults1.lib.module.js"
+          DestinationFiles="wwwroot\$(AssemblyName).lib.module.js"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

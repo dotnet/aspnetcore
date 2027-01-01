@@ -1,0 +1,24 @@
+@page "/resource-collection"
+@attribute [ExcludeFromInteractiveRouting]
+
+@* The Blazor Web App's resource collection: the sample shows the fingerprinted URL of the app's CSS bundle, and imports
+   a JavaScript module of the app (Index.mjs) by its human readable name, which the app's import map resolves to the
+   fingerprinted URL. Only the Blazor Web App has these assets. *@
+
+<h1>Hello from resource collection</h1>
+
+<ResourceCollectionSample @rendermode="renderMode" />
+
+@code {
+    private IComponentRenderMode renderMode;
+
+    [SupplyParameterFromQuery(Name = "render-mode")] public string SelectedRenderMode { get; set; }
+
+    protected override void OnInitialized()
+        => renderMode = SelectedRenderMode switch
+        {
+            "Server" => RenderMode.InteractiveServer,
+            "WebAssembly" => RenderMode.InteractiveWebAssembly,
+            _ => null,
+        };
+}

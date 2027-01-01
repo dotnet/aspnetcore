@@ -1,0 +1,7 @@
+@page "/websocket-compression/iframe"
+@attribute [ExcludeFromInteractiveRouting]
+
+@* From the Selenium suite's CanNotEmbedAppInsideIFrameWhenUsingCompression: the app embeds its own Server page. The
+   frame-ancestors policy that the Server render mode adds with WebSocket compression decides whether the browser shows it. *@
+
+<iframe src="websocket-compression/embedded"></iframe>

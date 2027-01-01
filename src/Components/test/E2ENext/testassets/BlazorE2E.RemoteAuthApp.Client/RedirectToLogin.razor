@@ -1,0 +1,14 @@
+@inject NavigationManager Navigation
+
+@* Signs in with extra query parameters for the identity provider, which the host's authorize endpoint requires: the
+   trimmer mustn't remove the code that passes them (RemoteAuthenticationTest). *@
+@code {
+    protected override void OnInitialized()
+    {
+        var request = new InteractiveRequestOptions { Interaction = InteractionType.SignIn, ReturnUrl = Navigation.Uri };
+        var extraQueryParams = new Dictionary<string, object> { ["preservedExtraQueryParams"] = "true" };
+        request.TryAddAdditionalParameter("extraQueryParams", extraQueryParams);
+
+        Navigation.NavigateToLogin("authentication/login", request);
+    }
+}

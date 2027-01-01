@@ -1,0 +1,17 @@
+@page "/globally-interactive/startup/{PageName}"
+@inject NavigationManager Navigation
+
+<h1>@PageName</h1>
+
+<p>Execution mode: <span id="execution-mode">@(RendererInfo.IsInteractive ? $"interactive {RendererInfo.Name.ToLowerInvariant()}" : "static")</span></p>
+<p id="navigation-uri">@Navigation.Uri</p>
+
+<a id="next-page" href="globally-interactive/startup/Counter">Next page</a>
+<a id="redirect-page" href="globally-interactive/startup-redirect">Redirect to Counter</a>
+
+@code {
+    public const string RedirectPath = "globally-interactive/startup-redirect";
+
+    [Parameter]
+    public string PageName { get; set; } = default!;
+}

@@ -1,0 +1,114 @@
+@page "/router-test/ProgrammaticNavigationCases"
+@layout RouterTestLayout
+@implements IDisposable
+@inject NavigationManager NavigationManager
+
+<div id="test-info" data-focus-on-navigate>This page has test cases for programmatic navigation.</div>
+
+<style>
+.sticky-top {
+    position: -webkit-sticky;
+    position: sticky;
+    top: 0;
+    z-index: 1020;
+    background-color: white;
+}
+</style>
+
+<div class="sticky-top">
+    <button id="do-self-navigate" @onclick="SelfNavigate">Navigate to Self</button>
+    <button id="do-self-navigate-with-query" @onclick="SelfNavigateWithQuery">Navigate to Self With Query</button>
+    <button id="do-self-navigate-to-fragment" @onclick="SelfNavigateWithFragment">Navigate to Self with Fragment</button>
+    @* Tests wait for it after a navigation to this page, which doesn't change the page otherwise. *@
+    Location changed <span id="location-changed-count">@locationChangedCount</span> times
+</div>
+
+<button id="do-other-navigation" @onclick="@(() => NavigationManager.NavigateTo("router-test/Other", new NavigationOptions()))">
+    Programmatic navigation (NavigationOptions overload)
+</button>
+
+<button id="do-other-navigation2" @onclick="@(() => NavigationManager.NavigateTo("router-test/Other", false))">
+    Programmatic navigation (bool overload)
+</button>
+
+<button id="do-other-navigation-forced" @onclick="@(() => NavigationManager.NavigateTo("router-test/Other", true))">
+    Programmatic navigation with force-load
+</button>
+
+<button id="do-other-navigation-forced-state" @onclick="@(() => NavigationManager.NavigateTo("router-test/Other", new NavigationOptions{ HistoryEntryState = "state", ForceLoad = true }))">
+    Programmatic navigation (NavigationOptions overload) with force-load and state
+</button>
+
+<button id="do-other-navigation-replacehistoryentry" @onclick="@(() => NavigationManager.NavigateTo("router-test/Other", replace: true))">
+    Programmatic navigation with replace
+</button>
+
+<button id="do-other-navigation-forced-replacehistoryentry" @onclick="@(() => NavigationManager.NavigateTo("router-test/Other", forceLoad: true, replace: true))">
+    Programmatic navigation with force-load and replace
+</button>
+
+<button id="do-other-navigation-state" @onclick="@(() => NavigationManager.NavigateTo("router-test/Other", new NavigationOptions { HistoryEntryState = "state" }))">
+    Programmatic navigation (NavigationOptions overload) with state
+</button>
+
+<button id="do-other-navigation-state-replacehistoryentry" @onclick="@(() => NavigationManager.NavigateTo("router-test/Other", new NavigationOptions { HistoryEntryState = "state", ReplaceHistoryEntry = true }))">
+    Programmatic navigation (NavigationOptions overload) with replace and state
+</button>
+
+<div>
+    @foreach (var i in Enumerable.Range(0, 200))
+    {
+        <p>before fragment: @i</p>
+    }
+
+    <div id="fragment">
+        Middle section
+    </div>
+
+    @foreach (var i in Enumerable.Range(0, 200))
+    {
+        <p>after fragment: @i</p>
+    }
+</div>
+
+@code
+{
+    private int locationChangedCount;
+    private int nextQueryValue;
+
+    protected override void OnInitialized()
+        => NavigationManager.LocationChanged += OnLocationChanged;
+
+    public void Dispose()
+        => NavigationManager.LocationChanged -= OnLocationChanged;
+
+    private void OnLocationChanged(object sender, LocationChangedEventArgs args)
+    {
+        locationChangedCount++;
+        StateHasChanged();
+    }
+
+    private void SelfNavigate()
+    {
+        NavigationManager.NavigateTo(NavigationManager.Uri.ToString(), false);
+    }
+
+    private void SelfNavigateWithQuery()
+    {
+        // A new query for each navigation. The Selenium suite's page used a random number.
+        var newUri = new UriBuilder(NavigationManager.Uri)
+        {
+            Query = $"random={++nextQueryValue}"
+        };
+        NavigationManager.NavigateTo(newUri.ToString(), false);
+    }
+
+    private void SelfNavigateWithFragment()
+    {
+        var newUri = new UriBuilder(NavigationManager.Uri)
+        {
+            Fragment = "fragment"
+        };
+        NavigationManager.NavigateTo(newUri.ToString(), false);
+    }
+}

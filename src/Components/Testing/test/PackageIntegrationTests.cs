@@ -69,7 +69,9 @@ public class PackageIntegrationTests
             .Single(path => Path.GetFileName(path).Contains("PackageConsumerUITest", StringComparison.Ordinal));
         var generatedSource = File.ReadAllText(generatedSourcePath);
 
-        Assert.Contains("[TestClass]", generatedSource);
+        Assert.Contains("[global::Microsoft.AspNetCore.Components.Testing.Generated.UITestClass]", generatedSource);
+        Assert.Single(Directory.EnumerateFiles(TestData.GeneratedSourcesPath, "UITestClassAttribute.g.cs", SearchOption.AllDirectories));
+        Assert.Contains("ITestFrameworkBinding", generatedSource);
         Assert.Contains("__UITestInitializeAsync", generatedSource);
         Assert.Contains("__UITestCleanupAsync", generatedSource);
 
@@ -91,7 +93,7 @@ public class PackageIntegrationTests
 
         Assert.DoesNotContain(
             generatedSources,
-            path => File.ReadAllText(path).Contains("NativeAotTestHarnessHostingStartup", StringComparison.Ordinal));
+            path => File.ReadAllText(path).Contains("NativeAotTestHarnessInitializer", StringComparison.Ordinal));
         Assert.False(
             File.Exists(Path.Combine(TestData.AppOutputPath, "Microsoft.AspNetCore.Components.Testing.NativeAot.dll")),
             "The build-only Native AOT package must not contribute a runtime assembly.");
@@ -118,6 +120,18 @@ public class PackageIntegrationTests
         Assert.True(File.Exists(Path.Combine(publishedAppDirectory, "PackageConsumer.App.runtimeconfig.json")));
     }
 
+    [Fact(Skip = "Package build outputs are not available in the published test payload.", SkipUnless = nameof(HasPackageBuildOutputs))]
+    public void PackageConsumer_AppsOutputHasOnlyTheApps()
+    {
+        // The consumer has no app that the Blazor gateway runs, so neither output gets a gateway folder.
+        Assert.False(
+            Directory.Exists(Path.Combine(TestData.ConsumerOutputPath, "e2e-apps")),
+            "A build in build mode must not copy anything into e2e-apps.");
+        Assert.Equal(
+            ["PackageConsumer.App"],
+            Directory.GetDirectories(Path.Combine(TestData.PublishOutputPath, "e2e-apps")).Select(Path.GetFileName));
+    }
+
     [Fact(Skip = "Enable with EnableNativeAotPackageIntegrationTests=true and a supported PackageConsumerRuntimeIdentifier.", SkipUnless = nameof(HasNativeAotPackageBuildOutputs))]
     public void PackageConsumer_NativeAotPublish_EmitsCompiledHarnessAndNativeManifest()
     {
@@ -125,7 +139,7 @@ public class PackageIntegrationTests
             .EnumerateFiles(TestData.NativeAotAppGeneratedSourcesPath, "NativeAotTestHarness.g.cs", SearchOption.AllDirectories)
             .Single();
         var generatedSource = File.ReadAllText(generatedSourcePath);
-        Assert.Contains("NativeAotTestHarnessHostingStartup", generatedSource);
+        Assert.Contains("NativeAotTestHarnessInitializer", generatedSource);
         Assert.Contains("\"E2E_READY_URL\"", generatedSource);
         Assert.Contains("\"TEST_PARENT_PID\"", generatedSource);
         Assert.DoesNotContain("Microsoft.AspNetCore.Components.Testing.Infrastructure", generatedSource);

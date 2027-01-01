@@ -1,0 +1,39 @@
+@using Microsoft.AspNetCore.Components.Forms
+
+@*
+    A root component that renders a named form itself, outside any page and router, so the form has no parent form
+    mapping context. The app maps it instead of App with [AppConfiguration("Scenarios:RootComponent", "NamedForm")].
+*@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <base href="/" />
+    <HeadOutlet />
+</head>
+
+<body>
+    <h1 id="ready">Form test cases</h1>
+
+    <h2>Named form</h2>
+
+    <EditForm Enhance FormName="named-form-handler" EditContext="_editContext" method="POST" OnValidSubmit="() => _submitted = true">
+        <input id="send" type="submit" value="Send" />
+    </EditForm>
+
+    @if (_submitted)
+    {
+        <p id="pass">Form submitted!</p>
+    }
+
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+</body>
+
+</html>
+
+@code {
+    private bool _submitted;
+    private readonly EditContext _editContext = new(new object());
+}

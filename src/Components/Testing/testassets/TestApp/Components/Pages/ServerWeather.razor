@@ -1,0 +1,43 @@
+@page "/server-weather"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using TestApp.Services
+@inject IWeatherService WeatherService
+
+<PageTitle>Server Weather</PageTitle>
+
+<h1>Server Weather</h1>
+
+<p>This page loads the forecasts in its circuit, when you ask for them.</p>
+
+<button class="btn btn-primary" @onclick="LoadForecastsAsync">Load forecasts</button>
+
+@if (isLoading)
+{
+    <p><em>Loading...</em></p>
+}
+else if (forecasts is not null)
+{
+    <table class="table">
+        <tbody>
+            @foreach (var forecast in forecasts)
+            {
+                <tr>
+                    <td>@forecast.Date.ToShortDateString()</td>
+                    <td>@forecast.Summary</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private WeatherForecast[]? forecasts;
+    private bool isLoading;
+
+    private async Task LoadForecastsAsync()
+    {
+        isLoading = true;
+        forecasts = await WeatherService.GetForecastsAsync();
+        isLoading = false;
+    }
+}

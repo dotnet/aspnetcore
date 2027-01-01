@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <TargetFramework>$(DefaultNetCoreTargetFramework)</TargetFramework>
+    <Nullable>annotations</Nullable>
+    <!-- The validation source generator intercepts AddValidation in AddScenarioServices (see Forms/AsyncDataAnnotationsModels.cs). -->
+    <InterceptorsNamespaces>$(InterceptorsNamespaces);Microsoft.Extensions.Validation.Generated</InterceptorsNamespaces>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The culture-specific resources of Localization/LocalizedText go into a satellite assembly, without a class. -->
+    <EmbeddedResource Update="Localization\LocalizedResources.fr.resx" GenerateSource="false" />
+    <!-- Globalization/IcuSharding: the same for its cultures. -->
+    <EmbeddedResource Update="Globalization\IcuShardingResources.*.resx" GenerateSource="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The WebAssembly apps' logging configuration (ScenarioLogging). -->
+    <PackageReference Include="Microsoft.Extensions.Logging.Configuration" />
+    <!-- RouterTest/WithLazyAssembly: a package that the standalone app loads lazily. -->
+    <PackageReference Include="Newtonsoft.Json" />
+    <ProjectReference Include="$(RepoRoot)src\Components\Components\src\Microsoft.AspNetCore.Components.csproj" />
+    <!-- The auth scenarios. -->
+    <ProjectReference Include="$(RepoRoot)src\Components\Authorization\src\Microsoft.AspNetCore.Components.Authorization.csproj" />
+    <ProjectReference Include="$(RepoRoot)src\Components\Web\src\Microsoft.AspNetCore.Components.Web.csproj" />
+    <ProjectReference Include="$(RepoRoot)src\Components\Media\src\Microsoft.AspNetCore.Components.Media.csproj" />
+    <ProjectReference Include="$(RepoRoot)src\Components\QuickGrid\Microsoft.AspNetCore.Components.QuickGrid\src\Microsoft.AspNetCore.Components.QuickGrid.csproj" />
+    <!-- Not in the shared framework. -->
+    <ProjectReference Include="$(RepoRoot)src\Components\CustomElements\src\Microsoft.AspNetCore.Components.CustomElements.csproj" />
+    <!-- The HTTP and SignalR client scenarios, which run on WebAssembly. -->
+    <ProjectReference Include="$(RepoRoot)src\Components\WebAssembly\WebAssembly\src\Microsoft.AspNetCore.Components.WebAssembly.csproj" />
+    <ProjectReference Include="$(RepoRoot)src\SignalR\clients\csharp\Client\src\Microsoft.AspNetCore.SignalR.Client.csproj" />
+    <!-- RoutingTest: a library in the router's AdditionalAssemblies, and one that it doesn't search. -->
+    <ProjectReference Include="..\BlazorE2E.RouterLibrary\BlazorE2E.RouterLibrary.csproj" />
+    <ProjectReference Include="..\BlazorE2E.OtherLibrary\BlazorE2E.OtherLibrary.csproj" />
+    <ProjectReference Include="$(RepoRoot)src\Validation\gen\Microsoft.Extensions.Validation.ValidationsGenerator.csproj"
+      OutputItemType="Analyzer"
+      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>

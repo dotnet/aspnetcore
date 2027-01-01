@@ -1,0 +1,21 @@
+@page "/enhanced-nav/streaming"
+@layout EnhancedNavLayout
+@attribute [StreamRendering]
+@attribute [ExcludeFromInteractiveRouting]
+@inject IStreamingControl Control
+
+@* Streams until the control continues, so a test can observe the page while its response streams. *@
+
+<h1>Streaming Rendering</h1>
+
+<p id="status">@(finished ? "Finished" : "Waiting for more...")</p>
+
+@code {
+    private bool finished;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Control.WaitForEndAsync();
+        finished = true;
+    }
+}

@@ -1,0 +1,7 @@
+@page "/rendering/properties-changed-handler-parent"
+<PropertiesChangedHandlerChild SuppliedValue=@valueToSupply />
+<button @onclick=@(x => valueToSupply++)>Increment</button>
+
+@code {
+    private int valueToSupply = 100;
+}

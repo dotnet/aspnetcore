@@ -1,0 +1,10 @@
+@page "/router-test/Other"
+@page "/router-test/Other-With-Hyphens"
+@page "/router-test/Other.With.Dots"
+@page "/router-test/Other_With_Underscores"
+@page "/router-test/Other~With~Tildes"
+@layout RouterTestLayout
+@inject NavigationManager Navigation
+
+<div id="test-info" data-focus-on-navigate>This is another page.</div>
+<div id="test-state">@Navigation.HistoryEntryState</div>

@@ -1,0 +1,11 @@
+@page "/globalization/icu-sharding"
+@using System.Globalization
+
+@* From the Selenium suite's GlobalizationWasmApp. WebAssembly loads the ICU data of the culture that the app starts with
+   (Blazor.start's applicationCulture), unless the app loads all of it (BlazorWebAssemblyLoadAllGlobalizationData). The
+   date format comes from that data, and the string from the culture's resources, or from a parent culture's. *@
+<p>App's culture: <span id="culture">@CultureInfo.CurrentCulture</span></p>
+
+<p>DateTime: <span id="dateTime">@(new DateTime(2020, 09, 02))</span></p>
+
+<p>Localized string: <span id="localizedString">@IcuShardingResources.Hello</span></p>

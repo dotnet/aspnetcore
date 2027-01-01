@@ -27,7 +27,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// The machine temporary directory is never used, so artifacts remain under the
 /// configured test output.
 /// </remarks>
-public static class TestArtifactDirectory
+internal static class TestArtifactDirectory
 {
     private const string ArtifactsPathKey = "Microsoft.AspNetCore.Components.Testing.ArtifactsPath";
     private const string EnvironmentVariableName = "E2E_ARTIFACTS_DIR";
@@ -46,7 +46,7 @@ public static class TestArtifactDirectory
     /// </summary>
     /// <param name="testName">The test name used to identify the directory.</param>
     /// <returns>The artifact directory path. The directory is not created.</returns>
-    public static string GetPath(string testName)
+    internal static string GetPath(string testName)
     {
         var sanitizedTestName = string.Concat(testName.Select(c => s_invalidFileNameChars.Contains(c) ? '_' : c));
 

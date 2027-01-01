@@ -13,8 +13,10 @@
 
   <!-- E2E app publishes use app-specific global properties while their framework dependencies
        share the repository's normal build outputs. Do not create property-distinct dependency
-       builds that can concurrently rewrite those shared outputs. -->
-  <ItemDefinitionGroup Condition="'$(IsTestAssetProject)' == 'true'">
+       builds that can concurrently rewrite those shared outputs. This includes the test projects
+       that prepare E2E apps: they build the apps' references transitively, and with E2EAppMode on
+       the command line those builds would differ from the apps' own builds of the same projects. -->
+  <ItemDefinitionGroup Condition="'$(IsTestAssetProject)' == 'true' or '$(_ImportComponentsTestingTargets)' == 'true'">
     <ProjectReference>
       <UndefineProperties>%(UndefineProperties);E2ECompileTestHarness;E2EAppMode;PublishDir;_E2EIsPublishing</UndefineProperties>
     </ProjectReference>
@@ -22,7 +24,7 @@
 
   <!-- PrepareE2EApps supplies these properties to the app itself. Preserve them on that edge,
        then remove them when the app traverses its own project references. -->
-  <ItemGroup Condition="'$(IsTestAssetProject)' == 'true'">
+  <ItemGroup Condition="'$(IsTestAssetProject)' == 'true' or '$(_ImportComponentsTestingTargets)' == 'true'">
     <ProjectReference Update="@(ProjectReference->WithMetadataValue('E2EApp', 'true'))">
       <UndefineProperties />
     </ProjectReference>

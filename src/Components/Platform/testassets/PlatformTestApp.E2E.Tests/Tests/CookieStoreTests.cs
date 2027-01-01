@@ -2,29 +2,26 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Globalization;
-using Microsoft.AspNetCore.Components.Testing.Infrastructure;
-using Microsoft.AspNetCore.Components.Testing.Playwright;
+using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.Playwright;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using PlatformTestApp.Components;
-using PlatformTestApp.E2E.Tests.Fixtures;
 
 namespace PlatformTestApp.E2E.Tests.Tests;
 
-[UITest]
 public partial class CookieStoreTests : BrowserTest
 {
     private static readonly string[] CookieStorePaths = ["/cookiestore-server", "/cookiestore-wasm"];
 
-    private ServerInstance _server = null!;
+    private AppInstance _server = null!;
     private IBrowserContext _context = null!;
     private IPage _page = null!;
 
     protected override async Task InitializeCoreAsync()
     {
         await base.InitializeCoreAsync();
-        _server = await StartServerAsync<App>(TestRoot.Servers);
-        _context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_server));
+        _server = await StartAppAsync<App>();
+        _context = await NewAppContextAsync(_server);
         _page = await _context.NewPageAsync();
     }
 
@@ -232,8 +229,8 @@ public partial class CookieStoreTests : BrowserTest
 
     private async Task NavigateAsync(string path, string interactiveSelector)
     {
-        await _page.GotoAsync($"{_server.TestUrl}{path}");
-        await _page.WaitForInteractiveAsync(interactiveSelector);
+        await _page.GotoAsync($"{_server.Url}{path}");
+        await _page.Locator(interactiveSelector).First.WaitForInteractiveAsync();
     }
 
     private async Task RunAsync(string buttonSelector, string expectedResult)

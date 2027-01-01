@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>$(DefaultNetCoreTargetFramework)</TargetFramework>
+    <Nullable>enable</Nullable>
+    <!-- Runs on the ASP.NET Core that this repo builds (see Directory.Build.targets). -->
+    <IsE2EHostApp>true</IsE2EHostApp>
+    <!-- This app intentionally references projects whose names match shared-framework packages. -->
+    <NoWarn>$(NoWarn);NU1511</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BlazorE2E.StandaloneApp\BlazorE2E.StandaloneApp.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\AppOptionsEndpoints.cs" Link="Shared\AppOptionsEndpoints.cs" />
+  </ItemGroup>
+
+</Project>

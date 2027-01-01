@@ -1,0 +1,94 @@
+@page "/circuit/circuit-context"
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject ICircuitContextProbe CircuitContextProbe
+
+<h1 id="circuit-context-title">Circuit Context</h1>
+
+<button id="trigger-click-event-button" type="button" @onclick="OnClickEvent">Trigger event</button>
+
+@foreach (var entry in _hasCircuitContextByEventName)
+{
+    <p>
+        @entry.Key: <span id="circuit-context-result-@entry.Key">@entry.Value</span>
+    </p>
+}
+
+@code {
+    private readonly DotNetObjectReference<CircuitContextComponent> _selfRef;
+    private readonly Dictionary<string, bool> _hasCircuitContextByEventName = new();
+    private IJSObjectReference _module;
+
+    public CircuitContextComponent()
+    {
+        _selfRef = DotNetObjectReference.Create(this);
+    }
+
+    public override async Task SetParametersAsync(ParameterView parameters)
+    {
+        RecordHasCircuitContext(nameof(SetParametersAsync));
+        await base.SetParametersAsync(parameters);
+    }
+
+    protected override Task OnInitializedAsync()
+    {
+        RecordHasCircuitContext(nameof(OnInitializedAsync));
+        return Task.CompletedTask;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            RecordHasCircuitContext(nameof(OnAfterRenderAsync));
+
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/BlazorE2E.Scenarios/Circuits/CircuitContextComponent.razor.js");
+            await _module.InvokeVoidAsync("invokeDotNetMethod", _selfRef);
+
+            StateHasChanged();
+        }
+    }
+
+    protected override Task OnParametersSetAsync()
+    {
+        RecordHasCircuitContext(nameof(OnParametersSetAsync));
+        return Task.CompletedTask;
+    }
+
+    private Task OnClickEvent()
+    {
+        RecordHasCircuitContext(nameof(OnClickEvent));
+        return Task.CompletedTask;
+    }
+
+    [JSInvokable]
+    public void InvokeDotNet()
+    {
+        RecordHasCircuitContext(nameof(InvokeDotNet));
+    }
+
+    private void RecordHasCircuitContext(string eventName)
+    {
+        // Only the interactive renders count: prerendering has no circuit.
+        if (RendererInfo.IsInteractive)
+        {
+            _hasCircuitContextByEventName[eventName] = CircuitContextProbe.HasCircuitContext;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _selfRef.Dispose();
+        if (_module is not null)
+        {
+            try
+            {
+                await _module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+    }
+}

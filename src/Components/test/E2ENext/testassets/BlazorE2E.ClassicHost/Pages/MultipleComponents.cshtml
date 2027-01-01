@@ -1,0 +1,35 @@
+@page "/multiple-components/{mode:regex(^(server|webassembly)$)}"
+@{
+    // Root components on the page and in its layout, interactive with Blazor Server or with WebAssembly, rendered with
+    // the HTML helper and with the component tag helper, prerendered or not, and one that renders statically.
+    Layout = "_MultipleComponentsLayout";
+    var isServer = RouteData.Values["mode"] is "server";
+    var interactive = isServer ? RenderMode.Server : RenderMode.WebAssembly;
+    var prerendered = isServer ? RenderMode.ServerPrerendered : RenderMode.WebAssemblyPrerendered;
+    ViewData["Interactive"] = interactive;
+    ViewData["Prerendered"] = prerendered;
+    ViewData["Script"] = isServer ? "_framework/blazor.server.js" : "_framework/blazor.webassembly.js";
+}
+@(await Html.RenderComponentAsync<GreeterComponent>(prerendered))
+@(await Html.RenderComponentAsync<GreeterComponent>(interactive))
+
+<component type="typeof(GreeterComponent)" render-mode="Static" param-Name='"John"' />
+<component type="typeof(GreeterComponent)" render-mode="@interactive" />
+
+<div id="container">
+    <p>Some content before</p>
+    <component type="typeof(GreeterComponent)" render-mode="@interactive" />
+    <p>Some content between</p>
+    <component type="typeof(GreeterComponent)" render-mode="@prerendered" />
+    <p>Some content after</p>
+    <div id="nested-an-extra-level">
+        <p>Some content before</p>
+        <component type="typeof(GreeterComponent)" render-mode="@interactive" />
+        <component type="typeof(GreeterComponent)" render-mode="@prerendered" />
+        <p>Some content after</p>
+    </div>
+</div>
+<div id="container">
+    <component type="typeof(GreeterComponent)" render-mode="@interactive" param-Name='"Albert"' />
+    <component type="typeof(GreeterComponent)" render-mode="@prerendered" param-Name='"Abraham"' />
+</div>

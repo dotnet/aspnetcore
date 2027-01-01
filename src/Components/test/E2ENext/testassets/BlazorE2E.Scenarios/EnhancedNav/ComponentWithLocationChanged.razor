@@ -1,0 +1,51 @@
+@implements IDisposable
+@inject NavigationManager Navigation
+
+<button type="button" id="update-query-string-@Id" @onclick="UpdateQueryString">Update query string</button>
+
+<p>Current URL: <span id="nav-uri-@Id">@Navigation.Uri</span></p>
+
+<p>Query: <span id="query-@Id">@Query</span></p>
+
+<p>LocationChanged: <span id="location-changed-count-@Id">@locationChangedCount</span></p>
+
+<p>LocationChanging: <span id="location-changing-count-@Id">@locationChangingCount</span></p>
+
+@code {
+    private int nextQueryStringValue = 1;
+    private int locationChangedCount;
+    private int locationChangingCount;
+    private IDisposable locationChangingRegistration;
+
+    [Parameter] public string Id { get; set; }
+
+    [SupplyParameterFromQuery] public int? Query { get; set; }
+
+    protected override void OnInitialized()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+        locationChangingRegistration = Navigation.RegisterLocationChangingHandler(OnLocationChanging);
+    }
+
+    private void UpdateQueryString()
+        => Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("query", nextQueryStringValue++));
+
+    private void OnLocationChanged(object sender, LocationChangedEventArgs args)
+    {
+        locationChangedCount++;
+        StateHasChanged();
+    }
+
+    private ValueTask OnLocationChanging(LocationChangingContext context)
+    {
+        locationChangingCount++;
+        StateHasChanged();
+        return ValueTask.CompletedTask;
+    }
+
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+        locationChangingRegistration?.Dispose();
+    }
+}

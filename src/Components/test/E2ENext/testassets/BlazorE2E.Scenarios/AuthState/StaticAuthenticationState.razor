@@ -1,0 +1,7 @@
+@page "/auth-state/static"
+@attribute [ExcludeFromInteractiveRouting]
+@using BlazorE2E.Scenarios.Auth
+
+@* The user of the request, in a static component. The "Log in" and "Log out" links use the app's own sign-in. *@
+<h3>Static authentication state</h3>
+<CascadingAuthenticationStateReader />

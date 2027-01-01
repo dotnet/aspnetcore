@@ -1,0 +1,37 @@
+@inject NavigationManager Navigation
+
+@*
+    Restores a [PersistentState] property that allows updates, so an enhanced navigation to the page with another server
+    state updates the interactive component. The link navigates to the page with the server state "updated".
+*@
+
+<p>Non streaming component with declarative persistent state</p>
+
+<p id="interactive">Interactive: @(RendererInfo.IsInteractive)</p>
+<p id="interactive-runtime">Interactive runtime: @_interactiveRuntime</p>
+<p id="state-value">State value:@EnhancedNavState</p>
+
+<a id="enhanced-nav-update" href="@Navigation.GetUriWithQueryParameter("server-state", "updated")">With updated server state</a>
+
+@code {
+    private string? _interactiveRuntime;
+
+    [Parameter] public string? ServerState { get; set; }
+
+    [PersistentState(AllowUpdates = true)]
+    public string? EnhancedNavState { get; set; }
+
+    protected override void OnInitialized()
+    {
+        if (!RendererInfo.IsInteractive)
+        {
+            _interactiveRuntime = "none";
+            EnhancedNavState = ServerState;
+        }
+        else
+        {
+            EnhancedNavState ??= "not found";
+            _interactiveRuntime = OperatingSystem.IsBrowser() ? "wasm" : "server";
+        }
+    }
+}

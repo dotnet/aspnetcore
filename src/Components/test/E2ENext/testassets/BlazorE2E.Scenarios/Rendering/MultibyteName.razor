@@ -1,0 +1,20 @@
+@page "/rendering/multibyte-character-component/{renderModeString?}"
+@attribute [ExcludeFromInteractiveRouting]
+
+<h1>Page rendering component with multibyte type name</h1>
+
+<MûltibyteÇharacterCompoñent @rendermode="renderMode" />
+
+@code {
+    private IComponentRenderMode renderMode;
+
+    [Parameter] public string RenderModeString { get; set; }
+
+    protected override void OnInitialized()
+        => renderMode = RenderModeString?.ToLowerInvariant() switch
+        {
+            "server" => RenderMode.InteractiveServer,
+            "webassembly" => RenderMode.InteractiveWebAssembly,
+            _ => null,
+        };
+}

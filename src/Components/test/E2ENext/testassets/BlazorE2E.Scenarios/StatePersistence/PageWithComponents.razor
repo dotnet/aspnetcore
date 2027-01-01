@@ -1,0 +1,37 @@
+@page "/state-persistence/page-with-components"
+@attribute [ExcludeFromInteractiveRouting]
+
+@*
+    Renders a component that restores persisted state, with the render mode of the render-mode query parameter (server,
+    wasm, or auto). With a streaming-id, the component streams on the server until the test lets it finish.
+*@
+
+<h1>Page with components</h1>
+
+<p id="render-mode">Render mode: @_renderMode?.GetType().Name</p>
+<p id="streaming-id">Streaming id:@StreamingId</p>
+@if (_renderMode is not null)
+{
+    @if (!string.IsNullOrEmpty(StreamingId))
+    {
+        <StreamingComponentWithPersistentState @rendermode="_renderMode" StreamingId="@StreamingId" ServerState="@ServerState" />
+    }
+    else
+    {
+        <NonStreamingComponentWithPersistentState @rendermode="_renderMode" ServerState="@ServerState" />
+    }
+}
+
+<a id="page-no-components-link" href="@($"state-persistence/page-no-components?render-mode={RenderMode}&streaming-id={StreamingId}")">Go to page with no components</a>
+
+@code {
+    private IComponentRenderMode? _renderMode;
+
+    [SupplyParameterFromQuery(Name = "render-mode")] public string? RenderMode { get; set; }
+
+    [SupplyParameterFromQuery(Name = "streaming-id")] public string? StreamingId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "server-state")] public string? ServerState { get; set; }
+
+    protected override void OnInitialized() => _renderMode = StatePersistenceRenderModes.FromQuery(RenderMode);
+}

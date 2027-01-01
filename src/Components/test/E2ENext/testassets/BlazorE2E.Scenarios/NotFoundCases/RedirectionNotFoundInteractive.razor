@@ -1,0 +1,23 @@
+@page "/not-found-cases/redirection-not-found"
+@attribute [ExcludeFromInteractiveRouting]
+
+@* An interactive component that navigates to a path that no endpoint handles, programmatically or with a link. *@
+<h1>Interactive redirection to a page that doesn't exist</h1>
+
+<NavigateToNotExistingPage @rendermode="renderMode" NavigateProgrammatically="NavigateProgrammatically" />
+
+@code {
+    private IComponentRenderMode renderMode;
+
+    [SupplyParameterFromQuery(Name = "renderMode")] public string RenderModeName { get; set; }
+
+    [SupplyParameterFromQuery(Name = "navigate-programmatically")] public bool NavigateProgrammatically { get; set; }
+
+    protected override void OnInitialized()
+        => renderMode = RenderModeName switch
+        {
+            "ServerNonPrerendered" => new InteractiveServerRenderMode(prerender: false),
+            "WebAssemblyNonPrerendered" => new InteractiveWebAssemblyRenderMode(prerender: false),
+            _ => throw new InvalidOperationException($"Unknown render mode '{RenderModeName}'."),
+        };
+}

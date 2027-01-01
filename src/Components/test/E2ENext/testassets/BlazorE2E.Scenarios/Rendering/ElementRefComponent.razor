@@ -1,0 +1,33 @@
+@page "/rendering/element-ref"
+@using Microsoft.JSInterop
+@inject IJSRuntime JSRuntime
+
+<h1>Element capture</h1>
+
+<p>
+    This shows how an element reference may be captured as a field value using 'ref' syntax and then
+    passed to JavaScript code, which receives the actual DOM element instance.
+</p>
+
+@if (_toggleCapturedElementPresence)
+{
+    <input id="capturedElement" @ref="_myInput" />
+}
+<button @onclick="MakeInteropCall">Click me</button>
+<label>
+    <input type="checkbox" @bind="_toggleCapturedElementPresence" />
+    Toggle input
+</label>
+
+@code {
+    int _count = 0;
+    bool _toggleCapturedElementPresence = true;
+    ElementReference _myInput;
+
+    async Task MakeInteropCall()
+    {
+        await using var module = await JSRuntime.InvokeAsync<IJSObjectReference>(
+            "import", "./_content/BlazorE2E.Scenarios/Rendering/ElementRefComponent.razor.js");
+        await module.InvokeVoidAsync("setElementValue", _myInput, $"Clicks: {++_count}");
+    }
+}

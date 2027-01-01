@@ -1,0 +1,21 @@
+@page "/circuit/graceful-termination"
+@inject NavigationManager Nav
+
+@*
+    Ways to leave or not leave the page. The circuit ends gracefully only when the page unloads: the browser then sends
+    a beacon that tells the server to end the circuit right away.
+*@
+
+<h1 id="graceful-termination-title">Graceful Termination</h1>
+
+<a href="mailto:test@example.com" id="mailto-link">Send Email</a>
+<a href="download" download id="download-href">Download Link</a>
+<button @onclick="DownloadFile" id="download-link">Download File</button>
+
+<p>Clicks: <span id="clicks">@clicks</span> <button id="click" @onclick="() => clicks++">Click</button></p>
+
+@code {
+    private int clicks;
+
+    private void DownloadFile() => Nav.NavigateTo("download", forceLoad: true);
+}

@@ -1,0 +1,34 @@
+@page "/forms/client-validation/interactive-validation"
+@attribute [ExcludeFromInteractiveRouting]
+@rendermode RenderMode.InteractiveServer
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Components.Forms
+
+@* The page exists only to show that forms in an interactive render mode emit no <blazor-client-validation-data>
+   carrier. *@
+
+<h2 id="page-title">Interactive client-side validation</h2>
+
+<EditForm Model="Form" OnValidSubmit="HandleValidSubmit">
+    <DataAnnotationsValidator />
+    <div>
+        <label for="name">Name</label>
+        <InputText id="name" @bind-Value="Form.Name" />
+        <ValidationMessage For="() => Form.Name" />
+    </div>
+    <button type="submit" id="submit">Submit</button>
+</EditForm>
+
+@code {
+    private InteractiveModel Form { get; set; } = new();
+
+    private void HandleValidSubmit()
+    {
+    }
+
+    public class InteractiveModel
+    {
+        [Required(ErrorMessage = "Name is required.")]
+        public string? Name { get; set; }
+    }
+}

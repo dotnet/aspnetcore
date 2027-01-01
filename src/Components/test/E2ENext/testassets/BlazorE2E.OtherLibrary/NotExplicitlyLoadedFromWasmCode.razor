@@ -1,0 +1,11 @@
+@* From the Selenium suite's NotExplicitlyLoadedFromWasmCode: no WebAssembly code references this component by type, so
+   WebAssembly loads its assembly when the server asks it to render it. *@
+
+@if (OperatingSystem.IsBrowser())
+{
+    <p id="success">Running in WebAssembly.</p>
+}
+else
+{
+    <p>Running on the server.</p>
+}

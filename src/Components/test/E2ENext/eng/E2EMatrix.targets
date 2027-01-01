@@ -1,0 +1,68 @@
+<Project>
+
+  <!--
+    The test matrix: the build generates the configurations that CI runs from the test assembly. See the README's
+    "Test matrix" section.
+
+    E2EAllConfigurations=true runs every test in every configuration that its conditions allow. Otherwise a test runs
+    only in the configurations that it depends on (see DependsOnConfigurationAttribute). Helix runs every configuration
+    unless the run sets E2EAllConfigurations, as the pull requests of aspnetcore-components-e2e do.
+    E2EMatrixShardCount distributes the configurations across that many CI shards (e2e-matrix/shard-N.txt).
+    E2EHelixPartMinutes splits a configuration whose estimated run time exceeds it into several Helix work items, each
+    with a share of its test classes, to keep the work items short (0 runs each configuration in one work item).
+  -->
+  <PropertyGroup>
+    <_E2EHelixAllConfigurations Condition="'$(E2EAllConfigurations)' == ''">true</_E2EHelixAllConfigurations>
+    <E2EAllConfigurations Condition="'$(E2EAllConfigurations)' == ''">false</E2EAllConfigurations>
+    <_E2EHelixAllConfigurations Condition="'$(_E2EHelixAllConfigurations)' == ''">$(E2EAllConfigurations)</_E2EHelixAllConfigurations>
+    <E2EMatrixShardCount Condition="'$(E2EMatrixShardCount)' == ''">1</E2EMatrixShardCount>
+    <E2EHelixPartMinutes Condition="'$(E2EHelixPartMinutes)' == ''">3</E2EHelixPartMinutes>
+    <_E2EMatrixTasksAssembly>$(ArtifactsBinDir)BlazorE2E.Matrix.Tasks\$(Configuration)\netstandard2.0\BlazorE2E.Matrix.Tasks.dll</_E2EMatrixTasksAssembly>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_ImportComponentsTestingTargets)' == 'true'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\testassets\BlazorE2E.Matrix.Tasks\BlazorE2E.Matrix.Tasks.csproj"
+                      ReferenceOutputAssembly="false"
+                      Private="false" />
+  </ItemGroup>
+
+  <!-- A task host keeps the build's MSBuild nodes from holding the task assembly open. -->
+  <UsingTask TaskName="BlazorE2E.Matrix.Tasks.GenerateE2EMatrix"
+             AssemblyFile="$(_E2EMatrixTasksAssembly)"
+             TaskFactory="TaskHostFactory" />
+
+  <!-- The matrix files for CI's shards and for local runs: e2e-matrix/ in the test output. -->
+  <Target Name="GenerateE2EMatrix"
+          AfterTargets="Build"
+          Condition="'$(_ImportComponentsTestingTargets)' == 'true'">
+    <GenerateE2EMatrix AssemblyPath="$(TargetPath)"
+                       OutputDirectory="$(TargetDir)e2e-matrix"
+                       AllConfigurations="$(E2EAllConfigurations)"
+                       ShardCount="$(E2EMatrixShardCount)" />
+  </Target>
+
+  <!--
+    One Helix work item per part of the matrix's configurations (E2EHelixPartMinutes). The runs without IsHelixPRCheck
+    send the tests to Helix: helix-matrix and RunHelix.ps1 with every configuration, and aspnetcore-components-e2e on
+    Windows (see the test project).
+  -->
+  <Target Name="_AddE2EMatrixHelixShards"
+          BeforeTargets="_CreateHelixWorkItem"
+          Condition="$(BuildHelixPayload) and '$(ExcludeFromBuild)' != 'true' and '$(_ImportComponentsTestingTargets)' == 'true'">
+    <GenerateE2EMatrix AssemblyPath="$(TargetPath)" AllConfigurations="$(_E2EHelixAllConfigurations)" PartMinutes="$(E2EHelixPartMinutes)">
+      <Output TaskParameter="Parts" ItemName="_E2EHelixPart" />
+    </GenerateE2EMatrix>
+
+    <ItemGroup>
+      <HelixTestShard Include="@(_E2EHelixPart)" Condition="$(IsWindowsHelixQueue)">
+        <PreCommands>%(_E2EHelixPart.WindowsPreCommands)</PreCommands>
+        <TestFilter>%(_E2EHelixPart.Filter)</TestFilter>
+      </HelixTestShard>
+      <HelixTestShard Include="@(_E2EHelixPart)" Condition="!$(IsWindowsHelixQueue)">
+        <PreCommands>%(_E2EHelixPart.UnixPreCommands)</PreCommands>
+        <TestFilter>%(_E2EHelixPart.Filter)</TestFilter>
+      </HelixTestShard>
+    </ItemGroup>
+  </Target>
+
+</Project>

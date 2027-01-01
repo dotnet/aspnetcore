@@ -1,0 +1,8 @@
+@page "/auth-state/webassembly-interactive"
+@attribute [ExcludeFromInteractiveRouting]
+@using BlazorE2E.Scenarios.Auth
+
+@* The user that the server passes to WebAssembly (AddAuthenticationStateSerialization), in an interactive WebAssembly
+   component. *@
+<h3>WebAssembly interactive authentication state</h3>
+<CascadingAuthenticationStateReader @rendermode="RenderMode.InteractiveWebAssembly" />

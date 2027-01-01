@@ -1,0 +1,14 @@
+@page "/routing/constrained-catch-all/{*parameter:length(2,4)}"
+
+<h3>ConstrainedCatchAll</h3>
+
+<p id="parameter-value">@Parameter</p>
+
+@if (RendererInfo.IsInteractive)
+{
+    <p id="interactive">Rendered interactive.</p>
+}
+
+@code {
+    [Parameter] public string Parameter { get; set; }
+}

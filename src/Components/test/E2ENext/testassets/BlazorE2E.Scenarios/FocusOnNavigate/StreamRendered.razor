@@ -1,0 +1,23 @@
+@page "/focus-on-navigate/stream"
+@layout FocusOnNavigateLayout
+@attribute [StreamRendering]
+@attribute [ExcludeFromInteractiveRouting]
+@inject IStreamingControl Control
+
+<h1 data-focus-on-navigate>Stream rendered element to focus</h1>
+
+<input type="text" id="focusable-input" placeholder="Focusable element" />
+
+<p id="streaming-status">@(_doneStreaming ? "Complete" : "Streaming...")</p>
+
+@code {
+    private bool _doneStreaming;
+
+    // The Selenium suite's page waited for a task that the test completed. Tests here hold the end of the stream with a
+    // server lock (LockedStreamingControl), since an interaction with the page would move the focus.
+    protected override async Task OnInitializedAsync()
+    {
+        await Control.WaitForEndAsync();
+        _doneStreaming = true;
+    }
+}

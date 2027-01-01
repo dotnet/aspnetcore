@@ -121,6 +121,31 @@
   <Folder Name="/src/Components/test/">
     <Project Path="src/Components/test/E2ETest/Microsoft.AspNetCore.Components.E2ETests.csproj" />
   </Folder>
+  <Folder Name="/src/Components/test/E2ENext/">
+    <Project Path="src/Components/test/E2ENext/Microsoft.AspNetCore.Components.E2E.Next.Tests/Microsoft.AspNetCore.Components.E2E.Next.Tests.csproj" />
+  </Folder>
+  <Folder Name="/src/Components/test/E2ENext/testassets/">
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.Scenarios/BlazorE2E.Scenarios.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.StandaloneApp/BlazorE2E.StandaloneApp.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.NotFoundApp/BlazorE2E.NotFoundApp.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.ApiServer/BlazorE2E.ApiServer.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.ClassicHost/BlazorE2E.ClassicHost.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.ClassicHost.Client/BlazorE2E.ClassicHost.Client.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.ClassicHost.PathBaseClient/BlazorE2E.ClassicHost.PathBaseClient.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.GatewayClient/BlazorE2E.GatewayClient.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.GatewayHost/BlazorE2E.GatewayHost.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.RemoteAuthApp/BlazorE2E.RemoteAuthApp.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.RemoteAuthApp.Client/BlazorE2E.RemoteAuthApp.Client.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.BenchmarkHost/BlazorE2E.BenchmarkHost.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.StandaloneHost/BlazorE2E.StandaloneHost.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.WebApp.Client/BlazorE2E.WebApp.Client.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.WebApp/BlazorE2E.WebApp.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.WebViewHost/BlazorE2E.WebViewHost.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.LazyLibrary/BlazorE2E.LazyLibrary.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.RouterLibrary/BlazorE2E.RouterLibrary.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.OtherLibrary/BlazorE2E.OtherLibrary.csproj" />
+    <Project Path="src/Components/test/E2ENext/testassets/BlazorE2E.Matrix.Tasks/BlazorE2E.Matrix.Tasks.csproj" />
+  </Folder>
   <Folder Name="/src/Components/test/testassets/">
     <Project Path="src/Components/test/testassets/BasicTestApp/BasicTestApp.csproj" />
     <Project Path="src/Components/test/testassets/Components.TestServer/Components.TestServer.csproj" />
@@ -141,6 +166,9 @@
     <Project Path="src/Components/Testing/test/Microsoft.AspNetCore.Components.Testing.Tests.csproj" />
     <Project Path="src/Components/Testing/testassets/NativeAotTestApp.E2E.Tests/NativeAotTestApp.E2E.Tests.csproj" />
     <Project Path="src/Components/Testing/testassets/NativeAotTestApp/NativeAotTestApp.csproj" />
+    <Project Path="src/Components/Testing/testassets/SlimBuilderTestApp/SlimBuilderTestApp.csproj" />
+    <Project Path="src/Components/Testing/testassets/GatewayTestApp/GatewayTestApp.csproj" />
+    <Project Path="src/Components/Testing/testassets/TestGateway/TestGateway.csproj" />
     <Project Path="src/Components/Testing/testassets/TestApp.Client/TestApp.Client.csproj" />
     <Project Path="src/Components/Testing/testassets/TestApp.E2E.Tests/TestApp.E2E.Tests.csproj" />
     <Project Path="src/Components/Testing/testassets/TestApp/TestApp.csproj" />

@@ -1,0 +1,24 @@
+@page "/browser-configuration/env-vars"
+@attribute [ExcludeFromInteractiveRouting]
+
+@* Browser configuration that the server sends to the WebAssembly runtime: environment variables, the environment name,
+   and the application culture. *@
+
+<ConfigureBrowser Options="@Options" />
+
+<BlazorE2E.Scenarios.Configuration.BrowserConfigurationEnvVars @rendermode="RenderMode.InteractiveWebAssembly" />
+
+@code {
+    private static BrowserOptions Options
+    {
+        get
+        {
+            var options = new BrowserOptions();
+            options.InteractiveWebAssembly.EnvironmentName = "BrowserConfigurationTestEnvironment";
+            options.InteractiveWebAssembly.ApplicationCulture = "en-CA";
+            options.InteractiveWebAssembly.EnvironmentVariables["MY_TEST_VAR"] = "test-value-from-server";
+            options.InteractiveWebAssembly.EnvironmentVariables["ANOTHER_TEST_VAR"] = "another-test-value";
+            return options;
+        }
+    }
+}

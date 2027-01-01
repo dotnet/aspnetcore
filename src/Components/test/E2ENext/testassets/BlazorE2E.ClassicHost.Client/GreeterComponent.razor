@@ -1,0 +1,21 @@
+@* Greets the name that the page passes, or, without one, "Alfred" once it renders interactively. *@
+<div class="greet-wrapper">
+    <h3 class="@_interactive">Greeter component</h3>
+    <p class="greet">Hello @Name</p>
+</div>
+
+@code {
+    private string _interactive = "";
+
+    [Parameter] public string? Name { get; set; }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender && Name is null)
+        {
+            Name = "Alfred";
+            _interactive = "interactive";
+            StateHasChanged();
+        }
+    }
+}

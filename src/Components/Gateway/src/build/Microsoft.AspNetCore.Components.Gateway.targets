@@ -14,4 +14,14 @@
     <RunCommand>dotnet</RunCommand>
     <RunArguments>&quot;$(_BlazorGatewayDll)&quot; --environment Development --staticWebAssets &quot;$(_GatewayStaticWebAssetsManifest)&quot; --ClientApps:app:EndpointsManifest &quot;$(_GatewayEndpointsManifest)&quot; --ClientApps:app:PathPrefix &quot;&quot;$(_GatewayDefaultLoggingFiltersArgs)</RunArguments>
   </PropertyGroup>
+
+  <!--
+    Returns the gateway that runs the app, for tools that run the app without 'dotnet run', such as
+    Microsoft.AspNetCore.Components.Testing, which starts the gateway next to the app's published output.
+  -->
+  <Target Name="GetBlazorGateway" Returns="@(BlazorGateway)">
+    <ItemGroup>
+      <BlazorGateway Include="$(_BlazorGatewayDll)" />
+    </ItemGroup>
+  </Target>
 </Project>

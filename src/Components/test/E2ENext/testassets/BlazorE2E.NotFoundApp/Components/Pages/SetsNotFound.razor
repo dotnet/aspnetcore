@@ -1,0 +1,19 @@
+@inject NavigationManager NavigationManager
+
+<PageTitle>Original page</PageTitle>
+
+<p id="test-info">Any content</p>
+
+@code {
+    [Parameter] public bool PerformAsyncOperationBeforeSettingNotFound { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (PerformAsyncOperationBeforeSettingNotFound)
+        {
+            await Task.Yield();
+        }
+
+        NavigationManager.NotFound();
+    }
+}

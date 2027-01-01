@@ -1,0 +1,54 @@
+@page "/state-persistence/page-with-declarative-state-components"
+@attribute [ExcludeFromInteractiveRouting]
+
+@*
+    Renders a component with a [PersistentState(AllowUpdates = true)] property, with the render mode of the render-mode
+    query parameter (server, wasm, or auto). With a streaming-id, the component streams on the server until the test lets
+    it finish. With a key, the component has a @@key, so an enhanced navigation matches it by key.
+*@
+
+<h1>Page with declarative state components</h1>
+
+<p id="render-mode">Render mode: @_renderMode?.GetType().Name</p>
+<p id="streaming-id">Streaming id:@StreamingId</p>
+@if (_renderMode is not null)
+{
+    @if (!string.IsNullOrEmpty(KeyValue))
+    {
+        @if (!string.IsNullOrEmpty(StreamingId))
+        {
+            <StreamingComponentWithDeclarativePersistentState @key="0" @rendermode="_renderMode" StreamingId="@StreamingId" ServerState="@ServerState" />
+        }
+        else
+        {
+            <NonStreamingComponentWithDeclarativePersistentState @key="0" @rendermode="_renderMode" ServerState="@ServerState" />
+        }
+    }
+    else
+    {
+        @if (!string.IsNullOrEmpty(StreamingId))
+        {
+            <StreamingComponentWithDeclarativePersistentState @rendermode="_renderMode" StreamingId="@StreamingId" ServerState="@ServerState" />
+        }
+        else
+        {
+            <NonStreamingComponentWithDeclarativePersistentState @rendermode="_renderMode" ServerState="@ServerState" />
+        }
+    }
+}
+
+<a id="page-no-components-link" href="@($"state-persistence/page-no-components?render-mode={RenderMode}&streaming-id={StreamingId}")">Go to page with no components</a>
+
+@code {
+    private IComponentRenderMode? _renderMode;
+
+    [SupplyParameterFromQuery(Name = "render-mode")] public string? RenderMode { get; set; }
+
+    [SupplyParameterFromQuery(Name = "streaming-id")] public string? StreamingId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "server-state")] public string? ServerState { get; set; }
+
+    [SupplyParameterFromQuery(Name = "key")] public string? KeyValue { get; set; }
+
+    protected override void OnInitialized() => _renderMode = StatePersistenceRenderModes.FromQuery(RenderMode);
+}

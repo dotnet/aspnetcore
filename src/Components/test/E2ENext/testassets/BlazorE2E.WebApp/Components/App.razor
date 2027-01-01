@@ -1,0 +1,74 @@
+@using Microsoft.AspNetCore.Components.Routing
+@inject AppRenderMode AppRenderMode
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="/" />
+    <link rel="stylesheet" href="@Assets["BlazorE2E.WebApp.styles.css"]" />
+    <ImportMap />
+    <HeadOutlet @rendermode="GlobalRenderMode" />
+    @* The default title, which HeadOutlet shows when no page sets one. It comes after HeadOutlet, because the browser
+       uses the first title of the document, so a page title that the server renders wins. *@
+    <title>Blazor E2E scenarios</title>
+</head>
+
+<body>
+    @if (AutoPauseDelay is { } autoPauseDelay)
+    {
+        @* Auto-pause pauses the circuit when the tab is hidden for this long. Tests ask for it with the URL. *@
+        <ConfigureBrowser Options="@(new BrowserOptions().AddAutoPause(options => options.HiddenDelay = autoPauseDelay))" />
+    }
+
+    @if (PageRenderMode is { } pageRenderMode)
+    {
+        <Routes PageRenderMode="pageRenderMode" UseNotFoundPage="UseNotFoundPage" />
+    }
+    else
+    {
+        <Routes @rendermode="GlobalRenderMode" UseNotFoundPage="UseNotFoundPage" />
+    }
+
+    @* Static, so it exists before Blazor renders anything, for errors that happen while Blazor starts. App.razor.css hides it,
+       rather than an inline style, so pages can test strict style-src content security policies. *@
+    <div id="blazor-error-ui">
+        An unhandled error has occurred.
+        <a href="" class="reload">Reload</a>
+        <span class="dismiss">🗙</span>
+    </div>
+
+    @if (UseCustomReconnectionUI)
+    {
+        <BlazorE2E.WebApp.Components.Layout.ReconnectModal />
+    }
+
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+</body>
+
+</html>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    [Inject] private IConfiguration Configuration { get; set; } = default!;
+
+    // Tests turn off the router's NotFoundPage with [AppConfiguration("Scenarios:NotFoundPage", "false")].
+    private bool UseNotFoundPage => Configuration.GetValue("Scenarios:NotFoundPage", defaultValue: true);
+
+    // Pages with [ExcludeFromInteractiveRouting] render statically, so they can render components with their own
+    // render modes.
+    private IComponentRenderMode? GlobalRenderMode
+        => HttpContext.AcceptsInteractiveRouting() ? AppRenderMode.GlobalRenderMode : null;
+
+    private TimeSpan? AutoPauseDelay => int.TryParse(HttpContext.Request.Query["auto-pause-delay-ms"], out var milliseconds)
+        ? TimeSpan.FromMilliseconds(milliseconds)
+        : null;
+
+    // Tests ask for the Blazor Web App template's reconnection UI instead of Blazor's default one.
+    private bool UseCustomReconnectionUI => HttpContext.Request.Query.ContainsKey("custom-reconnect-ui");
+
+    private IComponentRenderMode? PageRenderMode
+        => HttpContext.AcceptsInteractiveRouting() ? AppRenderMode.PageRenderMode : null;
+}

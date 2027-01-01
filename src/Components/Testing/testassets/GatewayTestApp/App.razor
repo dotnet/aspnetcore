@@ -1,0 +1,8 @@
+@* A standalone app that the Blazor gateway runs. *@
+<h1>Hello from a standalone app</h1>
+<p>Count: <span id="count">@_count</span></p>
+<button @onclick="() => _count++">Click me</button>
+
+@code {
+    private int _count;
+}

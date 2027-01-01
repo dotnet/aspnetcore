@@ -1,0 +1,30 @@
+<p>Application state is <span id="@KeyName">@Value</span></p>
+<p>Custom value is <span id="custom-@KeyName">@CustomValue</span></p>
+<p>Render mode: <span id="render-mode-@KeyName">@renderMode</span></p>
+<p>Prerendering disabled: <span id="prerendering-disabled-@KeyName">@PrerenderingDisabledValue</span></p>
+
+@code {
+    private string renderMode = "SSR";
+
+    [Parameter, EditorRequired] public string InitialValue { get; set; } = "";
+
+    [Parameter, EditorRequired] public string KeyName { get; set; } = "";
+
+    [PersistentState] public string Value { get; set; }
+
+    [PersistentState] public int CustomValue { get; set; }
+
+    [PersistentState(RestoreBehavior = RestoreBehavior.SkipInitialValue)] public string PrerenderingDisabledValue { get; set; }
+
+    protected override void OnInitialized()
+    {
+        Value ??= !RendererInfo.IsInteractive ? InitialValue : "not restored";
+        if (CustomValue == 0)
+        {
+            CustomValue = !RendererInfo.IsInteractive ? 42 : 0;
+        }
+
+        renderMode = OperatingSystem.IsBrowser() ? "WebAssembly" : "Server";
+        PrerenderingDisabledValue ??= !RendererInfo.IsInteractive ? "prerender-disabled-initial" : "prerender-disabled-not-restored";
+    }
+}

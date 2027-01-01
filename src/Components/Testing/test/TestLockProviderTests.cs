@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
 namespace Microsoft.AspNetCore.Components.Testing.Tests;
@@ -124,5 +125,18 @@ public class TestLockProviderTests
         // Assert — all should complete
         await Task.WhenAll(tasks);
         Assert.All(tasks, t => Assert.True(t.IsCompleted));
+    }
+
+    [Fact]
+    public async Task WaitUntilReachedAsync_CompletesWhenTheAppWaitsOnTheLock()
+    {
+        var provider = new TestLockProvider();
+        var reached = provider.WaitUntilReachedAsync("reached");
+        Assert.False(reached.IsCompleted);
+
+        _ = provider.WaitOn("reached");
+
+        await reached;
+        Assert.False(provider.WaitUntilReachedAsync("other").IsCompleted);
     }
 }

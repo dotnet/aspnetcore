@@ -37,8 +37,10 @@ public class NativeAotTestHarnessGeneratorTests
         Assert.EndsWith("NativeAotTestHarness.g.cs", generatedTree.FilePath);
 
         var source = generatedTree.GetText(TestContext.Current.CancellationToken).ToString();
-        Assert.Contains("HostingStartupAttribute", source);
-        Assert.Contains("NativeAotTestHarnessHostingStartup", source);
+        // The harness joins hosts through the HostBuilding event, which the slim builder raises too. It doesn't run hosting startups.
+        Assert.Contains("[global::System.Runtime.CompilerServices.ModuleInitializer]", source);
+        Assert.Contains("\"HostBuilding\"", source);
+        Assert.DoesNotContain("HostingStartup", source);
         Assert.Contains("AddE2ETestHarness", source);
         Assert.Contains("\"E2E_READY_URL\"", source);
         Assert.Contains("\"TEST_PARENT_PID\"", source);
@@ -51,7 +53,7 @@ public class NativeAotTestHarnessGeneratorTests
             .GetText(TestContext.Current.CancellationToken)
             .ToString();
 
-        Assert.Contains("global::Microsoft.AspNetCore.Hosting.IHostingStartup", source);
+        Assert.Contains("global::Microsoft.Extensions.Hosting.IHostBuilder", source);
         Assert.Contains("global::Microsoft.Extensions.Hosting.IHostedService", source);
         Assert.Contains("global::System.Diagnostics.Process.GetProcessById", source);
         Assert.DoesNotContain("Microsoft.AspNetCore.Components.Testing.Infrastructure", source);

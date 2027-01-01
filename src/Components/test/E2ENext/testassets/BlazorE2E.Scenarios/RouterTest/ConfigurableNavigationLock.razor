@@ -1,0 +1,143 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JSRuntime
+
+<input class="block-internal-navigation" type="checkbox" @bind-value="_blockInternalNavigation" />Block internal navigation<br />
+<input class="confirm-external-navigation" type="checkbox" @bind-value="_confirmExternalNavigation" />Confirm external navigation<br />
+@* JavaScript sets their values after the NavigationLock has told JavaScript about its new state, so tests can wait until
+   the lock applies to the browser's navigations. *@
+<input class="navigation-lock-ready" type="hidden" @ref="_navigationLockReadyElement" />
+<input class="external-navigation-lock-ready" type="hidden" @ref="_externalNavigationLockReadyElement" />
+
+<p class="navigation-log">
+    @for (var i = 0; i < _log.Count; i++)
+    {
+        var entryIndex = i;
+        <span class="navigation-log-entry-@entryIndex">@_log[entryIndex]</span><br />
+    }
+</p>
+
+@if (_context?.TargetLocation is { } targetLocation)
+{
+    <div class="blocking-controls">
+        <span style="color: red;">Blocking '@targetLocation'</span><br />
+        @if (_context?.HistoryEntryState is { } state)
+        {
+            <span class="history-state">State = '@state'</span><br />
+        }
+        <button class="navigation-continue" @onclick="Continue">Continue</button>
+        <button class="navigation-cancel" @onclick="Cancel">Cancel</button>
+        <button class="navigation-throw-exception" @onclick="ThrowException">Throw exception</button>
+    </div>
+}
+
+@{
+    var onBeforeInternalNavigation = _blockInternalNavigation
+        ? BlockNavigationAsync
+        : default(Func<LocationChangingContext, Task>);
+}
+
+<NavigationLock OnBeforeInternalNavigation="onBeforeInternalNavigation" ConfirmExternalNavigation="_confirmExternalNavigation" />
+
+@code {
+    public const string ExceptionMessage = "A test exception was thrown during navigation";
+
+    private readonly List<string> _log = new();
+
+    private TaskCompletionSource<bool> _tcs;
+    private LocationChangingContext _context;
+    private IJSObjectReference _module;
+
+    private bool _blockInternalNavigation;
+    private bool _reportedBlockInternalNavigation;
+    private bool _confirmExternalNavigation;
+    private bool _reportedConfirmExternalNavigation;
+    private ElementReference _navigationLockReadyElement;
+    private ElementReference _externalNavigationLockReadyElement;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_reportedBlockInternalNavigation != _blockInternalNavigation ||
+            _reportedConfirmExternalNavigation != _confirmExternalNavigation)
+        {
+            // The NavigationLock, which renders in the same batch, calls JavaScript in its own OnAfterRenderAsync, after
+            // this method yields. JavaScript handles the calls in order.
+            await Task.Yield();
+            _module ??= await JSRuntime.InvokeAsync<IJSObjectReference>("import", "./_content/BlazorE2E.Scenarios/RouterTest/ConfigurableNavigationLock.razor.js");
+            var blockInternalNavigation = _blockInternalNavigation;
+            var confirmExternalNavigation = _confirmExternalNavigation;
+            await _module.InvokeVoidAsync("setElementValue", _navigationLockReadyElement, blockInternalNavigation ? "true" : "false");
+            await _module.InvokeVoidAsync("setElementValue", _externalNavigationLockReadyElement, confirmExternalNavigation ? "true" : "false");
+            _reportedBlockInternalNavigation = blockInternalNavigation;
+            _reportedConfirmExternalNavigation = confirmExternalNavigation;
+        }
+    }
+
+    public async Task BlockNavigationAsync(LocationChangingContext context)
+    {
+        if (_tcs is not null)
+        {
+            throw new InvalidOperationException();
+        }
+
+        _tcs = new();
+        _context = context;
+
+        try
+        {
+            var shouldContinueNavigation = await _tcs.Task.WaitAsync(context.CancellationToken);
+
+            if (!shouldContinueNavigation)
+            {
+                _context.PreventNavigation();
+                Log($"Canceling '{context.TargetLocation}'");
+                return;
+            }
+
+            Log($"Continuing '{context.TargetLocation}'");
+        }
+        catch (TaskCanceledException)
+        {
+            Log($"Canceling '{context.TargetLocation}'");
+            throw;
+        }
+        catch
+        {
+            Log($"Exception thrown for '{context.TargetLocation}'");
+            throw;
+        }
+        finally
+        {
+            _tcs = null;
+            _context = null;
+        }
+    }
+
+    public void Continue()
+        => _tcs?.TrySetResult(true);
+
+    public void Cancel()
+        => _tcs?.TrySetResult(false);
+
+    public void ThrowException()
+        => _tcs?.SetException(new InvalidOperationException(ExceptionMessage));
+
+    private void Log(string message)
+    {
+        _log.Add(message);
+        StateHasChanged();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is not null)
+        {
+            try
+            {
+                await _module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+    }
+}

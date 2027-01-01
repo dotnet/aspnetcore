@@ -7,7 +7,8 @@ using NativeAotTestApp.Models;
 using NativeAotTestApp.Serialization;
 using NativeAotTestApp.Services;
 
-var builder = WebApplication.CreateBuilder(args);
+// Like Native AOT apps in general, the app uses the slim builder, which doesn't run hosting startups.
+var builder = WebApplication.CreateSlimBuilder(args);
 
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents(options =>

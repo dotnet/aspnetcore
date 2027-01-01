@@ -1,0 +1,7 @@
+@using System.Globalization
+
+@* From the Selenium suite's CulturePersistence: the cultures of the .NET code that renders the component. *@
+
+<p id="culture-set">@CultureInfo.CurrentCulture.Name</p>
+<p id="culture-ui-set">@CultureInfo.CurrentUICulture.Name</p>
+<p id="render-state">@(RendererInfo.IsInteractive ? "Interactive" : "Prerender")</p>

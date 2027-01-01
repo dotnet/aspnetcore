@@ -1,0 +1,17 @@
+@page "/router-test/on-navigate"
+@inject OnNavigateScenario Scenario
+
+@* The Selenium suite mounted a router with OnNavigateAsync (TestRouterWithOnNavigate). Here the app's router calls
+   OnNavigateScenario, which this page enables for the circuit, WebAssembly app, or web view page that renders it
+   interactively. Then the router's later navigations run its behaviors. *@
+<h3 id="test-info">OnNavigate cases</h3>
+
+@code {
+    protected override void OnInitialized()
+    {
+        if (RendererInfo.IsInteractive)
+        {
+            Scenario.Enable();
+        }
+    }
+}

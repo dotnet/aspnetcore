@@ -1,0 +1,10 @@
+@page "/error-handling/throws"
+@attribute [ExcludeFromInteractiveRouting]
+
+<PageTitle>Page that throws</PageTitle>
+
+<p>This page throws during OnInitialized, so the app's exception handler renders the error page.</p>
+
+@code {
+    protected override void OnInitialized() => throw new InvalidOperationException("This page throws on purpose.");
+}

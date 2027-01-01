@@ -1,0 +1,12 @@
+@page "/auto-pause/file-bind"
+
+@* Not supported: @bind on a file input with a persisted value. When the circuit resumes, Blazor sets the input's value to
+   the persisted one, and the browser rejects it with an InvalidStateError, because a script can only clear the value of a
+   file input. AutoPauseDeferralTests.Pause_BindWithPersistentStateOnFileInput_ThrowsInvalidStateError documents it. *@
+
+<input id="file-bind" type="file" @bind="Value" />
+<span id="file-bind-value">@Value</span>
+
+@code {
+    [PersistentState(AllowUpdates = true)] public string? Value { get; set; }
+}
