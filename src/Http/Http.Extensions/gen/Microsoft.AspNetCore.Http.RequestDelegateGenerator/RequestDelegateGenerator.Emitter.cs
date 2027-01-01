@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.IO;
@@ -57,7 +59,16 @@ public sealed partial class RequestDelegateGenerator : IIncrementalGenerator
         codeWriter.WriteLine(@"Debug.Assert(options.EndpointBuilder != null, ""EndpointBuilder not found."");");
         codeWriter.WriteLine(@"Debug.Assert(options.EndpointBuilder.ApplicationServices != null, ""ApplicationServices not found."");");
         codeWriter.WriteLine(@"Debug.Assert(options.EndpointBuilder.FilterFactories != null, ""FilterFactories not found."");");
-        codeWriter.WriteLine($"var handler = Cast(del, {endpoint.EmitHandlerDelegateType()} => throw null!);");
+        var obsoleteDiagnosticIds = GetObsoleteDiagnosticIds(endpoint.HandlerDelegateType!);
+        if (obsoleteDiagnosticIds is not null)
+        {
+            codeWriter.WriteLine($"#pragma warning disable {obsoleteDiagnosticIds}");
+        }
+        codeWriter.WriteLine($"var handler = {endpoint.EmitHandlerDelegateCast("del")};");
+        if (obsoleteDiagnosticIds is not null)
+        {
+            codeWriter.WriteLine($"#pragma warning restore {obsoleteDiagnosticIds}");
+        }
         codeWriter.WriteLine("EndpointFilterDelegate? filteredInvocation = null;");
         codeWriter.WriteLine("var serviceProvider = options.ServiceProvider ?? options.EndpointBuilder.ApplicationServices;");
         endpoint.EmitLoggingPreamble(codeWriter);
@@ -95,7 +106,15 @@ public sealed partial class RequestDelegateGenerator : IIncrementalGenerator
         codeWriter.WriteLine("var metadata = inferredMetadataResult?.EndpointMetadata ?? ReadOnlyCollection<object>.Empty;");
         codeWriter.WriteLine("return new RequestDelegateResult(targetDelegate, metadata);");
         codeWriter.EndBlockWithSemicolon();
-        codeWriter.WriteLine($"var castHandler = Cast(handler, {endpoint.EmitHandlerDelegateType()} => throw null!);");
+        if (obsoleteDiagnosticIds is not null)
+        {
+            codeWriter.WriteLine($"#pragma warning disable {obsoleteDiagnosticIds}");
+        }
+        codeWriter.WriteLine($"var castHandler = {endpoint.EmitHandlerDelegateCast("handler")};");
+        if (obsoleteDiagnosticIds is not null)
+        {
+            codeWriter.WriteLine($"#pragma warning restore {obsoleteDiagnosticIds}");
+        }
         codeWriter.WriteLine("return MapCore(");
         codeWriter.Indent++;
         codeWriter.WriteLine("endpoints,");
@@ -255,5 +274,62 @@ public sealed partial class RequestDelegateGenerator : IIncrementalGenerator
             verbs: httpVerbs);
 
         context.AddSource("GeneratedRouteBuilderExtensions.g.cs", code);
+    }
+
+    private static string? GetObsoleteDiagnosticIds(ITypeSymbol type)
+    {
+        var ids = new SortedSet<string>(StringComparer.Ordinal);
+        CollectObsoleteDiagnosticIds(type, ids);
+        return ids.Count == 0 ? null : string.Join(", ", ids);
+    }
+
+    private static void CollectObsoleteDiagnosticIds(ITypeSymbol type, SortedSet<string> ids)
+    {
+        if (type is IArrayTypeSymbol array)
+        {
+            CollectObsoleteDiagnosticIds(array.ElementType, ids);
+            return;
+        }
+
+        if (type is not INamedTypeSymbol named)
+        {
+            return;
+        }
+
+        for (var current = named; current is not null; current = current.ContainingType)
+        {
+            foreach (var attribute in current.OriginalDefinition.GetAttributes())
+            {
+                if (attribute.AttributeClass is not { MetadataName: "ObsoleteAttribute", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } })
+                {
+                    continue;
+                }
+
+                if (attribute.NamedArguments.FirstOrDefault(argument => argument.Key == "IsError").Value.Value is true)
+                {
+                    // CS0619 is an error and can't be suppressed.
+                    continue;
+                }
+
+                if (attribute.NamedArguments.FirstOrDefault(argument => argument.Key == "DiagnosticId").Value.Value is string { Length: > 0 } diagnosticId &&
+                    diagnosticId.All(c => char.IsLetterOrDigit(c) || c == '_'))
+                {
+                    ids.Add(diagnosticId);
+                }
+                else if (attribute.ConstructorArguments.Length > 0 && attribute.ConstructorArguments[0].Value is string { Length: > 0 })
+                {
+                    ids.Add("CS0618");
+                }
+                else
+                {
+                    ids.Add("CS0612");
+                }
+            }
+
+            foreach (var typeArgument in current.TypeArguments)
+            {
+                CollectObsoleteDiagnosticIds(typeArgument, ids);
+            }
+        }
     }
 }

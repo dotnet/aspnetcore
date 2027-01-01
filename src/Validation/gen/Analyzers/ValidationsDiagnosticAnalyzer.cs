@@ -220,14 +220,14 @@ internal sealed class ValidationsDiagnosticAnalyzer : DiagnosticAnalyzer
 
             var semanticModel = context.Operation.SemanticModel!;
             if (InvocationOperationExtensions.KnownMethods.Contains(invocation.TargetMethod.Name) &&
-                invocation.TryGetRouteHandlerMethod(semanticModel, needsAccurateSignature: false, out var routeHandlerMethod))
+                invocation.GetRouteHandlerMethods(semanticModel) is { IsEmpty: false } routeHandlerMethods)
             {
                 if (IsValidationDisabledForEndpoint(invocation, validationEndpointConventionBuilderExtensions))
                 {
                     return;
                 }
 
-                foreach (var parameter in routeHandlerMethod.Parameters)
+                foreach (var parameter in routeHandlerMethods.SelectMany(method => method.Parameters))
                 {
                     if (parameter.IsServiceParameter(fromServiceMetadata, fromKeyedServiceAttribute)
                         || parameter.IsSkippedValidationParameter(skipValidationAttribute))

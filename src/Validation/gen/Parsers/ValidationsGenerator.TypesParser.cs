@@ -23,11 +23,13 @@ public sealed partial class ValidationsGenerator : IIncrementalGenerator
         // We don't care about parameter names of the delegate, we don't care about parameter attributes, and we don't care
         // about the exact delegate type. All we care about is the types of the parameters.
         // The type of the parameters will always be correct.
-        var parameters = operation.TryGetRouteHandlerMethod(operation.SemanticModel, needsAccurateSignature: false, out var method)
-            ? method.Parameters
-            : [];
+        var methods = operation.GetRouteHandlerMethods(operation.SemanticModel);
+        if (methods.IsEmpty)
+        {
+            return [];
+        }
 
-        if (parameters.IsEmpty)
+        if (!methods.Any(method => !method.Parameters.IsEmpty))
         {
             return [];
         }
@@ -44,7 +46,7 @@ public sealed partial class ValidationsGenerator : IIncrementalGenerator
         var validatableTypes = new HashSet<ValidatableType>(ValidatableTypeComparer.Instance);
         List<ITypeSymbol> visitedTypes = [];
 
-        foreach (var parameter in parameters)
+        foreach (var parameter in methods.SelectMany(method => method.Parameters))
         {
             // Skip parameters that are injected as services
             if (parameter.IsServiceParameter(fromServiceMetadataSymbol, fromKeyedServiceAttributeSymbol))
