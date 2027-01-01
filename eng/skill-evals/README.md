@@ -171,7 +171,10 @@ version against SDK metadata, and lists its tools without sending a model prompt
 
 The local runner defaults to the installed pinned toolchain when present.
 Local model-bearing `Run` operations require
-`npm ci --prefix eng/skill-evals/evaluation-tools` first. Model-free validation
+`npm ci --prefix eng/skill-evals/evaluation-tools` first. When using that
+installed toolchain, `Run` defaults `COPILOT_SDK_DEFAULT_CONNECTION` to
+`stdio`. The SDK uses its bundled Copilot CLI unless the caller sets
+`COPILOT_CLI_PATH` to an explicit override. Model-free validation
 can still download the exact Vally version through `npx` and the Microsoft
 package feed proxy without modifying the checked-in manifests. Set
 `SKILL_EVAL_VALLY` to another installed Vally executable, or pass

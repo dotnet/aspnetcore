@@ -29,19 +29,25 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3
 
+$usePinnedCopilotRuntime = $false
 if (-not $PSBoundParameters.ContainsKey('Vally')) {
     $installedVally = if ($IsWindows) {
         Join-Path $PSScriptRoot 'evaluation-tools/node_modules/.bin/vally.cmd'
     } else {
         Join-Path $PSScriptRoot 'evaluation-tools/node_modules/.bin/vally'
     }
+    $installedSdkManifest = Join-Path $PSScriptRoot 'evaluation-tools/node_modules/@github/copilot-sdk/package.json'
     if (-not [string]::IsNullOrWhiteSpace($env:SKILL_EVAL_VALLY)) {
         $Vally = $env:SKILL_EVAL_VALLY
         if (-not $PSBoundParameters.ContainsKey('VallyPrefix')) {
             $VallyPrefix = @()
         }
     } elseif (Test-Path $installedVally -PathType Leaf) {
+        if ($Action -eq 'Run' -and -not (Test-Path $installedSdkManifest -PathType Leaf)) {
+            throw 'Run requires the pinned evaluation tools. Run npm ci --prefix eng/skill-evals/evaluation-tools first.'
+        }
         $Vally = $installedVally
+        $usePinnedCopilotRuntime = $Action -eq 'Run'
         if (-not $PSBoundParameters.ContainsKey('VallyPrefix')) {
             $VallyPrefix = @()
         }
@@ -97,13 +103,29 @@ function Resolve-Eval {
     return (Resolve-Path $candidate).Path
 }
 
+function Get-EvalItems {
+    param([string]$Root, [hashtable]$Options)
+
+    if ($Root -ne $evalRoot) {
+        Get-ChildItem -LiteralPath $Root -Recurse @Options
+        return
+    }
+
+    Get-ChildItem -LiteralPath $Root @Options
+    # Skip the tool install and avoid following links passed as recursion roots.
+    foreach ($directory in Get-ChildItem -LiteralPath $Root -Directory |
+        Where-Object { $_.Name -ne 'evaluation-tools' -and -not (Test-IsLink $_) }) {
+        Get-ChildItem -LiteralPath $directory.FullName -Recurse @Options
+    }
+}
+
 function Get-EvalSpecs {
     $resolvedEval = Resolve-Eval
     if ($resolvedEval) {
         return @($resolvedEval)
     }
     return @(
-        Get-ChildItem $evalRoot -Recurse -File -Filter '*.vally.yaml' |
+        Get-EvalItems $evalRoot @{ File = $true; Filter = '*.vally.yaml' } |
             ForEach-Object FullName
     )
 }
@@ -113,6 +135,23 @@ if ($Eval -and -not $Suite) {
     $relativeSelection = [IO.Path]::GetRelativePath($evalRoot, $resolvedSelection).Replace('\', '/')
     if ($relativeSelection -match '^[^/]+/eval\.vally\.yaml$') {
         $Suite = Split-Path (Split-Path $resolvedSelection -Parent) -Leaf
+    }
+}
+
+function Invoke-WithCopilotRuntime {
+    param([scriptblock]$ScriptBlock)
+
+    $previousConnection = $env:COPILOT_SDK_DEFAULT_CONNECTION
+    if (-not $usePinnedCopilotRuntime -or $null -ne $previousConnection) {
+        & $ScriptBlock
+        return
+    }
+
+    try {
+        $env:COPILOT_SDK_DEFAULT_CONNECTION = 'stdio'
+        & $ScriptBlock
+    } finally {
+        $env:COPILOT_SDK_DEFAULT_CONNECTION = $previousConnection
     }
 }
 
@@ -184,7 +223,9 @@ function Invoke-VallyIsolated {
     New-Item -ItemType Directory -Path $workDirectory | Out-Null
     try {
         Push-Location $workDirectory
-        Invoke-Vally $VallyArguments -TolerateExitOne:$TolerateExitOne
+        Invoke-WithCopilotRuntime {
+            Invoke-Vally $VallyArguments -TolerateExitOne:$TolerateExitOne
+        }
     } finally {
         Pop-Location
         Remove-Item -Recurse -Force $workDirectory
@@ -268,22 +309,26 @@ function Get-LayoutErrors {
     }
 
     $tracked = Get-TrackedFiles
-    foreach ($spec in Get-ChildItem $layoutEvalRoot -Recurse -File -Filter '*.vally.yaml') {
+    foreach ($spec in Get-EvalItems $layoutEvalRoot @{ File = $true; Filter = '*.vally.yaml' }) {
         $relative = [IO.Path]::GetRelativePath($repoRoot, $spec.FullName).Replace('\', '/')
         if (-not $tracked.Contains($relative)) {
             $errors.Add("$relative is not tracked by git and will not exist in CI.")
         }
     }
 
-    foreach ($fixtures in Get-ChildItem $layoutEvalRoot -Recurse -Directory |
+    foreach ($fixtures in Get-EvalItems $layoutEvalRoot @{ Directory = $true } |
         Where-Object Name -eq 'fixtures') {
+        if (Test-IsLink $fixtures) {
+            $errors.Add("$($fixtures.FullName) is a symlink; eval fixtures must be self-contained.")
+            continue
+        }
         $items = @(Get-ChildItem $fixtures.FullName -Recurse -Force)
         $fixtureFiles = @($items | Where-Object { -not $_.PSIsContainer })
         if ($fixtureFiles.Count -eq 0) {
             $errors.Add("$($fixtures.FullName) is empty and cannot be represented in git.")
             continue
         }
-        foreach ($item in @($fixtures) + $items) {
+        foreach ($item in $items) {
             if (Test-IsLink $item) {
                 $errors.Add("$($item.FullName) is a symlink; eval fixtures must be self-contained.")
             }
@@ -352,14 +397,16 @@ switch ($Action) {
             if ($experimentOnlyOptions.Count -gt 0) {
                 throw "Options $($experimentOnlyOptions -join ', ') require -Suite or -Experiment."
             }
-            foreach ($directory in Get-ChildItem $evalRoot -Directory) {
-                if (Test-Path (Join-Path $directory.FullName 'eval.vally.yaml')) {
-                    $suiteOutput = Join-Path $output $directory.Name
-                    & $PSCommandPath Run -Root $repoRoot -Suite $directory.Name `
-                        -OutputDirectory $suiteOutput `
-                        -Vally $Vally -VallyPrefix $VallyPrefix @Arguments
-                    if (-not $? -or $LASTEXITCODE -ne 0) {
-                        throw "The '$($directory.Name)' suite run failed."
+            Invoke-WithCopilotRuntime {
+                foreach ($directory in Get-ChildItem $evalRoot -Directory) {
+                    if (Test-Path (Join-Path $directory.FullName 'eval.vally.yaml')) {
+                        $suiteOutput = Join-Path $output $directory.Name
+                        & $PSCommandPath Run -Root $repoRoot -Suite $directory.Name `
+                            -OutputDirectory $suiteOutput `
+                            -Vally $Vally -VallyPrefix $VallyPrefix @Arguments
+                        if (-not $? -or $LASTEXITCODE -ne 0) {
+                            throw "The '$($directory.Name)' suite run failed."
+                        }
                     }
                 }
             }
