@@ -54,4 +54,7 @@ internal static partial class CertificatePathWatcherLoggerExtensions
 
     [LoggerMessage(16, LogLevel.Trace, "Ignored event since '{Path}' was unavailable.", EventName = "EventWithoutFile")]
     public static partial void EventWithoutFile(this ILogger<CertificatePathWatcher> logger, string path);
+
+    [LoggerMessage(17, LogLevel.Error, "Failed to process a change to certificate file '{Path}'.", EventName = "CertificateChangeFailed")]
+    public static partial void CertificateChangeFailed(this ILogger<CertificatePathWatcher> logger, string path, Exception exception);
 }

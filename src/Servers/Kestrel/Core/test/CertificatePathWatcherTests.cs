@@ -205,6 +205,133 @@ public class CertificatePathWatcherTests : LoggedTest
         Assert.True(oldChangeToken.HasChanged);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FileChangedDuringWatchRegistration(bool existingWatch)
+    {
+        var dir = Directory.GetCurrentDirectory();
+        var fileName = Path.GetRandomFileName();
+        var fileProvider = new MockFileProvider();
+        fileProvider.SetLastModifiedTime(fileName, DateTimeOffset.UtcNow);
+
+        using var watcher = new CertificatePathWatcher(dir, LoggerFactory.CreateLogger<CertificatePathWatcher>(), _ => fileProvider);
+        if (existingWatch)
+        {
+            watcher.UpdateWatches([], [new CertificateConfig { Path = Path.GetRandomFileName() }]);
+        }
+
+        var registrationToken = new CallbackDuringRegistrationChangeToken();
+        IChangeToken nextToken = registrationToken;
+        fileProvider.ChangeTokenFactory = _ => Interlocked.Exchange(ref nextToken, null);
+
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = watcher.GetChangeToken().RegisterChangeCallback(_ => changed.SetResult(), null);
+        var certificateConfig = new CertificateConfig { Path = fileName };
+
+        try
+        {
+            // UpdateWatches holds the metadata lock. The token waits for a callback on another
+            // thread before completing registration, as a file watcher holding its own lock can do.
+            watcher.UpdateWatches([], [certificateConfig]);
+        }
+        finally
+        {
+            // A failing regression test must release the metadata lock and drain the callback.
+            await registrationToken.CallbackTask.DefaultTimeout();
+        }
+
+        await changed.Task.DefaultTimeout();
+        Assert.True(certificateConfig.FileHasChanged);
+
+        // The callback must also register the next token so later changes are not lost.
+        certificateConfig.FileHasChanged = false;
+        var changedAgain = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var nextRegistration = watcher.GetChangeToken().RegisterChangeCallback(_ => changedAgain.SetResult(), null);
+        fileProvider.FireChangeToken(fileName);
+
+        await changedAgain.Task.DefaultTimeout();
+        Assert.True(certificateConfig.FileHasChanged);
+    }
+
+    [Fact]
+    public async Task ChangeDuringReloadNotifiesReplacementConfig()
+    {
+        var fileName = Path.GetRandomFileName();
+        var fileProvider = new MockFileProvider();
+        fileProvider.SetLastModifiedTime(fileName, DateTimeOffset.UtcNow);
+        var watches = 0;
+        fileProvider.ChangeTokenFactory = _ =>
+        {
+            Interlocked.Increment(ref watches);
+            return null;
+        };
+        using var watcher = new CertificatePathWatcher(Directory.GetCurrentDirectory(),
+            LoggerFactory.CreateLogger<CertificatePathWatcher>(), _ => fileProvider);
+        var original = new CertificateConfig { Path = fileName };
+        var replacement = new CertificateConfig { Path = fileName };
+        watcher.UpdateWatches([], [original]);
+
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var first = watcher.GetChangeToken().RegisterChangeCallback(_ =>
+        {
+            started.SetResult();
+            resume.Task.DefaultTimeout().GetAwaiter().GetResult();
+            watcher.UpdateWatches([original], [replacement]);
+        }, null);
+
+        fileProvider.FireChangeToken(fileName);
+        await started.Task.DefaultTimeout();
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var second = watcher.GetChangeToken().RegisterChangeCallback(_ => changed.SetResult(), null);
+        try
+        {
+            // The next token has been captured, but its callback must wait for the first reload.
+            fileProvider.FireChangeToken(fileName);
+            Assert.Equal(2, Volatile.Read(ref watches));
+        }
+        finally
+        {
+            resume.SetResult();
+        }
+
+        await changed.Task.DefaultTimeout();
+        Assert.True(replacement.FileHasChanged);
+    }
+
+    [Fact]
+    public async Task ReloadFailureIsLoggedAndNextChangeIsDelivered()
+    {
+        var dir = Directory.GetCurrentDirectory();
+        var fileName = Path.GetRandomFileName();
+        var fileProvider = new MockFileProvider();
+        fileProvider.SetLastModifiedTime(fileName, DateTimeOffset.UtcNow);
+        using var watcher = new CertificatePathWatcher(dir, LoggerFactory.CreateLogger<CertificatePathWatcher>(), _ => fileProvider);
+        watcher.UpdateWatches([], [new CertificateConfig { Path = fileName }]);
+
+        var logged = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestSink.MessageLogged += context =>
+        {
+            if (context.EventId.Name == "CertificateChangeFailed")
+            {
+                logged.TrySetResult(context.Exception);
+            }
+        };
+        var error = new InvalidOperationException("Reload failed");
+        using var first = watcher.GetChangeToken().RegisterChangeCallback(_ => throw error, null);
+        fileProvider.FireChangeToken(fileName);
+
+        var exception = await logged.Task.DefaultTimeout();
+        Assert.Same(error, Assert.IsType<AggregateException>(exception).InnerException);
+        Assert.Equal(Path.Combine(dir, fileName), GetLogMessageProperties(TestSink, "CertificateChangeFailed")["Path"]);
+
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var second = watcher.GetChangeToken().RegisterChangeCallback(_ => changed.SetResult(), null);
+        fileProvider.FireChangeToken(fileName);
+        await changed.Task.DefaultTimeout();
+    }
+
     [Fact]
     public void DirectoryDoesNotExist()
     {
@@ -521,6 +648,8 @@ public class CertificatePathWatcherTests : LoggedTest
         private readonly Dictionary<string, ConfigurationReloadToken> _changeTokens = new();
         private readonly Dictionary<string, DateTimeOffset?> _lastModifiedTimes = new();
 
+        public Func<string, IChangeToken> ChangeTokenFactory { get; set; }
+
         public void FireChangeToken(string path)
         {
             var oldChangeToken = _changeTokens[path];
@@ -545,6 +674,11 @@ public class CertificatePathWatcherTests : LoggedTest
 
         IChangeToken IFileProvider.Watch(string path)
         {
+            if (ChangeTokenFactory?.Invoke(path) is { } token)
+            {
+                return token;
+            }
+
             if (!_changeTokens.TryGetValue(path, out var changeToken))
             {
                 _changeTokens[path] = changeToken = new ConfigurationReloadToken();
@@ -570,6 +704,21 @@ public class CertificatePathWatcherTests : LoggedTest
             string IFileInfo.Name => throw new NotSupportedException();
             bool IFileInfo.IsDirectory => throw new NotSupportedException();
             Stream IFileInfo.CreateReadStream() => throw new NotSupportedException();
+        }
+    }
+
+    private sealed class CallbackDuringRegistrationChangeToken : IChangeToken
+    {
+        public Task CallbackTask { get; private set; } = Task.CompletedTask;
+
+        public bool HasChanged => true;
+        public bool ActiveChangeCallbacks => true;
+
+        public IDisposable RegisterChangeCallback(Action<object> callback, object state)
+        {
+            CallbackTask = Task.Run(() => callback(state));
+            CallbackTask.DefaultTimeout().GetAwaiter().GetResult();
+            return DummyDisposable.Instance;
         }
     }
 }

@@ -139,7 +139,9 @@ internal sealed partial class CertificatePathWatcher : IDisposable
 
             var disposable = ChangeToken.OnChange(
                 () => dirMetadata.FileProvider.Watch(Path.GetFileName(path)),
-                static tuple => tuple.Item1.OnChange(tuple.Item2),
+                // Leave the token's callback lock before waiting for _metadataLock. Returning
+                // the task delays re-registration until this path's notification completes.
+                static tuple => Task.Run(() => tuple.Item1.OnChange(tuple.Item2)),
                 ValueTuple.Create(this, path));
 
             fileMetadata = new FileWatchMetadata(disposable);
@@ -163,9 +165,26 @@ internal sealed partial class CertificatePathWatcher : IDisposable
 
     private void OnChange(string path)
     {
+        try
+        {
+            NotifyObservers(path);
+        }
+        catch (Exception ex)
+        {
+            _logger.CertificateChangeFailed(path, ex);
+        }
+    }
+
+    private void NotifyObservers(string path)
+    {
         // Block until any in-progress updates are complete
         lock (_metadataLock)
         {
+            if (_disposed)
+            {
+                return;
+            }
+
             if (!_metadataForFile.TryGetValue(path, out var fileMetadata))
             {
                 _logger.UntrackedFileEvent(path);
@@ -269,20 +288,23 @@ internal sealed partial class CertificatePathWatcher : IDisposable
 
     void IDisposable.Dispose()
     {
-        if (_disposed)
+        lock (_metadataLock)
         {
-            return;
-        }
-        _disposed = true;
+            if (_disposed)
+            {
+                return;
+            }
+            _disposed = true;
 
-        foreach (var dirMetadata in _metadataForDirectory.Values)
-        {
-            dirMetadata.Dispose();
-        }
+            foreach (var dirMetadata in _metadataForDirectory.Values)
+            {
+                dirMetadata.Dispose();
+            }
 
-        foreach (var fileMetadata in _metadataForFile.Values)
-        {
-            fileMetadata.Dispose();
+            foreach (var fileMetadata in _metadataForFile.Values)
+            {
+                fileMetadata.Dispose();
+            }
         }
     }
 
