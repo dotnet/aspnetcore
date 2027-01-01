@@ -58,6 +58,9 @@ internal static class OutputCacheEntryFormatter
                 string[] tagsArr = tags is { Count: > 0 } ? tags.ToArray() : Array.Empty<string>();
                 await store.SetAsync(key, buffer.ToArray(), tagsArr, duration, cancellationToken);
             }
+
+            // this is intentionally not using "using"; only recycle on success, to avoid async code accessing shared buffers (esp. in cancellation)
+            buffer.Dispose();
         }
         catch (OperationCanceledException)
         {
@@ -67,7 +70,6 @@ internal static class OutputCacheEntryFormatter
         {
             logger.UnableToWriteToOutputCache(ex);
         }
-        buffer.Dispose(); // this is intentionally not using "using"; only recycle on success, to avoid async code accessing shared buffers (esp. in cancellation)
 
         static ReadOnlyMemory<string> CopyToLeasedMemory(HashSet<string>? tags, out string[]? lease)
         {
