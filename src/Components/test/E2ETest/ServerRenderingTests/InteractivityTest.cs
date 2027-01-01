@@ -297,6 +297,67 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
         Browser.Equal("10", () => countServerElem.Text);
     }
 
+    [Fact]
+    public void AppliesQueuedWebAssemblyRootUpdateWhileTheAfterStartedInitializerIsPending()
+    {
+        Navigate($"{InteractiveCallsiteUrl(prerender: false)}&union=true&delay-webassembly-startup");
+        var startButton = Browser.Exists(By.Id("call-blazor-start"));
+        var js = (IJavaScriptExecutor)Browser;
+        js.ExecuteScript("""
+            const startup = window.webAssemblyStartup = {
+                wait: () => new Promise(resolve => startup.release = resolve),
+            };
+            const start = Blazor.start;
+            Blazor.start = options => {
+                options.webAssembly.initializers = {
+                    beforeStart: [],
+                    afterStarted: [() => new Promise(resolve => startup.releaseInitializer = resolve)],
+                };
+                return start(options);
+            };
+            """);
+
+        startButton.Click();
+        Browser.True(() => (bool)js.ExecuteScript("return typeof webAssemblyStartup.release === 'function'"));
+        Assert.False((bool)js.ExecuteScript("return typeof webAssemblyStartup.releaseInitializer === 'function'"));
+
+        js.ExecuteScript("""
+            const startup = window.webAssemblyStartup;
+            const getInitialUpdate = Blazor._internal.getInitialComponentsUpdate;
+            Blazor._internal.getInitialComponentsUpdate = async () => {
+                const batch = await getInitialUpdate();
+                await new Promise(resolve => startup.releaseInitialBatch = resolve);
+                return batch;
+            };
+            const updateRootComponents = Blazor._internal.updateRootComponents;
+            startup.dispatchedUpdates = 0;
+            Blazor._internal.updateRootComponents = (...args) => {
+                startup.dispatchedUpdates++;
+                return updateRootComponents(...args);
+            };
+            Blazor.addEventListener('enhancednavigationend', () => {
+                // Observe completion after the root manager's queued refresh.
+                queueMicrotask(() => startup.navigationComplete = true);
+            });
+            """);
+
+        js.ExecuteScript("webAssemblyStartup.release()");
+        Browser.True(() => (bool)js.ExecuteScript("return typeof webAssemblyStartup.releaseInitializer === 'function'"));
+        Browser.True(() => (bool)js.ExecuteScript("return typeof webAssemblyStartup.releaseInitialBatch === 'function'"));
+
+        Browser.Click(By.Id("set-union-value"));
+        Browser.True(() => (bool)js.ExecuteScript("return webAssemblyStartup.navigationComplete === true"));
+        Assert.Equal(0L, js.ExecuteScript("return webAssemblyStartup.dispatchedUpdates"));
+
+        js.ExecuteScript("webAssemblyStartup.releaseInitialBatch()");
+        Browser.Equal("int:42", () => Browser.FindElement(By.Id("value-union")).Text);
+        Browser.Equal("True", () => Browser.FindElement(By.Id("is-interactive-union")).Text);
+        Browser.Click(By.Id("increment-union"));
+        Browser.Equal("1", () => Browser.FindElement(By.Id("count-union")).Text);
+
+        js.ExecuteScript("webAssemblyStartup.releaseInitializer()");
+    }
+
     private const string AddServerId = "add-server-counter-link";
     private const string AddServerPrerenderedId = "add-server-counter-prerendered-link";
     private const string AddWebAssemblyId = "add-webassembly-counter-link";
@@ -703,6 +764,102 @@ public class InteractivityTest : ServerTestBase<BasicTestAppServerSiteFixture<Ra
         }
 
         AssertBrowserLogDoesNotContainErrors();
+    }
+
+    [Fact]
+    public void AutoRenderMode_UsesBlazorServer_WhenWebAssemblyPreloadFails()
+    {
+        const string preloadError = "Test WebAssembly preload failure.";
+        Navigate($"{ServerPathBase}/streaming-interactivity?suppress-autostart");
+        var addWebAssemblyUrl = Browser.Exists(By.Id(AddWebAssemblyPrerenderedId)).GetDomAttribute("href");
+        Navigate($"{ServerPathBase}/{addWebAssemblyUrl}&suppress-autostart");
+        Browser.Exists(By.Id("remove-counter-link-0"));
+
+        var addAutoUrl = Browser.Exists(By.Id(AddAutoPrerenderedId)).GetDomAttribute("href");
+        Navigate($"{ServerPathBase}/{addAutoUrl}&suppress-autostart");
+        var startButton = Browser.Exists(By.Id("call-blazor-start"));
+        var js = (IJavaScriptExecutor)Browser;
+        var previousResourceHash = js.ExecuteScript("""
+            const previous = localStorage.getItem('blazor-resource-hash');
+            localStorage.setItem('blazor-resource-hash', 'cached');
+            const notification = document.createElement('div');
+            notification.id = 'blazor-error-ui';
+            notification.style.display = 'none';
+            document.body.appendChild(notification);
+
+            const preloadError = arguments[0];
+            const start = Blazor.start;
+            Blazor.start = options => {
+                const loadBootResource = options.webAssembly.loadBootResource;
+                options.webAssembly.loadBootResource = (type, ...args) => {
+                    if (type === 'dotnetjs') {
+                        throw new Error(preloadError);
+                    }
+                    return loadBootResource(type, ...args);
+                };
+                return start(options);
+            };
+            return previous;
+            """, preloadError);
+
+        try
+        {
+            Browser.Manage().Logs.GetLog(LogType.Browser);
+            startButton.Click();
+            AssertBrowserLogContainsMessage(preloadError);
+
+            // The explicit WebAssembly root keeps WebAssembly pending, so this verifies that the failed preload takes precedence.
+            Browser.Equal("Server", () => Browser.FindElement(By.Id("render-mode-1")).Text);
+            Browser.Click(By.Id("increment-1"));
+            Browser.Equal("1", () => Browser.FindElement(By.Id("count-1")).Text);
+            Assert.Equal("block", Browser.FindElement(By.Id("blazor-error-ui")).GetCssValue("display"));
+        }
+        finally
+        {
+            js.ExecuteScript("""
+                if (arguments[0] === null) {
+                    localStorage.removeItem('blazor-resource-hash');
+                } else {
+                    localStorage.setItem('blazor-resource-hash', arguments[0]);
+                }
+                """, previousResourceHash);
+        }
+    }
+
+    [Fact]
+    public void AutoRenderMode_UsesBlazorServer_WhenNativeWebAssemblyIsUnavailable()
+    {
+        const string unsupportedMessage = "This browser does not support WebAssembly.";
+        Navigate($"{ServerPathBase}/streaming-interactivity");
+        Browser.Exists(By.Id("blazor-started"));
+        var js = (IJavaScriptExecutor)Browser;
+        var previousResourceHash = js.ExecuteScript("""
+            const previous = localStorage.getItem('blazor-resource-hash');
+            window.WebAssembly = undefined;
+            localStorage.setItem('blazor-resource-hash', 'cached');
+            return previous;
+            """);
+
+        try
+        {
+            Browser.Manage().Logs.GetLog(LogType.Browser);
+            Browser.Click(By.Id(AddAutoPrerenderedId));
+            Browser.Equal("Server", () => Browser.FindElement(By.Id("render-mode-0")).Text);
+            Browser.Click(By.Id("increment-0"));
+            Browser.Equal("1", () => Browser.FindElement(By.Id("count-0")).Text);
+            Assert.DoesNotContain(Browser.Manage().Logs.GetLog(LogType.Browser),
+                entry => entry.Message.Contains(unsupportedMessage, StringComparison.Ordinal));
+        }
+        finally
+        {
+            js.ExecuteScript("""
+                if (arguments[0] === null) {
+                    localStorage.removeItem('blazor-resource-hash');
+                } else {
+                    localStorage.setItem('blazor-resource-hash', arguments[0]);
+                }
+                """, previousResourceHash);
+        }
     }
 
     [Fact]

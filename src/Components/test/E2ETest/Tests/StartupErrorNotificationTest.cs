@@ -33,5 +33,34 @@ public class StartupErrorNotificationTest : ServerTestBase<BlazorWasmTestAppFixt
         Assert.NotNull(errorUiElem);
 
         Browser.Equal("block", () => errorUiElem.GetCssValue("display"));
+        var js = (IJavaScriptExecutor)Browser;
+        var expectedError = errorIsAsync ? "This is an asynchronous startup exception" : "This is a synchronous startup exception";
+        Browser.True(() => ((string)js.ExecuteScript("return window.blazorStartupError;"))?.Contains(expectedError, StringComparison.Ordinal) == true);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StartupWaitsForAfterStartedInitializer(bool initializerFails)
+    {
+        Navigate($"{ServerPathBase}?test-after-started");
+        var js = (IJavaScriptExecutor)Browser;
+        Browser.True(() => (bool)js.ExecuteScript("return typeof window.afterStartedTest?.finishInitializer === 'function'"));
+        Assert.Equal("pending", js.ExecuteScript("return window.afterStartedTest.state"));
+
+        js.ExecuteScript("window.afterStartedTest.finishInitializer(arguments[0])", initializerFails);
+
+        if (initializerFails)
+        {
+            Browser.Equal("rejected", () => (string)js.ExecuteScript("return window.afterStartedTest.state"));
+            Assert.Equal("Test after-start initializer failure.", js.ExecuteScript("return window.afterStartedTest.error"));
+        }
+        else
+        {
+            Browser.Equal("fulfilled", () => (string)js.ExecuteScript("return window.afterStartedTest.state"));
+            var counter = Browser.MountTestComponent<CounterComponent>();
+            counter.FindElement(By.TagName("button")).Click();
+            Browser.Equal("Current count: 1", () => counter.FindElement(By.TagName("p")).Text);
+        }
     }
 }
