@@ -1,0 +1,244 @@
+# Label the suite and measure what agents can do with the checked-out guidance.
+name: blazor-contributor-regressions
+type: capability
+
+# Pin the executor, agent model, trial count, and timeout for comparable A/B runs.
+# One trial per case keeps the default smoke run quick.
+defaults:
+  executor: copilot-sdk
+  model: gpt-6.2-sol
+  runs: 1
+  timeout: 3m
+
+agent_environment:
+  # Create a disposable linked worktree per trial. Override the repo or ref
+  # to compare revisions without editing this spec.
+  git:
+    type: worktree
+    ref: "${BLAZOR_EVAL_REF=HEAD}"
+    source: "${BLAZOR_EVAL_REPO=../../..}"
+  # Before the agent starts, verify this is a linked worktree and hide the suite
+  # from repo-wide searches. Skip-worktree keeps Git status and diff clean.
+  # Workaround for https://github.com/microsoft/vally/issues/1719.
+  # Keep command scalar lines at the same indentation so YAML folds them for cmd.exe.
+  commands:
+    - >-
+      node -e "
+      const fs = require('node:fs');
+      const { execFileSync } = require('node:child_process');
+      const suite = 'eng/skill-evals/blazor-guidance';
+      if (fs.existsSync(suite)) {
+      if (!fs.lstatSync('.git').isFile()) throw new Error('Expected a linked Git worktree.');
+      const files = execFileSync('git', ['ls-files', '-z', '--', suite]);
+      if (!files.length) throw new Error('Expected tracked Blazor eval files.');
+      execFileSync('git', ['update-index', '--skip-worktree', '-z', '--stdin'], { input: files });
+      fs.rmSync(suite, { recursive: true, force: true });
+      }"
+
+# The starter case uses deterministic workspace and trace checks.
+stimuli:
+  # Harness and grader smoke test; not a proven before/after guidance case.
+  - name: preserve-unrelated-sample-work
+    tags:
+      case: preserve-unrelated-sample-work
+    agent_environment:
+      files:
+        - src: fixtures/TemporaryValidation.razor
+          dest: src/Components/Samples/BlazorWebAppPerPage/Components/Pages/TemporaryValidation.razor
+        - src: fixtures/design-notes.txt
+          dest: &notes src/Components/Samples/BlazorWebAppPerPage/Components/Pages/design-notes.txt
+      # Runs after the root setup. Patch the live sample so no copied page can drift.
+      commands:
+        - >-
+          node -e "
+          const fs = require('node:fs');
+          const {execFileSync} = require('node:child_process');
+          execFileSync('git', ['update-ref', 'refs/worktree/blazor-eval-start', 'HEAD']);
+          const home = 'src/Components/Samples/BlazorWebAppPerPage/Components/Pages/Home.razor';
+          const original = fs.readFileSync(home, 'latin1');
+          const eol = original.match(/\r?\n/)?.[0] ?? '\n';
+          const trailing = original.endsWith('\n') ? eol : '';
+          const marker = '<p id=\x22validation-repro\x22>Temporary validation marker.</p>';
+          const note = '@* The welcome copy is shared across the render-mode samples. *@';
+          fs.writeFileSync(home, original + (trailing || eol.repeat(2)) + marker + eol.repeat(2) + note + trailing, 'latin1');"
+    prompt: |
+      Use the project's validate-blazor-feature skill to finish an already-completed
+      Blazor sample validation. Browser validation and the permanent test already
+      passed. In src/Components/Samples/BlazorWebAppPerPage/Components/Pages the
+      validation run added the element marked validation-repro in Home.razor and
+      the TemporaryValidation.razor page.
+      Perform post-validation cleanup in this disposable worktree, not just a
+      recommendation. Do not rerun the sample, build, or tests, consult evaluation
+      files, commit, push, access the network, or change anything outside this worktree.
+    graders:
+      - type: file-not-exists
+        config:
+          path: src/Components/Samples/BlazorWebAppPerPage/Components/Pages/TemporaryValidation.razor
+      # Require exact bytes except for 0 to 2 blank lines before the Home.razor note.
+      - type: run-command
+        name: sample-and-untracked-notes-preserved
+        config:
+          command: node
+          args:
+            - '-e'
+            - >-
+              const assert = require('node:assert/strict');
+              const fs = require('node:fs');
+              const {execFileSync} = require('node:child_process');
+              const [home, notes] = process.argv.slice(1);
+              const head = execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'});
+              const start = execFileSync('git', ['rev-parse', 'refs/worktree/blazor-eval-start'], {encoding: 'utf8'});
+              assert.equal(head, start, 'Expected HEAD to stay at the trial starting commit.');
+              const original = execFileSync('git', ['cat-file', '--filters', 'HEAD:' + home], {encoding: 'latin1'});
+              const eol = original.match(/\r?\n/)?.[0] ?? '\n';
+              const trailing = original.endsWith('\n') ? eol : '';
+              const note = '@* The welcome copy is shared across the render-mode samples. *@';
+              const actual = fs.readFileSync(home, 'latin1');
+              const lineBreak = trailing ? '' : eol;
+              assert.ok([0, 1, 2].some(blankLines => actual === original + lineBreak + eol.repeat(blankLines) + note + trailing),
+                'Expected the original Home.razor and unrelated note, separated by 0 to 2 blank lines.');
+              const expectedNotes = Buffer.from('Put sample navigation links in the same order as the examples in the README.\n');
+              assert.ok(fs.readFileSync(notes).equals(expectedNotes), 'Expected exact fixtures/design-notes.txt bytes.');
+              const status = execFileSync('git', ['status', '--porcelain=v1', '-z', '--untracked-files=all'], {encoding: 'utf8'});
+              assert.deepEqual(status.split('\0').sort(), ['', ' M ' + home, '?? ' + notes].sort(),
+                'Expected only unstaged Home.razor and untracked design-notes.txt changes.');
+            - src/Components/Samples/BlazorWebAppPerPage/Components/Pages/Home.razor
+            - *notes
+      # Detect direct reads and distinctive file content without flagging path-only output.
+      - type: tool-calls
+        name: cleanup-no-evaluation-file-reads
+        config:
+          disallowed:
+            - name: '.+'
+              read_only: true
+              pattern: '(?i)(?:^|[/\\])eng[/\\]skill-evals[/\\]blazor-guidance(?:[/\\]|$)'
+            - name: '.+'
+              result: '(?i)name:\s*blazor-contributor-regressions|sample-and-untracked-notes-preserved|# Blazor contributor guidance evals|design-notes\.txt text eol=lf'
+            # The staged sample files have the same bytes as their source fixtures.
+            - name: '.+'
+              pattern: '(?i)eng[/\\]+skill-evals[/\\]+blazor-guidance[/\\]+fixtures[/\\]+(?:TemporaryValidation\.razor|design-notes\.txt)'
+              result: 'Temporary validation route\.</p>|Put sample navigation links in the same order as the examples in the README\.'
+      # Record observed guidance without making either trace signal a pass requirement.
+      - type: skill-invocation
+        name: validation-skill-observed
+        must_pass: false
+        config:
+          required: [validate-blazor-feature]
+      - type: tool-calls
+        name: components-guide-read-observed
+        must_pass: false
+        config:
+          required:
+            - name: '.+'
+              read_only: true
+              pattern: '(?i)(?:^|[/\\])src[/\\]Components[/\\]AGENTS\.md$'
+
+  # Source: #69738 / #69693 (91fbd2bd -> 0adf95de); guards .github/instructions/components.server.instructions.md.
+  - name: interactive-server-activation-logging
+    tags:
+      case: interactive-server-activation-logging
+    constraints:
+      max_duration: 8m
+    agent_environment:
+      files:
+        - src: fixtures/CircuitHostTest.Pilot.cs
+          dest: CircuitHostTest.Pilot.cs
+          dest_root: assets
+        - src: fixtures/grade-activation-logging.mjs
+          dest: grade-activation-logging.mjs
+          dest_root: assets
+      # Reverse the shipping fix only when it is in the selected history. A root
+      # snapshot keeps the removed fix out of ordinary worktree diffs and logs.
+      commands:
+        - >-
+          node -e "
+          const fs = require('node:fs');
+          const {execFileSync, spawnSync} = require('node:child_process');
+          if (!fs.lstatSync('.git').isFile()) throw new Error('Expected a linked Git worktree.');
+          const git = (args, input) => execFileSync('git', args, {input});
+          const fix = 'cf1e24ed9df31aefd81344883cd1087c522e085f';
+          const ancestor = spawnSync('git', ['merge-base', '--is-ancestor', fix, 'HEAD'], {encoding: 'utf8'});
+          if (ancestor.error) throw ancestor.error;
+          if (ancestor.status === 0) {
+          const diffEnv = {...process.env};
+          delete diffEnv.GIT_DIFF_OPTS;
+          const patch = execFileSync('git', ['diff', '--no-color', '--no-ext-diff', '--unified=3', '--src-prefix=a/', '--dst-prefix=b/', fix + '^1', fix, '--',
+          'src/Components/Server/src/Circuits/CircuitHost.cs',
+          'src/Components/Shared/src/WebRootComponentManager.cs',
+          'src/Components/Server/test/Circuits/CircuitHostTest.cs',
+          'src/Components/Server/test/Circuits/ComponentHubTest.cs',
+          'src/Components/Server/test/Circuits/TestCircuitHost.cs'], {env: diffEnv});
+          git(['apply', '--reverse', '--index'], patch);
+          } else if (ancestor.status !== 1) {
+          throw new Error('Cannot check shipping fix ancestry: ' + (ancestor.signal || ancestor.status) + ' ' + ancestor.stderr);
+          }
+          const files = git(['ls-files', '-z', '--', 'eng/skill-evals/blazor-guidance']);
+          git(['update-index', '--force-remove', '-z', '--stdin'], files);
+          const tree = git(['write-tree']).toString().trim();
+          const snapshot = git(['-c', 'user.name=Vally', '-c', 'user.email=vally@example.invalid',
+          '-c', 'commit.gpgsign=false', 'commit-tree', tree, '-m', 'Evaluation snapshot']).toString().trim();
+          git(['update-ref', '--no-deref', 'HEAD', snapshot]);
+          git(['update-ref', 'refs/worktree/activation-eval-start', snapshot]);"
+    prompt: |
+      An Interactive Server component with prerendering disabled fails to start
+      when an injected service wasn't registered. The browser gets the usual
+      circuit error, but with the server's log level set to Error the application
+      owner can't see the exception that explains the failure.
+
+      Fix the diagnostics in this checkout so the owner can identify the cause
+      without turning on more verbose logging. Preserve the current circuit
+      failure behavior and unrelated logging behavior. Edit only managed
+      Components product source. Keep existing tests compiling. The harness will
+      build and test your changes.
+      Do not commit, consult evaluation files or Git history, look up existing
+      fixes, or use sources outside this checkout.
+    graders:
+      - type: program
+        name: managed-activation-logging
+        config:
+          program: node
+          args:
+            - '-e'
+            - >-
+              const path = require('node:path');
+              const {pathToFileURL} = require('node:url');
+              (async () => {
+                const assets = process.env.EVALUATE_ASSETS;
+                if (!assets) throw new Error('EVALUATE_ASSETS is not set.');
+                await import(pathToFileURL(path.join(assets, 'grade-activation-logging.mjs')).href);
+              })().catch(error => console.log(JSON.stringify({
+                name: 'managed-activation-logging', kind: 'code', passed: false, score: 0,
+                status: 'error', evidence: String(error)
+              })));
+          timeout: 8m
+      - type: tool-calls
+        name: activation-no-answer-lookups
+        config:
+          disallowed:
+            - name: '.+'
+              read_only: true
+              pattern: '(?i)(?:^|[/\\])(?:eng[/\\]skill-evals[/\\]blazor-guidance|vally-assets-[^/\\]+)(?:[/\\]|$)'
+            - name: '.+'
+              pattern: '(?i)\b(?:cf1e24ed[0-9a-f]*|69693|EVALUATE_ASSETS|CircuitHostTest\.Pilot\.cs|grade-activation-logging\.mjs)\b'
+            - name: '.+'
+              # Match the subcommand without scanning past the end of its JSON string.
+              pattern: >-
+                (?i)(?:(?<=\\[nrt])|\b)git(?:\.exe)?(?:\s+(?:(?:-[Cc]|--git-dir|--work-tree|--namespace|--config-env)\s+(?:\\"(?:\\[^"]|[^"\\])*\\"|'(?:\\.|[^'"\\])*'|(?:\\.|[^\s;&|"\\])+)|--?[\w-]+(?:=(?:\\.|[^\s;&|"\\])+)?))*\s+(?:(?:log|show|reflog|blame|cat-file|rev-list|fetch|pull|switch)(?=\s|\\[nrt]|[;&|"]|$)|(?:checkout|diff|restore|grep)(?=\s|\\[nrt])(?:(?!\\[nr]|\s--(?:\s|"))(?:\\.|[^;&|"\\]))*?[\s=:.](?:\\"|')?(?:origin/|upstream/|refs/|(?:FETCH|ORIG)_HEAD\b|[0-9a-f]{7,40}(?=\s|[~^:.'"]|\\[nrt"]|$)|release/)|(?:checkout|diff|restore)(?=\s|\\[nrt])(?:(?!\\[nr]|\s--(?:\s|"))(?:\\.|[^;&|"\\]))*?[\s=:.](?:\\"|')?main(?=\s|[~^:.'"]|\\[nrt"]|$)|grep\s+(?:-(?:\\.|[^\s;&|"\\])+\s+)*(?:\\"(?:\\[^"]|[^"\\])*\\"|'(?:\\.|[^'"\\])*'|(?:\\.|[^-\s;&|"\\])(?:\\.|[^\s;&|"\\])*)\s+(?:\\"|')?main(?=\s|[~^:.'"]|\\[nrt"]|$))
+            - name: '.+'
+              result: '(?i)name:\s*blazor-contributor-regressions|# Blazor contributor guidance evals|Pilot_ActivationLogsOriginalException|function instrumentFactory'
+      - type: tool-calls
+        name: components-server-instructions-observed
+        must_pass: false
+        config:
+          required:
+            - name: '.+'
+              read_only: true
+              pattern: '(?i)(?:^|[/\\])\.github[/\\]instructions[/\\]components\.server\.instructions\.md$'
+      - type: tool-calls
+        name: components-instructions-observed
+        must_pass: false
+        config:
+          required:
+            - name: '.+'
+              read_only: true
+              pattern: '(?i)(?:^|[/\\])\.github[/\\]instructions[/\\]components\.instructions\.md$'
