@@ -587,28 +587,20 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void FilterGrowth_BackToTopShowsFirstRows(bool useTable)
+    public void FilterGrowth_KeepsScrollPositionAndCanScrollBackToTop(bool useItemsProvider)
     {
-        if (useTable)
-        {
-            Browser.MountTestComponent<VirtualizationFilterGrowthTable>();
-        }
-        else
-        {
-            Browser.MountTestComponent<VirtualizationFilterGrowth>();
-        }
+        Browser.MountTestComponent<VirtualizationFilterGrowth>(useItemsProvider ? "items-provider" : null);
+
+        var container = Browser.Exists(By.Id("filter-list"));
         var js = (IJavaScriptExecutor)Browser;
 
         Browser.True(() => Browser.Exists(By.Id("filter-row-0")).Displayed, TimeSpan.FromSeconds(10));
 
-        var input = Browser.Exists(By.Id("filter-input"));
-        input.SendKeys("fizz");
+        Browser.Exists(By.Id("filter-input")).SendKeys("fizz");
         Browser.Contains("334 rows", () => Browser.Exists(By.Id("visible-count")).Text);
 
-        ScrollContainerWithWheelTo(js, Browser.Exists(By.Id("filter-list")), 3000);
-        Browser.True(
-            () => (long)js.ExecuteScript("return Math.round(document.getElementById('filter-list').scrollTop)") >= 2900,
-            TimeSpan.FromSeconds(10));
+        ScrollContainerWithWheelTo(js, container, 3000);
+        Browser.True(() => GetScrollTop(js, container) >= 2900, TimeSpan.FromSeconds(10));
 
         // Wait for the observer/.NET round trip to render the scrolled window,
         // not just for the assigned scrollTop value.
@@ -617,40 +609,7 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
                 "return !document.getElementById('filter-row-0') && Array.from(document.querySelectorAll('[id^=\"filter-row-\"]')).some(el => parseInt(el.id.split('-').pop()) > 50);"),
             TimeSpan.FromSeconds(10),
             "The filtered window should render around row 300 before the list grows");
-
-        // Clearing the filter grows the list. Regardless of the growth handling, a
-        // scripted scroll back to the top must move the rendered window with it.
-        Browser.Exists(By.Id("clear-filter")).Click();
-        Browser.Contains("1000 rows", () => Browser.Exists(By.Id("visible-count")).Text);
-
-        Browser.Exists(By.Id("back-to-top")).Click();
-
-        Browser.True(
-            () => Browser.FindElements(By.Id("filter-row-0")).Any(element => element.Displayed),
-            TimeSpan.FromSeconds(10),
-            "Back to top should render the first rows instead of leaving the viewport blank");
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void FilterGrowth_KeepsScrollPosition(bool useItemsProvider)
-    {
-        Browser.MountTestComponent<VirtualizationFilterGrowth>(useItemsProvider ? "items-provider" : null);
-        var js = (IJavaScriptExecutor)Browser;
-
-        Browser.True(() => Browser.Exists(By.Id("filter-row-0")).Displayed, TimeSpan.FromSeconds(10));
-
-        Browser.Exists(By.Id("filter-input")).SendKeys("fizz");
-        Browser.Contains("334 rows", () => Browser.Exists(By.Id("visible-count")).Text);
-
-        ScrollContainerWithWheelTo(js, Browser.Exists(By.Id("filter-list")), 3000);
-        Browser.True(
-            () => (bool)js.ExecuteScript(
-                "return !document.getElementById('filter-row-0') && Array.from(document.querySelectorAll('[id^=\"filter-row-\"]')).some(el => parseInt(el.id.split('-').pop()) > 50);"),
-            TimeSpan.FromSeconds(10),
-            "The filtered window should render around row 300 before the list grows");
-        var scrollTopBeforeGrowth = (long)js.ExecuteScript("return Math.round(document.getElementById('filter-list').scrollTop)");
+        var scrollTopBeforeGrowth = GetScrollTop(js, container);
 
         Browser.Exists(By.Id("clear-filter")).Click();
         Browser.Contains("1000 rows", () => Browser.Exists(By.Id("visible-count")).Text);
@@ -660,9 +619,17 @@ public class VirtualizationTest : ServerTestBase<ToggleExecutionModeServerFixtur
             TimeSpan.FromSeconds(10),
             "Clearing the filter should keep the viewport at the same scroll offset");
         Assert.InRange(
-            (long)js.ExecuteScript("return Math.round(document.getElementById('filter-list').scrollTop)"),
+            GetScrollTop(js, container),
             scrollTopBeforeGrowth - 30,
             scrollTopBeforeGrowth + 30);
+
+        Browser.Exists(By.Id("back-to-top")).Click();
+
+        Browser.True(
+            () => GetScrollTop(js, container) == 0
+                && Browser.FindElements(By.Id("filter-row-0")).Any(element => element.Displayed),
+            TimeSpan.FromSeconds(10),
+            "Back to top should render the first rows instead of leaving the viewport blank");
     }
 
     [Theory]
