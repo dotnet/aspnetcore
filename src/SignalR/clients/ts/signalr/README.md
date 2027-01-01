@@ -34,7 +34,9 @@ To use the client in a webworker, copy `*.js` files from the `dist/webworker` fo
 
 ### Node.js
 
-To use the client in a NodeJS application, install the package to your `node_modules` folder and use `require('@microsoft/signalr')` to load the module. The object returned by `require('@microsoft/signalr')` has the same members as the global `signalR` object (when used in a browser).
+The client requires Node.js 18 or later. To use the client in a NodeJS application, install the package to your `node_modules` folder and use `require('@microsoft/signalr')` to load the module. The object returned by `require('@microsoft/signalr')` has the same members as the global `signalR` object (when used in a browser).
+
+The Server-Sent Events transport in Node.js uses the built-in `fetch`, which does not use `http.globalAgent`/`https.globalAgent`. On Node.js 18 and later, the default `HttpClient` (used for negotiation, Long Polling, and sending messages) also uses the built-in `fetch`. If your application routes traffic through a proxy by configuring those agents, configure the equivalent for `fetch` (for example, a proxy dispatcher set with `setGlobalDispatcher` from the `undici` package, or `NODE_USE_ENV_PROXY=1` on Node.js versions that support it), or provide a custom `httpClient` that uses those agents together with the WebSockets or Long Polling transport.
 
 ### Example (Browser)
 

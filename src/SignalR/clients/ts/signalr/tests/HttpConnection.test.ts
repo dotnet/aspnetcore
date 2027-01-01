@@ -1736,6 +1736,62 @@ describe("HttpConnection", () => {
             "Failed to start the connection: Error: Unable to connect to the server with any of the available transports. Error: ServerSentEvents failed: Error: EventSource constructor called.");
         });
 
+        it("uses Node EventSource and forwards headers through fetch", () => {
+            const originalFetch = globalThis.fetch;
+            const fetchMock = jest.fn((_input: RequestInfo | URL, _init?: RequestInit) => new Promise<Response>(() => {}));
+            globalThis.fetch = fetchMock;
+
+            let eventSource: EventSource | undefined;
+            try {
+                const connection = new HttpConnection("http://tempuri.org", commonOptions);
+                const NodeEventSource = (connection as any)._options.EventSource;
+                eventSource = new NodeEventSource("http://tempuri.org", { headers: { "X-Test": "value" } } as EventSourceInit);
+
+                expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("X-Test")).toEqual("value");
+            } finally {
+                eventSource?.close();
+                globalThis.fetch = originalFetch;
+            }
+        });
+
+        it("keeps the SSE Accept header when an override is empty", () => {
+            const originalFetch = globalThis.fetch;
+            const fetchMock = jest.fn((_input: RequestInfo | URL, _init?: RequestInit) => new Promise<Response>(() => {}));
+            globalThis.fetch = fetchMock;
+
+            let eventSource: EventSource | undefined;
+            try {
+                const connection = new HttpConnection("http://tempuri.org", commonOptions);
+                const NodeEventSource = (connection as any)._options.EventSource;
+                eventSource = new NodeEventSource("http://tempuri.org", { headers: { Accept: "" } } as EventSourceInit);
+
+                expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("Accept")).toEqual("text/event-stream");
+            } finally {
+                eventSource?.close();
+                globalThis.fetch = originalFetch;
+            }
+        });
+
+        it("cancels the response body when Node EventSource will reject the response", async () => {
+            const originalFetch = globalThis.fetch;
+            const cancel = jest.fn(() => Promise.resolve());
+            const response = { status: 404, headers: new Headers({ "content-type": "text/plain" }), body: { cancel } } as unknown as Response;
+            globalThis.fetch = jest.fn(() => Promise.resolve(response));
+
+            let eventSource: EventSource | undefined;
+            try {
+                const connection = new HttpConnection("http://tempuri.org", commonOptions);
+                const NodeEventSource = (connection as any)._options.EventSource;
+                eventSource = new NodeEventSource("http://tempuri.org", {} as EventSourceInit);
+                await new Promise<void>((resolve) => { eventSource!.onerror = () => resolve(); });
+
+                expect(cancel).toHaveBeenCalledTimes(1);
+            } finally {
+                eventSource?.close();
+                globalThis.fetch = originalFetch;
+            }
+        });
+
         it("uses WebSocket constructor from options if provided", async () => {
             await VerifyLogger.run(async (logger) => {
                 class BadConstructorWebSocket {
