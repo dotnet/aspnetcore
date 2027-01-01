@@ -430,6 +430,158 @@ public class BodyValidationIntegrationTests
         Assert.Empty(modelState);
     }
 
+    [Fact]
+    public async Task FromBodyAllowingEmptyInputOnActionParameter_EmptyBodyWithoutContentLength_BindsToNullValue()
+    {
+        // Arrange
+        var parameter = new ParameterDescriptor
+        {
+            Name = "Parameter1",
+            BindingInfo = new BindingInfo
+            {
+                BinderModelName = "CustomParameter",
+                BindingSource = BindingSource.Body
+            },
+            ParameterType = typeof(Person)
+        };
+
+        var testContext = ModelBindingTestHelper.GetTestContext(
+            request =>
+            {
+                request.Body = new MemoryStream(Encoding.UTF8.GetBytes(string.Empty));
+                request.ContentType = "application/json";
+                // No Content-Length set
+            });
+        testContext.MvcOptions.AllowEmptyInputInBodyModelBinding = true;
+
+        var modelState = testContext.ModelState;
+        var parameterBinder = ModelBindingTestHelper.GetParameterBinder(testContext.HttpContext.RequestServices);
+
+        // Act
+        var modelBindingResult = await parameterBinder.BindModelAsync(parameter, testContext);
+
+        // Assert
+        Assert.True(modelBindingResult.IsModelSet);
+        Assert.Null(modelBindingResult.Model);
+
+        Assert.True(modelState.IsValid);
+        Assert.Empty(modelState);
+    }
+
+    [Fact]
+    public async Task FromBodyEmptyBodyBehaviorAllow_EmptyBodyWithoutContentLength_BindsToNullValue()
+    {
+        // Arrange
+        var parameter = new ParameterDescriptor
+        {
+            Name = "Parameter1",
+            BindingInfo = new BindingInfo
+            {
+                BinderModelName = "CustomParameter",
+                BindingSource = BindingSource.Body,
+                EmptyBodyBehavior = EmptyBodyBehavior.Allow,
+            },
+            ParameterType = typeof(Person)
+        };
+
+        var testContext = ModelBindingTestHelper.GetTestContext(
+            request =>
+            {
+                request.Body = new MemoryStream(Encoding.UTF8.GetBytes(string.Empty));
+                request.ContentType = "application/json";
+                // No Content-Length set
+            });
+
+        var modelState = testContext.ModelState;
+        var parameterBinder = ModelBindingTestHelper.GetParameterBinder(testContext.HttpContext.RequestServices);
+
+        // Act
+        var modelBindingResult = await parameterBinder.BindModelAsync(parameter, testContext);
+
+        // Assert
+        Assert.True(modelBindingResult.IsModelSet);
+        Assert.Null(modelBindingResult.Model);
+
+        Assert.True(modelState.IsValid);
+        Assert.Empty(modelState);
+    }
+
+    [Fact]
+    public async Task FromBodyAllowingEmptyInput_NoContentType_NoContentLength_BindsToNullValue()
+    {
+        // Arrange
+        var parameter = new ParameterDescriptor
+        {
+            Name = "Parameter1",
+            BindingInfo = new BindingInfo
+            {
+                BinderModelName = "CustomParameter",
+                BindingSource = BindingSource.Body
+            },
+            ParameterType = typeof(Person)
+        };
+
+        var testContext = ModelBindingTestHelper.GetTestContext(
+            request =>
+            {
+                request.Body = new MemoryStream(Encoding.UTF8.GetBytes(string.Empty));
+                request.ContentType = null;
+                // No Content-Length set
+            });
+        testContext.MvcOptions.AllowEmptyInputInBodyModelBinding = true;
+
+        var modelState = testContext.ModelState;
+        var parameterBinder = ModelBindingTestHelper.GetParameterBinder(testContext.HttpContext.RequestServices);
+
+        // Act
+        var modelBindingResult = await parameterBinder.BindModelAsync(parameter, testContext);
+
+        // Assert
+        Assert.True(modelBindingResult.IsModelSet);
+        Assert.Null(modelBindingResult.Model);
+
+        Assert.True(modelState.IsValid);
+        Assert.Empty(modelState);
+    }
+
+    [Fact]
+    public async Task FromBodyAllowingEmptyInput_NoContentType_ContentLengthZero_BindsToNullValue()
+    {
+        // Arrange
+        var parameter = new ParameterDescriptor
+        {
+            Name = "Parameter1",
+            BindingInfo = new BindingInfo
+            {
+                BinderModelName = "CustomParameter",
+                BindingSource = BindingSource.Body
+            },
+            ParameterType = typeof(Person)
+        };
+
+        var testContext = ModelBindingTestHelper.GetTestContext(
+            request =>
+            {
+                request.Body = new MemoryStream(Encoding.UTF8.GetBytes(string.Empty));
+                request.ContentType = null;
+                request.ContentLength = 0;
+            });
+        testContext.MvcOptions.AllowEmptyInputInBodyModelBinding = true;
+
+        var modelState = testContext.ModelState;
+        var parameterBinder = ModelBindingTestHelper.GetParameterBinder(testContext.HttpContext.RequestServices);
+
+        // Act
+        var modelBindingResult = await parameterBinder.BindModelAsync(parameter, testContext);
+
+        // Assert
+        Assert.True(modelBindingResult.IsModelSet);
+        Assert.Null(modelBindingResult.Model);
+
+        Assert.True(modelState.IsValid);
+        Assert.Empty(modelState);
+    }
+
     private class Person4
     {
         [FromBody]

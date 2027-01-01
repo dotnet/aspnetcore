@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.Core;
@@ -93,11 +94,7 @@ public abstract class InputFormatter : IInputFormatter, IApiRequestFormatMetadat
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        var canHaveBody = context.HttpContext.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody;
-        // In case the feature is not registered
-        canHaveBody ??= context.HttpContext.Request.ContentLength != 0;
-
-        if (canHaveBody is false)
+        if (!CanHaveBody(context.HttpContext))
         {
             if (context.TreatEmptyInputAsDefaultValue)
             {
@@ -108,6 +105,37 @@ public abstract class InputFormatter : IInputFormatter, IApiRequestFormatMetadat
         }
 
         return ReadRequestBodyAsync(context);
+    }
+
+    internal static bool CanHaveBody(HttpContext httpContext)
+    {
+        ArgumentNullException.ThrowIfNull(httpContext);
+
+        var request = httpContext.Request;
+        if (request.ContentLength == 0)
+        {
+            return false;
+        }
+
+        var canHaveBody = httpContext.Features?.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody;
+        if (canHaveBody == false)
+        {
+            return false;
+        }
+
+        if (request.ContentLength is null && IsKnownEmptyStream(request.Body))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsKnownEmptyStream(Stream? body)
+    {
+        return body is null ||
+            body == Stream.Null ||
+            (body.GetType() == typeof(MemoryStream) && body.CanSeek && body.Length == 0);
     }
 
     /// <summary>
