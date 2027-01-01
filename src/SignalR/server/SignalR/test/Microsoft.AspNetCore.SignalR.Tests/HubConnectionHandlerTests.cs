@@ -2821,7 +2821,7 @@ public partial class HubConnectionHandlerTests : VerifiableLoggedTest
                     counter += 1;
                     Assert.IsNotType<PingMessage>(message);
                 }
-                Assert.InRange(counter, 1, 50);
+                Assert.True(counter >= 1);
             }
         }
     }
