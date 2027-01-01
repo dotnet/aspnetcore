@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Text;
+
 namespace Microsoft.AspNetCore.Components.AI;
 
 /// <summary>
@@ -12,6 +14,12 @@ public class RichContentBlock : ContentBlock
 {
     private readonly List<string> _segments = new();
     private string? _cachedText;
+    internal List<RichTextNode>? _paragraphs;
+    internal StringBuilder? _trailingParagraphBuffer;
+    internal TextNode? _trailingTextNode;
+    internal bool _hasIncrementalParagraphState;
+
+    internal bool HasMultipleSegments => _segments.Count > 1;
 
     /// <summary>
     /// Gets the concatenation of every text fragment received so far.
@@ -41,5 +49,14 @@ public class RichContentBlock : ContentBlock
         _segments.Add(text);
         _cachedText = text;
         Content = content;
+        ResetIncrementalParagraphState();
+    }
+
+    internal void ResetIncrementalParagraphState()
+    {
+        _paragraphs = null;
+        _trailingParagraphBuffer?.Clear();
+        _trailingTextNode = null;
+        _hasIncrementalParagraphState = false;
     }
 }
