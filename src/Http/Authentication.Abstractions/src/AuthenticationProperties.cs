@@ -99,6 +99,10 @@ public class AuthenticationProperties
     /// <summary>
     /// Gets or sets the time at which the authentication ticket expires.
     /// </summary>
+    /// <remarks>
+    /// Authentication handlers that support sliding expiration may renew the ticket with a later expiration time.
+    /// Set <see cref="AllowRefresh"/> to <c>false</c> to prevent this.
+    /// </remarks>
     [JsonIgnore]
     public DateTimeOffset? ExpiresUtc
     {
