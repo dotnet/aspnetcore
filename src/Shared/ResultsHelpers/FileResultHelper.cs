@@ -175,13 +175,13 @@ internal static partial class FileResultHelper
             // the Range header field.
             if (ifRange.LastModified.HasValue)
             {
-                if (lastModified.HasValue && lastModified > ifRange.LastModified)
+                if (!lastModified.HasValue || lastModified != ifRange.LastModified)
                 {
                     Log.IfRangeLastModifiedPreconditionFailed(logger, lastModified, ifRange.LastModified);
                     return false;
                 }
             }
-            else if (etag != null && ifRange.EntityTag != null && !ifRange.EntityTag.Compare(etag, useStrongComparison: true))
+            else if (ifRange.EntityTag != null && (etag is null || !ifRange.EntityTag.Compare(etag, useStrongComparison: true)))
             {
                 Log.IfRangeETagPreconditionFailed(logger, etag, ifRange.EntityTag);
                 return false;
@@ -412,7 +412,7 @@ internal static partial class FileResultHelper
             DateTimeOffset? ifUnmodifiedSinceDate);
 
         [LoggerMessage(36, LogLevel.Debug,
-            "Could not serve range as the file was modified (at {LastModified}) after the if-Range's last modified date '{IfRangeLastModified}'.",
+            "Could not serve range as the file's last modified date (at {LastModified}) does not match the if-Range's last modified date '{IfRangeLastModified}'.",
             EventName = "IfRangeLastModifiedPreconditionFailed")]
         public static partial void IfRangeLastModifiedPreconditionFailed(
             ILogger logger,
@@ -424,7 +424,7 @@ internal static partial class FileResultHelper
             EventName = "IfRangeETagPreconditionFailed")]
         public static partial void IfRangeETagPreconditionFailed(
             ILogger logger,
-            EntityTagHeaderValue currentETag,
+            EntityTagHeaderValue? currentETag,
             EntityTagHeaderValue IfRangeETag);
 
         [LoggerMessage(38, LogLevel.Debug,

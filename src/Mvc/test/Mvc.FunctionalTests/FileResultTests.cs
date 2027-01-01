@@ -907,7 +907,6 @@ public class FileResultTests : LoggedTest
         // Arrange
         var httpRequestMessage = new HttpRequestMessage(HttpMethod.Head, "http://localhost/EmbeddedFiles/DownloadFileWithFileName");
         httpRequestMessage.Headers.TryAddWithoutValidation("Range", rangeString);
-        httpRequestMessage.Headers.IfRange = new RangeConditionHeaderValue(new EntityTagHeaderValue("\"Etag\""));
 
         // Act
         var response = await Client.SendAsync(httpRequestMessage);
