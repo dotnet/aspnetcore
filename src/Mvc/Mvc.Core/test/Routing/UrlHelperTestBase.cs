@@ -58,6 +58,33 @@ public abstract class UrlHelperTestBase
     }
 
     [Theory]
+    [InlineData(null, "~//evil.com/x", "/%2Fevil.com/x")]
+    [InlineData("", "~/\\evil.com", "/%5Cevil.com")]
+    [InlineData(null, "~//", "/%2F")]
+    [InlineData(null, "~/\t/evil.com", "/%09%2Fevil.com")]
+    [InlineData(null, "~/\r\n\\evil.com", "/%0D%0A%5Cevil.com")]
+    [InlineData(null, "~/\t\tevil.com", "/\t\tevil.com")]
+    [InlineData("/", "~//evil.com", "/%2Fevil.com")]
+    [InlineData("/", "~/a", "/a")]
+    [InlineData("/myapproot", "~//evil.com/x", "/myapproot//evil.com/x")]
+    [InlineData("/myapproot", "~/\t/evil.com", "/myapproot/\t/evil.com")]
+    [InlineData("/myapproot", "~/\\evil.com", "/myapproot/\\evil.com")]
+    public void Content_DoesNotReturnProtocolRelativeUrl(
+        string appRoot,
+        string contentPath,
+        string expectedPath)
+    {
+        // Arrange
+        var urlHelper = CreateUrlHelper(appRoot);
+
+        // Act
+        var path = urlHelper.Content(contentPath);
+
+        // Assert
+        Assert.Equal(expectedPath, path);
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData(" ")]

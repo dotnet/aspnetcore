@@ -254,6 +254,16 @@ public class UrlResolutionTagHelper : TagHelper
         var appRelativeUrl = urlHelper.Content(trimmedUrl);
         var postTildeSlashUrlValue = trimmedUrl.Substring(2);
 
+        // The value is HTML-encoded; once the browser decodes it and drops tab/newline characters it may start with a
+        // separator and make the URL a network-path reference. Resolve "~/." instead so the first segment is "/." and
+        // the URL stays local.
+        if (StartsWithPossibleSeparator(postTildeSlashUrlValue) &&
+            (!appRelativeUrl.EndsWith(postTildeSlashUrlValue, StringComparison.Ordinal) ||
+             (appRelativeUrl.Length == postTildeSlashUrlValue.Length + 1 && appRelativeUrl[0] == '/')))
+        {
+            appRelativeUrl = urlHelper.Content("~/." + postTildeSlashUrlValue);
+        }
+
         if (!appRelativeUrl.EndsWith(postTildeSlashUrlValue, StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
@@ -273,6 +283,9 @@ public class UrlResolutionTagHelper : TagHelper
 
         return true;
     }
+
+    private static bool StartsWithPossibleSeparator(string value)
+        => value.Length > 0 && value[0] is '/' or '\\' or '&' or '\t' or '\n' or '\r';
 
     private static bool TryCreateTrimmedString(string input, [NotNullWhen(true)] out string? trimmed)
     {

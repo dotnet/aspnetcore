@@ -1,9 +1,11 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Html;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.AspNetCore.Razor.TagHelpers;
 using Microsoft.Extensions.WebEncoders.Testing;
@@ -191,6 +193,100 @@ public class UrlResolutionTagHelperTest
         var htmlContent = Assert.IsAssignableFrom<IHtmlContent>(attribute.Value);
         Assert.Equal(expectedHref, HtmlContentUtilities.HtmlContentToString(htmlContent), StringComparer.Ordinal);
         Assert.Equal(HtmlAttributeValueStyle.DoubleQuotes, attribute.ValueStyle);
+    }
+
+    [Theory]
+    [InlineData("", "~/", "/evil.com/x", "/./evil.com/x")]
+    [InlineData("", "~/", "\\evil.com", "/.\\evil.com")]
+    [InlineData("", "~//", "evil.com", "/./evil.com")]
+    [InlineData("", "~/", "\t/evil.com", "/.&#x9;/evil.com")]
+    [InlineData("", "~/&#x9;", "/evil.com", "/.&#x9;/evil.com")]
+    [InlineData("", "~/&sol;", "evil.com", "/.&sol;evil.com")]
+    [InlineData("", "~//item/&colon;", "x", "/./item/&colon;x")]
+    [InlineData("/", "~/", "/evil.com", "/./evil.com")]
+    [InlineData("", "~/", "home/index.html", "/home/index.html")]
+    [InlineData("/approot", "~/", "\t/evil.com", "/approot/&#x9;/evil.com")]
+    [InlineData("/approot", "~/", "/evil.com/x", "/approot//evil.com/x")]
+    public void Process_DoesNotResolveToProtocolRelativeUrl_InHtmlContent(
+        string pathBase,
+        string staticValue,
+        string dynamicValue,
+        string expectedHref)
+    {
+        // Arrange
+        var httpContext = new DefaultHttpContext();
+        httpContext.Request.PathBase = new PathString(pathBase);
+        var urlHelper = new UrlHelper(new ActionContext(httpContext, new AspNetCore.Routing.RouteData(), new ActionDescriptor()));
+        var urlHelperFactory = new Mock<IUrlHelperFactory>();
+        urlHelperFactory
+            .Setup(f => f.GetUrlHelper(It.IsAny<ActionContext>()))
+            .Returns(urlHelper);
+        var tagHelper = new UrlResolutionTagHelper(urlHelperFactory.Object, HtmlEncoder.Default)
+        {
+            ViewContext = new Rendering.ViewContext { HttpContext = httpContext }
+        };
+        var tagHelperOutput = new TagHelperOutput(
+            tagName: "form",
+            attributes: new TagHelperAttributeList
+            {
+                { "action", new HtmlContentBuilder().AppendHtml(staticValue).Append(dynamicValue) },
+            },
+            getChildContentAsync: (useCachedResult, encoder) => Task.FromResult<TagHelperContent>(null));
+        var context = new TagHelperContext(
+            tagName: "form",
+            allAttributes: new TagHelperAttributeList(
+                Enumerable.Empty<TagHelperAttribute>()),
+            items: new Dictionary<object, object>(),
+            uniqueId: "test");
+
+        // Act
+        tagHelper.Process(context, tagHelperOutput);
+
+        // Assert
+        var htmlContent = Assert.IsAssignableFrom<IHtmlContent>(tagHelperOutput.Attributes["action"].Value);
+        Assert.IsNotType<HtmlString>(htmlContent);
+        Assert.Equal(expectedHref, HtmlContentUtilities.HtmlContentToString(htmlContent, HtmlEncoder.Default), StringComparer.Ordinal);
+    }
+
+    [Fact]
+    public void Process_KeepsCustomUrlHelperPrefix_InHtmlContent()
+    {
+        // Arrange
+        var urlHelperMock = new Mock<IUrlHelper>();
+        urlHelperMock
+            .Setup(urlHelper => urlHelper.Content(It.IsAny<string>()))
+            .Returns(new Func<string, string>(value => "//cdn.example.com" + value.Substring(1)));
+        var urlHelperFactory = new Mock<IUrlHelperFactory>();
+        urlHelperFactory
+            .Setup(f => f.GetUrlHelper(It.IsAny<ActionContext>()))
+            .Returns(urlHelperMock.Object);
+        var tagHelper = new UrlResolutionTagHelper(urlHelperFactory.Object, new HtmlTestEncoder())
+        {
+            ViewContext = new Rendering.ViewContext { HttpContext = new DefaultHttpContext() }
+        };
+        var tagHelperOutput = new TagHelperOutput(
+            tagName: "link",
+            attributes: new TagHelperAttributeList
+            {
+                { "href", new HtmlContentBuilder().AppendHtml("~/").Append("css/site.css") },
+            },
+            getChildContentAsync: (useCachedResult, encoder) => Task.FromResult<TagHelperContent>(null));
+        var context = new TagHelperContext(
+            tagName: "link",
+            allAttributes: new TagHelperAttributeList(
+                Enumerable.Empty<TagHelperAttribute>()),
+            items: new Dictionary<object, object>(),
+            uniqueId: "test");
+
+        // Act
+        tagHelper.Process(context, tagHelperOutput);
+
+        // Assert
+        var htmlContent = Assert.IsAssignableFrom<IHtmlContent>(tagHelperOutput.Attributes["href"].Value);
+        Assert.Equal(
+            "HtmlEncode[[//cdn.example.com/]]HtmlEncode[[css/site.css]]",
+            HtmlContentUtilities.HtmlContentToString(htmlContent),
+            StringComparer.Ordinal);
     }
 
     public static TheoryData<string> UnresolvableUrlData

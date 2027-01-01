@@ -4,6 +4,7 @@
 using System;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 using Microsoft.AspNetCore.Http;
 
 namespace Microsoft.AspNetCore.Internal;
@@ -24,7 +25,40 @@ internal static class SharedUrlHelper
 
             var path = applicationPath.Add(segment);
             Debug.Assert(path.HasValue);
-            return path.Value;
+
+            var value = path.Value;
+            // Keep the result an absolute local path: "//host" and "/\host" are network-path references,
+            // and browsers ignore ASCII tab and newline characters, so "/\t/host" is one as well.
+            if (value.Length > 1 && value[0] == '/')
+            {
+                var i = 1;
+                while (i < value.Length && (value[i] == '\t' || value[i] == '\n' || value[i] == '\r'))
+                {
+                    i++;
+                }
+
+                if (i < value.Length && (value[i] == '/' || value[i] == '\\'))
+                {
+                    var builder = new StringBuilder(value.Length + (2 * i));
+                    builder.Append('/');
+                    for (var j = 1; j <= i; j++)
+                    {
+                        builder.Append(value[j] switch
+                        {
+                            '\t' => "%09",
+                            '\n' => "%0A",
+                            '\r' => "%0D",
+                            '/' => "%2F",
+                            _ => "%5C",
+                        });
+                    }
+
+                    builder.Append(value, i + 1, value.Length - i - 1);
+                    return builder.ToString();
+                }
+            }
+
+            return value;
         }
 
         return contentPath;
