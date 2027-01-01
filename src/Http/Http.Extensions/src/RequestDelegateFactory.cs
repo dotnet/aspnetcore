@@ -1404,7 +1404,7 @@ public static partial class RequestDelegateFactory
                 }
                 try
                 {
-                    bodyValue = await httpContext.Request.ReadFromJsonAsync(jsonTypeInfo);
+                    bodyValue = await httpContext.Request.ReadFromJsonAsync(jsonTypeInfo, httpContext.RequestAborted);
                 }
                 catch (BadHttpRequestException ex)
                 {

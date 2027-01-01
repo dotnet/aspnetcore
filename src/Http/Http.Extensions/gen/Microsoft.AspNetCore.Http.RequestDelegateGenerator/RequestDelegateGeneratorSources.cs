@@ -71,7 +71,7 @@ internal static class RequestDelegateGeneratorSources
                 }
                 try
                 {
-                    bodyValue = await httpContext.Request.ReadFromJsonAsync(jsonTypeInfo);
+                    bodyValue = await httpContext.Request.ReadFromJsonAsync(jsonTypeInfo, httpContext.RequestAborted);
                     bodyValueSet = bodyValue != null;
                 }
                 catch (BadHttpRequestException badHttpRequestException)
