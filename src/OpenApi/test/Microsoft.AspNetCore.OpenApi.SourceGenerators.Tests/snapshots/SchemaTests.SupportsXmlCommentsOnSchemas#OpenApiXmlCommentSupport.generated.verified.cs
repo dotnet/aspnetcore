@@ -53,7 +53,13 @@ namespace Microsoft.AspNetCore.OpenApi.Generated
         private static global::System.Collections.Generic.Dictionary<string, XmlComment> GenerateCacheEntries()
         {
             var cache = new global::System.Collections.Generic.Dictionary<string, XmlComment>();
+            AddCacheEntries0(cache);
+            return cache;
+        }
 
+        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void AddCacheEntries0(global::System.Collections.Generic.Dictionary<string, XmlComment> cache)
+        {
             cache.Add(@"T:Todo", new XmlComment(@"This is a todo item.", null, null, null, null, false, null, null, null));
             cache.Add(@"T:Project", new XmlComment(@"The project that contains Todo items.", null, null, null, null, false, null, null, null));
             cache.Add(@"T:ProjectBoard.BoardItem", new XmlComment(@"An item on the board.", null, null, null, null, false, null, null, null));
@@ -84,8 +90,6 @@ namespace Microsoft.AspNetCore.OpenApi.Generated
             cache.Add(@"P:IUser.Name", new XmlComment(@"The user's display name.", null, null, null, null, false, null, null, null));
             cache.Add(@"P:User.Id", new XmlComment(@"The unique identifier for the user.", null, null, null, null, false, null, null, null));
             cache.Add(@"P:User.Name", new XmlComment(@"The user's display name.", null, null, null, null, false, null, null, null));
-
-            return cache;
         }
     }
 

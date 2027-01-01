@@ -53,7 +53,13 @@ namespace Microsoft.AspNetCore.OpenApi.Generated
         private static global::System.Collections.Generic.Dictionary<string, XmlComment> GenerateCacheEntries()
         {
             var cache = new global::System.Collections.Generic.Dictionary<string, XmlComment>();
+            AddCacheEntries0(cache);
+            return cache;
+        }
 
+        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void AddCacheEntries0(global::System.Collections.Generic.Dictionary<string, XmlComment> cache)
+        {
             cache.Add(@"T:ExampleClass", new XmlComment(@"Every class and member should have a one sentence
 summary describing its purpose.", null, @"     You can expand on that one sentence summary to
      provide more information for readers. In this case,
@@ -181,8 +187,6 @@ method as a cref attribute.
 The parameter and return value are both of an arbitrary type,
 T", null, null, false, null, null, null));
             cache.Add(@"M:DisposableType.Dispose", new XmlComment(null, null, null, null, null, false, null, null, null));
-
-            return cache;
         }
     }
 

@@ -53,10 +53,14 @@ namespace Microsoft.AspNetCore.OpenApi.Generated
         private static global::System.Collections.Generic.Dictionary<string, XmlComment> GenerateCacheEntries()
         {
             var cache = new global::System.Collections.Generic.Dictionary<string, XmlComment>();
-
-            cache.Add(@"M:TestController.Create(Person,ITestService)", new XmlComment(null, null, null, null, null, false, null, [new XmlParameterComment(@"service", @"The service used to create the resource.", null, false)], null));
-
+            AddCacheEntries0(cache);
             return cache;
+        }
+
+        [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void AddCacheEntries0(global::System.Collections.Generic.Dictionary<string, XmlComment> cache)
+        {
+            cache.Add(@"M:TestController.Create(Person,ITestService)", new XmlComment(null, null, null, null, null, false, null, [new XmlParameterComment(@"service", @"The service used to create the resource.", null, false)], null));
         }
     }
 

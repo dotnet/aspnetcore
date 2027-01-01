@@ -33,6 +33,17 @@ public static partial class SnapshotTestHelper
 
     public static Task Verify(string source, IIncrementalGenerator generator, Dictionary<string, List<string>> classLibrarySources, out Compilation compilation, out List<byte[]> generatedAssemblies)
     {
+        var driver = RunGenerator(source, generator, classLibrarySources, out compilation, out generatedAssemblies);
+        return Verifier
+            .Verify(driver)
+            .ScrubLinesWithReplace(line => InterceptsLocationRegex().Replace(line, "[InterceptsLocation]"))
+            .UseDirectory(SkipOnHelixAttribute.OnHelix()
+                ? Path.Combine(AppContext.BaseDirectory, "snapshots")
+                : "snapshots");
+    }
+
+    public static GeneratorDriver RunGenerator(string source, IIncrementalGenerator generator, Dictionary<string, List<string>> classLibrarySources, out Compilation compilation, out List<byte[]> generatedAssemblies)
+    {
         var references = AppDomain.CurrentDomain.GetAssemblies()
                 .Where(assembly => !assembly.IsDynamic && !string.IsNullOrWhiteSpace(assembly.Location))
                 .Select(assembly => MetadataReference.CreateFromFile(assembly.Location))
@@ -118,12 +129,7 @@ public static partial class SnapshotTestHelper
             additionalTexts: additionalTexts,
             parseOptions: ParseOptions);
 
-        return Verifier
-            .Verify(driver.RunGeneratorsAndUpdateCompilation(inputCompilation, out compilation, out var diagnostics))
-            .ScrubLinesWithReplace(line => InterceptsLocationRegex().Replace(line, "[InterceptsLocation]"))
-            .UseDirectory(SkipOnHelixAttribute.OnHelix()
-                ? Path.Combine(AppContext.BaseDirectory, "snapshots")
-                : "snapshots");
+        return driver.RunGeneratorsAndUpdateCompilation(inputCompilation, out compilation, out _);
     }
 
     public static async Task VerifyOpenApi(Compilation compilation, Action<OpenApiDocument> verifyFunc)

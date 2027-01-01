@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
-using System.Linq;
 using Microsoft.CodeAnalysis;
 
 namespace Microsoft.AspNetCore.OpenApi.SourceGenerators;
@@ -36,11 +35,13 @@ public sealed partial class XmlCommentGenerator : IIncrementalGenerator
             .Collect();
 
         var generatedCommentsFromXmlFile = parsedCommentsFromXmlFile
-            .Select(EmitCommentsCache);
+            .SelectMany(EmitCacheEntries)
+            .Collect();
         var generatedCommentsFromCompilation = parsedCommentsFromCompilation
-            .Select(EmitCommentsCache);
+            .SelectMany(EmitCacheEntries)
+            .Collect();
 
-        var result = generatedCommentsFromXmlFile.Collect()
+        var result = generatedCommentsFromXmlFile
             .Combine(generatedCommentsFromCompilation)
             .Combine(groupedAddOpenApiInvocations);
 
@@ -48,10 +49,8 @@ public sealed partial class XmlCommentGenerator : IIncrementalGenerator
         {
             var groupedAddOpenApiInvocations = output.Right;
             var (generatedCommentsFromXmlFile, generatedCommentsFromCompilation) = output.Left;
-            var compiledXmlFileComments = !generatedCommentsFromXmlFile.IsDefaultOrEmpty
-                ? string.Join("\n", generatedCommentsFromXmlFile)
-                : string.Empty;
-            Emit(context, compiledXmlFileComments, generatedCommentsFromCompilation, groupedAddOpenApiInvocations);
+            var cacheEntries = generatedCommentsFromXmlFile.AddRange(generatedCommentsFromCompilation);
+            Emit(context, cacheEntries, groupedAddOpenApiInvocations);
         });
     }
 }
