@@ -679,6 +679,29 @@ public class TemplateBinderTests
             "/v1");
     }
 
+    [Theory]
+    [InlineData("//segment/rest", "/%2Fsegment/rest")]
+    [InlineData("//segment", "/%2Fsegment")]
+    [InlineData("/segment/rest", "/segment/rest")]
+    [InlineData("segment/rest", "/segment/rest")]
+    [InlineData("//", "/%2F")]
+    public void GetUrlWithRootCatchAllAndDoubleLeadingSlash(string value, string expected)
+    {
+        var binder = new TemplateBinder(
+            UrlEncoder.Default,
+            new DefaultObjectPoolProvider().Create(new UriBuilderContextPooledObjectPolicy()),
+            RoutePatternFactory.Parse("{**p}"),
+            defaults: null,
+            requiredKeys: null,
+            parameterPolicies: null);
+        var result = binder.GetValues(
+            new RouteValueDictionary(new { p = value }),
+            new RouteValueDictionary());
+
+        Assert.NotNull(result);
+        Assert.Equal(expected, binder.BindValues(result.AcceptedValues));
+    }
+
     [Fact]
     public void GetUrlWithLeadingTildeSlash()
     {

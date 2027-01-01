@@ -48,6 +48,8 @@ public class UriBuildingContextTest
     [InlineData("/a", 0, 2, "/UrlEncode[[a]]")]
     [InlineData("a", 0, 1, "/UrlEncode[[a]]")]
     [InlineData("a/", 0, 2, "/UrlEncode[[a]]/")]
+    [InlineData("//segment/rest", 0, 14, "/%2FUrlEncode[[segment]]/UrlEncode[[rest]]")]
+    [InlineData("//", 0, 2, "/%2F")]
     public void EncodeValue_EncodesOnlySlashes_WithinSubsegment_WhenEncodeSlashes_IsFalse(
         string value,
         int startIndex,
@@ -63,6 +65,26 @@ public class UriBuildingContextTest
 
         // Assert
         Assert.Equal(expected, uriBuilldingContext.ToString());
+    }
+
+    [Theory]
+    [InlineData("//segment/rest", false, "/%2FUrlEncode[[segment]]/UrlEncode[[rest]]")]
+    [InlineData("//segment/rest", true, "/%2FUrlEncode[[segment/rest]]")]
+    [InlineData("///segment", false, "/%2F/UrlEncode[[segment]]")]
+    [InlineData("//", false, "/%2F")]
+    [InlineData("/segment/rest", false, "/UrlEncode[[segment]]/UrlEncode[[rest]]")]
+    public void Accept_ValueWithDoubleLeadingSlash_EncodesSecondSlash(string value, bool encodeSlashes, string expected)
+    {
+        // Arrange
+        var urlTestEncoder = new UrlTestEncoder();
+        var uriBuilldingContext = new UriBuildingContext(urlTestEncoder);
+
+        // Act
+        uriBuilldingContext.Accept(value, encodeSlashes);
+
+        // Assert
+        Assert.Equal(expected, uriBuilldingContext.ToString());
+        Assert.Equal(expected, uriBuilldingContext.ToPathString().Value);
     }
 
     [Theory]
@@ -82,6 +104,11 @@ public class UriBuildingContextTest
     [InlineData("", false, true, "")]
     [InlineData("", true, false, "")]
     [InlineData("", true, true, "")]
+    [InlineData("//segment/rest", false, false, "/%2FUrlEncode[[segment]]/UrlEncode[[rest]]")]
+    [InlineData("//segment/rest", false, true, "/%2FUrlEncode[[segment/rest]]")]
+    [InlineData("//segment/rest", true, false, "/%2FUrlEncode[[segment]]/UrlEncode[[rest]]/")]
+    [InlineData("//", false, false, "/%2F")]
+    [InlineData("///segment", false, false, "/%2F/UrlEncode[[segment]]")]
     public void ToPathString(string url, bool appendTrailingSlash, bool encodeSlashes, string expected)
     {
         // Arrange

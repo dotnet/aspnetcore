@@ -122,7 +122,17 @@ internal sealed class UriBuildingContext
         if (_path.Length == 0 && value.Length > 0 && value[0] == '/')
         {
             _path.Append('/');
-            EncodeValue(value, 1, value.Length - 1, encodeSlashes);
+            if (value.Length > 1 && value[1] == '/')
+            {
+                // Encode a second leading slash so the generated path cannot be
+                // interpreted as a protocol-relative URL with an authority.
+                _path.Append("%2F");
+                EncodeValue(value, 2, value.Length - 2, encodeSlashes);
+            }
+            else
+            {
+                EncodeValue(value, 1, value.Length - 1, encodeSlashes);
+            }
         }
         else
         {
@@ -228,11 +238,7 @@ internal sealed class UriBuildingContext
     public override string ToString()
     {
         // We can ignore any currently buffered segments - they are are guaranteed to be 'defaults'.
-        if (_path.Length > 0 && _path[0] != '/')
-        {
-            // Normalize generated paths so that they always contain a leading slash.
-            _path.Insert(0, '/');
-        }
+        NormalizeLeadingSlash();
 
         return _path.ToString() + _query.ToString();
     }
@@ -244,11 +250,7 @@ internal sealed class UriBuildingContext
 
         if (_path.Length > 0)
         {
-            if (_path[0] != '/')
-            {
-                // Normalize generated paths so that they always contain a leading slash.
-                _path.Insert(0, '/');
-            }
+            NormalizeLeadingSlash();
 
             if (AppendTrailingSlash && _path[_path.Length - 1] != '/')
             {
@@ -275,6 +277,23 @@ internal sealed class UriBuildingContext
         }
 
         return new QueryString(_query.ToString());
+    }
+
+    private void NormalizeLeadingSlash()
+    {
+        if (_path.Length > 0 && _path[0] != '/')
+        {
+            // Normalize generated paths so that they always contain a leading slash.
+            _path.Insert(0, '/');
+        }
+
+        if (_path.Length > 1 && _path[0] == '/' && _path[1] == '/')
+        {
+            // A leading "//" would be interpreted as a protocol-relative URL
+            // with an authority, so encode the second slash.
+            _path.Remove(1, 1);
+            _path.Insert(1, "%2F");
+        }
     }
 
     private void EncodeValue(string value)
