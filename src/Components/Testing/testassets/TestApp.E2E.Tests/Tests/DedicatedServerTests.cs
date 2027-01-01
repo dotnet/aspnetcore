@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Net.Http;
+using System.Reflection;
 using Microsoft.AspNetCore.Components.Testing;
 using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -66,6 +67,29 @@ public partial class DedicatedServerTests : BrowserTest
         await ((IAsyncDisposable)otherTest).DisposeAsync();
     }
 
+    [TestMethod]
+    public async Task DedicatedServer_StopsWaitingWhenTheTestIsCanceled()
+    {
+        var otherTest = new OtherTest();
+        try
+        {
+            using var cancellation = new CancellationTokenSource();
+            cancellation.Cancel();
+            otherTest.Cancellation = cancellation.Token;
+
+            await Assert.ThrowsAsync<OperationCanceledException>(() => otherTest.StartDedicatedServerAsync());
+
+            // The server still starts, and the test gets it when it waits again.
+            otherTest.Cancellation = CancellationToken.None;
+            var server = await otherTest.StartDedicatedServerAsync();
+            Assert.IsTrue(server.IsDedicated);
+        }
+        finally
+        {
+            await ((IAsyncDisposable)otherTest).DisposeAsync();
+        }
+    }
+
     private static async Task<bool> RespondsAsync(HttpClient client, string url)
     {
         try
@@ -80,16 +104,24 @@ public partial class DedicatedServerTests : BrowserTest
     }
 
     // Another test, which starts a dedicated server and stops it when it's disposed, as a test does when it ends.
-    private sealed class OtherTest : UITest, ITestArtifactManager
+    private sealed class OtherTest : UITest, ITestFrameworkBinding
     {
+        // The cancellation that the test framework gives the test.
+        public CancellationToken Cancellation { get; set; }
+
         public Task<ServerInstance> StartDedicatedServerAsync() => StartServerAsync<App>(options => options.Dedicated = true);
 
-        bool ITestArtifactManager.ShouldSaveArtifacts() => false;
+        MethodInfo ITestFrameworkBinding.TestMethod => typeof(OtherTest).GetMethod(nameof(StartDedicatedServerAsync))!;
 
-        string ITestArtifactManager.CreateArtifactDirectory(string category)
-            => Path.Combine(Path.GetTempPath(), nameof(DedicatedServerTests), category, Guid.NewGuid().ToString("N"));
+        IReadOnlyList<object> ITestFrameworkBinding.TestArguments => [];
 
-        void ITestArtifactManager.AddArtifacts(IReadOnlyList<string> paths)
+        TestOutcome ITestFrameworkBinding.Outcome => TestOutcome.Passed;
+
+        CancellationToken ITestFrameworkBinding.TestCancellation => Cancellation;
+
+        TextWriter ITestFrameworkBinding.Output => TextWriter.Null;
+
+        void ITestFrameworkBinding.AddResultFile(string path)
         {
         }
     }
