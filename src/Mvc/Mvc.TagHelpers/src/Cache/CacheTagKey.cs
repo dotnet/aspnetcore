@@ -2,8 +2,8 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Razor.TagHelpers;
 using Microsoft.AspNetCore.Routing;
@@ -25,18 +25,15 @@ public class CacheTagKey : IEquatable<CacheTagKey>
     private static readonly Func<RouteValueDictionary, string, string> RouteValueAccessor = (c, key) =>
         Convert.ToString(c[key], CultureInfo.InvariantCulture);
 
-    private const string CacheKeyTokenSeparator = "||";
-    private const string CacheKeyVersion = "v1";
-    private const string VaryByName = "VaryBy";
+    private const byte CacheKeyVersion = 2;
+    private static readonly string CacheKeyVersionPrefix = FormattableString.Invariant($"v{CacheKeyVersion}:");
     private const string VaryByHeaderName = "VaryByHeader";
     private const string VaryByQueryName = "VaryByQuery";
     private const string VaryByRouteName = "VaryByRoute";
     private const string VaryByCookieName = "VaryByCookie";
-    private const string VaryByUserName = "VaryByUser";
     private const string UserIdentifierName = "Identifier";
     private const string AnonymousUserName = "Anonymous";
     private const string AuthenticatedUserWithoutIdentifierName = "AuthenticatedWithoutIdentifier";
-    private const string VaryByCulture = "VaryByCulture";
 
     private readonly string _prefix;
     private readonly string _varyBy;
@@ -55,6 +52,7 @@ public class CacheTagKey : IEquatable<CacheTagKey>
     private readonly CultureInfo _requestUICulture;
 
     private string _generatedKey;
+    private byte[] _serializedKey;
     private int? _hashcode;
 
     /// <summary>
@@ -145,84 +143,60 @@ public class CacheTagKey : IEquatable<CacheTagKey>
     }
 
     /// <summary>
-    /// Creates a <see cref="string"/> representation of the key.
+    /// Creates a versioned, printable representation of the content key.
     /// </summary>
-    /// <returns>A <see cref="string"/> uniquely representing the key.</returns>
+    /// <returns>The version prefix followed by the Base64-encoded content key, excluding expiration settings.</returns>
     public string GenerateKey()
     {
-        // Caching as the key is immutable and it can be called multiple times during a request.
-        if (_generatedKey != null)
-        {
-            return _generatedKey;
-        }
-
-        var builder = new StringBuilder(_prefix);
-        builder
-            .Append(CacheKeyTokenSeparator)
-            .Append(CacheKeyVersion)
-            .Append(CacheKeyTokenSeparator)
-            .Append(Key);
-
-        if (!string.IsNullOrEmpty(_varyBy))
-        {
-            builder
-                .Append(CacheKeyTokenSeparator)
-                .Append(VaryByName)
-                .Append(CacheKeyTokenSeparator)
-                .Append(_varyBy);
-        }
-
-        AddStringCollection(builder, VaryByCookieName, _cookies);
-        AddStringCollection(builder, VaryByHeaderName, _headers);
-        AddStringCollection(builder, VaryByQueryName, _queries);
-        AddStringCollection(builder, VaryByRouteName, _routeValues);
-
-        if (_varyByUser)
-        {
-            builder
-                .Append(CacheKeyTokenSeparator)
-                .Append(VaryByUserName)
-                .Append(CacheKeyTokenSeparator)
-                .Append(_userIdentifierName);
-
-            if (_userIdentifier is not null)
-            {
-                builder
-                    .Append(CacheKeyTokenSeparator)
-                    .Append(_userIdentifier);
-            }
-        }
-
-        if (_varyByCulture)
-        {
-            builder
-                .Append(CacheKeyTokenSeparator)
-                .Append(VaryByCulture)
-                .Append(CacheKeyTokenSeparator)
-                .Append(_requestCulture)
-                .Append(CacheKeyTokenSeparator)
-                .Append(_requestUICulture);
-        }
-
-        _generatedKey = builder.ToString();
-
-        return _generatedKey;
+        return _generatedKey ??= CacheKeyVersionPrefix + Convert.ToBase64String(GenerateKeyBytes().Span);
     }
 
     /// <summary>
-    /// Creates a hashed value of the key.
+    /// Creates a versioned storage key from a hash of the content key.
     /// </summary>
-    /// <returns>A cryptographic hash of the key.</returns>
+    /// <returns>The version prefix followed by the Base64-encoded SHA-256 hash of the binary content key.</returns>
     public string GenerateHashedKey()
     {
-        var key = GenerateKey();
+        return GenerateHashedKey(GenerateKeyBytes().Span);
+    }
 
+    internal static string GenerateHashedKey(ReadOnlySpan<byte> serializedKey)
+    {
         // The key is typically too long to be useful, so we use a cryptographic hash
         // as the actual key (better randomization and key distribution, so small vary
         // values will generate dramatically different keys).
-        var contentBytes = Encoding.UTF8.GetBytes(key);
-        var hashedBytes = SHA256.HashData(contentBytes);
-        return Convert.ToBase64String(hashedBytes);
+        var hashedBytes = SHA256.HashData(serializedKey);
+        return CacheKeyVersionPrefix + Convert.ToBase64String(hashedBytes);
+    }
+
+    internal ReadOnlyMemory<byte> GenerateKeyBytes()
+    {
+        if (_serializedKey is not null)
+        {
+            return _serializedKey;
+        }
+
+        using var buffer = new MemoryStream();
+        using var writer = new BinaryWriter(buffer);
+        // Fields have a fixed order. Strings and collections use little-endian Int32 lengths,
+        // with -1 for null and 0 for empty. Expiration settings aren't part of the content key.
+        writer.Write(CacheKeyVersion);
+        WriteString(writer, _prefix);
+        WriteString(writer, Key);
+        WriteString(writer, _varyBy);
+        WriteStringCollection(writer, _cookies);
+        WriteStringCollection(writer, _headers);
+        WriteStringCollection(writer, _queries);
+        WriteStringCollection(writer, _routeValues);
+        WriteString(writer, _userIdentifierName);
+        WriteString(writer, _userIdentifier);
+        // CultureInfo equality includes the comparison culture as well as the culture name.
+        WriteString(writer, _requestCulture?.Name);
+        WriteString(writer, _requestCulture?.CompareInfo.Name);
+        WriteString(writer, _requestUICulture?.Name);
+        WriteString(writer, _requestUICulture?.CompareInfo.Name);
+
+        return _serializedKey = buffer.ToArray();
     }
 
     /// <inheritdoc />
@@ -336,38 +310,42 @@ public class CacheTagKey : IEquatable<CacheTagKey>
         return result;
     }
 
-    private static void AddStringCollection(
-        StringBuilder builder,
-        string collectionName,
-        IList<KeyValuePair<string, string>> values)
+    private static void WriteString(BinaryWriter writer, string value)
     {
-        if (values == null || values.Count == 0)
+        writer.Write(value?.Length ?? -1);
+        if (value is null)
         {
             return;
         }
 
-        // keyName(param1=value1|param2=value2)
-        builder
-            .Append(CacheKeyTokenSeparator)
-            .Append(collectionName)
-            .Append('(');
+        // Write UTF-16 code units directly: an encoder's fallback could merge distinct strings.
+        if (BitConverter.IsLittleEndian)
+        {
+            writer.Write(MemoryMarshal.AsBytes(value.AsSpan()));
+        }
+        else
+        {
+            foreach (var character in value)
+            {
+                writer.Write((ushort)character);
+            }
+        }
+    }
+
+    private static void WriteStringCollection(BinaryWriter writer, IList<KeyValuePair<string, string>> values)
+    {
+        writer.Write(values?.Count ?? -1);
+        if (values is null)
+        {
+            return;
+        }
 
         for (var i = 0; i < values.Count; i++)
         {
             var item = values[i];
-
-            if (i > 0)
-            {
-                builder.Append(CacheKeyTokenSeparator);
-            }
-
-            builder
-                .Append(item.Key)
-                .Append(CacheKeyTokenSeparator)
-                .Append(item.Value);
+            WriteString(writer, item.Key);
+            WriteString(writer, item.Value);
         }
-
-        builder.Append(')');
     }
 
     private static long GetStringCollectionLength(IList<KeyValuePair<string, string>> values)
