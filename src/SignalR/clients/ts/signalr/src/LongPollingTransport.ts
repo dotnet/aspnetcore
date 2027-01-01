@@ -83,13 +83,10 @@ export class LongPollingTransport implements ITransport {
         if (response.statusCode !== 200) {
             this._logger.log(LogLevel.Error, `(LongPolling transport) Unexpected response code: ${response.statusCode}.`);
 
-            // Mark running as false so that the poll immediately ends and runs the close logic
-            this._closeError = new HttpError(response.statusText || "", response.statusCode);
-            this._running = false;
-        } else {
-            this._running = true;
+            throw new HttpError(response.statusText || "", response.statusCode);
         }
 
+        this._running = true;
         this._receiving = this._poll(this._url, pollOptions);
     }
 
