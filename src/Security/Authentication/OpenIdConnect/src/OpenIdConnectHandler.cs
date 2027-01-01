@@ -19,6 +19,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Primitives;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using JwtRegisteredClaimNames = Microsoft.IdentityModel.JsonWebTokens.JwtRegisteredClaimNames;
@@ -33,7 +34,10 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
     private const string NonceProperty = "N";
     private const string HeaderValueEpocDate = "Thu, 01 Jan 1970 00:00:00 GMT";
 
+    private static readonly JsonWebTokenHandler _userInfoTokenHandler = new();
+
     private OpenIdConnectConfiguration? _configuration;
+    private bool _userInfoKeyNotFoundHandled;
 
     /// <summary>
     /// Gets the <see cref="HttpClient"/> used to communicate with the remote identity provider.
@@ -949,7 +953,7 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
             Logger.ExceptionProcessingMessage(exception);
 
             // Refresh the configuration for exceptions that may be caused by key rollovers. The user can also request a refresh in the event.
-            if (Options.RefreshOnIssuerKeyNotFound && exception is SecurityTokenSignatureKeyNotFoundException)
+            if (Options.RefreshOnIssuerKeyNotFound && !_userInfoKeyNotFoundHandled && exception is SecurityTokenSignatureKeyNotFoundException)
             {
                 if (Options.ConfigurationManager != null)
                 {
@@ -1090,14 +1094,19 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
 
         JsonDocument user;
         var contentType = responseMessage.Content.Headers.ContentType;
-        if (contentType?.MediaType?.Equals("application/json", StringComparison.OrdinalIgnoreCase) ?? false)
+        var isJwt = string.Equals(contentType?.MediaType, "application/jwt", StringComparison.OrdinalIgnoreCase);
+        if (string.Equals(contentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
         {
             user = JsonDocument.Parse(userInfoResponse);
         }
-        else if (contentType?.MediaType?.Equals("application/jwt", StringComparison.OrdinalIgnoreCase) ?? false)
+        else if (isJwt)
         {
-            var userInfoEndpointJwt = new JwtSecurityToken(userInfoResponse);
-            user = JsonDocument.Parse(userInfoEndpointJwt.Payload.SerializeToJson());
+            var token = await ValidateUserInfoJwtAsync(userInfoResponse, jwt.Issuer);
+            var payload = Base64UrlEncoder.Decode((token.InnerToken ?? token).EncodedPayload);
+            // Preserve the compact JWS for protocol validator overrides. For JWE, check the
+            // decrypted claims because the protocol validator cannot decrypt the outer token.
+            ValidateUserInfoResponse(token.InnerToken == null ? userInfoResponse : payload);
+            user = JsonDocument.Parse(payload);
         }
         else
         {
@@ -1115,11 +1124,11 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
             properties = userInformationReceivedContext.Properties!;
             using (var updatedUser = userInformationReceivedContext.User)
             {
-                Options.ProtocolValidator.ValidateUserInfoResponse(new OpenIdConnectProtocolValidationContext()
+                if (!isJwt)
                 {
-                    UserInfoEndpointResponse = userInfoResponse,
-                    ValidatedIdToken = jwt,
-                });
+                    // Preserve the existing event ordering for JSON responses.
+                    ValidateUserInfoResponse(userInfoResponse);
+                }
 
                 var identity = (ClaimsIdentity)principal.Identity!;
 
@@ -1131,6 +1140,77 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
         }
 
         return HandleRequestResult.Success(new AuthenticationTicket(principal, properties, Scheme.Name));
+
+        void ValidateUserInfoResponse(string response)
+        {
+            Options.ProtocolValidator.ValidateUserInfoResponse(new OpenIdConnectProtocolValidationContext
+            {
+                UserInfoEndpointResponse = response,
+                ValidatedIdToken = jwt,
+            });
+        }
+    }
+
+    private async Task<JsonWebToken> ValidateUserInfoJwtAsync(string response, string issuer)
+    {
+        // UserInfo and ID tokens have different requirements. In particular, exp is optional
+        // for UserInfo, and its validation must not invoke an ID-token-only validator.
+        var parameters = Options.UserInfoTokenValidationParameters.Clone();
+        if (parameters.ValidIssuers == null)
+        {
+            parameters.ValidIssuer ??= issuer;
+        }
+        if (parameters.ValidAudiences == null)
+        {
+            parameters.ValidAudience ??= Options.ClientId;
+        }
+
+        IConfigurationManager<OpenIdConnectConfiguration>? discoveryManager = null;
+        // Explicit UserInfo keys or resolvers must not implicitly trust additional discovery keys.
+        if (parameters.IssuerSigningKey == null && parameters.IssuerSigningKeys == null &&
+            parameters.IssuerSigningKeyResolver == null && parameters.IssuerSigningKeyResolverUsingConfiguration == null &&
+            parameters.ConfigurationManager == null)
+        {
+            if (Options.ConfigurationManager is BaseConfigurationManager manager)
+            {
+                // Use live keys (including refresh and last-known-good recovery) without adding
+                // the metadata issuer as an alternative to the expected UserInfo issuer.
+                if (parameters.IssuerValidator == null && parameters.IssuerValidatorUsingConfiguration == null)
+                {
+                    var issuerParameters = parameters.Clone();
+                    parameters.IssuerValidator = (value, token, _) => Validators.ValidateIssuer(value, token, issuerParameters);
+                }
+                parameters.ConfigurationManager = manager;
+            }
+            else
+            {
+                discoveryManager = Options.ConfigurationManager;
+                parameters.IssuerSigningKeys = _configuration?.SigningKeys;
+            }
+        }
+
+        var result = await _userInfoTokenHandler.ValidateTokenAsync(response, parameters);
+        if (!result.IsValid && result.Exception is SecurityTokenSignatureKeyNotFoundException &&
+            Options.RefreshOnIssuerKeyNotFound && discoveryManager != null)
+        {
+            // IdentityModel handles BaseConfigurationManager itself. For interface-only managers,
+            // refresh once and revalidate the same response without repeating the HTTP request.
+            Logger.ConfigurationManagerRequestRefreshCalled();
+            discoveryManager.RequestRefresh();
+            var refreshed = await discoveryManager.GetConfigurationAsync(Context.RequestAborted);
+            parameters.IssuerSigningKeys = refreshed.SigningKeys;
+            result = await _userInfoTokenHandler.ValidateTokenAsync(response, parameters);
+        }
+
+        if (!result.IsValid || result.SecurityToken is not JsonWebToken token)
+        {
+            // Do not request another refresh in the outer ID-token failure path, or refresh
+            // discovery for a failure involving independently configured UserInfo keys.
+            _userInfoKeyNotFoundHandled = result.Exception is SecurityTokenSignatureKeyNotFoundException;
+            throw result.Exception ?? new SecurityTokenException("The UserInfo JWT could not be validated.");
+        }
+
+        return token;
     }
 
     /// <summary>
