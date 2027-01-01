@@ -133,11 +133,23 @@ internal partial class EndpointHtmlRenderer
             var componentIdsInDepthOrder = bufSizeRequired < 1024
                 ? MemoryMarshal.Cast<byte, ComponentIdAndDepth>(stackalloc byte[bufSizeRequired])
                 : new ComponentIdAndDepth[count];
+
+            // A component can be updated and then disposed within the same batch. The renderer no longer has its state,
+            // so leave it out of the list.
+            var disposed = renderBatch.DisposedComponentIDs;
+            var disposedComponentIds = disposed.Count > 0
+                ? new HashSet<int>(new ArraySegment<int>(disposed.Array, 0, disposed.Count))
+                : null;
+            var remainingCount = 0;
             for (var i = 0; i < count; i++)
             {
                 var componentId = renderBatch.UpdatedComponents.Array[i].ComponentId;
-                componentIdsInDepthOrder[i] = new(componentId, GetComponentDepth(componentId));
+                if (disposedComponentIds is null || !disposedComponentIds.Contains(componentId))
+                {
+                    componentIdsInDepthOrder[remainingCount++] = new(componentId, GetComponentDepth(componentId));
+                }
             }
+            componentIdsInDepthOrder = componentIdsInDepthOrder[..remainingCount];
             MemoryExtensions.Sort(componentIdsInDepthOrder, static (left, right) => left.Depth - right.Depth);
 
             // Reset the component rendering tracker. This is safe to share as an instance field because batch-rendering

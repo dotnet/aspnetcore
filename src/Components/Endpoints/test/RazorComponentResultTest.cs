@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Components.Endpoints.Tests.TestComponents;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Infrastructure;
 using Microsoft.AspNetCore.Components.Routing;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -176,6 +177,36 @@ public class RazorComponentResultTest
         Assert.Equal(
             $"{expectedInitialHtml}<blazor-ssr><template blazor-component-id=\"X\">[LoadingTask: RanToCompletion]\n<!--bl:X-->[Child render: 2]\n<!--/bl:X--></template><blazor-ssr-end></blazor-ssr-end></blazor-ssr>",
             MaskComponentIds(GetStringContent(responseBody)));
+    }
+
+    [Fact]
+    public async Task EmitsStreamingUpdate_WhenAComponentIsRenderedAndDisposedInTheSameBatch()
+    {
+        // Arrange
+        var tcs = new TaskCompletionSource();
+        var httpContext = GetTestHttpContext();
+        var responseBody = new MemoryStream();
+        httpContext.Response.Body = responseBody;
+
+        // Act/Assert 1: Emits the initial pre-quiescent output to the response
+        var result = new RazorComponentResult(typeof(StreamingComponentWithErrorBoundary),
+            PropertyHelper.ObjectToDictionary(new { LoadingTask = tcs.Task }).AsReadOnly());
+        var completionTask = result.ExecuteAsync(httpContext);
+        await WaitForContentWrittenAsync(responseBody);
+        Assert.Equal(
+            "<!--bl:X-->Loading...<!--/bl:X-->",
+            MaskComponentIds(GetStringContent(responseBody)));
+
+        // Act/Assert 2: When loading completes, one child renders and then the error boundary disposes it because
+        // the other child throws. The streaming batch update contains only the error content.
+        tcs.SetResult();
+        await completionTask;
+        Assert.Equal(
+            "<!--bl:X-->Loading...<!--/bl:X--><blazor-ssr><template blazor-component-id=\"X\"><!--bl:X-->Error content<!--/bl:X--></template><blazor-ssr-end></blazor-ssr-end></blazor-ssr>",
+            MaskComponentIds(GetStringContent(responseBody)));
+
+        // The browser ignores an update unless its ID matches a component that's already in the document
+        Assert.Matches("^<!--bl:(\\d+)-->.*<template blazor-component-id=\"\\1\">", GetStringContent(responseBody));
     }
 
     [Fact]
@@ -466,6 +497,7 @@ public class RazorComponentResultTest
             .AddSingleton<ComponentStatePersistenceManager>()
             .AddSingleton<PersistentComponentState>(sp => sp.GetRequiredService<ComponentStatePersistenceManager>().State)
             .AddSingleton<AntiforgeryStateProvider, EndpointAntiforgeryStateProvider>()
+            .AddSingleton<IErrorBoundaryLogger, PrerenderingErrorBoundaryLogger>()
             .AddLogging();
 
         var result = new DefaultHttpContext { RequestServices = serviceCollection.BuildServiceProvider() };

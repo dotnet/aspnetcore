@@ -1,0 +1,26 @@
+﻿@using Microsoft.AspNetCore.Components.Web
+@attribute [StreamRendering]
+@if (loaded)
+{
+    <ErrorBoundary>
+        <ChildContent>
+            <SimpleComponent />
+            <ComponentThatThrowsSynchronously />
+        </ChildContent>
+        <ErrorContent>Error content</ErrorContent>
+    </ErrorBoundary>
+}
+else
+{
+    <text>Loading...</text>
+}
+@code {
+    [Parameter] public Task LoadingTask { get; set; }
+
+    bool loaded;
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadingTask;
+        loaded = true;
+    }
+}
