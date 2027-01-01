@@ -19,7 +19,7 @@ namespace Microsoft.AspNetCore.Components.Infrastructure;
 
 internal sealed partial class PersistentServicesRegistry
 {
-    private static readonly string _registryKey = typeof(PersistentServicesRegistry).FullName!;
+    internal static readonly string PersistenceKey = typeof(PersistentServicesRegistry).FullName!;
     private static readonly RootTypeCache _persistentServiceTypeCache = new();
 
     private readonly IServiceProvider _serviceProvider;
@@ -101,7 +101,7 @@ internal sealed partial class PersistentServicesRegistry
                     }
 
                     state.PersistAsBytes(
-                        _registryKey,
+                        PersistenceKey,
                         JsonSerializer.SerializeToUtf8Bytes(
                             registrations,
                             PersistentServicesRegistryJsonContext.Default.PersistentServiceRegistrationArray));
@@ -133,7 +133,7 @@ internal sealed partial class PersistentServicesRegistry
         Justification = "Types registered for persistence are preserved in the API call to register them and typically live in assemblies that aren't trimmed.")]
     private void UpdateRegistrations(PersistentComponentState state)
     {
-        if (state.TryTakeBytes(_registryKey, out var data) &&
+        if (state.TryTakeBytes(PersistenceKey, out var data) &&
             JsonSerializer.Deserialize(
                 data,
                 PersistentServicesRegistryJsonContext.Default.PersistentServiceRegistrationArray) is { } registry)
