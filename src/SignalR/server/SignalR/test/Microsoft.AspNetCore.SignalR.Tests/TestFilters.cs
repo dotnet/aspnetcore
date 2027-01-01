@@ -234,6 +234,19 @@ public class ChangeMethodFilter : IHubFilter
     }
 }
 
+public class RecreateContextFilter : IHubFilter
+{
+    public List<string> HubMethodNames { get; } = new();
+
+    public ValueTask<object> InvokeMethodAsync(HubInvocationContext invocationContext, Func<HubInvocationContext, ValueTask<object>> next)
+    {
+        HubMethodNames.Add(invocationContext.HubMethodName);
+        var context = new HubInvocationContext(invocationContext.Context, invocationContext.ServiceProvider, invocationContext.Hub, invocationContext.HubMethod, invocationContext.HubMethodArguments);
+        HubMethodNames.Add(context.HubMethodName);
+        return next(context);
+    }
+}
+
 public class EmptyFilter : IHubFilter
 {
     // Purposefully not implementing any methods

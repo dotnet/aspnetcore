@@ -3372,6 +3372,32 @@ public partial class HubConnectionHandlerTests : VerifiableLoggedTest
     }
 
     [Fact]
+    public async Task StreamMethodThatReturnsNullUsesHubMethodNameAttributeInError()
+    {
+        using (StartVerifiableLog())
+        {
+            var serviceProvider = HubConnectionHandlerTestUtils.CreateServiceProvider(loggerFactory: LoggerFactory);
+            var connectionHandler = serviceProvider.GetService<HubConnectionHandler<StreamingHub>>();
+
+            using (var client = new TestClient())
+            {
+                var connectionHandlerTask = await client.ConnectAsync(connectionHandler);
+
+                await client.Connected.DefaultTimeout();
+
+                var messages = await client.StreamAsync("RenamedNullStream").DefaultTimeout();
+
+                var completion = Assert.IsType<CompletionMessage>(Assert.Single(messages));
+                Assert.Equal("The value returned by the streaming method 'RenamedNullStream' is not a ChannelReader<> or IAsyncEnumerable<>.", completion.Error);
+
+                client.Dispose();
+
+                await connectionHandlerTask.DefaultTimeout();
+            }
+        }
+    }
+
+    [Fact]
     public async Task StreamMethodWithDuplicateIdFails()
     {
         using (StartVerifiableLog())
