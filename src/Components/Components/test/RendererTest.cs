@@ -2181,6 +2181,235 @@ public class RendererTest
         AssertFrame.Attribute(renderer.Batches[1].ReferenceFrames[0], "class", "second");
     }
 
+    [Fact]
+    public void CanRenderWithInitializedCaptureUnmatchedValuesWhenNoUnmatchedValuesAreSupplied()
+    {
+        var renderer = new TestRenderer();
+        var component = new ComponentWithInitializedCaptureUnmatchedValues();
+        var componentId = renderer.AssignRootComponentId(component);
+        var parameters = ParameterView.FromDictionary(new Dictionary<string, object>
+        {
+            [nameof(ComponentWithInitializedCaptureUnmatchedValues.Text)] = "Initial",
+        });
+
+        renderer.RenderRootComponent(componentId, parameters);
+
+        Assert.Empty(component.Attributes);
+        AssertFrame.Text(renderer.Batches.Single().ReferenceFrames[1], "Initial");
+
+        parameters = ParameterView.FromDictionary(new Dictionary<string, object>
+        {
+            [nameof(ComponentWithInitializedCaptureUnmatchedValues.Text)] = "Updated",
+        });
+        renderer.RenderRootComponent(componentId, parameters);
+
+        Assert.Empty(component.Attributes);
+        var edit = renderer.Batches[1].DiffsByComponentId[componentId].Single().Edits.Single(edit => edit.Type == RenderTreeEditType.UpdateText);
+        AssertFrame.Text(renderer.Batches[1].ReferenceFrames[edit.ReferenceFrameIndex], "Updated");
+    }
+
+    [Fact]
+    public void RemovesLastUnmatchedAttributeWhenParentOmitsIt()
+    {
+        var renderer = new TestRenderer();
+        var includeClass = true;
+        var parent = new TestComponent(builder =>
+        {
+            builder.OpenComponent<ComponentWithInitializedCaptureUnmatchedValues>(0);
+            if (includeClass)
+            {
+                builder.AddComponentParameter(1, "class", "highlight");
+            }
+            builder.CloseComponent();
+        });
+        renderer.AssignRootComponentId(parent);
+        parent.TriggerRender();
+        var firstBatch = renderer.Batches.Single();
+        var childFrame = firstBatch.ReferenceFrames
+            .Single(frame => frame.FrameType == RenderTreeFrameType.Component);
+        var child = (ComponentWithInitializedCaptureUnmatchedValues)childFrame.Component;
+        Assert.Equal("highlight", child.Attributes["class"]);
+        AssertFrame.Attribute(renderer.GetCurrentRenderTreeFrames(childFrame.ComponentId).Array[1], "class", "highlight");
+
+        includeClass = false;
+        parent.TriggerRender();
+
+        Assert.Empty(child.Attributes);
+        var edit = Assert.Single(renderer.Batches[1].DiffsByComponentId[childFrame.ComponentId].Single().Edits);
+        Assert.Equal(RenderTreeEditType.RemoveAttribute, edit.Type);
+        Assert.Equal("class", edit.RemovedAttributeName);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RemovesUnmatchedAttributeWhenParentOmitsItAndComponentRebuildsParameterView(bool includeText)
+    {
+        var renderer = new TestRenderer();
+        var includeClass = true;
+        var parent = new TestComponent(builder =>
+        {
+            builder.OpenComponent<ComponentThatRebuildsParameterView>(0);
+            if (includeText)
+            {
+                builder.AddComponentParameter(1, nameof(ComponentThatRebuildsParameterView.Text), "Hello");
+            }
+            if (includeClass)
+            {
+                builder.AddComponentParameter(2, "class", "highlight");
+            }
+            builder.CloseComponent();
+        });
+        renderer.AssignRootComponentId(parent);
+        parent.TriggerRender();
+        var childFrame = renderer.Batches.Single().ReferenceFrames
+            .Single(frame => frame.FrameType == RenderTreeFrameType.Component);
+        var child = (ComponentThatRebuildsParameterView)childFrame.Component;
+        Assert.Equal("highlight", child.Attributes["class"]);
+
+        includeClass = false;
+        parent.TriggerRender();
+
+        Assert.Empty(child.Attributes);
+        var edit = Assert.Single(renderer.Batches[1].DiffsByComponentId[childFrame.ComponentId].Single().Edits);
+        Assert.Equal(RenderTreeEditType.RemoveAttribute, edit.Type);
+        Assert.Equal("class", edit.RemovedAttributeName);
+    }
+
+    [Fact]
+    public void RemovesUnmatchedAttributeWhenCascadingUpdateRebuildsParameterView()
+    {
+        using var renderer = new TestRenderer();
+        var darkMode = true;
+        RenderFragment childContent = builder =>
+        {
+            builder.OpenComponent<ComponentThatRebuildsParametersFromCascade>(0);
+            builder.AddComponentParameter(1, nameof(ComponentThatRebuildsParametersFromCascade.Text), "Connected");
+            builder.CloseComponent();
+        };
+        var parent = new TestComponent(builder =>
+        {
+            builder.OpenComponent<CascadingValue<bool>>(0);
+            builder.AddComponentParameter(1, nameof(CascadingValue<bool>.Value), darkMode);
+            builder.AddComponentParameter(2, nameof(CascadingValue<bool>.ChildContent), childContent);
+            builder.CloseComponent();
+        });
+        renderer.AssignRootComponentId(parent);
+        parent.TriggerRender();
+        var childFrame = renderer.Batches.Single().ReferenceFrames
+            .Single(frame => frame.FrameType == RenderTreeFrameType.Component &&
+                frame.ComponentType == typeof(ComponentThatRebuildsParametersFromCascade));
+        var child = (ComponentThatRebuildsParametersFromCascade)childFrame.Component;
+        Assert.Equal("dark-badge", child.Attributes["class"]);
+
+        darkMode = false;
+        parent.TriggerRender();
+
+        Assert.Empty(child.Attributes);
+        var edit = Assert.Single(renderer.Batches[1].DiffsByComponentId[childFrame.ComponentId].Single().Edits);
+        Assert.Equal(RenderTreeEditType.RemoveAttribute, edit.Type);
+        Assert.Equal("class", edit.RemovedAttributeName);
+    }
+
+    [Fact]
+    public void RemovesUnmatchedAttributeWhenCascadingUpdateRebuildsEmptyParameterView()
+    {
+        using var renderer = new TestRenderer();
+        bool? darkMode = true;
+        RenderFragment childContent = builder =>
+        {
+            builder.OpenComponent<ComponentThatRebuildsEmptyParametersFromCascade>(0);
+            builder.CloseComponent();
+        };
+        var parent = new TestComponent(builder =>
+        {
+            builder.OpenComponent<CascadingValue<bool?>>(0);
+            builder.AddComponentParameter(1, nameof(CascadingValue<bool?>.Value), darkMode);
+            builder.AddComponentParameter(2, nameof(CascadingValue<bool?>.ChildContent), childContent);
+            builder.CloseComponent();
+        });
+        renderer.AssignRootComponentId(parent);
+        parent.TriggerRender();
+        var childFrame = renderer.Batches.Single().ReferenceFrames.Single(frame =>
+            frame.FrameType == RenderTreeFrameType.Component && frame.ComponentType == typeof(ComponentThatRebuildsEmptyParametersFromCascade));
+        var child = (ComponentThatRebuildsEmptyParametersFromCascade)childFrame.Component;
+        Assert.Equal("dark-badge", child.Attributes["class"]);
+
+        darkMode = null;
+        parent.TriggerRender();
+        Assert.Equal("dark-badge", child.Attributes["class"]);
+
+        darkMode = false;
+        parent.TriggerRender();
+
+        Assert.Empty(child.Attributes);
+        var edit = Assert.Single(renderer.Batches[^1].DiffsByComponentId[childFrame.ComponentId].Single().Edits);
+        Assert.Equal(RenderTreeEditType.RemoveAttribute, edit.Type);
+        Assert.Equal("class", edit.RemovedAttributeName);
+    }
+
+    [Fact]
+    public Task RemovesUnmatchedAttributeWhenOverlappingParentUpdatesApplyInOrder()
+        => VerifyOverlappingParentUpdatesAsync(hasInitialCapture: true);
+
+    [Fact]
+    public Task RemovesUnmatchedAttributeWhenParentUpdatesOverlapBeforeFirstCapture()
+        => VerifyOverlappingParentUpdatesAsync(hasInitialCapture: false);
+
+    private async Task VerifyOverlappingParentUpdatesAsync(bool hasInitialCapture)
+    {
+        using var renderer = new TestRenderer();
+        var releaseA = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseB = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delivery = 0;
+        var parent = new TestComponent(builder =>
+        {
+            builder.OpenComponent<ComponentThatAwaitsBeforeAssigningParameters>(0);
+            if (delivery == 1)
+            {
+                builder.AddComponentParameter(1, nameof(ComponentThatAwaitsBeforeAssigningParameters.Gate), releaseA.Task);
+            }
+            if (delivery == 1 || (delivery == 0 && hasInitialCapture))
+            {
+                builder.AddComponentParameter(2, "class", delivery == 0 ? "initial" : "highlight");
+            }
+            builder.CloseComponent();
+        });
+        renderer.AssignRootComponentId(parent);
+        parent.TriggerRender();
+        var childFrame = renderer.Batches.Single().ReferenceFrames
+            .Single(frame => frame.FrameType == RenderTreeFrameType.Component);
+        var child = (ComponentThatAwaitsBeforeAssigningParameters)childFrame.Component;
+        if (hasInitialCapture)
+        {
+            Assert.Equal("initial", child.Attributes["class"]);
+        }
+        else
+        {
+            Assert.Empty(child.Attributes);
+        }
+
+        delivery = 1;
+        parent.TriggerRender();
+        var applyA = child.PendingAssignment;
+
+        child.EmptyViewGate = releaseB.Task;
+        delivery = 2;
+        parent.TriggerRender();
+        var applyB = child.PendingAssignment;
+        Assert.NotSame(applyA, applyB);
+        Assert.False(applyA.IsCompleted);
+        Assert.False(applyB.IsCompleted);
+
+        releaseA.SetResult();
+        await applyA.WaitAsync(Timeout);
+        Assert.Equal("highlight", child.Attributes["class"]);
+
+        releaseB.SetResult();
+        await applyB.WaitAsync(Timeout);
+        Assert.Empty(child.Attributes);
+    }
+
     // This is a sanity check that diffs of "unmatched" values *just work* without any specialized
     // code in the renderer to handle it. All of the data that's used in the diff is contained in
     // the render tree, and the diff process does not need to inspect the state of the component.
@@ -5485,6 +5714,107 @@ public class RendererTest
             builder.AddMultipleAttributes(1, Attributes);
             builder.AddContent(2, Text);
             builder.CloseElement();
+        }
+    }
+
+    private class ComponentWithInitializedCaptureUnmatchedValues : AutoRenderComponent
+    {
+        [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object> Attributes { get; set; } = new();
+
+        [Parameter] public string Text { get; set; }
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenElement(0, "strong");
+            foreach (var attribute in Attributes)
+            {
+                builder.AddAttribute(1, attribute.Key, attribute.Value);
+            }
+            builder.AddContent(2, Text);
+            builder.CloseElement();
+        }
+    }
+
+    private class ComponentThatRebuildsParameterView : AutoRenderComponent
+    {
+        [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object> Attributes { get; set; } = new();
+
+        [Parameter] public string Text { get; set; }
+
+        public override Task SetParametersAsync(ParameterView parameters)
+            => base.SetParametersAsync(ParameterView.FromDictionary(new Dictionary<string, object>(parameters.ToDictionary())));
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenElement(0, "strong");
+            foreach (var attribute in Attributes)
+            {
+                builder.AddAttribute(1, attribute.Key, attribute.Value);
+            }
+            builder.AddContent(2, Text);
+            builder.CloseElement();
+        }
+    }
+
+    private sealed class ComponentThatRebuildsParametersFromCascade : ComponentWithInitializedCaptureUnmatchedValues
+    {
+        [CascadingParameter] public bool DarkMode { get; set; }
+
+        public override Task SetParametersAsync(ParameterView parameters)
+        {
+            var forwarded = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
+            {
+                [nameof(Text)] = parameters.GetValueOrDefault<string>(nameof(Text)),
+            };
+            if (parameters.GetValueOrDefault<bool>(nameof(DarkMode)))
+            {
+                forwarded["class"] = "dark-badge";
+            }
+
+            return base.SetParametersAsync(ParameterView.FromDictionary(forwarded));
+        }
+    }
+
+    private sealed class ComponentThatRebuildsEmptyParametersFromCascade : ComponentWithInitializedCaptureUnmatchedValues
+    {
+        [CascadingParameter] public bool? DarkMode { get; set; }
+
+        public override Task SetParametersAsync(ParameterView parameters)
+        {
+            var darkMode = parameters.GetValueOrDefault<bool?>(nameof(DarkMode));
+            if (darkMode is null)
+            {
+                return base.SetParametersAsync(ParameterView.Empty);
+            }
+
+            var forwarded = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            if (darkMode.Value)
+            {
+                forwarded["class"] = "dark-badge";
+            }
+
+            return base.SetParametersAsync(ParameterView.FromDictionary(forwarded));
+        }
+    }
+
+    private sealed class ComponentThatAwaitsBeforeAssigningParameters : ComponentBase
+    {
+        [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object> Attributes { get; set; } = new();
+
+        [Parameter] public Task Gate { get; set; } = Task.CompletedTask;
+
+        public Task EmptyViewGate { get; set; } = Task.CompletedTask;
+
+        public Task PendingAssignment { get; private set; } = Task.CompletedTask;
+
+        public override Task SetParametersAsync(ParameterView parameters)
+            => PendingAssignment = ApplyAfterGateAsync(
+                ParameterView.FromDictionary(new Dictionary<string, object>(parameters.ToDictionary())));
+
+        private async Task ApplyAfterGateAsync(ParameterView parameters)
+        {
+            await parameters.GetValueOrDefault(nameof(Gate), EmptyViewGate);
+            await base.SetParametersAsync(parameters);
         }
     }
 

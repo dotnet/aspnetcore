@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Components.HotReload;
 using static Microsoft.AspNetCore.Internal.LinkerFlags;
 
@@ -27,6 +28,34 @@ internal static class ComponentProperties
     // and we don't have the ability to represent it in our data structures.
     private static readonly ConcurrentDictionary<Type, WritersForType> _cachedWritersByType
         = new ConcurrentDictionary<Type, WritersForType>();
+
+    // Remember pre-capture values without keeping component instances alive.
+    private static readonly ConditionalWeakTable<object, CaptureUnmatchedValuesState> _capturedUnmatchedValues = new();
+
+    private static readonly AsyncLocal<ParameterDelivery?> _currentDelivery = new();
+
+    internal readonly struct ParameterDeliveryScope : IDisposable
+    {
+        private readonly ParameterDelivery? _previous;
+
+        internal ParameterDeliveryScope(object target, bool isDirectUpdate)
+        {
+            _previous = _currentDelivery.Value;
+            // The marker follows this call's continuations even when the component rebuilds the ParameterView.
+            // A pending direct delivery may create the first capture.
+            _currentDelivery.Value = isDirectUpdate || _capturedUnmatchedValues.TryGetValue(target, out _)
+                ? new ParameterDelivery(target, isDirectUpdate)
+                : null;
+        }
+
+        public void Dispose() => _currentDelivery.Value = _previous;
+    }
+
+    private sealed class ParameterDelivery(object target, bool isDirectUpdate)
+    {
+        public object? Target = target;
+        public bool IsDirectUpdate { get; } = isDirectUpdate;
+    }
 
     public static void ClearCache() => _cachedWritersByType.Clear();
 
@@ -97,16 +126,22 @@ internal static class ComponentProperties
         else
         {
             // Logic with components with a CaptureUnmatchedValues parameter
+            var captureProperty = writers.CaptureUnmatchedValuesProperty!;
             var isCaptureUnmatchedValuesParameterSetExplicitly = false;
-            var parentSuppliedDirectParameters = false;
+            var isReplacementDelivery = false;
+            if (_currentDelivery.Value is { } delivery && ReferenceEquals(delivery.Target, target))
+            {
+                delivery.Target = null;
+                // A rebuilt empty view replaces the previous attributes even on a cascading update.
+                // A lifecycle-only ParameterView.Empty does not.
+                isReplacementDelivery = delivery.IsDirectUpdate || parameters.IsEmptyFromDictionary;
+            }
+
+            var hasDirectParameters = false;
             Dictionary<string, object>? unmatched = null;
             foreach (var parameter in parameters)
             {
-                if (!parameter.Cascading)
-                {
-                    parentSuppliedDirectParameters = true;
-                }
-
+                hasDirectParameters |= !parameter.Cascading;
                 var parameterName = parameter.Name;
                 if (string.Equals(parameterName, writers.CaptureUnmatchedValuesPropertyName, StringComparison.OrdinalIgnoreCase))
                 {
@@ -170,12 +205,37 @@ internal static class ComponentProperties
             }
             else if (unmatched != null)
             {
+                CaptureUnmatchedValuesState? newCapture = null;
+                if (!_capturedUnmatchedValues.TryGetValue(target, out var capturedValues) ||
+                    !capturedValues.Property.HasSameMetadataDefinitionAs(captureProperty))
+                {
+                    // A write-only parameter cannot expose its original value, so retain its empty reset.
+                    var originalValue = writers.CaptureUnmatchedValuesReader is { } reader
+                        ? reader.GetValue(target)
+                        : new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+                    newCapture = new CaptureUnmatchedValuesState(captureProperty, originalValue);
+                }
+
                 // We had some unmatched values, set the CaptureUnmatchedValues property
                 SetProperty(target, writers.CaptureUnmatchedValuesWriter, writers.CaptureUnmatchedValuesPropertyName!, unmatched);
+                if (newCapture is not null)
+                {
+                    _capturedUnmatchedValues.AddOrUpdate(target, newCapture);
+                }
             }
-            else if (parentSuppliedDirectParameters && !isCaptureUnmatchedValuesParameterSetExplicitly)
+            else if (isCaptureUnmatchedValuesParameterSetExplicitly)
             {
-                SetProperty(target, writers.CaptureUnmatchedValuesWriter, writers.CaptureUnmatchedValuesPropertyName!, (object)null!);
+                if (_capturedUnmatchedValues.TryGetValue(target, out _))
+                {
+                    _capturedUnmatchedValues.Remove(target);
+                }
+            }
+            else if ((isReplacementDelivery || hasDirectParameters) && !isCaptureUnmatchedValuesParameterSetExplicitly &&
+                _capturedUnmatchedValues.TryGetValue(target, out var previousCapture) &&
+                previousCapture.Property.HasSameMetadataDefinitionAs(captureProperty))
+            {
+                SetProperty(target, writers.CaptureUnmatchedValuesWriter, writers.CaptureUnmatchedValuesPropertyName!, previousCapture.OriginalValue!);
+                _capturedUnmatchedValues.Remove(target);
             }
         }
 
@@ -283,6 +343,13 @@ internal static class ComponentProperties
             $"The property must be assignable from 'Dictionary<string, object>'.");
     }
 
+    private sealed class CaptureUnmatchedValuesState(PropertyInfo property, object? originalValue)
+    {
+        public PropertyInfo Property { get; } = property;
+
+        public object? OriginalValue { get; } = originalValue;
+    }
+
     private sealed class WritersForType
     {
         private const int MaxCachedWriterLookups = 100;
@@ -364,12 +431,18 @@ internal static class ComponentProperties
                     }
 
                     CaptureUnmatchedValuesWriter = new PropertySetter(targetType, propertyInfo);
+                    CaptureUnmatchedValuesReader = propertyInfo.GetMethod is not null ? new PropertyGetter(targetType, propertyInfo) : null;
+                    CaptureUnmatchedValuesProperty = propertyInfo;
                     CaptureUnmatchedValuesPropertyName = propertyInfo.Name;
                 }
             }
         }
 
         public PropertySetter? CaptureUnmatchedValuesWriter { get; }
+
+        public PropertyGetter? CaptureUnmatchedValuesReader { get; }
+
+        public PropertyInfo? CaptureUnmatchedValuesProperty { get; }
 
         public string? CaptureUnmatchedValuesPropertyName { get; }
 
