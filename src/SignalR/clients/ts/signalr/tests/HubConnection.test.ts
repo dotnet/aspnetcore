@@ -2086,6 +2086,97 @@ describe("HubConnection", () => {
                 }
             });
         });
+
+        it("logs an error if a callback throws", async () => {
+            let errorLogged = false;
+            await VerifyLogger.run(async (logger) => {
+                const connection = new TestConnection();
+                const hubConnection = createHubConnection(connection, logger);
+                await hubConnection.start();
+
+                try {
+                    hubConnection.onclose(() => {
+                        throw new Error("from callback");
+                    });
+
+                    // Typically this would be called by the transport
+                    connection.onclose!(new Error("Test error."));
+
+                    expect(errorLogged).toBe(true);
+                } finally {
+                    await hubConnection.stop();
+                }
+            }, (message) => {
+                if (message === "An onclose callback called with error 'Error: Test error.' threw error 'Error: from callback'.") {
+                    errorLogged = true;
+                    return true;
+                }
+                return false;
+            });
+        });
+
+        it("logs an error if an async callback rejects", async () => {
+            let errorLogged = false;
+            await VerifyLogger.run(async (logger) => {
+                const connection = new TestConnection();
+                const hubConnection = createHubConnection(connection, logger);
+                await hubConnection.start();
+
+                try {
+                    hubConnection.onclose(async () => {
+                        await Promise.resolve();
+                        throw new Error("from callback");
+                    });
+
+                    // Typically this would be called by the transport
+                    connection.onclose!(new Error("Test error."));
+
+                    await delayUntil(1000, () => errorLogged);
+                } finally {
+                    await hubConnection.stop();
+                }
+            }, (message) => {
+                if (message === "An onclose callback called with error 'Error: Test error.' threw error 'Error: from callback'.") {
+                    errorLogged = true;
+                    return true;
+                }
+                return false;
+            });
+        });
+
+        it("does not wait for async callbacks to complete", async () => {
+            await VerifyLogger.run(async (logger) => {
+                const connection = new TestConnection();
+                const hubConnection = createHubConnection(connection, logger);
+                await hubConnection.start();
+
+                try {
+                    const callbackCanComplete = new PromiseSource();
+                    const invocations: string[] = [];
+                    hubConnection.onclose(async () => {
+                        invocations.push("first");
+                        await callbackCanComplete;
+                        invocations.push("first completed");
+                    });
+                    hubConnection.onclose(() => {
+                        invocations.push("second");
+                    });
+
+                    // Typically this would be called by the transport
+                    connection.onclose!();
+
+                    expect(invocations).toEqual(["first", "second"]);
+                    expect(hubConnection.state).toBe(HubConnectionState.Disconnected);
+
+                    callbackCanComplete.resolve();
+                    await delayUntil(1000, () => invocations.length === 3);
+
+                    expect(invocations).toEqual(["first", "second", "first completed"]);
+                } finally {
+                    await hubConnection.stop();
+                }
+            });
+        });
     });
 
     describe("keepAlive", () => {
