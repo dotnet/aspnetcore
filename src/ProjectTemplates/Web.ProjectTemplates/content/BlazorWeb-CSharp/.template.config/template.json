@@ -121,6 +121,14 @@
           ]
         },
         {
+          "condition": "(!PWA)",
+          "exclude": [
+            "BlazorWebCSharp.1/wwwroot/manifest.webmanifest",
+            "BlazorWebCSharp.1/wwwroot/icon-192.png",
+            "BlazorWebCSharp.1/wwwroot/icon-512.png"
+          ]
+        },
+        {
           "condition": "(!SampleContent)",
           "exclude": [
             "BlazorWebCSharp.1/Components/Pages/Auth.*",
@@ -534,6 +542,13 @@
       "defaultValue": "false",
       "displayName": "Use the .dev.localhost TLD in the application URL",
       "description": "Whether to combine the project name with the .dev.localhost TLD in the application URL for local development, e.g. https://myapp.dev.localhost:12345."
+    },
+    "PWA": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "displayName": "_Progressive Web Application",
+      "description": "If specified, produces a Progressive Web Application (PWA) that can be installed."
     }
   },
   "tags": {

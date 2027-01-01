@@ -831,6 +831,53 @@ public class BlazorWebTemplateTest(ProjectFactoryFixture projectFactory) : Blazo
             AuthenticationFeatures.RegisterAndLogIn);
     }
 
+    [Theory]
+    [InlineData(BrowserKind.Chromium, "Server", false)]
+    [InlineData(BrowserKind.Chromium, "Auto", false)]
+    [InlineData(BrowserKind.Chromium, "WebAssembly", true)]
+    public async Task BlazorWebTemplate_Pwa_IsInstallable(BrowserKind browserKind, string interactivityOption, bool allInteractive)
+    {
+        if (!BrowserManager.IsAvailable(browserKind))
+        {
+            EnsureBrowserAvailable(browserKind);
+            return;
+        }
+
+        string[] args = allInteractive
+            ? ["-int", interactivityOption, ArgConstants.GlobalInteractivity, ArgConstants.Pwa]
+            : ["-int", interactivityOption, ArgConstants.Pwa];
+
+        var project = await CreateBuildPublishAsync(
+            args: args,
+            getTargetProject: rootProject => interactivityOption is "WebAssembly" or "Auto"
+                ? GetSubProject(rootProject, rootProject.ProjectName, rootProject.ProjectName)
+                : rootProject);
+
+        var publishedWwwroot = Path.Combine(project.TemplatePublishDir, "wwwroot");
+        Assert.True(File.Exists(Path.Combine(publishedWwwroot, "manifest.webmanifest")), "manifest.webmanifest should be published");
+        Assert.Empty(Directory.GetFiles(publishedWwwroot, "service-worker*", SearchOption.AllDirectories));
+
+        using var aspNetProcess = project.StartPublishedProjectAsync();
+        Assert.False(
+            aspNetProcess.Process.HasExited,
+            ErrorMessages.GetFailedProcessMessageOrEmpty("Run published project", project, aspNetProcess.Process));
+
+        // Chrome doesn't check installability in the headless shell that Playwright launches by default,
+        // and never considers a page installable in an incognito context, which non-persistent contexts are.
+        await using var browser = await BrowserManager.Playwright.Chromium.LaunchPersistentContextAsync(
+            Path.Combine(project.TemplateOutputDir, "browser-profile"),
+            new() { Channel = "chromium", Headless = true, IgnoreHTTPSErrors = true });
+        var page = browser.Pages[0];
+        await page.GotoAsync(aspNetProcess.ListeningUri.AbsoluteUri, new() { WaitUntil = WaitUntilState.NetworkIdle });
+
+        await using var cdpSession = await browser.NewCDPSessionAsync(page);
+        var result = await cdpSession.SendAsync("Page.getInstallabilityErrors");
+        Assert.Equal("[]", result.Value.GetProperty("installabilityErrors").GetRawText());
+        Assert.Equal(0, await page.EvaluateAsync<int>("async () => (await navigator.serviceWorker.getRegistrations()).length"));
+
+        await TestBasicInteractionAsync(browser, page, project.ProjectName);
+    }
+
     private async Task TestProjectCoreAsync(Project project, BrowserKind browserKind, BlazorTemplatePages pagesToExclude, AuthenticationFeatures authenticationFeatures)
     {
         var appName = project.ProjectName;

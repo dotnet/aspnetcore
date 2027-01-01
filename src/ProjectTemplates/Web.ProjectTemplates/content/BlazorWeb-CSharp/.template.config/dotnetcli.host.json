@@ -57,6 +57,9 @@
     "LocalhostTld": {
       "longName": "localhost-tld",
       "shortName": ""
+    },
+    "PWA": {
+      "longName": "pwa"
     }
   },
   "usageExamples": [

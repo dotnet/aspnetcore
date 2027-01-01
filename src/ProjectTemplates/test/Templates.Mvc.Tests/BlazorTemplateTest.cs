@@ -50,6 +50,10 @@ public class BlazorTemplateTest : LoggedTest
         ? BlazorWebTemplate_Core([ArgConstants.IndividualAuth, ArgConstants.UseLocalDb, ArgConstants.UseProgramMain])
         : BlazorWebTemplate_Core([ArgConstants.IndividualAuth, ArgConstants.UseLocalDb]);
 
+    [ConditionalFact]
+    [SkipOnHelix("Cert failure, https://github.com/dotnet/aspnetcore/issues/28090", Queues = "All.OSX;" + HelixConstants.Windows10Arm64 + HelixConstants.DebianArm64)]
+    public Task BlazorWebTemplate_EmptyPwa() => BlazorWebTemplate_Core([ArgConstants.Pwa, ArgConstants.Empty]);
+
     private async Task BlazorWebTemplate_Core(string[] args)
     {
         var project = await ProjectFactory.CreateProject(TestOutputHelper);
@@ -118,6 +122,15 @@ public class BlazorTemplateTest : LoggedTest
                 var response = await process.SendRequest(BlazorTemplatePages.Auth);
                 response.EnsureSuccessStatusCode();
                 Assert.Equal("/Account/Login?ReturnUrl=%2Fauth", response.RequestMessage.RequestUri.PathAndQuery);
+            }
+
+            if (args.Contains(ArgConstants.Pwa))
+            {
+                await process.AssertOk("manifest.webmanifest");
+
+                var response = await process.SendRequest(BlazorTemplatePages.Index);
+                response.EnsureSuccessStatusCode();
+                Assert.Contains("<link rel=\"manifest\" href=\"manifest.webmanifest\"", await response.Content.ReadAsStringAsync());
             }
         }
 
