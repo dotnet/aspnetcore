@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.InternalTesting;
@@ -430,6 +431,80 @@ public class PinnedBlockMemoryPoolTests : MemoryPoolTests
 
         mem1.Dispose();
         mem2.Dispose();
+    }
+
+    [Fact]
+    public async Task ConcurrentRentReturnAndEvictionMaintainsAccounting()
+    {
+        var testMeterFactory = new TestMeterFactory();
+        using var pooledMetric = new MetricCollector<long>(testMeterFactory, "Microsoft.AspNetCore.MemoryPool", MemoryPoolMetrics.PooledMemoryName);
+        using var pool = CreateMemoryPool(owner: "test", meterFactory: testMeterFactory);
+
+        var activeLeases = new ConcurrentDictionary<IMemoryOwner<byte>, byte>();
+        using var cts = new CancellationTokenSource();
+
+        var evictor = Task.Run(() =>
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                pool.PerformEviction();
+                Thread.Yield();
+            }
+        });
+
+        try
+        {
+            var workerCount = Math.Max(4, Environment.ProcessorCount);
+            var workers = new Task[workerCount];
+            for (var w = 0; w < workerCount; w++)
+            {
+                workers[w] = Task.Run(() =>
+                {
+                    var leased = new IMemoryOwner<byte>[3];
+                    for (var i = 0; i < 2000; i++)
+                    {
+                        var batch = (i % 3) + 1;
+                        for (var j = 0; j < batch; j++)
+                        {
+                            var block = pool.Rent();
+                            Assert.True(activeLeases.TryAdd(block, 0), "Block leased to multiple callers simultaneously.");
+                            leased[j] = block;
+                        }
+
+                        for (var j = 0; j < batch; j++)
+                        {
+                            var block = leased[j];
+                            Assert.True(activeLeases.TryRemove(block, out _));
+                            block.Dispose();
+                        }
+                    }
+                });
+            }
+
+            await Task.WhenAll(workers);
+        }
+        finally
+        {
+            cts.Cancel();
+            await evictor;
+        }
+
+        Assert.Empty(activeLeases);
+        Assert.Equal((long)pool.BlockCount() * PinnedBlockMemoryPool.BlockSize, pooledMetric.GetMeasurementSnapshot().EvaluateAsCounter());
+
+        // Reset counters from active traffic, then evict all remaining blocks.
+        pool.PerformEviction();
+        var count = pool.BlockCount();
+        while (count > 0)
+        {
+            pool.PerformEviction();
+            var nextCount = pool.BlockCount();
+            Assert.True(nextCount < count, "Eviction failed to make forward progress.");
+            count = nextCount;
+        }
+
+        Assert.Equal(0, pool.BlockCount());
+        Assert.Equal(0, pooledMetric.GetMeasurementSnapshot().EvaluateAsCounter());
     }
 
     private static PinnedBlockMemoryPool CreateMemoryPool(string owner, TestMeterFactory meterFactory)
