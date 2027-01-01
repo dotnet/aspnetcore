@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   validate:
-    name: Python and JavaScript fixtures
+    name: Python, JavaScript and C# fixtures
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -32,9 +32,12 @@ jobs:
 
       - name: Discover and run workflow test scripts
         shell: bash
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+          DOTNET_NOLOGO: '1'
         run: |
           shopt -s globstar nullglob
-          tests=(.github/workflows/**/test_*.py .github/workflows/**/test_*.js .github/workflows/**/test_*.cjs .github/workflows/**/*.test.mjs)
+          tests=(.github/workflows/**/test_*.py .github/workflows/**/test_*.js .github/workflows/**/test_*.cjs .github/workflows/**/*.test.mjs .github/workflows/**/test_*.cs)
           if ((${#tests[@]} == 0)); then
             echo "::error::No workflow test scripts found."
             exit 1
@@ -44,6 +47,7 @@ jobs:
             case "$test" in
               *.py) python3 -B "$test" ;;
               *.js|*.cjs|*.mjs) node "$test" ;;
+              *.cs) (cd "${test%/*}" && dotnet run "${test##*/}") ;;
             esac
             echo "::endgroup::"
           done

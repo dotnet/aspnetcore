@@ -1,0 +1,44 @@
+name: PR CI Agent Merge Relay
+
+on:
+  check_run:
+    types: [completed]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  relay:
+    if: >-
+      github.repository == 'dotnet/aspnetcore' &&
+      !github.event.repository.fork &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'check_run' &&
+        github.event.check_run.status == 'completed' &&
+        github.event.check_run.app.slug == 'build-insights' &&
+        github.event.check_run.name == 'Build Insights' &&
+        (github.event.check_run.conclusion == 'failure' || github.event.check_run.conclusion == 'success')))
+    concurrency:
+      group: pr-ci-agent-merge-relay-${{ github.event.check_run.head_sha || 'dispatch' }}
+      cancel-in-progress: false
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: .github/workflows/scripts/pr-ci-triage
+      - name: Check Copilot-assigned PRs
+        working-directory: .github/workflows/scripts/pr-ci-triage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+          DOTNET_NOLOGO: '1'
+        run: dotnet run relay.cs

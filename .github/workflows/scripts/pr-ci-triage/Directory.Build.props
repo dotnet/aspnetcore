@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <PublishAot>false</PublishAot>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>
