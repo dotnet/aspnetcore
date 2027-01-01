@@ -155,7 +155,7 @@ export class HttpConnection implements IConnection {
         if (this._connectionState as any === ConnectionState.Disconnecting) {
             // stop() was called and transitioned the client into the Disconnecting state.
             const message = "Failed to start the HttpConnection before stop() was called.";
-            this._logger.log(LogLevel.Error, message);
+            this._logger.log(LogLevel.Debug, message);
 
             // We cannot await stopPromise inside startInternal since stopInternal awaits the startInternalPromise.
             await this._stopPromise;
@@ -251,6 +251,7 @@ export class HttpConnection implements IConnection {
         this._httpClient._accessTokenFactory = this._accessTokenFactory;
         this._httpClient.setRefreshAccessTokenFactory(this._options.accessTokenFactory);
 
+        let stoppedDuringNegotiation = false;
         try {
             if (this._options.skipNegotiation) {
                 if (this._options.transport === HttpTransportType.WebSockets) {
@@ -270,6 +271,7 @@ export class HttpConnection implements IConnection {
                     negotiateResponse = await this._getNegotiationResponse(url);
                     // the user tries to stop the connection when it is being started
                     if (this._connectionState === ConnectionState.Disconnecting || this._connectionState === ConnectionState.Disconnected) {
+                        stoppedDuringNegotiation = true;
                         throw new AbortError("The connection was stopped during negotiation.");
                     }
 
@@ -318,7 +320,8 @@ export class HttpConnection implements IConnection {
             // This is the only case startInternal can exit in neither the connected nor disconnected state because stopConnection()
             // will transition to the disconnected state. start() will wait for the transition using the stopPromise.
         } catch (e) {
-            this._logger.log(LogLevel.Error, "Failed to start the connection: " + e);
+            const stopped = stoppedDuringNegotiation || this._connectionState === ConnectionState.Disconnecting || this._connectionState === ConnectionState.Disconnected;
+            this._logger.log(stopped ? LogLevel.Debug : LogLevel.Error, "Failed to start the connection: " + e);
             this._connectionState = ConnectionState.Disconnected;
             this.transport = undefined;
 
@@ -502,6 +505,11 @@ export class HttpConnection implements IConnection {
                         negotiate = await this._getNegotiationResponse(url);
                     } catch (ex) {
                         return Promise.reject(ex);
+                    }
+                    if (this._connectionState === ConnectionState.Disconnecting || this._connectionState === ConnectionState.Disconnected) {
+                        const message = "The connection was stopped during negotiation.";
+                        this._logger.log(LogLevel.Debug, message);
+                        return Promise.reject(new AbortError(message));
                     }
                     connectUrl = this._createConnectUrl(url, negotiate.connectionToken);
                 }
