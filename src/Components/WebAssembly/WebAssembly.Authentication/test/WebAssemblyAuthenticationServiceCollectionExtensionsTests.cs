@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Text.Json;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -20,6 +21,22 @@ public class WebAssemblyAuthenticationServiceCollectionExtensionsTests
         var host = builder.Build();
 
         host.Services.GetRequiredService<IAccessTokenProvider>();
+    }
+
+    [Fact]
+    public void ResolvingAuthorizationHandlerWithDeserializedAuthenticationStateExplainsMissingTokenProvider()
+    {
+        var builder = new WebAssemblyHostBuilder(new TestInternalJSImportMethods());
+        builder.Services.AddAuthenticationStateDeserialization();
+        builder.Services.AddOidcAuthentication<TestAuthenticationState>(_ => { });
+        var host = builder.Build();
+
+        var exception = Assert.Throws<InvalidCastException>(
+            host.Services.GetRequiredService<BaseAddressAuthorizationMessageHandler>);
+
+        Assert.Contains(nameof(DeserializedAuthenticationStateProvider), exception.Message);
+        Assert.Contains($"For authorization handlers, register an {nameof(IAccessTokenProvider)}", exception.Message);
+        Assert.Contains($"The default remote authentication service also requires the {nameof(AuthenticationStateProvider)} to implement IRemoteAuthenticationService<{typeof(TestAuthenticationState).FullName}>.", exception.Message);
     }
 
     [Fact]
