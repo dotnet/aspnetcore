@@ -414,6 +414,36 @@ public partial class Startup
         await ctx.Response.WriteAsync("Hello World");
     }
 
+#if !FORWARDCOMPAT
+    private async Task FragmentedResponseBody(HttpContext ctx)
+    {
+        ctx.Features.Get<IHttpResponseBodyFeature>().DisableBuffering();
+
+        var chunks = int.Parse(ctx.Request.Query["chunks"], CultureInfo.InvariantCulture);
+        var writer = ctx.Response.BodyWriter;
+        var nextChunk = 0;
+
+        async Task WriteChunks(int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var memory = writer.GetMemory(65536);
+                memory.Span[..65536].Fill((byte)(nextChunk++ % 251));
+                writer.Advance(65536);
+            }
+
+            var flushTask = writer.FlushAsync();
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            await flushTask;
+        }
+
+        // Exercise operation reuse with a smaller, larger, then smaller descriptor array.
+        await WriteChunks(1);
+        await WriteChunks(chunks);
+        await WriteChunks(3);
+    }
+#endif
+
     private async Task LargeResponseBody(HttpContext ctx)
     {
         if (int.TryParse(ctx.Request.Query["length"], out var length))
