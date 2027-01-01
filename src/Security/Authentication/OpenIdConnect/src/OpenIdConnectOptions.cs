@@ -289,6 +289,26 @@ public class OpenIdConnectOptions : RemoteAuthenticationOptions
     public TokenValidationParameters TokenValidationParameters { get; set; } = new TokenValidationParameters(); // codeql[SM04554] - Valid issuer is populated at runtime by the handler from the authority's discovery metadata, not statically here. codeql[SM04555] - Issuer validation runs in the handler; ValidateIssuer defaults to true in Microsoft.IdentityModel.
 
     /// <summary>
+    /// Gets or sets the validation parameters for JWT responses from the UserInfo endpoint.
+    /// These are independent of the ID token validation parameters. By default, the expected issuer
+    /// is the issuer of the validated ID token and the expected audience is <see cref="ClientId"/>.
+    /// A signature is required. Expiration is optional but is validated when present.
+    /// </summary>
+    /// <remarks>
+    /// By default, discovery signing keys are used. For HS256, explicitly set
+    /// <see cref="TokenValidationParameters.IssuerSigningKey"/> to the shared verification key and
+    /// <see cref="TokenValidationParameters.ValidAlgorithms"/> to the negotiated algorithm.
+    /// <see cref="ClientSecret"/> is not used automatically. For signed and encrypted responses,
+    /// configure <see cref="TokenValidationParameters.TokenDecryptionKey"/> here as well.
+    /// </remarks>
+    public TokenValidationParameters UserInfoTokenValidationParameters { get; set; } = new()
+    {
+        RequireExpirationTime = false,
+        ValidateIssuerSigningKey = true,
+        IgnoreTrailingSlashWhenValidatingAudience = false,
+    };
+
+    /// <summary>
     /// Indicates that the authentication session lifetime (e.g. cookies) should match that of the authentication token.
     /// If the token does not provide lifetime information then normal session lifetimes will be used.
     /// This is disabled by default.

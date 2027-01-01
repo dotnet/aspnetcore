@@ -33,6 +33,8 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
     private const string NonceProperty = "N";
     private const string HeaderValueEpocDate = "Thu, 01 Jan 1970 00:00:00 GMT";
 
+    private static readonly JsonWebTokenHandler _userInfoTokenHandler = new();
+
     private OpenIdConnectConfiguration? _configuration;
 
     /// <summary>
@@ -1090,14 +1092,17 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
 
         JsonDocument user;
         var contentType = responseMessage.Content.Headers.ContentType;
-        if (contentType?.MediaType?.Equals("application/json", StringComparison.OrdinalIgnoreCase) ?? false)
+        var isJwt = string.Equals(contentType?.MediaType, "application/jwt", StringComparison.OrdinalIgnoreCase);
+        if (string.Equals(contentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
         {
             user = JsonDocument.Parse(userInfoResponse);
         }
-        else if (contentType?.MediaType?.Equals("application/jwt", StringComparison.OrdinalIgnoreCase) ?? false)
+        else if (isJwt)
         {
-            var userInfoPayload = await ValidateUserInfoJwtAsync(userInfoResponse);
-            user = JsonDocument.Parse(userInfoPayload);
+            var payload = await ValidateUserInfoJwtAsync(userInfoResponse, jwt.Issuer);
+            // Check the subject of the authenticated payload before exposing any JWT claims to the event.
+            ValidateUserInfoResponse(payload);
+            user = JsonDocument.Parse(payload);
         }
         else
         {
@@ -1115,11 +1120,11 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
             properties = userInformationReceivedContext.Properties!;
             using (var updatedUser = userInformationReceivedContext.User)
             {
-                Options.ProtocolValidator.ValidateUserInfoResponse(new OpenIdConnectProtocolValidationContext()
+                if (!isJwt)
                 {
-                    UserInfoEndpointResponse = userInfoResponse,
-                    ValidatedIdToken = jwt,
-                });
+                    // Preserve the existing event ordering for JSON responses.
+                    ValidateUserInfoResponse(userInfoResponse);
+                }
 
                 var identity = (ClaimsIdentity)principal.Identity!;
 
@@ -1131,79 +1136,47 @@ public class OpenIdConnectHandler : RemoteAuthenticationHandler<OpenIdConnectOpt
         }
 
         return HandleRequestResult.Success(new AuthenticationTicket(principal, properties, Scheme.Name));
+
+        void ValidateUserInfoResponse(string response)
+        {
+            Options.ProtocolValidator.ValidateUserInfoResponse(new OpenIdConnectProtocolValidationContext
+            {
+                UserInfoEndpointResponse = response,
+                ValidatedIdToken = jwt,
+            });
+        }
     }
 
-    private async Task<string> ValidateUserInfoJwtAsync(string userInfoResponse)
+    private async Task<string> ValidateUserInfoJwtAsync(string response, string issuer)
     {
-        var validationParameters = Options.TokenValidationParameters.Clone();
-        validationParameters.ValidateIssuerSigningKey = true;
-        validationParameters.RequireExpirationTime = false;
-
-        if (Options.UseSecurityTokenValidator)
+        // UserInfo and ID tokens have different requirements. In particular, exp is optional
+        // for UserInfo, and its validation must not invoke an ID-token-only validator.
+        var parameters = Options.UserInfoTokenValidationParameters.Clone();
+        if (parameters.ValidIssuers == null)
         {
-#pragma warning disable CS0618 // Type or member is obsolete
-            if (!Options.SecurityTokenValidator.CanReadToken(userInfoResponse))
-            {
-                Logger.UnableToReadIdToken(userInfoResponse);
-                throw new SecurityTokenException(string.Format(CultureInfo.InvariantCulture, Resources.UnableToValidateToken, userInfoResponse));
-            }
-#pragma warning restore CS0618 // Type or member is obsolete
-
-            if (_configuration != null)
-            {
-                var issuer = new[] { _configuration.Issuer };
-                validationParameters.ValidIssuers = validationParameters.ValidIssuers?.Concat(issuer) ?? issuer;
-
-                validationParameters.IssuerSigningKeys = validationParameters.IssuerSigningKeys?.Concat(_configuration.SigningKeys)
-                    ?? _configuration.SigningKeys;
-            }
-
-#pragma warning disable CS0618 // Type or member is obsolete
-            Options.SecurityTokenValidator.ValidateToken(userInfoResponse, validationParameters, out SecurityToken validatedToken);
-#pragma warning restore CS0618 // Type or member is obsolete
-            if (validatedToken is JwtSecurityToken validatedJwt)
-            {
-                return validatedJwt.Payload.SerializeToJson();
-            }
-
-            Logger.InvalidSecurityTokenType(validatedToken?.GetType().ToString());
-            throw new SecurityTokenException(string.Format(CultureInfo.InvariantCulture, Resources.ValidatedSecurityTokenNotJwt, validatedToken?.GetType()));
+            parameters.ValidIssuer ??= issuer;
+        }
+        if (parameters.ValidAudiences == null)
+        {
+            parameters.ValidAudience ??= Options.ClientId;
         }
 
-        if (Options.ConfigurationManager is BaseConfigurationManager baseConfigurationManager)
+        // Explicit UserInfo keys or resolvers must not implicitly trust additional discovery keys.
+        if (parameters.IssuerSigningKey == null && parameters.IssuerSigningKeys == null &&
+            parameters.IssuerSigningKeyResolver == null && parameters.IssuerSigningKeyResolverUsingConfiguration == null &&
+            parameters.ConfigurationManager == null)
         {
-            validationParameters.ConfigurationManager = baseConfigurationManager;
-        }
-        else if (_configuration != null)
-        {
-            var issuer = new[] { _configuration.Issuer };
-            validationParameters.ValidIssuers = validationParameters.ValidIssuers?.Concat(issuer) ?? issuer;
-
-            validationParameters.IssuerSigningKeys = validationParameters.IssuerSigningKeys?.Concat(_configuration.SigningKeys)
-                ?? _configuration.SigningKeys;
+            parameters.IssuerSigningKeys = _configuration?.SigningKeys;
         }
 
-        var validationResult = await Options.TokenHandler.ValidateTokenAsync(userInfoResponse, validationParameters);
-
-        if (validationResult.Exception != null)
+        var result = await _userInfoTokenHandler.ValidateTokenAsync(response, parameters);
+        if (!result.IsValid || result.SecurityToken is not JsonWebToken token)
         {
-            throw validationResult.Exception;
+            throw result.Exception ?? new SecurityTokenException("The UserInfo JWT could not be validated.");
         }
 
-        var validatedHandlerToken = validationResult.SecurityToken;
-        if (!validationResult.IsValid || validatedHandlerToken == null)
-        {
-            Logger.UnableToValidateIdTokenFromHandler(userInfoResponse);
-            throw new SecurityTokenException(string.Format(CultureInfo.InvariantCulture, Resources.UnableToValidateTokenFromHandler, userInfoResponse));
-        }
-
-        if (validatedHandlerToken is not JsonWebToken validatedUserInfoJwt)
-        {
-            Logger.InvalidSecurityTokenTypeFromHandler(validatedHandlerToken?.GetType());
-            throw new SecurityTokenException(string.Format(CultureInfo.InvariantCulture, Resources.ValidatedSecurityTokenNotJsonWebToken, validatedHandlerToken?.GetType()));
-        }
-
-        return Base64UrlEncoder.Decode(validatedUserInfoJwt.EncodedPayload);
+        // For a signed and encrypted response the outer JWE has no encoded claims payload.
+        return Base64UrlEncoder.Decode((token.InnerToken ?? token).EncodedPayload);
     }
 
     /// <summary>

@@ -1,0 +1,244 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.Net.Http.Headers;
+
+namespace Microsoft.AspNetCore.Authentication.Test.OpenIdConnect;
+
+public class UserInfoJwtTests
+{
+    private const string Issuer = "https://issuer.example";
+    private const string ClientId = "client";
+    private const string Scheme = "oidc";
+
+    [Theory]
+    [InlineData(false, "valid")]
+    [InlineData(true, "valid")]
+    [InlineData(false, "no-exp")]
+    [InlineData(true, "no-exp")]
+    [InlineData(false, "encrypted")]
+    [InlineData(true, "encrypted")]
+    [InlineData(false, "hs256")]
+    [InlineData(true, "hs256")]
+    [InlineData(false, "json")]
+    [InlineData(true, "json")]
+    public async Task ValidResponseMapsClaims(bool legacy, string scenario)
+    {
+        var result = await SignInAsync(legacy, scenario);
+        Assert.Null(result.Failure);
+        Assert.Equal(1, result.Events);
+        Assert.Equal("Alice", result.Principal?.FindFirst("name")?.Value);
+    }
+
+    [Theory]
+    [InlineData(false, "signature")]
+    [InlineData(true, "signature")]
+    [InlineData(false, "unsigned")]
+    [InlineData(true, "unsigned")]
+    [InlineData(false, "issuer")]
+    [InlineData(true, "issuer")]
+    [InlineData(false, "audience")]
+    [InlineData(true, "audience")]
+    [InlineData(false, "subject")]
+    [InlineData(true, "subject")]
+    [InlineData(false, "encrypted-subject")]
+    [InlineData(true, "encrypted-subject")]
+    [InlineData(false, "expired")]
+    [InlineData(true, "expired")]
+    [InlineData(false, "malformed")]
+    [InlineData(true, "malformed")]
+    [InlineData(false, "hs256-no-key")]
+    [InlineData(true, "hs256-no-key")]
+    [InlineData(false, "hs256-wrong-key")]
+    [InlineData(true, "hs256-wrong-key")]
+    [InlineData(false, "pinned-key")]
+    [InlineData(true, "pinned-key")]
+    [InlineData(false, "require-exp")]
+    [InlineData(true, "require-exp")]
+    public async Task InvalidJwtDoesNotReachUserInformationReceived(bool legacy, string scenario)
+    {
+        var result = await SignInAsync(legacy, scenario);
+        Assert.NotNull(result.Failure);
+        Assert.Null(result.Principal);
+        Assert.Equal(0, result.Events);
+    }
+
+    private static async Task<(ClaimsPrincipal? Principal, Exception? Failure, int Events)> SignInAsync(bool legacy, string scenario)
+    {
+        using var rsa = RSA.Create(2048);
+        var signingKey = new RsaSecurityKey(rsa) { KeyId = "rsa" };
+        var clientSecret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        var userInfoKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(clientSecret));
+        var encryptionKey = new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
+        var configuration = new OpenIdConnectConfiguration
+        {
+            Issuer = Issuer,
+            AuthorizationEndpoint = Issuer + "/authorize",
+            TokenEndpoint = Issuer + "/token",
+            UserInfoEndpoint = Issuer + "/userinfo",
+        };
+        configuration.SigningKeys.Add(new RsaSecurityKey(rsa.ExportParameters(false)) { KeyId = signingKey.KeyId });
+        var tokens = new JsonWebTokenHandler { SetDefaultTimesOnTokenCreation = false };
+        var signing = new SigningCredentials(signingKey, SecurityAlgorithms.RsaSha256);
+        var userInfo = scenario switch
+        {
+            "json" => """{"sub":"alice","name":"Alice"}""",
+            "malformed" => "not-a-token",
+            _ => tokens.CreateToken(new SecurityTokenDescriptor
+            {
+                Issuer = scenario == "issuer" ? Issuer + "/other" : Issuer,
+                Audience = scenario == "audience" ? "other-client" : ClientId,
+                Claims = new Dictionary<string, object>
+                {
+                    ["sub"] = scenario is "subject" or "encrypted-subject" ? "bob" : "alice",
+                    ["name"] = "Alice",
+                },
+                Expires = scenario is "no-exp" or "require-exp" ? null : DateTime.UtcNow.AddHours(scenario == "expired" ? -1 : 1),
+                SigningCredentials = scenario switch
+                {
+                    "unsigned" => null,
+                    "signature" => new SigningCredentials(new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32)), SecurityAlgorithms.HmacSha256),
+                    "hs256" or "hs256-no-key" or "hs256-wrong-key" => new SigningCredentials(userInfoKey, SecurityAlgorithms.HmacSha256),
+                    _ => signing,
+                },
+                EncryptingCredentials = scenario is "encrypted" or "encrypted-subject"
+                    ? new EncryptingCredentials(encryptionKey, SecurityAlgorithms.Aes256KW, SecurityAlgorithms.Aes256CbcHmacSha512)
+                    : null,
+            }),
+        };
+
+        ClaimsPrincipal? principal = null;
+        Exception? failure = null;
+        var events = 0;
+        var backchannel = new UserInfoBackchannel(userInfo, scenario == "json" ? "application/json" : "application/jwt");
+        using var client = new HttpClient(backchannel);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        services.AddAuthentication("cookies").AddCookie("cookies").AddOpenIdConnect(Scheme, options =>
+        {
+            options.ClientId = ClientId;
+            options.ClientSecret = clientSecret;
+            options.UseSecurityTokenValidator = legacy;
+            options.Configuration = configuration;
+            options.ResponseType = OpenIdConnectResponseType.Code;
+            options.Backchannel = client;
+            options.GetClaimsFromUserInfoEndpoint = true;
+            options.TokenValidationParameters.LifetimeValidator = (_, expires, _, _) => expires > DateTime.UtcNow;
+            options.TokenValidationParameters.ValidAlgorithms = [SecurityAlgorithms.RsaSha256];
+            var userInfoParameters = options.UserInfoTokenValidationParameters;
+            userInfoParameters.TokenDecryptionKey = encryptionKey;
+            if (scenario is "hs256" or "hs256-wrong-key")
+            {
+                userInfoParameters.ValidAlgorithms = [SecurityAlgorithms.HmacSha256];
+                userInfoParameters.IssuerSigningKey = scenario == "hs256" ? userInfoKey : new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
+            }
+            if (scenario == "pinned-key")
+            {
+                userInfoParameters.IssuerSigningKey = userInfoKey;
+            }
+            if (scenario == "require-exp")
+            {
+                userInfoParameters.RequireExpirationTime = true;
+            }
+            options.Events.OnUserInformationReceived = context =>
+            {
+                events++;
+                Assert.Equal("Alice", context.User.RootElement.GetProperty("name").GetString());
+                return Task.CompletedTask;
+            };
+            options.Events.OnTicketReceived = context =>
+            {
+                principal = context.Principal;
+                context.HandleResponse();
+                return Task.CompletedTask;
+            };
+            options.Events.OnAuthenticationFailed = context =>
+            {
+                failure = context.Exception;
+                context.HandleResponse();
+                return Task.CompletedTask;
+            };
+        });
+
+        await using var provider = services.BuildServiceProvider();
+        var options = provider.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>().Get(Scheme);
+        var parameters = options.TokenValidationParameters;
+        var lifetimeValidator = parameters.LifetimeValidator;
+        var challenge = new DefaultHttpContext { RequestServices = provider };
+        challenge.Request.Scheme = "https";
+        challenge.Request.Host = new HostString("client.example");
+        await challenge.ChallengeAsync(Scheme);
+        var query = QueryHelpers.ParseQuery(new Uri(challenge.Response.Headers.Location.ToString()).Query);
+        backchannel.IdToken = tokens.CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = Issuer,
+            Audience = ClientId,
+            Claims = new Dictionary<string, object> { ["sub"] = "alice", ["nonce"] = query["nonce"].ToString() },
+            IssuedAt = DateTime.UtcNow,
+            Expires = DateTime.UtcNow.AddHours(1),
+            SigningCredentials = signing,
+        });
+
+        await using var scope = provider.CreateAsyncScope();
+        var callback = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        callback.Request.Method = HttpMethods.Get;
+        callback.Request.Scheme = "https";
+        callback.Request.Host = challenge.Request.Host;
+        callback.Request.Path = options.CallbackPath;
+        callback.Request.QueryString = QueryString.Create("state", query["state"].ToString()).Add("code", "code");
+        callback.Request.Headers.Cookie = string.Join("; ", SetCookieHeaderValue.ParseList(challenge.Response.Headers.SetCookie.Select(value => value!).ToArray())
+            .Select(cookie => $"{cookie.Name}={cookie.Value}"));
+        var handler = await scope.ServiceProvider.GetRequiredService<IAuthenticationHandlerProvider>().GetHandlerAsync(callback, Scheme);
+        Assert.True(await Assert.IsAssignableFrom<IAuthenticationRequestHandler>(handler).HandleRequestAsync());
+        Assert.True(backchannel.UserInfoRequested, failure?.ToString());
+        Assert.Same(parameters, options.TokenValidationParameters);
+        Assert.Same(lifetimeValidator, parameters.LifetimeValidator);
+        Assert.True(parameters.RequireExpirationTime);
+        Assert.Null(parameters.IssuerSigningKeys);
+        Assert.Null(parameters.ValidIssuers);
+        Assert.Null(parameters.IssuerSigningKey);
+        Assert.Null(parameters.TokenDecryptionKey);
+        Assert.Equal(SecurityAlgorithms.RsaSha256, Assert.Single(parameters.ValidAlgorithms));
+        Assert.Null(options.UserInfoTokenValidationParameters.ValidIssuer);
+        Assert.Null(options.UserInfoTokenValidationParameters.ValidAudience);
+        Assert.Null(options.UserInfoTokenValidationParameters.IssuerSigningKeys);
+        return (principal, failure, events);
+    }
+
+    private sealed class UserInfoBackchannel(string userInfo, string mediaType) : HttpMessageHandler
+    {
+        public string IdToken { get; set; } = default!;
+        public bool UserInfoRequested { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.AbsolutePath == "/token")
+            {
+                return Task.FromResult(new HttpResponseMessage
+                {
+                    Content = JsonContent.Create(new { id_token = IdToken, access_token = "access", token_type = "Bearer" }),
+                });
+            }
+
+            Assert.Equal("/userinfo", request.RequestUri.AbsolutePath);
+            Assert.Equal("Bearer access", request.Headers.Authorization?.ToString());
+            UserInfoRequested = true;
+            return Task.FromResult(new HttpResponseMessage { Content = new StringContent(userInfo, Encoding.UTF8, mediaType) });
+        }
+    }
+}
