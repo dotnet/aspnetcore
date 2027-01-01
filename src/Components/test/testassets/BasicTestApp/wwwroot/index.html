@@ -67,9 +67,14 @@
             // Support both top-level and nested options format
             // The nested format matches what blazor.web.js uses
             const useNestedFormat = location.search.indexOf('nested-options=true') !== -1;
+            const query = new URLSearchParams(location.search);
+            const initializerTest = query.has('test-after-started')
+                ? (window.afterStartedTest = { state: 'pending' })
+                : undefined;
+            let startup;
             
             if (useNestedFormat) {
-                Blazor.start({
+                startup = Blazor.start({
                     webAssembly: {
                         configureRuntime: dotnet => {
                             dotnet.withEnvironmentVariable("CONFIGURE_RUNTIME", "true");
@@ -77,11 +82,23 @@
                     }
                 });
             } else {
-                Blazor.start({
+                startup = Blazor.start({
                     configureRuntime: dotnet => {
                         dotnet.withEnvironmentVariable("CONFIGURE_RUNTIME", "true");
                     }
                 });
+            }
+
+            if (query.has('error')) {
+                startup.catch(error => { window.blazorStartupError = error.message; });
+            }
+            if (initializerTest) {
+                startup.then(
+                    () => { initializerTest.state = 'fulfilled'; },
+                    error => {
+                        initializerTest.error = error.message;
+                        initializerTest.state = 'rejected';
+                    });
             }
         })();
     </script>
