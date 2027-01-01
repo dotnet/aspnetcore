@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
 // IStartupFilter that injects E2E test middleware into the app pipeline.
-// Registered by TestReadinessHostingStartup so it runs in every E2E app process.
+// Registered by TestHarness so it runs in every E2E app process.
 //
 // Adds two behaviors early in the pipeline:
 //   1. Cookie middleware: reads "test-session-id" cookie → TestSessionContext.Id

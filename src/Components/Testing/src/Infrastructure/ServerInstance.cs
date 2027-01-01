@@ -69,7 +69,6 @@ public class ServerInstance : IAsyncDisposable
         E2EAppEntry appEntry,
         ServerStartOptions options,
         string testAssemblyLocation,
-        string testAssemblyName,
         string readyUrl,
         Task readySignal)
     {
@@ -84,7 +83,6 @@ public class ServerInstance : IAsyncDisposable
             options,
             AppUrl,
             testAssemblyLocation,
-            testAssemblyName,
             readyUrl);
 
         ApplyProcessEnvironment(
@@ -175,10 +173,10 @@ public class ServerInstance : IAsyncDisposable
     {
         var sb = new StringBuilder(appName);
 
-        if (options.ServiceOverrideTypeName is not null)
+        foreach (var serviceOverride in options.ServiceOverrides)
         {
-            sb.Append('|').Append(options.ServiceOverrideTypeName);
-            sb.Append(':').Append(options.ServiceOverrideMethodName);
+            sb.Append('|').Append(serviceOverride.TypeName);
+            sb.Append(':').Append(serviceOverride.MethodName);
         }
 
         foreach (var kvp in options.EnvironmentVariables.OrderBy(x => x.Key))
@@ -194,7 +192,6 @@ public class ServerInstance : IAsyncDisposable
         ServerStartOptions options,
         string appUrl,
         string testAssemblyLocation,
-        string testAssemblyName,
         string readyUrl)
     {
         var isCompiledHarness = appEntry.HarnessMode == E2EAppEntry.CompiledHarnessMode;
@@ -204,7 +201,7 @@ public class ServerInstance : IAsyncDisposable
                 $"Unsupported E2E harness mode '{appEntry.HarnessMode}'.");
         }
 
-        if (isCompiledHarness && options.ServiceOverrideTypeName is not null)
+        if (isCompiledHarness && options.ServiceOverrides.Count > 0)
         {
             throw new InvalidOperationException(
                 "ServerStartOptions.ConfigureServices cannot be used with a compiled E2E harness. " +
@@ -223,7 +220,6 @@ public class ServerInstance : IAsyncDisposable
 
         if (!isCompiledHarness)
         {
-            environment["ASPNETCORE_HOSTINGSTARTUPASSEMBLIES"] = testAssemblyName;
             environment["DOTNET_STARTUP_HOOKS"] = testAssemblyLocation;
         }
 
@@ -235,11 +231,11 @@ public class ServerInstance : IAsyncDisposable
             environment["DOTNET_ROOT"] = dotnetRoot;
         }
 
-        // Service override: static method pattern (WAF-like)
-        if (options.ServiceOverrideTypeName is not null)
+        // Service overrides: static methods (WAF-like), in the order that the app applies them.
+        for (var i = 0; i < options.ServiceOverrides.Count; i++)
         {
-            environment["E2E_TEST_SERVICES_TYPE"] = options.ServiceOverrideTypeName;
-            environment["E2E_TEST_SERVICES_METHOD"] = options.ServiceOverrideMethodName!;
+            environment[ServerStartOptions.ServiceOverride.GetTypeVariable(i)] = options.ServiceOverrides[i].TypeName;
+            environment[ServerStartOptions.ServiceOverride.GetMethodVariable(i)] = options.ServiceOverrides[i].MethodName;
         }
 
         foreach (var (key, value) in appEntry.EnvironmentVariables)
@@ -257,8 +253,6 @@ public class ServerInstance : IAsyncDisposable
             // A compiled harness is already in the app. Never try to load the managed test assembly.
             environment.Remove("ASPNETCORE_HOSTINGSTARTUPASSEMBLIES");
             environment.Remove("DOTNET_STARTUP_HOOKS");
-            environment.Remove("E2E_TEST_SERVICES_TYPE");
-            environment.Remove("E2E_TEST_SERVICES_METHOD");
         }
 
         return environment;
@@ -302,6 +296,10 @@ public class ServerInstance : IAsyncDisposable
         IReadOnlyDictionary<string, string> environment,
         bool isCompiledHarness)
     {
+        // ProcessStartInfo starts with a copy of the parent environment. The hosting startups of the test process aren't the
+        // app's; the app gets the ones that its manifest entry or the test's options set.
+        startInfo.Environment.Remove("ASPNETCORE_HOSTINGSTARTUPASSEMBLIES");
+
         foreach (var (key, value) in environment)
         {
             startInfo.Environment[key] = value;
@@ -313,8 +311,6 @@ public class ServerInstance : IAsyncDisposable
             // injection variables even when they were inherited rather than supplied by options.
             startInfo.Environment.Remove("ASPNETCORE_HOSTINGSTARTUPASSEMBLIES");
             startInfo.Environment.Remove("DOTNET_STARTUP_HOOKS");
-            startInfo.Environment.Remove("E2E_TEST_SERVICES_TYPE");
-            startInfo.Environment.Remove("E2E_TEST_SERVICES_METHOD");
         }
     }
 

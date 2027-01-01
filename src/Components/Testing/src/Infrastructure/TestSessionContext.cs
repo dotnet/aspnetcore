@@ -10,7 +10,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// that uses <see cref="TestLockProvider"/> with session-scoped lock keys).
 /// </summary>
 /// <remarks>
-/// Always registered by the hosting startup; no-op when the cookie is absent.
+/// Always registered by the test harness; no-op when the cookie is absent.
 /// </remarks>
 public class TestSessionContext
 {

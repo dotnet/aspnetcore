@@ -38,6 +38,19 @@ public class ServerInstanceTests
     }
 
     [Fact]
+    public void ComputeKey_WithServiceOverrides_DependsOnTheirOrder()
+    {
+        var firstThenSecond = new ServerStartOptions();
+        firstThenSecond.ConfigureServices<ServerInstanceTests>("First");
+        firstThenSecond.ConfigureServices<ServerInstanceTests>("Second");
+        var secondThenFirst = new ServerStartOptions();
+        secondThenFirst.ConfigureServices<ServerInstanceTests>("Second");
+        secondThenFirst.ConfigureServices<ServerInstanceTests>("First");
+
+        Assert.NotEqual(ServerInstance.ComputeKey("MyApp", firstThenSecond), ServerInstance.ComputeKey("MyApp", secondThenFirst));
+    }
+
+    [Fact]
     public void ComputeKey_WithEnvVars_IncludesSortedKeyValues()
     {
         // Arrange
@@ -128,16 +141,36 @@ public class ServerInstanceTests
             new ServerStartOptions(),
             "http://localhost:5001",
             "C:/tests/TestAssembly.dll",
-            "TestAssembly",
             "http://localhost:6001/_ready/token");
 
         Assert.Equal("http://localhost:5001", environment["ASPNETCORE_URLS"]);
         Assert.Equal("http://localhost:6001/_ready/token", environment["E2E_READY_URL"]);
-        Assert.Equal("TestAssembly", environment["ASPNETCORE_HOSTINGSTARTUPASSEMBLIES"]);
         Assert.Equal("C:/tests/TestAssembly.dll", environment["DOTNET_STARTUP_HOOKS"]);
+        Assert.DoesNotContain("ASPNETCORE_HOSTINGSTARTUPASSEMBLIES", environment);
         Assert.Equal(
             Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture),
             environment["TEST_PARENT_PID"]);
+    }
+
+    [Fact]
+    public void BuildProcessEnvironment_StartupHookHarness_NamesEachServiceOverrideInOrder()
+    {
+        var options = new ServerStartOptions();
+        options.ConfigureServices<ServerInstanceTests>("First");
+        options.ConfigureServices<string>("Second");
+
+        var environment = ServerInstance.BuildProcessEnvironment(
+            new E2EAppEntry(),
+            options,
+            "http://localhost:5001",
+            "C:/tests/TestAssembly.dll",
+            "http://localhost:6001/_ready/token");
+
+        Assert.Equal(typeof(ServerInstanceTests).AssemblyQualifiedName, environment["E2E_TEST_SERVICES_0_TYPE"]);
+        Assert.Equal("First", environment["E2E_TEST_SERVICES_0_METHOD"]);
+        Assert.Equal(typeof(string).AssemblyQualifiedName, environment["E2E_TEST_SERVICES_1_TYPE"]);
+        Assert.Equal("Second", environment["E2E_TEST_SERVICES_1_METHOD"]);
+        Assert.DoesNotContain("E2E_TEST_SERVICES_2_TYPE", environment);
     }
 
     [Fact]
@@ -160,7 +193,6 @@ public class ServerInstanceTests
             options,
             "http://localhost:5002",
             "C:/tests/TestAssembly.dll",
-            "TestAssembly",
             "http://localhost:6002/_ready/token");
 
         Assert.Equal("http://localhost:5002", environment["ASPNETCORE_URLS"]);
@@ -170,8 +202,8 @@ public class ServerInstanceTests
             environment["TEST_PARENT_PID"]);
         Assert.DoesNotContain("ASPNETCORE_HOSTINGSTARTUPASSEMBLIES", environment);
         Assert.DoesNotContain("DOTNET_STARTUP_HOOKS", environment);
-        Assert.DoesNotContain("E2E_TEST_SERVICES_TYPE", environment);
-        Assert.DoesNotContain("E2E_TEST_SERVICES_METHOD", environment);
+        Assert.DoesNotContain("E2E_TEST_SERVICES_0_TYPE", environment);
+        Assert.DoesNotContain("E2E_TEST_SERVICES_0_METHOD", environment);
     }
 
     [Fact]
@@ -187,7 +219,6 @@ public class ServerInstanceTests
                 options,
                 "http://localhost:5003",
                 "C:/tests/TestAssembly.dll",
-                "TestAssembly",
                 "http://localhost:6003/_ready/token"));
 
         Assert.Contains("ConfigureServices cannot be used with a compiled E2E harness", exception.Message);
@@ -205,7 +236,6 @@ public class ServerInstanceTests
                 new ServerStartOptions(),
                 "http://localhost:5004",
                 "C:/tests/TestAssembly.dll",
-                "TestAssembly",
                 "http://localhost:6004/_ready/token"));
 
         Assert.Contains("Unsupported E2E harness mode 'unknown'", exception.Message);
@@ -228,6 +258,22 @@ public class ServerInstanceTests
         Assert.Equal("http://localhost:5005", startInfo.Environment["ASPNETCORE_URLS"]);
         Assert.Equal("http://localhost:6005/_ready/token", startInfo.Environment["E2E_READY_URL"]);
         Assert.DoesNotContain("DOTNET_STARTUP_HOOKS", startInfo.Environment);
+        Assert.DoesNotContain("ASPNETCORE_HOSTINGSTARTUPASSEMBLIES", startInfo.Environment);
+    }
+
+    [Fact]
+    public void ApplyProcessEnvironment_StartupHookHarness_RemovesInheritedHostingStartups()
+    {
+        var startInfo = new System.Diagnostics.ProcessStartInfo();
+        startInfo.Environment["ASPNETCORE_HOSTINGSTARTUPASSEMBLIES"] = "Inherited.Assembly";
+        var environment = new Dictionary<string, string>
+        {
+            ["DOTNET_STARTUP_HOOKS"] = "C:/tests/TestAssembly.dll",
+        };
+
+        ServerInstance.ApplyProcessEnvironment(startInfo, environment, isCompiledHarness: false);
+
+        Assert.Equal("C:/tests/TestAssembly.dll", startInfo.Environment["DOTNET_STARTUP_HOOKS"]);
         Assert.DoesNotContain("ASPNETCORE_HOSTINGSTARTUPASSEMBLIES", startInfo.Environment);
     }
 

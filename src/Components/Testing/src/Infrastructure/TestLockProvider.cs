@@ -12,7 +12,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 // Typical lock key convention: "{sessionId}:{lockName}" where sessionId
 // comes from TestSessionContext and lockName is chosen by the test class.
 //
-// Always registered by the hosting startup. No-op if never called.
+// Always registered by the test harness. No-op if never called.
 /// <summary>
 /// Singleton service that provides test-controlled async gates.
 /// A service override calls <see cref="WaitOn"/> to get a <see cref="Task"/> that blocks until the
@@ -21,7 +21,7 @@ namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
 /// <remarks>
 /// Typical lock key convention: <c>{sessionId}:{lockName}</c> where sessionId
 /// comes from <see cref="TestSessionContext"/> and lockName is chosen by the test class.
-/// Always registered by the hosting startup. No-op if never called.
+/// Always registered by the test harness. No-op if never called.
 /// </remarks>
 public class TestLockProvider
 {

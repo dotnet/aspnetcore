@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using Microsoft.Extensions.DependencyInjection;
+using SlimBuilderTestApp;
 using TestApp.Services;
 
 namespace TestApp.E2E.Tests.ServiceOverrides;
@@ -20,5 +21,16 @@ class TestOverrides
     public static void LockableWeather(IServiceCollection services)
     {
         services.AddScoped<IWeatherService, LockableWeatherService>();
+    }
+
+    // Add greetings to SlimBuilderTestApp, whose page shows them in the order of registration
+    public static void AddFirstGreeting(IServiceCollection services)
+    {
+        services.AddSingleton(new Greeting("first"));
+    }
+
+    public static void AddSecondGreeting(IServiceCollection services)
+    {
+        services.AddSingleton(new Greeting("second"));
     }
 }

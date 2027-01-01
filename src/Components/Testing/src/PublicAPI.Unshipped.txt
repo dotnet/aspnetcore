@@ -1,1 +1,6 @@
 #nullable enable
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestReadinessHostingStartup
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestReadinessHostingStartup.Configure(Microsoft.AspNetCore.Hosting.IWebHostBuilder! builder) -> void
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestReadinessHostingStartup.TestReadinessHostingStartup() -> void
+Microsoft.AspNetCore.Components.Testing.Infrastructure.TestHarness
+static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestHarness.Initialize(System.Reflection.Assembly! testAssembly) -> void
