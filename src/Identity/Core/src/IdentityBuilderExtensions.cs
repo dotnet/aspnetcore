@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.Http.Json;
@@ -41,15 +42,41 @@ public static class IdentityBuilderExtensions
     private static void AddSignInManagerDeps(this IdentityBuilder builder)
     {
         builder.Services.AddHttpContextAccessor();
-        builder.Services.AddScoped(typeof(IPasskeyHandler<>).MakeGenericType(builder.UserType), typeof(PasskeyHandler<>).MakeGenericType(builder.UserType));
-        builder.Services.AddScoped(typeof(ISecurityStampValidator), typeof(SecurityStampValidator<>).MakeGenericType(builder.UserType));
-        builder.Services.AddScoped(typeof(ITwoFactorSecurityStampValidator), typeof(TwoFactorSecurityStampValidator<>).MakeGenericType(builder.UserType));
+        builder.Services.TryAddScoped(typeof(IPasskeyHandler<>).MakeGenericType(builder.UserType), typeof(PasskeyHandler<>).MakeGenericType(builder.UserType));
+
+        var securityStampValidatorType = typeof(SecurityStampValidator<>).MakeGenericType(builder.UserType);
+        if (ShouldAddDefaultValidator(builder.Services, typeof(ISecurityStampValidator), securityStampValidatorType))
+        {
+            builder.Services.AddScoped(typeof(ISecurityStampValidator), securityStampValidatorType);
+        }
+
+        var twoFactorSecurityStampValidatorType = typeof(TwoFactorSecurityStampValidator<>).MakeGenericType(builder.UserType);
+        if (ShouldAddDefaultValidator(builder.Services, typeof(ITwoFactorSecurityStampValidator), twoFactorSecurityStampValidatorType))
+        {
+            builder.Services.AddScoped(typeof(ITwoFactorSecurityStampValidator), twoFactorSecurityStampValidatorType);
+        }
+
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<SecurityStampValidatorOptions>, PostConfigureSecurityStampValidatorOptions>());
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IPostConfigureOptions<IdentityPasskeyOptions>, PostConfigureIdentityPasskeyOptions>());
     }
 
+    // The validator services aren't generic, so all user types share them. The default validator of the last user type
+    // is used, which TryAdd would not do, but a custom validator is kept.
+    private static bool ShouldAddDefaultValidator(IServiceCollection services, Type serviceType, Type defaultValidatorType)
+    {
+        var descriptor = services.LastOrDefault(d => d.ServiceType == serviceType && !d.IsKeyedService);
+        if (descriptor is null)
+        {
+            return true;
+        }
+
+        return descriptor.ImplementationType is { IsGenericType: true } registeredType &&
+            registeredType != defaultValidatorType &&
+            registeredType.GetGenericTypeDefinition() == defaultValidatorType.GetGenericTypeDefinition();
+    }
+
     /// <summary>
-    /// Adds a <see cref="SignInManager{TUser}"/> for the <see cref="IdentityBuilder.UserType"/>.
+    /// Adds a <see cref="SignInManager{TUser}"/> for the <see cref="IdentityBuilder.UserType"/>, unless one is already registered.
     /// </summary>
     /// <param name="builder">The current <see cref="IdentityBuilder"/> instance.</param>
     /// <returns>The current <see cref="IdentityBuilder"/> instance.</returns>
@@ -58,7 +85,7 @@ public static class IdentityBuilderExtensions
     {
         builder.AddSignInManagerDeps();
         var managerType = typeof(SignInManager<>).MakeGenericType(builder.UserType);
-        builder.Services.AddScoped(managerType);
+        builder.Services.TryAddScoped(managerType);
         return builder;
     }
 

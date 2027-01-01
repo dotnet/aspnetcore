@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Moq;
 
 namespace Microsoft.AspNetCore.Identity.Test;
 
@@ -170,6 +171,88 @@ public class IdentityBuilderTest
             .AddSignInManager<MySignInManager>();
         var myUserManager = services.BuildServiceProvider().GetRequiredService(typeof(SignInManager<PocoUser>)) as MySignInManager;
         Assert.NotNull(myUserManager);
+    }
+
+    [Fact]
+    public void AddApiEndpointsKeepsCustomSignInManager()
+    {
+        var services = new ServiceCollection()
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+            .AddLogging();
+        services.AddAuthentication();
+        services.AddIdentityCore<PocoUser>()
+            .AddUserStore<NoopUserStore>()
+            .AddSignInManager<MySignInManager>()
+            .AddApiEndpoints();
+
+        var provider = services.BuildServiceProvider();
+
+        Assert.IsType<MySignInManager>(provider.GetRequiredService<SignInManager<PocoUser>>());
+    }
+
+    [Fact]
+    public void AddSignInManagerOverridesTheOneOfAddApiEndpoints()
+    {
+        var services = new ServiceCollection()
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
+            .AddLogging();
+        services.AddAuthentication();
+        services.AddIdentityCore<PocoUser>()
+            .AddUserStore<NoopUserStore>()
+            .AddApiEndpoints()
+            .AddSignInManager<MySignInManager>();
+
+        var provider = services.BuildServiceProvider();
+
+        Assert.IsType<MySignInManager>(provider.GetRequiredService<SignInManager<PocoUser>>());
+    }
+
+    [Fact]
+    public void AddSignInManagerKeepsCustomDependencies()
+    {
+        var validator = Mock.Of<ISecurityStampValidator>();
+        var twoFactorValidator = Mock.Of<ITwoFactorSecurityStampValidator>();
+        var passkeyHandler = Mock.Of<IPasskeyHandler<PocoUser>>();
+        var services = new ServiceCollection()
+            .AddSingleton(validator)
+            .AddSingleton(twoFactorValidator)
+            .AddSingleton(passkeyHandler);
+        services.AddIdentityCore<PocoUser>().AddSignInManager();
+        services.AddIdentityCore<OtherUser>().AddSignInManager();
+
+        var provider = services.BuildServiceProvider();
+
+        Assert.Same(validator, provider.GetRequiredService<ISecurityStampValidator>());
+        Assert.Same(twoFactorValidator, provider.GetRequiredService<ITwoFactorSecurityStampValidator>());
+        Assert.Same(passkeyHandler, provider.GetRequiredService<IPasskeyHandler<PocoUser>>());
+    }
+
+    [Fact]
+    public void AddSignInManagerUsesDefaultValidatorsOfLastUserType()
+    {
+        var services = new ServiceCollection();
+        services.AddIdentityCore<PocoUser>().AddSignInManager();
+        services.AddIdentityCore<OtherUser>().AddSignInManager();
+
+        Assert.Equal(typeof(SecurityStampValidator<OtherUser>),
+            services.Last(d => d.ServiceType == typeof(ISecurityStampValidator)).ImplementationType);
+        Assert.Equal(typeof(TwoFactorSecurityStampValidator<OtherUser>),
+            services.Last(d => d.ServiceType == typeof(ITwoFactorSecurityStampValidator)).ImplementationType);
+    }
+
+    [Fact]
+    public void AddSignInManagerCanBeRepeated()
+    {
+        var services = new ServiceCollection();
+        services.AddIdentityCore<PocoUser>()
+            .AddSignInManager()
+            .AddSignInManager()
+            .AddApiEndpoints();
+
+        Assert.Single(services, d => d.ServiceType == typeof(SignInManager<PocoUser>));
+        Assert.Single(services, d => d.ServiceType == typeof(IPasskeyHandler<PocoUser>));
+        Assert.Single(services, d => d.ServiceType == typeof(ISecurityStampValidator));
+        Assert.Single(services, d => d.ServiceType == typeof(ITwoFactorSecurityStampValidator));
     }
 
     [Fact]
@@ -395,6 +478,8 @@ public class IdentityBuilderTest
     {
         public MySignInManager(UserManager<PocoUser> manager, IHttpContextAccessor context, IUserClaimsPrincipalFactory<PocoUser> claimsFactory) : base(manager, context, claimsFactory, null, null, null, null) { }
     }
+
+    public class OtherUser : PocoUser { }
 
     private class MyUserManager : UserManager<PocoUser>
     {
