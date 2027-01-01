@@ -31,6 +31,74 @@ void Hello() { }
     }
 
     [Fact]
+    public async Task DuplicateRoutes_MapBesideMapGet_NoDiagnostics()
+    {
+        // Arrange
+        var source = @"
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+var app = WebApplication.Create();
+app.MapGet(""/items/{id}"", (string id) => ""get"");
+app.Map(""/items/{id}"", context => context.Response.WriteAsync(""other""));
+";
+
+        // Act & Assert
+        await VerifyCS.VerifyAnalyzerAsync(source);
+    }
+
+    [Fact]
+    public async Task DuplicateRoutes_MapWithHttpMethodAttributeBesideMapGet_HasDiagnostics()
+    {
+        // Arrange
+        var source = @"
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+var app = WebApplication.Create();
+app.MapGet({|#0:""/items""|}, () => ""get"");
+app.Map({|#1:""/items""|}, [HttpMethod(""GET"")] () => ""other"");
+
+class HttpMethodAttribute : System.Attribute, Microsoft.AspNetCore.Routing.IHttpMethodMetadata
+{
+    public HttpMethodAttribute(string method) => HttpMethods = new[] { method };
+    public bool AcceptCorsPreflight => false;
+    public System.Collections.Generic.IReadOnlyList<string> HttpMethods { get; }
+}
+";
+
+        var expectedDiagnostics = new[]
+        {
+            new DiagnosticResult(DiagnosticDescriptors.AmbiguousRouteHandlerRoute).WithArguments("/items").WithLocation(0),
+            new DiagnosticResult(DiagnosticDescriptors.AmbiguousRouteHandlerRoute).WithArguments("/items").WithLocation(1)
+        };
+
+        // Act & Assert
+        await VerifyCS.VerifyAnalyzerAsync(source, expectedDiagnostics);
+    }
+    
+    [Fact]
+    public async Task DuplicateRoutes_MapWithDifferentHttpMethodAttributeBesideMapGet_NoDiagnostics()
+    {
+        // Arrange
+        var source = @"
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+var app = WebApplication.Create();
+app.MapGet(""/items"", () => ""get"");
+app.Map(""/items"", [HttpMethod(""POST"")] () => ""other"");
+
+class HttpMethodAttribute : System.Attribute, Microsoft.AspNetCore.Routing.IHttpMethodMetadata
+{
+    public HttpMethodAttribute(string method) => HttpMethods = new[] { method };
+    public bool AcceptCorsPreflight => false;
+    public System.Collections.Generic.IReadOnlyList<string> HttpMethods { get; }
+}
+";
+
+        // Act & Assert
+        await VerifyCS.VerifyAnalyzerAsync(source);
+    }
+
+    [Fact]
     public async Task DuplicateRoutes_SameHttpMethod_HasRequestDelegate_HasDiagnostics()
     {
         // Arrange
