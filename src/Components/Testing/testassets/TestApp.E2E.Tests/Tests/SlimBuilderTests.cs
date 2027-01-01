@@ -37,7 +37,7 @@ public partial class SlimBuilderTests : BrowserTest
 
     private async Task<IPage> OpenPageAsync(ServerInstance server)
     {
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(server));
+        var context = await NewTracedContextAsync(server);
         var page = await context.NewPageAsync();
         await page.GotoAsync(server.TestUrl);
         return page;

@@ -32,7 +32,7 @@ public partial class BackendToolRenderingScenarioTests : BrowserTest
             options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.AppUrl;
         });
 
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_ui));
+        var context = await NewTracedContextAsync(_ui);
         _page = await context.NewPageAsync();
     }
 

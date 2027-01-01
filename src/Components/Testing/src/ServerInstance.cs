@@ -5,15 +5,17 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
+using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 
 namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
 /// Represents a running app instance started by the E2E test infrastructure.
 /// Each instance has a unique <see cref="Id"/> used for YARP proxy routing
-/// via the <c>X-Test-Backend</c> header.
+/// via the <c>e2e-test-backend</c> cookie.
 /// </summary>
 /// <remarks>
 /// Tests that start the same app with the same options share a server, unless the options ask for one that is dedicated
@@ -31,7 +33,7 @@ public class ServerInstance : IAsyncDisposable
     private readonly StringBuilder _stderrBuffer = new();
 
     /// <summary>
-    /// Unique identifier for this server instance (used for <c>X-Test-Backend</c> header).
+    /// Unique identifier for this server instance (used for the <c>e2e-test-backend</c> cookie).
     /// </summary>
     public string Id { get; } = Guid.NewGuid().ToString("N")[..8];
 
@@ -52,7 +54,7 @@ public class ServerInstance : IAsyncDisposable
 
     /// <summary>
     /// URL that tests should navigate to. Always routes through the proxy.
-    /// Tests must set <c>ExtraHTTPHeaders["X-Test-Backend"] = Id</c> to reach this instance.
+    /// The browser contexts that the test creates for this instance reach it through this URL.
     /// </summary>
     public string TestUrl => _proxyUrl;
 
@@ -63,6 +65,41 @@ public class ServerInstance : IAsyncDisposable
     public bool IsDedicated { get; internal init; }
 
     internal string Key { get; }
+
+    private static readonly HttpClient s_testInfrastructureClient = new();
+
+    internal async Task ReleaseLockAsync(string key)
+    {
+        using var response = await s_testInfrastructureClient
+            .PostAsync($"{AppUrl}{TestInfrastructureStartupFilter.LockReleasePath}?key={Uri.EscapeDataString(key)}", content: null)
+            .ConfigureAwait(false);
+        EnsureTestInfrastructureResponse(response, "release the lock");
+    }
+
+    // Returns false if the app's code didn't reach the lock within the timeout.
+    internal async Task<bool> WaitUntilLockReachedAsync(string key, TimeSpan timeout)
+    {
+        var url = $"{AppUrl}{TestInfrastructureStartupFilter.LockReachedPath}?key={Uri.EscapeDataString(key)}" +
+            $"&timeoutMs={(long)timeout.TotalMilliseconds}";
+        using var response = await s_testInfrastructureClient.GetAsync(url).ConfigureAwait(false);
+        if (response.StatusCode is HttpStatusCode.RequestTimeout)
+        {
+            return false;
+        }
+
+        EnsureTestInfrastructureResponse(response, "report the lock");
+        return true;
+    }
+
+    private void EnsureTestInfrastructureResponse(HttpResponseMessage response, string action)
+    {
+        if (response.StatusCode is not HttpStatusCode.OK)
+        {
+            throw new InvalidOperationException(
+                $"The app '{AppName}' didn't {action} ({(int)response.StatusCode}). The test infrastructure provides locks only in apps " +
+                "that it starts with its startup hook, not in apps with a compiled (Native AOT) harness.");
+        }
+    }
 
     internal ServerInstance(string appName, string key, string proxyUrl, Action<string>? onDisposed)
     {

@@ -57,9 +57,9 @@ public partial class AgenticChatScenarioTests : BrowserTest
             options.EnvironmentVariables["AGUI_DOJO_API_URL"] = _api.AppUrl;
         });
 
-        _checkpoints = new ApiCheckpointClient(_api);
+        _checkpoints = new ApiCheckpointClient(name => GetRemoteLock(_api, name));
 
-        var context = await NewContext(new BrowserNewContextOptions().WithServerRouting(_ui));
+        var context = await NewTracedContextAsync(_ui);
         _page = await context.NewPageAsync();
     }
 
@@ -136,8 +136,7 @@ public partial class AgenticChatScenarioTests : BrowserTest
     {
         await GoToScenarioAsync();
 
-        var secondContext = await NewContext(
-            new BrowserNewContextOptions().WithServerRouting(_ui));
+        var secondContext = await NewTracedContextAsync(_ui);
         var secondPage = await secondContext.NewPageAsync();
         await secondPage.GotoAsync($"{_ui.TestUrl}/agentic_chat");
         await secondPage.WaitForInteractiveAsync("textarea.sc-ai-input__textarea");
