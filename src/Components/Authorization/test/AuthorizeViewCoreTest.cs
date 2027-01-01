@@ -124,6 +124,32 @@ public class AuthorizeViewCoreTest
         AssertRendered("NOT AUTHORIZED:Nellie");
     }
 
+    [Fact]
+    public async Task SupersededFailureResultDoesNotOverwriteNewerAuthorizationResult()
+    {
+        SignIn("Nellie");
+        _host.UseAuthorizationFailed = true;
+
+        _host.Policy = LowPolicy;
+        var firstParameterSet = RenderAndCapture();
+
+        _host.Policy = HighPolicy;
+        var secondParameterSet = RenderAndCapture();
+        Assert.Equal([LowPolicy, HighPolicy], _authorizationService.StartedEvaluations);
+
+        _authorizationService.Deny(
+            HighPolicy,
+            AuthorizationFailure.Failed([new AuthorizationFailureReason(new TestAuthorizationHandler(), "Missing high privilege")]));
+        await secondParameterSet.WaitAsync(Timeout);
+        AssertRendered("FAILED:Nellie:Missing high privilege");
+
+        _authorizationService.Deny(
+            LowPolicy,
+            AuthorizationFailure.Failed([new AuthorizationFailureReason(new TestAuthorizationHandler(), "Missing low privilege")]));
+        await firstParameterSet.WaitAsync(Timeout);
+        AssertRendered("FAILED:Nellie:Missing high privilege");
+    }
+
     private Task RenderAndCapture()
         => _renderer.CaptureRenderParameterSetTask(_host);
 
@@ -153,17 +179,31 @@ public class AuthorizeViewCoreTest
         private static readonly RenderFragment<AuthenticationState> NotAuthorized =
             state => builder => builder.AddContent(0, $"NOT AUTHORIZED:{state.User.Identity.Name}");
 
+        private static readonly RenderFragment<AuthorizationFailedContext> AuthorizationFailed =
+            context => builder => builder.AddContent(
+                0,
+                $"FAILED:{context.AuthenticationState.User.Identity.Name}:{context.AuthorizationResult.Failure.FailureReasons.FirstOrDefault()?.Message}");
+
         private static readonly RenderFragment Authorizing =
             builder => builder.AddContent(0, "AUTHORIZING");
 
         public string Policy { get; set; }
+
+        public bool UseAuthorizationFailed { get; set; }
 
         protected override void BuildRenderTree(RenderTreeBuilder builder)
         {
             builder.OpenComponent<TestAuthorizeView>(0);
             builder.AddComponentParameter(1, nameof(TestAuthorizeView.Policy), Policy);
             builder.AddComponentParameter(2, nameof(AuthorizeViewCore.Authorized), Authorized);
-            builder.AddComponentParameter(3, nameof(AuthorizeViewCore.NotAuthorized), NotAuthorized);
+            if (UseAuthorizationFailed)
+            {
+                builder.AddComponentParameter(3, nameof(AuthorizeViewCore.AuthorizationFailed), AuthorizationFailed);
+            }
+            else
+            {
+                builder.AddComponentParameter(3, nameof(AuthorizeViewCore.NotAuthorized), NotAuthorized);
+            }
             builder.AddComponentParameter(4, nameof(AuthorizeViewCore.Authorizing), Authorizing);
             builder.CloseComponent();
         }
@@ -175,5 +215,10 @@ public class AuthorizeViewCoreTest
 
         protected override IAuthorizeData[] GetAuthorizeData()
             => Policy is null ? null : [new AuthorizeAttribute { Policy = Policy }];
+    }
+
+    private sealed class TestAuthorizationHandler : IAuthorizationHandler
+    {
+        public Task HandleAsync(AuthorizationHandlerContext context) => Task.CompletedTask;
     }
 }

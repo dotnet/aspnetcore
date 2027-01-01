@@ -1,2 +1,7 @@
 #nullable enable
-
+Microsoft.AspNetCore.Components.Authorization.AuthorizationFailedContext
+Microsoft.AspNetCore.Components.Authorization.AuthorizationFailedContext.AuthenticationState.get -> Microsoft.AspNetCore.Components.Authorization.AuthenticationState!
+Microsoft.AspNetCore.Components.Authorization.AuthorizationFailedContext.AuthorizationFailedContext(Microsoft.AspNetCore.Components.Authorization.AuthenticationState! authenticationState, Microsoft.AspNetCore.Authorization.AuthorizationResult! authorizationResult) -> void
+Microsoft.AspNetCore.Components.Authorization.AuthorizationFailedContext.AuthorizationResult.get -> Microsoft.AspNetCore.Authorization.AuthorizationResult!
+Microsoft.AspNetCore.Components.Authorization.AuthorizeViewCore.AuthorizationFailed.get -> Microsoft.AspNetCore.Components.RenderFragment<Microsoft.AspNetCore.Components.Authorization.AuthorizationFailedContext!>?
+Microsoft.AspNetCore.Components.Authorization.AuthorizeViewCore.AuthorizationFailed.set -> void
