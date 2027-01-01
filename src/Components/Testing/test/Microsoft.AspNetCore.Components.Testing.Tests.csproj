@@ -57,6 +57,9 @@
     <_PackageConsumerNativeAotEnabled Condition="'$(EnableNativeAotPackageIntegrationTests)' == 'true' and '$(PackageConsumerRuntimeIdentifier)' != ''">true</_PackageConsumerNativeAotEnabled>
     <_PackageConsumerNativeAotEnabled Condition="'$(_PackageConsumerNativeAotEnabled)' == ''">false</_PackageConsumerNativeAotEnabled>
     <_PackageConsumerNativeAotPublishOutput>$(ArtifactsTmpDir)ComponentsTestingPackageConsumer\$(Configuration)\nativeaot-publish\</_PackageConsumerNativeAotPublishOutput>
+    <!-- Any .NET older than the library's, for a consumer whose E2E app must be rejected. -->
+    <_PackageConsumerOlderTargetFramework>net10.0</_PackageConsumerOlderTargetFramework>
+    <_PackageConsumerOlderAppBuildLog>$(ArtifactsTmpDir)ComponentsTestingPackageConsumer\$(Configuration)\older-app-build.log</_PackageConsumerOlderAppBuildLog>
   </PropertyGroup>
 
   <ItemGroup>
@@ -87,6 +90,14 @@
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>PackageConsumerNativeAotPublishOutput</_Parameter1>
       <_Parameter2>$(_PackageConsumerNativeAotPublishOutput)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>PackageConsumerOlderTargetFramework</_Parameter1>
+      <_Parameter2>$(_PackageConsumerOlderTargetFramework)</_Parameter2>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>PackageConsumerOlderAppBuildLog</_Parameter1>
+      <_Parameter2>$(_PackageConsumerOlderAppBuildLog)</_Parameter2>
     </AssemblyAttribute>
   </ItemGroup>
 
@@ -128,6 +139,19 @@
              Targets="Publish"
              Properties="$(_PackageConsumerProperties);PackageConsumerAppMode=publish;NoBuild=true"
              RemoveProperties="BuildProjectReferences" />
+    <!--
+      A consumer whose E2E app targets an older .NET must fail to build. It runs in its own process, because its errors
+      would fail this build; the test checks its log.
+    -->
+    <PropertyGroup>
+      <_PackageConsumerDotNet>$(DOTNET_HOST_PATH)</_PackageConsumerDotNet>
+      <_PackageConsumerDotNet Condition="'$(_PackageConsumerDotNet)' == ''">dotnet</_PackageConsumerDotNet>
+    </PropertyGroup>
+    <RemoveDir Directories="$(_PackageConsumerRoot)OlderApp\bin;$(_PackageConsumerRoot)OlderApp\obj;$(_PackageConsumerRoot)OlderAppTests\bin;$(_PackageConsumerRoot)OlderAppTests\obj" />
+    <Delete Files="$(_PackageConsumerOlderAppBuildLog)" />
+    <Exec Command="&quot;$(_PackageConsumerDotNet)&quot; build &quot;$(_PackageConsumerRoot)OlderAppTests\PackageConsumer.OlderAppTests.csproj&quot; -nologo -noConsoleLogger -nodeReuse:false &quot;-p:$(_PackageConsumerProperties);PackageConsumerOlderTargetFramework=$(_PackageConsumerOlderTargetFramework)&quot; &quot;-flp:LogFile=$(_PackageConsumerOlderAppBuildLog);Verbosity=minimal&quot;"
+          IgnoreExitCode="true"
+          IgnoreStandardErrorWarningFormat="true" />
     <MSBuild Projects="$(_PackageConsumerRoot)App\PackageConsumer.App.csproj"
              Targets="Restore"
              Properties="$(_PackageConsumerProperties);E2ECompileTestHarness=true;PackageConsumerRuntimeIdentifiers=$(PackageConsumerRuntimeIdentifier);RuntimeIdentifier=$(PackageConsumerRuntimeIdentifier);RestoreForce=true;RestoreNoCache=true"

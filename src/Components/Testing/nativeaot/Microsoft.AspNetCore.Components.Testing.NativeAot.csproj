@@ -42,10 +42,10 @@
   <ItemGroup>
     <None Include="buildTransitive/Microsoft.AspNetCore.Components.Testing.NativeAot.props"
           Pack="true"
-          PackagePath="buildTransitive/net10.0/" />
+          PackagePath="buildTransitive/$(DefaultNetCoreTargetFramework)/" />
     <None Include="buildTransitive/Microsoft.AspNetCore.Components.Testing.NativeAot.targets"
           Pack="true"
-          PackagePath="buildTransitive/net10.0/" />
+          PackagePath="buildTransitive/$(DefaultNetCoreTargetFramework)/" />
   </ItemGroup>
 
 </Project>
