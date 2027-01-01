@@ -1,6 +1,9 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Buffers.Text;
+using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 
@@ -15,6 +18,29 @@ internal sealed class IpcCommon
 
     public static string Serialize(IncomingMessageType messageType, params object[] args)
         => Serialize(messageType.ToString(), args);
+
+    // Parses to the same message as Serialize(OutgoingMessageType.RenderBatch, batchId, Convert.ToBase64String(...)).
+    // Render batches are the most frequent and the largest messages, so this writes the base64 data straight into
+    // the message instead of copying it through the JSON serializer. Base64 never needs escaping in a JSON string.
+    public static string SerializeRenderBatch(long batchId, byte[] buffer, int count)
+    {
+        const string MessageEnd = "\"]";
+
+        var messageStart = string.Create(CultureInfo.InvariantCulture, $"{_ipcMessagePrefix}[\"{nameof(OutgoingMessageType.RenderBatch)}\",{batchId},\"");
+        var messageLength = checked(messageStart.Length + Base64.GetMaxEncodedToUtf8Length(count) + MessageEnd.Length);
+
+        return string.Create(messageLength, (messageStart, buffer, count), static (message, state) =>
+        {
+            state.messageStart.CopyTo(message);
+            message = message[state.messageStart.Length..];
+
+            var isEncoded = Convert.TryToBase64Chars(state.buffer.AsSpan(0, state.count), message, out var charsWritten);
+            Debug.Assert(isEncoded && charsWritten == message.Length - MessageEnd.Length);
+            message = message[charsWritten..];
+
+            MessageEnd.CopyTo(message);
+        });
+    }
 
     public static bool TryDeserializeIncoming(string message, out IncomingMessageType messageType, out ArraySegment<JsonElement> args)
         => TryDeserialize(message, out messageType, out args);
