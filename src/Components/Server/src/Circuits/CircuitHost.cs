@@ -28,6 +28,7 @@ internal partial class CircuitHost : IAsyncDisposable
     private readonly CircuitMetrics _circuitMetrics;
     private readonly CircuitActivitySource _circuitActivitySource;
     private Func<Func<Task>, Task> _dispatchInboundActivity;
+    private long _locationChangedSequence;
     private CircuitHandler[] _circuitHandlers;
     private bool _initialized;
     private bool _isFirstUpdate = true;
@@ -573,19 +574,31 @@ internal partial class CircuitHost : IAsyncDisposable
 
     // OnLocationChangedAsync is used in a fire-and-forget context, so it's responsible for its own
     // error handling.
-    public async Task OnLocationChangedAsync(string uri, string state, bool intercepted)
+    public async Task OnLocationChangedAsync(string uri, string state, bool intercepted, int callId = -1)
     {
         AssertInitialized();
         AssertNotDisposed();
+
+        var sequence = Interlocked.Increment(ref _locationChangedSequence);
 
         try
         {
             await HandleInboundActivityAsync(() => Renderer.Dispatcher.InvokeAsync(() =>
             {
+                // A delayed inbound handler must not overwrite a newer navigation.
+                if (sequence != Volatile.Read(ref _locationChangedSequence))
+                {
+                    return;
+                }
+
                 Log.LocationChange(_logger, uri, CircuitId);
                 _navigationManager.NotifyLocationChanged(uri, state, intercepted);
                 Log.LocationChangeSucceeded(_logger, uri, CircuitId);
             }));
+            if (callId >= 0)
+            {
+                await Client.SendAsync("JS.EndLocationChanged", callId);
+            }
         }
 
         // It's up to the NavigationManager implementation to validate the URI.

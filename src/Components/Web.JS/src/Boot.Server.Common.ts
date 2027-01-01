@@ -95,8 +95,8 @@ async function startServerCore(components: RootComponentManager<ServerComponentD
   options.reconnectionHandler = options.reconnectionHandler || Blazor.defaultReconnectionHandler;
 
   // Configure navigation via SignalR
-  Blazor._internal.navigationManager.listenForNavigationEvents(WebRendererId.Server, (uri: string, state: string | undefined, intercepted: boolean): Promise<void> => {
-    return circuit.sendLocationChanged(uri, state, intercepted);
+  Blazor._internal.navigationManager.listenForNavigationEvents(WebRendererId.Server, (uri: string, state: string | undefined, intercepted: boolean, signal?: AbortSignal): Promise<void> => {
+    return circuit.sendLocationChanged(uri, state, intercepted, signal);
   }, (callId: number, uri: string, state: string | undefined, intercepted: boolean): Promise<void> => {
     return circuit.sendLocationChanging(callId, uri, state, intercepted);
   });

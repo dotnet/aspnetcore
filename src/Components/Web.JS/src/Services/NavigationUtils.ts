@@ -84,8 +84,8 @@ export function attachEnhancedNavigationListener(listener: typeof enhancedNaviga
   enhancedNavigationListener = listener;
 }
 
-export function notifyEnhancedNavigationListeners(internalDestinationHref: string, interceptedLink: boolean) {
-  enhancedNavigationListener?.(internalDestinationHref, interceptedLink);
+export function notifyEnhancedNavigationListeners(internalDestinationHref: string, interceptedLink: boolean, signal?: AbortSignal): Promise<void> | undefined {
+  return enhancedNavigationListener?.(internalDestinationHref, interceptedLink, signal);
 }
 
 export function hasProgrammaticEnhancedNavigationHandler(): boolean {

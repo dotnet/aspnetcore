@@ -60,6 +60,10 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _isFirstRender = true;
 
+  private _nextLocationChangedCallId = 0;
+
+  private readonly _pendingLocationChanges = new Map<number, (error?: Error) => void>();
+
   private _activeOperationCount = 0;
 
   private _connectionUp = false;
@@ -212,6 +216,9 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       }
     });
     connection.on('JS.EndLocationChanging', Blazor._internal.navigationManager.endLocationChanging);
+    connection.on('JS.EndLocationChanged', (callId: number) => {
+      this._pendingLocationChanges.get(callId)?.();
+    });
     connection.onclose(error => {
       this._interopMethodsForReconnection = detachWebRendererInterop(WebRendererId.Server);
 
@@ -230,6 +237,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     });
     connection.on('JS.Error', error => {
       this._renderingFailed = true;
+      this.rejectPendingLocationChanges(new Error(error));
       this.unhandledError(error);
       showErrorNotification();
     });
@@ -536,8 +544,39 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
     }
   }
 
-  public sendLocationChanged(uri: string, state: string | undefined, intercepted: boolean): Promise<void> {
-    return this._connection!.send('OnLocationChanged', uri, state, intercepted);
+  public sendLocationChanged(uri: string, state: string | undefined, intercepted: boolean, signal?: AbortSignal): Promise<void> {
+    if (!signal) {
+      return this._connection!.send('OnLocationChanged', uri, state, intercepted, -1);
+    }
+
+    // Only the redirected page needs to wait for server dispatch before its components can initialize.
+    const callId = this._nextLocationChangedCallId++;
+    return new Promise<void>((resolve, reject) => {
+      const onAbort = () => complete(new DOMException('Navigation was superseded.', 'AbortError'));
+      const complete = (error?: Error) => {
+        this._pendingLocationChanges.delete(callId);
+        signal.removeEventListener('abort', onAbort);
+        if (error) {
+          reject(error);
+        } else {
+          resolve();
+        }
+      };
+      this._pendingLocationChanges.set(callId, complete);
+      signal.addEventListener('abort', onAbort, { once: true });
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+
+      this._connection!.send('OnLocationChanged', uri, state, intercepted, callId).catch(complete);
+    });
+  }
+
+  private rejectPendingLocationChanges(error: Error): void {
+    for (const complete of this._pendingLocationChanges.values()) {
+      complete(error);
+    }
   }
 
   public sendLocationChanging(callId: number, uri: string, state: string | undefined, intercepted: boolean): Promise<void> {
@@ -608,6 +647,7 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
   }
 
   private handleConnectionDown(): void {
+    this.rejectPendingLocationChanges(new Error('The circuit connection closed before the location change completed.'));
     const wasBusy = this._connectionUp && this._activeOperationCount > 0;
     this._connectionUp = false;
     if (wasBusy) {

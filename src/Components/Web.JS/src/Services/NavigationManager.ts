@@ -16,7 +16,7 @@ let currentLocationChangingCallId = 0;
 type NavigationCallbacks = {
   rendererId: WebRendererId;
   hasLocationChangingEventListeners: boolean;
-  locationChanged(uri: string, state: string | undefined, intercepted: boolean): Promise<void>;
+  locationChanged(uri: string, state: string | undefined, intercepted: boolean, signal?: AbortSignal): Promise<void>;
   locationChanging(callId: number, uri: string, state: string | undefined, intercepted: boolean): Promise<void>;
 };
 
@@ -40,7 +40,7 @@ export const internalFunctions = {
 
 function listenForNavigationEvents(
   rendererId: WebRendererId,
-  locationChangedCallback: (uri: string, state: string | undefined, intercepted: boolean) => Promise<void>,
+  locationChangedCallback: (uri: string, state: string | undefined, intercepted: boolean, signal?: AbortSignal) => Promise<void>,
   locationChangingCallback: (callId: number, uri: string, state: string | undefined, intercepted: boolean) => Promise<void>
 ): void {
   navigationCallbacks.set(rendererId, {
@@ -58,8 +58,8 @@ function listenForNavigationEvents(
   window.addEventListener('popstate', onPopState);
   currentHistoryIndex = history.state?._index ?? 0;
 
-  attachEnhancedNavigationListener((internalDestinationHref, interceptedLink) => {
-    notifyLocationChanged(interceptedLink, internalDestinationHref);
+  attachEnhancedNavigationListener((internalDestinationHref, interceptedLink, signal) => {
+    return notifyLocationChanged(interceptedLink, internalDestinationHref, signal);
   });
 }
 
@@ -259,12 +259,12 @@ async function onBrowserInitiatedPopState(state: PopStateEvent) {
   await notifyLocationChanged(/* interceptedLink */ true);
 }
 
-async function notifyLocationChanged(interceptedLink: boolean, internalDestinationHref?: string) {
+async function notifyLocationChanged(interceptedLink: boolean, internalDestinationHref?: string, signal?: AbortSignal) {
   const uri = internalDestinationHref ?? location.href;
 
   await Promise.all(Array.from(navigationCallbacks, async ([rendererId, callbacks]) => {
     if (isRendererAttached(rendererId)) {
-      await callbacks.locationChanged(uri, history.state?.userState, interceptedLink);
+      await callbacks.locationChanged(uri, history.state?.userState, interceptedLink, signal);
     }
   }));
 }
