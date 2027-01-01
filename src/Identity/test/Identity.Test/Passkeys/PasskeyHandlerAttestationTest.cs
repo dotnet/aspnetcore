@@ -1158,6 +1158,11 @@ public class PasskeyHandlerAttestationTest
 
         var result = await test.RunAsync();
 
+        if (result.Failure is not null)
+        {
+            throw result.Failure;
+        }
+
         Assert.True(result.Succeeded);
         Assert.Equal(test.AttestedCredentialDataArgs.GetValue().CredentialPublicKey.ToArray(), result.Passkey.PublicKey);
     }
