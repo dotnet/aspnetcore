@@ -12,6 +12,12 @@
     <_TestingArchitecture>x64</_TestingArchitecture>
     <_TestingArchitecture Condition=" '$(IsArm64HelixQueue)' == 'true' ">arm64</_TestingArchitecture>
     <TestDependsOnPlaywright Condition="'$(TestDependsOnPlaywright)' == ''">false</TestDependsOnPlaywright>
+    <!--
+      Whether the Windows machines enable Media Foundation (installPlaywrightReqs.ps1), which browsers use to play audio
+      and video. Enabling it can take several minutes on a machine that doesn't have it. Playwright test projects whose
+      tests don't play media can set this to false.
+    -->
+    <TestDependsOnMediaFoundation Condition="'$(TestDependsOnMediaFoundation)' == ''">$(TestDependsOnPlaywright)</TestDependsOnMediaFoundation>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TestDependsOnPlaywright)' == 'true'">
@@ -31,7 +37,7 @@
     <SkipHelixQueues>$(SkipHelixQueues.Replace('.Open', '').Replace('.open', ''))</SkipHelixQueues>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(TestDependsOnPlaywright)' == 'true' AND '$(IsWindowsHelixQueue)' == 'true'">
+  <ItemGroup Condition="'$(TestDependsOnMediaFoundation)' == 'true' AND '$(IsWindowsHelixQueue)' == 'true'">
     <HelixPreCommand Include="call RunPowershell.cmd installPlaywrightReqs.ps1 || exit /b 1" />
   </ItemGroup>
 
