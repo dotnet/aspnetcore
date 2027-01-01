@@ -319,6 +319,10 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
       return false;
     }
 
+    if (!this._pausingState.isInprogress()) {
+      this._pausingState.transitionTo(false);
+    }
+
     this._options.reconnectionHandler!.onConnectionUp();
 
     return true;
