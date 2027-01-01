@@ -7,27 +7,7 @@ import okhttp3.HttpUrl;
 
 class Negotiate {
     public static String resolveNegotiateUrl(String url, int negotiateVersion) {
-        String negotiateUrl = "";
-
-        // Check if we have a query string. If we do then we ignore it for now.
-        int queryStringIndex = url.indexOf('?');
-        if (queryStringIndex > 0) {
-            negotiateUrl = url.substring(0, queryStringIndex);
-        } else {
-            negotiateUrl = url;
-        }
-
-        // Check if the url ends in a /
-        if (negotiateUrl.charAt(negotiateUrl.length() - 1) != '/') {
-            negotiateUrl += "/";
-        }
-
-        negotiateUrl += "negotiate";
-
-        // Add the query string back if it existed.
-        if (queryStringIndex > 0) {
-            negotiateUrl += url.substring(queryStringIndex);
-        }
+        String negotiateUrl = appendPathSegment(url, "negotiate");
 
         HttpUrl parsedUrl = HttpUrl.parse(url);
         boolean hasNegotiateVersion = parsedUrl != null && parsedUrl.queryParameterNames().contains("negotiateVersion");
@@ -36,5 +16,35 @@ class Negotiate {
         }
 
         return negotiateUrl;
+    }
+
+    public static String resolveRefreshUrl(String url) {
+        return appendPathSegment(url, "refresh");
+    }
+
+    private static String appendPathSegment(String url, String segment) {
+        String result = "";
+
+        // Check if we have a query string. If we do then we ignore it for now.
+        int queryStringIndex = url.indexOf('?');
+        if (queryStringIndex > 0) {
+            result = url.substring(0, queryStringIndex);
+        } else {
+            result = url;
+        }
+
+        // Check if the url ends in a /
+        if (result.charAt(result.length() - 1) != '/') {
+            result += "/";
+        }
+
+        result += segment;
+
+        // Add the query string back if it existed.
+        if (queryStringIndex > 0) {
+            result += url.substring(queryStringIndex);
+        }
+
+        return result;
     }
 }

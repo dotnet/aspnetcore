@@ -19,6 +19,7 @@ class NegotiateResponse {
     private String finalUrl;
     private int version;
     private TransportEnum chosenTransport;
+    private Long tokenLifetimeInSeconds;
 
     public NegotiateResponse(JsonReader reader) {
         try {
@@ -44,6 +45,9 @@ class NegotiateResponse {
                         break;
                     case "accessToken":
                         this.accessToken = reader.nextString();
+                        break;
+                    case "tokenLifetimeSeconds":
+                        this.tokenLifetimeInSeconds = AuthenticationRefreshResponse.readTokenLifetime(reader);
                         break;
                     case "availableTransports":
                         reader.beginArray();
@@ -105,6 +109,10 @@ class NegotiateResponse {
 
     public String getAccessToken() {
         return accessToken;
+    }
+
+    public Long getTokenLifetimeInSeconds() {
+        return tokenLifetimeInSeconds;
     }
 
     public String getError() {
