@@ -342,6 +342,7 @@ internal sealed partial class ComponentHub : Hub
         PersistedCircuitState? persistedCircuitState;
         if (RootComponentIsEmpty(rootComponents) && string.IsNullOrEmpty(applicationState))
         {
+            await _circuitRegistry.WaitForPendingPauseAsync(circuitId, Context.ConnectionAborted);
             persistedCircuitState = await _circuitPersistenceManager.ResumeCircuitAsync(circuitId, Context.ConnectionAborted);
             if (persistedCircuitState == null)
             {
@@ -459,9 +460,8 @@ internal sealed partial class ComponentHub : Hub
     //     depending on whether the transfer was successful.
     // * Most of the time we expect the state push to succeed, if that fails, the possibilities are:
     //   * Client tries to resume before the state has been saved to the server-side cache storage.
-    //     * Resumption fails as the state is not there.
-    //     * The state eventually makes it to the server-side cache storage, but the client will have already given up and
-    //       the state will eventually go away by virtue of the cache expiration policy on it.
+    //     * ResumeCircuit stops waiting for the previous client to receive the state, which falls back to
+    //       the server-side cache storage, and waits for that to complete before reading the state.
     //   * The state has been saved to the server-side cache storage. This is what we expect to happen most of the time in the
     //     rare event that the client push fails.
     //     * This case becomes equivalent to the "ungraceful pause" case, where the client has no state and the server has the state.
