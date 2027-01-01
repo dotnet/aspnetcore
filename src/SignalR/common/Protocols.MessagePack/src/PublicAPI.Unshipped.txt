@@ -1,1 +1,3 @@
 #nullable enable
+Microsoft.AspNetCore.SignalR.MessagePackHubProtocolOptions.RegisterType<T>() -> void
+static Microsoft.Extensions.DependencyInjection.MessagePackProtocolDependencyInjectionExtensions.AddMessagePackProtocol<TBuilder>(this TBuilder builder, MessagePack.MessagePackSerializerOptions! serializerOptions, System.Action<Microsoft.AspNetCore.SignalR.MessagePackHubProtocolOptions!>? configure = null) -> TBuilder

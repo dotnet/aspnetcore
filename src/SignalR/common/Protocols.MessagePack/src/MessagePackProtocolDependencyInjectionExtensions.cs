@@ -3,6 +3,8 @@
 
 using System;
 using System.Diagnostics.CodeAnalysis;
+using MessagePack;
+using Microsoft.AspNetCore.Shared;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Protocol;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -40,6 +42,31 @@ public static class MessagePackProtocolDependencyInjectionExtensions
     {
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHubProtocol, MessagePackHubProtocol>());
         builder.Services.Configure(configure);
+        return builder;
+    }
+
+    /// <summary>
+    /// Enables the MessagePack protocol for SignalR with explicit <see cref="MessagePackSerializerOptions"/>
+    /// and optional configuration for AOT-compatible type registration.
+    /// </summary>
+    /// <param name="builder">The <see cref="ISignalRBuilder"/> representing the SignalR server or client to add MessagePack protocol support to.</param>
+    /// <param name="serializerOptions">The <see cref="MessagePackSerializerOptions"/> to use instead of the reflection-based default options.</param>
+    /// <param name="configure">An optional delegate to further configure <see cref="MessagePackHubProtocolOptions"/>.</param>
+    /// <returns>The value of <paramref name="builder"/></returns>
+    public static TBuilder AddMessagePackProtocol<TBuilder>(
+        this TBuilder builder,
+        MessagePackSerializerOptions serializerOptions,
+        Action<MessagePackHubProtocolOptions>? configure = null) where TBuilder : ISignalRBuilder
+    {
+        ArgumentNullThrowHelper.ThrowIfNull(builder);
+        ArgumentNullThrowHelper.ThrowIfNull(serializerOptions);
+
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHubProtocol, MessagePackHubProtocol>());
+        builder.Services.Configure<MessagePackHubProtocolOptions>(options =>
+        {
+            options.SerializerOptions = serializerOptions;
+            configure?.Invoke(options);
+        });
         return builder;
     }
 }
