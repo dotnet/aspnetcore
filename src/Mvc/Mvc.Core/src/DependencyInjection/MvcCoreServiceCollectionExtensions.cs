@@ -79,6 +79,7 @@ public static class MvcCoreServiceCollectionExtensions
             var entryAssemblyName = environment?.ApplicationName;
             if (string.IsNullOrEmpty(entryAssemblyName))
             {
+                manager.MarkDefaultPartsSkipped();
                 return manager;
             }
 
