@@ -18,6 +18,19 @@ public class BufferedReadStreamTests
         Assert.Equal("hello world", line);
     }
 
+    [Theory]
+    [InlineData(64)]
+    [InlineData(7)]
+    public async Task ReadLineWithByteCountAsync_MultibyteHeader_ReportsUtf8BytesWithoutCrlf(int bufferSize)
+    {
+        using var stream = new BufferedReadStream(new MemoryStream("File: caf\u00e9.txt\r\n"u8.ToArray()), bufferSize);
+
+        var (line, byteCount) = await stream.ReadLineWithByteCountAsync(lengthLimit: 100, CancellationToken.None);
+
+        Assert.Equal("File: caf\u00e9.txt", line);
+        Assert.Equal(15, byteCount);
+    }
+
     [Fact]
     public async Task ReadLineAsync_LineSpanningMultipleBuffersWithinLimit_Succeeds()
     {

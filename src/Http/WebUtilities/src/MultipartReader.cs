@@ -66,7 +66,7 @@ public class MultipartReader
     public int HeadersCountLimit { get; set; } = DefaultHeadersCountLimit;
 
     /// <summary>
-    /// The combined size limit for headers per multipart section.
+    /// The combined size limit, in bytes, for headers per multipart section, excluding line terminators.
     /// </summary>
     public int HeadersLengthLimit { get; set; } = DefaultHeadersLengthLimit;
 
@@ -108,14 +108,14 @@ public class MultipartReader
     {
         int totalSize = 0;
         var accumulator = new KeyValueAccumulator();
-        var line = await _stream.ReadLineAsync(HeadersLengthLimit, cancellationToken);
+        var (line, byteCount) = await _stream.ReadLineWithByteCountAsync(HeadersLengthLimit, cancellationToken);
         while (!string.IsNullOrEmpty(line))
         {
-            if (HeadersLengthLimit - totalSize < line.Length)
+            if (HeadersLengthLimit - totalSize < byteCount)
             {
                 throw new InvalidDataException($"Multipart headers length limit {HeadersLengthLimit} exceeded.");
             }
-            totalSize += line.Length;
+            totalSize += byteCount;
             int splitIndex = line.IndexOf(':');
             if (splitIndex <= 0)
             {
@@ -130,7 +130,7 @@ public class MultipartReader
                 throw new InvalidDataException($"Multipart headers count limit {HeadersCountLimit} exceeded.");
             }
 
-            line = await _stream.ReadLineAsync(HeadersLengthLimit - totalSize, cancellationToken);
+            (line, byteCount) = await _stream.ReadLineWithByteCountAsync(HeadersLengthLimit - totalSize, cancellationToken);
         }
 
         return accumulator.GetResults();
