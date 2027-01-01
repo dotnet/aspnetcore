@@ -1,0 +1,33 @@
+﻿@using Microsoft.AspNetCore.Components.Forms
+
+<p>Form component with persistent state</p>
+
+<p>This component has an enhanced form whose handler sets a [PersistentState] property.
+When the form is posted before the interactive runtime connects, the response persists
+the posted value, and the runtime's first render restores that value instead of the one
+the page was prerendered with.</p>
+
+<p id="interactive">Interactive: @(RendererInfo.IsInteractive)</p>
+<p id="interactive-runtime">Interactive runtime: @_interactiveRuntime</p>
+<p id="state-value">State value:@(FormState ?? "not set")</p>
+
+<EditForm Model="this" FormName="form-with-persistent-state" Enhance OnValidSubmit="SetState">
+    <button id="set-state" type="submit">Set state</button>
+</EditForm>
+
+@code {
+    private string _interactiveRuntime;
+
+    [PersistentState]
+    public string FormState { get; set; }
+
+    protected override void OnInitialized()
+    {
+        _interactiveRuntime = !RendererInfo.IsInteractive ? "none" : OperatingSystem.IsBrowser() ? "wasm" : "server";
+    }
+
+    private void SetState()
+    {
+        FormState = "posted";
+    }
+}
