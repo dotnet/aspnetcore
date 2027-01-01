@@ -50,6 +50,8 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   private _disposed = false;
 
+  private _documentIsUnloading = false;
+
   private _pausingState = new CircuitState<boolean>('pausing', false, false);
 
   private _resumingState = new CircuitState<boolean>('resuming', false, false);
@@ -517,11 +519,16 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   // Implements DotNet.DotNetCallDispatcher
   public endInvokeJSFromDotNet(asyncHandle: number, succeeded: boolean, argsJson: any): void {
+    if (this._documentIsUnloading) {
+      return;
+    }
+
     this.throwIfDispatchingWhenDisposed();
     if (asyncHandle !== 0) {
       this.changeActivity(-1);
     }
-    this._connection!.send('EndInvokeJSFromDotNet', asyncHandle, succeeded, argsJson);
+    this._connection!.send('EndInvokeJSFromDotNet', asyncHandle, succeeded, argsJson)
+      .catch((error: unknown) => this._logger.log(LogLevel.Error, `Failed to send the JS interop result: ${String(error)}`));
   }
 
   // Implements DotNet.DotNetCallDispatcher
@@ -621,6 +628,11 @@ export class CircuitManager implements DotNet.DotNetCallDispatcher {
 
   public isDisposedOrDisposing(): boolean {
     return this._disposePromise !== undefined;
+  }
+
+  public onPageHide(event: PageTransitionEvent): void {
+    this._documentIsUnloading = !event.persisted;
+    this.sendDisconnectBeacon();
   }
 
   public sendDisconnectBeacon() {

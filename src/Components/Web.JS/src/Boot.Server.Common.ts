@@ -117,7 +117,7 @@ async function startServerCore(components: RootComponentManager<ServerComponentD
 
   Blazor.disconnect = cleanup;
 
-  window.addEventListener('pagehide', cleanup, { capture: false, once: true });
+  window.addEventListener('pagehide', event => circuit.onPageHide(event), { capture: false, once: true });
 
   logger.log(LogLevel.Information, 'Blazor server-side application started.');
 
