@@ -1,6 +1,8 @@
 import { expect, test, describe } from '@jest/globals';
 import { CommentBoundedRange, synchronizeDomContent } from '../src/Rendering/DomMerging/DomSync';
+import { markAsInteractiveRootComponentElement } from '../src/Rendering/BrowserRenderer';
 import { toLogicalElement } from '../src/Rendering/LogicalElements';
+import { discoverServerPersistedState } from '../src/Services/ComponentDescriptorDiscovery';
 
 describe('DomSync', () => {
   test('should synchronize existing content in a logical HTMLTemplateElement', () => {
@@ -541,6 +543,125 @@ describe('DomSync', () => {
     const newDocTypeNode = destination.firstChild;
     expect(newDocTypeNode).toBe(origDocTypeNode);
     expect(destination.body.textContent).toBe('Goodbye');
+  });
+
+  test('should retain the head when only the new head hosts an interactive component', () => {
+    // A static page's <head> holds no component markers, but on a page with global interactivity
+    // it holds the HeadOutlet's, which makes the incoming <head> a logical element
+    const destination = new DOMParser().parseFromString(
+      `<!DOCTYPE html>` +
+      `<html><head><link rel="stylesheet" href="app.css"><title>Static page</title></head><body>Static</body></html>`, 'text/html');
+    const newContent = new DOMParser().parseFromString(
+      `<!DOCTYPE html>` +
+      `<html><head><link rel="stylesheet" href="app.css">` +
+      `<!--Blazor:{"type":"server","prerenderId":"head","key":{"locationHash":"head","formattedComponentKey":""},"sequence":0,"descriptor":"head"}-->` +
+      `<title>Interactive page</title>` +
+      `<!--Blazor:{"prerenderId":"head"}-->` +
+      `</head><body>Interactive</body></html>`, 'text/html');
+    const originalHead = destination.head;
+    const originalStylesheet = destination.head.querySelector('link');
+
+    synchronizeDomContent(destination, newContent);
+
+    expect(destination.head).toBe(originalHead);
+    expect(destination.head.querySelector('link')).toBe(originalStylesheet);
+    expect(destination.title).toBe('Interactive page');
+  });
+
+  test('should not merge plain new content into an element that hosts an interactive root component', () => {
+    const destination = makeExistingContent(`<div id="app"><p>Rendered interactively</p></div>`);
+    const rootComponentElement = toNodeArray(destination)[0] as Element;
+    const renderedContent = rootComponentElement.firstChild;
+    markAsInteractiveRootComponentElement(toLogicalElement(rootComponentElement, true), true);
+    const newContent = makeNewContent(`<div id="app"><p>Prerendered</p></div>`);
+
+    synchronizeDomContent(destination, newContent);
+
+    expect(toNodeArray(destination)[0]).not.toBe(rootComponentElement);
+    expect(rootComponentElement.firstChild).toBe(renderedContent);
+    expect(rootComponentElement.textContent).toBe('Rendered interactively');
+  });
+
+  test('should not merge a plain element with a logical one when it contains an interactive root component', () => {
+    const destination = makeExistingContent(`<div id="wrapper"><div id="app"><p>Rendered interactively</p></div></div>`);
+    const wrapper = toNodeArray(destination)[0] as Element;
+    const rootComponentElement = wrapper.firstChild as Element;
+    const renderedContent = rootComponentElement.firstChild;
+    markAsInteractiveRootComponentElement(toLogicalElement(rootComponentElement, true), true);
+    const newContent = makeNewContent(
+      `<div id="wrapper"><div id="app"></div>` +
+      `<!--Blazor:{"type":"server","prerenderId":"marker","key":{"locationHash":"marker","formattedComponentKey":""},"sequence":0,"descriptor":"marker"}-->` +
+      `<p>Prerendered</p>` +
+      `<!--Blazor:{"prerenderId":"marker"}-->` +
+      `</div>`);
+
+    synchronizeDomContent(destination, newContent);
+
+    expect(toNodeArray(destination)[0]).not.toBe(wrapper);
+    expect(rootComponentElement.firstChild).toBe(renderedContent);
+    expect(rootComponentElement.textContent).toBe('Rendered interactively');
+  });
+
+  test('should not merge a plain head with a logical one when it contains an interactive root component', () => {
+    const destination = new DOMParser().parseFromString(
+      `<!DOCTYPE html>` +
+      `<html><head><title>Rendered interactively</title></head><body></body></html>`, 'text/html');
+    const originalHead = destination.head;
+    const rootComponentElement = destination.querySelector('title')!;
+    const renderedContent = rootComponentElement.firstChild;
+    markAsInteractiveRootComponentElement(toLogicalElement(rootComponentElement, true), true);
+    const newContent = new DOMParser().parseFromString(
+      `<!DOCTYPE html>` +
+      `<html><head><title></title>` +
+      `<!--Blazor:{"type":"server","prerenderId":"head","key":{"locationHash":"head","formattedComponentKey":""},"sequence":0,"descriptor":"head"}-->` +
+      `<meta name="description" content="Prerendered">` +
+      `<!--Blazor:{"prerenderId":"head"}-->` +
+      `</head><body></body></html>`, 'text/html');
+
+    synchronizeDomContent(destination, newContent);
+
+    expect(destination.head).not.toBe(originalHead);
+    expect(rootComponentElement.firstChild).toBe(renderedContent);
+    expect(rootComponentElement.textContent).toBe('Rendered interactively');
+  });
+
+  test('should keep the persisted component state when only the new body hosts an interactive component', () => {
+    const destination = new DOMParser().parseFromString(
+      `<!DOCTYPE html>` +
+      `<html><head></head><body><p>Static</p><footer>Footer</footer></body></html>`, 'text/html');
+    // Without </body></html>, the state comment emitted at the end of the response is parsed into the <body>
+    const newContent = new DOMParser().parseFromString(
+      `<p>Interactive</p>` +
+      `<!--Blazor:{"type":"server","prerenderId":"marker","key":{"locationHash":"marker","formattedComponentKey":""},"sequence":0,"descriptor":"marker"}-->` +
+      `<p>Prerendered</p>` +
+      `<!--Blazor:{"prerenderId":"marker"}-->` +
+      `<footer>Footer</footer>` +
+      `<!--Blazor-Server-Component-State:c3RhdGU=-->`, 'text/html');
+
+    synchronizeDomContent(destination, newContent);
+
+    expect(discoverServerPersistedState(destination)).toBe('c3RhdGU=');
+  });
+
+  test('should preserve data permanent content when an interactive element of the same tag is inserted before it', () => {
+    // Arrange
+    const destination = makeExistingContent(`<section><div data-permanent="widget">preserved</div></section>`);
+    const newContent = makeNewContent(
+      `<section>` +
+      `<!--Blazor:{"type":"server","prerenderId":"banner","key":{"locationHash":"banner","formattedComponentKey":""},"sequence":0,"descriptor":"banner"}-->` +
+      `<p>Banner</p>` +
+      `<!--Blazor:{"prerenderId":"banner"}-->` +
+      `</section>` +
+      `<section><div data-permanent="widget">other content</div></section>`);
+    const parent = destination.startExclusive.parentNode as Element;
+    const permanentElement = parent.querySelector('[data-permanent]')!;
+
+    // Act
+    synchronizeDomContent(destination, newContent);
+
+    // Assert
+    expect(parent.querySelector('[data-permanent]')).toBe(permanentElement);
+    expect(permanentElement.textContent).toBe('preserved');
   });
 
   test('should preserve content in elements marked as data permanent', () => {
