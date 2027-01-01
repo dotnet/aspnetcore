@@ -8,7 +8,7 @@ This folder contains the component model shared between the WebAssembly and Serv
 
 The following contains a description of each sub-directory in the `Components` directory.
 
-- `Analyzers`: Contains a collection of Rosyln analyzers for Razor components
+- `Analyzers`: Contains a collection of Roslyn analyzers for Razor components
 - `Authorization`: Contains source files associated with auth-related components and services in Blazor
 - `Components`: Contains the implementation for Blazor's component model
 - `Forms`: Contains source files for Form components in Blazor
@@ -38,6 +38,8 @@ For targeted iteration and troubleshooting, see the [Components build recipes](B
 1. You'll need to install [Node](https://nodejs.org) on your machine.
 
 1. Ensure the repository is clean from any asset that could remain from previous version of the repository. This is recommended when switching branches, or after updating the working branch.
+
+    **Warning:** Run from the repository root, `git clean -xdff` permanently deletes all untracked and ignored files across the repository, including local configuration files and build artifacts. Preview what it will delete with `git clean -nxdff`.
 
     ```powershell
     git clean -xdff
@@ -90,7 +92,7 @@ For targeted iteration and troubleshooting, see the [Components build recipes](B
 
 Components unit tests use xUnit.
 
-In order to run the [Components E2E tests](VALIDATION.md#e2e-testing-structure), you will need to have [Node v16](https://nodejs.org/en/) installed on your machine.
+In order to run the [Components E2E tests](VALIDATION.md#e2e-testing-structure), you will need to have [Node.js](https://nodejs.org/en/) 20.19.0 or later installed on your machine.
 
 The test server instantiates different app servers for specific scenarios:
 
@@ -109,15 +111,15 @@ The E2E tests can be run and debugged directly from Visual Studio. For the comma
 
 ##### WebAssembly Trimming
 
-By default, WebAssembly E2E tests that run as part of the CI or when run in Release builds run with trimming enabled. It's possible that tests that successfully run locally might fail as part of the CI run due to errors introduced due to trimming. To test this scenario locally, either run the E2E tests in release build or with the `TestTrimmedApps` property set. For e.g.
+By default, WebAssembly E2E tests that run as part of the CI or when run in Release builds run with trimming enabled. It's possible that tests that successfully run locally might fail as part of the CI run due to errors introduced due to trimming. To run a specific test with trimming enabled, use one of the following examples from the repository root. Replace `TestName` with the name of the test you want to run.
 
 ```
-dotnet test -c Release
+dotnet test src/Components/test/E2ETest/Microsoft.AspNetCore.Components.E2ETests.csproj -c Release -p:UseIisNativeAssets=false --filter "FullyQualifiedName~TestName"
 ```
 or
 ```
-dotnet build /p:TestTrimmedApps=true
-dotnet test --no-build
+dotnet build src/Components/test/E2ETest/Microsoft.AspNetCore.Components.E2ETests.csproj -p:TestTrimmedApps=true -p:UseIisNativeAssets=false
+dotnet test src/Components/test/E2ETest/Microsoft.AspNetCore.Components.E2ETests.csproj --no-build --filter "FullyQualifiedName~TestName"
 ```
 
 ## More Information
