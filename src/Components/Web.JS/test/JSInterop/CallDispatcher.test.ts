@@ -1,4 +1,4 @@
-import { expect } from "@jest/globals";
+import { describe, expect, jest, test } from "@jest/globals";
 import * as DotNet from "../../src/JSInterop/Microsoft.JSInterop";
 
 const jsObjectId = "__jsObjectId";
@@ -17,6 +17,25 @@ const dispatcher: DotNet.ICallDispatcher = DotNet.attachDispatcher(dotNetCallDis
 const getObjectReferenceId = (obj: any) => DotNet.createJSObjectReference(obj)[jsObjectId];
 
 describe("CallDispatcher", () => {
+    test("DotNetCall: Scheduler failure rejects and removes the pending call", async () => {
+        const error = new Error("Scheduling failed.");
+        const beginInvokeDotNetFromJS = jest.fn();
+        const failingDispatcher = DotNet.attachDispatcher({
+            ...dotNetCallDispatcher,
+            beginInvokeDotNetFromJS,
+            scheduleAsyncInvocation: () => {
+                throw error;
+            },
+        });
+
+        const result = failingDispatcher.invokeDotNetStaticMethodAsync("Assembly", "Method");
+
+        await expect(result).rejects.toBe(error);
+        expect(beginInvokeDotNetFromJS).not.toHaveBeenCalled();
+        expect(() => failingDispatcher.endInvokeDotNetFromJS("1", true, "null"))
+            .toThrow("There is no pending async call with ID 1.");
+    });
+
     test("DotNetCall: Async invocation rejects when result revival fails", async () => {
         const reference = DotNet.createJSObjectReference({});
         const resultJson = JSON.stringify(reference);

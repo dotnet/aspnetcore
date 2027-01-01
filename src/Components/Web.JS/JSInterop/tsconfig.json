@@ -10,6 +10,7 @@
         "strict": true,
         "declaration": true,
         "declarationMap": true,
+        "stripInternal": true,
         "rootDir": "../src/JSInterop",
         "outDir": "dist/src",
         "tsBuildInfoFile": "dist/tsconfig.tsbuildinfo",

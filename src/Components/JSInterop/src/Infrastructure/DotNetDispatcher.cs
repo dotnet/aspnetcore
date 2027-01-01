@@ -133,8 +133,17 @@ public static class DotNetDispatcher
         }
         else
         {
-            var syncResultJson = JsonSerializer.Serialize(syncResult, jsRuntime.JsonSerializerOptions);
-            var dispatchResult = new DotNetInvocationResult(syncResultJson);
+            DotNetInvocationResult dispatchResult;
+            try
+            {
+                var syncResultJson = ByteArrayJsonConverter.SerializeResult(jsRuntime, syncResult);
+                dispatchResult = new DotNetInvocationResult(syncResultJson);
+            }
+            catch (Exception ex)
+            {
+                dispatchResult = new DotNetInvocationResult(ex, "InvocationFailure");
+            }
+
             jsRuntime.EndInvokeDotNet(invocationInfo, dispatchResult);
         }
     }
@@ -174,7 +183,7 @@ public static class DotNetDispatcher
         try
         {
             var result = isNonGenericTask ? null : TaskGenericsUtil.GetTaskResult(task);
-            completedResult = new DotNetInvocationResult(JsonSerializer.Serialize(result, jsRuntime.JsonSerializerOptions));
+            completedResult = new DotNetInvocationResult(ByteArrayJsonConverter.SerializeResult(jsRuntime, result));
         }
         catch (Exception ex)
         {
