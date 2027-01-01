@@ -208,6 +208,8 @@ message HelloRequest {
   oneof oneof_test {
       string oneof_name1 = 11;
       string oneof_name2 = 12;
+      SubMessage oneof_sub = 29;
+      google.protobuf.StringValue oneof_wrapper = 30;
   }
   int32 age = 13;
   repeated google.protobuf.DoubleValue repeated_double_values = 14;
@@ -225,6 +227,8 @@ message HelloRequest {
   map<int32, int32> map_keyint_valueint = 26;
   SubMessage sub_data = 27;
   RecursiveMessage recursive = 28;
+  optional string optional_name1 = 31;
+  optional string optional_name2 = 32;
 }
 
 message HelloReply {

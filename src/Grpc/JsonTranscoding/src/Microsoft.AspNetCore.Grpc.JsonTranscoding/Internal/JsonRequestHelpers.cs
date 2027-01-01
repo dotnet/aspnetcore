@@ -291,7 +291,9 @@ internal static class JsonRequestHelpers
                 if (CanBindQueryStringVariable(serverCallContext, item.Key))
                 {
                     var pathDescriptors = GetPathDescriptors(serverCallContext, requestMessage, item.Key);
-                    if (pathDescriptors != null && !ConflictsWithRouteParameter(serverCallContext, pathDescriptors))
+                    if (pathDescriptors != null &&
+                        !ConflictsWithRouteParameter(serverCallContext, requestMessage, pathDescriptors) &&
+                        !ConflictsWithBodyField(serverCallContext, requestMessage, pathDescriptors))
                     {
                         var value = item.Value.Count == 1 ? (object?)item.Value[0] : item.Value;
                         ServiceDescriptorHelpers.RecursiveSetValue(requestMessage, pathDescriptors, value);
@@ -450,12 +452,17 @@ internal static class JsonRequestHelpers
     // The variable is compared against route parameters by resolved field identity so that
     // proto-name, JSON-name, and mixed-name spellings (e.g. "tenantScope.tenant_id") as well as
     // ancestor paths (e.g. "timestamp_value" overwriting a route-bound "timestamp_value.seconds")
-    // are all detected.
-    private static bool ConflictsWithRouteParameter(JsonTranscodingServerCallContext serverCallContext, List<FieldDescriptor> pathDescriptors)
+    // are all detected. Setting another member of a route-bound oneof would clear the route value,
+    // so that is also a conflict.
+    private static bool ConflictsWithRouteParameter(JsonTranscodingServerCallContext serverCallContext, IMessage requestMessage, List<FieldDescriptor> pathDescriptors)
     {
-        foreach (var routeParameter in serverCallContext.DescriptorInfo.RouteParameterDescriptors.Values)
+        foreach (var routeParameter in serverCallContext.DescriptorInfo.RouteParameterDescriptors)
         {
-            if (PathsOverlap(pathDescriptors, routeParameter.DescriptorsPath))
+            // A catch-all route parameter that matches no segments has a null value. The oneof member
+            // could then only have been set by an earlier query string variable, which may be replaced.
+            var hasRouteValue = serverCallContext.HttpContext.Request.RouteValues[routeParameter.Key] != null;
+
+            if (PathsConflict(requestMessage, pathDescriptors, routeParameter.Value.DescriptorsPath, hasRouteValue))
             {
                 return true;
             }
@@ -464,19 +471,43 @@ internal static class JsonRequestHelpers
         return false;
     }
 
-    // Two field paths overlap when one is equal to, or an ancestor of, the other.
-    private static bool PathsOverlap(List<FieldDescriptor> first, List<FieldDescriptor> second)
+    // The body field and its nested fields are excluded by CanBindQueryStringVariable. What remains is
+    // a variable that sets another member of the same oneof, which would clear the value bound from the body.
+    private static bool ConflictsWithBodyField(JsonTranscodingServerCallContext serverCallContext, IMessage requestMessage, List<FieldDescriptor> pathDescriptors)
     {
-        var count = Math.Min(first.Count, second.Count);
+        var bodyFieldDescriptor = serverCallContext.DescriptorInfo.BodyFieldDescriptor;
+
+        return bodyFieldDescriptor != null && ClearsOneofValue(requestMessage, pathDescriptors[0], bodyFieldDescriptor);
+    }
+
+    // Two field paths conflict when one is equal to, or an ancestor of, the other, or when they
+    // diverge at a oneof and setting the variable would clear the bound value.
+    private static bool PathsConflict(IMessage requestMessage, List<FieldDescriptor> variablePath, List<FieldDescriptor> boundPath, bool hasBoundValue)
+    {
+        IMessage? message = requestMessage;
+        var count = Math.Min(variablePath.Count, boundPath.Count);
         for (var i = 0; i < count; i++)
         {
-            if (first[i] != second[i])
+            if (variablePath[i] != boundPath[i])
             {
-                return false;
+                return hasBoundValue && message != null && ClearsOneofValue(message, variablePath[i], boundPath[i]);
             }
+
+            message = message != null ? variablePath[i].Accessor.GetValue(message) as IMessage : null;
         }
 
         return true;
+    }
+
+    // The bound field may have no value, for example when the request body is null.
+    // RealContainingOneof is null for the synthetic oneofs of proto3 optional fields.
+    private static bool ClearsOneofValue(IMessage message, FieldDescriptor field, FieldDescriptor boundField)
+    {
+        var oneof = boundField.RealContainingOneof;
+
+        return oneof != null &&
+            oneof == field.RealContainingOneof &&
+            oneof.Accessor.GetCaseFieldDescriptor(message) == boundField;
     }
 
     private static bool IsNestedBodyField(string variable, string bodyFieldName)
