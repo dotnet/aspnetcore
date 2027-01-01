@@ -169,6 +169,41 @@ public class ServerBrowserConfigurationTest(
     }
 
     [Fact]
+    public void PreserveDomDisabledOnDestinationReloadsWithoutAQueryAndKeepsTheFragment()
+    {
+        NavigateToStartPage(navigationFixture);
+        var originalUrl = Browser.Url;
+        var initialDocument = Browser.FindElement(By.TagName("html"));
+        var javascript = (IJavaScriptExecutor)Browser;
+        javascript.ExecuteScript("Blazor.start({})");
+        Browser.Click(By.Id("disable-keys-link"));
+        Browser.Exists(By.Id("enable-keys-link"));
+        Assert.False(initialDocument.IsStale());
+        var previousUrl = Browser.Url;
+        Assert.NotEqual(originalUrl, previousUrl);
+
+        var destination = new Uri(navigationFixture.RootUri, $"{ServerPathBase}/render-custom-not-found-page#test-info");
+        javascript.ExecuteScript("Blazor.navigateTo(arguments[0])", destination.AbsoluteUri);
+        Browser.True(initialDocument.IsStale, TimeSpan.FromSeconds(10));
+        Browser.Equal("Welcome On Custom Not Found Page", () => Browser.Exists(By.Id("test-info")).Text);
+        Assert.Equal(destination.AbsoluteUri, Browser.Url);
+
+        Browser.Navigate().Back();
+        Browser.Exists(By.Id("enable-keys-link"));
+        Assert.Equal(previousUrl, Browser.Url);
+    }
+
+    [Fact]
+    public void PreserveDomDisabledOnStreamedNotFoundPageKeepsTheOriginalUrl()
+    {
+        var requestPath = $"{ServerPathBase}/set-not-found-ssr-streaming?useCustomNotFoundPage=true";
+        Browser.Navigate(navigationFixture.RootUri, requestPath);
+
+        Browser.Equal("Welcome On Custom Not Found Page", () => Browser.Exists(By.Id("test-info")).Text);
+        Assert.Equal(new Uri(navigationFixture.RootUri, requestPath).AbsoluteUri, Browser.Url);
+    }
+
+    [Fact]
     public void JavaScriptPreserveDomOptionOverridesServerConfiguration()
     {
         NavigateToStartPage(domPreservationFixture);
@@ -369,6 +404,7 @@ public class ServerBrowserConfigurationTest(
             AdditionalArguments.AddRange([
                 "--BrowserConfigurationDisableOnCounter=true",
                 "--BrowserConfigurationDisableOnFormPost=true",
+                "--BrowserConfigurationDisableOnNotFoundPage=true",
             ]);
         }
     }

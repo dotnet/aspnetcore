@@ -7,7 +7,9 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.AspNetCore.Components.Routing
 @using Microsoft.AspNetCore.Components.Web
+@using Microsoft.Extensions.Configuration
 @using System.Threading.Tasks
+@inject IConfiguration Configuration
 
 @code {
     [Parameter]
@@ -50,6 +52,7 @@
 
     private Type? NotFoundPageType { get; set; }
     private NavigationManager _navigationManager = default!;
+    private static readonly BrowserOptions _disableDomPreservation = new() { StaticServer = { PreserveDom = false } };
 
     [Inject]
     private NavigationManager NavigationManager
@@ -135,6 +138,11 @@
     @if (AutoPause)
     {
         <ConfigureBrowser Options="@AutoPauseConfig" />
+    }
+    @if (Configuration.GetValue<bool>("BrowserConfigurationDisableOnNotFoundPage") &&
+        NavigationManager.ToBaseRelativePath(NavigationManager.Uri).StartsWith("render-custom-not-found-page", StringComparison.Ordinal))
+    {
+        <ConfigureBrowser Options="@_disableDomPreservation" />
     }
 
     @if(string.Equals(UseCustomRouter, "true", StringComparison.OrdinalIgnoreCase))
