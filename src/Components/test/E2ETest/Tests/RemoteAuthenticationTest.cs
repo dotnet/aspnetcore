@@ -21,6 +21,11 @@ public class RemoteAuthenticationTest :
     {
     }
 
+    public override Task InitializeAsync()
+    {
+        return base.InitializeAsync(Guid.NewGuid().ToString());
+    }
+
     [Fact]
     public void ConcurrentMsalInitialization_UsesSingleInitializedClient()
     {
@@ -32,6 +37,25 @@ public class RemoteAuthenticationTest :
         Browser.Navigate().Refresh();
         result = Browser.Exists(By.Id("result"));
         Browser.Equal("PASS", () => result.GetDomAttribute("data-status"));
+    }
+
+    [Fact]
+    public void LoginCallback_OffersNavigationToConfiguredLogin()
+    {
+        Navigate("/subdir/authentication/login-callback");
+
+        Browser.Exists(By.Id("login-callback-completed"));
+
+        var recoveryLink = Browser.Exists(By.LinkText("try logging in again"));
+        var loginUri = new Uri(_serverFixture.RootUri, "/subdir/test-remote-authentication").AbsoluteUri;
+        Browser.Equal(loginUri, () => recoveryLink.GetDomProperty("href"));
+        Browser.Equal(new Uri(_serverFixture.RootUri, "/subdir/authentication/login-callback").AbsoluteUri, () => Browser.Url);
+
+        recoveryLink.Click();
+
+        var heading = Browser.Exists(By.TagName("h1"));
+        Browser.Equal("Hello, Jane Doe!", () => heading.Text);
+        Browser.Equal(loginUri, () => Browser.Url);
     }
 
     [Fact]
