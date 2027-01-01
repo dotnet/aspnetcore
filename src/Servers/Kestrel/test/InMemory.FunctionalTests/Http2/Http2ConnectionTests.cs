@@ -3342,15 +3342,23 @@ public class Http2ConnectionTests : Http2TestBase
             expectedEndReason: ConnectionEndReason.MaxRequestHeaderCountExceeded);
     }
 
-    [Fact]
-    public Task HEADERS_Received_InvalidCharactersInHeaderValue_ConnectionError()
+    [Theory]
+    [InlineData("Custom", "val\0ue")]
+    [InlineData("custom", " value")]
+    [InlineData("custom", "value ")]
+    [InlineData("custom", "\tvalue")]
+    [InlineData("custom", "value\t")]
+    [InlineData("custom", " ")]
+    [InlineData("custom", "val\u0001ue")]
+    [InlineData("custom", "val\u007fue")]
+    public Task HEADERS_Received_InvalidCharactersInHeaderValue_ConnectionError(string headerName, string headerValue)
     {
         var headers = new[]
         {
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
-            new KeyValuePair<string, string>("Custom", "val\0ue"),
+            new KeyValuePair<string, string>(headerName, headerValue),
         };
 
         return HEADERS_Received_InvalidHeaderFields_ConnectionError(
@@ -3359,15 +3367,70 @@ public class Http2ConnectionTests : Http2TestBase
             expectedEndReason: ConnectionEndReason.InvalidRequestHeaders);
     }
 
+    // The test client encodes :method as a literal with a static table name reference.
     [Fact]
-    public Task HEADERS_Received_InvalidCharactersInHeaderName_ConnectionError()
+    public Task HEADERS_Received_MethodWithInvalidFieldValue_ConnectionError()
+    {
+        var headers = new[]
+        {
+            new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET "),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+        };
+
+        return HEADERS_Received_InvalidHeaderFields_ConnectionError(
+            headers,
+            CoreStrings.BadRequest_MalformedRequestInvalidHeaders,
+            expectedEndReason: ConnectionEndReason.InvalidRequestHeaders);
+    }
+
+    // https://www.rfc-editor.org/rfc/rfc9110#section-5.5
+    [Fact]
+    public async Task HEADERS_Received_HeaderValueWithInnerTab_Accepted()
     {
         var headers = new[]
         {
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
-            new KeyValuePair<string, string>("Cus\0tom", "value"),
+            new KeyValuePair<string, string>("custom", "val\tue"),
+        };
+        await InitializeConnectionAsync(context =>
+        {
+            context.Response.Headers["custom"] = context.Request.Headers["custom"];
+            return Task.CompletedTask;
+        });
+
+        await StartStreamAsync(1, headers, endStream: true);
+
+        var headersFrame = await ExpectAsync(Http2FrameType.HEADERS,
+            withLength: 51,
+            withFlags: (byte)(Http2HeadersFrameFlags.END_HEADERS | Http2HeadersFrameFlags.END_STREAM),
+            withStreamId: 1);
+
+        await StopConnectionAsync(expectedLastStreamId: 1, ignoreNonGoAwayFrames: false);
+
+        _hpackDecoder.Decode(headersFrame.PayloadSequence, endHeaders: true, handler: this);
+        Assert.Equal("200", _decodedHeaders[InternalHeaderNames.Status]);
+        Assert.Equal("val\tue", _decodedHeaders["custom"]);
+    }
+
+    [Theory]
+    [InlineData("Cus\0tom")]
+    [InlineData("cus tom")]
+    [InlineData("cus\ttom")]
+    [InlineData("cus\u0001tom")]
+    [InlineData("cus\u007ftom")]
+    [InlineData("cus:tom")]
+    [InlineData("cus\"tom")]
+    public Task HEADERS_Received_InvalidCharactersInHeaderName_ConnectionError(string headerName)
+    {
+        var headers = new[]
+        {
+            new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(headerName, "value"),
         };
 
         return HEADERS_Received_InvalidHeaderFields_ConnectionError(headers, CoreStrings.BadRequest_InvalidCharactersInHeaderName,
@@ -4447,6 +4510,92 @@ public class Http2ConnectionTests : Http2TestBase
         Assert.Equal(40000, result);
 
         await StopConnectionAsync(expectedLastStreamId: 1, ignoreNonGoAwayFrames: false);
+    }
+
+    [Fact]
+    public async Task SETTINGS_Received_HeaderTableSizeReducedThenIncreased_SmallestAndFinalSizeUpdatesSent()
+    {
+        await InitializeConnectionAsync(_noopApplication);
+
+        await SendSettingsWithInvalidParameterValueAsync(Http2SettingsParameter.SETTINGS_HEADER_TABLE_SIZE, 0);
+        await ExpectAsync(Http2FrameType.SETTINGS,
+            withLength: 0,
+            withFlags: (byte)Http2SettingsFrameFlags.ACK,
+            withStreamId: 0);
+
+        await SendSettingsWithInvalidParameterValueAsync(Http2SettingsParameter.SETTINGS_HEADER_TABLE_SIZE, 4096);
+        await ExpectAsync(Http2FrameType.SETTINGS,
+            withLength: 0,
+            withFlags: (byte)Http2SettingsFrameFlags.ACK,
+            withStreamId: 0);
+
+        await StartStreamAsync(1, _browserRequestHeaders, endStream: true);
+
+        var headerFrame = await ExpectAsync(Http2FrameType.HEADERS,
+            withLength: 40,
+            withFlags: (byte)(Http2HeadersFrameFlags.END_HEADERS | Http2HeadersFrameFlags.END_STREAM),
+            withStreamId: 1);
+
+        // Dynamic table size update to 0, dynamic table size update to 4096, then :status = 200
+        Assert.Equal(new byte[] { 0x20, 0x3f, 0xe1, 0x1f, 0x88 }, headerFrame.Payload.Span.Slice(0, 5).ToArray());
+
+        await StopConnectionAsync(expectedLastStreamId: 1, ignoreNonGoAwayFrames: false);
+    }
+
+    [Fact]
+    public async Task SETTINGS_Received_HeaderTableSizeChangedWhileResumingStream_TrailersStartWithDynamicTableSizeUpdate()
+    {
+        // This only affects the stream windows. The connection-level window is always initialized at 64KiB.
+        _clientSettings.InitialWindowSize = 0;
+
+        var appCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await InitializeConnectionAsync(async context =>
+        {
+            await context.Response.StartAsync();
+
+            // Write the data without flushing, because a flush waits for the stream window to have space.
+            context.Response.BodyWriter.GetSpan(1)[0] = (byte)'a';
+            context.Response.BodyWriter.Advance(1);
+            context.Response.AppendTrailer("trailer", "value");
+            await context.Response.CompleteAsync();
+            appCompleted.SetResult();
+        });
+
+        await StartStreamAsync(1, _browserRequestHeaders, endStream: true);
+
+        await ExpectAsync(Http2FrameType.HEADERS,
+            withLength: 32,
+            withFlags: (byte)Http2HeadersFrameFlags.END_HEADERS,
+            withStreamId: 1);
+
+        await appCompleted.Task.DefaultTimeout();
+
+        // Processing these settings resumes the stream, which writes the remaining data and the trailers.
+        _clientSettings.InitialWindowSize = 1;
+        _clientSettings.HeaderTableSize = 0;
+        await SendSettingsAsync();
+
+        await ExpectAsync(Http2FrameType.SETTINGS,
+            withLength: 0,
+            withFlags: (byte)Http2SettingsFrameFlags.ACK,
+            withStreamId: 0);
+
+        await ExpectAsync(Http2FrameType.DATA,
+            withLength: 1,
+            withFlags: (byte)Http2DataFrameFlags.NONE,
+            withStreamId: 1);
+
+        // The trailers are the first field block after the SETTINGS ACK, so they must start with a dynamic table size update to 0.
+        var trailersFrame = await ExpectAsync(Http2FrameType.HEADERS,
+            withLength: 16,
+            withFlags: (byte)(Http2HeadersFrameFlags.END_HEADERS | Http2HeadersFrameFlags.END_STREAM),
+            withStreamId: 1);
+        Assert.Equal(0x20, trailersFrame.Payload.Span[0]);
+
+        await StopConnectionAsync(expectedLastStreamId: 1, ignoreNonGoAwayFrames: false);
+
+        _hpackDecoder.Decode(trailersFrame.PayloadSequence, endHeaders: true, handler: this);
+        Assert.Equal("value", _decodedHeaders["trailer"]);
     }
 
     [Fact]
@@ -6583,6 +6732,18 @@ public class Http2ConnectionTests : Http2TestBase
                 {
                     new byte[] { 0x00, 0x12 }.Concat(Encoding.ASCII.GetBytes("contains-Uppercase")).Concat(new byte[] { 0x01, (byte)'0' }).ToArray(),
                     CoreStrings.HttpErrorTrailerNameUppercase
+                },
+
+                // Literal Header Field without Indexing - New Name - contains space: 0
+                {
+                    new byte[] { 0x00, 0x0E }.Concat(Encoding.ASCII.GetBytes("contains space")).Concat(new byte[] { 0x01, (byte)'0' }).ToArray(),
+                    CoreStrings.BadRequest_InvalidCharactersInHeaderName
+                },
+
+                //Invalid header leading whitespace - contains-ws: " 0"
+                {
+                    new byte[]{0x00, 0x0B}.Concat(Encoding.ASCII.GetBytes("contains-ws")).Concat(new byte[]{0x02, (byte)' ', (byte)'0'}).ToArray(),
+                    CoreStrings.BadRequest_MalformedRequestInvalidHeaders
                 },
 
                 //Invalid header CR - contains-cr: \r

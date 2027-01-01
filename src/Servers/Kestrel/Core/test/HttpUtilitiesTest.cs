@@ -187,7 +187,8 @@ public class HttpUtilitiesTest
     [MemberData(nameof(HostHeaderData))]
     public void ValidHostHeadersParsed(string host)
     {
-        Assert.True(HttpUtilities.IsHostHeaderValid(host));
+        Assert.True(HttpUtilities.IsHostHeaderValid(host, true));
+        Assert.True(HttpUtilities.IsHostHeaderValid(host, false));
     }
 
     public static TheoryData<string> HostHeaderInvalidData
@@ -241,7 +242,28 @@ public class HttpUtilitiesTest
     [MemberData(nameof(HostHeaderInvalidData))]
     public void InvalidHostHeadersRejected(string host)
     {
-        Assert.False(HttpUtilities.IsHostHeaderValid(host));
+        Assert.False(HttpUtilities.IsHostHeaderValid(host, true));
+        Assert.False(HttpUtilities.IsHostHeaderValid(host, false));
+    }
+
+    [Theory]
+    [InlineData("example.com", "example.com", "https", true)]
+    [InlineData("EXAMPLE.com", "example.COM", "https", true)]
+    [InlineData("example.com:443", "example.com", "https", true)]
+    [InlineData("example.com", "example.com:443", "HTTPS", true)]
+    [InlineData("example.com:80", "example.com", "http", true)]
+    [InlineData("example.com:", "example.com", "http", true)]
+    [InlineData("[ABCD::1]:443", "[abcd::1]", "https", true)]
+    [InlineData("example.com:8080", "example.com:8080", "", true)]
+    [InlineData("example.org", "example.com", "https", false)]
+    [InlineData("example.com:443", "example.com", "http", false)]
+    [InlineData("example.com:8080", "example.com", "https", false)]
+    [InlineData("example.com:443", "example.com", "", false)]
+    [InlineData("[::1]", "[::1]:80", "https", false)]
+    [InlineData("", "example.com", "https", false)]
+    public void IsHostEquivalentToAuthority(string host, string authority, string scheme, bool expected)
+    {
+        Assert.Equal(expected, HttpUtilities.IsHostEquivalentToAuthority(host, authority, scheme));
     }
 
     public static TheoryData<Func<string, Encoding>> ExceptionThrownForCRLFData

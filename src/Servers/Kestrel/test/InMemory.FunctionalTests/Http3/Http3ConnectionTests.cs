@@ -129,6 +129,7 @@ public class Http3ConnectionTests : Http3TestBase
             new KeyValuePair<string, string>(InternalHeaderNames.Method, "GET"),
             new KeyValuePair<string, string>(InternalHeaderNames.Path, "/"),
             new KeyValuePair<string, string>(InternalHeaderNames.Scheme, "http"),
+            new KeyValuePair<string, string>(InternalHeaderNames.Authority, "localhost:80"),
             new KeyValuePair<string, string>(HeaderNames.Cookie, "a=0"),
             new KeyValuePair<string, string>(HeaderNames.Cookie, "b=1"),
             new KeyValuePair<string, string>(HeaderNames.Cookie, "c=2"),

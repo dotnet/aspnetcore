@@ -87,7 +87,9 @@ internal static class HPackHeaderWriter
             return HeaderWriteResult.Done;
         }
 
-        var done = EncodeHeadersCore(hpackEncoder, headersEnumerator, buffer.Slice(length), canRequestLargerBuffer: true, out var headersLength);
+        // A dynamic table size update must start the field block, so once it is written to this buffer, a header
+        // that doesn't fit continues in the next frame instead of requesting a larger buffer that would drop it.
+        var done = EncodeHeadersCore(hpackEncoder, headersEnumerator, buffer.Slice(length), canRequestLargerBuffer: sizeUpdateLength == 0, out var headersLength);
         length += headersLength;
         return done;
     }
