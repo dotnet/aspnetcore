@@ -1,4 +1,4 @@
-﻿// Licensed to the .NET Foundation under one or more agreements.
+// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using Microsoft.AspNetCore.Http;
@@ -31,5 +31,21 @@ public class IntegerMatchTests
         var integerMatch = new IntegerMatch(value, (IntegerOperationType)operation);
         var matchResult = integerMatch.Evaluate(input, context);
         Assert.Equal(expectedResult, matchResult.Success);
+    }
+
+    [Theory]
+    [InlineData(10, (int)IntegerOperationType.Equal, false, "10", true)]
+    [InlineData(10, (int)IntegerOperationType.Equal, true, "10", false)]
+    [InlineData(10, (int)IntegerOperationType.Equal, false, "9", false)]
+    [InlineData(10, (int)IntegerOperationType.Equal, true, "9", true)]
+    [InlineData(10, (int)IntegerOperationType.Greater, true, "11", false)]
+    [InlineData(10, (int)IntegerOperationType.Equal, false, "Not an int", false)]
+    [InlineData(10, (int)IntegerOperationType.Equal, true, "Not an int", true)]
+    public void IntegerMatch_Evaluate_Negate(int value, int operation, bool negate, string input, bool expected)
+    {
+        var context = new RewriteContext { HttpContext = new DefaultHttpContext() };
+        var integerMatch = new IntegerMatch(value, (IntegerOperationType)operation, negate);
+        var matchResult = integerMatch.Evaluate(input, context);
+        Assert.Equal(expected, matchResult.Success);
     }
 }
