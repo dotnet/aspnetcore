@@ -19,6 +19,7 @@ export interface ElementState {
   triggerEvents: string; // 'default' | 'submit' | space-separated event types
   listenerController: AbortController;
   currentError?: string;
+  lastValidatedValue?: string;
   hasBeenInvalid: boolean; // Enables eager recovery (input-level validation after first error)
 }
 
@@ -104,6 +105,13 @@ export class ValidationEngine {
     return this.trackedElements.get(element);
   }
 
+  refreshElement(element: ValidatableElement): void {
+    const state = this.trackedElements.get(element);
+    if (state?.lastValidatedValue !== undefined && state.lastValidatedValue !== getElementValue(element)) {
+      this.validateElement(element);
+    }
+  }
+
   /**
    * Marks a field as modified (user-edited), mirroring Blazor interactive's 'modified' class.
    * Called from the user-interaction path only (not from submit), so untouched fields stay pristine.
@@ -186,13 +194,9 @@ export class ValidationEngine {
   /** Rebuilds and updates the validation summary element for the form based on current errors. */
   updateValidationSummary(form: HTMLFormElement): void {
     const formState = this.trackedForms.get(form);
-    if (!formState) {
-      return;
-    }
-
     const errors = new Map<string, string>();
 
-    for (const element of formState.trackedElements) {
+    for (const element of formState?.trackedElements ?? []) {
       const state = this.trackedElements.get(element);
       if (state?.currentError) {
         const name = element.getAttribute('name') || element.id || '';
@@ -200,11 +204,12 @@ export class ValidationEngine {
       }
     }
 
-    this.errorDisplay.updateSummary(form, errors);
+    this.errorDisplay.updateSummary(form, errors, /* preserveServerMessages */ true);
   }
 
   private validateElementInternal(element: ValidatableElement, state: ElementState): string {
     const value = getElementValue(element);
+    state.lastValidatedValue = value;
     const context: ValidationContext = { value, element, params: {} };
 
     for (const rule of state.rules) {
@@ -248,6 +253,7 @@ export class ValidationEngine {
 
   private markPristine(element: ValidatableElement, state: ElementState): void {
     state.currentError = undefined;
+    state.lastValidatedValue = undefined;
     state.hasBeenInvalid = false;
     setFieldValidity(element, '');
     this.errorDisplay.clearFieldToPristine(element);

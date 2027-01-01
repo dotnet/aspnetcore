@@ -1,0 +1,12 @@
+@page "/forms/client-validation/synchronous-form-validation"
+@attribute [StreamRendering(false)]
+@using Microsoft.AspNetCore.Components.Forms
+
+<EditForm Model="_model" FormName="synchronous-validation">
+    <DataAnnotationsValidator />
+    <InputText @bind-Value="_model.RequiredName" />
+</EditForm>
+
+@code {
+    private readonly LifecycleValidation.LifecycleModel _model = new();
+}

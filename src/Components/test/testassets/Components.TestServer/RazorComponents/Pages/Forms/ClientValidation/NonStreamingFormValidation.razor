@@ -1,0 +1,20 @@
+@page "/forms/client-validation/non-streaming-form-validation/{RunId}"
+@attribute [StreamRendering(false)]
+@using Microsoft.AspNetCore.Components.Forms
+
+<h2 id="page-title">Non-streaming form with a streaming input</h2>
+<p id="lifecycle-run">@RunId</p>
+
+<EditForm id="lifecycle-form" Model="_model" FormName="non-streaming-validation" method="post">
+    <DataAnnotationsValidator />
+    <LifecycleValidationLateInput RunId="@RunId" Model="_model" />
+    <button id="submit-lifecycle" type="submit">Submit</button>
+</EditForm>
+
+@code {
+    private readonly LifecycleValidation.LifecycleModel _model = new();
+
+    [Parameter] public string RunId { get; set; } = default!;
+
+    protected override void OnInitialized() => LifecycleValidation.InitializeGates(RunId);
+}

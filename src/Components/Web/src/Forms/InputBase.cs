@@ -25,6 +25,7 @@ public abstract class InputBase<TValue> : ComponentBase, IDisposable
     private ValidationMessageStore? _parsingValidationMessages;
     private Type? _nullableUnderlyingType;
     private bool _shouldGenerateFieldNames;
+    private IDisposable? _clientValidationRegistration;
 
     [CascadingParameter] private EditContext? CascadedEditContext { get; set; }
 
@@ -284,7 +285,7 @@ public abstract class InputBase<TValue> : ComponentBase, IDisposable
                 if (AssignedRenderMode is null)
                 {
                     // Register the input for client-side validation if rendered in static SSR mode.
-                    RenderedFieldRegistry.GetOrCreate(EditContext).Register(FieldIdentifier, NameAttributeValue);
+                    _clientValidationRegistration = RenderedFieldRegistry.GetOrCreate(EditContext).Register(FieldIdentifier, NameAttributeValue);
                 }
             }
             else
@@ -419,6 +420,8 @@ public abstract class InputBase<TValue> : ComponentBase, IDisposable
 
     void IDisposable.Dispose()
     {
+        _clientValidationRegistration?.Dispose();
+
         // When initialization in the SetParametersAsync method fails, the EditContext property can remain equal to null
         EditContext?.OnValidationStateChanged -= _validationStateChangedHandler;
 
