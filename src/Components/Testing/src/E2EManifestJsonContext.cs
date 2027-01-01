@@ -3,7 +3,7 @@
 
 using System.Text.Json.Serialization;
 
-namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
+namespace Microsoft.AspNetCore.Components.Testing;
 
 [JsonSerializable(typeof(E2EManifest))]
 internal partial class E2EManifestJsonContext : JsonSerializerContext

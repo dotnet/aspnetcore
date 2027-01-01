@@ -1,6 +1,154 @@
 #nullable enable
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.PlaywrightExtensions
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.RemoteLock
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.RemoteLock.DisposeAsync() -> System.Threading.Tasks.ValueTask
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.RemoteLock.ReleaseAsync() -> System.Threading.Tasks.Task!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ResourceLock
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ResourceLock.DisposeAsync() -> System.Threading.Tasks.ValueTask
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ResourceLock.ReleaseAsync() -> System.Threading.Tasks.Task!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ResourceLock.WaitForRequestAsync() -> System.Threading.Tasks.Task!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerFactory
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerFactory<TTestAssembly>
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerFactory<TTestAssembly>.DisposeAsync() -> System.Threading.Tasks.ValueTask
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerFactory<TTestAssembly>.InitializeAsync() -> System.Threading.Tasks.ValueTask
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerFactory<TTestAssembly>.ProxyUrl.get -> string!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerFactory<TTestAssembly>.ServerFactory() -> void
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance.AppName.get -> string!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance.AppUrl.get -> string!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance.DisposeAsync() -> System.Threading.Tasks.ValueTask
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance.Id.get -> string!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance.PublicUrl.get -> string?
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance.TestUrl.get -> string!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions.ConfigureServices(System.Type! type, string! methodName) -> void
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions.ConfigureServices<T>(string! methodName) -> void
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions.EnvironmentVariables.get -> System.Collections.Generic.Dictionary<string!, string!>!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions.ReadinessTimeoutMs.get -> int
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions.ReadinessTimeoutMs.set -> void
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions.ServerStartOptions() -> void
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockClient
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockClient.Lock(string! name) -> Microsoft.AspNetCore.Components.Testing.Infrastructure.RemoteLock!
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestReadinessHostingStartup
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestReadinessHostingStartup.Configure(Microsoft.AspNetCore.Hosting.IWebHostBuilder! builder) -> void
 *REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestReadinessHostingStartup.TestReadinessHostingStartup() -> void
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestSessionContext
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestSessionContext.Id.get -> string?
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestSessionContext.Id.set -> void
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Infrastructure.TestSessionContext.TestSessionContext() -> void
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.BrowserTest
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.BrowserTest.Browser.get -> Microsoft.Playwright.IBrowser!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.BrowserTest.BrowserName.get -> string!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.BrowserTest.BrowserTest() -> void
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.BrowserTest.EnsureBrowserAsync() -> System.Threading.Tasks.Task<Microsoft.Playwright.IBrowser!>!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.BrowserTest.NewContext(Microsoft.Playwright.BrowserNewContextOptions? options = null) -> System.Threading.Tasks.Task<Microsoft.Playwright.IBrowserContext!>!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.BrowserTest.NewTracedContextAsync(Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance! server, Microsoft.Playwright.BrowserNewContextOptions? options = null) -> System.Threading.Tasks.Task<Microsoft.Playwright.IBrowserContext!>!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.ContextTest
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.ContextTest.Context.get -> Microsoft.Playwright.IBrowserContext!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.ContextTest.ContextTest() -> void
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.PageTest
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.PageTest.Page.get -> Microsoft.Playwright.IPage!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.PageTest.PageTest() -> void
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.PlaywrightTest
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.PlaywrightTest.Playwright.get -> Microsoft.Playwright.IPlaywright!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.PlaywrightTest.PlaywrightTest() -> void
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.UITest
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.UITest.StartServerAsync<TApp>(Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerFactory! factory, System.Action<Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions!>? configure = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance!>!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.UITest.TraceAsync(Microsoft.Playwright.IBrowserContext! context) -> System.Threading.Tasks.Task!
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.UITest.UITest() -> void
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.UITestAttribute
+*REMOVED*Microsoft.AspNetCore.Components.Testing.Playwright.UITestAttribute.UITestAttribute() -> void
+*REMOVED*override Microsoft.AspNetCore.Components.Testing.Playwright.BrowserTest.InitializeCoreAsync() -> System.Threading.Tasks.Task!
+*REMOVED*override Microsoft.AspNetCore.Components.Testing.Playwright.ContextTest.InitializeCoreAsync() -> System.Threading.Tasks.Task!
+*REMOVED*override Microsoft.AspNetCore.Components.Testing.Playwright.PageTest.InitializeCoreAsync() -> System.Threading.Tasks.Task!
+*REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.PlaywrightExtensions.SetTestSession(this Microsoft.Playwright.IBrowserContext! context, Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance! server, string! sessionId) -> System.Threading.Tasks.Task!
+*REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.PlaywrightExtensions.WaitForBlazorAsync(this Microsoft.Playwright.IPage! page) -> System.Threading.Tasks.Task!
+*REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.PlaywrightExtensions.WaitForEnhancedNavigationAsync(this Microsoft.Playwright.IPage! page) -> System.Threading.Tasks.Task!
+*REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.PlaywrightExtensions.WaitForEnhancedNavigationAsync(this Microsoft.Playwright.IPage! page, System.Func<System.Threading.Tasks.Task!>! navigationAction) -> System.Threading.Tasks.Task!
+*REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.PlaywrightExtensions.WaitForInteractiveAsync(this Microsoft.Playwright.IPage! page, string! selector) -> System.Threading.Tasks.Task!
+*REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.PlaywrightExtensions.WithServerRouting(this Microsoft.Playwright.BrowserNewContextOptions! options, Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance! server) -> Microsoft.Playwright.BrowserNewContextOptions!
+*REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.ResourceLock.CreateAsync(Microsoft.Playwright.IPage! page, System.Text.RegularExpressions.Regex! urlPattern) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.ResourceLock!>!
+*REMOVED*static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockClient.CreateAsync(Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerInstance! server, Microsoft.Playwright.IBrowserContext! context) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.Infrastructure.TestLockClient!>!
+*REMOVED*static Microsoft.AspNetCore.Components.Testing.Playwright.PlaywrightTest.EnsurePlaywrightAsync() -> System.Threading.Tasks.Task<Microsoft.Playwright.IPlaywright!>!
+*REMOVED*static Microsoft.AspNetCore.Components.Testing.Playwright.PlaywrightTest.Expect(Microsoft.Playwright.IAPIResponse! response) -> Microsoft.Playwright.IAPIResponseAssertions!
+*REMOVED*static Microsoft.AspNetCore.Components.Testing.Playwright.PlaywrightTest.Expect(Microsoft.Playwright.ILocator! locator) -> Microsoft.Playwright.ILocatorAssertions!
+*REMOVED*static Microsoft.AspNetCore.Components.Testing.Playwright.PlaywrightTest.Expect(Microsoft.Playwright.IPage! page) -> Microsoft.Playwright.IPageAssertions!
+*REMOVED*virtual Microsoft.AspNetCore.Components.Testing.Playwright.ContextTest.GetContextOptions() -> Microsoft.Playwright.BrowserNewContextOptions!
+*REMOVED*virtual Microsoft.AspNetCore.Components.Testing.Playwright.UITest.CleanupCoreAsync() -> System.Threading.Tasks.Task!
+*REMOVED*virtual Microsoft.AspNetCore.Components.Testing.Playwright.UITest.InitializeCoreAsync() -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.BrowserTest
+Microsoft.AspNetCore.Components.Testing.BrowserTest.Browser.get -> Microsoft.Playwright.IBrowser!
+Microsoft.AspNetCore.Components.Testing.BrowserTest.BrowserName.get -> string!
+Microsoft.AspNetCore.Components.Testing.BrowserTest.BrowserTest() -> void
+Microsoft.AspNetCore.Components.Testing.BrowserTest.EnsureBrowserAsync() -> System.Threading.Tasks.Task<Microsoft.Playwright.IBrowser!>!
+Microsoft.AspNetCore.Components.Testing.BrowserTest.NewContext(Microsoft.Playwright.BrowserNewContextOptions? options = null) -> System.Threading.Tasks.Task<Microsoft.Playwright.IBrowserContext!>!
+Microsoft.AspNetCore.Components.Testing.BrowserTest.NewTracedContextAsync(Microsoft.AspNetCore.Components.Testing.ServerInstance! server, Microsoft.Playwright.BrowserNewContextOptions? options = null) -> System.Threading.Tasks.Task<Microsoft.Playwright.IBrowserContext!>!
+Microsoft.AspNetCore.Components.Testing.ContextTest
+Microsoft.AspNetCore.Components.Testing.ContextTest.Context.get -> Microsoft.Playwright.IBrowserContext!
+Microsoft.AspNetCore.Components.Testing.ContextTest.ContextTest() -> void
 Microsoft.AspNetCore.Components.Testing.Infrastructure.TestHarness
+Microsoft.AspNetCore.Components.Testing.PageTest
+Microsoft.AspNetCore.Components.Testing.PageTest.Page.get -> Microsoft.Playwright.IPage!
+Microsoft.AspNetCore.Components.Testing.PageTest.PageTest() -> void
+Microsoft.AspNetCore.Components.Testing.PlaywrightExtensions
+Microsoft.AspNetCore.Components.Testing.PlaywrightTest
+Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Playwright.get -> Microsoft.Playwright.IPlaywright!
+Microsoft.AspNetCore.Components.Testing.PlaywrightTest.PlaywrightTest() -> void
+Microsoft.AspNetCore.Components.Testing.RemoteLock
+Microsoft.AspNetCore.Components.Testing.RemoteLock.DisposeAsync() -> System.Threading.Tasks.ValueTask
+Microsoft.AspNetCore.Components.Testing.RemoteLock.ReleaseAsync() -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.ResourceLock
+Microsoft.AspNetCore.Components.Testing.ResourceLock.DisposeAsync() -> System.Threading.Tasks.ValueTask
+Microsoft.AspNetCore.Components.Testing.ResourceLock.ReleaseAsync() -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.ResourceLock.WaitForRequestAsync() -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.ServerFactory
+Microsoft.AspNetCore.Components.Testing.ServerFactory<TTestAssembly>
+Microsoft.AspNetCore.Components.Testing.ServerFactory<TTestAssembly>.DisposeAsync() -> System.Threading.Tasks.ValueTask
+Microsoft.AspNetCore.Components.Testing.ServerFactory<TTestAssembly>.InitializeAsync() -> System.Threading.Tasks.ValueTask
+Microsoft.AspNetCore.Components.Testing.ServerFactory<TTestAssembly>.ProxyUrl.get -> string!
+Microsoft.AspNetCore.Components.Testing.ServerFactory<TTestAssembly>.ServerFactory() -> void
+Microsoft.AspNetCore.Components.Testing.ServerInstance
+Microsoft.AspNetCore.Components.Testing.ServerInstance.AppName.get -> string!
+Microsoft.AspNetCore.Components.Testing.ServerInstance.AppUrl.get -> string!
+Microsoft.AspNetCore.Components.Testing.ServerInstance.DisposeAsync() -> System.Threading.Tasks.ValueTask
+Microsoft.AspNetCore.Components.Testing.ServerInstance.Id.get -> string!
+Microsoft.AspNetCore.Components.Testing.ServerInstance.PublicUrl.get -> string?
+Microsoft.AspNetCore.Components.Testing.ServerInstance.TestUrl.get -> string!
+Microsoft.AspNetCore.Components.Testing.ServerStartOptions
+Microsoft.AspNetCore.Components.Testing.ServerStartOptions.ConfigureServices(System.Type! type, string! methodName) -> void
+Microsoft.AspNetCore.Components.Testing.ServerStartOptions.ConfigureServices<T>(string! methodName) -> void
+Microsoft.AspNetCore.Components.Testing.ServerStartOptions.EnvironmentVariables.get -> System.Collections.Generic.Dictionary<string!, string!>!
+Microsoft.AspNetCore.Components.Testing.ServerStartOptions.ReadinessTimeoutMs.get -> int
+Microsoft.AspNetCore.Components.Testing.ServerStartOptions.ReadinessTimeoutMs.set -> void
+Microsoft.AspNetCore.Components.Testing.ServerStartOptions.ServerStartOptions() -> void
+Microsoft.AspNetCore.Components.Testing.TestLockClient
+Microsoft.AspNetCore.Components.Testing.TestLockClient.Lock(string! name) -> Microsoft.AspNetCore.Components.Testing.RemoteLock!
+Microsoft.AspNetCore.Components.Testing.TestSessionContext
+Microsoft.AspNetCore.Components.Testing.TestSessionContext.Id.get -> string?
+Microsoft.AspNetCore.Components.Testing.TestSessionContext.Id.set -> void
+Microsoft.AspNetCore.Components.Testing.TestSessionContext.TestSessionContext() -> void
+Microsoft.AspNetCore.Components.Testing.UITest
+Microsoft.AspNetCore.Components.Testing.UITest.StartServerAsync<TApp>(Microsoft.AspNetCore.Components.Testing.ServerFactory! factory, System.Action<Microsoft.AspNetCore.Components.Testing.ServerStartOptions!>? configure = null) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.ServerInstance!>!
+Microsoft.AspNetCore.Components.Testing.UITest.TraceAsync(Microsoft.Playwright.IBrowserContext! context) -> System.Threading.Tasks.Task!
+Microsoft.AspNetCore.Components.Testing.UITest.UITest() -> void
+Microsoft.AspNetCore.Components.Testing.UITestAttribute
+Microsoft.AspNetCore.Components.Testing.UITestAttribute.UITestAttribute() -> void
+override Microsoft.AspNetCore.Components.Testing.BrowserTest.InitializeCoreAsync() -> System.Threading.Tasks.Task!
+override Microsoft.AspNetCore.Components.Testing.ContextTest.InitializeCoreAsync() -> System.Threading.Tasks.Task!
+override Microsoft.AspNetCore.Components.Testing.PageTest.InitializeCoreAsync() -> System.Threading.Tasks.Task!
 static Microsoft.AspNetCore.Components.Testing.Infrastructure.TestHarness.Initialize(System.Reflection.Assembly! testAssembly) -> void
+static Microsoft.AspNetCore.Components.Testing.PlaywrightExtensions.SetTestSession(this Microsoft.Playwright.IBrowserContext! context, Microsoft.AspNetCore.Components.Testing.ServerInstance! server, string! sessionId) -> System.Threading.Tasks.Task!
+static Microsoft.AspNetCore.Components.Testing.PlaywrightExtensions.WaitForBlazorAsync(this Microsoft.Playwright.IPage! page) -> System.Threading.Tasks.Task!
+static Microsoft.AspNetCore.Components.Testing.PlaywrightExtensions.WaitForEnhancedNavigationAsync(this Microsoft.Playwright.IPage! page) -> System.Threading.Tasks.Task!
+static Microsoft.AspNetCore.Components.Testing.PlaywrightExtensions.WaitForEnhancedNavigationAsync(this Microsoft.Playwright.IPage! page, System.Func<System.Threading.Tasks.Task!>! navigationAction) -> System.Threading.Tasks.Task!
+static Microsoft.AspNetCore.Components.Testing.PlaywrightExtensions.WaitForInteractiveAsync(this Microsoft.Playwright.IPage! page, string! selector) -> System.Threading.Tasks.Task!
+static Microsoft.AspNetCore.Components.Testing.PlaywrightExtensions.WithServerRouting(this Microsoft.Playwright.BrowserNewContextOptions! options, Microsoft.AspNetCore.Components.Testing.ServerInstance! server) -> Microsoft.Playwright.BrowserNewContextOptions!
+static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.EnsurePlaywrightAsync() -> System.Threading.Tasks.Task<Microsoft.Playwright.IPlaywright!>!
+static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.IAPIResponse! response) -> Microsoft.Playwright.IAPIResponseAssertions!
+static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.ILocator! locator) -> Microsoft.Playwright.ILocatorAssertions!
+static Microsoft.AspNetCore.Components.Testing.PlaywrightTest.Expect(Microsoft.Playwright.IPage! page) -> Microsoft.Playwright.IPageAssertions!
+static Microsoft.AspNetCore.Components.Testing.ResourceLock.CreateAsync(Microsoft.Playwright.IPage! page, System.Text.RegularExpressions.Regex! urlPattern) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.ResourceLock!>!
+static Microsoft.AspNetCore.Components.Testing.TestLockClient.CreateAsync(Microsoft.AspNetCore.Components.Testing.ServerInstance! server, Microsoft.Playwright.IBrowserContext! context) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Components.Testing.TestLockClient!>!
+virtual Microsoft.AspNetCore.Components.Testing.ContextTest.GetContextOptions() -> Microsoft.Playwright.BrowserNewContextOptions!
+virtual Microsoft.AspNetCore.Components.Testing.UITest.CleanupCoreAsync() -> System.Threading.Tasks.Task!
+virtual Microsoft.AspNetCore.Components.Testing.UITest.InitializeCoreAsync() -> System.Threading.Tasks.Task!

@@ -8,7 +8,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 
-namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
+namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
 /// Represents a running app instance started by the E2E test infrastructure.

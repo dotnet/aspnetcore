@@ -3,7 +3,7 @@
 
 using System.Net.Http;
 
-namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
+namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
 /// A lock handle that releases a server-side async gate via HTTP POST on disposal.

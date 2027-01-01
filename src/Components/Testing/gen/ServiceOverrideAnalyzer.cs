@@ -46,7 +46,7 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
         // Only analyze ServerStartOptions.ConfigureServices calls
         if (method.Name != "ConfigureServices" ||
             method.ContainingType?.ToDisplayString() !=
-                "Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions")
+                "Microsoft.AspNetCore.Components.Testing.ServerStartOptions")
         {
             return;
         }
@@ -55,7 +55,7 @@ internal class ServiceOverrideAnalyzer : DiagnosticAnalyzer
         var containingSymbol = semanticModel.GetEnclosingSymbol(
             invocation.SpanStart, context.CancellationToken);
         if (containingSymbol?.ContainingType?.ToDisplayString() ==
-            "Microsoft.AspNetCore.Components.Testing.Infrastructure.ServerStartOptions")
+            "Microsoft.AspNetCore.Components.Testing.ServerStartOptions")
         {
             return;
         }

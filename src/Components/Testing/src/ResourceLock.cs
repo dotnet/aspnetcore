@@ -4,7 +4,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 
-namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
+namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
 /// Holds a browser resource (script, stylesheet, fetch, etc.) by intercepting

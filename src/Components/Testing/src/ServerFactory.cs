@@ -6,11 +6,12 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Yarp.ReverseProxy.Configuration;
 
-namespace Microsoft.AspNetCore.Components.Testing.Infrastructure;
+namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
 /// Non-generic base class for an E2E server factory.
@@ -35,7 +36,7 @@ public abstract class ServerFactory : IAsyncDisposable
 /// Factory + registry that manages the full E2E test lifecycle:
 /// loads the E2E manifest, runs a YARP reverse proxy on a dynamic port,
 /// and starts app instances on demand through
-/// <see cref="Microsoft.AspNetCore.Components.Testing.Playwright.UITest"/>.
+/// <see cref="Microsoft.AspNetCore.Components.Testing.UITest"/>.
 /// <para>
 /// One instance per test assembly. Owned by the consumer (typically a static field
 /// populated from an <c>[AssemblyInitialize]</c> method and disposed from
@@ -49,7 +50,7 @@ public abstract class ServerFactory : IAsyncDisposable
 /// </typeparam>
 /// <remarks>
 /// <para>
-/// Tests derive from <see cref="Microsoft.AspNetCore.Components.Testing.Playwright.UITest"/>
+/// Tests derive from <see cref="Microsoft.AspNetCore.Components.Testing.UITest"/>
 /// and use its server-start helper. Starting the same app with the same options is idempotent.
 /// </para>
 /// <para>
@@ -73,7 +74,7 @@ public abstract class ServerFactory : IAsyncDisposable
 /// }
 ///
 /// [UITest]
-/// public partial class MyTests : Microsoft.AspNetCore.Components.Testing.Playwright.PageTest
+/// public partial class MyTests : Microsoft.AspNetCore.Components.Testing.PageTest
 /// {
 ///     private ServerInstance _server = null!;
 ///

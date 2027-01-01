@@ -3,7 +3,7 @@
 
 using Microsoft.Playwright;
 
-namespace Microsoft.AspNetCore.Components.Testing.Playwright;
+namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
 /// Base class for MSTest tests that need a Playwright <see cref="IPage"/> per test.

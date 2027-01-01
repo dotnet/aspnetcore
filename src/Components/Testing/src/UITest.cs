@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Components.Testing.Infrastructure;
 using Microsoft.Playwright;
 using System.Linq;
 
-namespace Microsoft.AspNetCore.Components.Testing.Playwright;
+namespace Microsoft.AspNetCore.Components.Testing;
 
 /// <summary>
 /// Root base class for E2E UI test classes. It owns the framework-agnostic per-test
