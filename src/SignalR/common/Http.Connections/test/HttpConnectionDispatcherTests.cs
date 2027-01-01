@@ -211,6 +211,31 @@ public partial class HttpConnectionDispatcherTests : VerifiableLoggedTest
     }
 
     [Theory]
+    [InlineData(ClaimTypes.NameIdentifier, "alice-id")]
+    [InlineData(ClaimTypes.Name, "(authenticated)")]
+    [InlineData("employeeId", "(authenticated)")]
+    public async Task NegotiatedConnectionRejectsAnonymousUserOnFirstGetAndLogsNegotiatedUser(string claimType, string expectedPreviousUserName)
+    {
+        var negotiatedUser = new ClaimsPrincipal(new ClaimsIdentity(
+        [
+            new Claim(claimType, "alice-id"),
+        ], "Test"));
+
+        await AssertFirstGetStatusAsync(
+            HttpTransportType.WebSockets,
+            negotiatedUser,
+            new ClaimsPrincipal(new ClaimsIdentity()),
+            StatusCodes.Status403Forbidden);
+
+        var log = Assert.Single(TestSink.Writes, write => write.EventId.Name == "UserNameChangedRejected");
+        var state = Assert.IsAssignableFrom<IReadOnlyList<KeyValuePair<string, object>>>(log.State);
+        Assert.Equal(expectedPreviousUserName, Assert.Single(state, entry => entry.Key == "PreviousUserName").Value);
+        Assert.Equal(
+            $"Rejecting the request because the user identity changed from '{expectedPreviousUserName}' to '(null)' for an existing connection.",
+            log.Message);
+    }
+
+    [Theory]
     [InlineData(HttpTransportType.LongPolling)]
     [InlineData(HttpTransportType.ServerSentEvents)]
     [InlineData(HttpTransportType.WebSockets)]
@@ -351,6 +376,12 @@ public partial class HttpConnectionDispatcherTests : VerifiableLoggedTest
             MakeUserWithClaim("employeeId", "1"),
             MakeUserWithClaim("employeeId", "2"),
             StatusCodes.Status403Forbidden);
+
+        var log = Assert.Single(TestSink.Writes, write => write.EventId.Name == "UserNameChangedRejected");
+        Assert.Equal(20, log.EventId.Id);
+        Assert.Equal(
+            "Rejecting the request because the authenticated fallback identities differ for an existing connection.",
+            log.Message);
     }
 
     [Fact]
@@ -365,6 +396,30 @@ public partial class HttpConnectionDispatcherTests : VerifiableLoggedTest
 
         await AssertFirstGetStatusAsync(
             HttpTransportType.LongPolling, negotiated, connecting, StatusCodes.Status403Forbidden);
+
+        var log = Assert.Single(TestSink.Writes, write => write.EventId.Name == "UserNameChangedRejected");
+        Assert.Equal(
+            "Rejecting the request because the user identity changed from 'alice (issuer: issuer-a)' to 'alice (issuer: issuer-b)' for an existing connection.",
+            log.Message);
+    }
+
+    [Fact]
+    public async Task NegotiatedConnectionRejectsSamePreferredClaimValueFromDifferentClaimTypeOnFirstGet()
+    {
+        var negotiated = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("sub", "alice", ClaimValueTypes.String, "issuer-a")],
+            "Test"));
+        var connecting = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.NameIdentifier, "alice", ClaimValueTypes.String, "issuer-a")],
+            "Test"));
+
+        await AssertFirstGetStatusAsync(
+            HttpTransportType.LongPolling, negotiated, connecting, StatusCodes.Status403Forbidden);
+
+        var log = Assert.Single(TestSink.Writes, write => write.EventId.Name == "UserNameChangedRejected");
+        Assert.Equal(
+            $"Rejecting the request because the user identity changed from 'alice (claim type: sub)' to 'alice (claim type: {ClaimTypes.NameIdentifier})' for an existing connection.",
+            log.Message);
     }
 
     [Fact]
