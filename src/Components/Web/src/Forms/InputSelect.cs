@@ -47,7 +47,7 @@ public class InputSelect<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTy
 
         if (_isMultipleSelect)
         {
-            builder.AddAttribute(6, "value", BindConverter.FormatValue(CurrentValue)?.ToString());
+            builder.AddAttribute(6, "value", CurrentValue is null ? "[]" : BindConverter.FormatValue(CurrentValue)?.ToString());
             builder.AddAttribute(7, "onchange", EventCallback.Factory.CreateBinder<string?[]?>(this, SetCurrentValueAsStringArray, default));
             builder.SetUpdatesAttributeName("value");
         }
